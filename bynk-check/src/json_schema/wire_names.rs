@@ -5,14 +5,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bynk_check::wire::WIRE_DISCRIMINANT;
+use crate::wire::WIRE_DISCRIMINANT;
 use bynk_syntax::ast::{SumBody, TypeBody, TypeDecl};
 
 type Types = HashMap<String, Arc<TypeDecl>>;
 
 /// The segment text of each variant of a payload-less sum used as a path parameter: its wire
 /// name.
-pub(super) fn path_enum_names(sum: &SumBody) -> Vec<String> {
+pub fn path_enum_names(sum: &SumBody) -> Vec<String> {
     sum.variants
         .iter()
         .map(|v| v.wire_name().unwrap_or_else(|| v.name.name.clone()))
@@ -20,7 +20,7 @@ pub(super) fn path_enum_names(sum: &SumBody) -> Vec<String> {
 }
 
 /// The wire key of field `field` of the generic record `record`.
-pub(super) fn record_field_key(types: &Types, record: &str, field: &str) -> String {
+pub fn record_field_key(types: &Types, record: &str, field: &str) -> String {
     match types.get(record).map(|d| &d.body) {
         Some(TypeBody::Record(r)) => r
             .fields
@@ -33,14 +33,14 @@ pub(super) fn record_field_key(types: &Types, record: &str, field: &str) -> Stri
 }
 
 /// The wire names of a generic sum's declaration.
-pub(super) struct SumNames<'a> {
+pub struct SumNames<'a> {
     /// The key the variant travels under.
     pub discriminator: String,
     sum: Option<&'a SumBody>,
 }
 
 impl<'a> SumNames<'a> {
-    pub(super) fn of(types: &'a Types, name: &str) -> Self {
+    pub fn of(types: &'a Types, name: &str) -> Self {
         let decl = types.get(name);
         SumNames {
             discriminator: decl
@@ -58,14 +58,14 @@ impl<'a> SumNames<'a> {
     }
 
     /// The value the discriminator takes for `variant`.
-    pub(super) fn variant_name(&self, variant: &str) -> String {
+    pub fn variant_name(&self, variant: &str) -> String {
         self.variant(variant)
             .and_then(|v| v.wire_name())
             .unwrap_or_else(|| variant.to_string())
     }
 
     /// The wire key of `variant`'s payload field `field`.
-    pub(super) fn field_key(&self, variant: &str, field: &str) -> String {
+    pub fn field_key(&self, variant: &str, field: &str) -> String {
         self.variant(variant)
             .and_then(|v| v.payload.iter().find(|p| p.name.name == field))
             .and_then(|p| p.wire_name())
@@ -73,7 +73,7 @@ impl<'a> SumNames<'a> {
     }
 
     /// `variant`'s payload as schema properties, keyed by wire name; every field is required.
-    pub(super) fn payload<T>(
+    pub fn payload<T>(
         &self,
         variant: &str,
         fields: &[(String, T)],

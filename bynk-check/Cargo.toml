@@ -26,6 +26,8 @@ bynk-std.workspace = true
 bynk-project.workspace = true
 # Refinement-predicate validation in the checker.
 regress.workspace = true
+# #4538: the shared JSON Schema derivation builds its schemas as JSON values.
+serde_json.workspace = true
 # Hyperdrive H4 (#3321): the syntax check of a literal `Postgres` statement.
 sqlparser.workspace = true
 
