@@ -423,9 +423,11 @@ dependencies = [
  "bynk-testkit",
  "bynk-ts",
  "clap",
+ "proptest",
  "regex",
  "serde_json",
  "toml",
+ "url",
  "which",
  "xtask",
 ]

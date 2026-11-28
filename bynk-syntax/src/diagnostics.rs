@@ -2612,7 +2612,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.html.at_boundary",
-        blurb: "`Html` is markup the compiler checked, by its template's escaping. A decoded, stored or received one would skip that check, so a type that holds `Html` is not data at a boundary: it has no codec, and is refused as a request parameter and in an agent's `store`. Keep the text and build the markup where it is shown, or send `toString()` where markup must leave the service.",
+        blurb: "`Html` is markup the compiler checked, by its template's escaping, and `Href` is a URL checked where it was made. A decoded, stored or received one would skip that check, so a type that holds `Html` or `Href` is not data at a boundary: it has no codec, and is refused as a request parameter and in an agent's `store`. Keep the text, build the markup where it is shown and call `Href.of` on a URL read back, or send `toString()` where the value must leave the service.",
         example: "// t/page.bynk\nfn parse(s: String) -> Result[Card, DecodeError] {\n    Json.decode[Card](s)   // ✗ `Card` holds `Html`\n}\n\nfn show(c: Card) -> String {\n    c.body.toString()   // ✓\n}",
     },
     Explain {
@@ -5484,8 +5484,18 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "// t/page.bynk\nasset logo = \"assets/logo.svg\"\n\ntype Card = {\n    logo: String,   // ✗ also the asset `logo`\n    logoText: String,   // ✓\n}\n\n// embeds/page.html\n<p>\\(logo)</p>   // ✗ the field, or the asset?\n<p>\\(logoText)</p>   // ✓",
     },
     Explain {
+        code: "bynk.template.code_loading_not_asset",
+        blurb: "An attribute that loads code or a stylesheet into the page, such as `<script src>`, `<link rel=stylesheet href>`, `<object data>`, `<embed src>` or the `src` of an `<iframe>` whose `sandbox` does not isolate it, runs whatever it points at with the page's authority. Even an `Href` may name another site, so such an attribute takes only an asset of the service, as its whole value. Declare the file as an `asset` and name it in the placeholder.",
+        example: "// t/page.bynk\nasset app = \"assets/app.js\"\n\n// embeds/page.html\n<script src=\"/static/\\(name).js\"></script>   // ✗ a built path\n<script src=\"\\(app)\"></script>   // ✓ the asset",
+    },
+    Explain {
+        code: "bynk.template.conflicting_contexts",
+        blurb: "A field takes one type, and the whole value of a URL attribute takes an `Href`, which no other context takes, so a field used both as a whole URL and as text or another attribute's value can be neither. Use two fields, or `toString()` the `Href` into a `String` field.",
+        example: "// t/page.bynk\ntype Card = {\n    next: Href,\n    nextText: String,   // ✓\n}\n\n// embeds/page.html\n<a href=\"\\(next)\">\\(next)</a>   // ✗ a URL and text\n<a href=\"\\(next)\">\\(nextText)</a>   // ✓",
+    },
+    Explain {
         code: "bynk.template.context_type",
-        blurb: "Each context takes particular types. Element text takes a scalar (`String`, `Int`, `Float`, `Bool`, `Decimal`, `Duration`, `Instant` or a refinement of one), escaped as text, or `Html`, inserted as is; a quoted attribute value and the text of `<title>` take a scalar. Anything else, such as an `Option` or a record, has no text of its own. Give the field a type the context takes, deciding in Bynk what an absent value shows.",
+        blurb: "Each context takes particular types. Element text takes a scalar (`String`, `Int`, `Float`, `Bool`, `Decimal`, `Duration`, `Instant` or a refinement of one), escaped as text, or `Html`, inserted as is; a quoted attribute value and the text of `<title>` take a scalar. The whole value of a URL attribute such as `href` takes an `Href`, and only there; part of a URL, after a safe prefix such as `/items/`, takes a scalar, percent-encoded. Anything else, such as an `Option` or a record, has no text of its own. Give the field a type the context takes, deciding in Bynk what an absent value shows.",
         example: "// t/page.bynk\ntype Card = {\n    note: Option[String],   // ✗ an `Option` has no text\n    note: String,   // ✓\n}\n\n// embeds/page.html\n<p>\\(note)</p>   // ✗ element text takes a scalar or `Html`",
     },
     Explain {
@@ -5535,7 +5545,7 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.template.placeholder_position",
-        blurb: "A placeholder fills element text or a quoted attribute value, never the markup's structure: in a tag or attribute name it could make any element or attribute, and in a comment or a doctype it could end it early. Inside `<svg>` and `<math>` a browser parses by other rules, so a placeholder is refused anywhere there. Write the structure literally and put the value in text or a quoted attribute.",
+        blurb: "A placeholder fills element text or a quoted attribute value, never the markup's structure: in a tag or attribute name it could make any element or attribute, and in a comment or a doctype it could end it early. `<base>` changes how every relative URL after it is read, so it takes no placeholder either. Inside `<svg>` and `<math>` a browser parses by other rules, so a placeholder is refused anywhere there. Write the structure literally and put the value in text or a quoted attribute.",
         example: "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<h\\(level)>News</h1>   // ✗ a tag name\n<h1 class=\"level-\\(level)\">News</h1>   // ✓",
     },
     Explain {
@@ -5544,8 +5554,13 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "// t/page.bynk\ntemplate footer = \"embeds/page.html\"   // ✗\ntemplate footer: Footer = \"embeds/page.html\"   // ✓\n\n// embeds/page.html\n<p>\\(year)</p>   // ✗ nothing fills it",
     },
     Explain {
+        code: "bynk.template.srcset",
+        blurb: "`srcset` and `imagesrcset` hold a list of URLs, each followed by a size, separated by commas, so a value could add a URL of its own. A template has no type for that list, so it refuses a placeholder there. Write the list literally, or use `src` with an `Href`.",
+        example: "// embeds/page.html\n<img alt=\"\" srcset=\"\\(small) 1x, \\(large) 2x\">   // ✗ a list a value could extend\n<img alt=\"\" src=\"\\(photo)\">   // ✓ an `Href`",
+    },
+    Explain {
         code: "bynk.template.unknown_placeholder",
-        blurb: "Every `\\(name)` in a template must name a field of the record the template declares; the nearest field is suggested. An asset's name fills only a code-loading attribute, such as `<script src>`, so elsewhere it is an unknown placeholder too. Correct the name, or add the field.",
+        blurb: "Every `\\(name)` in a template must name a field of the record the template declares; the nearest field is suggested. An asset's name fills only a code-loading attribute, such as `<script src>`, so elsewhere it is an unknown placeholder too: in `<a href>`, pass `Href.asset(a)` as a field. Correct the name, or add the field.",
         example: "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<h1>\\(titel)</h1>   // ✗ no field `titel`\n<h1>\\(title)</h1>   // ✓",
     },
     Explain {
@@ -5555,13 +5570,18 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.template.unsupported_markup",
-        blurb: "The compiler tokenises a template as a browser does and refuses what it does not model, rather than guessing: a repeated attribute (a browser keeps the first), a `<` in an attribute name, an unclosed comment, a `</script` that is not the end tag, a URL attribute, which will take a checked URL. Each of these changes where a value would land. Write the markup the way a browser reads it without recovering.",
+        blurb: "The compiler tokenises a template as a browser does and refuses what it does not model, rather than guessing: a repeated attribute (a browser keeps the first), a `<` in an attribute name, an unclosed comment, a `</script` that is not the end tag. Each of these changes where a value would land. Write the markup the way a browser reads it without recovering.",
         example: "// embeds/page.html\n<p class=\"lead\" class=\"wide\">Hi</p>   // ✗ `class` twice\n<p class=\"lead wide\">Hi</p>   // ✓",
     },
     Explain {
         code: "bynk.template.unused_field",
         blurb: "A template's fields record is its whole contract: every field reaches the page, so a field no placeholder uses is a mistake on one side or the other. Add the placeholder to the template, or remove the field.",
         example: "// t/page.bynk\ntype Card = {\n    title: String,\n    subtitle: String,   // ✗ no `\\(subtitle)` in the template\n}\n\ntemplate card: Card = \"embeds/page.html\"   // ✗\n\n// embeds/page.html\n<h1>\\(title)</h1>\n<h2>\\(subtitle)</h2>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.url_prefix",
+        blurb: "A URL attribute takes an `Href` as its whole value, or a scalar after literal text that fixes the scheme and the host: `/` (not `//` or `/\\`), `./`, `?`, `#`, or `https://` with a host and then `/`, `?` or `#`. The text is read as a browser reads it, with character references decoded and tabs and newlines removed. Anything else lets a value choose where the link goes. After an `Href` only literal `?…` or `#…` may follow, with no other placeholder.",
+        example: "// embeds/page.html\n<a href=\"https://\\(host)/\">Home</a>   // ✗ the value chooses the host\n<a href=\"//\\(path)\">Item</a>   // ✗ `//` starts a host\n<a href=\"/items/\\(id)\">Item</a>   // ✓ percent-encoded after `/items/`",
     },
     Explain {
         code: "bynk.test.actor_identity_required",
@@ -9498,7 +9518,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.html.at_boundary",
-        "A type that is or holds `Html` is decoded, stored, received or sent (#3927).",
+        "A type that is or holds `Html` or `Href` is decoded, stored, received or sent (#3927).",
     ),
     d(
         "bynk.html.no_constructor",
@@ -11473,6 +11493,14 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A template placeholder's name is both a field and an asset in scope (#3927).",
     ),
     d(
+        "bynk.template.code_loading_not_asset",
+        "A template's code-loading attribute (`<script src>`, a stylesheet `<link href>`, `<object data>`, `<embed src>`, an unisolated `<iframe src>`) holds something other than one asset as its whole value (#3927).",
+    ),
+    d(
+        "bynk.template.conflicting_contexts",
+        "A template field is the whole value of a URL attribute in one place and text or another attribute's value in another (#3927).",
+    ),
+    d(
         "bynk.template.context_type",
         "A template field's type is not one its placeholder's context accepts (#3927).",
     ),
@@ -11514,7 +11542,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.template.placeholder_position",
-        "A template placeholder is in a tag or attribute name, a comment, a doctype, CDATA, or inside `<svg>` or `<math>` (#3927).",
+        "A template placeholder is in a tag or attribute name, a comment, a doctype, CDATA, a `<base>` attribute, or inside `<svg>` or `<math>` (#3927).",
     ),
     d(
         "bynk.template.placeholder_without_fields",
@@ -11523,6 +11551,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.template.secret_placeholder",
         "A secret kind (`Secret`, `Authorization`, `ApiKeyValue`) reaches a template placeholder or fields type (#3927).",
+    ),
+    d(
+        "bynk.template.srcset",
+        "A template placeholder is in `srcset` or `imagesrcset` (#3927).",
     ),
     d(
         "bynk.template.unknown_placeholder",
@@ -11539,6 +11571,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.template.unused_field",
         "A template's fields record has a field no placeholder uses (#3927).",
+    ),
+    d(
+        "bynk.template.url_prefix",
+        "A template placeholder in a URL attribute follows literal text that leaves the scheme or host open, or text after an `Href` does not start with `?` or `#` (#3927).",
     ),
     dg(
         "bynk.test.actor_identity_required",

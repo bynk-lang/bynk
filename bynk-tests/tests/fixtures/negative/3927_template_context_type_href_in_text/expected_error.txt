@@ -1,0 +1,2 @@
+bynk.template.context_type an `Href` can only be the whole value of a URL attribute
+# exact

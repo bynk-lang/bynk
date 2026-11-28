@@ -43,6 +43,9 @@ xtask = { path = "../xtask" }
 bynk-syntax.workspace = true
 bynk-check.workspace = true
 regex.workspace = true
+# #3927: the WHATWG URL parser and generated strings, for `Href.of`'s property test.
+url.workspace = true
+proptest.workspace = true
 bynk-fmt.workspace = true
 which.workspace = true
 bynk-ide.workspace = true

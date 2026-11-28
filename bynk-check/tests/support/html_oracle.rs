@@ -26,6 +26,20 @@ pub fn escape_attr(s: &str) -> String {
         .replace('`', "&#96;")
 }
 
+/// `percentEncode()`, as `bynk.url` writes it: every byte but `A–Z a–z 0–9 - . _ ~`
+/// as `%XX`.
+pub fn percent_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// The values the property fills each placeholder with: each tries to leave its context.
 pub const ADVERSARIAL: &[&str] = &[
     "</title></textarea><script>alert(1)</script>",
@@ -143,7 +157,9 @@ fn expected_place(found: &Found, context: &Context) -> bool {
         Context::Rcdata { element } => {
             found.attr.is_none() && found.html_ns && found.element == *element
         }
-        Context::Attr { element, attr } => {
+        Context::Attr { element, attr }
+        | Context::Url { element, attr, .. }
+        | Context::CodeLoading { element, attr } => {
             found.html_ns && found.element == *element && found.attr.as_deref() == Some(attr)
         }
     }
@@ -165,7 +181,10 @@ const IGNORABLE: &[&str] = &[
 /// attributes and all, so a value can appear twice, each time in its own context.
 fn acceptable(found: &[Found], context: &Context) -> bool {
     if found.is_empty() {
-        return matches!(context, Context::Attr { element, .. } if IGNORABLE.contains(&element.as_str()));
+        return matches!(context,
+            Context::Attr { element, .. }
+            | Context::Url { element, .. }
+            | Context::CodeLoading { element, .. } if IGNORABLE.contains(&element.as_str()));
     }
     found.iter().all(|f| expected_place(f, context))
 }
@@ -188,7 +207,10 @@ fn fill(text: &str, value: &dyn Fn(usize) -> String) -> Option<(String, Vec<Cont
         if let Some(c) = contexts.get(n) {
             let v = value(n);
             out.push_str(&match c {
-                Context::Attr { .. } => escape_attr(&v),
+                Context::Attr { .. }
+                | Context::Url { whole: true, .. }
+                | Context::CodeLoading { .. } => escape_attr(&v),
+                Context::Url { whole: false, .. } => escape_attr(&percent_encode(&v)),
                 _ => escape_text(&v),
             });
         }
@@ -229,6 +251,11 @@ pub fn check(text: &str) -> Result<bool, String> {
         }
         for (n, context) in contexts.iter().enumerate() {
             let whole = format!("{}{bad}{}", marker(n), marker(n));
+            // A value after a URL prefix is percent-encoded before it is escaped.
+            let whole = match context {
+                Context::Url { whole: false, .. } => percent_encode(&whole),
+                _ => whole,
+            };
             let mut found = Vec::new();
             find(&dom.document, &whole, None, &mut found);
             if !acceptable(&found, context) {

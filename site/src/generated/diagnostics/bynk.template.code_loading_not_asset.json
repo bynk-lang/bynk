@@ -1,0 +1,10 @@
+{
+  "blurb": "An attribute that loads code or a stylesheet into the page, such as `<script src>`, `<link rel=stylesheet href>`, `<object data>`, `<embed src>` or the `src` of an `<iframe>` whose `sandbox` does not isolate it, runs whatever it points at with the page's authority. Even an `Href` may name another site, so such an attribute takes only an asset of the service, as its whole value. Declare the file as an `asset` and name it in the placeholder.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.template.code_loading_not_asset",
+  "constructs": [],
+  "example": "// t/page.bynk\nasset app = \"assets/app.js\"\n\n// embeds/page.html\n<script src=\"/static/\\(name).js\"></script>   // ✗ a built path\n<script src=\"\\(app)\"></script>   // ✓ the asset",
+  "severity": "error",
+  "summary": "A template's code-loading attribute (`<script src>`, a stylesheet `<link href>`, `<object data>`, `<embed src>`, an unisolated `<iframe src>`) holds something other than one asset as its whole value (#3927)."
+}

@@ -1649,6 +1649,7 @@ pub const BUILTIN_GATED: &[(&str, &str)] = &[
     // `bynk.html.typed`, promoted as a unit. The `template` declaration is checked under the
     // synthetic path `bynk.html.typed.template`, which the gate covers.
     ("bynk.html.Html", "bynk.html.typed"),
+    ("bynk.html.Href", "bynk.html.typed"),
     ("bynk.html.typed.template", "bynk.html.typed"),
 ];
 

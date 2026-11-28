@@ -3311,6 +3311,23 @@ and in an agent's `store` (`bynk.html.at_boundary`). Naming `Html`, or declaring
 without the gate is `bynk.stability.experimental`. `escapeText` and `escapeAttr` keep their
 names and behaviour, and need no gate.
 
+`bynk.html` also declares `Href`, under the same gate: a URL a page may link to or load, the
+whole value of a template's `href`, `src` or other URL attribute. It is checked once, where it is
+made, so `javascript:` and every scheme but `http`, `https`, `mailto` and `tel` never reach a page.
+
+| Operation | Type | |
+| --- | --- | --- |
+| `Href.of(s)` | `Option[Href]` | `None` for any ASCII control character, space or backslash, another scheme, or a leading `//` |
+| `Href.asset(a)` | `Href` | the URL of an asset the service serves |
+| `Href.fromUrl(u)` | `Option[Href]` | a `bynk.url` `Url`, formatted and checked as `Href.of` checks it |
+| `Href.root()` | `Href` | `/` |
+| `h.toString()` | `String` | the URL, for a test, a log line or another kind of body |
+
+`Href.of` checks the string the browser will see, and neither decodes nor re-encodes it, so
+`javascript%3Aalert(1)` is a path on the page's own origin, as the browser reads it. Like `Html`,
+`Href` is not data (`bynk.html.at_boundary`): store the `String`, and call `Href.of` when it is
+read back.
+
 ### `If-Range`: `bynk.range`
 
 `uses bynk.range` brings in `ifRangeHolds(ifRange: Option[String], etag: String) -> Bool` (#4466), pure

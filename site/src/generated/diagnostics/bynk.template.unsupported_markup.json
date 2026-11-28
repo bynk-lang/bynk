@@ -1,5 +1,5 @@
 {
-  "blurb": "The compiler tokenises a template as a browser does and refuses what it does not model, rather than guessing: a repeated attribute (a browser keeps the first), a `<` in an attribute name, an unclosed comment, a `</script` that is not the end tag, a URL attribute, which will take a checked URL. Each of these changes where a value would land. Write the markup the way a browser reads it without recovering.",
+  "blurb": "The compiler tokenises a template as a browser does and refuses what it does not model, rather than guessing: a repeated attribute (a browser keeps the first), a `<` in an attribute name, an unclosed comment, a `</script` that is not the end tag. Each of these changes where a value would land. Write the markup the way a browser reads it without recovering.",
   "category": "Other",
   "categoryAnchor": "other",
   "code": "bynk.template.unsupported_markup",

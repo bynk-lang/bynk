@@ -443,6 +443,8 @@ mod system {
     mod header_question_lint;
     #[path = "history_behaviour.rs"]
     mod history_behaviour;
+    #[path = "href_whatwg.rs"]
+    mod href_whatwg;
     #[path = "http_authenticated_cache.rs"]
     mod http_authenticated_cache;
     #[path = "http_caching_behaviour.rs"]

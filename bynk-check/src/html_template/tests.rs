@@ -153,18 +153,173 @@ fn c11_code_attributes() {
     );
 }
 
-#[test]
-fn url_attributes_are_not_ordinary_attributes() {
-    for t in [
-        "<a href=\"\\(h)\">",
-        "<img src=\"\\(h)\">",
-        "<form action=\"/x/\\(h)\">",
-        "<img data-src=\"\\(h)\">",
-        "<img srcset=\"\\(h)\">",
-        "<base target=\"\\(h)\">",
-    ] {
-        assert_eq!(only(t), Err(tokeniser::Kind::Unsupported), "{t}");
+fn url(element: &str, attr: &str, whole: bool) -> Context {
+    Context::Url {
+        element: element.into(),
+        attr: attr.into(),
+        whole,
     }
+}
+
+fn code(element: &str, attr: &str) -> Context {
+    Context::CodeLoading {
+        element: element.into(),
+        attr: attr.into(),
+    }
+}
+
+#[test]
+fn c5_whole_url() {
+    assert_eq!(only("<a href=\"\\(h)\">"), Ok(url("a", "href", true)));
+    assert_eq!(only("<img src='\\(h)'>"), Ok(url("img", "src", true)));
+    assert_eq!(
+        only("<form action=\"\\(h)\">"),
+        Ok(url("form", "action", true))
+    );
+    assert_eq!(
+        only("<button formaction=\"\\(h)\">"),
+        Ok(url("button", "formaction", true))
+    );
+    assert_eq!(
+        only("<img data-src=\"\\(h)\">"),
+        Ok(url("img", "data-src", true))
+    );
+    // Surrounding spaces are stripped by the URL parser.
+    assert_eq!(only("<a href=\" \\(h) \">"), Ok(url("a", "href", true)));
+    // Only a literal query or fragment may follow an `Href`.
+    assert_eq!(
+        only("<a href=\"\\(h)#reviews\">"),
+        Ok(url("a", "href", true))
+    );
+    assert_eq!(only("<a href=\"\\(h)?tab=1\">"), Ok(url("a", "href", true)));
+    for t in [
+        "<a href=\"\\(h)/x\">",
+        "<a href=\"\\(h):x\">",
+        "<a href=\"\\(h)&#47;x\">",
+    ] {
+        assert_eq!(only(t), Err(Kind::UrlPrefix), "{t}");
+    }
+    assert_eq!(
+        judge("<a href=\"\\(base)/\\(path)\">").0,
+        vec![Err(Kind::UrlPrefix), Err(Kind::UrlPrefix)]
+    );
+    assert_eq!(
+        judge("<a href=\"\\(h)?q=\\(x)\">").0,
+        vec![Err(Kind::UrlPrefix), Err(Kind::UrlPrefix)]
+    );
+}
+
+#[test]
+fn c6_partial_url() {
+    for t in [
+        "<a href=\"/orders/\\(id)\">",
+        "<a href=\"/\\(id)\">",
+        "<a href=\"./\\(id)\">",
+        "<a href=\"?q=\\(id)\">",
+        "<a href=\"#\\(id)\">",
+        "<a href=\"https://example.com/u/\\(id)\">",
+        "<a href=\"HTTP://example.com?q=\\(id)\">",
+        "<a href=\"/search?q=a&amp;page=\\(id)\">",
+        "<a href=\"/a?x=1&y=\\(id)\">",
+    ] {
+        assert_eq!(only(t), Ok(url("a", "href", false)), "{t}");
+    }
+    assert_eq!(
+        judge("<a href=\"/u/\\(a)/\\(b)/edit\">").0,
+        vec![Ok(url("a", "href", false)), Ok(url("a", "href", false))]
+    );
+    for t in [
+        "<a href=\"https://\\(x)\">",
+        "<a href=\"https://example.com\\(x)\">",
+        "<a href=\"//\\(x)\">",
+        "<a href=\"/&#47;\\(x)\">",
+        "<a href=\"/&#92;\\(x)\">",
+        "<a href=\"/&sol;\\(x)\">",
+        "<a href=\"/\n/\\(x)\">",
+        "<a href=\"/\t/\\(x)\">",
+        "<a href=\" //\\(x)\">",
+        "<a href=\"javascript:\\(x)\">",
+        "<a href=\"ftp://h/\\(x)\">",
+        "<a href=\"x\\(x)\">",
+        "<a href=\"../\\(x)\">",
+    ] {
+        assert_eq!(only(t), Err(Kind::UrlPrefix), "{t:?}");
+    }
+}
+
+#[test]
+fn c7_code_loading() {
+    assert_eq!(
+        only("<script src=\"\\(app)\"></script>"),
+        Ok(code("script", "src"))
+    );
+    assert_eq!(
+        only("<link rel=\"stylesheet\" href=\"\\(css)\">"),
+        Ok(code("link", "href"))
+    );
+    assert_eq!(only("<link href=\"\\(css)\">"), Ok(code("link", "href")));
+    assert_eq!(
+        only("<link rel=\"alternate stylesheet\" href=\"\\(css)\">"),
+        Ok(code("link", "href"))
+    );
+    assert_eq!(
+        only("<object data=\"\\(x)\"></object>"),
+        Ok(code("object", "data"))
+    );
+    assert_eq!(only("<embed src=\"\\(x)\">"), Ok(code("embed", "src")));
+    // A navigational `rel` makes `<link href>` an ordinary URL.
+    assert_eq!(
+        only("<link rel=\"canonical\" href=\"\\(h)\">"),
+        Ok(url("link", "href", true))
+    );
+    assert_eq!(
+        only("<link href=\"\\(h)\" REL=\"Alternate Icon\">"),
+        Ok(url("link", "href", true))
+    );
+    for t in [
+        "<script src=\"/static/\\(name).js\"></script>",
+        "<script src=\"\\(a)\\(b)\"></script>",
+        "<link rel=\"stylesheet\" href=\"/css/\\(x)\">",
+        "<script src=\"\\(app)?v=1\"></script>",
+    ] {
+        assert_eq!(judge(t).0[0], Err(Kind::CodeLoadingNotAsset), "{t}");
+    }
+}
+
+#[test]
+fn iframe_src_is_pinned_in_four_cases() {
+    // No `sandbox`: code-loading.
+    assert_eq!(
+        only("<iframe src=\"\\(x)\"></iframe>"),
+        Ok(code("iframe", "src"))
+    );
+    // A literal `sandbox` that isolates: an ordinary URL.
+    assert_eq!(
+        only("<iframe src=\"\\(x)\" sandbox=\"allow-forms\"></iframe>"),
+        Ok(url("iframe", "src", true))
+    );
+    assert_eq!(
+        only("<iframe sandbox src=\"\\(x)\"></iframe>"),
+        Ok(url("iframe", "src", true))
+    );
+    // Scripts and the same origin together give no isolation: code-loading.
+    assert_eq!(
+        only("<iframe src=\"\\(x)\" sandbox=\"allow-scripts allow-same-origin\"></iframe>"),
+        Ok(code("iframe", "src"))
+    );
+    // A placeholder in `sandbox` is refused, and makes `src` code-loading.
+    assert_eq!(
+        judge("<iframe src=\"\\(x)\" sandbox=\"\\(s)\"></iframe>").0,
+        vec![Ok(code("iframe", "src")), Err(Kind::InCodeAttribute)]
+    );
+}
+
+#[test]
+fn c12_srcset_and_base() {
+    assert_eq!(only("<img srcset=\"\\(h)\">"), Err(Kind::Srcset));
+    assert_eq!(only("<link imagesrcset=\"\\(h)\">"), Err(Kind::Srcset));
+    assert_eq!(only("<base href=\"\\(h)\">"), Err(Kind::Position));
+    assert_eq!(only("<base target=\"\\(h)\">"), Err(Kind::Position));
 }
 
 #[test]
@@ -327,7 +482,9 @@ fn line_breaks_are_normalised_before_tokenising() {
             only(&t("<a href=\"x\"|onclick=\"\\(a)\">")),
             Err(Kind::InCodeAttribute)
         );
-        assert_eq!(only(&t("<a x|href=\"\\(a)\">")), Err(Kind::Unsupported));
+        // The attribute is `href`, a URL attribute, not `x\rhref`.
+        assert_eq!(only(&t("<a x|href=\"\\(a)\">")), Ok(url("a", "href", true)));
+        assert_eq!(only(&t("<a href=\"/|/\\(a)\">")), Err(Kind::UrlPrefix));
         assert_eq!(
             only(&t("<title|>\\(a)</title>")),
             Ok(Context::Rcdata {

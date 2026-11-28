@@ -132,15 +132,29 @@ fn render(title: String) -> Html {
   | Element text | a scalar (`String`, `Int`, `Float`, `Bool`, `Decimal`, `Duration`, `Instant`, or a refinement of one), or `Html` | the scalar escaped with `escapeText`; `Html` as is |
   | Text of `<title>` or `<textarea>` | a scalar | escaped with `escapeText`; `Html` is `bynk.template.html_in_rcdata` |
   | A quoted attribute value, either quote | a scalar | escaped with `escapeAttr` |
+  | The whole value of a URL attribute (`href`, `src`, `action`, `formaction`, `poster` and the rest) | an `Href` | escaped with `escapeAttr`; anything else is `bynk.template.context_type` |
+  | Part of a URL attribute, after a safe prefix (`/items/\(id)`, `?q=\(term)`, `#\(anchor)`) | a scalar | percent-encoded, then escaped with `escapeAttr` |
+  | A code-loading attribute (`<script src>`, a stylesheet `<link href>`, `<object data>`, `<embed src>`, an unisolated `<iframe src>`) | an asset, as the whole value | the asset's URL; anything else is `bynk.template.code_loading_not_asset` |
+  | `srcset` or `imagesrcset` | nothing | `bynk.template.srcset` |
   | An unquoted attribute value | nothing | `bynk.template.unquoted_attribute`: quote it |
   | Inside `<script>` | nothing | `bynk.template.placeholder_in_script` |
   | Inside `<style>`, or a `style` attribute | nothing | `bynk.template.placeholder_in_style` |
   | An `on*` handler, `srcdoc`, `<meta content>` beside `http-equiv`, or an attribute that decides how the element is read (`<script type>`, `<link rel>`, `<iframe sandbox>`) | nothing | `bynk.template.placeholder_in_code_attribute` |
-  | A tag or attribute name, a comment, a doctype, or anywhere inside `<svg>` or `<math>` | nothing | `bynk.template.placeholder_position` |
+  | A tag or attribute name, a comment, a doctype, an attribute of `<base>`, or anywhere inside `<svg>` or `<math>` | nothing | `bynk.template.placeholder_position` |
   | Inside `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`, `<noscript>`, or after `<plaintext>` | nothing | `bynk.template.placeholder_in_raw_text` |
 
-  A URL attribute (`href`, `src`, `action` and the rest) takes no placeholder
-  yet (`bynk.template.unsupported_markup`); write the URL literally. A field
+  A URL is checked once, where it is made, as an `Href` (below). A partial
+  URL's literal prefix is read as a browser reads it, with character
+  references decoded and tabs and newlines removed, and must fix the scheme
+  and the host: `/` (not `//` or `/\`), `./`, `?`, `#`, or `http://` or
+  `https://` with a host and then `/`, `?` or `#`
+  (`bynk.template.url_prefix`). After an `Href` that starts a value only
+  literal `?…` or `#…` may follow, with no other placeholder. A `<link>`
+  whose every `rel` is navigational (`canonical`, `alternate`, `icon`,
+  `prev`, `next`, `author`, `license`) and an `<iframe>` whose literal
+  `sandbox` does not grant both `allow-scripts` and `allow-same-origin` are
+  ordinary URL attributes. A field used as a whole URL and anywhere else is
+  `bynk.template.conflicting_contexts`. A field
   whose type a context does not take, such as an `Option`, is
   `bynk.template.context_type`, and a secret (`Secret`, `Authorization`,
   `ApiKeyValue`) is `bynk.template.secret_placeholder` in every context.
@@ -157,10 +171,18 @@ fn render(title: String) -> Html {
   declaration, in the terminal and in the editor.
 - **No constructor.** A string never becomes `Html` unchecked: `Html.of` is
   `bynk.html.no_constructor`. Pass text as a `String` field instead.
-- **Not data.** `Html`, and any type that holds one, has no codec and is
-  refused as a request parameter and in an agent's `store`
-  (`bynk.html.at_boundary`): a template's escaping would be skipped by markup
-  from outside.
+- **`Href`.** A URL a page may link to or load. `Href.of(s)` is `Some` only
+  for `http`, `https`, `mailto` and `tel` URLs, in any case, and for relative
+  references that do not start with `//`; any ASCII control character, space
+  or backslash refuses the string, since a browser strips or rewrites them.
+  `Href.asset(a)` is an asset's URL, `Href.fromUrl(u)` checks a `bynk.url`
+  `Url` the same way, `Href.root()` is `/`, and `h.toString()` gives the URL
+  back.
+- **Not data.** `Html` and `Href`, and any type that holds one, have no codec
+  and are refused as a request parameter and in an agent's `store`
+  (`bynk.html.at_boundary`): a template's escaping, or `Href`'s check, would
+  be skipped by a value from outside. Store the `String`, and call `Href.of`
+  on it when it is read back.
 
 A template compiles to a function of its fields that joins the file's text
 with each escaped value: the page is built from strings, with no HTML parser

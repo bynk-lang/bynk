@@ -1,0 +1,6 @@
+[project]
+name = "href-at-boundary"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.html.typed"]

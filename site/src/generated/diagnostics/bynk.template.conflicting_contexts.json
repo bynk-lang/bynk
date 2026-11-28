@@ -1,0 +1,10 @@
+{
+  "blurb": "A field takes one type, and the whole value of a URL attribute takes an `Href`, which no other context takes, so a field used both as a whole URL and as text or another attribute's value can be neither. Use two fields, or `toString()` the `Href` into a `String` field.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.template.conflicting_contexts",
+  "constructs": [],
+  "example": "// t/page.bynk\ntype Card = {\n    next: Href,\n    nextText: String,   // ✓\n}\n\n// embeds/page.html\n<a href=\"\\(next)\">\\(next)</a>   // ✗ a URL and text\n<a href=\"\\(next)\">\\(nextText)</a>   // ✓",
+  "severity": "error",
+  "summary": "A template field is the whole value of a URL attribute in one place and text or another attribute's value in another (#3927)."
+}

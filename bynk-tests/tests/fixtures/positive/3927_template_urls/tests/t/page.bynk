@@ -1,0 +1,48 @@
+// #3927 (typed HTML, slice 2): the unit suite. Each URL context's fixture of §5.2: C5 takes an
+// `Href`, which `Href.of` checks; C6 percent-encodes a scalar after a safe prefix; C7 fills a
+// code-loading attribute with an asset's URL; and `<iframe src>` is C5 only with an isolating
+// literal `sandbox`.
+suite t.page {
+  case "C5: an Href is the whole value, escaped for an attribute" {
+    let page = render("/next?a=1&b=2", "7")
+    expect page.contains("<a href=\"/next?a=1&amp;b=2\">next</a>")
+    expect page.contains("<a href=\"/next?a=1&amp;b=2#reviews\">reviews</a>")
+    expect page.contains("<link rel=\"canonical\" href=\"/\">")
+  }
+  case "C5: Href.of refuses javascript: and the other schemes" {
+    expect render("javascript:alert(1)", "7") == "refused"
+    expect !accepts("JavaScript:alert(1)")
+    expect !accepts("data:text/html,x")
+    expect !accepts("vbscript:x")
+    expect !accepts("java\tscript:x")
+    expect !accepts("//evil.example")
+    expect !accepts("/\\evil.example")
+    expect !accepts(" javascript:x")
+    expect accepts("https://example.com/a")
+    expect accepts("MAILTO:a@example.com")
+    expect accepts("tel:+441234")
+    expect accepts("javascript%3Aalert(1)")
+    expect accepts("%6Aavascript:alert(1)")
+    expect accepts("/a/b:c")
+  }
+  case "C6: a scalar after a prefix is percent-encoded" {
+    let page = render("/n", "a/../b?x#y")
+    expect page.contains("<a href=\"/orders/a%2F..%2Fb%3Fx%23y\">order</a>")
+    expect page.contains("<a href=\"/search?q=a&amp;page=2\">page</a>")
+    expect page.contains("<a href=\"https://example.com/users/a%2F..%2Fb%3Fx%23y\">profile</a>")
+  }
+  case "C6: a dot segment is the known limit of percent-encoding" {
+    expect render("/n", "..").contains("<a href=\"/orders/..\">order</a>")
+  }
+  case "C7: a code-loading attribute takes an asset's URL" {
+    let page = render("/n", "7")
+    expect page.contains("<script src=\"/_assets/app.")
+    expect page.contains("<link rel=\"stylesheet\" href=\"/_assets/site.")
+    expect page.contains("<iframe src=\"/_assets/app.")
+  }
+  case "C5 in a form, a button and an isolating iframe" {
+    let page = render("/n", "7")
+    expect page.contains("<form action=\"/n\"><button formaction=\"/n\">go</button></form>")
+    expect page.contains("<iframe src=\"/n\" sandbox=\"allow-forms\"></iframe>")
+  }
+}

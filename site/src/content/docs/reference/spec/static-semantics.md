@@ -4062,6 +4062,23 @@ item `bynk.html.typed.template`, and `bynk.html.Html` for the type).
   - the text of `<title>` or `<textarea>` (C2) takes a scalar, escaped with `escapeText`; an
     `Html` value is `bynk.template.html_in_rcdata`;
   - a quoted value of an ordinary attribute (C3) takes a scalar, escaped with `escapeAttr`;
+  - the whole quoted value of a URL attribute (C5) takes an `Href`, escaped with
+    `escapeAttr`, and MAY be followed only by literal text that starts with `?` or `#`, with
+    no other placeholder (`bynk.template.url_prefix`). A placeholder after literal text in a
+    URL attribute (C6) takes a scalar, percent-encoded and then escaped with `escapeAttr`; the
+    text before it, with character references decoded, tab, LF and CR removed and leading C0
+    controls and spaces stripped, MUST start with `/` but not `//` or `/\`, `./`, `?`, `#`,
+    or `http://` or `https://` followed by a non-empty host and `/`, `?` or `#`
+    (`bynk.template.url_prefix`). An `Href` in any other context is
+    `bynk.template.context_type`, and a field that is both a C5 placeholder and any other is
+    `bynk.template.conflicting_contexts`;
+  - a code-loading attribute (C7) — `<script src>`, `<object data>`, `<embed src>`, `<link
+    href>` unless every `rel` token is `canonical`, `alternate`, `icon`, `prev`, `next`,
+    `author` or `license`, and `<iframe src>` unless a literal `sandbox` does not grant both
+    `allow-scripts` and `allow-same-origin` — takes one placeholder as its whole value, naming
+    an asset in scope, which is written as the asset's URL
+    (`bynk.template.code_loading_not_asset`); a name that is not an asset there is
+    `bynk.template.unknown_placeholder` only when it names no field;
   - every other context takes nothing: an unquoted value (C4,
     `bynk.template.unquoted_attribute`), `<script>` (C8,
     `bynk.template.placeholder_in_script`), `<style>` or a `style` attribute (C10,
@@ -4069,11 +4086,11 @@ item `bynk.html.typed.template`, and `bynk.html.Html` for the type).
     beside `http-equiv`, or an attribute whose literal value decides how its element is read
     (`<script type>`, `<script language>`, `<meta http-equiv>`, `<meta charset>`,
     `<link rel>`, `<iframe sandbox>`) (C11, `bynk.template.placeholder_in_code_attribute`), a
-    tag or attribute name, a comment, a doctype, CDATA or anything inside foreign content
-    (C13, `bynk.template.placeholder_position`), the text of `<xmp>`, `<iframe>`,
+    tag or attribute name, a comment, a doctype, CDATA, any attribute of `<base>` or anything
+    inside foreign content (C13, `bynk.template.placeholder_position`), `srcset` or
+    `imagesrcset` (C12, `bynk.template.srcset`), the text of `<xmp>`, `<iframe>`,
     `<noembed>`, `<noframes>` or `<noscript>`, or after `<plaintext>` (C14,
-    `bynk.template.placeholder_in_raw_text`), a URL attribute, `srcset`, `imagesrcset` or any
-    attribute of `<base>` (`bynk.template.unsupported_markup`, until `Href`), and a
+    `bynk.template.placeholder_in_raw_text`), and a
     placeholder that continues a character reference or could complete an end tag
     (`bynk.template.unsupported_markup`).
   A field of a secret kind is `bynk.template.secret_placeholder` in every context; any other
@@ -4085,8 +4102,13 @@ of its fields record returning `Html`, the file's text with each placeholder rep
 field's escaped text; one with no fields as an exported `Html` constant.
 
 `Html` is `bynk.html`'s opaque type, known by its declaration, never by its name. Outside
-`bynk.html` it has no constructor: `Html.of` is `bynk.html.no_constructor`. A type that
-is or holds `Html` MUST NOT be a request parameter, an agent `store` field, a cross-context
+`bynk.html` it has no constructor: `Html.of` is `bynk.html.no_constructor`. `Href`, also
+`bynk.html`'s and gated as `bynk.html.Href`, is made only by `Href.of(s: String) ->
+Option[Href]`, which is `Some` exactly when `s` holds no character at or below U+0020, no
+U+007F and no `\`, and either has a scheme (`[A-Za-z][A-Za-z0-9+.-]*:`) that is `http`,
+`https`, `mailto` or `tel` in any case, or has none and does not start with `//`; by
+`Href.asset(a)`, `Href.fromUrl(u)` (`Href.of` of the formatted `Url`) and `Href.root()`. A
+type that is or holds `Html` or `Href` MUST NOT be a request parameter, an agent `store` field, a cross-context
 signature or a codec's subject (`bynk.html.at_boundary`).
 
 ## §5.12b Named constants {#constants}
