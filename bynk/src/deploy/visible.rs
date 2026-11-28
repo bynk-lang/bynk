@@ -27,6 +27,14 @@ pub(crate) const VISIBILITY_PACING: Pacing = Pacing {
     timeout: Duration::from_secs(30),
 };
 
+/// No wait: one look, then give up. For a test that reaches the give-up path without sleeping.
+#[cfg(test)]
+pub(crate) const NO_WAIT: Pacing = Pacing {
+    first: Duration::ZERO,
+    longest: Duration::ZERO,
+    timeout: Duration::ZERO,
+};
+
 /// Ask `seen` until it answers `true`, sleeping between asks with `sleep` as `pacing` says:
 /// `Ok(true)` once seen, `Ok(false)` when `pacing.timeout` of sleeping has passed without it, and
 /// the first error `seen` returns. The time counted is the time slept, so a test's `sleep`

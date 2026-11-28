@@ -565,10 +565,7 @@ fn deploy(
     }
 
     let api = Account::new(Wrangler::new(&probe.provenance, project_root));
-    let tools = Tools {
-        api: &api,
-        project_root,
-    };
+    let tools = Tools::new(&api, project_root);
     // Slice 5, DECISION B: the account's live KV ids, read once per run.
     let live_kv = Kv::read_live(
         tools,
