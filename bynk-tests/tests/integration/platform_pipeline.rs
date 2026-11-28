@@ -224,6 +224,14 @@ fn a_queue_entry_routes_a_delivery_in_a_named_environment() {
         .output();
     let _ = std::fs::remove_dir_all(&dir);
     match run {
+        // `--experimental-strip-types` needs Node 22.6; an older node says so and the check is skipped.
+        Ok(out)
+            if !out.status.success()
+                && String::from_utf8_lossy(&out.stderr).contains("bad option")
+                && std::env::var_os("BYNK_REQUIRE_TSC").is_none() =>
+        {
+            eprintln!("skipped: this node cannot strip types");
+        }
         Ok(out) => assert!(
             out.status.success(),
             "the emitted helper misroutes: {}",

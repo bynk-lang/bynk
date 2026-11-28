@@ -1235,6 +1235,30 @@ mod tests {
         );
     }
 
+    /// #4643: the group routes a delivery to the declared queue it is for, over every member's queues, so
+    /// a member's queue is not lost under `--env`, where `batch.queue` is `<queue>-<env>`.
+    #[test]
+    fn the_dispatcher_routes_over_every_members_queues() {
+        let mut a = member("app.a");
+        a.queues = vec!["jobs".into()];
+        let mut b = member("app.b");
+        b.queues = vec!["jobs-high".into(), "mail".into()];
+        let members = [a, b];
+        let text = printed(&entry_of(&members));
+        assert!(
+            text.contains(
+                "switch (__bynkQueueRoute(batch.queue, [\"jobs\", \"jobs-high\", \"mail\"])) {"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("function __bynkQueueRoute("), "{text}");
+        // A group with no queue consumer carries neither the helper nor the switch.
+        let mut quiet = member("app.a");
+        quiet.queues.clear();
+        let plain = printed(&entry_of(&[quiet]));
+        assert!(!plain.contains("__bynkQueueRoute"), "{plain}");
+    }
+
     /// The internal prefixes a group answers unauthenticated depend on what its
     /// members host: `/_bynk/migrate/` and `/_bynk/inspect/` only when asked for.
     #[test]
