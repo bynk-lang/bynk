@@ -1,0 +1,80 @@
+// #4614: the order of the two limits, through the real Worker. The address limit (4 a minute, every
+// request here counts as one address) is asked first of all, then the key is verified, then the
+// caller limit (2 a minute per key holder) is asked. A `Malformed` key is refused before any lookup,
+// so a `429` for one can only come from the address limit asking first.
+suite shop.api as system {
+	case "a good key under both limits is admitted" {
+		let a <- api.GET("/usage") by Client("acct-1")
+		expect a is Ok("usage for acct-1")
+	}
+
+	case "a bad key under the address limit is refused 401, and spends no caller budget" {
+		let f1 <- api.GET("/usage") by Forged
+		let f2 <- api.GET("/usage") by Forged
+		expect f1 is Rejected(Unauthorized)
+		expect f2 is Rejected(Unauthorized)
+		let a <- api.GET("/usage") by Client("acct-2")
+		let b <- api.GET("/usage") by Client("acct-2")
+		expect a is Ok("usage for acct-2")
+		expect b is Ok("usage for acct-2")
+	}
+
+	case "a bad key over the address limit is refused 429, not 401: the limit is asked before the key is verified" {
+		let f1 <- api.GET("/usage") by Malformed
+		let f2 <- api.GET("/usage") by Malformed
+		let f3 <- api.GET("/usage") by Malformed
+		let f4 <- api.GET("/usage") by Malformed
+		let f5 <- api.GET("/usage") by Malformed
+		expect f4 is Rejected(Unauthorized)
+		expect f5 is Rejected(RateLimited(_))
+	}
+
+	case "a good key over the caller limit is refused 429 while the address limit holds" {
+		let a <- api.GET("/usage") by Client("acct-3")
+		let b <- api.GET("/usage") by Client("acct-3")
+		let c <- api.GET("/usage") by Client("acct-3")
+		expect b is Ok("usage for acct-3")
+		expect c is TooManyRequests(_)
+	}
+
+	case "a good key over the address limit is refused 429 too, whoever holds it" {
+		let a <- api.GET("/usage") by Client("acct-4")
+		let b <- api.GET("/usage") by Client("acct-5")
+		let c <- api.GET("/usage") by Client("acct-6")
+		let d <- api.GET("/usage") by Client("acct-7")
+		let e <- api.GET("/usage") by Client("acct-8")
+		expect d is Ok("usage for acct-7")
+		expect e is TooManyRequests(_)
+	}
+
+	case "two key holders count separately by caller" {
+		let a <- api.GET("/usage") by Client("acct-9")
+		let b <- api.GET("/usage") by Client("acct-9")
+		let other <- api.GET("/usage") by Client("acct-10")
+		expect other is Ok("usage for acct-10")
+	}
+
+	case "the order of the annotations does not change the order they run in" {
+		let f1 <- api.GET("/reports") by Malformed
+		let f2 <- api.GET("/reports") by Malformed
+		let f3 <- api.GET("/reports") by Malformed
+		let f4 <- api.GET("/reports") by Malformed
+		let f5 <- api.GET("/reports") by Malformed
+		expect f1 is Rejected(Unauthorized)
+		expect f5 is Rejected(RateLimited(_))
+		let a <- api.GET("/reports") by Client("acct-11")
+		let b <- api.GET("/reports") by Client("acct-12")
+		let c <- api.GET("/reports") by Client("acct-12")
+		expect c is TooManyRequests(_)
+	}
+
+	case "the window recovers for both" {
+		let a <- api.GET("/usage") by Client("acct-13")
+		let b <- api.GET("/usage") by Client("acct-13")
+		let c <- api.GET("/usage") by Client("acct-13")
+		expect c is TooManyRequests(_)
+		advance Clock by 60.seconds
+		let again <- api.GET("/usage") by Client("acct-13")
+		expect again is Ok("usage for acct-13")
+	}
+}

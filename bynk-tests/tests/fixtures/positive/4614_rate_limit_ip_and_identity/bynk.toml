@@ -1,0 +1,9 @@
+[project]
+name = "4614-rate-limit-ip-and-identity"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]
+
+[unstable]
+allow = ["bynk.actor.ApiKey", "bynk.cloudflare.RateLimit"]

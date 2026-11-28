@@ -83,6 +83,9 @@ export default {
         {
           if ((method === "GET" || method === "HEAD") && __matchPath("/usage", path) !== null) {
             __route = "GET /usage";
+            if (!await __rateLimitAllows(env.RATELIMIT_PER_IP, request)) {
+              return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
+            }
             const __v = await surface.http_GET_usage__verify(request);
             if (__v.tag === "Err") {
               const result = __v.error;

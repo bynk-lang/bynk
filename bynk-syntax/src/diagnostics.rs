@@ -155,7 +155,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     },
     Explain {
         code: "bynk.actor.api_key_unlimited",
-        blurb: "A well-formed key is cheap to fabricate (its checksum is public), and each one the seam parses costs a key-store request. A route guarded by an `ApiKey` actor should therefore limit requests by client address before it authenticates, with `@rateLimit(Limiter, key: clientIp)`. This is a warning, not an error, so a service rate-limited at its edge still builds. A `key: identity` limit does not help here, because a fabricated key never verifies and so never reaches it.",
+        blurb: "A well-formed key is cheap to fabricate (its checksum is public), and each one the seam parses costs a key-store request. A route guarded by an `ApiKey` actor should therefore limit requests by client address before it authenticates, with `@rateLimit(Limiter, key: clientIp)`. This is a warning, not an error, so a service rate-limited at its edge still builds. A `key: identity` limit alone does not help here, because a fabricated key never verifies and so never reaches it; it can sit beside the `clientIp` limit on the same route, which is then asked first.",
         example: "on GET(\"/orders\") () -> Effect[HttpResult[List[Order]]] by c: Client { … }   // ⚠ no limit before authentication\n\n@rateLimit(PerIp, key: clientIp)\non GET(\"/orders\") () -> Effect[HttpResult[List[Order]]] by c: Client { … }   // ✓",
     },
     Explain {
@@ -3038,7 +3038,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.http.rate_limit_duplicate",
-        blurb: "A route carries at most one `@rateLimit`, because the router asks one limiter, by one key, before it reads the body. Two annotations would leave it two answers, and neither could be said to win. Keep one. A limiter shared by several routes counts across all of them by key, so to limit two routes together, name the same limiter on each.",
+        blurb: "A route carries at most one `@rateLimit` of each key: one counted by address (`key: clientIp`, asked before the route's actor is verified) and one counted by verified caller (`key: identity`, asked after). Two of the same key would leave the router two answers to one question, and neither could be said to win. Keep one of each. A limiter shared by several routes counts across all of them by key, so to limit two routes together, name the same limiter on each.",
         example: "@rateLimit(SignupLimit, key: clientIp)\n@rateLimit(SignupLimit, key: clientIp)   // ✗ already set above\non POST(\"/signup\") (body: String) -> Effect[HttpResult[String]] by v: Visitor { … }\n\n@rateLimit(SignupLimit, key: clientIp)     // ✓ one limiter, one key",
     },
     Explain {
@@ -9888,7 +9888,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.http.rate_limit_duplicate",
-        "A route carries more than one `@rateLimit`.",
+        "A route carries more than one `@rateLimit` of the same key.",
     ),
     d(
         "bynk.http.rate_limit_key_unavailable",
