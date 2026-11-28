@@ -40,10 +40,10 @@ export type PerClient = bynk_cloudflare.RateLimit;
 export const __PerClientToken: symbol = globalThis.Symbol("PerClient");
 
 export const api = {
-  async http_GET_usage(deps: { identity: AccountId }): globalThis.Promise<HttpResult<string>> {
+  async http_POST_usage(body: string, deps: { identity: AccountId }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(`usage for ${String(deps.identity)}`);
   },
-  async http_GET_reports(deps: { identity: AccountId }): globalThis.Promise<HttpResult<string>> {
+  async http_POST_reports(body: string, deps: { identity: AccountId }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(`report for ${String(deps.identity)}`);
   },
 };

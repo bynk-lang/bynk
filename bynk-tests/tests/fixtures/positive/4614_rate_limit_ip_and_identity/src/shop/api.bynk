@@ -11,21 +11,21 @@ type AccountId = String where NonEmpty && MaxLength(64)
 
 actor Client { auth = ApiKey(secret = "CLIENT_KEY_PEPPER", prefix = "shop"), identity = AccountId }
 
-capability PerIp = RateLimit @limit(4) @period(60.seconds)
+capability PerIp = RateLimit @limit(4) @period(10.seconds)
 
 capability PerClient = RateLimit @limit(2) @period(60.seconds)
 
 service api from http {
   @rateLimit(PerIp, key: clientIp)
   @rateLimit(PerClient, key: identity)
-  on GET("/usage") () -> Effect[HttpResult[String]] by c: Client {
+  on POST("/usage") (body: String) -> Effect[HttpResult[String]] by c: Client {
     Ok("usage for \(c.identity)")
   }
 
   // The same pair, written the other way round: the order of the annotations does not matter.
   @rateLimit(PerClient, key: identity)
   @rateLimit(PerIp, key: clientIp)
-  on GET("/reports") () -> Effect[HttpResult[String]] by c: Client {
+  on POST("/reports") (body: String) -> Effect[HttpResult[String]] by c: Client {
     Ok("report for \(c.identity)")
   }
 }

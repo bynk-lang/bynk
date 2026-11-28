@@ -45,7 +45,7 @@ export default {
           }
         }
 
-        if (method === "OPTIONS" && request.headers.get("access-control-request-method") !== null && (__matchPath("/session", path) !== null || __matchPath("/auth-header", path) !== null || __matchPath("/me", path) !== null || __matchPath("/usage", path) !== null || __matchPath("/accounts/:id/keys", path) !== null || __matchPath("/accounts/:id/close", path) !== null || __matchPath("/accounts/:id/keys/:key", path) !== null)) {
+        if (method === "OPTIONS" && request.headers.get("access-control-request-method") !== null && (__matchPath("/session", path) !== null || __matchPath("/auth-header", path) !== null || __matchPath("/me", path) !== null || __matchPath("/quota", path) !== null || __matchPath("/usage", path) !== null || __matchPath("/accounts/:id/keys", path) !== null || __matchPath("/accounts/:id/close", path) !== null || __matchPath("/accounts/:id/keys/:key", path) !== null)) {
           return __applySecurityHeaders(__corsPreflightResponse(__cors_api, request.headers.get("origin")), __security_api);
         }
         {
@@ -76,6 +76,23 @@ export default {
               return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
             }
             const result = await surface.http_GET_me(request);
+            const __response = __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"acme.api\""])), __cors_api, request.headers.get("origin")), __security_api);
+            return method === "HEAD" ? __headResponse(__response) : __response;
+          }
+        }
+        {
+          if ((method === "GET" || method === "HEAD") && __matchPath("/quota", path) !== null) {
+            __route = "GET /quota";
+            const __v = await surface.http_GET_quota__verify(request);
+            if (__v.tag === "Err") {
+              const result = __v.error;
+              const __response = __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"acme.api\""])), __cors_api, request.headers.get("origin")), __security_api);
+              return method === "HEAD" ? __headResponse(__response) : __response;
+            }
+            if (!await __rateLimitAllowsKey(env.RATELIMIT_PER_CLIENT, __v.value.key)) {
+              return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
+            }
+            const result = await surface.http_GET_quota(__v.value.principal);
             const __response = __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"acme.api\""])), __cors_api, request.headers.get("origin")), __security_api);
             return method === "HEAD" ? __headResponse(__response) : __response;
           }
@@ -223,6 +240,11 @@ export default {
           return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);
         }
         if (__matchPath("/me", path) !== null) {
+          const __status = method === "OPTIONS" ? 204 : 405;
+          const __res = new globalThis.Response(null, { status: __status, headers: { allow: "GET, HEAD, OPTIONS" } });
+          return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);
+        }
+        if (__matchPath("/quota", path) !== null) {
           const __status = method === "OPTIONS" ? 204 : 405;
           const __res = new globalThis.Response(null, { status: __status, headers: { allow: "GET, HEAD, OPTIONS" } });
           return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);

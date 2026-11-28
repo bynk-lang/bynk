@@ -12,7 +12,7 @@ simple = { limit = 2, period = 60 }
 [[ratelimits]]
 name = "RATELIMIT_PER_IP"
 namespace_id = "<RATELIMIT_PER_IP_NAMESPACE>" # set at deploy time
-simple = { limit = 4, period = 60 }
+simple = { limit = 4, period = 10 }
 
 [[durable_objects.bindings]]
 name = "CLIENT_KEY_OWNER"

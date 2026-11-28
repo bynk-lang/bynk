@@ -34,6 +34,14 @@ service api from http {
 		Ok("usage for \(c.identity)")
 	}
 
+	// #4614: a `key: identity` limit alone does not bound a guessing attacker (a fabricated key never
+	// verifies, so never reaches it), so this route still warns `bynk.actor.api_key_unlimited`; the
+	// pair on `/usage` above is what answers the warning.
+	@rateLimit(PerClient, key: identity)
+	on GET("/quota") () -> Effect[HttpResult[String]] by c: Client {
+		Ok("quota for \(c.identity)")
+	}
+
 	// The handler's `headers` view hides the key's header (ADR 0899).
 	@rateLimit(PerIp, key: clientIp)
 	on GET("/auth-header") (headers: RequestHeaders) -> Effect[HttpResult[String]] by c: Client {

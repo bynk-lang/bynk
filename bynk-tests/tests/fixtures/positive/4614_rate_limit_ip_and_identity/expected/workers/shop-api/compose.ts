@@ -21,7 +21,7 @@ export function compose(env: Env) {
   const PerIp = new bynk_cloudflare__binding.WorkersRateLimit(env, "RATELIMIT_PER_IP");
   const deps = { PerClient, PerIp, env, __apiKey: { Client: { secret: (env as unknown as globalThis.Record<string, unknown>)["CLIENT_KEY_PEPPER"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["CLIENT_KEY_PEPPER"] } } };
   return {
-    async http_GET_usage__verify(request: globalThis.Request): globalThis.Promise<{ tag: "Err"; error: any } | { tag: "Ok"; value: { key: string; principal: any } }> {
+    async http_POST_usage__verify(request: globalThis.Request): globalThis.Promise<{ tag: "Err"; error: any } | { tag: "Ok"; value: { key: string; principal: any } }> {
       const __rawKey = __apiKeyCredentialOf(request, null);
       if (__rawKey === null) return { tag: "Err", error: HttpResult.Unauthorized };
       const __key = __parseApiKey(__rawKey, "shop");
@@ -33,10 +33,10 @@ export function compose(env: Env) {
       if (__id.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
       return { tag: "Ok", value: { key: "identity:Client:".concat(globalThis.String(String(__id.value))), principal: { identity: __id.value } } };
     },
-    async http_GET_usage(principal: any) {
-      return handlers.api.http_GET_usage({ ...deps, ...principal });
+    async http_POST_usage(body: string, principal: any) {
+      return handlers.api.http_POST_usage(body, { ...deps, ...principal });
     },
-    async http_GET_reports__verify(request: globalThis.Request): globalThis.Promise<{ tag: "Err"; error: any } | { tag: "Ok"; value: { key: string; principal: any } }> {
+    async http_POST_reports__verify(request: globalThis.Request): globalThis.Promise<{ tag: "Err"; error: any } | { tag: "Ok"; value: { key: string; principal: any } }> {
       const __rawKey = __apiKeyCredentialOf(request, null);
       if (__rawKey === null) return { tag: "Err", error: HttpResult.Unauthorized };
       const __key = __parseApiKey(__rawKey, "shop");
@@ -48,8 +48,8 @@ export function compose(env: Env) {
       if (__id.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
       return { tag: "Ok", value: { key: "identity:Client:".concat(globalThis.String(String(__id.value))), principal: { identity: __id.value } } };
     },
-    async http_GET_reports(principal: any) {
-      return handlers.api.http_GET_reports({ ...deps, ...principal });
+    async http_POST_reports(body: string, principal: any) {
+      return handlers.api.http_POST_reports(body, { ...deps, ...principal });
     },
   };
 }

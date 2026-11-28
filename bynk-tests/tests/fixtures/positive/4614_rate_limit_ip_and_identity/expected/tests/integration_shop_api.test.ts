@@ -19,7 +19,7 @@ function __buildHarness() {
   env___ns_shop_api.__bynkClock = __bynkClock;
   env___ns_shop_api.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_shop_api.RATELIMIT_PER_CLIENT = __makeIntegrationRateLimit(2, 60, () => __bynkClockNow);
-  env___ns_shop_api.RATELIMIT_PER_IP = __makeIntegrationRateLimit(4, 60, () => __bynkClockNow);
+  env___ns_shop_api.RATELIMIT_PER_IP = __makeIntegrationRateLimit(4, 10, () => __bynkClockNow);
   env___ns_shop_api.CLIENT_KEY_OWNER = __makeIntegrationDoNamespace(__ns_shop_api.ClientKeyOwner, env___ns_shop_api);
   env___ns_shop_api.CLIENT_KEYS = __makeIntegrationDoNamespace(__ns_shop_api.ClientKeys, env___ns_shop_api);
   const rootEnv: any = {};
@@ -35,153 +35,317 @@ function __makeHarness() {
 <<bynk-shared: testing/jwt_signer>>
 (globalThis as unknown as { process: { env: globalThis.Record<string, string> } }).process = (globalThis as unknown as { process?: { env: globalThis.Record<string, string> } }).process ?? { env: {} };
 (globalThis as unknown as { process: { env: globalThis.Record<string, string> } }).process.env["CLIENT_KEY_PEPPER"] = "Ynluay10ZXN0LXNlc3Npb24ta2V5LTAxMjM0NTY3ODk";
-async function __sysdrive_api_http_GET_usage(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/usage`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", __sub, { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner(__sub as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api }))}` } });
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { "content-type": "application/json", ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", __sub, { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner(__sub as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api }))}` }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToHttpResult(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_noauth_api_http_GET_usage(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_raw_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/usage`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) } });
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { "content-type": "application/json", ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", __sub, { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner(__sub as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api }))}` }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToHttpOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_noauth_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json" }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_keymalformed_api_http_GET_usage(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_rawnoauth_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json" }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keymalformed_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __key = __apiKeyBadKey("malformed", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/usage`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_keyunknownkey_api_http_GET_usage(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_rawkeymalformed_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = __apiKeyBadKey("malformed", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keyunknownkey_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __key = __apiKeyBadKey("unknownkey", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/usage`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_keyunknownhandle_api_http_GET_usage(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_rawkeyunknownkey_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = __apiKeyBadKey("unknownkey", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keyunknownhandle_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __key = __apiKeyBadKey("unknownhandle", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/usage`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_keyforged_api_http_GET_usage(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_rawkeyunknownhandle_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = __apiKeyBadKey("unknownhandle", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keyforged_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __key = __apiKeyBadKey("forged", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/usage`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_keyrevoked_api_http_GET_usage(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_rawkeyforged_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = __apiKeyBadKey("forged", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keyrevoked_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __key = await __apiKeyRevokedForTest(await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test-revoked", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test-revoked" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop", async (__h, __k) => __ns_shop_api.__makeClientKeyOwner("bynk-test-revoked" as never, __makeHarness().env___ns_shop_api).revoke(__h, __k, { env: __makeHarness().env___ns_shop_api }));
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/usage`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_malformed_api_http_GET_usage(...__a: Parameters<typeof __sysdrive_keymalformed_api_http_GET_usage>) {
+async function __sysdrive_rawkeyrevoked_api_http_POST_usage(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = await __apiKeyRevokedForTest(await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test-revoked", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test-revoked" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop", async (__h, __k) => __ns_shop_api.__makeClientKeyOwner("bynk-test-revoked" as never, __makeHarness().env___ns_shop_api).revoke(__h, __k, { env: __makeHarness().env___ns_shop_api }));
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/usage`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_malformed_api_http_POST_usage(...__a: Parameters<typeof __sysdrive_keymalformed_api_http_POST_usage>) {
   const __before0 = { ...__apiKeyCompares };
-  const __out0 = await __sysdrive_keymalformed_api_http_GET_usage(...__a);
+  const __out0 = await __sysdrive_keymalformed_api_http_POST_usage(...__a);
   __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 0, dummy: 0 }, "Malformed");
   return __out0;
 }
-async function __sysdrive_unknown_api_http_GET_usage(...__a: Parameters<typeof __sysdrive_keyunknownkey_api_http_GET_usage>) {
+async function __sysdrive_rawmalformed_api_http_POST_usage(...__a: Parameters<typeof __sysdrive_rawkeymalformed_api_http_POST_usage>) {
   const __before0 = { ...__apiKeyCompares };
-  const __out0 = await __sysdrive_keyunknownkey_api_http_GET_usage(...__a);
+  const __out0 = await __sysdrive_rawkeymalformed_api_http_POST_usage(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 0, dummy: 0 }, "Malformed");
+  return __out0;
+}
+async function __sysdrive_unknown_api_http_POST_usage(...__a: Parameters<typeof __sysdrive_keyunknownkey_api_http_POST_usage>) {
+  const __before0 = { ...__apiKeyCompares };
+  const __out0 = await __sysdrive_keyunknownkey_api_http_POST_usage(...__a);
   __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 1 }, "Unknown");
   if (__out0.tag !== "Rejected" || __out0.value.tag !== "Unauthorized") return __out0;
   const __before1 = { ...__apiKeyCompares };
-  const __out1 = await __sysdrive_keyunknownhandle_api_http_GET_usage(...__a);
+  const __out1 = await __sysdrive_keyunknownhandle_api_http_POST_usage(...__a);
   __apiKeyExpectCompares(__apiKeyCompares, __before1, { all: 1, dummy: 1 }, "Unknown");
   return __out1;
 }
-async function __sysdrive_forged_api_http_GET_usage(...__a: Parameters<typeof __sysdrive_keyforged_api_http_GET_usage>) {
+async function __sysdrive_rawunknown_api_http_POST_usage(...__a: Parameters<typeof __sysdrive_rawkeyunknownkey_api_http_POST_usage>) {
   const __before0 = { ...__apiKeyCompares };
-  const __out0 = await __sysdrive_keyforged_api_http_GET_usage(...__a);
+  const __out0 = await __sysdrive_rawkeyunknownkey_api_http_POST_usage(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 1 }, "Unknown");
+  if (__out0.tag !== "Rejected" || __out0.value.tag !== "Unauthorized") return __out0;
+  const __before1 = { ...__apiKeyCompares };
+  const __out1 = await __sysdrive_rawkeyunknownhandle_api_http_POST_usage(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before1, { all: 1, dummy: 1 }, "Unknown");
+  return __out1;
+}
+async function __sysdrive_forged_api_http_POST_usage(...__a: Parameters<typeof __sysdrive_keyforged_api_http_POST_usage>) {
+  const __before0 = { ...__apiKeyCompares };
+  const __out0 = await __sysdrive_keyforged_api_http_POST_usage(...__a);
   __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 0 }, "Forged");
   return __out0;
 }
-async function __sysdrive_revoked_api_http_GET_usage(...__a: Parameters<typeof __sysdrive_keyrevoked_api_http_GET_usage>) {
+async function __sysdrive_rawforged_api_http_POST_usage(...__a: Parameters<typeof __sysdrive_rawkeyforged_api_http_POST_usage>) {
   const __before0 = { ...__apiKeyCompares };
-  const __out0 = await __sysdrive_keyrevoked_api_http_GET_usage(...__a);
+  const __out0 = await __sysdrive_rawkeyforged_api_http_POST_usage(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 0 }, "Forged");
+  return __out0;
+}
+async function __sysdrive_revoked_api_http_POST_usage(...__a: Parameters<typeof __sysdrive_keyrevoked_api_http_POST_usage>) {
+  const __before0 = { ...__apiKeyCompares };
+  const __out0 = await __sysdrive_keyrevoked_api_http_POST_usage(...__a);
   __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 1 }, "Revoked");
   return __out0;
 }
-async function __sysdrive_api_http_GET_reports(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_rawrevoked_api_http_POST_usage(...__a: Parameters<typeof __sysdrive_rawkeyrevoked_api_http_POST_usage>) {
+  const __before0 = { ...__apiKeyCompares };
+  const __out0 = await __sysdrive_rawkeyrevoked_api_http_POST_usage(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 1 }, "Revoked");
+  return __out0;
+}
+async function __sysdrive_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/reports`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", __sub, { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner(__sub as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api }))}` } });
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { "content-type": "application/json", ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", __sub, { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner(__sub as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api }))}` }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToHttpResult(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_noauth_api_http_GET_reports(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_raw_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/reports`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) } });
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { "content-type": "application/json", ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", __sub, { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner(__sub as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api }))}` }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToHttpOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_noauth_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json" }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_keymalformed_api_http_GET_reports(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_rawnoauth_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json" }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keymalformed_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __key = __apiKeyBadKey("malformed", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/reports`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_keyunknownkey_api_http_GET_reports(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_rawkeymalformed_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = __apiKeyBadKey("malformed", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keyunknownkey_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __key = __apiKeyBadKey("unknownkey", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/reports`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_keyunknownhandle_api_http_GET_reports(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_rawkeyunknownkey_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = __apiKeyBadKey("unknownkey", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keyunknownhandle_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __key = __apiKeyBadKey("unknownhandle", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/reports`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_keyforged_api_http_GET_reports(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_rawkeyunknownhandle_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = __apiKeyBadKey("unknownhandle", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keyforged_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __key = __apiKeyBadKey("forged", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/reports`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_keyrevoked_api_http_GET_reports(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+async function __sysdrive_rawkeyforged_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = __apiKeyBadKey("forged", await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop");
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keyrevoked_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __key = await __apiKeyRevokedForTest(await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test-revoked", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test-revoked" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop", async (__h, __k) => __ns_shop_api.__makeClientKeyOwner("bynk-test-revoked" as never, __makeHarness().env___ns_shop_api).revoke(__h, __k, { env: __makeHarness().env___ns_shop_api }));
   const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/reports`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: __body });
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_malformed_api_http_GET_reports(...__a: Parameters<typeof __sysdrive_keymalformed_api_http_GET_reports>) {
+async function __sysdrive_rawkeyrevoked_api_http_POST_reports(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = await __apiKeyRevokedForTest(await __apiKeyForTest(__makeHarness().env___ns_shop_api, "Client", "bynk-test-revoked", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "shop", __bynkNow() * 1000, 100, async (__req) => __ns_shop_api.__makeClientKeyOwner("bynk-test-revoked" as never, __makeHarness().env___ns_shop_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_shop_api })), "shop", async (__h, __k) => __ns_shop_api.__makeClientKeyOwner("bynk-test-revoked" as never, __makeHarness().env___ns_shop_api).revoke(__h, __k, { env: __makeHarness().env___ns_shop_api }));
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/reports`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": `Bearer ${__key}` }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_malformed_api_http_POST_reports(...__a: Parameters<typeof __sysdrive_keymalformed_api_http_POST_reports>) {
   const __before0 = { ...__apiKeyCompares };
-  const __out0 = await __sysdrive_keymalformed_api_http_GET_reports(...__a);
+  const __out0 = await __sysdrive_keymalformed_api_http_POST_reports(...__a);
   __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 0, dummy: 0 }, "Malformed");
   return __out0;
 }
-async function __sysdrive_unknown_api_http_GET_reports(...__a: Parameters<typeof __sysdrive_keyunknownkey_api_http_GET_reports>) {
+async function __sysdrive_rawmalformed_api_http_POST_reports(...__a: Parameters<typeof __sysdrive_rawkeymalformed_api_http_POST_reports>) {
   const __before0 = { ...__apiKeyCompares };
-  const __out0 = await __sysdrive_keyunknownkey_api_http_GET_reports(...__a);
+  const __out0 = await __sysdrive_rawkeymalformed_api_http_POST_reports(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 0, dummy: 0 }, "Malformed");
+  return __out0;
+}
+async function __sysdrive_unknown_api_http_POST_reports(...__a: Parameters<typeof __sysdrive_keyunknownkey_api_http_POST_reports>) {
+  const __before0 = { ...__apiKeyCompares };
+  const __out0 = await __sysdrive_keyunknownkey_api_http_POST_reports(...__a);
   __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 1 }, "Unknown");
   if (__out0.tag !== "Rejected" || __out0.value.tag !== "Unauthorized") return __out0;
   const __before1 = { ...__apiKeyCompares };
-  const __out1 = await __sysdrive_keyunknownhandle_api_http_GET_reports(...__a);
+  const __out1 = await __sysdrive_keyunknownhandle_api_http_POST_reports(...__a);
   __apiKeyExpectCompares(__apiKeyCompares, __before1, { all: 1, dummy: 1 }, "Unknown");
   return __out1;
 }
-async function __sysdrive_forged_api_http_GET_reports(...__a: Parameters<typeof __sysdrive_keyforged_api_http_GET_reports>) {
+async function __sysdrive_rawunknown_api_http_POST_reports(...__a: Parameters<typeof __sysdrive_rawkeyunknownkey_api_http_POST_reports>) {
   const __before0 = { ...__apiKeyCompares };
-  const __out0 = await __sysdrive_keyforged_api_http_GET_reports(...__a);
+  const __out0 = await __sysdrive_rawkeyunknownkey_api_http_POST_reports(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 1 }, "Unknown");
+  if (__out0.tag !== "Rejected" || __out0.value.tag !== "Unauthorized") return __out0;
+  const __before1 = { ...__apiKeyCompares };
+  const __out1 = await __sysdrive_rawkeyunknownhandle_api_http_POST_reports(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before1, { all: 1, dummy: 1 }, "Unknown");
+  return __out1;
+}
+async function __sysdrive_forged_api_http_POST_reports(...__a: Parameters<typeof __sysdrive_keyforged_api_http_POST_reports>) {
+  const __before0 = { ...__apiKeyCompares };
+  const __out0 = await __sysdrive_keyforged_api_http_POST_reports(...__a);
   __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 0 }, "Forged");
   return __out0;
 }
-async function __sysdrive_revoked_api_http_GET_reports(...__a: Parameters<typeof __sysdrive_keyrevoked_api_http_GET_reports>) {
+async function __sysdrive_rawforged_api_http_POST_reports(...__a: Parameters<typeof __sysdrive_rawkeyforged_api_http_POST_reports>) {
   const __before0 = { ...__apiKeyCompares };
-  const __out0 = await __sysdrive_keyrevoked_api_http_GET_reports(...__a);
+  const __out0 = await __sysdrive_rawkeyforged_api_http_POST_reports(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 0 }, "Forged");
+  return __out0;
+}
+async function __sysdrive_revoked_api_http_POST_reports(...__a: Parameters<typeof __sysdrive_keyrevoked_api_http_POST_reports>) {
+  const __before0 = { ...__apiKeyCompares };
+  const __out0 = await __sysdrive_keyrevoked_api_http_POST_reports(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 1 }, "Revoked");
+  return __out0;
+}
+async function __sysdrive_rawrevoked_api_http_POST_reports(...__a: Parameters<typeof __sysdrive_rawkeyrevoked_api_http_POST_reports>) {
+  const __before0 = { ...__apiKeyCompares };
+  const __out0 = await __sysdrive_rawkeyrevoked_api_http_POST_reports(...__a);
   __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 1 }, "Revoked");
   return __out0;
 }
@@ -197,8 +361,8 @@ async function test_a_good_key_under_both_limits_is_admitted() {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const a = await __sysdrive_api_http_GET_usage(undefined, ("acct-1" as any));
-    if (!(((__c: boolean) => __c)(a.tag === "Ok" && a.value === "usage for acct-1"))) { throw __bynkExpectFailure("tests/api.bynk:8:10", 509, 536, "expect a is Ok(\"usage for acct-1\")", "a", () => __bynkShow(a)); }
+    const a = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-1" as any));
+    if (!(((__c: boolean) => __c)(a.tag === "Handled" && a.value.tag === "Ok" && a.value.value === "usage for acct-1"))) { throw __bynkExpectFailure("tests/api.bynk:9:10", 633, 669, "expect a is Handled(Ok(\"usage for acct-1\"))", "a", () => __bynkShow(a)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -213,14 +377,14 @@ async function test_a_bad_key_under_the_address_limit_is_refused_401__and_spends
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const f1 = await __sysdrive_forged_api_http_GET_usage(undefined, "");
-    const f2 = await __sysdrive_forged_api_http_GET_usage(undefined, "");
-    if (!(((__c: boolean) => __c)(f1.tag === "Rejected" && f1.value.tag === "Unauthorized"))) { throw __bynkExpectFailure("tests/api.bynk:14:10", 718, 746, "expect f1 is Rejected(Unauthorized)", "f1", () => __bynkShow(f1)); }
-    if (!(((__c: boolean) => __c)(f2.tag === "Rejected" && f2.value.tag === "Unauthorized"))) { throw __bynkExpectFailure("tests/api.bynk:15:10", 756, 784, "expect f2 is Rejected(Unauthorized)", "f2", () => __bynkShow(f2)); }
-    const a = await __sysdrive_api_http_GET_usage(undefined, ("acct-2" as any));
-    const b = await __sysdrive_api_http_GET_usage(undefined, ("acct-2" as any));
-    if (!(((__c: boolean) => __c)(a.tag === "Ok" && a.value === "usage for acct-2"))) { throw __bynkExpectFailure("tests/api.bynk:18:10", 892, 919, "expect a is Ok(\"usage for acct-2\")", "a", () => __bynkShow(a)); }
-    if (!(((__c: boolean) => __c)(b.tag === "Ok" && b.value === "usage for acct-2"))) { throw __bynkExpectFailure("tests/api.bynk:19:10", 929, 956, "expect b is Ok(\"usage for acct-2\")", "b", () => __bynkShow(b)); }
+    const f1 = await __sysdrive_rawforged_api_http_POST_usage("\"x\"", undefined, "");
+    const f2 = await __sysdrive_rawforged_api_http_POST_usage("\"x\"", undefined, "");
+    if (!(((__c: boolean) => __c)(f1.tag === "Rejected" && f1.value.tag === "Unauthorized"))) { throw __bynkExpectFailure("tests/api.bynk:15:10", 883, 911, "expect f1 is Rejected(Unauthorized)", "f1", () => __bynkShow(f1)); }
+    if (!(((__c: boolean) => __c)(f2.tag === "Rejected" && f2.value.tag === "Unauthorized"))) { throw __bynkExpectFailure("tests/api.bynk:16:10", 921, 949, "expect f2 is Rejected(Unauthorized)", "f2", () => __bynkShow(f2)); }
+    const a = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-2" as any));
+    const b = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-2" as any));
+    if (!(((__c: boolean) => __c)(a.tag === "Handled" && a.value.tag === "Ok" && a.value.value === "usage for acct-2"))) { throw __bynkExpectFailure("tests/api.bynk:19:10", 1089, 1125, "expect a is Handled(Ok(\"usage for acct-2\"))", "a", () => __bynkShow(a)); }
+    if (!(((__c: boolean) => __c)(b.tag === "Handled" && b.value.tag === "Ok" && b.value.value === "usage for acct-2"))) { throw __bynkExpectFailure("tests/api.bynk:20:10", 1135, 1171, "expect b is Handled(Ok(\"usage for acct-2\"))", "b", () => __bynkShow(b)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -235,13 +399,13 @@ async function test_a_bad_key_over_the_address_limit_is_refused_429__not_401__th
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const f1 = await __sysdrive_malformed_api_http_GET_usage(undefined, "");
-    const f2 = await __sysdrive_malformed_api_http_GET_usage(undefined, "");
-    const f3 = await __sysdrive_malformed_api_http_GET_usage(undefined, "");
-    const f4 = await __sysdrive_malformed_api_http_GET_usage(undefined, "");
-    const f5 = await __sysdrive_malformed_api_http_GET_usage(undefined, "");
-    if (!(((__c: boolean) => __c)(f4.tag === "Rejected" && f4.value.tag === "Unauthorized"))) { throw __bynkExpectFailure("tests/api.bynk:28:10", 1299, 1327, "expect f4 is Rejected(Unauthorized)", "f4", () => __bynkShow(f4)); }
-    if (!(((__c: boolean) => __c)(f5.tag === "Rejected" && f5.value.tag === "RateLimited"))) { throw __bynkExpectFailure("tests/api.bynk:29:10", 1337, 1367, "expect f5 is Rejected(RateLimited(_))", "f5", () => __bynkShow(f5)); }
+    const f1 = await __sysdrive_rawmalformed_api_http_POST_usage("\"x\"", undefined, "");
+    const f2 = await __sysdrive_rawmalformed_api_http_POST_usage("\"x\"", undefined, "");
+    const f3 = await __sysdrive_rawmalformed_api_http_POST_usage("\"x\"", undefined, "");
+    const f4 = await __sysdrive_rawmalformed_api_http_POST_usage("\"x\"", undefined, "");
+    const f5 = await __sysdrive_rawmalformed_api_http_POST_usage("\"x\"", undefined, "");
+    if (!(((__c: boolean) => __c)(f4.tag === "Rejected" && f4.value.tag === "Unauthorized"))) { throw __bynkExpectFailure("tests/api.bynk:29:10", 1594, 1622, "expect f4 is Rejected(Unauthorized)", "f4", () => __bynkShow(f4)); }
+    if (!(((__c: boolean) => __c)(f5.tag === "Rejected" && f5.value.tag === "RateLimited" && f5.value.detail === "too many requests: try again in 10 seconds"))) { throw __bynkExpectFailure("tests/api.bynk:30:10", 1632, 1705, "expect f5 is Rejected(RateLimited(\"too many requests: try again in 10 seconds\"))", "f5", () => __bynkShow(f5)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -256,11 +420,11 @@ async function test_a_good_key_over_the_caller_limit_is_refused_429_while_the_ad
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const a = await __sysdrive_api_http_GET_usage(undefined, ("acct-3" as any));
-    const b = await __sysdrive_api_http_GET_usage(undefined, ("acct-3" as any));
-    const c = await __sysdrive_api_http_GET_usage(undefined, ("acct-3" as any));
-    if (!(((__c: boolean) => __c)(b.tag === "Ok" && b.value === "usage for acct-3"))) { throw __bynkExpectFailure("tests/api.bynk:36:10", 1616, 1643, "expect b is Ok(\"usage for acct-3\")", "b", () => __bynkShow(b)); }
-    if (!(((__c: boolean) => __c)(c.tag === "TooManyRequests"))) { throw __bynkExpectFailure("tests/api.bynk:37:10", 1653, 1676, "expect c is TooManyRequests(_)", "c", () => __bynkShow(c)); }
+    const a = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-3" as any));
+    const b = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-3" as any));
+    const c = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-3" as any));
+    if (!(((__c: boolean) => __c)(b.tag === "Handled" && b.value.tag === "Ok" && b.value.value === "usage for acct-3"))) { throw __bynkExpectFailure("tests/api.bynk:37:10", 2002, 2038, "expect b is Handled(Ok(\"usage for acct-3\"))", "b", () => __bynkShow(b)); }
+    if (!(((__c: boolean) => __c)(c.tag === "Rejected" && c.value.tag === "RateLimited" && c.value.detail === "too many requests: try again in 60 seconds"))) { throw __bynkExpectFailure("tests/api.bynk:38:10", 2048, 2120, "expect c is Rejected(RateLimited(\"too many requests: try again in 60 seconds\"))", "c", () => __bynkShow(c)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -275,13 +439,13 @@ async function test_a_good_key_over_the_address_limit_is_refused_429_too__whoeve
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const a = await __sysdrive_api_http_GET_usage(undefined, ("acct-4" as any));
-    const b = await __sysdrive_api_http_GET_usage(undefined, ("acct-5" as any));
-    const c = await __sysdrive_api_http_GET_usage(undefined, ("acct-6" as any));
-    const d = await __sysdrive_api_http_GET_usage(undefined, ("acct-7" as any));
-    const e = await __sysdrive_api_http_GET_usage(undefined, ("acct-8" as any));
-    if (!(((__c: boolean) => __c)(d.tag === "Ok" && d.value === "usage for acct-7"))) { throw __bynkExpectFailure("tests/api.bynk:46:10", 2016, 2043, "expect d is Ok(\"usage for acct-7\")", "d", () => __bynkShow(d)); }
-    if (!(((__c: boolean) => __c)(e.tag === "TooManyRequests"))) { throw __bynkExpectFailure("tests/api.bynk:47:10", 2053, 2076, "expect e is TooManyRequests(_)", "e", () => __bynkShow(e)); }
+    const a = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-4" as any));
+    const b = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-5" as any));
+    const c = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-6" as any));
+    const d = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-7" as any));
+    const e = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-8" as any));
+    if (!(((__c: boolean) => __c)(d.tag === "Handled" && d.value.tag === "Ok" && d.value.value === "usage for acct-7"))) { throw __bynkExpectFailure("tests/api.bynk:47:10", 2540, 2576, "expect d is Handled(Ok(\"usage for acct-7\"))", "d", () => __bynkShow(d)); }
+    if (!(((__c: boolean) => __c)(e.tag === "Rejected" && e.value.tag === "RateLimited" && e.value.detail === "too many requests: try again in 10 seconds"))) { throw __bynkExpectFailure("tests/api.bynk:48:10", 2586, 2658, "expect e is Rejected(RateLimited(\"too many requests: try again in 10 seconds\"))", "e", () => __bynkShow(e)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -296,10 +460,10 @@ async function test_two_key_holders_count_separately_by_caller() {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const a = await __sysdrive_api_http_GET_usage(undefined, ("acct-9" as any));
-    const b = await __sysdrive_api_http_GET_usage(undefined, ("acct-9" as any));
-    const other = await __sysdrive_api_http_GET_usage(undefined, ("acct-10" as any));
-    if (!(((__c: boolean) => __c)(other.tag === "Ok" && other.value === "usage for acct-10"))) { throw __bynkExpectFailure("tests/api.bynk:54:10", 2295, 2327, "expect other is Ok(\"usage for acct-10\")", "other", () => __bynkShow(other)); }
+    const a = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-9" as any));
+    const b = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-9" as any));
+    const other = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-10" as any));
+    if (!(((__c: boolean) => __c)(other.tag === "Handled" && other.value.tag === "Ok" && other.value.value === "usage for acct-10"))) { throw __bynkExpectFailure("tests/api.bynk:55:10", 2925, 2966, "expect other is Handled(Ok(\"usage for acct-10\"))", "other", () => __bynkShow(other)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -314,17 +478,19 @@ async function test_the_order_of_the_annotations_does_not_change_the_order_they_
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const f1 = await __sysdrive_malformed_api_http_GET_reports(undefined, "");
-    const f2 = await __sysdrive_malformed_api_http_GET_reports(undefined, "");
-    const f3 = await __sysdrive_malformed_api_http_GET_reports(undefined, "");
-    const f4 = await __sysdrive_malformed_api_http_GET_reports(undefined, "");
-    const f5 = await __sysdrive_malformed_api_http_GET_reports(undefined, "");
-    if (!(((__c: boolean) => __c)(f1.tag === "Rejected" && f1.value.tag === "Unauthorized"))) { throw __bynkExpectFailure("tests/api.bynk:63:10", 2643, 2671, "expect f1 is Rejected(Unauthorized)", "f1", () => __bynkShow(f1)); }
-    if (!(((__c: boolean) => __c)(f5.tag === "Rejected" && f5.value.tag === "RateLimited"))) { throw __bynkExpectFailure("tests/api.bynk:64:10", 2681, 2711, "expect f5 is Rejected(RateLimited(_))", "f5", () => __bynkShow(f5)); }
-    const a = await __sysdrive_api_http_GET_reports(undefined, ("acct-11" as any));
-    const b = await __sysdrive_api_http_GET_reports(undefined, ("acct-12" as any));
-    const c = await __sysdrive_api_http_GET_reports(undefined, ("acct-12" as any));
-    if (!(((__c: boolean) => __c)(c.tag === "TooManyRequests"))) { throw __bynkExpectFailure("tests/api.bynk:68:10", 2877, 2900, "expect c is TooManyRequests(_)", "c", () => __bynkShow(c)); }
+    const f1 = await __sysdrive_rawmalformed_api_http_POST_reports("\"x\"", undefined, "");
+    const f2 = await __sysdrive_rawmalformed_api_http_POST_reports("\"x\"", undefined, "");
+    const f3 = await __sysdrive_rawmalformed_api_http_POST_reports("\"x\"", undefined, "");
+    const f4 = await __sysdrive_rawmalformed_api_http_POST_reports("\"x\"", undefined, "");
+    const f5 = await __sysdrive_rawmalformed_api_http_POST_reports("\"x\"", undefined, "");
+    if (!(((__c: boolean) => __c)(f1.tag === "Rejected" && f1.value.tag === "Unauthorized"))) { throw __bynkExpectFailure("tests/api.bynk:64:10", 3362, 3390, "expect f1 is Rejected(Unauthorized)", "f1", () => __bynkShow(f1)); }
+    if (!(((__c: boolean) => __c)(f5.tag === "Rejected" && f5.value.tag === "RateLimited" && f5.value.detail === "too many requests: try again in 10 seconds"))) { throw __bynkExpectFailure("tests/api.bynk:65:10", 3400, 3473, "expect f5 is Rejected(RateLimited(\"too many requests: try again in 10 seconds\"))", "f5", () => __bynkShow(f5)); }
+    __bynkAdvanceClock(10000);
+    const a = await __sysdrive_raw_api_http_POST_reports("\"x\"", undefined, ("acct-12" as any));
+    const b = await __sysdrive_raw_api_http_POST_reports("\"x\"", undefined, ("acct-12" as any));
+    const c = await __sysdrive_raw_api_http_POST_reports("\"x\"", undefined, ("acct-12" as any));
+    if (!(((__c: boolean) => __c)(b.tag === "Handled" && b.value.tag === "Ok" && b.value.value === "report for acct-12"))) { throw __bynkExpectFailure("tests/api.bynk:70:10", 3717, 3755, "expect b is Handled(Ok(\"report for acct-12\"))", "b", () => __bynkShow(b)); }
+    if (!(((__c: boolean) => __c)(c.tag === "Rejected" && c.value.tag === "RateLimited" && c.value.detail === "too many requests: try again in 60 seconds"))) { throw __bynkExpectFailure("tests/api.bynk:71:10", 3765, 3837, "expect c is Rejected(RateLimited(\"too many requests: try again in 60 seconds\"))", "c", () => __bynkShow(c)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -334,18 +500,46 @@ async function test_the_order_of_the_annotations_does_not_change_the_order_they_
   }
 }
 
-async function test_the_window_recovers_for_both() {
+async function test_each_limiter_keeps_its_own_window() {
   try {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const a = await __sysdrive_api_http_GET_usage(undefined, ("acct-13" as any));
-    const b = await __sysdrive_api_http_GET_usage(undefined, ("acct-13" as any));
-    const c = await __sysdrive_api_http_GET_usage(undefined, ("acct-13" as any));
-    if (!(((__c: boolean) => __c)(c.tag === "TooManyRequests"))) { throw __bynkExpectFailure("tests/api.bynk:75:10", 3103, 3126, "expect c is TooManyRequests(_)", "c", () => __bynkShow(c)); }
-    __bynkAdvanceClock(60000);
-    const again = await __sysdrive_api_http_GET_usage(undefined, ("acct-13" as any));
-    if (!(((__c: boolean) => __c)(again.tag === "Ok" && again.value === "usage for acct-13"))) { throw __bynkExpectFailure("tests/api.bynk:78:10", 3220, 3252, "expect again is Ok(\"usage for acct-13\")", "again", () => __bynkShow(again)); }
+    const a = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-13" as any));
+    const b = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-13" as any));
+    const c = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-13" as any));
+    if (!(((__c: boolean) => __c)(c.tag === "Rejected" && c.value.tag === "RateLimited" && c.value.detail === "too many requests: try again in 60 seconds"))) { throw __bynkExpectFailure("tests/api.bynk:78:10", 4093, 4165, "expect c is Rejected(RateLimited(\"too many requests: try again in 60 seconds\"))", "c", () => __bynkShow(c)); }
+    __bynkAdvanceClock(10000);
+    const other = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-14" as any));
+    const same = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-13" as any));
+    if (!(((__c: boolean) => __c)(other.tag === "Handled" && other.value.tag === "Ok" && other.value.value === "usage for acct-14"))) { throw __bynkExpectFailure("tests/api.bynk:82:10", 4344, 4385, "expect other is Handled(Ok(\"usage for acct-14\"))", "other", () => __bynkShow(other)); }
+    if (!(((__c: boolean) => __c)(same.tag === "Rejected" && same.value.tag === "RateLimited" && same.value.detail === "too many requests: try again in 60 seconds"))) { throw __bynkExpectFailure("tests/api.bynk:83:10", 4395, 4470, "expect same is Rejected(RateLimited(\"too many requests: try again in 60 seconds\"))", "same", () => __bynkShow(same)); }
+    __bynkAdvanceClock(50000);
+    const again = await __sysdrive_raw_api_http_POST_usage("\"x\"", undefined, ("acct-13" as any));
+    if (!(((__c: boolean) => __c)(again.tag === "Handled" && again.value.tag === "Ok" && again.value.value === "usage for acct-13"))) { throw __bynkExpectFailure("tests/api.bynk:86:10", 4580, 4621, "expect again is Handled(Ok(\"usage for acct-13\"))", "again", () => __bynkShow(again)); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+async function test_the_address_window_recovers_on_its_own() {
+  try {
+    __bynkHarness = undefined;
+    __bynkClockNow = 0;
+    const deps = __makeHarness();
+    const f1 = await __sysdrive_rawmalformed_api_http_POST_usage("\"x\"", undefined, "");
+    const f2 = await __sysdrive_rawmalformed_api_http_POST_usage("\"x\"", undefined, "");
+    const f3 = await __sysdrive_rawmalformed_api_http_POST_usage("\"x\"", undefined, "");
+    const f4 = await __sysdrive_rawmalformed_api_http_POST_usage("\"x\"", undefined, "");
+    const f5 = await __sysdrive_rawmalformed_api_http_POST_usage("\"x\"", undefined, "");
+    if (!(((__c: boolean) => __c)(f5.tag === "Rejected" && f5.value.tag === "RateLimited" && f5.value.detail === "too many requests: try again in 10 seconds"))) { throw __bynkExpectFailure("tests/api.bynk:95:10", 4979, 5052, "expect f5 is Rejected(RateLimited(\"too many requests: try again in 10 seconds\"))", "f5", () => __bynkShow(f5)); }
+    __bynkAdvanceClock(10000);
+    const again = await __sysdrive_rawmalformed_api_http_POST_usage("\"x\"", undefined, "");
+    if (!(((__c: boolean) => __c)(again.tag === "Rejected" && again.value.tag === "Unauthorized"))) { throw __bynkExpectFailure("tests/api.bynk:98:10", 5154, 5185, "expect again is Rejected(Unauthorized)", "again", () => __bynkShow(again)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -357,7 +551,7 @@ async function test_the_window_recovers_for_both() {
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a good key under both limits is admitted", "a bad key under the address limit is refused 401, and spends no caller budget", "a bad key over the address limit is refused 429, not 401: the limit is asked before the key is verified", "a good key over the caller limit is refused 429 while the address limit holds", "a good key over the address limit is refused 429 too, whoever holds it", "two key holders count separately by caller", "the order of the annotations does not change the order they run in", "the window recovers for both"];
+export const __bynkCases: readonly string[] = ["a good key under both limits is admitted", "a bad key under the address limit is refused 401, and spends no caller budget", "a bad key over the address limit is refused 429, not 401: the limit is asked before the key is verified", "a good key over the caller limit is refused 429 while the address limit holds", "a good key over the address limit is refused 429 too, whoever holds it", "two key holders count separately by caller", "the order of the annotations does not change the order they run in", "each limiter keeps its own window", "the address window recovers on its own"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -404,9 +598,15 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
     results.push(r);
     if (onCase) onCase(r);
   }
-  if (want("the window recovers for both")) {
+  if (want("each limiter keeps its own window")) {
     const started = __bynkCaseNow();
-    const r = { name: "the window recovers for both", ...(await test_the_window_recovers_for_both()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "each limiter keeps its own window", ...(await test_each_limiter_keeps_its_own_window()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("the address window recovers on its own")) {
+    const started = __bynkCaseNow();
+    const r = { name: "the address window recovers on its own", ...(await test_the_address_window_recovers_on_its_own()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

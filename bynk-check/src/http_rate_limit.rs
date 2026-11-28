@@ -148,7 +148,7 @@ fn validate_handler(handler: &Handler, table: &UnitTable, errors: &mut Vec<Compi
         .filter(|a| a.name.name == "rateLimit")
     {
         if let Ok((_, key)) = parse_args(ann) {
-            if seen.contains(&key) {
+            if matches!(key.as_str(), "clientIp" | "identity") && seen.contains(&key) {
                 errors.push(CompileError::new(
                     "bynk.http.rate_limit_duplicate",
                     ann.span,
