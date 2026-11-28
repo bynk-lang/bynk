@@ -938,3 +938,47 @@ fn a_cancel_naming_no_move_under_way_is_refused() {
     assert_eq!(r["code"], "bynk.deploy.cancel_move_unused", "{r}");
     assert_eq!(r["name"], "shop.orders");
 }
+
+/// Gap 2 of #4650: in a named environment, a move whose source Worker the build no longer has is
+/// refused. Its commit goes through a stub, which this release pushes only to the default
+/// environment, so a live move would put the stub on the wrong script.
+#[test]
+fn a_named_environment_move_out_of_a_dissolved_worker_is_refused() {
+    let dir = moved_agent_project("move_named_env_stub");
+    write(
+        &dir.join("bynk.deploy.lock"),
+        "version = 1\n\n[environments.staging.workers.acme-core]\ndeployed = true\ncontexts = [\"shop.orders\"]\nscript = \"acme-core\"\n",
+    );
+    let out = deploy(
+        &dir,
+        &[
+            "--format",
+            "json",
+            "--env",
+            "staging",
+            "--move-agent",
+            "shop.orders",
+        ],
+    );
+    assert!(!out.status.success());
+    let doc = stdout_json(&out);
+    assert_eq!(doc["environment"], "staging", "{doc}");
+    assert_eq!(doc["refusals"].as_array().map(Vec::len), Some(1), "{doc}");
+    let r = &doc["refusals"][0];
+    assert_eq!(r["code"], "bynk.deploy.agent_move_refused", "{r}");
+    assert_eq!(r["reason"], "named_environment_stub");
+    assert_eq!(r["environment"], "staging");
+    assert_eq!(r["sources"], serde_json::json!(["acme-core"]));
+
+    // In the default environment the same move is planned, its source committed by the stub.
+    let dir = moved_agent_project("move_default_env_stub");
+    let (doc, moves) = planned_moves(&deploy(
+        &dir,
+        &["--format", "json", "--move-agent", "shop.orders"],
+    ));
+    assert_eq!(
+        moves[0]["commit"],
+        serde_json::json!(["acme-core"]),
+        "{doc}"
+    );
+}

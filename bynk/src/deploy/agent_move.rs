@@ -293,6 +293,8 @@ pub(crate) struct MoveCx<'a> {
     pub(crate) attached: &'a BTreeMap<String, &'static str>,
     /// A `--worker` or `--context` run, which deploys only part of the project.
     pub(crate) partial: bool,
+    /// The environment the run deploys to.
+    pub(crate) environment: &'a str,
     /// Each Worker's script, for the plan's names.
     pub(crate) script: &'a dyn Fn(&str) -> String,
     /// The moves under way in this environment (D8): each resumes, unless the manifest no longer
@@ -316,6 +318,7 @@ pub(crate) fn checked_agent_moves(
         order,
         attached,
         partial: opts.context.is_some(),
+        environment: &opts.environment,
         script: &script,
         open: lock.open_moves(&opts.environment),
     };
@@ -638,6 +641,38 @@ fn set_refusals(set: &super::move_sets::MoveSet, cx: &MoveCx<'_>) -> Vec<Entry> 
             )
             .with("script", script),
         );
+    }
+    // A source the build no longer has commits through a stub, which is not a Worker of the build
+    // and so is pushed without the `[env.<name>]` block a named environment needs: it would land on
+    // the default environment's script. Refused there until the stub carries one.
+    if cx.environment != bynk_project::vars::DEFAULT_ENVIRONMENT {
+        let dissolved: Vec<String> = set
+            .moves
+            .iter()
+            .filter(|m| !(m.old_script_built && cx.resources.contains_key(&m.from_worker)))
+            .map(|m| m.from_script.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if !dissolved.is_empty() {
+            refused.push(
+                set_entry(
+                    "named_environment_stub",
+                    format!(
+                        "the move of {} in environment `{}` would commit {} through a stub, and this release pushes a stub only to the default environment; move it in the default environment, or keep the old Worker in the build until the move is done.",
+                        contexts_phrase(&contexts),
+                        cx.environment,
+                        dissolved
+                            .iter()
+                            .map(|s| format!("`{s}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                )
+                .with("environment", cx.environment)
+                .with("sources", dissolved),
+            );
+        }
     }
     let workers = set.built_workers(cx.resources);
     if cx.partial {
