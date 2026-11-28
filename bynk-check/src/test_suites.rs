@@ -1074,17 +1074,7 @@ pub fn phase_integration_bodies(
 
         // -- Build the harness-root cross-context view (consumes all). --
         let harness_name = group_name.clone();
-        let mut uses_targets: Vec<String> = Vec::new();
-        for &i in indices {
-            if let Some(d) = parsed[i].integration() {
-                for u in &d.uses {
-                    let q = u.target.joined();
-                    if !uses_targets.contains(&q) {
-                        uses_targets.push(q);
-                    }
-                }
-            }
-        }
+        let uses_targets = suite_uses_targets(indices, parsed);
         // The same key is the target's own, but nothing is lost: `participants` is
         // the target's `consumes` closure (contexts only, and the view reads only
         // contexts), so it is a superset of the entry it replaces (#2832).
@@ -1115,11 +1105,10 @@ pub fn phase_integration_bodies(
         let mut body_errs: Vec<CompileError> = Vec::new();
         // #1814: the harness view every case is checked in, closed over the
         // types its declarations reach.
-        let suite_consumes = suite_first_party_consumes(indices, parsed);
-        let view = integration_view(
-            &uses_targets,
-            &participants,
-            &suite_consumes,
+        let view = suite_view(
+            indices,
+            parsed,
+            (&uses_targets, &participants),
             unit_tables,
             unit_uses,
         );
@@ -6471,6 +6460,41 @@ pub fn integration_view(
     }
     view.reach_first_party_types(participants, unit_tables);
     view
+}
+
+/// The units the `system` suite files `indices` of `parsed` `uses`, each once, in order.
+fn suite_uses_targets(indices: &[usize], parsed: &[ParsedFile]) -> Vec<String> {
+    let mut uses_targets: Vec<String> = Vec::new();
+    for &i in indices {
+        if let Some(d) = parsed[i].integration() {
+            for u in &d.uses {
+                let q = u.target.joined();
+                if !uses_targets.contains(&q) {
+                    uses_targets.push(q);
+                }
+            }
+        }
+    }
+    uses_targets
+}
+
+/// [`integration_view`] for the suite files `indices` of `parsed`, seeded with what they consume of
+/// the first-party units (#4644). `targets` is the suite's `uses` units and its participants.
+pub fn suite_view(
+    indices: &[usize],
+    parsed: &[ParsedFile],
+    targets: (&[String], &[String]),
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_uses: &HashMap<String, Vec<String>>,
+) -> SuiteView {
+    let suite_consumes = suite_first_party_consumes(indices, parsed);
+    integration_view(
+        targets.0,
+        targets.1,
+        &suite_consumes,
+        unit_tables,
+        unit_uses,
+    )
 }
 
 /// #4644: the first-party units the suite files `indices` consume, each with the names its braces
