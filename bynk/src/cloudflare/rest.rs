@@ -167,6 +167,12 @@ pub(crate) fn missing_credentials() -> Option<MissingCredentials> {
 /// (both in the message when a credential is missing). The credentials are read and the agent
 /// built the first time any purpose asks; a purpose asking later reuses them.
 pub(crate) fn for_purpose(doing: &str, needs: &str) -> Result<Rest, CloudflareError> {
+    // #3565 (slice 4c): a test's fake account, on its own thread only. There is no override
+    // outside a test: a run's token goes to Cloudflare and nowhere else.
+    #[cfg(test)]
+    if let Some(base) = seam::base() {
+        return Ok(tests::rest(base));
+    }
     let shared = shared();
     let credentials = shared
         .credentials
@@ -612,6 +618,28 @@ fn answered(
         }));
     }
     Ok(body)
+}
+
+/// #3565 (slice 4c): a test's local fake Cloudflare API, for [`for_purpose`] on this thread.
+#[cfg(test)]
+pub(crate) mod seam {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static BASE: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    /// Run `f` with [`super::for_purpose`] answering from the fake at `base`.
+    pub(crate) fn with<T>(base: String, f: impl FnOnce() -> T) -> T {
+        BASE.with(|b| *b.borrow_mut() = Some(base));
+        let out = f();
+        BASE.with(|b| *b.borrow_mut() = None);
+        out
+    }
+
+    pub(super) fn base() -> Option<String> {
+        BASE.with(|b| b.borrow().clone())
+    }
 }
 
 #[cfg(test)]
