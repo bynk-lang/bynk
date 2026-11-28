@@ -678,7 +678,19 @@ fn queue(members: &[(usize, &GroupMember)]) -> TsObjectEntry {
         ],
         Some(promise(ty("void"))),
         vec![TsStmt::switch_stmt(
-            member(ident("batch"), "queue"),
+            // #4643: the delivery's declared queue, which `batch.queue` is not under `--env`.
+            call(
+                ident("__bynkQueueRoute"),
+                vec![
+                    member(ident("batch"), "queue"),
+                    TsExpr::array(
+                        members
+                            .iter()
+                            .flat_map(|(_, m)| m.queues.iter().map(str_lit))
+                            .collect(),
+                    ),
+                ],
+            ),
             cases,
             None,
         )],
@@ -1083,6 +1095,13 @@ pub fn emit_group_entry(entry: &GroupEntry<'_>) -> TsProgram {
     program.push(with_allowed());
     program.push(unclaimed(entry));
     program.push(dispatch());
+    if has_queue {
+        // 1A.38: fixed authored snippet, no interpolation
+        program.push(TsStmt::raw_using(
+            super::workers_entry::QUEUE_ROUTE_HELPER,
+            &[],
+        ));
+    }
     for stmt in loopback(entry) {
         program.push(stmt);
     }
