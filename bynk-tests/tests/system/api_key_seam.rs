@@ -417,6 +417,7 @@ import * as handlers from "./workers/shop-api/handlers.js";
 import { makeTestState } from "./__bynk_runtime/storage.js";
 import { serialiseAgentClass } from "./__bynk_runtime/agent.js";
 import { apiKeyCountCompares, formatApiKey, parseApiKey } from "./__bynk_runtime/apikey.js";
+import { signSessionCookie } from "./__bynk_runtime/session.js";
 
 function assert(cond: boolean, msg: string): void {
   if (!cond) throw new Error(`assertion failed: ${msg}`);
@@ -446,6 +447,7 @@ const env: Record<string, unknown> = {
   CLIENT_KEY_PEPPER: "Ynluay10ZXN0LWFwaS1rZXktcGVwcGVyLTAxMjM0NTY",
   ROBOT_KEY_PEPPER: "Ynluay10ZXN0LWFwaS1rZXktcGVwcGVyLTk4NzY1NDM",
   PARTNER_KEY: "partner-secret",
+  SESSION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   RATELIMIT_PER_IP: { limit: async () => ({ success: true }) },
 };
 env.CLIENT_KEYS = namespace(handlers.ClientKeys, env);
@@ -554,6 +556,31 @@ assert(other.status === 200 && (await other.json()) === "visitor", "a key of ano
 const pre = await worker.fetch(new Request("https://api.example/whoami", { method: "OPTIONS", headers: { origin: "https://console.example.com", "access-control-request-method": "GET", "access-control-request-headers": "x-api-key" } }), env as never);
 const allowed = (pre.headers.get("access-control-allow-headers") ?? "").toLowerCase();
 assert(allowed.includes("authorization") && allowed.includes("x-api-key"), `the preflight allows both keys' headers: ${allowed}`);
+
+// Q1 (ruled): a refused key declines like any refused arm, and is not observable beyond what a
+// single-actor route shows. A revoked `acme_` key beside a valid session cookie resolves as the
+// cookie's actor; a revoked key alone is the byte-identical 401 of a key never minted, after the
+// same work (one compare, against the dummy digest).
+const revokedOwner = await req("POST", "/clients/acct-9/keys", {}, { label: "old" });
+const revoked = (await revokedOwner.json()) as { id: string; key: string };
+const gone = await req("DELETE", `/clients/acct-9/keys/${revoked.id}`, {});
+assert(gone.status === 204, `the key is revoked, got ${gone.status}`);
+const cookie = `__Host-session=${await signSessionCookie({ secret: env.SESSION_KEY as string }, "Browser", "ada", 3600)}`;
+const both = await req("GET", "/session", { ...bearer(revoked.key), cookie });
+assert(both.status === 200 && (await both.json()) === "browser ada", "a revoked key beside a valid cookie resolves as the cookie's actor");
+const alone = async (key: string): Promise<string> => {
+  const r = await req("GET", "/session", bearer(key));
+  const hs = [...r.headers.entries()].sort().map(([k, v]) => `${k}: ${v}`).join("\n");
+  return `${r.status}\n${hs}\n\n${await r.text()}`;
+};
+const neverMinted = formatApiKey("acme", "000000000000000000000000000000bb", real.keyNo, new Uint8Array(32).fill(5));
+const revokedAlone = await alone(revoked.key);
+assert(revokedAlone.startsWith("401\n"), `a revoked key alone is refused: ${revokedAlone}`);
+assert(revokedAlone === (await alone(neverMinted)), "a revoked key alone is the byte-identical 401 of a key never minted");
+assert(revokedAlone === (await alone(forgedClient)), "and of a forged key");
+const before = { ...compares };
+await req("GET", "/session", bearer(revoked.key));
+assert(compares.all - before.all === 1 && compares.dummy - before.dummy === 1, "a revoked key is one compare, against the dummy digest, as a key never minted is");
 
 // §8 step 6: every member's header is hidden from the handler, whichever arm resolves.
 const seen = await req("GET", "/headers", { ...bearer(clientKey), "x-api-key": robotKey });

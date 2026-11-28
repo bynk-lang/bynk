@@ -16,10 +16,9 @@ summary: Slice 4 of the API keys track: an `ApiKey` member's arm, the prefix rul
 - An admitted key is touched as on a single-actor route (ADR block `api-key-expiry-and-rotation`, Decision C).
 - The arm binds the identity only. A second binder is `bynk.types.pattern_arity`, as on any arm but `Bearer` and `Oidc` (ADR 1029 B).
 
-**Decision B — peers by prefix.** `ApiKey` peers in a sum are exempt from `bynk.actor.duplicate_sum_scheme` when their prefixes differ.
-- Two with one prefix are still `duplicate_sum_scheme`, with a message naming the shared prefix.
-- A prefix is `[a-z][a-z0-9]{1,15}` and carries no `_`, so `<prefix>_` matches exactly.
-- Two `ApiKey` actors of one context with one prefix are already `bynk.actor.api_key_prefix_shared`. A sum of them is refused under both codes, and the negative fixture pins both.
+**Decision B — peers by prefix.** `ApiKey` peers in a sum are exempt from `bynk.actor.duplicate_sum_scheme`.
+- A prefix is `[a-z][a-z0-9]{1,15}` and carries no `_`, so the parsed prefix matches exactly, and no prefix of one actor can open another's key.
+- Two `ApiKey` actors of one context with one prefix are already `bynk.actor.api_key_prefix_shared`, the one root cause of two unreachable peers. So a sum of them gets no second error: the sum check exempts every `ApiKey` peer, and the negative fixture pins `api_key_prefix_shared` alone.
 
 **Decision C — a key never reaches a token arm.** A `Bearer` or `Oidc` arm reads `Authorization`. In a sum with an `ApiKey` member that reads `Authorization`, such an arm skips a credential starting `Bearer <prefix>_` for each such member.
 - The guard is in the token arm, so it holds **whatever the declared order**, and a key is never handed to a JWT verifier.
@@ -28,6 +27,7 @@ summary: Slice 4 of the API keys track: an `ApiKey` member's arm, the prefix rul
 
 **Decision D — a refused key, and a store fault.**
 - A refused key leaves the request to the later members, as any refused credential does in a sum. A later cookie arm may resolve it, and a sum ending in `Visitor` admits it as `Visitor`. When none resolves it, it is the sum's one `401`.
+- The refusal is not observable beyond what a single-actor route already shows: no distinct status, header or body, and the same store work (a revoked key is one compare against the dummy digest, as an unknown key is). The seam test pins that a revoked `acme_` key beside a valid session cookie resolves as the cookie's actor, and that a revoked key alone is the byte-identical `401` of a never-minted one.
 - A key-store fault is not a refusal: the store call is awaited with no `catch`. So it faults the request (`500`), or answers `503` with `Retry-After: 1` for `AgentBusy`, and never reaches a later arm or `Visitor` (§8).
 - Every member's header is hidden from the handler whichever arm resolves (ADR 0899's sum rule). `consumed_credential_headers` lists each `ApiKey` member's header.
 - The challenge of each `ApiKey` member joins the `401`'s `WWW-Authenticate` in the sum's order: `Bearer` for the default form, else `Bynk-ApiKey` with its header.

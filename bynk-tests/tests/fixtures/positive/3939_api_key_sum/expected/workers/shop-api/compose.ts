@@ -160,6 +160,40 @@ export function compose(env: Env) {
       if (__who === undefined) return HttpResult.Unauthorized;
       return handlers.api.http_GET_maybe({ ...deps, who: __who });
     },
+    async http_GET_session(request: globalThis.Request) {
+      let __who: any = undefined;
+      if (__who === undefined) {
+        __who = await (async () => {
+          const __rawKey = __apiKeyCredentialOf(request, null);
+          if (__rawKey === null) return;
+          const __key = __parseApiKey(__rawKey, "acme");
+          if (__key === null) return;
+          const __digests = await __apiKeyDigests(await __loadApiKeyPeppers({ secret: (env as unknown as globalThis.Record<string, unknown>)["CLIENT_KEY_PEPPER"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["CLIENT_KEY_PEPPER"] }, { secret: "CLIENT_KEY_PEPPER" }), __key.secret);
+          const __now = await __apiKeyNow(env);
+          const __check = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyCurrentKid(__digests), __apiKeyDummyDigest(), __now, deps);
+          if (__check.tag !== "Some") return;
+          if (__check.value.touch) await handlers.__makeClientKeys(__key.handle, env).touch(__key.keyNo, __apiKeyCurrentKid(__digests), __apiKeyFirstDigest(__digests), __apiKeyLiveKids(__digests), __now, deps);
+          const __id = handlers.UserId.of(String(__check.value.identity));
+          if (__id.tag === "Err") return;
+          return { tag: "Client", identity: __id.value };
+        })();
+      }
+      if (__who === undefined) {
+        const __cookie = __sessionCookieOf(request, "__Host-session");
+        if (__cookie !== null) {
+          const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: undefined }, "Browser", 43200);
+          if (__session.tag !== "Err") {
+            const __id = handlers.UserId.of(__session.value.sub);
+            if (__id.tag === "Ok") __who = { tag: "Browser", identity: __id.value };
+          }
+        }
+      }
+      if (__who === undefined) return HttpResult.Unauthorized;
+      return handlers.api.http_GET_session({ ...deps, who: __who });
+    },
+    async http_DELETE_clients_Param_id_keys_Param_key(id: handlers.UserId, key: handlers.ApiKeyId) {
+      return handlers.api.http_DELETE_clients_Param_id_keys_Param_key(id, key, deps);
+    },
     async http_POST_clients_Param_id_keys(id: handlers.UserId, body: handlers.NewKey) {
       return handlers.api.http_POST_clients_Param_id_keys(id, body, deps);
     },

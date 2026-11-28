@@ -1,6 +1,6 @@
 context shop.api
 
-consumes bynk { Clock, ApiKeyLabel, ApiKeySecret }
+consumes bynk { Clock, ApiKeyId, ApiKeyLabel, ApiKeySecret }
 consumes bynk.cloudflare { RateLimit }
 
 type UserId = String where NonEmpty && MaxLength(64)
@@ -46,6 +46,21 @@ service api from http {
 			Client(c) => Ok("client \(c)")
 			Visitor => Ok("visitor")
 		}
+	}
+
+	// A refused key beside a session cookie: the key's arm declines, and the cookie's resolves.
+	@rateLimit(PerIp, key: clientIp)
+	on GET("/session") () -> Effect[HttpResult[String]] by who: Client | Browser {
+		match who {
+			Client(c) => Ok("client \(c)")
+			Browser(b) => Ok("browser \(b)")
+		}
+	}
+
+	@rateLimit(PerIp, key: clientIp)
+	on DELETE("/clients/:id/keys/:key") (id: UserId, key: ApiKeyId) -> Effect[HttpResult[()]] by Visitor {
+		let gone <- Client.revoke(id, key)
+		if gone { NoContent } else { NotFound }
 	}
 
 	@rateLimit(PerIp, key: clientIp)

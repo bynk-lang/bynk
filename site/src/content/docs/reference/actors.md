@@ -266,7 +266,7 @@ body matches on. Each arm runs its own seam, so the cookie arm's cross-site chec
 
 An arm's identity is its `identity`, as in any sum, and a `Bearer` arm reads its verified claims through a
 second binder ([In an actor sum](#in-an-actor-sum)). Two
-cookie members, or two members of one scheme, are still refused (`bynk.actor.duplicate_sum_scheme`), as is
+cookie members, or two members of one scheme, are still refused (`bynk.actor.duplicate_sum_scheme`), but for `ApiKey` members, which are told apart by prefix ([API keys in an actor sum](#api-keys-in-an-actor-sum)), as is
 a refinement in a sum (`bynk.actor.refinement_in_sum`).
 
 ## API keys
@@ -461,8 +461,8 @@ An `ApiKey` member runs the [verification](#verification) above as its arm, in t
 
 - **Its arm is skipped, with no lookup, for a key without its prefix.** So several `ApiKey` actors
   share a sum, told apart by prefix, and a key never reaches another member's store. Two with one
-  prefix are refused (`bynk.actor.duplicate_sum_scheme`, after
-  `bynk.actor.api_key_prefix_shared`).
+  prefix are already refused at the actors (`bynk.actor.api_key_prefix_shared`), so the sum adds
+  no second error.
 - **A key never reaches a `Bearer` or `Oidc` arm**, whatever the order: a token arm reading
   `Authorization` skips a credential that starts with `Bearer <prefix>_` for any `ApiKey` member
   that reads `Authorization`. A JWT never starts that way.

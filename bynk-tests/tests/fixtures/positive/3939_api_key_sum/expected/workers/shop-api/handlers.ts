@@ -14,13 +14,15 @@ import { __attachLazy } from "../../__bynk_runtime/lazy.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult, __decodeAgentKey } from "../../__bynk_runtime/agent.js";
-import { __apiKeyEqual, __apiKeyPeppersOf, __mintApiKey } from "../../__bynk_runtime/apikey.js";
+import { __apiKeyEqual, __apiKeyPeppersOf, __apiKeyRevoke, __mintApiKey } from "../../__bynk_runtime/apikey.js";
 
-import { ApiKeyLabel, ApiKeySecret, TooManyKeys } from "../../bynk.js";
+import { ApiKeyId, ApiKeyLabel, ApiKeySecret, TooManyKeys } from "../../bynk.js";
 
 import * as bynk from "../../bynk.js";
 import * as bynk_cloudflare from "../../bynk/cloudflare.js";
 import { __serialise_ApiKeyId, __deserialise_ApiKeyId, __serialise_ApiKeyLabel, __deserialise_ApiKeyLabel, __serialise_ApiKeySecret, __deserialise_ApiKeySecret, __serialise_ApiKeyValue, __deserialise_ApiKeyValue } from "../../bynk.js";
+
+export { type ApiKeyId };
 
 export type UserId = string & { readonly __brand: "shop.api.UserId" };
 
@@ -107,6 +109,23 @@ export const api = {
       }
     }
     throw new globalThis.Error("non-exhaustive match");
+  },
+  async http_GET_session(deps: { who: { tag: "Client"; identity: UserId } | { tag: "Browser"; identity: UserId } }): globalThis.Promise<HttpResult<string>> {
+    switch (deps.who.tag) {
+      case "Client": {
+        const c = deps.who.identity;
+        return HttpResult.Ok(`client ${String(c)}`);
+      }
+      case "Browser": {
+        const b = deps.who.identity;
+        return HttpResult.Ok(`browser ${String(b)}`);
+      }
+    }
+    throw new globalThis.Error("non-exhaustive match");
+  },
+  async http_DELETE_clients_Param_id_keys_Param_key(id: UserId, key: ApiKeyId, deps: { env: { CLIENT_KEY_OWNER: __DurableObjectNamespace; CLIENT_KEYS: __DurableObjectNamespace; ROBOT_KEY_OWNER: __DurableObjectNamespace; ROBOT_KEYS: __DurableObjectNamespace } }): globalThis.Promise<HttpResult<void>> {
+    const gone = await (async (__sub: UserId) => __apiKeyRevoke("acme", key, (__h, __k) => __makeClientKeyOwner(__sub, deps.env).revoke(__h, __k, deps)))(id);
+    return (gone ? HttpResult.NoContent : HttpResult.NotFound);
   },
   async http_POST_clients_Param_id_keys(id: UserId, body: NewKey, deps: { Clock: bynk.Clock; env: { CLIENT_KEY_OWNER: __DurableObjectNamespace; CLIENT_KEYS: __DurableObjectNamespace; ROBOT_KEY_OWNER: __DurableObjectNamespace; ROBOT_KEYS: __DurableObjectNamespace } }): globalThis.Promise<HttpResult<ApiKeySecret>> {
     const r = await (async (__sub: UserId, __label: string, __now: number) => __mintApiKey<Result<ApiKeySecret, TooManyKeys>>(__apiKeyPeppersOf(deps, "Client"), "CLIENT_KEY_PEPPER", "acme", __label, __now, 100, async (__req) => __makeClientKeyOwner(__sub, deps.env).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, __label, __now, __req.until, __req.live, 100, deps), { ttlMs: 7776000000 }))(id, body.label, await deps.Clock.now());

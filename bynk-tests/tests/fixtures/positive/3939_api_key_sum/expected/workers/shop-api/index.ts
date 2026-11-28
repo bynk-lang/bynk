@@ -30,7 +30,7 @@ export default {
       const path = url.pathname;
       const method = request.method;
       const surface = compose(env);
-      const __cors_api: __CorsPolicy = { origins: ["https://console.example.com"], allowMethods: ["GET", "HEAD", "OPTIONS", "POST"], allowHeaders: ["content-type", "authorization", "x-api-key"], exposeHeaders: ["WWW-Authenticate", "Retry-After", "Location", "ETag"], credentials: false, maxAgeSecs: null };
+      const __cors_api: __CorsPolicy = { origins: ["https://console.example.com"], allowMethods: ["DELETE", "GET", "HEAD", "OPTIONS", "POST"], allowHeaders: ["content-type", "authorization", "x-api-key"], exposeHeaders: ["WWW-Authenticate", "Retry-After", "Location", "ETag"], credentials: false, maxAgeSecs: null };
       const __security_api: __SecurityPolicy = { nosniff: true, hstsMaxAgeSecs: null, htmlCsp: "frame-ancestors 'none'", htmlReferrerPolicy: "strict-origin-when-cross-origin" };
       let __route: string = "request";
       try {
@@ -47,7 +47,7 @@ export default {
           }
         }
 
-        if (method === "OPTIONS" && request.headers.get("access-control-request-method") !== null && (__matchPath("/headers", path) !== null || __matchPath("/maybe", path) !== null || __matchPath("/whoami", path) !== null || __matchPath("/clients/:id/keys", path) !== null || __matchPath("/robots/:id/keys", path) !== null)) {
+        if (method === "OPTIONS" && request.headers.get("access-control-request-method") !== null && (__matchPath("/headers", path) !== null || __matchPath("/maybe", path) !== null || __matchPath("/session", path) !== null || __matchPath("/whoami", path) !== null || __matchPath("/clients/:id/keys", path) !== null || __matchPath("/robots/:id/keys", path) !== null || __matchPath("/clients/:id/keys/:key", path) !== null)) {
           return __applySecurityHeaders(__corsPreflightResponse(__cors_api, request.headers.get("origin")), __security_api);
         }
         {
@@ -69,6 +69,17 @@ export default {
             }
             const result = await surface.http_GET_maybe(request);
             const __response = __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.api\"", "Bynk realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api);
+            return method === "HEAD" ? __headResponse(__response) : __response;
+          }
+        }
+        {
+          if ((method === "GET" || method === "HEAD") && __matchPath("/session", path) !== null) {
+            __route = "GET /session";
+            if (!await __rateLimitAllows(env.RATELIMIT_PER_IP, request)) {
+              return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
+            }
+            const result = await surface.http_GET_session(request);
+            const __response = __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.api\"", "Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api);
             return method === "HEAD" ? __headResponse(__response) : __response;
           }
         }
@@ -169,9 +180,36 @@ export default {
             return __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, handlers.__serialise_ApiKeySecret, { notGet: "POST /robots/:id/keys" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api);
           }
         }
+        {
+          const __m = __matchPath("/clients/:id/keys/:key", path);
+          if (method === "DELETE" && __m) {
+            __route = "DELETE /clients/:id/keys/:key";
+            if (__m.malformed) {
+              return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedPath", details: __m.malformed })), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+            }
+            if (!await __rateLimitAllows(env.RATELIMIT_PER_IP, request)) {
+              return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
+            }
+            const __raw_id = __m.params["id"];
+            const __r_id = handlers.UserId.of(__raw_id);
+            if (__r_id.tag === "Err") return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.id", violation: __r_id.error })), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+            const id = __r_id.value;
+            const __raw_key = __m.params["key"];
+            const __r_key = handlers.__deserialise_ApiKeyId(__raw_key, "path.key");
+            if (__r_key.tag === "Err") return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_key.error)), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+            const key = __r_key.value;
+            const result = await surface.http_DELETE_clients_Param_id_keys_Param_key(id, key);
+            return __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "DELETE /clients/:id/keys/:key" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api);
+          }
+        }
         if (__matchPath("/clients/:id/keys", path) !== null) {
           const __status = method === "OPTIONS" ? 204 : 405;
           const __res = new globalThis.Response(null, { status: __status, headers: { allow: "OPTIONS, POST" } });
+          return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);
+        }
+        if (__matchPath("/clients/:id/keys/:key", path) !== null) {
+          const __status = method === "OPTIONS" ? 204 : 405;
+          const __res = new globalThis.Response(null, { status: __status, headers: { allow: "DELETE, OPTIONS" } });
           return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);
         }
         if (__matchPath("/headers", path) !== null) {
@@ -187,6 +225,11 @@ export default {
         if (__matchPath("/robots/:id/keys", path) !== null) {
           const __status = method === "OPTIONS" ? 204 : 405;
           const __res = new globalThis.Response(null, { status: __status, headers: { allow: "OPTIONS, POST" } });
+          return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);
+        }
+        if (__matchPath("/session", path) !== null) {
+          const __status = method === "OPTIONS" ? 204 : 405;
+          const __res = new globalThis.Response(null, { status: __status, headers: { allow: "GET, HEAD, OPTIONS" } });
           return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);
         }
         if (__matchPath("/whoami", path) !== null) {
