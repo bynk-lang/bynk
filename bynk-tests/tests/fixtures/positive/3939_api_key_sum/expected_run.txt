@@ -1,0 +1,2 @@
+# #3939 (slice 4): an actor sum with a Bearer, a SignedCookie and two ApiKey members: each arm resolves, and each refuses its bad credential.
+passed=15 failed=0

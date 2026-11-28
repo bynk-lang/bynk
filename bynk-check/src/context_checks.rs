@@ -2306,12 +2306,6 @@ fn check_by_clause_contracts(
                 }),
             );
         }
-        errors.extend(crate::api_key::by_member_refusal(
-            protocol,
-            by,
-            contract.scheme,
-            actor_ref.span,
-        ));
         // #3904: a WebSocket actor sum takes `None` and `Bearer` members; a cookie or an OIDC token is
         // a single actor (it needs the `Origin` check or the `bynk.oidc` pair, not the sum's first-wins).
         if matches!(protocol, ServiceProtocol::WebSocket { .. })
@@ -2403,6 +2397,9 @@ fn check_by_clause_contracts(
     // predicate-level disjointness — that is what keeps this decidable (Q4).
     if by.is_sum() {
         let mut seen: Vec<actors::Scheme> = Vec::new();
+        // #3939 (slice 4, track §16 Q8): `ApiKey` peers are told apart by prefix, each key carrying
+        // its own, so several share a sum when their prefixes differ.
+        let mut seen_prefixes: Vec<String> = Vec::new();
         let mut seen_catch_all = false;
         for (actor_ref, contract) in &members {
             if seen_catch_all {
@@ -2426,6 +2423,29 @@ fn check_by_clause_contracts(
                 // verified under its own secret, so several can share a sum.
                 // That every foreign secret is the context's only use of its
                 // name is checked once per context (`check_actor_contracts`).
+            } else if let Some(prefix) = (contract.scheme == actors::Scheme::ApiKey)
+                .then(|| table.actors.get(&actor_ref.name))
+                .flatten()
+                .and_then(|a| crate::api_key::api_key_seam_of(a, None))
+                .map(|s| s.prefix)
+            {
+                if seen_prefixes.contains(&prefix) {
+                    errors.push(
+                        CompileError::new(
+                            "bynk.actor.duplicate_sum_scheme",
+                            actor_ref.span,
+                            format!(
+                                "actor `{}` repeats the `ApiKey` prefix `{prefix}` of an earlier peer",
+                                actor_ref.name
+                            ),
+                        )
+                        .with_note(
+                            "`ApiKey` peers in a sum are told apart by their keys' prefix — two with one prefix can't both be reached; give each its own `prefix`",
+                        ),
+                    );
+                } else {
+                    seen_prefixes.push(prefix);
+                }
             } else if seen.contains(&contract.scheme) {
                 errors.push(
                     CompileError::new(

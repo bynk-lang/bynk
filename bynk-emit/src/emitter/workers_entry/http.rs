@@ -1543,6 +1543,18 @@ pub(super) fn route_challenges(h: &Handler, table: &UnitTable, context: &str) ->
         let header = crate::emitter::escape_ts_string(&s.header);
         format!("Bynk-Signature realm=\"{realm}\", header=\"{header}\"")
     };
+    // #3939 (D3 B): `Bearer` for the default `Authorization: Bearer` form, else the header it reads.
+    let api_key = |s: &bynk_check::api_key::ApiKeySeam| match &s.header {
+        None => bearer(),
+        Some(header) => [
+            "Bynk-ApiKey realm=\"",
+            &realm,
+            "\", header=\"",
+            &crate::emitter::escape_ts_string(header),
+            "\"",
+        ]
+        .concat(),
+    };
     if let Some(members) = bynk_check::actors::sum_members_for(h, &table.actors) {
         return members
             .iter()
@@ -1551,6 +1563,7 @@ pub(super) fn route_challenges(h: &Handler, table: &UnitTable, context: &str) ->
                 SumMemberSeam::Bearer { .. } | SumMemberSeam::Oidc(_) => bearer(),
                 SumMemberSeam::Signature(s) => signature(s),
                 SumMemberSeam::SignedCookie(_) => cookie(),
+                SumMemberSeam::ApiKey(s) => api_key(s),
             })
             .collect();
     }
@@ -1565,19 +1578,8 @@ pub(super) fn route_challenges(h: &Handler, table: &UnitTable, context: &str) ->
     if signed_cookie_name(h, &table.actors).is_some() {
         return vec![cookie()];
     }
-    // #3939 (D3 B): `Bearer` for the default `Authorization: Bearer` form, else the header it reads.
     if let Some(s) = bynk_check::api_key::api_key_seam_for(h, &table.actors) {
-        return vec![match &s.header {
-            None => bearer(),
-            Some(header) => [
-                "Bynk-ApiKey realm=\"",
-                &realm,
-                "\", header=\"",
-                &crate::emitter::escape_ts_string(header),
-                "\"",
-            ]
-            .concat(),
-        }];
+        return vec![api_key(&s)];
     }
     vec![format!("Bynk realm=\"{realm}\"")]
 }

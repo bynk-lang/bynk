@@ -618,6 +618,30 @@ fn cookie_scheme(seam: &bynk_check::actors::SignedCookieSeam) -> Value {
     })
 }
 
+/// #3939 (track §11): the scheme of an `ApiKey` actor's key. In the default `Authorization: Bearer`
+/// form, an `http` `bearer` scheme whose `bearerFormat` names the key's shape; with `header`, an
+/// `apiKey` in that header.
+fn api_key_scheme(seam: &bynk_check::api_key::ApiKeySeam) -> Value {
+    let description = format!(
+        "An API key the `{}` actor issues and verifies, of the form `{}_<id>_<secret><checksum>`.",
+        seam.actor, seam.prefix
+    );
+    match &seam.header {
+        None => json!({
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": format!("{}_…", seam.prefix),
+            "description": description,
+        }),
+        Some(header) => json!({
+            "type": "apiKey",
+            "in": "header",
+            "name": header,
+            "description": description,
+        }),
+    }
+}
+
 /// The `403` a `SignedCookie` arm answers a cross-site state-changing request with.
 const CROSS_SITE_REFUSAL: &str = "A cross-site request: its `Sec-Fetch-Site` is not `same-origin` and its `Origin` is not one of the service's credentialed CORS origins.";
 
@@ -653,8 +677,8 @@ fn signed_cookie_security(
 
 /// #3936: a route guarded by an actor sum accepts any one of its members, so its `security` lists
 /// each as an alternative (a `Visitor` member is the empty requirement `{}`: the route is open). A
-/// `Bearer` or `Oidc` member is an `http` `bearer` JWT scheme and a `Signature` member an `apiKey`
-/// in its header. The `401` is documented unless a member is open; the `403` of the cookie arm's
+/// `Bearer` or `Oidc` member is an `http` `bearer` JWT scheme, a `Signature` member an `apiKey`
+/// in its header, and (#3939) an `ApiKey` member its key's scheme ([`api_key_scheme`]). The `401` is documented unless a member is open; the `403` of the cookie arm's
 /// CSRF check is, on a state-changing method, when the sum has one.
 fn sum_security(
     op: &mut Map<String, Value>,
@@ -699,6 +723,8 @@ fn sum_security(
                 has_cookie_arm = !matches!(method, IrHttpMethod::Get);
                 cookie_scheme(seam)
             }
+            // #3939 (slice 4): one more alternative, the key in its header.
+            SumMemberSeam::ApiKey(seam) => api_key_scheme(seam),
         };
         components
             .security

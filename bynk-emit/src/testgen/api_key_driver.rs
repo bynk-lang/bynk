@@ -58,8 +58,19 @@ impl ApiKeyDriver {
         keyed_secrets: &mut std::collections::BTreeSet<String>,
     ) -> Option<Self> {
         let seam = bynk_check::api_key::api_key_seam_for(h, actors)?;
+        Some(Self::of_seam(seam, ns, secret_read_of, keyed_secrets))
+    }
+
+    /// The driver of the `ApiKey` actor `seam` describes, alone on a route or a sum's member
+    /// (slice 4).
+    pub(super) fn of_seam(
+        seam: bynk_check::api_key::ApiKeySeam,
+        ns: &str,
+        secret_read_of: &dyn Fn(&str) -> TsExpr,
+        keyed_secrets: &mut std::collections::BTreeSet<String>,
+    ) -> Self {
         keyed_secrets.insert(seam.secret.clone());
-        Some(Self {
+        Self {
             ns: ns.to_string(),
             env: crate::testgen::names::env_binding(ns),
             secret_read: secret_read_of(&seam.secret),
@@ -68,22 +79,53 @@ impl ApiKeyDriver {
             header: seam.header.clone(),
             secret: seam.secret.clone(),
             seam,
-        })
+        }
     }
 
     /// The header entry carrying `key`: `authorization: Bearer <key>`, or the actor's header.
     fn header_entry(&self, key: TsExpr) -> bynk_ts::TsObjectEntry {
+        header(&self.header_name(), self.header_value(key))
+    }
+
+    /// The (lower-case) header the key goes in.
+    pub(super) fn header_name(&self) -> String {
+        self.header
+            .as_deref()
+            .unwrap_or("authorization")
+            .to_ascii_lowercase()
+    }
+
+    /// The header's value for `key`: `Bearer <key>`, or the key itself in the actor's header.
+    pub(super) fn header_value(&self, key: TsExpr) -> TsExpr {
         match &self.header {
-            Some(h) => header(&h.to_ascii_lowercase(), key),
-            None => header(
-                "authorization",
-                TsExpr::template_lit(vec!["Bearer ".to_string(), String::new()], vec![key]),
+            Some(_) => key,
+            None => TsExpr::template_lit(vec!["Bearer ".to_string(), String::new()], vec![key]),
+        }
+    }
+
+    /// The key `bad` (one of [`BAD_KEYS`]) presents.
+    pub(super) fn bad_key(&self, bad: &str) -> TsExpr {
+        match bad {
+            "revoked" => self.revoked_key(),
+            "expired" => self.expired_key(),
+            _ => call(
+                ident("__apiKeyBadKey"),
+                vec![
+                    str_lit(bad),
+                    self.real_key(str_lit("bynk-test")),
+                    str_lit(self.prefix.clone()),
+                ],
             ),
         }
     }
 
+    /// Whether the actor has a `ttl`, so `by Expired` has a key to present.
+    pub(super) fn expiring(&self) -> bool {
+        self.seam.ttl_ms.is_some()
+    }
+
     /// `await __apiKeyForTest(…)`: `sub`'s real key, minted once per harness into the store.
-    fn real_key(&self, sub: TsExpr) -> TsExpr {
+    pub(super) fn real_key(&self, sub: TsExpr) -> TsExpr {
         let now = self.now();
         self.real_key_at(sub, now)
     }
@@ -251,29 +293,13 @@ pub(super) fn push_api_key_drivers(
         headers.push(driver.header_entry(ident("__key")));
         request_init(verb, headers, body.clone())
     };
-    let expiring = driver.seam.ttl_ms.is_some();
+    let expiring = driver.expiring();
     for (bad, _) in BAD_KEYS {
         if bad == "expired" && !expiring {
             continue;
         }
         let name = ["key", bad].concat();
-        let sign = const_(
-            "__key",
-            if bad == "revoked" {
-                driver.revoked_key()
-            } else if bad == "expired" {
-                driver.expired_key()
-            } else {
-                call(
-                    ident("__apiKeyBadKey"),
-                    vec![
-                        str_lit(bad),
-                        driver.real_key(str_lit("bynk-test")),
-                        str_lit(driver.prefix.clone()),
-                    ],
-                )
-            },
-        );
+        let sign = const_("__key", driver.bad_key(bad));
         let (params, url, body_stmts, body) = route.typed;
         routes.push(sysdrive_driver(
             SysdriveKind::typed(&name),

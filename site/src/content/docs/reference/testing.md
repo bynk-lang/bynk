@@ -768,16 +768,16 @@ Eleven reserved principals drive the failures. Each yields the same
 | Principal | What the `system` driver sends | Legal on |
 |---|---|---|
 | `by Nobody` | no credential: no `Authorization` header, no session cookie, no API key, or no signature headers | a route with a Bearer, `Oidc`, `SignedCookie`, `ApiKey` or `Signature` actor |
-| `by Forged` | on a `Signature` route, a signature made with a secret the seam does not hold; on a Bearer route, a well-formed token (a valid `sub`, a future `exp`) signed with a secret the seam does not hold; on a `SignedCookie` route, a well-formed cookie signed with a key the seam does not hold; on an `Oidc` route, the same, signed by a key the test JWKS does not publish; on an `ApiKey` route, a real key's id with a secret its store does not hold | a route with a `Signature`, Bearer, `SignedCookie`, `Oidc` or single `ApiKey` actor |
+| `by Forged` | on a `Signature` route, a signature made with a secret the seam does not hold; on a Bearer route, a well-formed token (a valid `sub`, a future `exp`) signed with a secret the seam does not hold; on a `SignedCookie` route, a well-formed cookie signed with a key the seam does not hold; on an `Oidc` route, the same, signed by a key the test JWKS does not publish; on an `ApiKey` route, a real key's id with a secret its store does not hold | a route with a `Signature`, Bearer, `SignedCookie`, `Oidc` or `ApiKey` actor |
 | `by Stale` | a correct signature, timestamped `tolerance + 60` seconds in the past | a route with a `Signature` actor that declares `timestamp` and `tolerance` |
-| `by Expired` | a Bearer or `Oidc` token, or a `SignedCookie` cookie, with a valid `sub`, correctly signed, whose lifetime ended an hour before the test clock; on an `ApiKey` route, a real key minted the actor's `ttl` and an hour before the harness clock | a route with a Bearer, `SignedCookie` or `Oidc` actor, or a single `ApiKey` actor with a `ttl` |
+| `by Expired` | a Bearer or `Oidc` token, or a `SignedCookie` cookie, with a valid `sub`, correctly signed, whose lifetime ended an hour before the test clock; on an `ApiKey` route, a real key minted the actor's `ttl` and an hour before the harness clock | a route with a Bearer, `SignedCookie` or `Oidc` actor, or an `ApiKey` actor with a `ttl` |
 | `by WrongIssuer` | an `Oidc` or `Bearer` token correctly signed and unexpired, whose `iss` is not the actor's issuer | a route with an `Oidc` actor, or a single `Bearer` actor that declares an `issuer` |
 | `by WrongAudience` | an `Oidc` or `Bearer` token correctly signed and unexpired, whose `aud` is not the actor's audience | a route with an `Oidc` actor, or a single `Bearer` actor that declares an `audience` |
 | `by WrongAlgorithm` | two otherwise valid `Oidc` tokens under an algorithm the seam must refuse: one with `alg: none` (no signature), and one `HS256`-signed with the JWKS public key as the HMAC secret (algorithm confusion) | a route with an `Oidc` actor |
 | `by NoSubject` | two correctly signed, unexpired `Oidc` tokens with a `sub` the seam must refuse: one empty, one absent | a route with an `Oidc` actor |
 | `by Revoked` | a `SignedCookie` cookie correctly signed and unexpired, for a session that was issued and then revoked in the actor's session agent (`revokeAll`); on an `ApiKey` route, a key minted and then revoked (`revoke`) | a route with a single `SignedCookie` actor declared with `sessions = true`, or a single `ApiKey` actor |
-| `by Malformed` | a key with the actor's prefix and a bad checksum, which the seam refuses before any lookup | a route with a single `ApiKey` actor |
-| `by Unknown` | two well-formed keys that were never minted: a key number its store never held, and a handle no store holds | a route with a single `ApiKey` actor |
+| `by Malformed` | a key with the actor's prefix and a bad checksum, which the seam refuses before any lookup | a route with an `ApiKey` actor |
+| `by Unknown` | two well-formed keys that were never minted: a key number its store never held, and a handle no store holds (on an actor sum, the first) | a route with an `ApiKey` actor |
 
 On an `ApiKey` route the driver also counts the key store's comparisons, and fails the case unless
 the seam did the work its contract says: none for `by Malformed`, one against a fixed dummy hash for
@@ -798,11 +798,15 @@ of the handler's `by` sum, resolved against it and never evaluated (an actor's i
 value, `by Browser("ada")`; a bad credential carries none). Each member is tested with the
 credential its own scheme checks: a `SignedCookie` member gets a forged or expired session
 cookie, a Bearer or `Oidc` member a forged or expired token, a `Signature` member a forged
-or stale signature. A member whose seam cannot refuse the credential (`by Stale(Browser)`)
+or stale signature, and an `ApiKey` member a malformed, unknown, forged or (with a `ttl`)
+expired key of its own prefix: `by Malformed(Client)`. A sum is not driven `by Revoked` at an
+`ApiKey` member. On a sum, the driver does not count the key store's comparisons; the
+[seam's contract](/reference/actors/#api-keys-in-an-actor-sum) is pinned by the compiler's own
+tests. A member whose seam cannot refuse the credential (`by Stale(Browser)`)
 is refused with the principal's own error, and a name that is not a member is
 `bynk.test.principal_identity_mismatch`.
 
-Without a name, `by Forged`, `by Expired`, `by Stale` or `by Revoked` still reaches the one
+Without a name, `by Forged`, `by Expired`, `by Stale`, `by Revoked`, `by Malformed` or `by Unknown` still reaches the one
 member that can refuse it, whatever its scheme, when there is exactly one (`by Expired` on
 `Browser | Hook` presents the expired cookie to `Browser`). When more than one member could
 refuse it, the principal must name one (`bynk.test.bad_principal_needs_arm`). A sum that admits

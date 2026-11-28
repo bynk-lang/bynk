@@ -433,8 +433,52 @@ warning. A `key: identity` limit counts a verified key holder, but does not help
 fabricated key never verifies, so it never reaches the limiter.
 
 An `ApiKey` actor is HTTP only: on a WebSocket `on open` it is `bynk.actor.scheme_not_admissible`,
-because the upgrade does not ask the key store, so a removed key would keep its socket. It is not
-yet admissible as a member of an actor sum either.
+because the upgrade does not ask the key store, so a removed key would keep its socket. On an HTTP
+route it may be a member of an actor sum.
+
+### API keys in an actor sum
+
+```bynk,fragment
+actor Partner { auth = Bearer(secret = "PARTNER_KEY"), identity = UserId }
+actor Client  { auth = ApiKey(secret = "CLIENT_KEY_PEPPER", prefix = "acme"), identity = UserId }
+actor Robot   { auth = ApiKey(secret = "ROBOT_KEY_PEPPER", prefix = "beta", header = "X-Api-Key"), identity = UserId }
+actor Browser { auth = SignedCookie(secret = "SESSION_KEY", ttl = 12.hours), identity = UserId }
+
+service api from http {
+  @rateLimit(PerIp, key: clientIp)
+  on GET("/whoami") () -> Effect[HttpResult[String]] by who: Partner | Client | Robot | Browser {
+    match who {
+      Partner(p) => Ok(p)
+      Client(c)  => Ok(c)
+      Robot(r)   => Ok(r)
+      Browser(b) => Ok(b)
+    }
+  }
+}
+```
+
+An `ApiKey` member runs the [verification](#verification) above as its arm, in the sum's order:
+
+- **Its arm is skipped, with no lookup, for a key without its prefix.** So several `ApiKey` actors
+  share a sum, told apart by prefix, and a key never reaches another member's store. Two with one
+  prefix are refused (`bynk.actor.duplicate_sum_scheme`, after
+  `bynk.actor.api_key_prefix_shared`).
+- **A key never reaches a `Bearer` or `Oidc` arm**, whatever the order: a token arm reading
+  `Authorization` skips a credential that starts with `Bearer <prefix>_` for any `ApiKey` member
+  that reads `Authorization`. A JWT never starts that way.
+- **A refused key leaves the request to the later members**, as any refused credential does in a
+  sum: a later cookie arm may still resolve it, and a sum ending in `Visitor` admits it as `Visitor`.
+  When no member resolves it, it is the same `401` as any other refusal in the sum.
+- **A key-store fault ends the request.** It never falls through to a later arm or to `Visitor`: an
+  unreachable store is `500`, and a busy one `503` with `Retry-After: 1`.
+- **Every member's header is hidden** from the handler, whichever arm resolves: a refused key may
+  still be a live secret.
+- An `ApiKey` arm binds its identity only (`Client(c)`); a second binder is
+  `bynk.types.pattern_arity`.
+
+An `ApiKey` member reads a token, so list it before a cookie arm, as for any [token
+arm](#a-cookie-or-a-token-on-one-route). The route warns `bynk.actor.api_key_unlimited` without a
+`clientIp` limit, as a route the actor guards alone does.
 
 ### Minting a key
 
@@ -694,7 +738,9 @@ by <binder>: <A> | <B> | …      // an ordered sum of peer actors, first-wins
 - **Multi-actor sums** resolve first-wins; the body `match`es the resolved actor.
   Peers are distinguished by scheme (no duplicates), a `None` catch-all is last,
   refinements are not members, and total failure is `401`. `SignedCookie` and `Oidc` actors may be
-  members ([a cookie or a token on one route](#a-cookie-or-a-token-on-one-route)). On `call`, a
+  members ([a cookie or a token on one route](#a-cookie-or-a-token-on-one-route)), and so may
+  `ApiKey` actors, several of them when their prefixes differ ([API keys in an actor
+  sum](#api-keys-in-an-actor-sum)). On `call`, a
   sum admits a Bynk context (`Caller`, or one refinement over it) and declared
   foreign callers, each told apart by name: `by who: Caller | Legacy | Ledger`.
   A sum has at most one `Internal` member (`bynk.actor.duplicate_sum_scheme`).

@@ -230,12 +230,23 @@ pub(super) fn build_cors_services(
             if routes.iter().any(|r| r.bearer || r.oidc) {
                 hs.push("authorization".to_string());
             }
-            // #3939: an `ApiKey` route's header, `authorization` for the default form.
+            // #3939: an `ApiKey` route's header, `authorization` for the default form, and (slice 4)
+            // each `ApiKey` sum member's.
             for r in &routes {
-                let Some(seam) = &r.api_key else { continue };
-                let header = seam.consumed_header();
-                if !hs.contains(&header) {
-                    hs.push(header);
+                let members = bynk_check::actors::sum_members_for(&r.handler, &table.actors);
+                let seams =
+                    r.api_key
+                        .iter()
+                        .cloned()
+                        .chain(members.into_iter().flatten().filter_map(|m| match m.seam {
+                            bynk_check::actors::SumMemberSeam::ApiKey(s) => Some(s),
+                            _ => None,
+                        }));
+                for seam in seams {
+                    let header = seam.consumed_header();
+                    if !hs.contains(&header) {
+                        hs.push(header);
+                    }
                 }
             }
             hs
