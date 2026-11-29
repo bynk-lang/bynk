@@ -1,12 +1,11 @@
-//! A `[deploy.workers.<key>]` group has one events fan-out for every member that
-//! publishes (#3562, G3-1).
+//! A `[deploy.workers.<key>]` group routes each publishing member's events to its own subscribers'
+//! queues (#3562, G3-1; #3898 slice 4b).
 //!
-//! The build is checked for its files: the members emit no fan-out of their own,
-//! the group emits one `events_fanout.ts` and exports `__EventsFanout` once, and
-//! the one `wrangler.toml` declares the class once. The run is under Node: two
-//! members publish an event of the *same name*, each with its own subscriber, and
-//! an event reaches only the subscriber of the member that published it, signed
-//! as that member.
+//! The build is checked for its files: no member and no group emits a fan-out, and the group's
+//! one `wrangler.toml` holds a producer binding per subscriber queue and one routing table keyed by
+//! publisher, so an event of one name in two members is two routes. The run is under Node: two members
+//! publish an event of the *same name*, each with its own subscriber, and an event is sent only to the
+//! queue of the subscriber of the member that published it, signed as that member.
 //!
 //! The run needs `tsc` and `node`; each skips loudly without it, and
 //! `BYNK_REQUIRE_TSC=1` (CI) turns the skip into a failure.
@@ -81,14 +80,24 @@ fn exists(root: &Path, rel: &str) -> bool {
     root.join("out").join(rel).is_file()
 }
 
-/// The members publish through one fan-out, which the group owns.
+/// The routing table in a Worker's `wrangler.toml` `vars`, parsed.
+fn routes(root: &Path, worker: &str) -> serde_json::Value {
+    let text = read(root, &format!("workers/{worker}/wrangler.toml"));
+    let doc: toml::Table = text.parse().expect("wrangler.toml parses");
+    let json = doc["vars"]["__BYNK_EVENT_ROUTES"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no routing table in vars:\n{text}"));
+    serde_json::from_str(json).expect("the routing table is JSON")
+}
+
+/// The members publish through one routing table, which the group owns.
 #[test]
-fn a_group_with_two_publishers_has_one_fanout_the_group_owns() {
+fn a_group_with_two_publishers_routes_each_publishers_events_to_its_own_queues() {
     let root = stage("files", MANIFEST);
     build(&root);
 
-    // The Worker's: one fan-out, in the group's directory, and none per member.
-    assert!(exists(&root, "workers/core/events_fanout.ts"));
+    // No fan-out anywhere: not the group's, not a member's.
+    assert!(!exists(&root, "workers/core/events_fanout.ts"));
     for member in ["shop-orders", "shop-billing"] {
         assert!(
             !exists(&root, &format!("workers/core/{member}.events_fanout.ts")),
@@ -97,123 +106,66 @@ fn a_group_with_two_publishers_has_one_fanout_the_group_owns() {
         let entry = read(&root, &format!("workers/core/{member}.index.ts"));
         assert!(!entry.contains("__EventsFanout"), "{entry}");
     }
-
-    // Routed by publisher and type, so an event of one name in two members is two
-    // routes, and signed as the publisher the event names.
-    let fanout = read(&root, "workers/core/events_fanout.ts");
-    assert!(
-        fanout.contains(
-            "\"shop.billing/Placed\": [{ binding: \"SHOP_LEDGER\", context: \"shop.ledger\", service: \"OnPlaced\" }]"
-        ),
-        "{fanout}"
-    );
-    assert!(
-        fanout.contains(
-            "\"shop.orders/Placed\": [{ binding: \"SHOP_AUDIT\", context: \"shop.audit\", service: \"OnPlaced\" }]"
-        ),
-        "{fanout}"
-    );
-    assert!(
-        fanout.contains("ev.publisher + \"/\" + ev.type"),
-        "{fanout}"
-    );
-    assert!(
-        fanout.contains("this.env, ev.publisher, sub.context"),
-        "{fanout}"
-    );
-
-    // Each member names itself on the events it hands over.
-    let compose = read(&root, "workers/core/shop-billing.compose.ts");
-    assert!(
-        compose.contains("({ ...e, publisher: \"shop.billing\" } as"),
-        "{compose}"
-    );
-
-    // The group's entry exports the class once; the one `wrangler.toml` declares
-    // it and its binding once.
     let index = read(&root, "workers/core/index.ts");
-    assert_eq!(
-        index
-            .matches("export { __EventsFanout } from \"./events_fanout.js\";")
-            .count(),
-        1,
-        "{index}"
-    );
+    assert!(!index.contains("__EventsFanout"), "{index}");
     let toml = read(&root, "workers/core/wrangler.toml");
-    assert_eq!(
-        toml.matches("class_name = \"__EventsFanout\"").count(),
-        1,
-        "{toml}"
-    );
-    assert_eq!(
-        toml.matches("[exports.__EventsFanout]").count(),
-        1,
-        "{toml}"
-    );
+    assert!(!toml.contains("EventsFanout"), "{toml}");
+
+    // Routed by publisher and type: an event of one name in two members is two routes.
+    let table = routes(&root, "core");
+    let queue_of = |publisher: &str| -> String {
+        let routes = &table[publisher]["Placed"];
+        assert_eq!(routes.as_array().unwrap().len(), 1, "{table}");
+        routes[0]["queue"].as_str().unwrap().to_string()
+    };
+    assert!(queue_of("shop.orders").starts_with("bynk-ev-shop-audit-"));
+    assert!(queue_of("shop.billing").starts_with("bynk-ev-shop-ledger-"));
+    assert_eq!(table["shop.orders"]["Placed"][0]["context"], "shop.audit");
+    assert_eq!(table["shop.billing"]["Placed"][0]["context"], "shop.ledger");
+    // Each queue has one producer binding, and the group holds no Service Binding to a subscriber.
+    assert_eq!(toml.matches("[[queues.producers]]").count(), 2, "{toml}");
+    assert!(!toml.contains("binding = \"SHOP_AUDIT\""), "{toml}");
     let _ = fs::remove_dir_all(&root);
 }
 
-/// Without a group a publisher keeps its own fan-out and sends its events as
-/// they are.
+/// Without a group a publisher holds its own table, keyed by itself.
 #[test]
-fn without_a_group_each_publisher_keeps_its_own_fanout() {
+fn without_a_group_each_publisher_keeps_its_own_routes() {
     let root = stage("ungrouped", "[build]\ntarget = \"workers\"\n");
     build(&root);
-    for member in ["shop-orders", "shop-billing"] {
-        let fanout = read(&root, &format!("workers/{member}/events_fanout.ts"));
-        assert!(!fanout.contains("ev.publisher"), "{fanout}");
-        assert!(!fanout.contains("  publisher: string;"), "{fanout}");
-        let compose = read(&root, &format!("workers/{member}/compose.ts"));
-        assert!(!compose.contains("publisher:"), "{compose}");
+    for (member, other) in [("shop-orders", "shop.billing"), ("shop-billing", "shop.orders")] {
+        let table = routes(&root, member);
+        assert!(table.get(other).is_none(), "{table}");
+        assert!(!exists(&root, &format!("workers/{member}/events_fanout.ts")));
     }
     let _ = fs::remove_dir_all(&root);
 }
 
-const SCRIPT: &str = r#"import worker, { __EventsFanout } from "./out/out-js/workers/core/index.js";
-const delivered = [];
-const KEY = "edge-key";
-const binding = (name) => ({
-  fetch: async (request) => {
-    delivered.push({ to: name, path: new URL(request.url).pathname, from: request.headers.get("x-bynk-caller") });
-    return new Response(null, { status: 204 });
-  },
+const SCRIPT: &str = r#"import worker from "./out/out-js/workers/core/index.js";
+import { readFileSync } from "node:fs";
+const sent = [];
+const producer = (name) => ({
+  send: async (body) => { sent.push({ to: name, body }); },
+  sendBatch: async (messages) => { for (const m of messages) sent.push({ to: name, body: m.body }); },
 });
-const env = {
-  SHOP_AUDIT: binding("audit"),
-  SHOP_LEDGER: binding("ledger"),
-  BYNK_CALL_TO_SHOP__AUDIT: KEY,
-  BYNK_CALL_TO_SHOP__LEDGER: KEY,
-};
+const routes = readFileSync("routes.json", "utf8");
+const env = { __BYNK_EVENT_ROUTES: routes };
+const KEY = "edge-key";
 for (const c of ["SHOP__ORDERS", "SHOP__BILLING", "SHOP__AUDIT", "SHOP__LEDGER"]) {
   env["BYNK_CALL_TO_" + c] = KEY;
   env["BYNK_CALL_FROM_" + c] = KEY;
 }
-const fanout = new __EventsFanout({}, env);
-env.___EVENTS_FANOUT = {
-  idFromName: (n) => n,
-  get: () => ({ fetch: (url, init) => fanout.fetch(new Request("http://fanout/_bynk/fanout", init)) }),
-};
+for (const byEvent of Object.values(JSON.parse(routes))) {
+  for (const list of Object.values(byEvent)) for (const r of list) env[r.binding] = producer(r.queue);
+}
 const pending = [];
 const ctx = { waitUntil(p) { pending.push(p); } };
 const results = [];
 for (const path of ["/orders/place/5", "/billing/place/7", "/orders/place/9"]) {
-  delivered.length = 0;
+  sent.length = 0;
   const r = await worker.fetch(new Request("http://x" + path), env, ctx);
   await Promise.allSettled(pending.splice(0));
-  results.push({ path, status: r.status, body: await r.text(), delivered: [...delivered] });
-}
-// The fan-out signs as the publisher an event names, so it must refuse one it
-// was not built for: logged, not delivered, never signed.
-const logs = [];
-console.error = (...args) => logs.push(args.map((a) => typeof a === "string" ? a : JSON.stringify(a)).join(" "));
-const envelope = { eventId: "e", publisherId: "p", emittedAt: 0, schemaVersion: 1 };
-for (const [label, publisher] of [["unknown", "shop.audit"], ["missing", undefined], ["proto", "__proto__"], ["other-type", "shop.orders"]]) {
-  delivered.length = 0;
-  logs.length = 0;
-  const type = label === "other-type" ? "Paid" : "Placed";
-  const events = [{ ...(publisher === undefined ? {} : { publisher }), type, payload: { n: 1 }, envelope }];
-  const r = await fanout.fetch(new Request("http://fanout/_bynk/fanout", { method: "POST", body: JSON.stringify({ events }) }));
-  results.push({ path: "refuse-" + label, status: r.status, delivered: [...delivered], logs: [...logs] });
+  results.push({ path, status: r.status, body: await r.text(), sent: sent.map((s) => ({ queue: s.to, from: s.body.bynk.from, id: s.body.bynk.id, sig: s.body.bynk.sig.length, type: s.body.body.type, eventId: s.body.body.envelope.eventId })) });
 }
 console.log(JSON.stringify(results));
 "#;
@@ -251,6 +203,11 @@ fn run_group(root: &Path) -> Option<Vec<serde_json::Value>> {
     )
     .unwrap();
     fs::write(root.join("run.mjs"), SCRIPT).unwrap();
+    fs::write(
+        root.join("routes.json"),
+        serde_json::to_string(&routes(root, "core")).unwrap(),
+    )
+    .unwrap();
     let ran = Command::new("node")
         .arg("run.mjs")
         .current_dir(root)
@@ -261,58 +218,33 @@ fn run_group(root: &Path) -> Option<Vec<serde_json::Value>> {
     Some(serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {line}")))
 }
 
-/// Two members publish an event of one name; each reaches only its own
-/// subscriber, signed as the member that published it.
+/// Two members publish an event of one name; each is sent only to its own subscriber's queue,
+/// signed as the member that published it, with the event's id as the message id.
 #[test]
-fn an_event_reaches_the_subscriber_of_the_member_that_published_it() {
+fn an_event_is_sent_to_the_queue_of_the_member_that_published_it() {
     let root = stage("run", MANIFEST);
     let Some(results) = run_group(&root) else {
         let _ = fs::remove_dir_all(&root);
         return;
     };
-    let delivery = |to: &str, from: &str| serde_json::json!([{ "to": to, "path": "/_bynk/event/OnPlaced", "from": from }]);
-    for (path, to, from) in [
-        ("/orders/place/5", "audit", "shop.orders"),
-        ("/billing/place/7", "ledger", "shop.billing"),
-        ("/orders/place/9", "audit", "shop.orders"),
+    for (path, queue_prefix, from) in [
+        ("/orders/place/5", "bynk-ev-shop-audit-", "shop.orders"),
+        ("/billing/place/7", "bynk-ev-shop-ledger-", "shop.billing"),
+        ("/orders/place/9", "bynk-ev-shop-audit-", "shop.orders"),
     ] {
         let result = results.iter().find(|r| r["path"] == path).unwrap();
         assert_eq!(result["status"], 200, "{result}");
-        assert_eq!(result["delivered"], delivery(to, from), "{path}: {result}");
-    }
-    let _ = fs::remove_dir_all(&root);
-}
-
-/// An event naming a publisher the group's fan-out was not built for is logged and
-/// dropped, never signed; a known publisher's event of a type it does not publish
-/// has no route and is dropped quietly.
-#[test]
-fn the_fanout_signs_only_for_its_own_publishers() {
-    let root = stage("refuse", MANIFEST);
-    let Some(results) = run_group(&root) else {
-        let _ = fs::remove_dir_all(&root);
-        return;
-    };
-    for label in ["unknown", "missing", "proto"] {
-        let path = format!("refuse-{label}");
-        let result = results.iter().find(|r| r["path"] == path.as_str()).unwrap();
-        assert_eq!(result["status"], 204, "{result}");
-        assert_eq!(
-            result["delivered"],
-            serde_json::json!([]),
-            "{path}: {result}"
-        );
-        let logs = result["logs"].to_string();
+        let sent = result["sent"].as_array().unwrap();
+        assert_eq!(sent.len(), 1, "{path}: {result}");
+        let message = &sent[0];
         assert!(
-            logs.contains("EventsFanout refused an event from an unknown publisher"),
+            message["queue"].as_str().unwrap().starts_with(queue_prefix),
             "{path}: {result}"
         );
+        assert_eq!(message["from"], from, "{path}: {result}");
+        assert_eq!(message["type"], "Placed", "{path}: {result}");
+        assert_eq!(message["id"], message["eventId"], "{path}: {result}");
+        assert_eq!(message["sig"], 64, "{path}: {result}");
     }
-    let result = results
-        .iter()
-        .find(|r| r["path"] == "refuse-other-type")
-        .unwrap();
-    assert_eq!(result["delivered"], serde_json::json!([]), "{result}");
-    assert_eq!(result["logs"], serde_json::json!([]), "{result}");
     let _ = fs::remove_dir_all(&root);
 }

@@ -158,3 +158,14 @@ test("an event with no subscriber sends nothing, and the agent's send logs inste
   assert.equal(logged.length, 1);
   assert.equal(logged[0][0], "EventSend failed after commit");
 });
+
+test("an event from a publisher the table does not name is sent nowhere, and signed for no one (a group's table is per publisher)", async () => {
+  const q = fakeQueue();
+  const stranger: SendableEvent = { ...event("e-1"), envelope: { ...event("e-1").envelope, publisherId: "shop.audit" } };
+  await sendEvents(env(q), [stranger]);
+  assert.equal(q.calls.length, 0);
+  // Nor does a publisher that is merely a prototype key.
+  const proto: SendableEvent = { ...event("e-2"), envelope: { ...event("e-2").envelope, publisherId: "__proto__" } };
+  await sendEvents(env(q), [proto]);
+  assert.equal(q.calls.length, 0);
+});

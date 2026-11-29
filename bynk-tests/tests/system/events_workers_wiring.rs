@@ -120,8 +120,31 @@ fn run(program: &str, prefix: &[String], args: &[&str], cwd: &Path) -> (bool, St
     (output.status.success(), msg)
 }
 
+/// #3898 (4b): the publisher's wiring is a producer binding to the subscriber's event queue and the
+/// routing table in `vars`: no fan-out Durable Object, no Service Binding to the subscriber.
+fn assert_queue_wiring(order_wrangler: &str, why: &str) {
+    assert!(
+        order_wrangler.contains("[[queues.producers]]")
+            && order_wrangler.contains("binding = \"__BYNK_EVQ_BYNK_EV_COMMERCE_NOTIFICATIONS_")
+            && order_wrangler.contains("queue = \"bynk-ev-commerce-notifications-"),
+        "{why}: the publisher must hold a producer binding to the subscriber's event queue:\n{order_wrangler}"
+    );
+    assert!(
+        order_wrangler.contains("__BYNK_EVENT_ROUTES")
+            && order_wrangler.contains("PaymentConfirmed")
+            && order_wrangler.contains("commerce.notifications"),
+        "{why}: the routing table in `vars` must name the real subscriber:\n{order_wrangler}"
+    );
+    assert!(
+        !order_wrangler.contains("EventsFanout")
+            && !order_wrangler.contains("EVENTS_FANOUT")
+            && !order_wrangler.contains("binding = \"COMMERCE_NOTIFICATIONS\""),
+        "{why}: no fan-out and no Service Binding to the subscriber:\n{order_wrangler}"
+    );
+}
+
 #[test]
-fn workers_events_fanout_do_and_wrangler_wiring() {
+fn workers_events_queue_wiring() {
     let tmp =
         std::env::temp_dir().join(format!("bynk-events-workers-wiring-{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
@@ -150,56 +173,38 @@ fn workers_events_fanout_do_and_wrangler_wiring() {
             .text()
     };
 
-    // The publisher's wrangler.toml: the fan-out DO binding + export, and
-    // a Service Binding reaching the subscriber it does not itself `consumes`
-    // (the reverse of the ordinary `consumes` edge — nothing else wires it).
+    // The publisher's wrangler.toml: a producer binding to the subscriber's event queue and the
+    // routing table; `Ledger` stays an exported SQLite-backed Durable Object (#1796), with no
+    // `[[migrations]]`, and the retired fan-out class is gone.
     let order_wrangler = find("workers/commerce-order/wrangler.toml");
+    assert_queue_wiring(&order_wrangler, "the events project");
     assert!(
-        order_wrangler.contains("name = \"___EVENTS_FANOUT\"")
-            && order_wrangler.contains("class_name = \"__EventsFanout\""),
-        "commerce-order's wrangler.toml must declare the fan-out DO binding:\n{order_wrangler}"
+        order_wrangler.contains("[exports.Ledger]\ntype = \"durable-object\"\nstorage = \"sqlite\"\n"),
+        "Ledger must be exported as a SQLite-backed Durable Object:\n{order_wrangler}"
     );
-    // #1796: declared in `exports` beside the context's real agents, each
-    // SQLite-backed, with no `[[migrations]]` at all — a tagged migration
-    // would never register the fan-out class on a Worker that first deployed
-    // before it emitted.
-    for class in ["Ledger", "__EventsFanout"] {
-        assert!(
-            order_wrangler.contains(&format!(
-                "[exports.{class}]\ntype = \"durable-object\"\nstorage = \"sqlite\"\n"
-            )),
-            "{class} must be exported as a SQLite-backed Durable Object:\n{order_wrangler}"
-        );
-    }
     assert!(
         !order_wrangler.contains("[[migrations]]"),
         "`exports` and `migrations` are mutually exclusive:\n{order_wrangler}"
     );
     assert!(
-        order_wrangler.contains("binding = \"COMMERCE_NOTIFICATIONS\"")
-            && order_wrangler.contains("service = \"commerce-notifications\""),
-        "commerce-order must gain a reverse-direction Service Binding to its \
-         subscriber (it does not itself `consumes` commerce.notifications):\n{order_wrangler}"
+        !out.artefacts
+            .docs
+            .iter()
+            .any(|(p, _)| p.to_string_lossy().ends_with("events_fanout.ts")),
+        "no fan-out module is emitted"
     );
-
-    // The fan-out DO's own routing table: compile-time-known, not carried on
-    // the wire (ADR 0284's DECISION — see `emit_events_fanout_do`).
-    let fanout_ts = find("workers/commerce-order/events_fanout.ts");
-    assert!(
-        fanout_ts.contains("\"PaymentConfirmed\": [{ binding: \"COMMERCE_NOTIFICATIONS\", context: \"commerce.notifications\", service: \"OnPayment\" }]"),
-        "the fan-out DO's routing table must name the real subscriber:\n{fanout_ts}"
-    );
-    assert!(
-        fanout_ts.contains("export class __EventsFanout"),
-        "the fan-out DO class must be exported (wrangler resolves `class_name` \
-         against the Worker's `main` exports):\n{fanout_ts}"
-    );
-
     let order_index = find("workers/commerce-order/index.ts");
     assert!(
-        order_index.contains("export { __EventsFanout } from \"./events_fanout.js\";"),
-        "index.ts must re-export the fan-out DO class so wrangler's \
-         `class_name` resolves against it:\n{order_index}"
+        !order_index.contains("__EventsFanout"),
+        "index.ts must not re-export a fan-out class:\n{order_index}"
+    );
+    // The subscriber is still served over the legacy route during the overlap release (D8), and
+    // consumes its own event queue.
+    let notif_wrangler_text = find("workers/commerce-notifications/wrangler.toml");
+    assert!(
+        notif_wrangler_text.contains("[[queues.consumers]]")
+            && notif_wrangler_text.contains("queue = \"bynk-ev-commerce-notifications-"),
+        "the subscriber consumes its event queue:\n{notif_wrangler_text}"
     );
 
     // The subscriber's own wiring: the `/_bynk/event/` route the fan-out DO's
@@ -297,7 +302,7 @@ service OnPayment from Events(PaymentConfirmed { orderId: "ledger-event", .. }) 
 "#;
 
 #[test]
-fn workers_events_pattern_leaves_fanout_routing_unchanged() {
+fn workers_events_pattern_leaves_the_queue_routing_unchanged() {
     let tmp = std::env::temp_dir().join(format!(
         "bynk-events-workers-wiring-pattern-{}",
         std::process::id()
@@ -332,22 +337,9 @@ fn workers_events_pattern_leaves_fanout_routing_unchanged() {
             .text()
     };
 
-    // Byte-identical to the pattern-less fixture's own assertions: the
-    // routing table and wrangler.toml wiring do not know a pattern exists.
+    // The same wiring as the pattern-less fixture: the routing does not know a pattern exists.
     let order_wrangler = find("workers/commerce-order/wrangler.toml");
-    assert!(
-        order_wrangler.contains("name = \"___EVENTS_FANOUT\"")
-            && order_wrangler.contains("class_name = \"__EventsFanout\"")
-            && order_wrangler.contains("binding = \"COMMERCE_NOTIFICATIONS\""),
-        "a subscription pattern must not change the fan-out DO/Service Binding wiring:\n{order_wrangler}"
-    );
-    let fanout_ts = find("workers/commerce-order/events_fanout.ts");
-    assert!(
-        fanout_ts.contains("\"PaymentConfirmed\": [{ binding: \"COMMERCE_NOTIFICATIONS\", context: \"commerce.notifications\", service: \"OnPayment\" }]"),
-        "a subscription pattern must not change the fan-out DO's routing table \
-         (deliver-and-filter, ADR 0286 — the guard lives in the subscriber's own \
-         handler, not in routing):\n{fanout_ts}"
-    );
+    assert_queue_wiring(&order_wrangler, "a subscription pattern must not change the wiring");
 
     // The guard itself must have made it into the subscriber's emitted
     // handler on the Workers target too (not just Bundle, per
@@ -426,7 +418,7 @@ service OnPayment from Events(PaymentConfirmed) {
 "#;
 
 #[test]
-fn workers_events_envelope_param_type_checks_and_leaves_fanout_unchanged() {
+fn workers_events_envelope_param_type_checks_and_leaves_the_queue_routing_unchanged() {
     let tmp = std::env::temp_dir().join(format!(
         "bynk-events-workers-wiring-envelope-{}",
         std::process::id()
@@ -461,22 +453,9 @@ fn workers_events_envelope_param_type_checks_and_leaves_fanout_unchanged() {
             .text()
     };
 
-    // Byte-identical to the pattern-less/patterned fixtures' own assertions:
-    // declaring `env` changes nothing about routing or wiring.
+    // The same wiring: declaring `env` changes nothing about routing.
     let order_wrangler = find("workers/commerce-order/wrangler.toml");
-    assert!(
-        order_wrangler.contains("name = \"___EVENTS_FANOUT\"")
-            && order_wrangler.contains("class_name = \"__EventsFanout\"")
-            && order_wrangler.contains("binding = \"COMMERCE_NOTIFICATIONS\""),
-        "declaring `env: EventEnvelope` must not change the fan-out DO/Service \
-         Binding wiring:\n{order_wrangler}"
-    );
-    let fanout_ts = find("workers/commerce-order/events_fanout.ts");
-    assert!(
-        fanout_ts.contains("\"PaymentConfirmed\": [{ binding: \"COMMERCE_NOTIFICATIONS\", context: \"commerce.notifications\", service: \"OnPayment\" }]"),
-        "declaring `env: EventEnvelope` must not change the fan-out DO's \
-         routing table:\n{fanout_ts}"
-    );
+    assert_queue_wiring(&order_wrangler, "declaring `env: EventEnvelope` must not change the wiring");
 
     // The subscriber's own real handler method (`handlers.ts`) declares
     // `env: EventEnvelope` directly — no cast needed there, since it's the

@@ -23,7 +23,7 @@
 //! smoke.
 //!
 //! The same toolchain skip and `BYNK_REQUIRE_WORKERD` gate as the events smokes;
-//! see `events_ordering_workerd.rs` for why each exists. Teardown is the shared
+//! see `wrangler/mod.rs` for why each exists. Teardown is the shared
 //! [`wrangler::Wrangler`]'s process-group stop.
 
 #[path = "../require/mod.rs"]
