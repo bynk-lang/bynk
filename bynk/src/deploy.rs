@@ -569,6 +569,45 @@ mod tests {
         out.push_str("\n# --format json, the same plan under --env staging\n");
         out.push_str(&plan_report(&staging, DeployFormat::Json));
 
+        // #3898 (3c): a two-context project whose `shop-ledger` subscribes to `shop-order`'s
+        // event: its event queue and event dead-letter queue are event delivery's lines, made in
+        // `default` under their own names and in `staging` with the hash kept and the slug cut
+        // to fit. The publisher sends nothing to them before slice 4.
+        let ev = bynk_project::environment::event_queue_name("default", "shop.ledger", "OnPlaced")
+            .expect("fits");
+        let dl = bynk_project::environment::event_dead_letter_queue_name(
+            "default",
+            "shop.ledger",
+            "OnPlaced",
+        )
+        .expect("fits");
+        let subscribed = project(vec![
+            (
+                "shop-ledger",
+                Resources::default().event_queues(&[&dl, &ev]),
+            ),
+            ("shop-order", Resources::default()),
+        ]);
+        let subscribed_order = names(&["shop-ledger", "shop-order"]);
+        for environment in ["default", "staging"] {
+            out.push_str(&format!(
+                "\n# #3898: a subscriber's event queues, first deploy, --env {environment}\n"
+            ));
+            let plan = derive_plan(
+                &subscribed_order,
+                &subscribed,
+                &DeployLock::default(),
+                &SecretSource::default(),
+                false,
+                environment,
+            );
+            out.push_str(&plan_report(&plan, DeployFormat::Short));
+            out.push_str(&format!(
+                "\n# --format json, the same plan under --env {environment}\n"
+            ));
+            out.push_str(&plan_report(&plan, DeployFormat::Json));
+        }
+
         // #2037: the bare `KV`'s title, first deploy, default and staging. An
         // account holds one namespace per title, so staging's is qualified
         // and the default's is the title it has always had.

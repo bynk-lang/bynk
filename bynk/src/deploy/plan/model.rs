@@ -952,6 +952,16 @@ impl<'a> Plan<'a> {
         }
     }
 
+    /// #3898 (3c, D9, D13): a project with event subscribers is told, once, what event delivery
+    /// costs on Workers Free. The plan cannot tell the account's plan yet (a follow-up), so the
+    /// note is stated for any such project, worded for Workers Free.
+    pub(crate) fn noting_free_plan_event_delivery(mut self) -> Self {
+        if self.contexts.iter().any(|c| !c.event_queues.is_empty()) {
+            self.account_notes.push(FREE_PLAN_EVENT_NOTE.to_string());
+        }
+        self
+    }
+
     /// #4056 Decision E: before a recorded KV namespace is reused, the deploy reads the account's
     /// live namespace ids (slice 5's drift read, over REST since 1D.4a) and creates one that has
     /// gone. Without `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` the read is skipped and
@@ -1317,3 +1327,7 @@ pub(crate) fn kv_unchecked_note(why: &crate::cloudflare::CloudflareError) -> Str
         other => format!("bynk: note: the KV drift check was skipped: {skipped}; {other}"),
     }
 }
+
+/// #3898 (D9, D13): what the deploy plan and `bynk doctor` say of event delivery on Workers Free.
+/// Until live check L11 settles retention on Free, the loss warning stays.
+pub(crate) const FREE_PLAN_EVENT_NOTE: &str = "bynk: note: on Workers Free, event delivery is capped by the Queues allowance (10,000 operations a day) at about 3,300 deliveries a day; past it, sends fail and deliveries wait for 00:00 UTC, and an event queue's 24-hour retention on Free may then drop events, so production event workloads need Workers Paid";

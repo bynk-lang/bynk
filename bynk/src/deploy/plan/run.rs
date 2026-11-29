@@ -507,6 +507,7 @@ fn deploy(
     )
     .checked_against_account()
     .noting_unchecked_kv(!opts.dry_run)
+    .noting_free_plan_event_delivery()
     .with_report(Vec::new(), warnings.clone())
     .with_moves(planned_moves);
     let own_scripts: BTreeSet<String> =
