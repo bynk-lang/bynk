@@ -567,14 +567,14 @@ with [`RequestQuery.of`](/reference/testing/#request-query).
 ## `HttpResult` variants
 
 The vocabulary tracks the common, modern HTTP status codes (RFC 9110). A
-variant's payload is one of seven shapes: the value `T` as JSON (`Value`), a
+variant's payload is one of these shapes: the value `T` as JSON (`Value`), a
 target URL emitted as a `Location` header (`Location`), an explanatory
 `message` as an `{ "error": … }` JSON body (`Message`), a `Stream[String]`
 emitted as an SSE (`text/event-stream`) body (`Streamed`), a raw
 `Bytes` body under an author-declared `content-type` (`Raw`, and `RawCreated` at
 `201`), the same with the entity tag its `ETag` carries (`RawTagged`), a
-`Stream[Bytes]` body streamed chunk by chunk (`RawStreamed`), or no body at all
-(`None`).
+`Stream[Bytes]` body streamed chunk by chunk (`RawStreamed`), checked markup as an `Html`
+(`Page`, and `PageError` at an error status), or no body at all (`None`).
 
 `HttpResult` is **extensible**, like [`FetchError` and
 `Method`](/reference/bynk-capabilities/#extensible-enums): the vocabulary grows
@@ -609,6 +609,7 @@ exists, the same trade-off as for `FetchError`. A `match` in a suite case, and
 | `Raw(body, contentType)` | 200 | a `Bytes` body under the given `content-type` (see [Raw responses](#raw-responses)) |
 | `RawTagged(body, contentType, etag)` | 200 | as `Raw`, sent with `etag` as its `ETag` (see [Supplying the validator](#supplying-the-validator-rawtagged)) |
 | `RawStreamed(body, contentType)` | 200 | a `Stream[Bytes]` body, streamed chunk by chunk (see [Streamed raw responses](#streamed-raw-responses)) |
+| `Page(html)` | 200 | an `Html` page, as `text/html; charset=utf-8` (see [Pages](#pages)); experimental |
 | `RawCreated(body, contentType)` | 201 | as `Raw` (see [Raw responses](#raw-responses)) |
 | `Created(value)` | 201 | the value, as JSON |
 | `Accepted(value)` | 202 | the value, as JSON |
@@ -705,6 +706,9 @@ body and the handler names the status (`bynk.http.error_status_position`).
 A test matches a `RawError` by its number: `expect r is RawError(409, _, _)`. A
 system-tier test decodes the response by its status, as it does for every
 variant, so there the same response reads as `Conflict(_)`.
+
+An HTML error page that the compiler has checked is [`PageError(status, html)`](#pages), with the same
+`ErrorStatus` rule.
 
 To answer every error in the standard RFC 9457 shape instead, without writing the body
 yourself, see [Problem details](#problem-details).
@@ -1186,8 +1190,8 @@ declare it. Nothing else.
 
 ### Automatic revalidation (`ETag` / `304`)
 
-Every **eligible `GET`** — one returning the JSON `Ok` variant, or a `Raw` body of
-at most **1 MiB** — carries a synthesised weak
+Every **eligible `GET`** — one returning the JSON `Ok` variant, or a `Raw` body or a
+[`Page`](#pages) of at most **1 MiB** — carries a synthesised weak
 [`ETag`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/ETag) over its
 body (the serialised JSON, or the raw bytes). When a client re-requests with a matching
 `If-None-Match`, the router answers **`304 Not Modified`** with an empty body,
@@ -1199,7 +1203,7 @@ saving the transfer. This is on by default, with nothing to write:
 | `GET /links/:code`, `If-None-Match: W/"…"` (unchanged) | **`304`**, empty body, same `ETag` |
 | `GET /links/:code`, a stale `If-None-Match` | `200` + body + the new `ETag` |
 
-Only `Ok` and a small `Raw` are eligible. `Streaming`, redirects, and error
+Only `Ok`, a small `Raw` and a small `Page` are eligible. `Streaming`, redirects, and error
 variants carry no `ETag` and are never answered `304` (a stream has no hashable
 body; the rest have no representation to validate). A `Raw` body over 1 MiB
 carries none either: hashing runs on every request, in proportion to the body,
@@ -1571,6 +1575,46 @@ as an error event — because the HTTP status is already sent once streaming
 begins. A bounded `take` is the language-level guard against an unbounded
 response. See [Structured events](#structured-events) for named
 events and resumption.
+
+### Pages {#pages}
+
+> **Experimental.** `Page` and `PageError` are behind `bynk.html.typed` in `[unstable] allow`,
+> and need `uses bynk.html`. See [Understand HTML safety](/book/concepts/html/understand-html-safety/).
+
+`Page(html)` is a **200** whose body is an [`Html`](/reference/bynk-capabilities/#html-escaping-bynkhtml),
+markup the compiler has checked, sent as `text/html; charset=utf-8`. `PageError(status, html)` is the same
+at an error status, which is an `ErrorStatus` name as for `RawError`. Neither takes a content type, and the
+body can be nothing but an `Html`: a `String` or `Bytes` is `bynk.types.argument_mismatch`, a `Forwarded`
+response cannot become a page, and a `PageError` whose first argument is not a 4xx or 5xx name is
+`bynk.http.page_error_status`. A page that is bytes you were handed is a `Raw` result.
+
+```bynk,allow=bynk.html.typed
+context app.pages
+
+uses bynk.html
+
+service site from http {
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Page(html"<h1>Home</h1>")
+	}
+
+	on GET("/gone") () -> Effect[HttpResult[()]] by Visitor {
+		PageError(NotFound, html"<h1>Gone</h1>")
+	}
+}
+```
+
+A page is answered as `Raw` is, with `Raw`'s caching and no more. A `GET` page of at most 1 MiB carries
+the automatic weak `ETag` ([Automatic revalidation](#automatic-revalidation-etag--304)), a `PageError`
+carries none, and neither sets a `Cache-Control`, so a page without [`@cache`](#declared-freshness-cache)
+is not stored by a shared cache. The `ETag` is a hash of the body, so a revalidation is answered `304` only
+while the page is unchanged, and the handler still runs; the tag is a guessable short hash, not a secret, so
+it does not make a per-user page private. An HTML response gets the [framing and referrer headers](#html-responses)
+whatever built it.
+
+A test matches a page by its markup: `expect r is Page(_)`, or `Page(h) => … h.toString()`, and a `PageError`
+by its number, `PageError(404, _)`. The typed client returns a page body as text, as it does for `Raw`, and the
+OpenAPI document lists it as `text/html`.
 
 ### Streamed raw responses
 
@@ -2229,7 +2273,7 @@ more headers by default, and only an HTML response does:
 
 A JSON API is unchanged. `X-Frame-Options` is not sent: `frame-ancestors` supersedes it
 in every current browser. The headers go on every HTML response of the service, whatever
-built it: a `Raw` page or a `RawError` HTML error page.
+built it: a `Page`, a `PageError`, a `Raw` page or a `RawError` HTML error page.
 
 ```bynk,ignore
 service site from http by Visitor {
