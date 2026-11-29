@@ -3030,6 +3030,12 @@ pub fn phase_symbol_tables(
         // #696: build_unit_table pairs each diagnostic with its declaring file.
         let mut table_errors: Vec<(PathBuf, CompileError)> = Vec::new();
         let table = build_unit_table(name, kind, indices, parsed, &mut table_errors);
+        for &i in indices {
+            let type_of = |t: &str| table.types.get(t).map(|d| &**d);
+            for e in crate::symbols::own_of_refusals(name, parsed[i].items(), &type_of) {
+                table_errors.push((parsed[i].identity_path(), e));
+            }
+        }
         for (path, err) in table_errors {
             errors.push_for(Some(&path), err);
         }

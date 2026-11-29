@@ -983,7 +983,9 @@ as `bynk.resolve.unknown_static_member`). **Opaque
 types are excluded** from admission and MUST be constructed through `.of`,
 `.unsafe`, or `.raw`, never record syntax (`bynk.resolve.opaque_record_construction`); `.raw` MUST be used only within the
 defining `commons` (`bynk.types.opaque_raw_outside`) and `.unsafe` only within
-the defining context (`bynk.types.opaque_unsafe_outside`).
+the defining context (`bynk.types.opaque_unsafe_outside`). A unit outside the toolchain's own `bynk.*` units MUST NOT
+declare a static `of` on a refined or opaque type (`bynk.types.refined_own_of`): `.of` is the
+checked constructor every codec decodes the type through.
 
 {{#grammar-semantics refined_type}}
 

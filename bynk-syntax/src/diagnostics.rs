@@ -7145,6 +7145,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "type Status = enum { Open, Paid }\n\nfn code(s: Status) -> Int {\n    match s {\n        Status { .. } => 1    // ✗ `Status` is an enum, not a record\n        _ => 2\n    }\n}\n\nfn code(s: Status) -> Int {\n    match s {\n        Open => 1             // ✓ name the variants\n        Paid => 2\n    }\n}",
     },
     Explain {
+        code: "bynk.types.refined_own_of",
+        blurb: "`T.of(value)` is a refined or opaque type's checked constructor: it checks the refinement, and every codec decodes a `T` through it. A declared `fn T.of` would replace that check with whatever the function does, so `Json.decode` would accept a value the refinement refuses. Give the function another name; `T.of` keeps checking the refinement.",
+        example: "type Slug = String where Matches(r\"[a-z]+\")\n\nfn Slug.of(s: String) -> Option[Slug] {   // ✗ replaces the checked constructor\nfn Slug.parse(s: String) -> Option[Slug] {   // ✓",
+    },
+    Explain {
         code: "bynk.types.regex_duplicate_group_name",
         blurb: "`findRegexNamed` keys its result by the pattern's group names, and a name may belong to one group only: the runtimes refuse a repeated name, even across alternatives, when the pattern is built, so the program would fail at run time. Give each group its own name.",
         example: "fn side(s: String) -> Option[Map[String, Option[String]]] {\n    s.findRegexNamed(\"(?<side>a)|(?<side>b)\")          // ✗ `side` names two groups\n}\n\nfn side(s: String) -> Option[Map[String, Option[String]]] {\n    s.findRegexNamed(\"(?<left>a)|(?<right>b)\")         // ✓\n}",
@@ -12544,6 +12549,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.types.record_pattern_on_non_record",
         "A record pattern names a type that is not a record (a sum, enum, refined or opaque type, or a built-in).",
         &["record_pattern"],
+    ),
+    d(
+        "bynk.types.refined_own_of",
+        "A unit declares a static `of` on a refined or opaque type, the type's checked constructor, which codecs decode through (#3927).",
     ),
     dg(
         "bynk.types.regex_duplicate_group_name",
