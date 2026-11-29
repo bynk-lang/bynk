@@ -80,6 +80,7 @@ fn emit_queue_handler(
                     ])],
                 ),
             ),
+            TsTypeMember::method("retryAll", vec![], TsType::named("void")),
         ])),
     )];
     params.push(TsParam::new("env".to_string(), Some(TsType::named("Env"))));
@@ -232,9 +233,13 @@ fn emit_queue_handler(
         ];
         cases.push(case_(str_lit(route.name.clone()), case_body));
     }
-    cases.push(default_case(vec![return_(None)]));
-    if !queue_routes.is_empty() {
-        // #4643: the delivery's declared queue, which `batch.queue` is not under `--env`.
+    if queue_routes.is_empty() {
+        // A batch none of the Worker's event queues takes.
+        body.push(unrouted_stmt());
+    } else {
+        cases.push(default_case(vec![unrouted_stmt(), return_(None)]));
+        // The declared queue whose name in the Worker's environment (`__BYNK_ENVIRONMENT`, which
+        // `bynk deploy` writes) is exactly `batch.queue`: never a prefix match (#4652).
         let declared = TsExpr::array(
             queue_routes
                 .iter()
@@ -244,7 +249,11 @@ fn emit_queue_handler(
         body.push(switch_stmt(
             call(
                 ident("__bynkQueueRoute"),
-                vec![member(ident("batch"), "queue"), declared],
+                vec![
+                    declared,
+                    member(ident("batch"), "queue"),
+                    as_expr(ident("env"), TsType::named("unknown")),
+                ],
             ),
             cases,
         ));
@@ -264,6 +273,15 @@ fn emit_queue_handler(
         body,
         span: None,
     }
+}
+
+/// `__bynkQueueUnrouted(batch, ctx);`: a batch no route of the Worker takes is retried and reported,
+/// never acknowledged by the handler's return (the runtime's `settleUnrouted`).
+pub(super) fn unrouted_stmt() -> TsStmt {
+    expr_stmt(call(
+        ident("__bynkQueueUnrouted"),
+        vec![ident("batch"), ident("ctx")],
+    ))
 }
 
 /// The arguments of the handler call: the decoded message, and (#3880) the

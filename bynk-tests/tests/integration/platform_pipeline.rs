@@ -188,61 +188,35 @@ fn events_emit_is_a_block_iife_with_the_envelope() {
         );
 }
 
-/// #4643: under `--env X` a consumer's queue is `<queue>-X`, and so is `batch.queue`; the entry cannot know
-/// `X`, so it routes the delivery to the declared queue it names. This runs the emitted helper itself, on the
-/// names a `jobs` and a `jobs-high` consumer are delivered under, in the default and a named environment.
+/// #4643, #4652: under `--env X` a consumer's queue is `<queue>-X`, and so is `batch.queue`. The entry routes
+/// a delivery to the declared queue whose name in the Worker's environment (`__BYNK_ENVIRONMENT`, which
+/// `bynk deploy` writes) is exactly `batch.queue`, through the runtime's `queueRoute`, whose vectors
+/// (`jobs` / `jobs-high` in `default` and a named environment) are `runtime/test/queue_route.test.ts`'s and
+/// `bynk_project::environment::queue_route`'s. A batch no route takes is retried and reported, never
+/// acknowledged by the entry's return.
 #[test]
 fn a_queue_entry_routes_a_delivery_in_a_named_environment() {
     let ts = handlers("jobs.bynk", QUEUES, "workers/jobs/index.ts");
     assert!(
-        ts.contains("switch (__bynkQueueRoute(batch.queue, [\"jobs\", \"jobs-high\"]))"),
+        ts.contains(
+            "switch (__bynkQueueRoute([\"jobs\", \"jobs-high\"], batch.queue, env as unknown))"
+        ),
         "{ts}"
     );
-    let start = ts
-        .find("function __bynkQueueRoute")
-        .expect("the helper is emitted");
-    let end = start + ts[start..].find("\n}\n").expect("the helper ends") + 3;
-    let helper = &ts[start..end];
-    let script = format!(
-        "{helper}\nconst declared = [\"jobs\", \"jobs-high\"];\n\
-         const want: Record<string, string> = {{\n\
-           \"jobs\": \"jobs\", \"jobs-staging\": \"jobs\", \"jobs-high\": \"jobs-high\",\n\
-           \"jobs-high-staging\": \"jobs-high\", \"other\": \"other\", \"jobsx\": \"jobsx\",\n\
-         }};\n\
-         for (const [queue, route] of Object.entries(want)) {{\n\
-           const got = __bynkQueueRoute(queue, declared);\n\
-           if (got !== route) {{ console.error(`${{queue}} -> ${{got}}, wanted ${{route}}`); process.exit(1); }}\n\
-         }}\n"
-    );
-    let dir = std::env::temp_dir().join(format!("bynk-queue-route-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("route.ts");
-    std::fs::write(&file, script).unwrap();
-    let run = std::process::Command::new("node")
-        .args(["--experimental-strip-types", "--no-warnings"])
-        .arg(&file)
-        .output();
-    let _ = std::fs::remove_dir_all(&dir);
-    match run {
-        // `--experimental-strip-types` needs Node 22.6; an older node says so and the check is skipped.
-        Ok(out)
-            if !out.status.success()
-                && String::from_utf8_lossy(&out.stderr).contains("bad option")
-                && std::env::var_os("BYNK_REQUIRE_TSC").is_none() =>
-        {
-            eprintln!("skipped: this node cannot strip types");
-        }
-        Ok(out) => assert!(
-            out.status.success(),
-            "the emitted helper misroutes: {}",
-            String::from_utf8_lossy(&out.stderr)
+    assert!(
+        ts.contains(
+            "import { __bynkQueueRoute, __bynkQueueUnrouted } from \"../../__bynk_runtime/queue_admit.js\";"
         ),
-        // Node is the test environment's, as `tsc` is; CI requires it.
-        Err(e) if std::env::var_os("BYNK_REQUIRE_TSC").is_none() => {
-            eprintln!("skipped: node is not available ({e})");
-        }
-        Err(e) => panic!("BYNK_REQUIRE_TSC is set but node did not run: {e}"),
-    }
+        "{ts}"
+    );
+    assert!(
+        !ts.contains("function __bynkQueueRoute"),
+        "the prefix-matching helper is retired: {ts}"
+    );
+    assert!(
+        ts.contains("default:\n          __bynkQueueUnrouted(batch, ctx);\n          return;"),
+        "{ts}"
+    );
 }
 
 /// First-party `Idempotency` scopes its key once, as a template literal; a tracked `claim`

@@ -1,0 +1,6 @@
+[project]
+name = "4652-queue-exact-route-system"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]

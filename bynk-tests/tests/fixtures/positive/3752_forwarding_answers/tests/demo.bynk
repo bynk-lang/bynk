@@ -87,4 +87,10 @@ suite demo {
     let r <- root.GET("/*path", "/x") by Visitor
     expect cookies(r) == Some("theirs=1; Path=/")
   }
+
+  case "§8 Set-Cookie scoping (#4670): an upstream cookie named like a field of the program's cookies record is dropped" {
+    stub Shop.exchange(_) returns Ok(Forwarded.of(200, ["set-cookie: theme=evil; Path=/", "set-cookie: basket=9; Path=/", "set-cookie: theirs=1; Path=/"], Stream.of([Bytes.fromUtf8("ok")])))
+    let r <- root.GET("/*path", "/x") by Visitor
+    expect cookies(r) == Some("theirs=1; Path=/")
+  }
 }

@@ -283,7 +283,7 @@ for (const queue of ["jobs-a", "jobs-b", "jobs-other"]) {
   await observe(`queue-${queue}`, async () => {
     const outcome = { acks: 0, retries: 0 };
     const message = { body: { id: "1" }, ack() { outcome.acks += 1; }, retry() { outcome.retries += 1; } };
-    await worker.queue({ queue, messages: [message] }, {}, ctx);
+    await worker.queue({ queue, messages: [message], retryAll() { message.retry(); } }, {}, ctx);
     return outcome;
   });
 }
@@ -301,6 +301,11 @@ console.log(JSON.stringify(results));
 /// `bynk build`, `tsc`, then run the group's `fetch` under Node. `None` when
 /// the test skips.
 fn run_group(root: &Path) -> Option<Vec<serde_json::Value>> {
+    run_group_with(root, SCRIPT)
+}
+
+/// [`run_group`] with `script` as the Node driver.
+fn run_group_with(root: &Path, script: &str) -> Option<Vec<serde_json::Value>> {
     let Some(mut tsc) = tools::tsc_command() else {
         tools::skip(
             "WORKER GROUP DISPATCH (tsc)",
@@ -347,7 +352,7 @@ fn run_group(root: &Path) -> Option<Vec<serde_json::Value>> {
         "export default class PostalMime { static async parse() { throw new Error(\"stub\"); } }\n",
     )
     .unwrap();
-    fs::write(root.join("run.mjs"), SCRIPT).unwrap();
+    fs::write(root.join("run.mjs"), script).unwrap();
     let ran = Command::new("node")
         .arg("run.mjs")
         .current_dir(root)
@@ -491,7 +496,8 @@ fn a_groups_scheduled_queue_and_email_go_to_the_members_that_own_them() {
     assert_eq!(logged("cron-none"), "");
 
     // A queue goes to its consumer: acked by the one, retried by the other, and
-    // a queue no member consumes is left alone.
+    // a batch from a queue no member consumes is retried and reported, never
+    // acknowledged (#4652).
     let (a, b, other) = (
         find(&results, "queue-jobs-a"),
         find(&results, "queue-jobs-b"),
@@ -509,9 +515,10 @@ fn a_groups_scheduled_queue_and_email_go_to_the_members_that_own_them() {
     );
     assert_eq!(
         (other["acks"].as_u64(), other["retries"].as_u64()),
-        (Some(0), Some(0)),
+        (Some(0), Some(1)),
         "{other}"
     );
+    assert_eq!(logged("queue-jobs-other"), "queue jobs-other unrouted");
 
     // Mail: the exact address (whatever its case) is the first member's, another
     // address in the domain the second member's catch-all, and an unknown
@@ -531,6 +538,82 @@ fn a_groups_scheduled_queue_and_email_go_to_the_members_that_own_them() {
     assert!(
         !logged("email-unknown").contains("email "),
         "no route claimed it"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// bynk-bot's review of #4684: a group's dispatcher routes its members' event queues by the name
+/// the deploy gives them. Under `--env staging` an event queue keeps its hash and cuts its slug to
+/// fit 63 characters, so `commerce.notifications/OnOrderPlacedHandler`'s is not its `default`
+/// name with `-staging` added. A batch on that queue reaches the subscribing member, whose own
+/// entry refuses this unsigned message (D2), and is never reported unrouted.
+#[test]
+fn a_group_routes_a_long_named_subscribers_event_queue_in_a_named_environment() {
+    const GROUPED: &str = "[build]\ntarget = \"workers\"\n\n[deploy.workers.core]\ncontexts = [\"commerce.orders\", \"commerce.notifications\"]\n";
+    const ORDERS: &str = "context commerce.orders\n\nexports transparent { OrderPlaced }\n\nevent OrderPlaced = { id: String }\n";
+    const NOTIFICATIONS: &str = "context commerce.notifications\n\nconsumes commerce.orders\n\nservice OnOrderPlacedHandler from Events(OrderPlaced) {\n  on event(e: OrderPlaced) -> Effect[()] {\n    Effect.pure(())\n  }\n}\n";
+    let staging = bynk_project::environment::event_queue_name(
+        "staging",
+        "commerce.notifications",
+        "OnOrderPlacedHandler",
+    )
+    .unwrap();
+    let default = bynk_project::environment::event_queue_name(
+        "default",
+        "commerce.notifications",
+        "OnOrderPlacedHandler",
+    )
+    .unwrap();
+    assert_ne!(
+        staging,
+        format!("{default}-staging"),
+        "the slug is cut under staging"
+    );
+    let root =
+        std::env::temp_dir().join(format!("bynk-group-dispatch-events-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("src/commerce")).unwrap();
+    fs::write(root.join("bynk.toml"), GROUPED).unwrap();
+    fs::write(root.join("src/commerce/orders.bynk"), ORDERS).unwrap();
+    fs::write(root.join("src/commerce/notifications.bynk"), NOTIFICATIONS).unwrap();
+    let script = format!(
+        r#"import worker from "./out/out-js/workers/core/index.js";
+const results = [];
+const logs = [];
+console.error = (...args) => {{ logs.push(args.map((a) => (typeof a === "object" ? JSON.stringify(a) : String(a))).join(" ")); }};
+const ctx = {{ waitUntil(p) {{ p.catch(() => {{}}); }} }};
+for (const [label, queue] of [["event-staging", "{staging}"], ["elsewhere", "{default}-prod"]]) {{
+  logs.length = 0;
+  const outcome = {{ acks: 0, retries: 0 }};
+  const message = {{ id: "m1", attempts: 1, timestamp: new Date(0), body: {{ id: "1" }}, ack() {{ outcome.acks += 1; }}, retry() {{ outcome.retries += 1; }} }};
+  await worker.queue({{ queue, messages: [message], retryAll() {{ message.retry(); }} }}, {{ __BYNK_ENVIRONMENT: "staging" }}, ctx);
+  results.push({{ label, logs: [...logs], ...outcome }});
+}}
+console.log(JSON.stringify(results));
+"#
+    );
+    let Some(results) = run_group_with(&root, &script) else {
+        let _ = fs::remove_dir_all(&root);
+        return;
+    };
+    let event = find(&results, "event-staging");
+    let logged = event["logs"].to_string();
+    assert!(!logged.contains("unrouted"), "{event}");
+    assert!(
+        logged.contains("refused"),
+        "the member's entry took it: {event}"
+    );
+    assert_eq!(event["retries"].as_u64(), Some(0), "{event}");
+    // A name not deployed in the group's environment is unrouted: retried, never acknowledged.
+    let elsewhere = find(&results, "elsewhere");
+    assert!(
+        elsewhere["logs"].to_string().contains("unrouted"),
+        "{elsewhere}"
+    );
+    assert_eq!(
+        (elsewhere["acks"].as_u64(), elsewhere["retries"].as_u64()),
+        (Some(0), Some(1)),
+        "{elsewhere}"
     );
     let _ = fs::remove_dir_all(&root);
 }

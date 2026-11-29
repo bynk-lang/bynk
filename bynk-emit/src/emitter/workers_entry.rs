@@ -42,7 +42,9 @@ pub(crate) use admin::INSPECT_PREFIX;
 use admin::{admin_routes, inspect_registry_export};
 use call::{FOREIGN_CALLERS, call_dispatch};
 use events::events_delivery_route;
-pub(crate) use field_specs::{enum_wire_names, query_leaf_kind, record_field_specs};
+pub(crate) use field_specs::{
+    cookies_record_names, enum_wire_names, query_leaf_kind, record_field_specs,
+};
 pub use field_specs::{
     field_spec_source, form_body_specs, renamed_specs_source, table_has_plain_json,
 };
@@ -53,7 +55,6 @@ use http_policy::{
 };
 pub(crate) use queue::dead_letter_binding;
 use queue::{collect_queue_routes, push_message_entries};
-pub(crate) use respond::QUEUE_ROUTE_HELPER;
 use respond::{
     MISS_HELPER, agent_busy_answer, fault_detail, fault_helpers, miss, report_fault, text_response,
     try_catch_stmt,

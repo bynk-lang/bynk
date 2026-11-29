@@ -187,6 +187,16 @@ bynk: note: Cloudflare showed the queue `jobs` after 3 s
 
 A queue or Worker that was there at once prints nothing.
 
+A Worker is built once for every environment, so under `--env` the deploy also
+tells each Worker that consumes a queue which environment it is in. Its queue
+entry then takes a batch only for the queue deployed under that batch's exact
+name: in `staging`, `jobs-staging` reaches the `jobs` consumer and
+`jobs-high-staging` reaches the `jobs-high` consumer. A batch from a queue the
+Worker doesn't consume there is never acknowledged unhandled: it is logged as
+`queue <name> unrouted`, reported as a fault and retried. After its retries it
+goes to the queue's dead-letter queue if the queue has one; otherwise
+Cloudflare deletes it.
+
 When a Worker you keep stops consuming a queue (you delete its `from queue("n")`
 service), the deploy detaches the Worker from the queue before it pushes the new
 version. Cloudflare refuses a version without the queue's handler while the queue

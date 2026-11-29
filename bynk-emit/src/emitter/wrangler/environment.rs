@@ -49,7 +49,7 @@ pub fn render(config_text: &str, environment: &str, resolved: &Resolved) -> Resu
             block.insert(key.clone(), value);
         }
     }
-    tell_event_queue_environment(&doc, environment, &mut block);
+    tell_queue_environment(&doc, environment, &mut block);
     if block.is_empty() {
         return Ok(config_text.to_string());
     }
@@ -62,27 +62,22 @@ pub fn render(config_text: &str, environment: &str, resolved: &Resolved) -> Resu
     Ok(format!("{config_text}\n{appended}"))
 }
 
-/// #3898 (3c): a Worker that consumes an event queue is told the environment it is deployed to,
-/// in `vars` (`__BYNK_ENVIRONMENT`): it is built once for every environment, and its queue entry
-/// routes each event-queue batch by the queue's exact name there (`qualify_event_queue`), never
-/// by reading an environment off the queue's name (#4662). Only the deploy writes it; a Worker
-/// without it (`default`, `bynk dev`, the `system` tier) routes as `default`.
-fn tell_event_queue_environment(doc: &toml::Table, environment: &str, block: &mut toml::Table) {
+/// #3898 (3c), #4652: a Worker that consumes a queue, its own or an event queue, is told the
+/// environment it is deployed to, in `vars` (`__BYNK_ENVIRONMENT`): it is built once for every
+/// environment, and its queue entry routes each batch by the queue's exact name there
+/// (`env_qualify`, `qualify_event_queue`), never by a prefix or by reading an environment off the
+/// queue's name (#4662). Only the deploy writes it; a Worker without it (`default`, `bynk dev`,
+/// the `system` tier) routes as `default`.
+fn tell_queue_environment(doc: &toml::Table, environment: &str, block: &mut toml::Table) {
     // `queues.consumers`, spelled by the vocabulary.
     let consumers = WranglerKey::QueueConsumers.header();
     let (table, field) = consumers.split_once('.').unwrap_or((consumers, ""));
-    let consumes_event_queue = doc
+    let consumes_a_queue = doc
         .get(table)
         .and_then(|q| q.get(field))
         .and_then(toml::Value::as_array)
-        .is_some_and(|consumers| {
-            consumers.iter().any(|c| {
-                c.get("queue")
-                    .and_then(toml::Value::as_str)
-                    .is_some_and(|q| bynk_project::environment::reserved_queue_prefix(q).is_some())
-            })
-        });
-    if !consumes_event_queue || environment == "default" {
+        .is_some_and(|consumers| !consumers.is_empty());
+    if !consumes_a_queue || environment == "default" {
         return;
     }
     let vars = block

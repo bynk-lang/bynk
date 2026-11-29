@@ -7,8 +7,11 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 import { HttpResult } from "./__bynk_runtime/httpresult.js";
 
 import { InboundRequest, PassThrough } from "./bynk.js";
+import { Prefs as __CommonsPrefs } from "./shared.js";
 
 import * as bynk from "./bynk.js";
+
+export type Prefs = __CommonsPrefs & { readonly __ctxBrand?: "demo" };
 
 export type UserId = string & { readonly __brand: "demo.UserId" };
 
@@ -87,6 +90,12 @@ export const proxy = {
       }
     }
     throw new globalThis.Error("non-exhaustive match");
+  },
+};
+
+export const prefs = {
+  async http_GET_prefs(cookies: Prefs, deps: {}): globalThis.Promise<HttpResult<string>> {
+    return HttpResult.Ok(cookies.theme);
   },
 };
 

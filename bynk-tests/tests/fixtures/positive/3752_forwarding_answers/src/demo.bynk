@@ -1,5 +1,8 @@
 context demo
 
+// #4670: the `cookies` record comes from a commons; `other` declares a `Prefs` that isn't one.
+uses shared
+
 consumes bynk { Upstream, InboundRequest, PassThrough, UpstreamError }
 
 type UserId = String where NonEmpty
@@ -49,6 +52,12 @@ service proxy from http {
       Ok(response) => Forward(response)
       Err(_) => Respond(BadGateway("the upstream is unreachable"))
     }
+  }
+}
+
+service prefs from http {
+  on GET("/prefs") (cookies: Prefs) -> Effect[HttpResult[String]] by Visitor {
+    Ok(cookies.theme)
   }
 }
 

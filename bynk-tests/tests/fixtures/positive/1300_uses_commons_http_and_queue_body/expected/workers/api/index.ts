@@ -4,6 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
 import { __matchPath, __httpResultToResponse, __applyChallenge, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches } from "../../__bynk_runtime/http.js";
+import { __bynkQueueRoute, __bynkQueueUnrouted } from "../../__bynk_runtime/queue_admit.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -52,19 +53,6 @@ function __bynkRetryMessage(queue: string, msg: { retry(options?: { delaySeconds
   const seconds = globalThis.Number.isNaN(wanted) ? 1 : globalThis.Math.min(86400, globalThis.Math.max(1, wanted));
   if (seconds !== wanted) globalThis.console.error(`queue ${queue} retry delay clamped`, { requestedMs: result.delay, delaySeconds: seconds });
   msg.retry({ delaySeconds: seconds });
-}
-
-function __bynkQueueRoute(queue: string, declared: ReadonlyArray<string>): string {
-  if (declared.includes(queue)) return queue;
-  let best = queue;
-  let length = -1;
-  for (const name of declared) {
-    if (queue.startsWith(`${name}-`) && name.length > length) {
-      best = name;
-      length = name.length;
-    }
-  }
-  return best;
 }
 
 export default {
@@ -137,10 +125,10 @@ export default {
       }
     });
   },
-  async queue(batch: { readonly queue: string; readonly messages: ReadonlyArray<{ readonly body: unknown; readonly attempts: number; readonly timestamp: globalThis.Date; ack(): void; retry(): void }> }, env: Env, ctx?: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<void> {
+  async queue(batch: { readonly queue: string; readonly messages: ReadonlyArray<{ readonly body: unknown; readonly attempts: number; readonly timestamp: globalThis.Date; ack(): void; retry(): void }>; retryAll(): void }, env: Env, ctx?: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<void> {
     return __enterTrace(async () => {
       const surface = compose(env);
-      switch (__bynkQueueRoute(batch.queue, ["cents-credited"])) {
+      switch (__bynkQueueRoute(["cents-credited"], batch.queue, env as unknown)) {
         case "cents-credited": {
           for (const msg of batch.messages) {
             try {
@@ -156,6 +144,7 @@ export default {
           return;
         }
         default:
+          __bynkQueueUnrouted(batch, ctx);
           return;
       }
     });
