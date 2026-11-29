@@ -1,5 +1,7 @@
 ---
 level: patch
+probes: ts_writes, diagnostic_coverage, explained_codes
+raises: ts_writes — the publisher's producer binding adds one `__QueueProducer` entry to the generated `Env` interface, written as a typed member by the existing binding table
 changelog: A publisher's Worker declares a producer binding and an edge key for each subscriber's event queue, and a --context deploy of a queue-sending publisher is refused while a subscriber has no recorded consumer
 ---
 

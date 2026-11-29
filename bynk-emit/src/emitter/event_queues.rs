@@ -75,13 +75,11 @@ pub(crate) fn event_producer_bindings(
         .flat_map(|(_, subs)| subs.iter())
         .filter_map(|sub| {
             let queue = event_queue_name("default", &sub.context, &sub.service)?;
-            Some(WorkerBinding {
-                name: event_producer_binding(&queue),
-                source: bynk_check::worker_bindings::BindingSource::EventQueueProducer {
-                    queue,
-                    signs_to: sub.context.clone(),
-                },
-            })
+            Some(super::bindings::event_queue_producer(
+                event_producer_binding(&queue),
+                queue,
+                sub.context.clone(),
+            ))
         })
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name));

@@ -208,6 +208,19 @@ pub(super) fn dead_letter_producer(consumed: &str, dead_letter: String) -> Worke
     }
 }
 
+/// #3898 (4a): the producer binding through which a publisher sends to one subscriber's event
+/// queue `queue` (as written, `default` environment), signing for the subscriber's context.
+pub(super) fn event_queue_producer(
+    binding: String,
+    queue: String,
+    signs_to: String,
+) -> WorkerBinding {
+    WorkerBinding {
+        name: binding,
+        source: BindingSource::EventQueueProducer { queue, signs_to },
+    }
+}
+
 /// The binding of derived instance `cap`, by its base capability: every
 /// instantiable kind by name, with no catch-all, so a new kind cannot silently
 /// bind as a KV namespace (P3, #2342).
