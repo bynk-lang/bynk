@@ -624,8 +624,15 @@ custom headers) passes as received, with these exceptions, compared case-insensi
 | Added: `x-forwarded-for` | The client's address as the platform reports it (`CF-Connecting-IP` on Workers, which the edge sets). On a platform that reports none, and with `@forwardedFor(false)`, it is left out. |
 | Added: `x-forwarded-proto`, `x-forwarded-host` | The scheme and host the client used. |
 
-On Workers the platform consumes a client's `Connection` header before the Worker runs, so the
-names it lists can't be seen there and pass as end-to-end headers.
+Cloudflare's edge and workerd both consume a client's `Connection` header before the Worker
+runs, so the names it lists can't be seen there and are forwarded as end-to-end headers. Don't
+rely on `Connection` to keep a header from the upstream.
+
+On Workers, two things are the platform's own, which the live checks confirmed:
+- a client's `cf-connecting-ip` is refused by Cloudflare's edge (a `403`, error 1000) before
+  the Worker runs, so `X-Forwarded-For` is always the address the edge saw;
+- `cf-ipcountry` and the other `cf-*` headers an upstream receives are set by the platform on
+  the subrequest, never a client's.
 
 The method passes, `GET` and `HEAD` without a body; any other method's body streams to the
 upstream unread. A redirect is returned, never followed. A response head that doesn't arrive
