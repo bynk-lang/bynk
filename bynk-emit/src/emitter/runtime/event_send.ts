@@ -80,15 +80,17 @@ export const EVENT_SEND_BATCH_MAX_BYTES = 256 * 1024;
 const encoder = new TextEncoder();
 
 interface Outgoing {
+  readonly event: SendableEvent;
+  readonly binding: string;
   readonly type: string;
   readonly message: SignedQueueEnvelope;
   readonly bytes: number;
 }
 
 /** Split one queue's messages into `sendBatch` calls within the platform's limits. */
-export function chunkForSendBatch(messages: readonly Outgoing[]): Outgoing[][] {
-  const chunks: Outgoing[][] = [];
-  let current: Outgoing[] = [];
+export function chunkForSendBatch<T extends { readonly bytes: number }>(messages: readonly T[]): T[][] {
+  const chunks: T[][] = [];
+  let current: T[] = [];
   let bytes = 0;
   for (const m of messages) {
     if (current.length > 0 && (current.length >= EVENT_SEND_BATCH_MAX_MESSAGES || bytes + m.bytes > EVENT_SEND_BATCH_MAX_BYTES)) {
@@ -110,25 +112,43 @@ export interface SendOptions {
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
+/** What `deliverEvents` did: each event's routes (by producer binding) its message reached, and the failures. */
+export interface DeliveryReport {
+  readonly reached: ReadonlyMap<SendableEvent, readonly string[]>;
+  readonly failures: readonly EventSendFailed[];
+}
+
+export interface DeliverOptions extends SendOptions {
+  /** Routes a message already reached (an outbox row's `sent`): not sent to again. */
+  readonly alreadySent?: (event: SendableEvent, binding: string) => boolean;
+}
+
+/** The routes (producer bindings) `event` goes to in `env`'s routing table. */
+export function routesOf(env: unknown, event: SendableEvent): readonly EventRoute[] {
+  return eventRoutesOf(env)[event.envelope.publisherId]?.[event.type] ?? [];
+}
+
 /**
- * Send `events` to every route their type has in `routes`. All queues are sent to concurrently, one or
- * more `sendBatch` calls each. Rejects with `EventSendFailed` when a call still fails after its
- * retries; the others have still been attempted, so a failure never hides a delivery.
+ * Send `events` to every route their type has in `routes`, and report which routes each reached. All
+ * queues are sent to concurrently, one or more `sendBatch` calls each. A failure after its retries
+ * is reported, not thrown, and the others have still been attempted, so a failure never hides a
+ * delivery: the outbox (slice 5) resends only what a report did not reach.
  */
-export async function sendEvents(
+export async function deliverEvents(
   env: unknown,
   events: readonly SendableEvent[],
-  options: SendOptions = {},
-): Promise<void> {
-  const table = eventRoutesOf(env);
+  options: DeliverOptions = {},
+): Promise<DeliveryReport> {
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const environment = deployedEnvironment(env);
   const ts = Math.floor(now() / 1000);
   const byQueue = new Map<string, { route: EventRoute; queue: string; messages: Outgoing[] }>();
   const failures: EventSendFailed[] = [];
+  const reached = new Map<SendableEvent, string[]>();
   for (const event of events) {
-    for (const route of table[event.envelope.publisherId]?.[event.type] ?? []) {
+    for (const route of routesOf(env, event)) {
+      if (options.alreadySent?.(event, route.binding) === true) continue;
       const queue = qualifyEventQueue(environment, route.queue);
       const key = edgeKeyOf(env, EDGE_TO_PREFIX, route.context);
       if (!route.binding.startsWith(EVENT_QUEUE_BINDING_PREFIX)) {
@@ -141,7 +161,7 @@ export async function sendEvents(
       }
       const message = await signQueueMessage(key, { from: event.envelope.publisherId, id: event.envelope.eventId, ts, queue, body: event });
       const entry = byQueue.get(route.binding) ?? { route, queue, messages: [] };
-      entry.messages.push({ type: event.type, message, bytes: encoder.encode(JSON.stringify(message)).length });
+      entry.messages.push({ event, binding: route.binding, type: event.type, message, bytes: encoder.encode(JSON.stringify(message)).length });
       byQueue.set(route.binding, entry);
     }
   }
@@ -149,12 +169,32 @@ export async function sendEvents(
   for (const { route, queue, messages } of byQueue.values()) {
     const producer = (env as Record<string, QueueProducer | undefined>)[route.binding];
     for (const chunk of chunkForSendBatch(messages)) {
-      sends.push(sendChunk(producer, route, queue, chunk, sleep).catch((e: unknown) => {
-        failures.push(e instanceof EventSendFailed ? e : new EventSendFailed(chunk.map((m) => m.type), queue, e));
-      }));
+      sends.push(
+        sendChunk(producer, route, queue, chunk, sleep).then(
+          () => {
+            for (const m of chunk) reached.set(m.event, [...(reached.get(m.event) ?? []), m.binding]);
+          },
+          (e: unknown) => {
+            failures.push(e instanceof EventSendFailed ? e : new EventSendFailed(chunk.map((m) => m.type), queue, e));
+          },
+        ),
+      );
     }
   }
   await Promise.all(sends);
+  return { reached, failures };
+}
+
+/**
+ * Send `events` to every route their type has. Rejects with `EventSendFailed` when a call still fails
+ * after its retries; the others have still been attempted, so a failure never hides a delivery.
+ */
+export async function sendEvents(
+  env: unknown,
+  events: readonly SendableEvent[],
+  options: SendOptions = {},
+): Promise<void> {
+  const { failures } = await deliverEvents(env, events, options);
   if (failures.length > 0) throw failures[0];
 }
 

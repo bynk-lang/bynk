@@ -35,6 +35,10 @@ flood correlations.
 - Bynk's own lines, which are the fault log of an entry, a failed call (`ContractMismatch`,
   `CalleeFaulted`, `CallUnreachable`) and a detached effect that failed, carry it too: a
   line of text ends ` trace=<id>`, and a record has `fields.trace`.
+- An event delivery's own lines (`EventDelivery faulted`, `dead-lettered`, `undecodable`,
+  `replayed`) carry the emission's trace as `trace` in their fields, on a first attempt, a retry
+  and a redrive, so a delivery is followed back to the request that emitted the event. A handler
+  runs in that trace, so its `Logger.log` fields carry it too.
 - `Logger.info`, `warn`, `error` and `debug` write the message as it is, so they carry none. Use
   `Logger.log` where you want a line you can follow.
 

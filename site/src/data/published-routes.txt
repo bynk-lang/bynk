@@ -101,6 +101,7 @@
 /book/guides/entry-points/stream-a-large-upload/
 /book/guides/entry-points/websocket/
 /book/guides/events/
+/book/guides/events/redrive-a-dead-lettered-event/
 /book/guides/events/understand-events/
 /book/guides/localisation/
 /book/guides/localisation/declare-a-message-bundle/
