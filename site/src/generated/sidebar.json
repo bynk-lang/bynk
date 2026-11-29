@@ -670,6 +670,10 @@
             "link": "/book/guides/projects-build-and-deployment/follow-a-request-across-contexts/"
           },
           {
+            "label": "Redrive a dead-lettered event",
+            "link": "/book/guides/events/redrive-a-dead-lettered-event/"
+          },
+          {
             "label": "Target Cloudflare Workers",
             "link": "/book/guides/projects-build-and-deployment/cloudflare-workers/"
           },
