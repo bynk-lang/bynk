@@ -339,3 +339,41 @@ pub(super) fn effective_max_body(
 ) -> Option<i64> {
     h.effective_max_body(service_limits.and_then(|p| p.max_body()))
 }
+
+/// #4670: the wire name (its `@name`, else its own) of each field of every handler's `cookies`
+/// record, the record found in any unit's types, since a commons may declare it.
+pub(crate) fn cookies_record_names(
+    unit_tables: &std::collections::HashMap<String, UnitTable>,
+) -> Vec<String> {
+    use bynk_syntax::ast::TypeBody;
+    let record = |name: &str| {
+        unit_tables
+            .values()
+            .find_map(|t| t.types.get(name))
+            .and_then(|d| {
+                if let TypeBody::Record(rec) = &d.body {
+                    Some(rec)
+                } else {
+                    None
+                }
+            })
+    };
+    unit_tables
+        .values()
+        .flat_map(|t| t.services.values())
+        .flat_map(|svc| svc.handlers.iter())
+        .flat_map(|h| h.params.iter().filter(|p| p.name.name == "cookies"))
+        .filter_map(|p| {
+            if let TypeRef::Named(id) = &p.type_ref {
+                record(&id.name)
+            } else {
+                None
+            }
+        })
+        .flat_map(|rec| {
+            rec.fields
+                .iter()
+                .map(|f| f.wire_name().unwrap_or_else(|| f.name.name.clone()))
+        })
+        .collect()
+}

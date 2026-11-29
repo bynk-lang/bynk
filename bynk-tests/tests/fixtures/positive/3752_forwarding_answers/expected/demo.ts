@@ -22,6 +22,17 @@ export const UserId = {
 };
 
 /**
+ * #4670: cookies the program reads and writes from a record, which an upstream's never replaces.
+ */
+export interface Prefs {
+  readonly theme: string;
+  readonly basket: number;
+}
+
+export const Prefs = {
+};
+
+/**
  * The blog: its cookies are its own, so none reaches the proxy.
  */
 export type Pages = bynk.Upstream;
@@ -87,6 +98,12 @@ export const proxy = {
       }
     }
     throw new globalThis.Error("non-exhaustive match");
+  },
+};
+
+export const prefs = {
+  async http_GET_prefs(cookies: Prefs, deps: {}): globalThis.Promise<HttpResult<string>> {
+    return HttpResult.Ok(cookies.theme);
   },
 };
 
