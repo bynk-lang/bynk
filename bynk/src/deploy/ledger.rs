@@ -212,6 +212,16 @@ pub(crate) struct Environment {
     /// the account has none, its retention unknown. Additive and `default`ed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) event_queue_retention: BTreeMap<String, u64>,
+    /// #3898 (4a): per Worker, the event queues (by `default` name) its last successful push
+    /// consumed, so a message a publisher sends to one is taken. The cut-over's refusal reads it
+    /// queue by queue: a Worker that gains a second subscribing service is not ready for that
+    /// service's queue until it is pushed. A `--context` deploy of a publisher that no longer
+    /// delivers through the fan-out is refused while a queue it sends to has no record, since a
+    /// message waits only as long as the queue's retention. A record of what was pushed, never a
+    /// claim about the account. Additive and `default`ed, so an older ledger still reads (a Worker
+    /// it does not list has no consumer).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) event_consumers: BTreeMap<String, BTreeSet<String>>,
     /// State-migrations S3 (#2248, #2253 review): per Worker, the agent classes
     /// whose `deleted` tombstone a successful push carried in this
     /// environment. A `removed agent` declaration stays in source (and its
@@ -842,6 +852,39 @@ impl DeployLock {
             .and_then(|env| env.agent_jurisdictions.get(worker))
             .and_then(|classes| classes.get(class))
             .map(String::as_str)
+    }
+
+    /// #3898 (4a): whether `worker`'s last successful push in `environment` consumed the event
+    /// queue `queue` (its `default` name).
+    pub(crate) fn consumes_event_queue(
+        &self,
+        environment: &str,
+        worker: &str,
+        queue: &str,
+    ) -> bool {
+        self.environments
+            .get(environment)
+            .and_then(|env| env.event_consumers.get(worker))
+            .is_some_and(|queues| queues.contains(queue))
+    }
+
+    /// #3898 (4a): record the event queues a successful push of `worker` consumed, replacing what
+    /// was recorded for it.
+    pub(crate) fn record_event_consumer(
+        &mut self,
+        environment: &str,
+        worker: &str,
+        queues: BTreeSet<String>,
+    ) {
+        let env = self
+            .environments
+            .entry(environment.to_string())
+            .or_default();
+        if queues.is_empty() {
+            env.event_consumers.remove(worker);
+        } else {
+            env.event_consumers.insert(worker.to_string(), queues);
+        }
     }
 
     /// #3819: whether the ledger holds a record of `worker`'s classes at all, which a push after
@@ -1989,6 +2032,7 @@ pub(crate) mod tests {
                 Environment {
                     event_queues: BTreeSet::new(),
                     event_queue_retention: BTreeMap::new(),
+                    event_consumers: BTreeMap::new(),
                     retiring_edge_keys: BTreeMap::new(),
                     edge_keyed: BTreeMap::new(),
                     deleted_classes: BTreeMap::new(),

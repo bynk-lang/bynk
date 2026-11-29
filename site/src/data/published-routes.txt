@@ -375,6 +375,8 @@
 /book/reference/diagnostics/bynk.deploy.email_forward_destination/
 /book/reference/diagnostics/bynk.deploy.empty_group/
 /book/reference/diagnostics/bynk.deploy.env_passthrough_conflict/
+/reference/diagnostics/bynk.deploy.event_subscriber_not_ready/
+/book/reference/diagnostics/bynk.deploy.event_subscriber_not_ready/
 /book/reference/diagnostics/bynk.deploy.foreign_contract_skew/
 /book/reference/diagnostics/bynk.deploy.group_name_conflict/
 /book/reference/diagnostics/bynk.deploy.hyperdrive_settings_unreadable/

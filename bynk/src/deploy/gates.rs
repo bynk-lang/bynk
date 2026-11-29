@@ -73,7 +73,37 @@ pub(crate) struct ContextGate<'a> {
     pub(crate) graph: &'a BTreeMap<String, Vec<String>>,
     pub(crate) groups: &'a GroupNames,
     pub(crate) lock: &'a DeployLock,
+    /// #3898 (4a): every built Worker's declarations, for the event delivery refusal.
+    pub(crate) resources: &'a BTreeMap<String, Resources>,
     pub(crate) runner: &'static str,
+}
+
+/// #3898 (4a): the subscribers `worker` sends its events to by queue, outside this run, whose last
+/// push the ledger does not record as consuming the very queue sent to. Empty for a publisher that still
+/// delivers through the fan-out (the legacy path needs no consumer) or sends nothing.
+pub(crate) fn unready_event_subscribers(
+    worker: &str,
+    selected: &[String],
+    resources: &BTreeMap<String, Resources>,
+    lock: &DeployLock,
+    environment: &str,
+) -> Vec<String> {
+    let Some(r) = resources.get(worker) else {
+        return Vec::new();
+    };
+    if r.fans_out {
+        return Vec::new();
+    }
+    let mut unready: Vec<String> = r
+        .event_sends
+        .iter()
+        .filter(|send| send.subscriber != worker && !selected.contains(&send.subscriber))
+        .filter(|send| !lock.consumes_event_queue(environment, &send.subscriber, &send.queue))
+        .map(|send| send.subscriber.clone())
+        .collect();
+    unready.sort();
+    unready.dedup();
+    unready
 }
 
 /// (D4) `--context` does not deploy a dependency closure. A binding to a
@@ -89,6 +119,7 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
         graph,
         groups,
         lock,
+        resources,
         runner,
     } = *gate;
     let env = opts.environment.as_str();
@@ -112,6 +143,30 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
                     ),
                 ],
             ));
+        }
+
+        // #3898 (4a): a publisher that sends by queue must not run ahead of a subscriber that has no
+        // consumer, or its messages wait only as long as the queue's retention.
+        let unready = unready_event_subscribers(worker, selected, resources, lock, env);
+        if !unready.is_empty() {
+            if !opts.force {
+                return Err(Stop::printed(
+                    code::EVENT_SUBSCRIBER_NOT_READY,
+                    &event_subscribers_not_ready_refusal(env, worker, &unready),
+                    &[
+                        ("worker", deployed_worker_name(env, worker).into()),
+                        (
+                            "subscribers",
+                            unready
+                                .iter()
+                                .map(|a| deployed_worker_name(env, a))
+                                .collect::<Vec<_>>()
+                                .into(),
+                        ),
+                    ],
+                ));
+            }
+            colour::eprint(&event_subscribers_forced_note(env, worker, &unready));
         }
 
         // v0.177 (#643): the other half of D4. The dependency exists — but does
@@ -385,12 +440,7 @@ pub(crate) struct Keys {
 /// #4697: the Workers a `--cancel-move` run pushes: the receivers of the move under way that moves
 /// the context it names. `None` for any other run.
 fn cancel_receivers(lock: &DeployLock, opts: &DeployOptions) -> Option<Vec<String>> {
-    let name = opts.cancel_move.as_ref()?;
-    let record = lock.open_moves(&opts.environment).iter().find(|r| {
-        r.moves
-            .iter()
-            .any(|m| crate::deploy::agent_move::is_named(&m.context, std::slice::from_ref(name)))
-    })?;
+    let record = super::cancel_manifest::cancelled_record(lock, opts)?;
     Some(record.moves.iter().map(|m| m.to_worker.clone()).collect())
 }
 

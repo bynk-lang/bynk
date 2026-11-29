@@ -1779,7 +1779,7 @@ bynk deploy       # ✓ from the checkout that holds the move's record",
     },
     Explain {
         code: "bynk.deploy.move_open",
-        blurb: "An agent move is under way in this environment, and this run cannot finish it: `bynk.toml` no longer puts a moving context on its receiver, a new `--move-agent` move shares a Worker script with it, or a Worker of the move would set a secret, a deployment the move could not tell from someone else's. A move under way resumes on a plain `bynk deploy` with the manifest it started with. Put `bynk.toml` back, finish the move, then make the change.",
+        blurb: "An agent move is under way in this environment, and this run cannot finish it: `bynk.toml` no longer puts a moving context on its receiver, a new `--move-agent` move shares a Worker script with it, or a Worker of the move would set a secret, a deployment the move could not tell from someone else's. A move under way resumes on a plain `bynk deploy` with the manifest it started with. Put `bynk.toml` back, finish the move, then make the change. A `--cancel-move` does not need the manifest: it is built from the move's record.",
         example: "bynk deploy   # with `shop.orders` no longer in `core`\n\
 bynk: error: bynk.deploy.move_open: …\n\
 \n\
@@ -8854,6 +8854,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.deploy.env_passthrough_conflict",
         "`bynk deploy --env NAME` was given a second, contradictory `--env` or `--environment` after `--`, which would reach `wrangler deploy` as two flags and let wrangler's last-wins parsing pick silently while the ledger recorded the other. Pass one or the other. With `--format json` the plan's `refusals` carries it with the `environment` and the conflicting `flag`.",
+    ),
+    d(
+        "bynk.deploy.event_subscriber_not_ready",
+        "`bynk deploy --context NAME` selected a publisher that sends its events to its subscribers' queues, but a subscribing Worker has no recorded consumer of its event queue in this environment. An event sent before the consumer exists waits in the queue only as long as its retention (14 days on Workers Paid, 24 hours on Workers Free) and is then deleted without trace, which is the loss durable delivery removes. Deploy the subscribers first, or the whole project, or pass `--force` to send anyway (a warning on stderr then names the retention deadline). With `--format json` the plan's `refusals` carries it with the `worker` and its `subscribers`.",
     ),
     d(
         "bynk.deploy.foreign_contract_skew",

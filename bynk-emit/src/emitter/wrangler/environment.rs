@@ -62,7 +62,8 @@ pub fn render(config_text: &str, environment: &str, resolved: &Resolved) -> Resu
     Ok(format!("{config_text}\n{appended}"))
 }
 
-/// #3898 (3c), #4652: a Worker that consumes a queue, its own or an event queue, is told the
+/// #3898 (3c), #4652: a Worker that consumes a queue, its own or an event queue, or sends to an
+/// event queue (4a), is told the
 /// environment it is deployed to, in `vars` (`__BYNK_ENVIRONMENT`): it is built once for every
 /// environment, and its queue entry routes each batch by the queue's exact name there
 /// (`env_qualify`, `qualify_event_queue`), never by a prefix or by reading an environment off the
@@ -77,7 +78,24 @@ fn tell_queue_environment(doc: &toml::Table, environment: &str, block: &mut toml
         .and_then(|q| q.get(field))
         .and_then(toml::Value::as_array)
         .is_some_and(|consumers| !consumers.is_empty());
-    if !consumes_a_queue || environment == "default" {
+    // #3898 (4a): a publisher builds each subscriber's event queue name at run time, so it needs
+    // the environment too: a producer binding to a reserved event queue says so.
+    let producers = WranglerKey::QueueProducers.header();
+    let (ptable, pfield) = producers.split_once('.').unwrap_or((producers, ""));
+    let sends_to_an_event_queue = doc
+        .get(ptable)
+        .and_then(|q| q.get(pfield))
+        .and_then(toml::Value::as_array)
+        .is_some_and(|producers| {
+            producers.iter().any(|p| {
+                p.get("queue")
+                    .and_then(toml::Value::as_str)
+                    .is_some_and(|name| {
+                        bynk_project::environment::reserved_queue_prefix(name).is_some()
+                    })
+            })
+        });
+    if !(consumes_a_queue || sends_to_an_event_queue) || environment == "default" {
         return;
     }
     let vars = block

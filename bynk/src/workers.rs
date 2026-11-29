@@ -54,6 +54,9 @@ pub struct Build {
     inspect_agents: bool,
     /// #3565: the phase variants of the agent moves `bynk deploy` applies.
     moves: bynk_project::worker_moves::MoveVariants,
+    /// #4671: the text of `bynk.toml` to build with instead of the file's, so a cancel that the
+    /// manifest no longer asks for builds the receiver the move recorded. Never written to disk.
+    manifest: Option<String>,
 }
 
 impl Build {
@@ -66,7 +69,13 @@ impl Build {
             trace_requests: false,
             inspect_agents: false,
             moves: Default::default(),
+            manifest: None,
         }
+    }
+
+    /// #4671: build with `manifest` as the text of `bynk.toml`.
+    pub fn manifest(self, manifest: Option<String>) -> Self {
+        Build { manifest, ..self }
     }
 
     /// #3565: also write the phase variants of `moves`.
@@ -141,6 +150,21 @@ fn with_trace(
     options.compatibility_flags(flags).trace_requests(true)
 }
 
+/// #4671: `options` reading `manifest` as `bynk.toml`, through the sources overlay every manifest
+/// read of the build honours; unchanged without one.
+fn with_manifest(
+    options: bynk_driver::project::CompileOptions,
+    project_root: &Path,
+    manifest: Option<&str>,
+) -> bynk_driver::project::CompileOptions {
+    let Some(text) = manifest else {
+        return options;
+    };
+    let mut sources = options.sources.clone().unwrap_or_default();
+    sources.insert(project_root.join("bynk.toml"), text.to_string());
+    options.sources(sources)
+}
+
 /// [`compile_once`], reporting each context to `progress` as it compiles (#3100).
 pub fn compile_once_reporting(
     project_root: &Path,
@@ -192,6 +216,7 @@ pub fn compile_built(
             return None;
         }
     };
+    let options = with_manifest(options, project_root, build.manifest.as_deref());
     let options = with_trace(options, build.trace_requests).inspect_agents(build.inspect_agents);
     let output = match bynk_driver::project::compile_project(&options) {
         Ok(out) => out,

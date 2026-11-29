@@ -106,6 +106,7 @@ pub(crate) mod code {
     pub(crate) const SECRETS_SOURCE_UNREADABLE: &str = "bynk.deploy.secrets_source_unreadable";
     pub(crate) const LEDGER_UNREADABLE: &str = "bynk.deploy.ledger_unreadable";
     pub(crate) const DEPENDENCY_NOT_DEPLOYED: &str = "bynk.deploy.dependency_not_deployed";
+    pub(crate) const EVENT_SUBSCRIBER_NOT_READY: &str = "bynk.deploy.event_subscriber_not_ready";
     pub(crate) const CONTRACTS_MANIFEST_UNREADABLE: &str =
         "bynk.deploy.contracts_manifest_unreadable";
     pub(crate) const CONTRACTS_LOCK_UNWRITABLE: &str = "bynk.deploy.contracts_lock_unwritable";
