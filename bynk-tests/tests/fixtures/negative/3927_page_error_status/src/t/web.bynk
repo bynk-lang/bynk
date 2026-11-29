@@ -1,0 +1,11 @@
+context t.web
+
+// #3927 (typed HTML, slice 4): `PageError`'s status is an `ErrorStatus` name, a 4xx or 5xx, so an
+// error page is never a `200`.
+uses bynk.html
+
+service site from http {
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		PageError(200, html"<p>fine</p>")
+	}
+}

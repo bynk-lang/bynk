@@ -44,6 +44,8 @@ suite app.web {
 			ServiceUnavailable(_) => expect false,
 			GatewayTimeout(_) => expect false,
 			RawError(_, _, _) => expect false,
+			Page(_) => expect false,
+			PageError(_, _) => expect false,
 		}
 	}
 

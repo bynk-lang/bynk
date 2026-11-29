@@ -1,0 +1,10 @@
+context t.web
+
+// #3927 (typed HTML, slice 4): `Page` is experimental, behind `bynk.html.typed` as `Html` is.
+uses bynk.html
+
+service site from http {
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Page(Html.empty())
+	}
+}

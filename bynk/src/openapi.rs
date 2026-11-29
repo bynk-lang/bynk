@@ -923,6 +923,10 @@ fn responses_of(
                     );
                 }
             }
+            // #3927: a page is markup, always `text/html; charset=utf-8`.
+            HttpVariantPayload::Page | HttpVariantPayload::PageError => {
+                body("text/html", json!({ "type": "string" }), e);
+            }
             HttpVariantPayload::None => {}
         }
     }

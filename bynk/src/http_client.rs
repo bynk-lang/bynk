@@ -649,7 +649,10 @@ fn replies_of(model: &WireContractModel, problem: bool) -> Result<Vec<ReplyInput
                 HttpVariantPayload::Raw
                 | HttpVariantPayload::RawStreamed
                 | HttpVariantPayload::Partial
-                | HttpVariantPayload::RawError => ReplyPayload::Raw,
+                | HttpVariantPayload::RawError
+                // #3927: a page is read as a raw body is (ADR 0850); its type is `text/html`.
+                | HttpVariantPayload::Page
+                | HttpVariantPayload::PageError => ReplyPayload::Raw,
             }
         };
         out.push(ReplyInput {

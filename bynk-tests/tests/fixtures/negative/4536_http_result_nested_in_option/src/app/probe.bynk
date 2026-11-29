@@ -43,6 +43,8 @@ fn label(r: Option[HttpResult[String]]) -> String {
 		Some(ServiceUnavailable(_)) => "ServiceUnavailable",
 		Some(GatewayTimeout(_)) => "GatewayTimeout",
 		Some(RawError(_, _, _)) => "RawError",
+		Some(Page(_)) => "Page",
+		Some(PageError(_, _)) => "PageError",
 		None => "none",
 	}
 }

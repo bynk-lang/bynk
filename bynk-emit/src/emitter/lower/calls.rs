@@ -505,7 +505,11 @@ pub(in crate::emitter) fn lower_http_variant_args(
         Some(Callee::Intrinsic {
             op: StaticOp::HttpResult(v),
             ..
-        }) if v.payload == bynk_syntax::ast::HttpVariantPayload::RawError
+        }) if matches!(
+            v.payload,
+            bynk_syntax::ast::HttpVariantPayload::RawError
+                | bynk_syntax::ast::HttpVariantPayload::PageError
+        )
     );
     args.iter()
         .enumerate()

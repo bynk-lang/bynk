@@ -395,8 +395,11 @@ fn an_http_result_with_every_variant_gets_just_the_wildcard() {
                 HttpVariantPayload::Value
                 | HttpVariantPayload::Message
                 | HttpVariantPayload::Location
-                | HttpVariantPayload::Streamed => 1,
-                HttpVariantPayload::Raw | HttpVariantPayload::RawStreamed => 2,
+                | HttpVariantPayload::Streamed
+                | HttpVariantPayload::Page => 1,
+                HttpVariantPayload::Raw
+                | HttpVariantPayload::RawStreamed
+                | HttpVariantPayload::PageError => 2,
                 HttpVariantPayload::RawTagged
                 | HttpVariantPayload::Partial
                 | HttpVariantPayload::RawError => 3,

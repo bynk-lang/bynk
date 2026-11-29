@@ -2767,6 +2767,33 @@ pub enum HttpVariantPayload {
     /// (#2341, L4). The `RawError` variant; `status` is one of the vocabulary's
     /// 4xx/5xx variant names ([`error_status`]), resolved at compile time.
     RawError,
+    /// Carries `(html: Html)` — a page: markup the compiler checked, answered `200` as
+    /// `text/html; charset=utf-8` (#3927, typed HTML slice 4). The content type is fixed, and the
+    /// body can only be an `Html`, so a page is never unescaped text. The `Page` variant.
+    Page,
+    /// Carries `(status: ErrorStatus, html: Html)` — a page answered with an error status, resolved
+    /// at compile time as `RawError`'s is (#3927). The `PageError` variant.
+    PageError,
+}
+
+impl HttpVariantPayload {
+    /// The payload's field names as the runtime union in `bynk-emit/runtime/src/http.ts` names
+    /// them (`Raw(body, ct)`, `BadRequest(m)`, `Found(url)`), in argument order.
+    pub fn field_names(self) -> &'static [&'static str] {
+        match self {
+            Self::None => &[],
+            Self::Value => &["value"],
+            Self::Message => &["message"],
+            Self::Location => &["location"],
+            Self::Streamed => &["stream"],
+            Self::Raw | Self::RawStreamed => &["body", "contentType"],
+            Self::RawTagged => &["body", "contentType", "etag"],
+            Self::Partial => &["body", "contentType", "range"],
+            Self::RawError => &["status", "body", "contentType"],
+            Self::Page => &["html"],
+            Self::PageError => &["status", "html"],
+        }
+    }
 }
 
 /// One variant of the built-in `HttpResult[T]` sum (v0.9 §3.3).
@@ -3011,6 +3038,18 @@ pub const HTTP_VARIANTS: &[HttpVariant] = &[
     HttpVariant {
         name: "RawError",
         payload: HttpVariantPayload::RawError,
+        status: AUTHOR_CHOSEN_STATUS,
+    },
+    // #3927 (typed HTML, slice 4): a page, `200` as `text/html; charset=utf-8`; and a page with an
+    // error status the author chooses, as `RawError` does. Both take `Html`, never text or bytes.
+    HttpVariant {
+        name: "Page",
+        payload: HttpVariantPayload::Page,
+        status: 200,
+    },
+    HttpVariant {
+        name: "PageError",
+        payload: HttpVariantPayload::PageError,
         status: AUTHOR_CHOSEN_STATUS,
     },
 ];

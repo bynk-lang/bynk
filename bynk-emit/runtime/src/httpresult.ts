@@ -11,6 +11,10 @@ export interface SseEvent {
   readonly retry: Opt<number>;
 }
 
+// #3927: `bynk.html`'s `Html` as it is at run time, a branded string, spelled out here so this module
+// reaches no other (the brand is the one `bynk.html` emits, so the two are the same type).
+type HtmlText = string & { readonly __brand: "Html" };
+
 // #4389: the `bynk` record `ContentRange`, as a `PartialContent` answer carries it.
 export interface ContentRange {
   readonly start: number;
@@ -96,7 +100,12 @@ export type HttpResult<T, E = string | SseEvent> =
       readonly status: number;
       readonly body: Uint8Array;
       readonly contentType: string;
-    };
+    }
+  // 200 a page: markup the compiler checked, always `text/html; charset=utf-8` (#3927). `Html` is a
+  // branded string at run time, so the markup is carried as a string.
+  | { readonly tag: "Page"; readonly html: HtmlText }
+  // 4xx/5xx a page under an error status the author chooses (#3927).
+  | { readonly tag: "PageError"; readonly status: number; readonly html: HtmlText };
 
 export const HttpResult = {
   // 2xx success.
@@ -185,4 +194,7 @@ export const HttpResult = {
     body,
     contentType,
   }),
+  // #3927: a page, and a page with an error status the compiler resolved.
+  Page: (html: HtmlText): HttpResult<never, never> => ({ tag: "Page", html }),
+  PageError: (status: number, html: HtmlText): HttpResult<never, never> => ({ tag: "PageError", status, html }),
 };

@@ -3081,6 +3081,11 @@ agent Cart {
         example: "type Note = { text: String }\n\nservice api from http {\n    limits { maxBody: 1_000_000, maxSize: 10 }    // ✗ not a field of `limits`\n    on POST(\"/notes\") (body: Note) -> Effect[HttpResult[String]] by v: Visitor { … }\n}\n\nservice api from http {\n    limits { maxBody: 1_000_000 }                 // ✓\n    on POST(\"/notes\") (body: Note) -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
     },
     Explain {
+        code: "bynk.http.page_error_status",
+        blurb: "`PageError` answers a page with an error status, so its first argument must name a 4xx or 5xx `HttpResult` variant, such as `NotFound` or `ErrorStatus.Conflict`, written as a name. A number, a 2xx name or an expression is refused, so a failure cannot be sent as a success. The diagnostic lists the names. A status name anywhere else is `bynk.http.error_status_position`. `RawError` has the same rule, as `bynk.http.raw_error_status`.",
+        example: "// t/web.bynk\nservice site from http {\n    on GET(\"/x\") () -> Effect[HttpResult[()]] by v: Visitor {\n        PageError(200, html\"<p>nothing here</p>\")   // ✗ the status is a name, not a number\n    }\n}\n\nservice site from http {\n    on GET(\"/x\") () -> Effect[HttpResult[()]] by v: Visitor {\n        PageError(NotFound, html\"<p>nothing here</p>\")   // ✓\n    }\n}",
+    },
+    Explain {
         code: "bynk.http.pass_through_signature",
         blurb: "`on ANY(…)` declares a pass-through route: it receives every method the platform delivers, `HEAD` and `OPTIONS` included, and answers `Effect[PassThrough]`, either `Forward(response)` with an upstream's answer or `Respond(result)` with an `HttpResult[()]`. It takes its path parameters, a rest, `request: InboundRequest` and `cf`; the body belongs to the upstream, so `body`, `@raw`, `@form` and `@multipart` are refused, and the headers, query and cookies are read through `request`. Only an `ANY` route returns `Effect[PassThrough]`. `PassThrough` and `InboundRequest` are `bynk`'s (`consumes bynk { PassThrough, InboundRequest }`).",
         example: "on ANY(\"/blog/*path\") (path: String) -> Effect[HttpResult[String]] by Visitor { … }   // ✗\n\non ANY(\"/blog/*path\") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor { … }   // ✓",
@@ -9994,6 +9999,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.http.multipart_large_cap",
         "A `@multipart` route's body cap is over 32 MiB; the body is buffered with a parsed copy beside it, in a Worker's 128 MB (warning).",
     )),
+    d(
+        "bynk.http.page_error_status",
+        "`PageError`'s first argument is not an `ErrorStatus` name (a 4xx or 5xx `HttpResult` variant name).",
+    ),
     dg(
         "bynk.http.pass_through_signature",
         "An `on ANY` route does not return `Effect[PassThrough]` or takes a parameter it may not, or another route returns `Effect[PassThrough]`.",

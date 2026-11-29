@@ -1,0 +1,9 @@
+context t.web
+
+uses bynk.html
+
+service site from http {
+    on GET("/x") () -> Effect[HttpResult[()]] by v: Visitor {
+        PageError(200, html"<p>nothing here</p>")
+    }
+}

@@ -1,0 +1,24 @@
+context demo
+
+// #3927 (typed HTML, slice 4): a pass-through route may answer locally with a page. `Respond(Page(h))`
+// and `Respond(PageError(status, h))` are ordinary `HttpResult`s, shaped as on any route; the
+// upstream's own answer is only ever forwarded, never read into an `Html`.
+uses bynk.html
+
+consumes bynk { Upstream, InboundRequest, PassThrough, UpstreamError }
+
+capability Pages = Upstream @origin("https://upstream.example")
+
+service proxy from http {
+  on ANY("/blog/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Pages {
+    let got <- Pages.forward(request, path)
+    match got {
+      Ok(response) => Forward(response)
+      Err(_) => Respond(PageError(BadGateway, html"<p>The blog is unreachable.</p>"))
+    }
+  }
+
+  on ANY("/closed/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor {
+    Respond(Page(html"<p>Closed for now.</p>"))
+  }
+}

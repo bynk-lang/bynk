@@ -88,3 +88,47 @@ main().catch((e: unknown) => {
 fn html_security_headers_run_on_workers_entry() {
     super::http_limits_behaviour::run_driver("3923_http_html_security", DRIVER_TS);
 }
+
+/// #3927 (typed HTML, slice 4): a `Page` and a `PageError` are `text/html`, so they get the same
+/// protection as `Raw`, and neither is made shared-cacheable by being a page.
+const PAGE_DRIVER_TS: &str = r#"
+import worker from "./workers/t-web/index.js";
+
+function assert(cond: boolean, msg: string): void {
+  if (!cond) {
+    throw new Error(`assertion failed: ${msg}`);
+  }
+}
+
+const env = {} as never;
+
+async function main(): Promise<void> {
+  for (const [path, status, needle] of [
+    ["/", 200, "<h1>Hello, world</h1>"],
+    ["/hello/%3Cb%3E", 200, "Hello, &lt;b&gt;"],
+    ["/missing/x", 404, "No page at <code>x</code>"],
+  ] as const) {
+    const r = await worker.fetch(new Request(`https://x.test${path}`), env);
+    assert(r.status === status, `GET ${path} is ${status} (got ${r.status})`);
+    assert(r.headers.get("content-type") === "text/html; charset=utf-8", `${path} content type (got ${r.headers.get("content-type")})`);
+    assert(r.headers.get("content-security-policy") === "frame-ancestors 'none'", `${path} CSP (got ${r.headers.get("content-security-policy")})`);
+    assert(r.headers.get("referrer-policy") === "strict-origin-when-cross-origin", `${path} referrer policy`);
+    assert(r.headers.get("x-content-type-options") === "nosniff", `${path} nosniff`);
+    // A page without `@cache` is not shared-cacheable: no `public` or `max-age`.
+    const cc = r.headers.get("cache-control");
+    assert(cc === null || !/public|max-age|s-maxage/.test(cc), `${path} is not shared-cacheable by default (got ${cc})`);
+    assert((await r.text()).includes(needle), `${path} body has ${needle}`);
+  }
+  console.log("ALL OK");
+}
+
+main().catch((e: unknown) => {
+  console.error(e);
+  throw e;
+});
+"#;
+
+#[test]
+fn page_and_page_error_get_html_security_headers_on_workers_entry() {
+    super::http_limits_behaviour::run_driver("3927_page", PAGE_DRIVER_TS);
+}
