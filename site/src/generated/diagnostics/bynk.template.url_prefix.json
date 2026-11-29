@@ -4,7 +4,7 @@
   "categoryAnchor": "other",
   "code": "bynk.template.url_prefix",
   "constructs": [],
-  "example": "// embeds/page.html\n<a href=\"https://\\(host)/\">Home</a>   // ✗ the value chooses the host\n<a href=\"//\\(path)\">Item</a>   // ✗ `//` starts a host\n<a href=\"/items/\\(id)\">Item</a>   // ✓ percent-encoded after `/items/`",
+  "example": "// embeds/page.html\n<a href=\"https://\\(host)/\">Home</a>   // ✗ the value chooses the host\n<a href=\"/items/\\(id)\">Item</a>   // ✓ percent-encoded after `/items/`",
   "severity": "error",
   "summary": "A template placeholder in a URL attribute follows literal text that leaves the scheme or host open, or text after an `Href` does not start with `?` or `#` (#3927)."
 }

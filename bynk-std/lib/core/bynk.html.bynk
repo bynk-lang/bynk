@@ -52,11 +52,7 @@ commons bynk.html {
 			None
 		} else if s.matchesRegex(r"(?s)[A-Za-z][A-Za-z0-9+.\-]*:.*") {
 			if s.matchesRegex(r"(?is)(https?|mailto|tel):.*") { Some(Href.unsafe(s)) } else { None }
-		} else if s.startsWith("//") {
-			None
-		} else {
-			Some(Href.unsafe(s))
-		}
+		} else if s.startsWith("//") { None } else { Some(Href.unsafe(s)) }
 	}
 
 	---

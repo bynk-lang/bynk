@@ -5661,7 +5661,7 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     Explain {
         code: "bynk.template.url_prefix",
         blurb: "A URL attribute takes an `Href` as its whole value, or a scalar after literal text that fixes the scheme and the host: `/` (not `//` or `/\\`), `./`, `?`, `#`, or `https://` with a host and then `/`, `?` or `#`. The text is read as a browser reads it, with character references decoded and tabs and newlines removed, and before each placeholder with the ones before it taken as empty, since a value may be empty: `/\\(a)/\\(b)` is `//b` when `a` is empty. Anything else lets a value choose where the link goes. After an `Href` only literal `?…` or `#…` may follow, with no other placeholder.",
-        example: "// embeds/page.html\n<a href=\"https://\\(host)/\">Home</a>   // ✗ the value chooses the host\n<a href=\"//\\(path)\">Item</a>   // ✗ `//` starts a host\n<a href=\"/items/\\(id)\">Item</a>   // ✓ percent-encoded after `/items/`",
+        example: "// embeds/page.html\n<a href=\"https://\\(host)/\">Home</a>   // ✗ the value chooses the host\n<a href=\"/items/\\(id)\">Item</a>   // ✓ percent-encoded after `/items/`",
     },
     Explain {
         code: "bynk.test.actor_identity_required",
