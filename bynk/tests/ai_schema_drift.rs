@@ -1,10 +1,13 @@
-//! #4099: the JSON Schema `Ai.generateValue[T]` gives a model and the one `bynk openapi` publishes
-//! for a plain-JSON route (#3974) are two derivations of the same wire shape, so they must agree.
-//! A table of types (records, enums, sums, lists, `Option`, maps, `Instant`, refined bases) is
-//! compiled once, rendered both ways, and compared after the differences that are deliberate are
-//! removed (see [`normalise`]). Any other difference fails.
+//! #4099, #4538: the JSON Schema `Ai.generateValue[T]` gives a model and the one `bynk openapi`
+//! publishes for a plain-JSON route (#3974) are one derivation (`bynk_check::json_schema`) in two
+//! flavours, and this is the identity check on it. A table of types (records, enums, sums, lists,
+//! `Option`, maps, `Instant`, refined bases, a `Duration`) is compiled once, published, and the
+//! published schema is put through the model's flavour (`json_schema::model_flavour`); it must be
+//! the schema the model is given, byte for byte once both are parsed. Nothing is normalised here:
+//! what differs between the flavours is `json_schema`'s to say, in one place.
 //!
-//! Follow-up: one derivation, shared by both.
+//! A table type that uses a refinement the model's schema does not state (a pattern, a date, a cron
+//! schedule) would publish more than the model is asked for, so the table has none.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -159,52 +162,8 @@ fn inline(v: &Value, components: &Value) -> Value {
     }
 }
 
-/// What differs on purpose, and is removed from both sides before they are compared:
-///
-/// - the publisher's prose and extensions (`description`, `title`, `x-bynk-*`), which a model does
-///   not need and a published document does;
-/// - `additionalProperties: false`, which the model's schema states to keep the reply to the
-///   declared fields (the decoder ignores unknown keys, so it is not a wire rule);
-/// - a `Duration`'s `type`: the publisher says `number`, and the model's schema says `integer`,
-///   which is what the decoder reads (whole milliseconds, a safe integer), so a model is not
-///   invited to answer `1.5`; the publisher's `x-bynk-base` marks it, and it is read as `integer`;
-/// - `required`'s order, which is the declaration order on one side and the publisher's on the
-///   other.
-fn normalise(v: &Value) -> Value {
-    match v {
-        Value::Object(m) => {
-            let mut out = serde_json::Map::new();
-            let duration = m.get("x-bynk-base").and_then(Value::as_str) == Some("Duration");
-            for (k, v) in m {
-                if duration && k == "type" {
-                    out.insert(k.clone(), Value::String("integer".to_string()));
-                    continue;
-                }
-                if k == "description"
-                    || k == "title"
-                    || k.starts_with("x-bynk")
-                    || (k == "additionalProperties" && v == &Value::Bool(false))
-                {
-                    continue;
-                }
-                let v = if k == "required" {
-                    let mut names: Vec<Value> = v.as_array().cloned().unwrap_or_default();
-                    names.sort_by_key(|n| n.as_str().unwrap_or_default().to_string());
-                    Value::Array(names)
-                } else {
-                    normalise(v)
-                };
-                out.insert(k.clone(), v);
-            }
-            Value::Object(out)
-        }
-        Value::Array(a) => Value::Array(a.iter().map(normalise).collect()),
-        other => other.clone(),
-    }
-}
-
 #[test]
-fn the_models_schema_and_the_published_one_agree() {
+fn the_models_schema_is_the_published_one_in_the_models_flavour() {
     let dir = project();
     let doc = published(&dir);
     let components = &doc["components"]["schemas"];
@@ -217,8 +176,16 @@ fn the_models_schema_and_the_published_one_agree() {
         } else {
             &components[*name]
         };
-        let published = normalise(&inline(schema, components));
-        let model = normalise(&mine[*name]);
+        let mut published = inline(schema, components);
+        bynk_check::json_schema::model_flavour(&mut published);
+        // The model's schema keeps a type used more than once under `$defs`; write it out so the
+        // two are compared as the shape a reply has.
+        let mut model = mine[*name].clone();
+        let defs = model
+            .as_object_mut()
+            .and_then(|m| m.remove("$defs"))
+            .unwrap_or(Value::Null);
+        let model = inline(&model, &defs);
         if published != model {
             differences.push(format!(
                 "{name}:\n  published: {published}\n  model:     {model}"
@@ -227,7 +194,7 @@ fn the_models_schema_and_the_published_one_agree() {
     }
     assert!(
         differences.is_empty(),
-        "the two derivations of the wire shape disagree:\n{}",
+        "the two flavours of the wire shape disagree:\n{}",
         differences.join("\n")
     );
 }

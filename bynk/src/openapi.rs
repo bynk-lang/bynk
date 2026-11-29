@@ -1260,6 +1260,7 @@ impl Renderer<'_> {
             names: self,
             ref_prefix: "#/components/schemas/",
             plain: self.plain,
+            flavour: json_schema::Flavour::Published,
         }
     }
 

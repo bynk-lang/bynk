@@ -6,15 +6,21 @@
 //! text; a sum with payloads is an object with `"kind"` beside the payload fields. The ordinary
 //! decoder reads all of those, and checks the refinements the schema can only state.
 //!
-//! The schema is a string of compact JSON in a fixed key order, so it is the same on every build.
-//! A type with no schema (a recursive one, a generic application) is an error naming the field.
+//! #4538: the derivation is [`crate::json_schema`]'s, the one `bynk openapi` publishes with, in its
+//! [`Flavour::Model`](crate::json_schema::Flavour::Model). A named type the type uses more than
+//! once is defined once under `$defs`, so a schema that reuses a type no longer grows with every
+//! use. What stays here is what is a diagnostic and not a derivation: which types have no schema
+//! (a recursive one, a generic application) and the field that says so, the size a call may send,
+//! and the object a request wraps a non-record in.
+//!
+//! The schema is a string of compact JSON with its keys in a fixed (alphabetical) order, so it is
+//! the same on every build.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bynk_syntax::ast::{
-    BaseType, PredBound, PredKind, RecordField, Refinement, TypeBody, TypeDecl, TypeRef,
-};
+use bynk_syntax::ast::{BaseType, TypeBody, TypeDecl, TypeRef};
+use serde_json::{Value, json};
 
 /// Why a type has no schema, and where in it: `path` is the type then the fields down to it
 /// (`Triage.tags`), as the diagnostic names them.
@@ -24,109 +30,45 @@ pub struct SchemaError {
     pub reason: String,
 }
 
-/// A JSON value, written in the order it was built.
-enum J {
-    Obj(Vec<(&'static str, J)>),
-    Named(Vec<(String, J)>),
-    Arr(Vec<J>),
-    Str(String),
-    Num(f64),
-    Bool(bool),
-}
-
-impl J {
-    fn s(text: &str) -> J {
-        J::Str(text.to_string())
-    }
-
-    fn render(&self, out: &mut String) {
-        match self {
-            J::Obj(fields) => {
-                out.push('{');
-                for (i, (k, v)) in fields.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    quote(k, out);
-                    out.push(':');
-                    v.render(out);
-                }
-                out.push('}');
-            }
-            J::Named(fields) => {
-                out.push('{');
-                for (i, (k, v)) in fields.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    quote(k, out);
-                    out.push(':');
-                    v.render(out);
-                }
-                out.push('}');
-            }
-            J::Arr(items) => {
-                out.push('[');
-                for (i, v) in items.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    v.render(out);
-                }
-                out.push(']');
-            }
-            J::Str(s) => quote(s, out),
-            J::Num(n) => {
-                if n.fract() == 0.0 && n.abs() < 9.0e15 {
-                    out.push_str(&format!("{}", *n as i64));
-                } else {
-                    out.push_str(&format!("{n}"));
-                }
-            }
-            J::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        }
-    }
-}
-
-fn quote(s: &str, out: &mut String) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
 type Types = HashMap<String, Arc<TypeDecl>>;
 
-/// The most a schema may be once every named type is written out in place (the schema is sent on
-/// every call, and a platform bounds what it takes). A type graph with shared subtypes grows
-/// quickly, so the limit is a diagnostic and not a surprise from the platform.
+/// The most a schema may be (the schema is sent on every call, and a platform bounds what it
+/// takes). A type is written in place where it is used once and defined once where it is shared,
+/// so this is reached by a type that is large, not by one that is reused; the limit is a
+/// diagnostic and not a surprise from the platform.
 pub const MAX_SCHEMA_BYTES: usize = 32 * 1024;
 
 /// The schema of `t` as compact JSON, or why it has none. `root` names the type in a message.
 pub fn schema_of(t: &TypeRef, root: &str, types: &Types) -> Result<String, SchemaError> {
-    let mut stack = Vec::new();
-    let j = type_schema(t, root, types, &mut stack)?;
-    let mut out = String::new();
-    j.render(&mut out);
+    let (schema, _) = derive(t, root, types)?;
+    Ok(schema)
+}
+
+/// `t`'s schema as JSON text, and as the `Value` it is written from. Refused when `t` has none or
+/// the text is past [`MAX_SCHEMA_BYTES`].
+fn derive(t: &TypeRef, root: &str, types: &Types) -> Result<(String, Value), SchemaError> {
+    check(t, root, types, &mut Vec::new())?;
+    let model = crate::json_schema::model_schema(t, types);
+    let mut value = model.root;
+    if !model.defs.is_empty()
+        && let Value::Object(m) = &mut value
+    {
+        m.insert(
+            "$defs".to_string(),
+            Value::Object(model.defs.into_iter().collect()),
+        );
+    }
+    let out = value.to_string();
     if out.len() > MAX_SCHEMA_BYTES {
         return fail(
             root,
             format!(
-                "its schema is {} bytes once every named type is written out, past the {MAX_SCHEMA_BYTES} a call sends",
+                "its schema is {} bytes, past the {MAX_SCHEMA_BYTES} a call sends",
                 out.len()
             ),
         );
     }
-    Ok(out)
+    Ok((out, value))
 }
 
 /// What a call to `Ai.generateValue[T]` sends: `schema` is the one to give the model, and
@@ -144,18 +86,42 @@ pub fn request_schema(
     root: &str,
     types: &Types,
 ) -> Result<RequestSchema, SchemaError> {
-    let schema = schema_of(t, root, types)?;
-    let record = schema.starts_with("{\"type\":\"object\",\"properties\":{");
+    let (schema, value) = derive(t, root, types)?;
+    let record = value.get("type").and_then(Value::as_str) == Some("object")
+        && value.get("properties").is_some();
     if record {
         return Ok(RequestSchema {
             schema,
             wrapped: false,
         });
     }
+    // The wrapper holds the definitions, so the wrapped schema keeps its references.
+    let mut inner = value;
+    let defs = match &mut inner {
+        Value::Object(m) => m.remove("$defs"),
+        _ => None,
+    };
+    let mut wrapper = json!({
+        "type": "object",
+        "properties": { "value": inner },
+        "required": ["value"],
+        "additionalProperties": false,
+    });
+    if let (Some(defs), Value::Object(m)) = (defs, &mut wrapper) {
+        m.insert("$defs".to_string(), defs);
+    }
+    let schema = wrapper.to_string();
+    if schema.len() > MAX_SCHEMA_BYTES {
+        return fail(
+            root,
+            format!(
+                "its schema is {} bytes, past the {MAX_SCHEMA_BYTES} a call sends",
+                schema.len()
+            ),
+        );
+    }
     Ok(RequestSchema {
-        schema: format!(
-            "{{\"type\":\"object\",\"properties\":{{\"value\":{schema}}},\"required\":[\"value\"],\"additionalProperties\":false}}"
-        ),
+        schema,
         wrapped: true,
     })
 }
@@ -167,36 +133,21 @@ fn fail<T>(path: &str, reason: impl Into<String>) -> Result<T, SchemaError> {
     })
 }
 
-fn type_schema(
+/// Whether `t` has a schema: the walk down it that names the field with none. A type with no
+/// schema is a recursive one, a generic one and a `Map` that is not keyed by a `String`, `()`, and
+/// a type this unit cannot see.
+fn check(
     t: &TypeRef,
     path: &str,
     types: &Types,
     stack: &mut Vec<String>,
-) -> Result<J, SchemaError> {
+) -> Result<(), SchemaError> {
     match t {
-        TypeRef::Base(b, _) => Ok(base_schema(*b, None)),
-        TypeRef::Option(inner, _) => Ok(J::Obj(vec![(
-            "anyOf",
-            J::Arr(vec![
-                type_schema(inner, path, types, stack)?,
-                J::Obj(vec![("type", J::s("null"))]),
-            ]),
-        )])),
-        TypeRef::List(inner, _) => Ok(J::Obj(vec![
-            ("type", J::s("array")),
-            (
-                "items",
-                type_schema(inner, &format!("{path}[]"), types, stack)?,
-            ),
-        ])),
-        TypeRef::Set(inner, _) => Ok(J::Obj(vec![
-            ("type", J::s("array")),
-            ("uniqueItems", J::Bool(true)),
-            (
-                "items",
-                type_schema(inner, &format!("{path}[]"), types, stack)?,
-            ),
-        ])),
+        TypeRef::Base(..) => Ok(()),
+        TypeRef::Option(inner, _) => check(inner, path, types, stack),
+        TypeRef::List(inner, _) | TypeRef::Set(inner, _) => {
+            check(inner, &format!("{path}[]"), types, stack)
+        }
         TypeRef::Map(key, value, _) => {
             if !is_string_key(key, types) {
                 return fail(
@@ -204,28 +155,13 @@ fn type_schema(
                     "a `Map` is an object in JSON only when its key is a `String`",
                 );
             }
-            Ok(J::Obj(vec![
-                ("type", J::s("object")),
-                (
-                    "additionalProperties",
-                    type_schema(value, &format!("{path}{{}}"), types, stack)?,
-                ),
-            ]))
+            check(value, &format!("{path}{{}}"), types, stack)
         }
-        TypeRef::Result(ok, err, _) => Ok(J::Obj(vec![(
-            "oneOf",
-            J::Arr(vec![
-                kind_object(
-                    "Ok",
-                    vec![("value".to_string(), type_schema(ok, path, types, stack)?)],
-                ),
-                kind_object(
-                    "Err",
-                    vec![("error".to_string(), type_schema(err, path, types, stack)?)],
-                ),
-            ]),
-        )])),
-        TypeRef::Named(id) => named_schema(&id.name, path, types, stack),
+        TypeRef::Result(ok, err, _) => {
+            check(ok, path, types, stack)?;
+            check(err, path, types, stack)
+        }
+        TypeRef::Named(id) => check_named(&id.name, path, types, stack),
         TypeRef::Unit(_) => fail(path, "`()` has no value to ask for"),
         TypeRef::App { .. } => fail(
             path,
@@ -254,12 +190,12 @@ fn is_string_key(key: &TypeRef, types: &Types) -> bool {
     }
 }
 
-fn named_schema(
+fn check_named(
     name: &str,
     path: &str,
     types: &Types,
     stack: &mut Vec<String>,
-) -> Result<J, SchemaError> {
+) -> Result<(), SchemaError> {
     let Some(decl) = types.get(name) else {
         return fail(path, format!("`{name}` is not a type this unit can see"));
     };
@@ -277,212 +213,34 @@ fn named_schema(
     }
     stack.push(name.to_string());
     let out = match &decl.body {
-        TypeBody::Refined {
-            base, refinement, ..
-        }
-        | TypeBody::Opaque {
-            base, refinement, ..
-        } => Ok(base_schema(*base, refinement.as_ref())),
-        TypeBody::Record(record) => {
-            let mut properties = Vec::new();
-            let mut required = Vec::new();
-            for f in &record.fields {
-                let key = f.wire_name().unwrap_or_else(|| f.name.name.clone());
-                let at = format!("{name}.{}", f.name.name);
-                let j = field_schema(f, &at, types, stack)?;
-                // An `Option` field is required and nullable, as the published schema of a
-                // plain-JSON route has it (the plain writer always writes the key).
-                required.push(J::Str(key.clone()));
-                properties.push((key, j));
-            }
-            Ok(J::Obj(vec![
-                ("type", J::s("object")),
-                ("properties", J::Named(properties)),
-                ("required", J::Arr(required)),
-                ("additionalProperties", J::Bool(false)),
-            ]))
-        }
-        TypeBody::Sum(sum) => {
-            if sum.variants.iter().all(|v| v.payload.is_empty()) {
-                Ok(J::Obj(vec![
-                    ("type", J::s("string")),
-                    (
-                        "enum",
-                        J::Arr(
-                            sum.variants
-                                .iter()
-                                .map(|v| J::Str(v.name.name.clone()))
-                                .collect(),
-                        ),
-                    ),
-                ]))
-            } else {
-                let mut variants = Vec::new();
-                for v in &sum.variants {
-                    let mut fields = Vec::new();
-                    for p in &v.payload {
-                        let at = format!("{name}.{}.{}", v.name.name, p.name.name);
-                        fields.push((
-                            p.name.name.clone(),
-                            type_schema(&p.type_ref, &at, types, stack)?,
-                        ));
-                    }
-                    variants.push(kind_object(&v.name.name, fields));
-                }
-                Ok(J::Obj(vec![("oneOf", J::Arr(variants))]))
-            }
-        }
+        TypeBody::Record(record) => record.fields.iter().try_for_each(|f| {
+            check(
+                &f.type_ref,
+                &format!("{name}.{}", f.name.name),
+                types,
+                stack,
+            )
+        }),
+        TypeBody::Sum(sum) => sum.variants.iter().try_for_each(|v| {
+            v.payload.iter().try_for_each(|p| {
+                check(
+                    &p.type_ref,
+                    &format!("{name}.{}.{}", v.name.name, p.name.name),
+                    types,
+                    stack,
+                )
+            })
+        }),
+        _ => Ok(()),
     };
     stack.pop();
     out
 }
 
-/// A field's schema: its type's, with the field's own refinement applied.
-fn field_schema(
-    f: &RecordField,
-    path: &str,
-    types: &Types,
-    stack: &mut Vec<String>,
-) -> Result<J, SchemaError> {
-    if let (TypeRef::Base(b, _), Some(r)) = (&f.type_ref, &f.refinement) {
-        return Ok(base_schema(*b, Some(r)));
-    }
-    type_schema(&f.type_ref, path, types, stack)
-}
-
-/// `{"kind": "<name>", <fields…>}`, every field required.
-fn kind_object(name: &str, fields: Vec<(String, J)>) -> J {
-    let mut properties = vec![("kind".to_string(), J::Obj(vec![("const", J::s(name))]))];
-    let mut required = vec![J::s("kind")];
-    for (k, v) in fields {
-        required.push(J::Str(k.clone()));
-        properties.push((k, v));
-    }
-    J::Obj(vec![
-        ("type", J::s("object")),
-        ("properties", J::Named(properties)),
-        ("required", J::Arr(required)),
-    ])
-}
-
-fn base_schema(b: BaseType, refinement: Option<&Refinement>) -> J {
-    let mut fields: Vec<(&'static str, J)> = match b {
-        BaseType::Int => vec![("type", J::s("integer"))],
-        BaseType::Float => vec![("type", J::s("number"))],
-        BaseType::Bool => vec![("type", J::s("boolean"))],
-        BaseType::String => vec![("type", J::s("string"))],
-        BaseType::Bytes => vec![
-            ("type", J::s("string")),
-            ("contentEncoding", J::s("base64")),
-        ],
-        // Plain JSON writes an `Instant` as RFC 3339 text; the decoder reads it.
-        BaseType::Instant => vec![("type", J::s("string")), ("format", J::s("date-time"))],
-        BaseType::Decimal => vec![
-            ("type", J::s("string")),
-            ("pattern", J::s("^-?[0-9]+(\\.[0-9]+)?$")),
-        ],
-        BaseType::Duration => vec![("type", J::s("integer"))],
-    };
-    if let Some(r) = refinement {
-        let mut bounds = Bounds::default();
-        for p in &r.predicates {
-            bounds.add(&p.kind);
-        }
-        bounds.write(b, &mut fields);
-    }
-    J::Obj(fields)
-}
-
-/// The predicates a schema can state; the rest the decoder still checks.
-#[derive(Default)]
-struct Bounds {
-    min_length: Option<f64>,
-    max_length: Option<f64>,
-    minimum: Option<f64>,
-    maximum: Option<f64>,
-    exclusive_minimum: Option<f64>,
-}
-
-impl Bounds {
-    fn add(&mut self, p: &PredKind) {
-        let lower = |slot: &mut Option<f64>, n: f64| {
-            *slot = Some(slot.map_or(n, |old| old.max(n)));
-        };
-        let upper = |slot: &mut Option<f64>, n: f64| {
-            *slot = Some(slot.map_or(n, |old| old.min(n)));
-        };
-        let number = |b: &PredBound| match b {
-            PredBound::Int(a) => Some(a.value as f64),
-            PredBound::Float(a) => Some(a.value),
-            PredBound::Duration(a) => Some(a.millis as f64),
-            PredBound::Decimal(_) => None,
-        };
-        match p {
-            PredKind::MinLength(n) => lower(&mut self.min_length, *n as f64),
-            PredKind::MaxLength(n) => upper(&mut self.max_length, *n as f64),
-            PredKind::Length(n) => {
-                lower(&mut self.min_length, *n as f64);
-                upper(&mut self.max_length, *n as f64);
-            }
-            PredKind::NonEmpty => lower(&mut self.min_length, 1.0),
-            PredKind::NonNegative => lower(&mut self.minimum, 0.0),
-            PredKind::Positive => lower(&mut self.exclusive_minimum, 0.0),
-            PredKind::InRange(a, b) => {
-                lower(&mut self.minimum, a.value as f64);
-                upper(&mut self.maximum, b.value as f64);
-            }
-            PredKind::InRangeF(a, b) => {
-                lower(&mut self.minimum, a.value);
-                upper(&mut self.maximum, b.value);
-            }
-            PredKind::InRangeDur(a, b) => {
-                lower(&mut self.minimum, a.millis as f64);
-                upper(&mut self.maximum, b.millis as f64);
-            }
-            PredKind::AtLeast(b) => {
-                if let Some(n) = number(b) {
-                    lower(&mut self.minimum, n);
-                }
-            }
-            PredKind::AtMost(b) => {
-                if let Some(n) = number(b) {
-                    upper(&mut self.maximum, n);
-                }
-            }
-            // A pattern, a date or a cron schedule, and a decimal's range, are checked by the
-            // decoder; the schema does not repeat them.
-            PredKind::Matches(_) | PredKind::InRangeD(..) | PredKind::IsoDate | PredKind::Cron => {}
-        }
-    }
-
-    fn write(&self, base: BaseType, fields: &mut Vec<(&'static str, J)>) {
-        let text = matches!(base, BaseType::String);
-        let number = matches!(base, BaseType::Int | BaseType::Float | BaseType::Duration);
-        if text {
-            if let Some(n) = self.min_length {
-                fields.push(("minLength", J::Num(n)));
-            }
-            if let Some(n) = self.max_length {
-                fields.push(("maxLength", J::Num(n)));
-            }
-        }
-        if number {
-            if let Some(n) = self.minimum {
-                fields.push(("minimum", J::Num(n)));
-            }
-            if let Some(n) = self.maximum {
-                fields.push(("maximum", J::Num(n)));
-            }
-            if let Some(n) = self.exclusive_minimum {
-                fields.push(("exclusiveMinimum", J::Num(n)));
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn types_of(src: &str) -> Types {
         let source = format!("commons demo\n\n{src}\n");
@@ -516,38 +274,55 @@ mod tests {
         type Summary = String where MaxLength(200)\n\
         type Triage = { severity: Severity, summary: Summary, tags: List[String], note: Option[String], score: Int where InRange(0, 10) }";
 
+    fn parsed(src: &str, root: &str) -> Value {
+        serde_json::from_str(&schema(src, root).expect("a schema")).expect("JSON")
+    }
+
     #[test]
     fn a_record_is_an_object_with_its_fields_and_refinements() {
-        let s = schema(TRIAGE, "Triage").expect("a schema");
-        assert!(
-            s.starts_with("{\"type\":\"object\",\"properties\":{\"severity\":"),
-            "{s}"
+        let v = parsed(TRIAGE, "Triage");
+        assert_eq!(v["type"], "object");
+        assert_eq!(v["additionalProperties"], false);
+        let p = &v["properties"];
+        assert_eq!(
+            p["severity"],
+            json!({"type": "string", "enum": ["Low", "Medium", "High"]})
         );
-        assert!(s.contains("\"enum\":[\"Low\",\"Medium\",\"High\"]"), "{s}");
-        assert!(s.contains("\"maxLength\":200"), "{s}");
-        assert!(s.contains("\"minimum\":0,\"maximum\":10"), "{s}");
+        assert_eq!(p["summary"], json!({"type": "string", "maxLength": 200}));
+        assert_eq!(
+            p["score"],
+            json!({"type": "integer", "minimum": 0, "maximum": 10})
+        );
+        assert_eq!(
+            p["tags"],
+            json!({"type": "array", "items": {"type": "string"}})
+        );
         // `note` is an `Option`: nullable, and still required, as the plain writer has it.
-        assert!(
-            s.contains("\"note\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]}"),
-            "{s}"
+        assert_eq!(
+            p["note"],
+            json!({"anyOf": [{"type": "string"}, {"type": "null"}]})
         );
-        assert!(
-            s.ends_with("\"required\":[\"severity\",\"summary\",\"tags\",\"note\",\"score\"],\"additionalProperties\":false}"),
-            "{s}"
+        assert_eq!(
+            v["required"],
+            json!(["note", "score", "severity", "summary", "tags"])
         );
     }
 
     #[test]
     fn a_sum_with_payloads_is_a_discriminated_one_of() {
-        let s =
-            schema("type Shape =\n  | Circle(radius: Float)\n  | Dot", "Shape").expect("a schema");
-        assert!(
-            s.starts_with(
-                "{\"oneOf\":[{\"type\":\"object\",\"properties\":{\"kind\":{\"const\":\"Circle\"}"
-            ),
-            "{s}"
+        let v = parsed("type Shape =\n  | Circle(radius: Float)\n  | Dot", "Shape");
+        let variants = v["oneOf"].as_array().expect("a oneOf");
+        assert_eq!(variants.len(), 2);
+        assert_eq!(
+            variants[0]["properties"]["kind"],
+            json!({"const": "Circle"})
         );
-        assert!(s.contains("\"kind\":{\"const\":\"Dot\"}"), "{s}");
+        assert_eq!(
+            variants[0]["properties"]["radius"],
+            json!({"type": "number"})
+        );
+        assert_eq!(variants[0]["required"], json!(["kind", "radius"]));
+        assert_eq!(variants[1]["properties"]["kind"], json!({"const": "Dot"}));
     }
 
     #[test]
@@ -571,12 +346,12 @@ mod tests {
             })
         };
         let record = request_schema(&named("Triage"), "Triage", &types).expect("a schema");
-        assert!(!record.wrapped && record.schema.starts_with("{\"type\":\"object\""));
+        assert!(!record.wrapped && record.schema.contains("\"properties\":{\"note\""));
         let en = request_schema(&named("Severity"), "Severity", &types).expect("a schema");
         assert!(en.wrapped, "{}", en.schema);
         assert_eq!(
             en.schema,
-            "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\",\"enum\":[\"Low\",\"Medium\",\"High\"]}},\"required\":[\"value\"],\"additionalProperties\":false}"
+            "{\"additionalProperties\":false,\"properties\":{\"value\":{\"enum\":[\"Low\",\"Medium\",\"High\"],\"type\":\"string\"}},\"required\":[\"value\"],\"type\":\"object\"}"
         );
         assert!(
             request_schema(&named("Summary"), "Summary", &types)
@@ -612,21 +387,43 @@ mod tests {
         assert!(err.reason.contains("`()`"), "{err:?}");
     }
 
-    /// Shared subtypes are written out in place, so a graph of them grows by doubling; the call is
-    /// refused past a size and not left to the platform.
+    /// A type used more than once is defined once: a graph of shared subtypes, which written out in
+    /// place doubles at every level (#4538), is a schema of a few definitions.
     #[test]
-    fn a_type_graph_that_grows_too_large_is_refused() {
+    fn a_shared_type_is_defined_once() {
         let mut src = String::from("type L0 = { a: String, b: String }\n");
         for i in 1..=14 {
             src.push_str(&format!("type L{i} = {{ x: L{}, y: L{} }}\n", i - 1, i - 1));
         }
-        let err = schema(&src, "L14").expect_err("too large");
-        assert!(
-            err.reason.contains("bytes once every named type"),
-            "{err:?}"
-        );
-        // A small one in the same shape is fine.
-        assert!(schema(&src, "L3").is_ok());
+        let v = parsed(&src, "L14");
+        let defs = v["$defs"].as_object().expect("definitions");
+        // L0..L13 are each used twice; L14 is the root and is written in place.
+        assert_eq!(defs.len(), 14, "{:?}", defs.keys().collect::<Vec<_>>());
+        assert_eq!(v["properties"]["x"], json!({"$ref": "#/$defs/L13"}));
+        assert_eq!(defs["L1"]["properties"]["x"], json!({"$ref": "#/$defs/L0"}));
+        assert!(schema(&src, "L14").unwrap().len() < MAX_SCHEMA_BYTES / 4);
+    }
+
+    /// A type used once is written in place, not defined.
+    #[test]
+    fn a_type_used_once_is_written_in_place() {
+        let v = parsed(TRIAGE, "Triage");
+        assert!(v.get("$defs").is_none(), "{v}");
+        assert_eq!(v["properties"]["severity"]["enum"][0], "Low");
+    }
+
+    /// A type that is large is refused, with a size, and not left to the platform.
+    #[test]
+    fn a_type_that_is_too_large_is_refused() {
+        let fields: Vec<String> = (0..1200)
+            .map(|i| format!("field{i}: Int where InRange(0, 100)"))
+            .collect();
+        let src = format!("type Wide = {{ {} }}", fields.join(", "));
+        let err = schema(&src, "Wide").expect_err("too large");
+        assert!(err.reason.contains("bytes, past the"), "{err:?}");
+        // A smaller one in the same shape is fine.
+        let few: Vec<String> = (0..20).map(|i| format!("field{i}: Int")).collect();
+        assert!(schema(&format!("type Narrow = {{ {} }}", few.join(", ")), "Narrow").is_ok());
     }
 
     #[test]
