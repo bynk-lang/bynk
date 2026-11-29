@@ -469,6 +469,111 @@ pub fn check_template(
     (Some(Plan { pieces, holes }), out)
 }
 
+/// What a placeholder names, for the editor's index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaceholderRef {
+    /// A field of the template's fields record, as `"Record.field"`.
+    Field(String),
+    /// An asset in scope, by name (a code-loading attribute's value, §5.2).
+    Asset(String),
+}
+
+/// The names a template's placeholders read: each placeholder's name span in the template's text
+/// and what it names, for the editor's index, so that hover, go to definition, references, rename
+/// and semantic tokens reach a placeholder as they reach a field or an asset written in code. A
+/// placeholder the checker refuses is not one: one naming neither, or both (ambiguous), an asset outside a
+/// code-loading attribute, a field inside one, or one in markup that is refused.
+pub fn placeholder_refs(
+    e: &EmbedDecl,
+    text: &str,
+    scope: &Scope<'_>,
+) -> Vec<(Span, PlaceholderRef)> {
+    let record = e
+        .template
+        .as_ref()
+        .and_then(|h| h.fields.as_ref())
+        .and_then(|ty| fields_record(e, ty, scope.types).ok());
+    let fields = record.map(|r| record_fields(r)).unwrap_or_default();
+    let analysed = html_template::analyse_template(text);
+    let contexts = contexts_of(&analysed);
+    analysed
+        .split
+        .placeholders
+        .iter()
+        .zip(contexts)
+        // The reference is the name, not the whole `\(name)`, so a rename rewrites the name.
+        .filter(|(p, _)| text.get(p.start + 2..p.start + 2 + p.name.len()) == Some(p.name.as_str()))
+        .filter_map(|(p, judged)| {
+            let span = Span::new(p.start + 2, p.start + 2 + p.name.len());
+            let is_field = fields.iter().any(|(f, _, _)| *f == p.name);
+            let is_asset = scope.assets.contains(&p.name);
+            // As `judge_placeholders` decides: a name that is both is ambiguous; an asset fills
+            // only a code-loading attribute and a field never does; a refused place binds nothing.
+            match (judged, record, is_field, is_asset) {
+                (Some(Ok(Context::CodeLoading { .. })), _, false, true) => {
+                    Some((span, PlaceholderRef::Asset(p.name.clone())))
+                }
+                (Some(Ok(Context::CodeLoading { .. })), _, _, _) => None,
+                (Some(Ok(_)), Some(r), true, false) => Some((
+                    span,
+                    PlaceholderRef::Field(format!("{}.{}", r.name.name, p.name)),
+                )),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// What a context is and what it accepts, in words, for the editor's hover on a placeholder
+/// (§12): the context and the type it takes, as the checker decides it (`treatment`).
+pub fn describe_context(context: &Context) -> String {
+    const SCALAR: &str = "a scalar (`String`, `Int`, `Float`, `Bool`, `Decimal`, `Duration`, `Instant` or a refinement of one)";
+    match context {
+        Context::Text => {
+            format!("Element text: takes {SCALAR}, escaped as text, or `Html`, inserted as is")
+        }
+        Context::SelectText => format!("Text inside `<select>`: takes {SCALAR}, escaped as text"),
+        Context::Rcdata { element } => {
+            format!("Text of `<{element}>`: takes {SCALAR}, escaped as text")
+        }
+        Context::Attr { element, attr } => {
+            format!("Attribute `{attr}` of `<{element}>`: takes {SCALAR}, escaped for an attribute")
+        }
+        Context::Url {
+            element,
+            attr,
+            whole: true,
+        } => format!("URL attribute `{attr}` of `<{element}>`: takes `Href`"),
+        Context::Url {
+            element,
+            attr,
+            whole: false,
+        } => format!(
+            "URL attribute `{attr}` of `<{element}>`, after a safe literal prefix: takes {SCALAR}, percent-encoded"
+        ),
+        Context::CodeLoading { element, attr } => format!(
+            "Code-loading attribute `{attr}` of `<{element}>`: takes an asset in scope, filled at compile time"
+        ),
+    }
+}
+
+/// The hover note for the placeholder at `offset` of a template's `text`: where the placeholder
+/// sits and what fills it there, or why that place is refused. `None` off a placeholder.
+pub fn describe_placeholder_at(text: &str, offset: usize) -> Option<String> {
+    let analysed = html_template::analyse_template(text);
+    let (n, _) = analysed
+        .split
+        .placeholders
+        .iter()
+        .enumerate()
+        .find(|(_, p)| (p.start..p.end).contains(&offset))?;
+    Some(match contexts_of(&analysed).into_iter().nth(n)? {
+        Some(Ok(context)) => describe_context(&context),
+        Some(Err(refusal)) => format!("Refused here: {}", refusal.message),
+        None => "Not judged: the markup around it is refused".to_string(),
+    })
+}
+
 /// Whether `context` is one a whole-URL `Href` fills (C5), for
 /// `bynk.template.conflicting_contexts`: no type fills both it and another context.
 fn takes_href(context: &Context) -> bool {
@@ -852,6 +957,7 @@ pub fn phase_templates(
     texts: &BTreeMap<String, String>,
     policy: &crate::stability::StabilityPolicy,
     errors: &mut ErrorSink,
+    mut refs: Option<&mut crate::index::RefSink>,
 ) -> Plans {
     let mut plans = Plans::new();
     for pf in units.parsed {
@@ -882,6 +988,20 @@ pub fn phase_templates(
                 assets: &assets,
             };
             let (plan, diagnostics) = check_template(e, text, &scope);
+            // The editor's index: each placeholder is a reference to the field it reads.
+            if let Some(refs) = refs.as_deref_mut() {
+                refs.enter_file(Path::new(&key), &unit, pf.is_synthetic());
+                for (span, named) in placeholder_refs(e, text, &scope) {
+                    match named {
+                        PlaceholderRef::Field(name) => {
+                            refs.record(span, crate::index::SymbolKind::Field, &name)
+                        }
+                        PlaceholderRef::Asset(name) => {
+                            refs.record(span, crate::index::SymbolKind::Asset, &name)
+                        }
+                    }
+                }
+            }
             for d in diagnostics {
                 match d {
                     Located::Declaration(err) => errors.push_for(Some(&pf.identity_path()), err),
@@ -996,6 +1116,7 @@ pub fn editor_phase(
     policy: &crate::stability::StabilityPolicy,
     snapshots: &mut Vec<(std::path::PathBuf, String)>,
     errors: &mut ErrorSink,
+    refs: &mut crate::index::RefSink,
 ) {
     let available = bynk_project::assets::list_embed_files(project_root).ok();
     crate::embeds::phase_embed_files(parsed, available.as_ref(), errors);
@@ -1005,7 +1126,7 @@ pub fn editor_phase(
         tables,
         uses,
     };
-    phase_templates(&units, &texts, policy, errors);
+    phase_templates(&units, &texts, policy, errors, Some(refs));
     for (key, text) in texts {
         let path = std::path::PathBuf::from(&key);
         if !snapshots.iter().any(|(p, _)| *p == path) {

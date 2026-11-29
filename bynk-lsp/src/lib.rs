@@ -3514,7 +3514,11 @@ impl LanguageServer for Backend {
                 .and_then(|vars| crate::env_const::describe_at(text, offset, &vars)),
             _ => None,
         };
-        let content = snapshot_hover.or(env_hover).or_else(|| {
+        // #3927: `Html.unsafe` hovers with its reason; a placeholder in a template file, below,
+        // gains where it sits and what fills it there.
+        let unsafe_hover =
+            doc.and_then(|(text, offset)| bynk_ide::template_hover::unsafe_hover_at(text, offset));
+        let content = unsafe_hover.or(snapshot_hover).or(env_hover).or_else(|| {
             crate::hover::hover_content(&crate::hover::HoverInput {
                 analysis,
                 doc,
@@ -3530,6 +3534,15 @@ impl LanguageServer for Backend {
                 files.as_deref(),
             )
         });
+        let is_template = positioned
+            .as_ref()
+            .is_some_and(|(a, rel, offset)| a.index.symbol_at(rel, *offset).is_some());
+        let content = bynk_ide::template_hover::with_placeholder_note(
+            content,
+            uri.to_file_path().ok().as_deref(),
+            doc,
+            is_template,
+        );
         // #2470: a refined type's hover gains its predicates in words and,
         // for a client that runs the command, a "Try values…" link.
         let content = match content {

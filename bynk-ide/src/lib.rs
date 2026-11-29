@@ -89,6 +89,7 @@ pub mod rate_limit_completion;
 pub mod sequence;
 pub mod signature_help;
 pub mod symbols;
+pub mod template_hover;
 pub mod token_claims;
 mod upstream_seam;
 pub mod violates;
