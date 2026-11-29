@@ -441,6 +441,13 @@ pub(super) struct PlanDeletion {
     pub(super) already_applied: bool,
 }
 
+impl PlanDeletion {
+    /// #3898 (4b): the retired events fan-out class, which stored nothing.
+    fn is_stateless_fanout(&self) -> bool {
+        self.class == bynk_emit::emitter::wrangler::EVENTS_FANOUT_CLASS_NAME
+    }
+}
+
 /// #3819: one agent class whose `@jurisdiction` changed since its last push: its name as
 /// `--confirm-jurisdiction` takes it (`<context>.<Class>`), and the jurisdiction before and
 /// after (`none` for the unrestricted namespace).
@@ -518,10 +525,11 @@ pub(super) fn confirm_deletions(plan: &Plan<'_>, confirmed: &[String], lock: &De
         .iter()
         .flat_map(|c| c.deleted_durable_objects.iter())
         .collect();
-    // Only a pending deletion destroys anything, so only it is confirmed.
+    // Only a pending deletion destroys anything, so only it is confirmed. The events fan-out
+    // class stored nothing (#3898), so retiring it destroys nothing and is not confirmed.
     let deletions: Vec<&String> = all
         .iter()
-        .filter(|d| !d.already_applied)
+        .filter(|d| !d.already_applied && !d.is_stateless_fanout())
         .map(|d| &d.class)
         .collect();
     for name in confirmed {
@@ -849,7 +857,12 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
                     ));
                 }
                 for deletion in &context.deleted_durable_objects {
-                    out.push_str(&if deletion.already_applied {
+                    out.push_str(&if deletion.is_stateless_fanout() && !deletion.already_applied {
+                        format!(
+                            "retire durable object {} (the retired events fan-out; it stores nothing, so no data is deleted)\n",
+                            deletion.class
+                        )
+                    } else if deletion.already_applied {
                         format!(
                             "delete durable object {} (already deleted by an earlier deploy; the tombstone stays until Cloudflare reports it stale)\n",
                             deletion.class

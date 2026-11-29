@@ -79,8 +79,8 @@ pub(crate) struct ContextGate<'a> {
 }
 
 /// #3898 (4a): the subscribers `worker` sends its events to by queue, outside this run, whose last
-/// push the ledger does not record as consuming the very queue sent to. Empty for a publisher that still
-/// delivers through the fan-out (the legacy path needs no consumer) or sends nothing.
+/// push the ledger does not record as consuming the very queue sent to. Empty for a publisher that
+/// sends nothing, or whose subscribers all deploy in this run.
 pub(crate) fn unready_event_subscribers(
     worker: &str,
     selected: &[String],
@@ -91,9 +91,6 @@ pub(crate) fn unready_event_subscribers(
     let Some(r) = resources.get(worker) else {
         return Vec::new();
     };
-    if r.fans_out {
-        return Vec::new();
-    }
     let mut unready: Vec<String> = r
         .event_sends
         .iter()
@@ -321,7 +318,6 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
 pub(crate) fn ordered(
     selected: &[String],
     graph: &BTreeMap<String, Vec<String>>,
-    resources: &BTreeMap<String, Resources>,
 ) -> Result<Vec<String>, Stop> {
     match deploy_order(selected, graph) {
         Ok(order) => Ok(order
@@ -336,35 +332,6 @@ pub(crate) fn ordered(
             let OrderError::Cycle(path) = &e;
             let entry =
                 Entry::new(code::UPLOAD_ORDER_CYCLE, e.to_string()).with("cycle", path.clone());
-            let publishers = cycle_publishers(path, resources);
-            if !publishers.is_empty() {
-                eprintln!(
-                    "  The cycle runs through event delivery: {} {} events, so {} to each subscriber, and a subscriber on this cycle also calls back into {} services.",
-                    publishers
-                        .iter()
-                        .map(|p| format!("`{p}`"))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    if publishers.len() == 1 {
-                        "publishes"
-                    } else {
-                        "publish"
-                    },
-                    if publishers.len() == 1 {
-                        "it binds"
-                    } else {
-                        "each binds"
-                    },
-                    if publishers.len() == 1 {
-                        "its"
-                    } else {
-                        "their"
-                    },
-                );
-                eprintln!(
-                    "  A subscriber that calls its publisher cannot be deployed yet; move the services it calls out of the publishing context."
-                );
-            }
             Err(Stop::refused(entry))
         }
     }
@@ -676,12 +643,8 @@ mod tests {
             ("a".to_string(), vec!["b".to_string()]),
             ("b".to_string(), vec!["a".to_string()]),
         ]);
-        let stop = ordered(
-            &["a".to_string(), "b".to_string()],
-            &graph,
-            &BTreeMap::new(),
-        )
-        .expect_err("a cycle has no upload order");
+        let stop = ordered(&["a".to_string(), "b".to_string()], &graph)
+            .expect_err("a cycle has no upload order");
         assert_eq!(stop.refusals.len(), 1);
         let entry = &stop.refusals[0];
         assert_eq!(entry.code, "bynk.deploy.upload_order_cycle");

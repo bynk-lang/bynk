@@ -1841,6 +1841,33 @@ pub fn enable_remote_mtls(text: &str) -> Result<String, String> {
     })
 }
 
+/// #3898 (4b): `[exports.<class>] type = "durable-object", state = "deleted"` added to a generated
+/// config that does not declare `class`: the tombstone `bynk deploy` pushes for the fan-out class of
+/// a Worker whose last push hosted it, since the build no longer declares it and Cloudflare must be
+/// told. A class the config already declares, live or tombstoned, is left as it is.
+pub fn add_deleted_class(text: &str, class: &str) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|e| format!("invalid wrangler.toml: {e}"))?;
+    let exports = doc
+        .entry(WranglerKey::Exports.top_key())
+        .or_insert_with(|| {
+            let mut t = toml_edit::Table::new();
+            t.set_implicit(true);
+            toml_edit::Item::Table(t)
+        })
+        .as_table_mut()
+        .ok_or("`exports` is not a table")?;
+    if exports.contains_key(class) {
+        return Ok(text.to_string());
+    }
+    let mut tombstone = toml_edit::Table::new();
+    tombstone.insert("type", toml_edit::value("durable-object"));
+    tombstone.insert("state", toml_edit::value("deleted"));
+    exports.insert(class, toml_edit::Item::Table(tombstone));
+    Ok(doc.to_string())
+}
+
 /// #3581 (the dev agent-inspection track): the development copy of a Worker's
 /// config binds the registry Durable Object its `index.ts` re-exports
 /// (`BynkInspectRegistry`) as `__BYNK_INSPECT_REGISTRY`, and declares its class,

@@ -4066,7 +4066,7 @@ fn a_kept_worker_that_stops_consuming_a_queue_is_planned_to_detach_first() {
     assert!(plan.contexts[0].consumer_detaches.is_empty());
 }
 
-// #3898 (4a): the cut-over's refusal. A publisher that sends by queue (no fan-out) must not be
+// #3898 (4a): the cut-over's refusal. A publisher must not be
 // deployed on its own while a subscriber has no recorded consumer for the queue it sends to.
 fn queue_publisher(sends: &[(&str, &str)]) -> Resources {
     Resources {
@@ -4077,7 +4077,6 @@ fn queue_publisher(sends: &[(&str, &str)]) -> Resources {
                 queue: queue.to_string(),
             })
             .collect(),
-        fans_out: false,
         ..Resources::default()
     }
 }
@@ -4109,7 +4108,7 @@ fn a_queue_publisher_alone_is_refused_while_a_subscriber_has_no_consumer() {
 }
 
 #[test]
-fn a_recorded_consumer_a_fan_out_publisher_and_a_whole_deploy_are_not_refused() {
+fn a_recorded_consumer_and_a_whole_deploy_are_not_refused() {
     let resources = BTreeMap::from([
         (
             "shop".to_string(),
@@ -4136,24 +4135,6 @@ fn a_recorded_consumer_a_fan_out_publisher_and_a_whole_deploy_are_not_refused() 
             "shop",
             &both,
             &resources,
-            &DeployLock::default(),
-            "default"
-        )
-        .is_empty()
-    );
-    // The legacy path (the fan-out) needs no consumer first.
-    let legacy = BTreeMap::from([(
-        "shop".to_string(),
-        Resources {
-            fans_out: true,
-            ..queue_publisher(&[("ledger", "bynk-ev-a")])
-        },
-    )]);
-    assert!(
-        gates::unready_event_subscribers(
-            "shop",
-            &only_shop,
-            &legacy,
             &DeployLock::default(),
             "default"
         )

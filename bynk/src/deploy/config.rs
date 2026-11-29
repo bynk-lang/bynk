@@ -331,10 +331,6 @@ pub(crate) struct Resources {
     /// #3898 (4a): each event queue this Worker sends to, with the Worker whose service consumes
     /// it, in queue order. Empty for a Worker that publishes nothing.
     pub(crate) event_sends: Vec<declared::EventSend>,
-    /// #3898 (4a): whether the Worker still delivers its events through the fan-out Durable Object.
-    /// The cut-over (4b) ends it; until then it is the legacy path, which needs no subscriber
-    /// consumer to be deployed first.
-    pub(crate) fans_out: bool,
     /// #3898 (4a): the event queues the Worker consumes (a `from Events` service's), by `default`
     /// name, so a publisher sending to one can rely on its messages being taken.
     pub(crate) consumed_event_queues: BTreeSet<String>,
@@ -521,7 +517,6 @@ impl Default for Resources {
             event_queues: Vec::new(),
             signs_queue_to: Vec::new(),
             event_sends: Vec::new(),
-            fans_out: false,
             consumed_event_queues: BTreeSet::new(),
             durable_objects: Vec::new(),
             renamed_durable_objects: Vec::new(),
@@ -748,7 +743,6 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
         event_queues,
         signs_queue_to: declared.signs_queue_to,
         event_sends: declared.event_sends,
-        fans_out: declared.fans_out,
         consumed_event_queues,
         durable_objects,
         renamed_durable_objects,
@@ -1070,6 +1064,39 @@ pub(crate) fn materialise_d1_databases(
         return true;
     }
     std::fs::write(path, patched).is_ok()
+}
+
+/// #3898 (4b): the events fan-out Durable Object class is no longer built, so a Worker whose last
+/// push hosted it (the ledger records each pushed class) pushes a tombstone for it: `state =
+/// "deleted"` in the generated config, and in the Worker's declarations so the plan shows it. The
+/// class is stateless (it stored nothing), so no data is deleted and no confirmation is asked
+/// ([`plan::confirm_deletions`]). A Worker the ledger does not record as hosting it is left alone,
+/// because a tombstone for a class that was never created has no defined meaning on Cloudflare.
+pub(crate) fn retire_events_fanout(
+    resources: &mut BTreeMap<String, Resources>,
+    lock: &DeployLock,
+    environment: &str,
+    workers_dir: &Path,
+) {
+    use bynk_emit::emitter::wrangler::{EVENTS_FANOUT_CLASS_NAME as CLASS, add_deleted_class};
+    for (worker, r) in resources.iter_mut() {
+        let declared = r.durable_objects.iter().any(|d| d.class == CLASS)
+            || r.deleted_durable_objects.iter().any(|d| d == CLASS);
+        if declared || !lock.hosted_class(environment, worker, CLASS) {
+            continue;
+        }
+        let path = workers_dir.join(worker).join("wrangler.toml");
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(patched) = add_deleted_class(&text, CLASS) else {
+            continue;
+        };
+        if std::fs::write(&path, patched).is_ok() {
+            r.deleted_durable_objects.push(CLASS.to_string());
+            r.deleted_durable_objects.sort();
+        }
+    }
 }
 
 /// #3319: materialise each `Postgres` binding's Hyperdrive config id into the
@@ -1892,12 +1919,6 @@ max_batch_size = 10
                     jurisdiction: None,
                 },
             ),
-            sample(
-                "FANOUT",
-                BindingSource::EventsFanout {
-                    class_name: "Fanout".into(),
-                },
-            ),
         ];
         for b in &bindings {
             match &b.source {
@@ -1920,8 +1941,7 @@ max_batch_size = 10
                 | BindingSource::ContainerInstance { .. }
                 | BindingSource::AiSearchInstance { .. }
                 | BindingSource::MtlsCertificate { .. }
-                | BindingSource::Agent { .. }
-                | BindingSource::EventsFanout { .. } => {}
+                | BindingSource::Agent { .. } => {}
                 // Every registered singleton is added by the caller.
                 BindingSource::Singleton { .. } => unreachable!(),
             }
