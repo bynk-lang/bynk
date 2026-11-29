@@ -185,7 +185,7 @@ fn carried_html_name(
 
 /// How a field's type meets a context.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum FieldKind {
+pub enum FieldKind {
     /// A scalar, or a refinement of one: the base type decides its text.
     Scalar(BaseType),
     Html,
@@ -522,6 +522,99 @@ pub fn placeholder_refs(
             }
         })
         .collect()
+}
+
+/// What the template `e` may fill: the fields of its fields record and the assets in scope.
+fn template_scope(e: &EmbedDecl, scope: &Scope<'_>) -> crate::index::TemplateScope {
+    let fields = e
+        .template
+        .as_ref()
+        .and_then(|h| h.fields.as_ref())
+        .and_then(|ty| fields_record(e, ty, scope.types).ok())
+        .map(|record| {
+            record_fields(record)
+                .into_iter()
+                .map(|(name, ty, _)| crate::index::TemplateField {
+                    kind: field_kind(&ty, scope.types),
+                    ty: bynk_syntax::print::type_ref_to_string(&ty),
+                    name,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::index::TemplateScope {
+        fields,
+        assets: scope.assets.iter().cloned().collect(),
+    }
+}
+
+/// One name the editor offers inside a placeholder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaceholderCandidate {
+    pub name: String,
+    /// A field's type as written, or `asset`.
+    pub detail: String,
+    pub asset: bool,
+}
+
+/// The names to offer at `offset` of a template's `text`, when it is just after `\(` (and the
+/// start of a name): the fields the placeholder's context accepts (`treatment`), or, in a
+/// code-loading attribute, the assets in scope, which only an asset fills. Where the context is
+/// refused or unknown every field is offered, so the author sees what the template declares.
+/// `None` anywhere else, including after `\\(`, which is text and not a placeholder.
+pub fn placeholder_candidates(
+    text: &str,
+    offset: usize,
+    scope: &crate::index::TemplateScope,
+) -> Option<Vec<PlaceholderCandidate>> {
+    let is_name = |c: &char| c.is_alphanumeric() || *c == '_';
+    let before = text.get(..offset)?;
+    let typed: usize = before
+        .chars()
+        .rev()
+        .take_while(is_name)
+        .map(char::len_utf8)
+        .sum();
+    let head = &before[..offset - typed];
+    let opener = head.strip_suffix("\\(")?;
+    if opener.ends_with('\\') {
+        return None;
+    }
+    // The name as it would stand complete, so the tokeniser can judge where it sits.
+    let after = text.get(offset..)?;
+    let rest: usize = after.chars().take_while(is_name).map(char::len_utf8).sum();
+    let tail = offset + rest + usize::from(text[offset + rest..].starts_with(')'));
+    let probe = format!("{head}__probe__){}", &text[tail..]);
+    let analysed = html_template::analyse_template(&probe);
+    let n = analysed
+        .split
+        .placeholders
+        .iter()
+        .position(|p| p.name == "__probe__")?;
+    let judged = contexts_of(&analysed).into_iter().nth(n).flatten();
+    let field = |f: &crate::index::TemplateField| PlaceholderCandidate {
+        name: f.name.clone(),
+        detail: f.ty.clone(),
+        asset: false,
+    };
+    Some(match judged {
+        Some(Ok(Context::CodeLoading { .. })) => scope
+            .assets
+            .iter()
+            .map(|a| PlaceholderCandidate {
+                name: a.clone(),
+                detail: "asset".to_string(),
+                asset: true,
+            })
+            .collect(),
+        Some(Ok(context)) => scope
+            .fields
+            .iter()
+            .filter(|f| treatment(&context, &f.kind).is_ok())
+            .map(field)
+            .collect(),
+        _ => scope.fields.iter().map(field).collect(),
+    })
 }
 
 /// What a context is and what it accepts, in words, for the editor's hover on a placeholder
@@ -1030,6 +1123,7 @@ pub fn phase_templates(
             let (plan, diagnostics) = check_template(e, text, &scope);
             // The editor's index: each placeholder is a reference to the field it reads.
             if let Some(refs) = refs.as_deref_mut() {
+                refs.record_template_scope(Path::new(&key), template_scope(e, &scope));
                 refs.enter_file(Path::new(&key), &unit, pf.is_synthetic());
                 for (span, named) in placeholder_refs(e, text, &scope) {
                     match named {
