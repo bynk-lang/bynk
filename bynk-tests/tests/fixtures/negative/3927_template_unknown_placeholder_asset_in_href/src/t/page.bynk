@@ -1,0 +1,12 @@
+// #3927 (typed HTML, slice 2): an asset in `<a href>` is an unknown placeholder: `Href.asset` makes it an `Href` (C5)
+commons t.page
+
+uses bynk.html
+
+asset app = "assets/app.js"
+
+type F = {
+	v: String,
+}
+
+template shell: F = "embeds/page.html"

@@ -300,13 +300,16 @@ fn emit_refined_type(
             span: None,
         });
     }
-    entries.extend(emit_attached_methods(
-        &t.name.name,
-        &t.type_params,
-        commons,
-        runtime_use,
-        unit,
-    ));
+    let attached = emit_attached_methods(&t.name.name, &t.type_params, commons, runtime_use, unit);
+    // #3927: a type that declares its own static `of` (`bynk.html`'s `Href.of`, which checks
+    // and returns an `Option`) replaces the built-in constructor, which a call never reaches.
+    if attached
+        .iter()
+        .any(|e| matches!(e, bynk_ts::TsObjectEntry::Method { name, .. } if name == "of"))
+    {
+        entries.remove(0);
+    }
+    entries.extend(attached);
     let const_decl = bynk_ts::TsStmt::decl(
         bynk_ts::TsDecl::Export(Box::new(bynk_ts::TsDecl::ConstDecl {
             name,

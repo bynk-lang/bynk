@@ -25,6 +25,8 @@ pub(super) enum SumCredential {
     Oidc(TsExpr),
     /// #3936: a `SignedCookie` member: how the driver mints its session cookie.
     Cookie(SessionDriver),
+    /// #3939 (slice 4): an `ApiKey` member: how the driver mints a key into the in-process store.
+    ApiKey(super::api_key_driver::ApiKeyDriver),
 }
 
 impl SumAuth {
@@ -77,6 +79,10 @@ impl SumAuth {
                 SumCredential::Cookie(session) => vec![assign(
                     auth("cookie"),
                     session.principal_pair(ident("__sub"), now_secs()),
+                )],
+                SumCredential::ApiKey(driver) => vec![assign(
+                    auth(&driver.header_name()),
+                    driver.header_value(driver.real_key(ident("__sub"))),
                 )],
                 SumCredential::Signature(z) => {
                     let mut set = vec![
@@ -172,6 +178,27 @@ impl SumAuth {
                     }
                 }
                 SumCredential::Cookie(session) => set.extend(session.bad_cookie_stmts(&is)),
+                // #3939 (slice 4): a bad key of the member's own prefix. `by Unknown` presents a key
+                // number its store never held.
+                SumCredential::ApiKey(driver) => {
+                    for (bad, key) in [
+                        ("malformed", "malformed"),
+                        ("unknown", "unknownkey"),
+                        ("forged", "forged"),
+                        ("expired", "expired"),
+                    ] {
+                        if bad == "expired" && !driver.expiring() {
+                            continue;
+                        }
+                        set.push(if_(
+                            is(bad),
+                            assign(
+                                auth(&driver.header_name()),
+                                driver.header_value(driver.bad_key(key)),
+                            ),
+                        ));
+                    }
+                }
             }
             out.push(if_(
                 strict_eq(ident("__as"), str_lit(name.as_str())),
@@ -186,7 +213,10 @@ impl SumAuth {
     pub(super) fn bearer(&self) -> Option<(&TsExpr, &super::system_request::BearerMint)> {
         self.members.iter().find_map(|(_, c)| match c {
             SumCredential::Bearer(secret_read, claims) => Some((secret_read, claims)),
-            SumCredential::Signature(_) | SumCredential::Oidc(_) | SumCredential::Cookie(_) => None,
+            SumCredential::Signature(_)
+            | SumCredential::Oidc(_)
+            | SumCredential::Cookie(_)
+            | SumCredential::ApiKey(_) => None,
         })
     }
 
@@ -194,7 +224,10 @@ impl SumAuth {
     pub(super) fn signature(&self) -> Option<&SigDriver> {
         self.members.iter().find_map(|(_, c)| match c {
             SumCredential::Signature(z) => Some(z),
-            SumCredential::Bearer(..) | SumCredential::Oidc(_) | SumCredential::Cookie(_) => None,
+            SumCredential::Bearer(..)
+            | SumCredential::Oidc(_)
+            | SumCredential::Cookie(_)
+            | SumCredential::ApiKey(_) => None,
         })
     }
 }
@@ -238,6 +271,14 @@ pub(super) fn sum_auth_for(
                         ),
                         None => declared,
                     })
+                }
+                bynk_check::actors::SumMemberSeam::ApiKey(seam) => {
+                    SumCredential::ApiKey(super::api_key_driver::ApiKeyDriver::of_seam(
+                        seam,
+                        ns,
+                        secret_read_of,
+                        session_secrets,
+                    ))
                 }
                 bynk_check::actors::SumMemberSeam::SignedCookie(seam) => {
                     session_secrets.insert(seam.secret.clone());

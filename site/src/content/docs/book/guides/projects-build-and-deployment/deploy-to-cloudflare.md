@@ -197,6 +197,31 @@ Worker doesn't consume there is never acknowledged unhandled: it is logged as
 goes to the queue's dead-letter queue if the queue has one; otherwise
 Cloudflare deletes it.
 
+When a Worker you keep stops consuming a queue (you delete its `from queue("n")`
+service), the deploy detaches the Worker from the queue before it pushes the new
+version. Cloudflare refuses a version without the queue's handler while the queue
+still lists the Worker as its consumer (`Queue handler is missing`, `11001`). The
+plan says so, with or without `--prune`:
+
+```text
+consumer detach jobs from shop
+redeploy shop
+```
+
+Only this Worker's own consumer is detached. Another Worker reading the same queue,
+or an HTTP pull consumer, is left as it is. The queue itself stays, unless
+`--prune` deletes it as an orphan. If a later step fails, the next deploy detaches
+nothing more and carries on.
+
+`bynk.deploy.lock` records which queues each Worker consumed at its last push. A
+Worker last pushed by an older `bynk` has no such record, so its next deploy asks
+Cloudflare instead, about each queue the lock records that the Worker no longer
+consumes, and says what it detached:
+
+```text
+bynk: note: detached the Worker `shop` as a consumer of the queue `jobs`, which it no longer consumes, before pushing it (the ledger had no record of what it consumed, so the account was asked)
+```
+
 A Worker that consumes both `jobs` and `jobs-staging` can't be deployed with
 `--env staging`. There, `jobs` is deployed as `jobs-staging`, which is the other
 queue's name, so the plan refuses the environment rather than let one
@@ -1441,7 +1466,7 @@ bynk deploy --move-agent shop.orders --dry-run
 ```
 
 ```
-bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of about one push (about 4 seconds measured).
+bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of about 15–20 seconds under load (measured).
 orphan worker shop-orders (contexts shop.orders)
 durable object Counter (sqlite; advisory — Cloudflare reconciles it)
 deploy core
@@ -1477,8 +1502,11 @@ The record of the move is kept in `bynk.deploy.lock` while it is under way (the 
 #### The error window
 
 From the first commit push to the last go-live push, calls to the moving contexts fail. The
-window is about one push long, whatever the size of the set, because every push of a phase
-runs at once: about 4 seconds was measured. A call in the window gets the answer of the code
+window is about 15–20 seconds under load (17 seconds was measured on a live account), and the
+same whatever the size of the set, because every push of a phase runs at once. It spans the
+rest of the commit's `wrangler deploy` after its version goes live, the check on the account
+that the commit landed, the go-live `wrangler deploy` (its build and upload as well as its
+activation), and the time a new version takes to reach every location. A call in the window gets the answer of the code
 it reaches, an error from the forwarding or a missing binding, not Cloudflare's `1101`. In the
 window, too, a cron of a moving context can miss a tick, its queue messages wait (they are
 delivered once the receiver consumes them, not lost), and mail to its addresses is refused.
@@ -1516,6 +1544,12 @@ finish the move. A cancel needs `bynk.toml` to still ask for the move
 ([#4671](https://github.com/bynk-lang/bynk/issues/4671) would lift that).
 
 **Undoing a move** is a move back, `--move-agent` the other way, which takes the data with it.
+A finished move's source stays live on its commit version until its next push, and
+`bynk.deploy.lock` remembers the last 32 moves each environment finished or cancelled, so a
+later move over that Worker goes ahead. A Worker live on a receive or commit version of a move
+the ledger neither has under way nor remembers is refused as `bynk.deploy.move_interleaved`,
+by `--dry-run` too: finish that move in the checkout whose `bynk.deploy.lock` holds it, or, if
+it closed long ago, push the Worker once without the new move, then move again.
 Never undo one with a rollback: see
 [Roll back a deployment](/book/guides/projects-build-and-deployment/roll-back-a-deployment/).
 

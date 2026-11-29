@@ -45,7 +45,9 @@ pub fn diagnose_unlexable(
     let mut out = parser::merge_syntax_errors(strict, recovered);
     if let Some(SourceUnit::Commons(commons)) = units.into_iter().next() {
         let item_spans: Vec<_> = commons.items.iter().map(|i| i.span()).collect();
-        let (resolved, resolve_errors) = resolver::resolve_recovering(commons);
+        let own_of = resolver::single_file_own_of(&commons);
+        let (resolved, mut resolve_errors) = resolver::resolve_recovering(commons);
+        resolve_errors.extend(own_of);
         let (shown, _hidden) =
             resolver::split_broken_decl_echoes(resolve_errors.clone(), &broken_decl_names);
         out.extend(shown);

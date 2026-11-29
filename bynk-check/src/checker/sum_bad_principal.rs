@@ -20,12 +20,15 @@ pub(super) fn check(
     let name = p.actor.name.as_str();
     // The `Oidc`-only principals are not offered by member: a bare one reaches the sum's `Oidc`
     // member under the single-actor rules, and a named one is refused rather than read as an identity.
+    // #3939 (slice 4): `Malformed` and `Unknown` are, at an `ApiKey` member.
     if !matches!(
         bad,
         BadCredential::Forged
             | BadCredential::Expired
             | BadCredential::Stale
             | BadCredential::Revoked
+            | BadCredential::Malformed
+            | BadCredential::Unknown
     ) {
         if crate::actors::bad_principal_arm(p).is_none() {
             return false;
@@ -86,11 +89,15 @@ pub(super) fn check(
         let (code, what) = match bad {
             BadCredential::Forged => (
                 "bynk.test.forged_needs_signature_route",
-                "a `Signature`, `Bearer`, `Oidc` or `SignedCookie` seam",
+                "a `Signature`, `Bearer`, `Oidc`, `SignedCookie` or `ApiKey` seam",
             ),
             BadCredential::Expired => (
                 "bynk.test.expired_needs_bearer_route",
-                "a `Bearer`, `Oidc` or `SignedCookie` seam",
+                "a `Bearer`, `Oidc` or `SignedCookie` seam, or an `ApiKey` seam with a `ttl`,",
+            ),
+            BadCredential::Malformed | BadCredential::Unknown => (
+                "bynk.test.key_principal_needs_api_key_route",
+                "an `ApiKey` seam",
             ),
             BadCredential::Stale => (
                 "bynk.test.stale_needs_timestamp",
@@ -103,9 +110,7 @@ pub(super) fn check(
             BadCredential::WrongIssuer
             | BadCredential::WrongAudience
             | BadCredential::WrongAlgorithm
-            | BadCredential::NoSubject
-            | BadCredential::Malformed
-            | BadCredential::Unknown => unreachable!("handled before the member lookup"),
+            | BadCredential::NoSubject => unreachable!("handled before the member lookup"),
         };
         let err = CompileError::new(
                 code,
@@ -134,7 +139,7 @@ pub(super) fn check(
 
 /// A bare principal that exactly one member can refuse. A `Bearer` or `Signature` member is what a
 /// bare principal always drove, so the single-actor rules keep it (`false`). Any other member (`Oidc`,
-/// `SignedCookie`) has no such driver, so the checker records it as the arm and the case drives it
+/// `SignedCookie`, #3939 `ApiKey`) has no such driver, so the checker records it as the arm and the case drives it
 /// as if written `by <Bad>(<member>)` (`true`).
 fn sole_refuser_names_itself(
     p: &bynk_syntax::ast::CallSiteActor,
@@ -150,7 +155,7 @@ fn sole_refuser_names_itself(
         .get(member)
         .and_then(|d| d.auth.as_ref())
         .map(|a| a.name.as_str());
-    if !matches!(scheme, Some("Oidc" | "SignedCookie")) || p.identity.is_some() {
+    if !matches!(scheme, Some("Oidc" | "SignedCookie" | "ApiKey")) || p.identity.is_some() {
         return false;
     }
     ctx.callees.insert(

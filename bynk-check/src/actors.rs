@@ -1245,9 +1245,25 @@ pub enum SumMemberSeam {
     /// #3936: a `SignedCookie` member. Its CSRF check belongs to this arm: it runs when the arm is
     /// tried and a session cookie is present.
     SignedCookie(SignedCookieSeam),
+    /// #3939 (slice 4, track §16 Q8): an `ApiKey` member. Its arm is skipped, with no lookup, for a
+    /// key that does not carry its prefix, so several `ApiKey` peers with distinct prefixes share a
+    /// sum.
+    ApiKey(crate::api_key::ApiKeySeam),
 }
 
 impl SumMember {
+    /// #3939 (slice 4): the member's `ApiKey` seam, if it is an `ApiKey` member.
+    pub fn api_key(&self) -> Option<&crate::api_key::ApiKeySeam> {
+        match &self.seam {
+            SumMemberSeam::ApiKey(s) => Some(s),
+            SumMemberSeam::None
+            | SumMemberSeam::Bearer { .. }
+            | SumMemberSeam::Signature(_)
+            | SumMemberSeam::Oidc(_)
+            | SumMemberSeam::SignedCookie(_) => None,
+        }
+    }
+
     /// Whether resolving this member needs the raw request body read.
     pub fn needs_body(&self) -> bool {
         matches!(self.seam, SumMemberSeam::Signature(_))
@@ -1259,6 +1275,7 @@ impl SumMember {
             SumMemberSeam::Bearer { identity_type, .. } => Some(identity_type),
             SumMemberSeam::Oidc(seam) => Some(&seam.identity_type),
             SumMemberSeam::SignedCookie(seam) => Some(&seam.identity_type),
+            SumMemberSeam::ApiKey(seam) => Some(&seam.identity_type),
             SumMemberSeam::None | SumMemberSeam::Signature(_) => None,
         }
     }
@@ -1297,9 +1314,11 @@ pub fn sum_members_for(
                 Scheme::SignedCookie => {
                     SumMemberSeam::SignedCookie(signed_cookie_seam_of(decl, None)?)
                 }
-                // I3: a `Foreign` sum is a `call` sum (`call_admission_for`). #3939: an `ApiKey`
-                // member is slice 4's; the checker refuses it (`scheme_not_admissible`).
-                Scheme::Internal | Scheme::Foreign | Scheme::ApiKey => return None,
+                Scheme::ApiKey => {
+                    SumMemberSeam::ApiKey(crate::api_key::api_key_seam_of(decl, None)?)
+                }
+                // I3: a `Foreign` sum is a `call` sum (`call_admission_for`).
+                Scheme::Internal | Scheme::Foreign => return None,
             }
         } else {
             // A prelude actor: only `Visitor` (scheme `None`) is an HTTP peer.
@@ -1338,6 +1357,9 @@ pub fn consumed_credential_headers(
                     hide("authorization", &m.actor_name)
                 }
                 SumMemberSeam::Signature(s) => hide(&s.header, &m.actor_name),
+                // #3939 (slice 4, track §8 step 6): every `ApiKey` member's header, whichever arm
+                // resolves: a refused key may still be a live secret.
+                SumMemberSeam::ApiKey(s) => hide(&s.consumed_header(), &m.actor_name),
                 // #3936: the cookie arm's cookie is hidden by name, not by header.
                 SumMemberSeam::SignedCookie(_) | SumMemberSeam::None => {}
             }
@@ -2052,6 +2074,16 @@ impl BadCredential {
                 .is_some_and(|s| s.timestamp_header.is_some() && s.tolerance_secs.is_some()),
             (BadCredential::Revoked, Scheme::SignedCookie) => {
                 signed_cookie_seam_of(decl, None).is_some_and(|s| s.sessions)
+            }
+            // #3939 (slice 4, track §10): an `ApiKey` member refuses a malformed, unknown or forged
+            // key, and an expired one when it has a `ttl`. A sum is never driven `by Revoked` at
+            // an `ApiKey` member.
+            (
+                BadCredential::Malformed | BadCredential::Unknown | BadCredential::Forged,
+                Scheme::ApiKey,
+            ) => true,
+            (BadCredential::Expired, Scheme::ApiKey) => {
+                crate::api_key::api_key_seam_of(decl, None).is_some_and(|s| s.ttl_ms.is_some())
             }
             _ => false,
         }

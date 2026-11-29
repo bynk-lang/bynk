@@ -2222,6 +2222,8 @@
 /reference/diagnostics/bynk.target.vendor_conflict/
 /reference/diagnostics/bynk.target.vendor_required/
 /reference/diagnostics/bynk.template.ambiguous_placeholder/
+/reference/diagnostics/bynk.template.code_loading_not_asset/
+/reference/diagnostics/bynk.template.conflicting_contexts/
 /reference/diagnostics/bynk.template.context_type/
 /reference/diagnostics/bynk.template.fields_not_record/
 /reference/diagnostics/bynk.template.fill_required/
@@ -2235,10 +2237,12 @@
 /reference/diagnostics/bynk.template.placeholder_position/
 /reference/diagnostics/bynk.template.placeholder_without_fields/
 /reference/diagnostics/bynk.template.secret_placeholder/
+/reference/diagnostics/bynk.template.srcset/
 /reference/diagnostics/bynk.template.unknown_placeholder/
 /reference/diagnostics/bynk.template.unquoted_attribute/
 /reference/diagnostics/bynk.template.unsupported_markup/
 /reference/diagnostics/bynk.template.unused_field/
+/reference/diagnostics/bynk.template.url_prefix/
 /reference/diagnostics/bynk.test.actor_identity_required/
 /reference/diagnostics/bynk.test.actor_no_identity/
 /reference/diagnostics/bynk.test.advance_not_clock/
@@ -2428,6 +2432,7 @@
 /reference/diagnostics/bynk.types.question_outside_result/
 /reference/diagnostics/bynk.types.range_pattern_on_non_int/
 /reference/diagnostics/bynk.types.record_pattern_on_non_record/
+/reference/diagnostics/bynk.types.refined_own_of/
 /reference/diagnostics/bynk.types.regex_duplicate_group_name/
 /reference/diagnostics/bynk.types.regex_no_named_groups/
 /reference/diagnostics/bynk.types.regex_not_literal/

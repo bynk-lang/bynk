@@ -1109,6 +1109,56 @@ service api from http {
     );
 }
 
+/// #3939 (slice 4, track §11): an actor sum's `ApiKey` members are more alternatives: an `http`
+/// `bearer` scheme naming the key's shape for the default `Authorization` form, and an `apiKey` in its
+/// header for one that names a `header`. Pinned as a golden.
+#[test]
+fn an_api_key_sum_lists_each_key_member_as_an_alternative() {
+    let dir = scratch("sum-api-key");
+    write(
+        &dir.join("bynk.toml"),
+        "[project]\nname = \"p\"\n\n[unstable]\nallow = [\"bynk.actor.ApiKey\", \"bynk.cloudflare.RateLimit\"]\n",
+    );
+    write(
+        &dir.join("src/p.bynk"),
+        r#"context p
+
+consumes bynk.cloudflare { RateLimit }
+
+type UserId = String where NonEmpty
+
+actor Partner { auth = Bearer(secret = "PARTNER_KEY"), identity = UserId }
+actor Client { auth = ApiKey(secret = "CLIENT_KEY_PEPPER", prefix = "acme"), identity = UserId }
+actor Robot { auth = ApiKey(secret = "ROBOT_KEY_PEPPER", prefix = "beta", header = "X-Api-Key"), identity = UserId }
+
+capability PerIp = RateLimit @limit(1000) @period(60.seconds)
+
+service api from http {
+  @rateLimit(PerIp, key: clientIp)
+  on GET("/whoami") () -> Effect[HttpResult[String]] by who: Partner | Client | Robot {
+    match who {
+      Partner(p) => Ok(p)
+      Client(c) => Ok(c)
+      Robot(r) => Ok(r)
+    }
+  }
+}
+"#,
+    );
+    let d = doc(&dir, &[]);
+    assert_valid(&d);
+    let get = &d["paths"]["/whoami"]["get"];
+    assert_eq!(
+        get["security"],
+        serde_json::json!([{ "Partner": [] }, { "Client": [] }, { "Robot": [] }])
+    );
+    assert!(get["responses"]["401"].is_object());
+    golden(
+        "openapi-api-key-sum.json",
+        &pretty(&d["components"]["securitySchemes"]),
+    );
+}
+
 /// #3936: a sum with an open member (`Visitor`) never refuses, so it documents neither the `401`
 /// nor the cookie arm's `403`.
 #[test]

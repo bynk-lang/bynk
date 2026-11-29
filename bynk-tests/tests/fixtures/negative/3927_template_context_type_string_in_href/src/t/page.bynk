@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 2): a `String` cannot be a whole URL: it is an `Href` (C5)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: String,
+}
+
+template shell: F = "embeds/page.html"

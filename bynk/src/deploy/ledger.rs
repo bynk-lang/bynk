@@ -256,7 +256,19 @@ pub(crate) struct Environment {
     /// any environment has one, the ledger is written as version 2 ([`LOCK_VERSION_MOVING`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) agent_moves: Vec<AgentMoveRecord>,
+    /// #4681: the ids of the agent moves this environment finished or cancelled, oldest first,
+    /// at most [`CLOSED_MOVES`]. A finished move's source stays live on its phase 2 version, and
+    /// a cancelled move's receiver on its phase 4 one, until their next ordinary push: this is
+    /// what tells such a version from one of a move under way in another checkout, so a later
+    /// move (or a revert) over that Worker is not refused. Additive and `default`ed, so an older
+    /// ledger still reads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) closed_moves: Vec<String>,
 }
+
+/// #4681: how many closed move ids an environment keeps. A Worker still live on the phase
+/// version of an older move is refused as one of a move under way, and is pushed normally first.
+pub(crate) const CLOSED_MOVES: usize = 32;
 
 /// #3565: one move set under way (`design/tracks/agent-context-moves.md` §3.3): every move
 /// of a run that shares a source or a receiver, moved as one unit.
@@ -552,6 +564,14 @@ struct WorkerRecord {
     /// Recorded so an orphan report never calls the script empty. Omitted when none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     fresh_agents: BTreeMap<String, Vec<String>>,
+    /// #4683: the queues (by logical name) this Worker consumed as of the push that recorded it,
+    /// so the next push of a Worker that stops consuming one detaches it first: Cloudflare refuses
+    /// a version without a queue handler while the queue still lists the Worker as its consumer
+    /// (`11001`). `None` means **no record** (a Worker pushed before this field), which the deploy
+    /// answers by asking the account once ([`crate::deploy::apply`]). Additive and `default`ed,
+    /// so an older ledger still reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    consumes: Option<BTreeSet<String>>,
 }
 
 /// #3565 (D5): the ledger is written with the version its content needs, never the one it
@@ -635,11 +655,23 @@ impl DeployLock {
             .push(record);
     }
 
-    /// #3565: close the move `move_id` in `environment` (its last push has landed).
+    /// #3565: close the move `move_id` in `environment` (its last push has landed, or it was
+    /// cancelled), and remember its id among the closed ones (#4681).
     pub(crate) fn close_move(&mut self, environment: &str, move_id: &str) {
         if let Some(env) = self.environments.get_mut(environment) {
             env.agent_moves.retain(|r| r.move_id != move_id);
+            env.closed_moves.retain(|id| id != move_id);
+            env.closed_moves.push(move_id.to_string());
+            let excess = env.closed_moves.len().saturating_sub(CLOSED_MOVES);
+            env.closed_moves.drain(..excess);
         }
+    }
+
+    /// #4681: whether `move_id` is a move `environment` finished or cancelled.
+    pub(crate) fn move_closed(&self, environment: &str, move_id: &str) -> bool {
+        self.environments
+            .get(environment)
+            .is_some_and(|env| env.closed_moves.iter().any(|id| id == move_id))
     }
 
     /// #3565 (D5): the version this ledger is written as.
@@ -872,6 +904,7 @@ impl DeployLock {
                     contexts: Vec::new(),
                     script: None,
                     fresh_agents: BTreeMap::new(),
+                    consumes: None,
                 },
             );
     }
@@ -1259,6 +1292,29 @@ impl Orphans {
 }
 
 impl Environment {
+    /// #4683: the queues `worker` consumed as of its last push, or `None` when the ledger has no
+    /// record of it (a Worker never pushed, or pushed before the record existed).
+    pub(crate) fn consumed_by(&self, worker: &str) -> Option<&BTreeSet<String>> {
+        self.workers.get(worker)?.consumes.as_ref()
+    }
+
+    /// #4683: record the queues `worker` consumes as of the push that just succeeded.
+    pub(crate) fn record_consumes(&mut self, worker: &str, queues: BTreeSet<String>) {
+        if let Some(record) = self.workers.get_mut(worker) {
+            record.consumes = Some(queues);
+        }
+    }
+
+    /// #4683: the script `worker` was last pushed under in `environment`, as it is named on the
+    /// account (the [`Environment::worker_scripts`] entry for that one Worker).
+    pub(crate) fn worker_script(&self, environment: &str, worker: &str) -> Option<String> {
+        let record = self.workers.get(worker)?;
+        Some(env_qualify(
+            environment,
+            record.script.as_deref().unwrap_or(worker),
+        ))
+    }
+
     /// #4601: the script name, on Cloudflare in `environment`, of every Worker this ledger records
     /// for it: the project's own Workers, the only queue consumers `--prune` detaches.
     pub(crate) fn worker_scripts(&self, environment: &str) -> BTreeSet<String> {
@@ -1932,6 +1988,7 @@ pub(crate) mod tests {
                     email_addresses: BTreeMap::new(),
                     transferred_classes: BTreeMap::new(),
                     agent_moves: Vec::new(),
+                    closed_moves: Vec::new(),
                     kv: BTreeMap::from([("api".into(), KvNamespace { id: "abc".into() })]),
                     kv_instances: BTreeMap::from([(
                         "api".into(),
@@ -2009,6 +2066,7 @@ pub(crate) mod tests {
                             contexts: Vec::new(),
                             script: None,
                             fresh_agents: BTreeMap::new(),
+                            consumes: None,
                         },
                     )]),
                     queues: BTreeSet::from(["intake".to_string()]),
@@ -3350,6 +3408,34 @@ pub(crate) mod tests {
         assert_eq!(orphans.queues, names(&["ours", "theirs"]));
     }
 
+    /// #4683: what a Worker consumed round-trips; a Worker recorded before the field reads as
+    /// no record, and one whose record is unset writes no key, so an older ledger is unchanged.
+    #[test]
+    fn what_a_worker_consumes_round_trips_and_an_older_record_reads_as_none() {
+        let mut lock = DeployLock {
+            version: 1,
+            ..Default::default()
+        };
+        lock.record_deployed("default", "shop", None);
+        let unset = toml::to_string_pretty(&lock).unwrap();
+        assert!(!unset.contains("consumes"), "{unset}");
+        let env = lock.environments.get_mut("default").unwrap();
+        assert_eq!(env.consumed_by("shop"), None);
+        env.record_consumes("shop", BTreeSet::from(["jobs".to_string()]));
+        let text = toml::to_string_pretty(&lock).unwrap();
+        assert!(text.contains("consumes = [\"jobs\"]"), "{text}");
+        let read = toml::from_str::<DeployLock>(&text).unwrap();
+        assert_eq!(read, lock);
+        assert_eq!(
+            read.environments["default"].consumed_by("shop"),
+            Some(&BTreeSet::from(["jobs".to_string()]))
+        );
+        // An empty record is a record: it consumed nothing.
+        let env = lock.environments.get_mut("default").unwrap();
+        env.record_consumes("shop", BTreeSet::new());
+        assert_eq!(env.consumed_by("shop"), Some(&BTreeSet::new()));
+    }
+
     #[test]
     fn a_ledger_with_reused_queues_round_trips() {
         let mut lock = DeployLock {
@@ -3532,6 +3618,43 @@ pub(crate) mod tests {
         assert!(text.starts_with("version = 1\n"), "{text}");
         assert!(!text.contains("agent_moves"), "{text}");
         let _ = std::fs::remove_file(path);
+    }
+
+    /// #4681: closing a move, finished or cancelled, remembers its id, written in the version 1
+    /// ledger and read back; the list keeps only the newest [`CLOSED_MOVES`].
+    #[test]
+    fn a_closed_move_is_remembered_and_the_list_is_capped() {
+        let path = scratch_lock_path("closed-moves");
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        lock.open_move("default", fan_in_move());
+        lock.close_move("default", "3f9c2a71");
+        assert!(lock.move_closed("default", "3f9c2a71"));
+        assert!(!lock.move_closed("default", "00000000"));
+        assert!(!lock.move_closed("staging", "3f9c2a71"));
+        write_lock(&path, &lock).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("version = 1\n"), "{text}");
+        assert!(text.contains("closed_moves = [\"3f9c2a71\"]"), "{text}");
+        let read = read_lock(&path).unwrap();
+        assert!(read.move_closed("default", "3f9c2a71"));
+        let _ = std::fs::remove_file(path);
+
+        for n in 0..CLOSED_MOVES + 3 {
+            let id = format!("{n:08x}");
+            lock.open_move(
+                "default",
+                AgentMoveRecord {
+                    move_id: id.clone(),
+                    ..fan_in_move()
+                },
+            );
+            lock.close_move("default", &id);
+        }
+        let closed = &lock.environments["default"].closed_moves;
+        assert_eq!(closed.len(), CLOSED_MOVES);
+        assert_eq!(closed.first().map(String::as_str), Some("00000003"));
+        assert!(!lock.move_closed("default", "3f9c2a71"));
+        assert!(lock.move_closed("default", &format!("{:08x}", CLOSED_MOVES + 2)));
     }
 
     /// #3565: a ledger with no move writes neither new field, so it is the file it was.

@@ -46,6 +46,10 @@ fn deploy(dir: &Path, extra: &[&str]) -> Output {
         .args(extra)
         .arg(dir)
         .env("BYNK_NO_INSTALL", "1")
+        // #4681: a `--move-agent` dry run reads the account when it can; these tests never do,
+        // whatever credentials the developer running them has exported.
+        .env_remove("CLOUDFLARE_API_TOKEN")
+        .env_remove("CLOUDFLARE_ACCOUNT_ID")
         .output()
         .expect("runs bynk")
 }
@@ -537,7 +541,10 @@ fn the_text_plan_lists_each_move_set_with_its_phases() {
         assert!(text.contains(line), "{line}\n{text}");
     }
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("about one push"), "{stderr}");
+    assert!(
+        stderr.contains("about 15–20 seconds under load"),
+        "{stderr}"
+    );
 }
 
 #[test]

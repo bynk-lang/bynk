@@ -5,3 +5,6 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 156a5d4d23fc3ca0e104b519d6a3d29618efa701d3c6c841563471d43ef08ace # shrinks to pieces = [Open("p", Lower, [("\r", "title", [], '"'), (" ", "class", [None], '"')])]
+cc 3e3a3c5974880072501d471546c222dc928c84d20b5908a586efb05b2187f54b # shrinks to pieces = [Open("p", Lower, [(" ", "action", [Some("/"), None], '"')])]
+cc 6c3375e01ed9ff5c9b212f2dc037fac486912a093675ce1f612b33dda2ad6c95 # shrinks to pieces = [Open("tr", Lower, [(" ", "data", [None], '"')])]
+cc 11dfee672347ab304abb28718d1ab940521680446bd02f65e6260b94d097acd3 # shrinks to pieces = [Open("template", Lower, []), Open("tr", Lower, []), Open("table", Lower, [(" ", "class", [None], '"')])]

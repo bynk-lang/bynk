@@ -627,7 +627,8 @@ pub(super) fn emit_websocket_upgrade(
                 // refuses them on `from websocket`), so no member of those resolves here.
                 SumMemberSeam::Signature(_)
                 | SumMemberSeam::Oidc(_)
-                | SumMemberSeam::SignedCookie(_) => Vec::new(),
+                | SumMemberSeam::SignedCookie(_)
+                | SumMemberSeam::ApiKey(_) => Vec::new(),
             };
             stmts.push(if_(
                 strict_eq(ident("__who"), ident("undefined")),

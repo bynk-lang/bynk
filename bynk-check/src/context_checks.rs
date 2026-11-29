@@ -2306,12 +2306,6 @@ fn check_by_clause_contracts(
                 }),
             );
         }
-        errors.extend(crate::api_key::by_member_refusal(
-            protocol,
-            by,
-            contract.scheme,
-            actor_ref.span,
-        ));
         // #3904: a WebSocket actor sum takes `None` and `Bearer` members; a cookie or an OIDC token is
         // a single actor (it needs the `Origin` check or the `bynk.oidc` pair, not the sum's first-wins).
         if matches!(protocol, ServiceProtocol::WebSocket { .. })
@@ -2426,6 +2420,10 @@ fn check_by_clause_contracts(
                 // verified under its own secret, so several can share a sum.
                 // That every foreign secret is the context's only use of its
                 // name is checked once per context (`check_actor_contracts`).
+            } else if contract.scheme == actors::Scheme::ApiKey {
+                // #3939 (slice 4, track §16 Q8): `ApiKey` peers are told apart by prefix, each key
+                // carrying its own, so several share a sum. Two with one prefix are already
+                // `bynk.actor.api_key_prefix_shared`, the one root cause, so they get no second error.
             } else if seen.contains(&contract.scheme) {
                 errors.push(
                     CompileError::new(

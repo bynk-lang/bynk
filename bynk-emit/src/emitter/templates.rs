@@ -10,7 +10,7 @@
 //! result costs nothing at run time.
 
 use bynk_check::checker::TypedCommons;
-use bynk_check::templates::{Scope, Treatment, check_template};
+use bynk_check::templates::{Scope, Treatment, check_template, checked_asset_names};
 use bynk_syntax::ast::{BaseType, EmbedDecl};
 use bynk_ts::{TsDecl, TsExpr, TsParam, TsStmt, TsType};
 
@@ -70,7 +70,7 @@ fn emit_template(
     commons: &TypedCommons,
     runtime_use: &RuntimeUse,
 ) -> TsStmt {
-    let assets = Default::default();
+    let assets = checked_asset_names(e, text, &commons.types);
     let scope = Scope {
         types: &commons.types,
         assets: &assets,
@@ -100,6 +100,22 @@ fn emit_template(
                 Treatment::Attr(b) => {
                     call(ident("escapeAttr"), vec![text_of(value, *b, runtime_use)])
                 }
+                Treatment::Href => call(ident("escapeAttr"), vec![value]),
+                Treatment::UrlPart(b) => call(
+                    ident("escapeAttr"),
+                    vec![call(
+                        ident("__bynkPercentEncode"),
+                        vec![text_of(value, *b, runtime_use)],
+                    )],
+                ),
+                // An asset is the unit's or an imported constant holding its served URL.
+                Treatment::Asset => call(
+                    ident("escapeAttr"),
+                    vec![TsExpr::Member {
+                        object: Box::new(TsExpr::Ident(ts_ident(&h.field))),
+                        property: "url".to_string(),
+                    }],
+                ),
             }
         })
         .collect();

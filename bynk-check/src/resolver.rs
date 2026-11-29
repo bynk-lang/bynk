@@ -766,12 +766,25 @@ pub(crate) fn shadowed_import_error(name: &str, span: Span, s: &ShadowedImport) 
 /// projects and `uses`-resolving commons, use [`resolve_file`] against a
 /// pre-built combined symbol table.
 pub fn resolve(commons: Commons) -> Result<ResolvedCommons, Vec<CompileError>> {
-    let (resolved, errors) = resolve_recovering(commons);
+    let own_of = single_file_own_of(&commons);
+    let (resolved, mut errors) = resolve_recovering(commons);
+    errors.extend(own_of);
     if errors.is_empty() {
         Ok(resolved)
     } else {
         Err(errors)
     }
+}
+
+/// #3927: `crate::symbols::own_of_refusals` for a single-file commons, whose types are its own.
+pub(crate) fn single_file_own_of(commons: &Commons) -> Vec<CompileError> {
+    let type_of = |t: &str| {
+        commons.items.iter().find_map(|i| match i {
+            CommonsItem::Type(d) if d.name.name == t => Some(d),
+            _ => None,
+        })
+    };
+    crate::symbols::own_of_refusals(&commons.name.joined(), &commons.items, &type_of)
 }
 
 /// Single-file mode has no `uses`, so the visible assets (#1883), embeds
@@ -5356,5 +5369,30 @@ mod unknown_type_note_tests {
             "{:?}",
             ty.notes
         );
+    }
+}
+
+#[cfg(test)]
+mod own_of_tests {
+    use bynk_syntax::{lexer, parser};
+
+    fn codes(source: &str) -> Vec<String> {
+        let tokens = lexer::tokenize(source).expect("lex");
+        let (commons, _) = parser::parse_with_warnings(&tokens, source).expect("parse");
+        super::resolve(commons)
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| e.category.to_string())
+            .collect()
+    }
+
+    /// #3927: a single-file commons cannot declare a refined type's `of` either.
+    #[test]
+    fn a_refined_types_own_of_is_refused_in_single_file_mode() {
+        let src = "commons demo\n\ntype Slug = String where NonEmpty\n\nfn Slug.of(s: String) -> Option[Slug] {\n\tNone\n}\n";
+        assert_eq!(codes(src), vec!["bynk.types.refined_own_of".to_string()]);
+        let src = "commons demo\n\ntype Slug = String where NonEmpty\n\nfn Slug.parse(s: String) -> Option[Slug] {\n\tNone\n}\n";
+        assert!(codes(src).is_empty());
     }
 }

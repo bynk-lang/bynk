@@ -1446,6 +1446,49 @@ pub(crate) fn is_first_party_name(unit: &str) -> bool {
     unit == "bynk" || unit.starts_with("bynk.")
 }
 
+/// #3927: every static `of` declared on a refined or opaque type outside the toolchain's own
+/// units. `T.of` is the type's checked constructor, and a codec decodes a `T` through it, so a
+/// declared `of` would replace the refinement check with whatever the function does. Only a
+/// first-party type, such as `bynk.html`'s `Href`, may declare its own. `type_of` finds a type
+/// declared anywhere in the unit.
+pub(crate) fn own_of_refusals<'a>(
+    unit: &str,
+    items: impl IntoIterator<Item = &'a CommonsItem>,
+    type_of: &dyn Fn(&str) -> Option<&'a TypeDecl>,
+) -> Vec<CompileError> {
+    if is_first_party_name(unit) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for item in items {
+        let CommonsItem::Fn(f) = item else { continue };
+        let FnName::Method {
+            type_name,
+            method_name,
+        } = &f.name
+        else {
+            continue;
+        };
+        let refined = type_of(&type_name.name)
+            .is_some_and(|d| matches!(d.body, TypeBody::Refined { .. } | TypeBody::Opaque { .. }));
+        if f.has_self || method_name.name != "of" || !refined {
+            continue;
+        }
+        let ty = &type_name.name;
+        out.push(
+            CompileError::new(
+                "bynk.types.refined_own_of",
+                method_name.span,
+                format!("`{ty}.of` is `{ty}`'s checked constructor, so it cannot be declared"),
+            )
+            .with_note(format!(
+                "`{ty}.of(value)` checks the type's refinement, and a codec decodes a `{ty}` through it; name this function otherwise, such as `{ty}.parse`"
+            )),
+        );
+    }
+    out
+}
+
 /// #696: each table-construction diagnostic is attributed to the project-relative
 /// `identity_path` of the file whose item produced it. Every error-producing loop
 /// below iterates `for &i in indices`, so it shadows a local `errors` vec and

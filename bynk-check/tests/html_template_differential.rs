@@ -79,7 +79,7 @@ const RAW_END: &[&str] = &[
 const ELEMENTS: &[&str] = &[
     "p", "div", "span", "b", "a", "img", "ul", "li", "table", "tr", "td", "form", "input",
     "button", "label", "section", "template", "select", "option", "svg", "math", "path", "br",
-    "h1", "pre", "textarea", "title",
+    "h1", "pre", "textarea", "title", "link", "base", "object", "embed", "source", "video",
 ];
 const RAW: &[&str] = &[
     "script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes", "noscript",
@@ -103,6 +103,13 @@ const ATTRS: &[&str] = &[
     "srcdoc",
     "lang",
     "shadowrootmode",
+    "srcset",
+    "action",
+    "formaction",
+    "sandbox",
+    "data",
+    "ping",
+    "poster",
 ];
 
 fn text() -> impl Strategy<Value = String> {
@@ -224,8 +231,32 @@ fn the_property_checks_every_accepted_context() {
         "<table><tr><td>\\(a)</td></tr></table>",
         "<template><p>\\(a)</p></template>",
         "<svg><path/></svg><p>\\(a)</p>",
+        "<a href=\"\\(a)\">x</a>",
+        "<a href=\"\\(a)#top\">x</a>",
+        "<a href=\"/orders/\\(a)/\\(b)\">x</a>",
+        "<a href=\"/x/\\(a)/\\(b)\">x</a>",
+        "<a href=\"?q=\\(a)//\\(b)\">x</a>",
+        "<form action=\"/\\(a)/login\"></form>",
+        "<a href=\"https://example.com/?q=\\(a)\">x</a>",
+        "<link rel=\"stylesheet\" href=\"\\(a)\">",
+        "<iframe src=\"\\(a)\" sandbox=\"allow-forms\"></iframe>",
     ] {
         assert_eq!(html_oracle::check(text), Ok(true), "{text}");
+    }
+}
+
+/// A later placeholder after a URL prefix is judged with the ones before it empty, so a template
+/// where an empty value would let the next one choose the host is refused, and the property
+/// would catch one the tokeniser accepted.
+#[test]
+fn an_empty_value_cannot_hand_the_host_to_the_next() {
+    for text in [
+        "<a href=\"/\\(a)/\\(b)\">x</a>",
+        "<a href=\"/\\(a)&bsol;\\(b)\">x</a>",
+        "<a href=\"/\\(a)&sol;\\(b)\">x</a>",
+        "<form action=\"/\\(a)/\\(b)/login\"></form>",
+    ] {
+        assert_eq!(html_oracle::check(text), Ok(false), "{text}");
     }
 }
 
