@@ -78,6 +78,8 @@ impl Fixture {
         let (proj, state) = (root.join("proj"), root.join("state"));
         std::fs::create_dir_all(proj.join("src/shop")).unwrap();
         std::fs::create_dir_all(&state).unwrap();
+        // The pid the fake wrangler may signal: this process, where bynk runs (#4682).
+        std::fs::write(state.join("bynk-pid"), std::process::id().to_string()).unwrap();
         std::fs::write(
             proj.join("bynk.toml"),
             "[project]\nname = \"moving\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n\n[deploy.workers.core]\ncontexts = [\"shop.orders\"]\n",
@@ -95,6 +97,20 @@ impl Fixture {
             format!(
                 r#"#!/bin/sh
 state='{state}'
+# #4682 (review of the merge queue's SIGINT): signal bynk alone, never a group or pid 0. bynk runs
+# in the test process, which wrote its pid down; a parent that is not that process (the harness)
+# is never signalled, and the refusal fails the test. Then wait, with bynk blocked on this push
+# and its handler held, until the signal is surely delivered: a signal is acted on when a thread
+# takes it, with the disposition in force then, so one taken late could meet the default.
+signal_bynk() {{
+  pid=$(cat "$state/bynk-pid")
+  if [ "$pid" != "$PPID" ] || [ "$pid" -le 1 ]; then
+    echo "refused to signal $pid (parent $PPID)" >> "$state/other"
+    return
+  fi
+  kill -"$1" "$pid"
+  sleep 1
+}}
 case "$1" in
   whoami) exit 0 ;;
   # `secret put` reads the value from stdin: drain it, or bynk's write can find the pipe closed.
@@ -107,9 +123,9 @@ case "$1" in
       if [ -f "$state/interrupt-commit" ]; then rm "$state/interrupt-commit"; kill -INT $$; fi
     fi
     # A terminal's Ctrl-C signals the whole foreground group: bynk, then this push.
-    if [ -f "$state/ctrl-c-$phase" ]; then rm "$state/ctrl-c-$phase"; kill -INT $PPID; kill -INT $$; fi
+    if [ -f "$state/ctrl-c-$phase" ]; then rm "$state/ctrl-c-$phase"; signal_bynk INT; kill -INT $$; fi
     # A SIGTERM sent to bynk alone: this push still finishes.
-    if [ -f "$state/term-$phase" ]; then rm "$state/term-$phase"; kill -TERM $PPID; fi
+    if [ -f "$state/term-$phase" ]; then rm "$state/term-$phase"; signal_bynk TERM; fi
     exit 0 ;;
   *) echo "$*" >> "$state/other"; exit 0 ;;
 esac
@@ -216,9 +232,13 @@ esac
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         crate::stop::reset();
+        // A recording handler around the run as well: a signal the fake sends bynk can never take
+        // this test process down with the default action, however late a thread takes it.
+        let held = crate::stop::defer();
         let code = crate::cloudflare::rest::seam::with(server.base.clone(), || {
             super::run(&tools, &self.proj, (18, 0), &opts)
         });
+        drop(held);
         crate::stop::reset();
         let unexpected = server.stop();
         assert!(
