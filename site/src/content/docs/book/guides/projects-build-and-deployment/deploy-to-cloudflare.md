@@ -1520,7 +1520,7 @@ The record of the move is kept in `bynk.deploy.lock` while it is under way (the 
 #### The error window
 
 From the first commit push to the last go-live push, calls to the moving contexts fail. The
-window is about 10–15 seconds under load (measured on a live account: 10.6 to 14.1 seconds over twelve moves), and the
+window is about 10–15 seconds under load (the latest six moves on a live account ran 10.6 to 14.1 seconds, and an earlier run read 17, so it can run longer: do not treat 15 as a limit), and the
 same whatever the size of the set, because every push of a phase runs at once. It spans the
 rest of the commit's `wrangler deploy` after its version goes live, the check on the account
 that the commit landed, the go-live `wrangler deploy` (its build and upload as well as its
