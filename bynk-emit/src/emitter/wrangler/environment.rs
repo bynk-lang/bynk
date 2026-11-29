@@ -49,6 +49,7 @@ pub fn render(config_text: &str, environment: &str, resolved: &Resolved) -> Resu
             block.insert(key.clone(), value);
         }
     }
+    tell_event_queue_environment(&doc, environment, &mut block);
     if block.is_empty() {
         return Ok(config_text.to_string());
     }
@@ -59,6 +60,37 @@ pub fn render(config_text: &str, environment: &str, resolved: &Resolved) -> Resu
     let appended = toml::to_string_pretty(&wrapper)
         .map_err(|e| format!("could not serialise the `[env.{environment}]` block: {e}"))?;
     Ok(format!("{config_text}\n{appended}"))
+}
+
+/// #3898 (3c): a Worker that consumes an event queue is told the environment it is deployed to,
+/// in `vars` (`__BYNK_ENVIRONMENT`): it is built once for every environment, and its queue entry
+/// routes each event-queue batch by the queue's exact name there (`qualify_event_queue`), never
+/// by reading an environment off the queue's name (#4662). Only the deploy writes it; a Worker
+/// without it (`default`, `bynk dev`, the `system` tier) routes as `default`.
+fn tell_event_queue_environment(doc: &toml::Table, environment: &str, block: &mut toml::Table) {
+    let consumes_event_queue = doc
+        .get("queues")
+        .and_then(|q| q.get("consumers"))
+        .and_then(toml::Value::as_array)
+        .is_some_and(|consumers| {
+            consumers.iter().any(|c| {
+                c.get("queue")
+                    .and_then(toml::Value::as_str)
+                    .is_some_and(|q| bynk_project::environment::reserved_queue_prefix(q).is_some())
+            })
+        });
+    if !consumes_event_queue || environment == "default" {
+        return;
+    }
+    let vars = block
+        .entry("vars".to_string())
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    if let toml::Value::Table(vars) = vars {
+        vars.insert(
+            bynk_project::environment::ENVIRONMENT_VAR.to_string(),
+            toml::Value::String(environment.to_string()),
+        );
+    }
 }
 
 /// The rule for the top-level key `key`: the emitter's own, or a one-per-Worker table the

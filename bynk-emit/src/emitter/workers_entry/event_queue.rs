@@ -63,12 +63,13 @@ pub(super) fn collect_event_queue_routes(
         .collect()
 }
 
-/// `const __ev = __bynkEventQueueRoute(["<queue>", …], batch.queue);` and then `if (__ev ===
+/// `const __ev = __bynkEventQueueRoute(["<queue>", …], batch.queue, env);` and then `if (__ev ===
 /// "<queue>") { for (const msg of batch.messages) await __bynkEventQueueDeliver(…); return; }`,
 /// one per route. A Worker is built once for every environment, so the route is the one whose
-/// own deployed name `batch.queue` is, in whichever environment (`qualify_event_queue`), and never
-/// one whose name is only a prefix of it (#4662); `batch.queue` is also the name the publisher
-/// signed for, and so the one passed on.
+/// name in the environment `bynk deploy` writes into `__BYNK_ENVIRONMENT` is exactly
+/// `batch.queue` (`qualify_event_queue`), never one whose name is only a prefix of it (#4662). A
+/// batch no route takes falls through to the project's own queues. `batch.queue` is also the
+/// name the publisher signed for, and so the one passed on.
 pub(super) fn event_queue_dispatch(routes: &[EventQueueRoute], ru: &RuntimeUse) -> Vec<TsStmt> {
     if routes.is_empty() {
         return Vec::new();
@@ -82,7 +83,14 @@ pub(super) fn event_queue_dispatch(routes: &[EventQueueRoute], ru: &RuntimeUse) 
     );
     let mut out = vec![const_(
         "__ev",
-        call(ident("__bynkEventQueueRoute"), vec![names, batch_queue()]),
+        call(
+            ident("__bynkEventQueueRoute"),
+            vec![
+                names,
+                batch_queue(),
+                as_expr(ident("env"), TsType::named("unknown")),
+            ],
+        ),
     )];
     out.extend(routes.iter().map(|route| {
         let q = &route.queue.queue;

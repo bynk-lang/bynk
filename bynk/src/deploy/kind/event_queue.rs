@@ -9,16 +9,14 @@
 //!   message retention (D5). A create Cloudflare refuses for the setting fails the deploy with
 //!   Cloudflare's message, and is never retried without it.
 //! - **Named per environment** by [`qualify_event_queue`]: the hash is kept and the slug cut to
-//!   fit, as the `[env.<name>]` block and the Worker's queue entry name it. An environment whose
-//!   names a Worker's entry would route to the wrong service is refused (#4662).
+//!   fit, as the `[env.<name>]` block and the Worker's queue entry name it; the block tells the
+//!   Worker its environment (`__BYNK_ENVIRONMENT`), so the entry routes exactly (#4662).
 //! - **Pruned only with `--force`.** An orphaned event queue may still hold undelivered events,
 //!   and the account's backlog count is not read yet (live check L6), so deleting one is asked
 //!   for in so many words.
 
 use super::*;
-use bynk_project::environment::{
-    EVENT_QUEUE_PREFIX, event_queue_misroutes, qualify_event_queue, reserved_queue_prefix,
-};
+use bynk_project::environment::{EVENT_QUEUE_PREFIX, qualify_event_queue};
 
 /// The event queue kind.
 pub(crate) struct EventQueue;
@@ -183,8 +181,7 @@ impl ResourceKind for EventQueue {
         queue.action = held_verb(queue.action, on.holds(KindId::Queue, None, &queue.queue));
     }
 
-    /// An environment too long for an event queue's name, or one in which a Worker's queue entry
-    /// would take a subscriber's batches for another's (#4662), is refused before anything is made.
+    /// An environment too long for an event queue's name is refused before anything is made.
     fn name_problem(cx: &ProjectCx<'_>) -> Option<String> {
         event_queue_name_problem(cx.resources, cx.ledger.environment)
     }
@@ -316,8 +313,8 @@ fn provision_event_queue(api: &dyn CloudflareApi, name: &str) -> Result<(), Depl
 }
 
 /// #3898 (3c): why `environment` cannot hold the project's event queues, or `None`: a name that
-/// does not fit (the environment is too long), or (#4662) a Worker whose queue entry would route
-/// one subscriber's batches to another, as only a contrived pair of names can make it.
+/// does not fit, the environment's name being too long. Two subscribers whose names would meet in
+/// some environment are already refused by the compiler (`bynk.event.queue_name_collision`).
 pub(crate) fn event_queue_name_problem(
     resources: &BTreeMap<String, Resources>,
     environment: &str,
@@ -331,18 +328,6 @@ pub(crate) fn event_queue_name_problem(
             return Some(format!(
                 "the event queue `{queue}` of `{worker}` cannot be created in environment `{environment}`: the environment's name is too long to fit in Cloudflare's 63 characters with the queue's; use an environment name of at most {} characters",
                 bynk_project::environment::EVENT_QUEUE_ENVIRONMENT_MAX
-            ));
-        }
-        let routes: Vec<&str> = declared
-            .event_queues
-            .iter()
-            .map(String::as_str)
-            .filter(|queue| reserved_queue_prefix(queue) == Some(EVENT_QUEUE_PREFIX))
-            .collect();
-        if let Some((queue, taken)) = event_queue_misroutes(&routes, environment).first() {
-            return Some(format!(
-                "in environment `{environment}`, `{worker}`'s event queue `{}` would be read as `{taken}`'s, so its events would reach the wrong subscriber: rename one of the two subscribing services, or deploy to another environment",
-                physical(environment, queue)
             ));
         }
     }
@@ -437,29 +422,16 @@ mod tests {
         assert_eq!(creates, 1, "{:?}", api.calls());
     }
 
-    /// An environment too long for an event queue's name, and (#4662) one in which a Worker's
-    /// entry would take one subscriber's batches for another's, are refused by the plan.
+    /// An environment too long for an event queue's name is refused by the plan.
     #[test]
-    fn an_environment_that_cannot_hold_the_event_queues_is_refused() {
+    fn an_environment_too_long_for_the_event_queues_is_refused() {
         let q = bynk_project::environment::event_queue_name("default", "shop", "OnPlaced").unwrap();
-        let hash = q[q.len() - 8..].to_string();
-        let longer = bynk_project::environment::event_queue_name(
-            "default",
-            "shop",
-            &format!("OnPlaced_{hash}_x"),
-        )
-        .unwrap();
-        let resources = BTreeMap::from([(
-            "shop".to_string(),
-            Resources::default().event_queues(&[&q, &longer]),
-        )]);
+        let resources =
+            BTreeMap::from([("shop".to_string(), Resources::default().event_queues(&[&q]))]);
         assert_eq!(event_queue_name_problem(&resources, "staging"), None);
         let long = "e".repeat(bynk_project::environment::EVENT_QUEUE_ENVIRONMENT_MAX + 1);
         let too_long = event_queue_name_problem(&resources, &long).unwrap();
         assert!(too_long.contains("too long"), "{too_long}");
-        let tail = &longer[q.len() + 1..];
-        let misrouted = event_queue_name_problem(&resources, tail).unwrap();
-        assert!(misrouted.contains("wrong subscriber"), "{misrouted}");
     }
 
     /// An orphaned event queue is pruned only with `--force`, since its backlog is not read (L6).

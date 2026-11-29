@@ -840,7 +840,6 @@ pub(crate) const RUNTIME_EXPORTS: &[(&str, &str)] = &[
     ("eraseStored", "entries"),
     ("eventEnvelopeOf", "boundary"),
     ("eventMessageBytes", "queue_signing"),
-    ("eventQueueMatches", "queue_admit"),
     ("eventQueueRoute", "queue_admit"),
     ("eventRetryDelaySeconds", "queue_admit"),
     ("expireSessionCookie", "session"),

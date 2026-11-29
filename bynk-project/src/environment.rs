@@ -158,53 +158,32 @@ pub fn qualify_event_queue(environment: &str, default_name: &str) -> Option<Stri
     Some(format!("{prefix}{slug}-{hash}-{environment}"))
 }
 
-/// Whether `received`, the name of the queue a batch came from, is the event queue whose
-/// `default` name is `default_name` in some environment: `default_name` itself, or
-/// [`qualify_event_queue`] of it for the environment `received` ends in. A Worker is built once
-/// for every environment, so its queue entry routes with this rather than by a prefix, which
-/// would also take a longer queue's name (#4662). Every `-<hash>-` in `received` is tried as
-/// the start of the environment, since a slug or an environment name may contain the hash.
-pub fn event_queue_matches(default_name: &str, received: &str) -> bool {
-    if received == default_name {
-        return true;
-    }
-    let Some((_, _, hash)) = event_queue_parts(default_name) else {
-        return false;
-    };
-    let marker = format!("-{hash}-");
-    received.match_indices(&marker).any(|(at, _)| {
-        let environment = &received[at + marker.len()..];
-        !environment.is_empty()
-            && qualify_event_queue(environment, default_name).as_deref() == Some(received)
-    })
-}
+/// The name of the variable `bynk deploy` writes into a Worker's `[env.<name>]` block: the
+/// environment it is deployed to. A Worker is built once for every environment, so its queue
+/// entry reads its environment from here, never from the name of the queue a batch came from.
+/// Absent or empty means `default`.
+pub const ENVIRONMENT_VAR: &str = "__BYNK_ENVIRONMENT";
 
-/// The route a batch from queue `received` belongs to, among the default names `routes` of the
-/// event queues one Worker consumes: of those [`event_queue_matches`] takes, the longest. A
-/// name can be one queue's in an environment and also a longer queue's in another (a service
-/// `OnPlaced_<hash>_x` beside `OnPlaced`, #4662), and the longer is the closer reading. The
-/// deploy refuses an environment in which this would pick the wrong route
-/// ([`event_queue_misroutes`]).
-pub fn event_queue_route<'a>(routes: &[&'a str], received: &str) -> Option<&'a str> {
+/// The route a batch from queue `received` belongs to, among the `default` names `routes` of the
+/// event queues one Worker consumes, deployed to `environment`: the one whose name there
+/// ([`qualify_event_queue`]) is exactly `received`, or `None`. Never a prefix match, which would
+/// also take a longer queue's name (#4662). Two routes cannot share a name in one environment:
+/// `bynk.event.queue_name_collision` refuses that for every slug budget, so for every
+/// environment ([`event_queue_collisions`]).
+pub fn event_queue_route<'a>(
+    routes: &[&'a str],
+    received: &str,
+    environment: &str,
+) -> Option<&'a str> {
+    let environment = if environment.is_empty() {
+        "default"
+    } else {
+        environment
+    };
     routes
         .iter()
         .copied()
-        .filter(|route| event_queue_matches(route, received))
-        .max_by_key(|route| route.len())
-}
-
-/// The pairs `(queue, taken by)` of the event queues `routes` (one Worker's default names) whose
-/// deployed name in `environment` [`event_queue_route`] gives to another route. Empty for every
-/// project but a contrived one; the deploy refuses the environment when it is not.
-pub fn event_queue_misroutes<'a>(routes: &[&'a str], environment: &str) -> Vec<(&'a str, &'a str)> {
-    routes
-        .iter()
-        .filter_map(|route| {
-            let deployed = qualify_event_queue(environment, route)?;
-            let taken = event_queue_route(routes, &deployed)?;
-            (taken != *route).then_some((*route, taken))
-        })
-        .collect()
+        .find(|route| qualify_event_queue(environment, route).as_deref() == Some(received))
 }
 
 /// A default-environment event queue name's prefix, slug and hash, or `None` when it is not
@@ -322,67 +301,60 @@ mod tests {
     fn the_event_queue_routing_vectors_hold() {
         let q = "bynk-ev-shop-onplaced-0123abcd";
         let longer = "bynk-ev-shop-onplaced-0123abcd-x-89abcdef";
+        let long = "bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbb-0123abcd";
         assert_eq!(
             qualify_event_queue("staging", q).as_deref(),
             Some("bynk-ev-shop-onplaced-0123abcd-staging")
         );
         // The slug is cut to the environment's budget, and a `-` it ends on is dropped.
         assert_eq!(
-            qualify_event_queue(
-                "staging",
-                "bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbb-0123abcd"
-            )
-            .as_deref(),
+            qualify_event_queue("staging", long).as_deref(),
             Some("bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-0123abcd-staging")
         );
-        assert!(event_queue_matches(
-            "bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbb-0123abcd",
-            "bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-0123abcd-staging"
-        ));
-        assert_eq!(event_queue_route(&[q, longer], longer), Some(longer));
+        let routes = [q, longer];
+        assert_eq!(event_queue_route(&routes, longer, "default"), Some(longer));
+        assert_eq!(event_queue_route(&routes, longer, ""), Some(longer));
+        assert_eq!(event_queue_route(&routes, q, "default"), Some(q));
+        // #4662: `longer` is `q`'s name in an environment called `x-89abcdef`, but a Worker in
+        // `default` routes it to its own service.
         assert_eq!(
-            event_queue_route(&[q, longer], "bynk-ev-shop-onplaced-0123abcd-prod"),
-            Some(q)
+            qualify_event_queue("x-89abcdef", q).as_deref(),
+            Some(longer)
         );
         assert_eq!(
-            event_queue_route(&[q, longer], "bynk-ev-shop-onplaced-0123abcdx"),
+            event_queue_route(&routes, "bynk-ev-shop-onplaced-0123abcd-prod", "prod"),
+            Some(q)
+        );
+        // A name nothing is deployed under in the Worker's environment routes nowhere.
+        assert_eq!(
+            event_queue_route(&routes, "bynk-ev-shop-onplaced-0123abcd-prod", "staging"),
+            None
+        );
+        assert_eq!(
+            event_queue_route(&routes, "bynk-ev-shop-onplaced-0123abcdx", "default"),
             None
         );
     }
 
-    /// #4662: a queue entry takes an event queue's own deployed names and no other, even when a
-    /// second service's queue name starts with the first's followed by `-`.
+    /// #4662: a second service's queue whose default name starts with the first's and a `-` is
+    /// routed to that second service, in every environment.
     #[test]
-    fn an_event_queue_matches_only_its_own_deployed_names() {
+    fn an_event_queue_routes_only_its_own_deployed_names() {
         let q = event_queue_name("default", "shop", "OnPlaced").unwrap();
         let hash = &q[q.len() - 8..];
         let longer = event_queue_name("default", "shop", &format!("OnPlaced_{hash}_x")).unwrap();
         assert!(longer.starts_with(&format!("{q}-")));
-        assert!(event_queue_matches(&q, &q));
-        for environment in ["staging", "x", &format!("{hash}-{hash}")] {
-            let deployed = qualify_event_queue(environment, &q).unwrap();
-            assert!(event_queue_matches(&q, &deployed), "{deployed}");
-        }
-        // `longer` is also `q`'s name in an environment called `x-<hash>`: the route is the
-        // longer queue, and each queue's own name in a real environment routes to itself.
-        assert!(event_queue_matches(&q, &longer));
         let routes = [q.as_str(), longer.as_str()];
-        assert_eq!(event_queue_route(&routes, &longer), Some(longer.as_str()));
         for environment in ["default", "staging", "production"] {
-            assert!(
-                event_queue_misroutes(&routes, environment).is_empty(),
-                "{environment}"
-            );
+            for route in routes {
+                let deployed = qualify_event_queue(environment, route).unwrap();
+                assert_eq!(
+                    event_queue_route(&routes, &deployed, environment),
+                    Some(route),
+                    "{deployed} in {environment}"
+                );
+            }
         }
-        // An environment whose name makes `q`'s queue read as `longer`'s is refused.
-        let tail = &longer[q.len() + 1..];
-        assert_eq!(
-            event_queue_misroutes(&routes, tail),
-            vec![(q.as_str(), longer.as_str())]
-        );
-        assert!(!event_queue_matches(&q, &format!("{q}x")));
-        assert!(!event_queue_matches(&q, &format!("{q}-")));
-        assert!(!event_queue_matches("jobs", "jobs-staging"));
     }
 
     #[test]

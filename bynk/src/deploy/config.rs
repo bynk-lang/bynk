@@ -2267,6 +2267,15 @@ dead_letter_queue = "outbound-email-dlq"
             consumer["dead_letter_queue"].as_str(),
             bynk_project::environment::qualify_event_queue("staging", &dl).as_deref()
         );
+        // The Worker is told its environment, so its entry routes the queue's exact name there.
+        assert_eq!(
+            doc["env"]["staging"]["vars"]["__BYNK_ENVIRONMENT"].as_str(),
+            Some("staging")
+        );
+        // A Worker with no event queue is told nothing.
+        let plain = "name = \"shop\"\n\n[[queues.consumers]]\nqueue = \"jobs\"\n";
+        let out = environment_block(plain, "staging", &kv_ids(&[]), &BTreeSet::new()).unwrap();
+        assert!(!out.contains("__BYNK_ENVIRONMENT"), "{out}");
     }
 
     #[test]
