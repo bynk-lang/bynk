@@ -849,6 +849,46 @@ pub(crate) mod tests {
         (base, seen)
     }
 
+    /// #4680: a GraphQL answer is an error unless it has `data` and no `errors`. GraphQL reports a
+    /// token without the permission as HTTP 200 with `errors`, and that must not read as "no rows".
+    #[test]
+    fn a_graphql_answer_with_errors_or_without_data_is_an_error() {
+        let (base, seen) = answering_in_turn(&[
+            (
+                200,
+                r#"{"data":null,"errors":[{"message":"not authorized"}]}"#,
+            ),
+            (
+                200,
+                r#"{"data":{"viewer":{}},"errors":[{"message":"partial"}]}"#,
+            ),
+            (200, r#"{"data":null,"errors":null}"#),
+            (200, r#"{"errors":null}"#),
+            (403, r#"{"data":{"viewer":{}},"errors":null}"#),
+            (200, r#"{"data":{"viewer":{"accounts":[]}},"errors":null}"#),
+            (200, r#"{"data":{"viewer":{"accounts":[]}}}"#),
+        ]);
+        let client = rest(base);
+        let ask = || {
+            client.graphql(
+                "query { viewer { accounts { x } } }",
+                &serde_json::json!({}),
+            )
+        };
+        let denied = ask().unwrap_err();
+        assert!(denied.to_string().contains("not authorized"), "{denied}");
+        assert!(ask().is_err(), "a 200 with errors, even beside data");
+        assert!(ask().is_err(), "data: null");
+        assert!(ask().is_err(), "no data");
+        assert!(ask().is_err(), "a non-2xx status");
+        assert!(
+            ask().unwrap().to_string().contains("accounts"),
+            "errors: null is clean"
+        );
+        assert!(ask().is_ok(), "no errors key at all is clean");
+        assert_eq!(seen.join().unwrap()[0], "POST /graphql");
+    }
+
     /// A create answered `201 Created` with `success: true` (Vectorize's index create, #4056)
     /// succeeded; a 2xx whose body says it failed still did not.
     #[test]

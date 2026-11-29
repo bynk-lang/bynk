@@ -657,7 +657,11 @@ pub(crate) fn backlog_verdict(
                 false
             }
         }
-        Ok(_) => {
+        Ok(None) => {
+            notes.push(format!("the {noun} `{name}` is no longer on the account"));
+            true
+        }
+        Ok(Some(_)) => {
             notes.push(format!(
                 "the {noun} `{name}` had no backlog in the last {window} minutes (approximate)"
             ));
@@ -670,9 +674,30 @@ pub(crate) fn backlog_verdict(
             true
         }
         Err(e) => {
+            // The permission is named only when the answer looks like a refusal of the token: a
+            // transport error or a 5xx is no reason to change a token that is fine.
+            let text = e.to_string();
+            let lower = text.to_ascii_lowercase();
+            let hint = if e.is_denied()
+                || [
+                    "authoriz",
+                    "authoris",
+                    "permission",
+                    "forbidden",
+                    "unauthenticated",
+                ]
+                .iter()
+                .any(|word| lower.contains(word))
+            {
+                format!(
+                    "; reading it needs an API token with \"{}\"",
+                    Purpose::Analytics.permission()
+                )
+            } else {
+                String::new()
+            };
             refused.push(format!(
-                "the backlog of the {noun} `{name}` could not be read ({e}), so whether it holds {undone} is not known and it was not deleted; reading it needs an API token with \"{}\"; run `{command}` to delete it regardless",
-                Purpose::Analytics.permission()
+                "the backlog of the {noun} `{name}` could not be read ({e}), so whether it holds {undone} is not known and it was not deleted{hint}; run `{command}` to delete it regardless"
             ));
             false
         }
@@ -815,6 +840,40 @@ mod tests {
         assert_eq!(vetted.queues, ["jobs"]);
         assert!(refused.is_empty());
         assert!(notes[0].contains("could not be read"), "{notes:?}");
+    }
+
+    /// bynk-bot's review of #4691: the token's permission is named only for an answer that looks
+    /// like a refusal of it, and a queue gone from the account is not "had no backlog".
+    #[test]
+    fn the_permission_is_named_only_for_a_refusal_and_a_vanished_queue_says_so() {
+        let orphans = Orphans {
+            queues: vec!["jobs".to_string()],
+            ..Orphans::default()
+        };
+        let api = Recording::new(|op: &Op<'_>| match op {
+            Op::QueueBacklog { .. } => Err(crate::cloudflare::RestError::answered(
+                "POST",
+                "/graphql",
+                503,
+                r#"[{"message":"upstream unavailable"}]"#,
+            )),
+            other => panic!("vetting reads only backlogs, not {other:?}"),
+        });
+        let (_, refused, _) = vet_orphan_queue_backlog(&api, "default", &orphans, false);
+        assert!(refused[0].contains("could not be read"), "{}", refused[0]);
+        assert!(
+            !refused[0].contains("Account Analytics"),
+            "a 503 is no reason to change the token: {}",
+            refused[0]
+        );
+        let gone = Recording::new(|op: &Op<'_>| match op {
+            Op::QueueBacklog { .. } => Ok::<_, CloudflareError>("absent".to_string()),
+            other => panic!("vetting reads only backlogs, not {other:?}"),
+        });
+        let (vetted, refused, notes) = vet_orphan_queue_backlog(&gone, "default", &orphans, false);
+        assert_eq!(vetted.queues, ["jobs"]);
+        assert!(refused.is_empty());
+        assert!(notes[0].contains("no longer on the account"), "{notes:?}");
     }
 
     /// #4661: queues `jobs` and `jobs-staging` in one Worker (one context, or two contexts of a

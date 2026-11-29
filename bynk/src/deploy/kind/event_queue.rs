@@ -22,7 +22,9 @@ use super::*;
 use crate::cloudflare::rest::queues::{
     EVENT_QUEUE_RETENTION_SECONDS, FREE_PLAN_EVENT_QUEUE_RETENTION_SECONDS, RETENTION_OUT_OF_RANGE,
 };
-use bynk_project::environment::{EVENT_QUEUE_PREFIX, qualify_event_queue, reserved_queue_prefix};
+use bynk_project::environment::{
+    EVENT_DEAD_LETTER_PREFIX, EVENT_QUEUE_PREFIX, qualify_event_queue, reserved_queue_prefix,
+};
 
 /// The event queue kind.
 pub(crate) struct EventQueue;
@@ -529,6 +531,28 @@ pub(crate) fn vet_event_queue_backlog(
             &mut notes,
         )
     });
+    // A kept delivery queue keeps its dead-letter queue: events that run out of retries while it
+    // drains are headed for it, so deleting it now would lose them (bynk-bot's review of #4691).
+    let kept: BTreeSet<&str> = orphans
+        .event_queues
+        .iter()
+        .filter(|queue| !vetted.event_queues.contains(queue))
+        .filter_map(|queue| queue.strip_prefix(EVENT_QUEUE_PREFIX))
+        .collect();
+    vetted.event_queues.retain(|queue| {
+        let Some(rest) = queue.strip_prefix(EVENT_DEAD_LETTER_PREFIX) else {
+            return true;
+        };
+        if !kept.contains(rest) {
+            return true;
+        }
+        refused.push(format!(
+            "the event dead-letter queue `{}` was kept because its delivery queue `{}` was: events that run out of retries while it drains are headed for it",
+            physical(environment, queue),
+            physical(environment, &format!("{EVENT_QUEUE_PREFIX}{rest}"))
+        ));
+        false
+    });
     (vetted, refused, notes)
 }
 
@@ -719,6 +743,41 @@ mod tests {
         assert!(
             notes.iter().any(|n| n.contains("deleting it anyway")),
             "{notes:?}"
+        );
+    }
+
+    /// bynk-bot's review of #4691: a delivery queue kept for its backlog keeps its dead-letter
+    /// queue too, and a dead-letter queue of an idle delivery queue is still deleted.
+    #[test]
+    fn a_kept_delivery_queue_keeps_its_dead_letter_queue() {
+        let api = Recording::new(|op: &Op<'_>| match op {
+            Op::QueueBacklog { name } if name.starts_with("bynk-ev-shop-busy-") => {
+                Ok::<_, CloudflareError>("1 7".to_string())
+            }
+            Op::QueueBacklog { .. } => Ok(String::new()),
+            other => panic!("vetting reads only backlogs, not {other:?}"),
+        });
+        let orphans = Orphans {
+            event_queues: names(&[
+                "bynk-ev-shop-busy-0123abcd",
+                "bynk-dl-shop-busy-0123abcd",
+                "bynk-ev-shop-idle-0123abcd",
+                "bynk-dl-shop-idle-0123abcd",
+            ]),
+            ..Orphans::default()
+        };
+        let (vetted, refused, _) = vet_event_queue_backlog(&api, "default", &orphans, false);
+        assert_eq!(
+            vetted.event_queues,
+            ["bynk-ev-shop-idle-0123abcd", "bynk-dl-shop-idle-0123abcd"]
+        );
+        assert_eq!(refused.len(), 2, "{refused:?}");
+        assert!(
+            refused
+                .iter()
+                .any(|r| r.contains("dead-letter queue")
+                    && r.contains("`bynk-dl-shop-busy-0123abcd`")),
+            "{refused:?}"
         );
     }
 
