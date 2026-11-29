@@ -60,6 +60,7 @@ const MODULES = [
   "queue",
   "queue_signing",
   "queue_admit",
+  "event_send",
   "email",
   "postgres",
   "mysql",

@@ -3,9 +3,7 @@
 //!
 //! Each workerd smoke runs `npx -y <spec> dev`, and they do it concurrently:
 //! `events_boundary_workerd.rs`'s two tests run on two threads under
-//! `cargo test`, nextest runs every test as its own process in one pool, and
-//! `events_ordering_workerd.rs` starts two workers at once inside a single
-//! test. Concurrent `npx -y <spec>` invocations all resolve to the SAME
+//! `cargo test`, and nextest runs every test as its own process in one pool. Concurrent `npx -y <spec>` invocations all resolve to the SAME
 //! `~/.npm/_npx/<hash>` directory — the hash is of the package spec, not the
 //! argv — and npm does not lock it. On a cold cache they race: the v0.245.0
 //! release run had npm tear down its own half-extracted tree (`ENOTEMPTY` on

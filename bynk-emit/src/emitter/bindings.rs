@@ -23,7 +23,6 @@ use bynk_project::worker_layout::WorkerLayout;
 pub use bynk_check::worker_bindings::{BindingSource, WorkerBinding};
 
 use super::compose::{ComposePlan, ComposeUnit};
-use super::wrangler::EVENTS_FANOUT_CLASS_NAME;
 
 /// Every binding of every Worker in a build.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -112,18 +111,12 @@ fn context_bindings(
     table: &UnitTable,
     plan: &ComposePlan,
 ) -> Vec<WorkerBinding> {
-    // A Worker holds a Service Binding to each context it calls, and to each
-    // context subscribing to an event it publishes (Events track, slice 0,
-    // spine #936, ADR 0284): the reverse direction of an ordinary `consumes`
-    // edge, which nothing upstream gives the publisher. #1961: a consumed
+    // A Worker holds a Service Binding to each context it calls. #1961: a consumed
     // context is bound only when called, never merely for being consumed, or a
-    // subscriber and its publisher would bind each other.
+    // subscriber and its publisher would bind each other. A publisher holds no binding to its
+    // subscribers: it sends to their event queues (#3898 slice 4b), so a subscriber that calls its
+    // publisher is no cycle.
     let mut targets: Vec<String> = unit.called.clone();
-    targets.extend(
-        plan.events
-            .published_by(name)
-            .flat_map(|(_, subs)| subs.iter().map(|s| s.context.clone())),
-    );
     targets.sort();
     targets.dedup();
     let agents: Vec<String> = table.agents.keys().cloned().collect();
@@ -166,14 +159,7 @@ fn context_bindings(
         .iter()
         .map(|c| singleton_binding(c))
         .collect();
-    let mut bindings = ordered(
-        &agents,
-        &targets,
-        unit.bare_kv,
-        instances,
-        singletons,
-        unit.publishes,
-    );
+    let mut bindings = ordered(&agents, &targets, unit.bare_kv, instances, singletons);
     // #3819: an agent's `@jurisdiction` rides its binding to `deploy`, which records it per class.
     for binding in &mut bindings {
         if let BindingSource::Agent {
@@ -217,11 +203,16 @@ pub(super) fn dead_letter_producer(consumed: &str, dead_letter: String) -> Worke
 pub(super) fn event_queue_producer(
     binding: String,
     queue: String,
-    signs_to: String,
+    (signs_to, publisher, event): (String, String, String),
 ) -> WorkerBinding {
     WorkerBinding {
         name: binding,
-        source: BindingSource::EventQueueProducer { queue, signs_to },
+        source: BindingSource::EventQueueProducer {
+            queue,
+            signs_to,
+            publisher,
+            event,
+        },
     }
 }
 
@@ -329,7 +320,6 @@ fn ordered(
     bare_kv: bool,
     instances: Vec<WorkerBinding>,
     singletons: Vec<WorkerBinding>,
-    publishes: bool,
 ) -> Vec<WorkerBinding> {
     let mut targets: Vec<&String> = targets.iter().collect();
     targets.sort();
@@ -340,17 +330,11 @@ fn ordered(
     }
     bindings.extend(instances);
     bindings.extend(singletons);
-    // Events track, slice 0 (spine #936, ADR 0284): a context whose handlers
-    // emit gets its own fan-out DO among the agents', in the order of the
-    // class names. Sources by provenance, not by name: an agent that happened
-    // to share the fan-out's class name is still an agent.
+    // Agents' Durable Object bindings, in the order of the class names.
     let mut objects: Vec<(&str, WorkerBinding)> = agents
         .iter()
         .map(|class_name| (class_name.as_str(), agent_binding(class_name)))
         .collect();
-    if publishes {
-        objects.push((EVENTS_FANOUT_CLASS_NAME, events_fanout_binding()));
-    }
     objects.sort_by(|a, b| a.0.cmp(b.0));
     bindings.extend(objects.into_iter().map(|(_, binding)| binding));
     // Stable, so inside a rank the input's order stands: services by target,
@@ -398,7 +382,7 @@ fn rank(source: &BindingSource) -> u8 {
         // #3300: the one-per-Worker bindings.
         BindingSource::Singleton { .. } => 16,
         // The agents' Durable Objects and the events fan-out, by class name.
-        BindingSource::Agent { .. } | BindingSource::EventsFanout { .. } => 17,
+        BindingSource::Agent { .. } => 17,
     }
 }
 
@@ -451,16 +435,6 @@ pub(crate) fn agent_binding(class_name: &str) -> WorkerBinding {
         source: BindingSource::Agent {
             class_name: class_name.to_string(),
             jurisdiction: None,
-        },
-    }
-}
-
-/// The Durable Object binding of the events fan-out class.
-pub(crate) fn events_fanout_binding() -> WorkerBinding {
-    WorkerBinding {
-        name: agent_binding_name(EVENTS_FANOUT_CLASS_NAME),
-        source: BindingSource::EventsFanout {
-            class_name: EVENTS_FANOUT_CLASS_NAME.to_string(),
         },
     }
 }
@@ -578,12 +552,6 @@ mod tests {
         c.to_string()
     }
 
-    /// The fan-out's binding name, which its class name (`__BynkEventsFanout`)
-    /// gives a leading `___`.
-    fn fanout() -> String {
-        events_fanout_binding().name
-    }
-
     #[test]
     fn services_are_in_target_order_and_before_everything_else() {
         let bindings = ordered(
@@ -592,7 +560,6 @@ mod tests {
             true,
             vec![],
             vec![],
-            false,
         );
         assert_eq!(
             names(&bindings),
@@ -722,7 +689,6 @@ mod tests {
             true,
             instances,
             vec![singleton_binding("Version")],
-            true,
         );
         assert_eq!(
             names(&bindings),
@@ -749,27 +715,8 @@ mod tests {
                 "CF_VERSION_METADATA",
                 "ALPHA",
                 "ZED",
-                fanout().as_str(),
             ]
         );
-    }
-
-    #[test]
-    fn an_agent_sharing_the_fanout_class_name_is_still_an_agent() {
-        let bindings = ordered(
-            &[cap(EVENTS_FANOUT_CLASS_NAME)],
-            &[],
-            false,
-            vec![],
-            vec![],
-            true,
-        );
-        assert_eq!(bindings.len(), 2);
-        assert!(matches!(bindings[0].source, BindingSource::Agent { .. }));
-        assert!(matches!(
-            bindings[1].source,
-            BindingSource::EventsFanout { .. }
-        ));
     }
 
     /// #1950: the handler projection is drawn from the Worker's own list, each
@@ -783,7 +730,6 @@ mod tests {
             true,
             vec![],
             vec![],
-            true,
         );
         let handler = handler_bindings(&[cap("shop.payment")], &[cap("OrderEntity")]);
         assert_eq!(names(&handler), ["SHOP_PAYMENT", "ORDER_ENTITY"]);
@@ -796,7 +742,7 @@ mod tests {
     /// one is paired with the earlier.
     #[test]
     fn a_shared_name_pairs_the_later_binding_with_the_earlier() {
-        let bindings = ordered(&[], &[cap("kv")], true, vec![], vec![], false);
+        let bindings = ordered(&[], &[cap("kv")], true, vec![], vec![]);
         let duplicates = bynk_check::worker_bindings::duplicate_bindings(&bindings);
         assert_eq!(duplicates.len(), 1);
         let (earlier, later) = duplicates[0];
@@ -872,7 +818,6 @@ mod tests {
                 "KV",
                 bynk_check::d1_migrations::IDEMPOTENCY_BINDING,
                 "CF_VERSION_METADATA",
-                fanout().as_str(),
             ]
         );
         assert!(model.of("billing").is_empty());
@@ -882,7 +827,7 @@ mod tests {
     }
 
     #[test]
-    fn an_event_subscriber_is_bound_by_its_publisher() {
+    fn a_publisher_binds_its_subscribers_queue_and_not_the_subscriber() {
         let mut plan = plan_with(vec![
             ("shop", context(|f| f.publishes = true)),
             ("audit", context(|_| {})),
@@ -901,15 +846,12 @@ mod tests {
         ]
         .into();
         let model = WorkerBindings::derive(&plan, &tables, &WorkerLayout::identity());
-        // #3898 (4a): and the publisher holds a producer binding to the subscriber's event queue.
+        // #3898 (4b): the publisher holds a producer binding to the subscriber's event queue and no
+        // Service Binding to the subscriber, so a subscriber that calls its publisher is no cycle.
         let queue =
             bynk_project::environment::event_queue_name("default", &cap("audit"), "Audit").unwrap();
         let producer = super::super::event_queues::event_producer_binding(&queue);
-        assert_eq!(
-            names(model.of("shop")),
-            ["AUDIT", producer.as_str(), fanout().as_str()]
-        );
-        // The reverse direction is not bound: a cycle no upload order satisfies.
+        assert_eq!(names(model.of("shop")), [producer.as_str()]);
         assert!(model.of("audit").is_empty());
     }
 

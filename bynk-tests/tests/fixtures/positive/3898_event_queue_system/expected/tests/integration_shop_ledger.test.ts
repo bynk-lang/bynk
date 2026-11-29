@@ -21,7 +21,6 @@ function __buildHarness() {
   const env___ns_shop_books: any = {};
   env___ns_shop_ledger.__bynkClock = __bynkClock;
   env___ns_shop_ledger.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
-  env___ns_shop_ledger.BYNK_CALL_FROM_SHOP__ORDER = "bynk-local-call-key";
   env___ns_shop_ledger.BYNK_CALL_TO_SHOP__BOOKS = "bynk-local-call-key";
   env___ns_shop_ledger.SHOP_BOOKS = { fetch: (req: globalThis.Request) => worker___ns_shop_books.fetch(req, env___ns_shop_books) } as __ServiceBinding;
   env___ns_shop_ledger.__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONPLACED_E91037E4 = __makeIntegrationQueue();
@@ -30,8 +29,6 @@ function __buildHarness() {
   env___ns_shop_ledger.D1_IDEMPOTENCY = __makeIntegrationD1([["0001_idempotency_claims.sql", "CREATE TABLE idempotency_claims (\n  key TEXT PRIMARY KEY NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nCREATE INDEX idempotency_claims_expires_at ON idempotency_claims (expires_at);\n"], ["0002_idempotency_values.sql", "CREATE TABLE idempotency_values (\n  key TEXT PRIMARY KEY NOT NULL,\n  value TEXT NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nCREATE INDEX idempotency_values_expires_at ON idempotency_values (expires_at);\n"]]);
   env___ns_shop_order.__bynkClock = __bynkClock;
   env___ns_shop_order.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
-  env___ns_shop_order.BYNK_CALL_TO_SHOP__LEDGER = "bynk-local-call-key";
-  env___ns_shop_order.SHOP_LEDGER = { fetch: (req: globalThis.Request) => worker___ns_shop_ledger.fetch(req, env___ns_shop_ledger) } as __ServiceBinding;
   env___ns_shop_books.__bynkClock = __bynkClock;
   env___ns_shop_books.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_shop_books.BYNK_CALL_FROM_SHOP__LEDGER = "bynk-local-call-key";
@@ -54,14 +51,17 @@ function __makeHarness() {
 <<bynk-shared: testing/queue_signer>>
 async function __sysdrive_event_OnPlaced(payload: any, envelope?: any) {
   const __h = __makeHarness();
+  __h.env___ns_shop_ledger.BYNK_CALL_FROM_SHOP__ORDER = "bynk-local-call-key";
   return __bynkDeliverEvent(__h.env___ns_shop_ledger, "shop.order", "bynk-ev-shop-ledger-onplaced-e91037e4", "Placed", 1, __ns_shop_ledger.__serialise_Placed(payload), envelope, (batch, exec) => worker___ns_shop_ledger.queue(batch, __h.env___ns_shop_ledger));
 }
 async function __sysdrive_event_OnPlaced_e91037e4_x(payload: any, envelope?: any) {
   const __h = __makeHarness();
+  __h.env___ns_shop_ledger.BYNK_CALL_FROM_SHOP__ORDER = "bynk-local-call-key";
   return __bynkDeliverEvent(__h.env___ns_shop_ledger, "shop.order", "bynk-ev-shop-ledger-onplaced-e91037e4-x-5c6ab29c", "Placed", 1, __ns_shop_ledger.__serialise_Placed(payload), envelope, (batch, exec) => worker___ns_shop_ledger.queue(batch, __h.env___ns_shop_ledger));
 }
 async function __sysdrive_event_OnRush(payload: any, envelope?: any) {
   const __h = __makeHarness();
+  __h.env___ns_shop_ledger.BYNK_CALL_FROM_SHOP__ORDER = "bynk-local-call-key";
   return __bynkDeliverEvent(__h.env___ns_shop_ledger, "shop.order", "bynk-ev-shop-ledger-onrush-dc06ce69", "Placed", 1, __ns_shop_ledger.__serialise_Placed(payload), envelope, (batch, exec) => worker___ns_shop_ledger.queue(batch, __h.env___ns_shop_ledger));
 }
 

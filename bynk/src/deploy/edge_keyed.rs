@@ -78,6 +78,13 @@ pub(crate) fn rekey_wanted(lock: &DeployLock, environment: &str, edge: &Edge) ->
 /// What a run records of the edge keys `worker` holds once its secrets have landed: a key set
 /// (`Set`) is now shared with the other end; a kept key is recorded only if nothing was, which
 /// adopts a ledger from before this record without ever hiding a difference.
+///
+/// Records outlive the Worker they describe, on purpose (#4713): a record says a secret on that
+/// Worker's script was last keyed against another Worker, and bynk never deletes an edge secret, so
+/// a dissolved source keeps its secret (and stays live on its commit version, and a later move
+/// back pushes to the same script). Forgetting the record would forget a fact that is still true,
+/// and a move that brings both ends back in one run would keep two keys that no longer match. A
+/// stale record costs at most one extra re-key; a missing one can cost a 401.
 pub(crate) fn record(
     lock: &mut DeployLock,
     environment: &str,

@@ -171,6 +171,14 @@ pub const CALL_FROM_BYNK_DEV: &str = "BYNK_CALL_FROM_BYNK__DEV";
 pub const CONTAINERS_UNAVAILABLE: &str = "BYNK_CONTAINERS_UNAVAILABLE";
 /// The binding name of `bynk dev`'s agent-inspection registry.
 pub const INSPECT_REGISTRY: &str = "__BYNK_INSPECT_REGISTRY";
+
+/// #3898 (4b): the `[vars]` entry that carries a publisher Worker's routing table, as JSON, to the
+/// runtime's `sendEvents`: each publishing context's events and the subscriber queues each goes to.
+pub const EVENT_ROUTES: &str = "__BYNK_EVENT_ROUTES";
+
+/// #3898 (4b): the prefix of the producer binding a publisher Worker holds to one subscriber's event
+/// queue; the rest is the queue's name, upper-cased with `-` written `_`.
+pub const EVENT_QUEUE_BINDING_PREFIX: &str = "__BYNK_EVQ_";
 /// #3898 (3c): the `[env.<name>]` var naming the environment a Worker that consumes an event
 /// queue is deployed to, which its queue entry routes event-queue batches by.
 pub const ENVIRONMENT: &str = "__BYNK_ENVIRONMENT";
@@ -381,6 +389,20 @@ pub const PROTOCOL: &[Entry] = &[
         &[runtime("inspect.ts")],
     ),
     worker(
+        EVENT_ROUTES,
+        Carrier::WorkerVar,
+        Shape::Exact,
+        "bynk-emit::emitter::wrangler",
+        &[runtime("event_send.ts")],
+    ),
+    worker(
+        EVENT_QUEUE_BINDING_PREFIX,
+        Carrier::Binding,
+        Shape::Prefix { members: &[] },
+        "bynk-emit::emitter::event_queues",
+        &[runtime("event_send.ts")],
+    ),
+    worker(
         ENVIRONMENT,
         Carrier::WorkerVar,
         Shape::Exact,
@@ -424,15 +446,15 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn the_protocol_has_twenty_four_keys_and_twenty_eight_names_a_reader_spells() {
-        assert_eq!(PROTOCOL.len(), 24);
+    fn the_protocol_has_twenty_six_keys_and_thirty_names_a_reader_spells() {
+        assert_eq!(PROTOCOL.len(), 26);
         // `BYNK_DEV_ACK_` is a family of five fixed members, so the keys come to
-        // 28 names a reader spells. The prefix itself is a token, not a name, and
+        // 30 names a reader spells. The prefix itself is a token, not a name, and
         // `BYNK_CALL_FROM_BYNK__DEV` is derived from its prefix at run time.
         let spelt = all_names()
             .filter(|n| *n != DEV_ACK_PREFIX && *n != CALL_FROM_BYNK_DEV)
             .count();
-        assert_eq!(spelt, 28);
+        assert_eq!(spelt, 30);
     }
 
     #[test]

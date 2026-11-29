@@ -6160,6 +6160,10 @@
           "named": true
         },
         {
+          "type": "html_text",
+          "named": true
+        },
+        {
           "type": "string_body",
           "named": true
         },
@@ -15505,6 +15509,10 @@
   {
     "type": "html\"\"\"",
     "named": false
+  },
+  {
+    "type": "html_text",
+    "named": true
   },
   {
     "type": "http",

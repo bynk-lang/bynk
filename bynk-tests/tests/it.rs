@@ -317,8 +317,6 @@ mod system {
     mod adapter_flattened_capability_stub_behaviour;
     #[path = "agent_move_forward_workerd.rs"]
     mod agent_move_forward_workerd;
-    #[path = "agent_serialise_workerd.rs"]
-    mod agent_serialise_workerd;
     #[path = "agent_state_schema_lock.rs"]
     mod agent_state_schema_lock;
     #[path = "alias_service_workerd.rs"]
@@ -409,8 +407,6 @@ mod system {
     mod events_boundary_workerd;
     #[path = "events_envelope_behaviour.rs"]
     mod events_envelope_behaviour;
-    #[path = "events_ordering_workerd.rs"]
-    mod events_ordering_workerd;
     #[path = "events_pattern_behaviour.rs"]
     mod events_pattern_behaviour;
     #[path = "events_schema_dispatch_behaviour.rs"]

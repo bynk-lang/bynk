@@ -143,7 +143,8 @@ service log {
 
 /// #1944: `Env` declares exactly the bindings `wrangler.toml` does, in
 /// the same order: services, the KV namespace, then the Durable Objects
-/// by class name, the events fan-out (`__EventsFanout`) after an agent.
+/// by class name. (A publisher with no subscriber holds no producer binding, and the events
+/// fan-out is gone, #3898.)
 #[test]
 fn env_declares_the_wrangler_bindings_in_order() {
     let hub = "context ops.hub
@@ -184,7 +185,6 @@ service ping {
         "  DEMO_PAYMENT: __ServiceBinding;
   KV: __KVNamespace;
   LEDGER: __DurableObjectNamespace;
-  ___EVENTS_FANOUT: __DurableObjectNamespace;
 ",
         "{ts}"
     );
