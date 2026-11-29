@@ -1554,7 +1554,14 @@ before you run from another checkout.
 the move set that moves the context: each receiver is pushed forwarding as before, with nothing
 expected, and the record is closed. Once a commit can have landed, the only way out is forward:
 finish the move. A cancel needs `bynk.toml` to still ask for the move
-([#4671](https://github.com/bynk-lang/bynk/issues/4671) would lift that).
+([#4671](https://github.com/bynk-lang/bynk/issues/4671) would lift that). With no move under way
+for the context, `--cancel-move` is refused as `bynk.deploy.cancel_move_unused` whatever
+`bynk.toml` says: put the context's placement back as the live layout has it. Each receiver's
+cancel push is a new version of it. When a caller of a moving context was not yet rebound, a
+cancel can also print a note that it rotates the edge key from that caller to the receiver: the
+new key goes to the receiver alone, while the caller still calls the source and needs no key
+for the receiver. If you make the move later, that deploy keys the edge again. Nothing stops
+working.
 
 **Undoing a move** is a move back, `--move-agent` the other way, which takes the data with it.
 A finished move's source stays live on its commit version until its next push, and

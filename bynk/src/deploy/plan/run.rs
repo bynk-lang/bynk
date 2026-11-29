@@ -640,6 +640,7 @@ fn agent_gate(
     opts: &DeployOptions,
     (resources, order, groups): (&BTreeMap<String, Resources>, &[String], &GroupNames),
 ) -> Result<AgentGate, Stop> {
+    cancel_without_a_move(lock, opts)?;
     let attached = attached_workers(project_root);
     let agents = checked_agent_moves(lock, opts, resources, order, groups, &attached);
     agents.eprint();
@@ -652,6 +653,38 @@ fn agent_gate(
         });
     }
     Ok(agents)
+}
+
+/// #3565 (Scratch run, item 4): `--cancel-move` with no move under way for the context it
+/// names is refused as unused before the moves are judged. Otherwise a `bynk.toml` that still
+/// puts the context on the cancelled receiver would be met first as a move without
+/// `--move-agent` (`agent_move_refused`), which says nothing about the cancel.
+fn cancel_without_a_move(
+    lock: &crate::deploy::ledger::DeployLock,
+    opts: &DeployOptions,
+) -> Result<(), Stop> {
+    let Some(name) = &opts.cancel_move else {
+        return Ok(());
+    };
+    let under_way = lock.open_moves(&opts.environment).iter().any(|record| {
+        record
+            .moves
+            .iter()
+            .any(|m| crate::deploy::agent_move::is_named(&m.context, std::slice::from_ref(name)))
+    });
+    if under_way {
+        return Ok(());
+    }
+    let entry = Entry::new(
+        crate::deploy::agent_move::CANCEL_MOVE_UNUSED,
+        format!(
+            "`--cancel-move {name}` names no context of an agent move under way in `{}`: `bynk.deploy.lock` records none, so there is nothing to cancel. If `bynk.toml` still puts `{name}` on another Worker, put its placement back as the live layout has it, or move it with `--move-agent {name}`.",
+            opts.environment
+        ),
+    )
+    .with("name", name.as_str());
+    emsg!("bynk: error: {}", entry.line());
+    Err(Stop::refused(entry))
 }
 
 /// #3565 (D8): the move set `--cancel-move` names, a move under way, which the run cancels instead
@@ -971,4 +1004,66 @@ fn shared_with_default(
         )));
     }
     Ok(shared)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #3565 (Scratch run, item 4): `--cancel-move` with no move under way is refused as unused,
+    /// before the moves are judged, whatever `bynk.toml` still says; a move under way that moves
+    /// the context lets it through to the cancel.
+    #[test]
+    fn a_cancel_with_no_move_under_way_is_refused_as_unused_first() {
+        let opts = DeployOptions {
+            environment: "default".into(),
+            cancel_move: Some("shop.orders".into()),
+            ..DeployOptions::default()
+        };
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        let stop = cancel_without_a_move(&lock, &opts).unwrap_err();
+        assert_eq!(stop.refusals.len(), 1);
+        assert_eq!(
+            stop.refusals[0].code,
+            crate::deploy::agent_move::CANCEL_MOVE_UNUSED
+        );
+        assert!(
+            stop.refusals[0].message.contains("put its placement back"),
+            "{}",
+            stop.refusals[0].message
+        );
+        assert!(
+            cancel_without_a_move(
+                &lock,
+                &DeployOptions {
+                    cancel_move: None,
+                    ..opts.clone()
+                }
+            )
+            .is_ok()
+        );
+
+        lock.open_move(
+            "default",
+            crate::deploy::ledger::AgentMoveRecord {
+                move_id: "3f9c2a71".into(),
+                step: crate::deploy::ledger::MoveStep::Receiving,
+                started: String::new(),
+                bynk: String::new(),
+                done: Vec::new(),
+                moves: vec![crate::deploy::ledger::AgentMoveEntry {
+                    context: "shop.orders".into(),
+                    classes: vec!["Counter".into()],
+                    from_worker: "shop-orders".into(),
+                    from_script: "shop-orders".into(),
+                    to_worker: "core".into(),
+                    to_script: "core".into(),
+                }],
+                deployments: BTreeMap::new(),
+                namespaces: BTreeMap::new(),
+                committed: Vec::new(),
+            },
+        );
+        assert!(cancel_without_a_move(&lock, &opts).is_ok());
+    }
 }
