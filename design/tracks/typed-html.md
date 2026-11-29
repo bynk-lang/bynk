@@ -472,9 +472,15 @@ places (`bynk.template.conflicting_contexts`).
 
 ### 5.3 Fragment rules
 
-An `html"…"` literal starts in element text and must end there: not inside a
-tag, an attribute, a comment, or raw or RCDATA text
-(`bynk.template.fragment_unclosed_state`). So an `Html` value can never leave a
+An `html"…"` literal starts in the data state and must end in it with nothing
+pending: not inside a tag, an attribute, a comment, a doctype, CDATA, or raw or
+RCDATA text, not after `<` or `</`, and not after `<plaintext>`
+(`bynk.template.fragment_unclosed_state`). A trailing `<` or `</` counts
+because a page's tokeniser reads it as text, but the text after it in a
+composed page can complete it into a tag: `html"<"`, then `Html.text("img
+src=x onerror=alert(1) ")`, then `html">"` would make a live element out of
+text that needs no escaping. A pending character reference is allowed, since in
+the data state it decodes to text only. So an `Html` value can never leave a
 parent page in another state. Element balance is not required: `html"<ul>"` is
 a valid fragment, as the example in §4.2 needs.
 
@@ -1019,7 +1025,7 @@ otherwise it waits for the next breaking window.
 | 0 | Settle this doc; land D1–D5 (§16) | — | D1–D5 have merged with numbers, the spine's checklist links them, and this doc's status reads Settled. |
 | 1 | `Html` in `bynk.html`; the `template` declaration and `fill`; placeholder recognition (§6); the tokeniser and contexts C1–C4, C8, C10, C11, C13, C14; every refusal, foreign-content balance (§5.3), the secret refusal (§5.5); `Html` refused at a boundary; the editor reads template text; the gate | 0 | A template with C1, C2 and C3 placeholders fills and renders at unit and workerd tiers with the escapes of §5.2; each of C1–C4, C8, C10, C11, C13 and C14 has its fixture; every slice-1 code in §16.1 has a negative fixture, including `\(` that is not a placeholder, `&#92;(name)` and the three-fragment `<svg>` case; a `Secret` field is `bynk.template.secret_placeholder`; the `html5lib-tests` conformance test, the `proptest` differential and the fuzz target run in CI; the editor shows a template error at the template line; every new form needs `[unstable] allow`; the corpus survey for `Html` clashes is recorded in the PR. |
 | 2 | `Href` and its constructors; URL and code-loading attributes (C5–C7, C12); partial URLs; `<base>` | 1 | Each of C5, C6, C7 and C12 has its fixture; the `Href` property tests and the bypass corpus of §11.2 pass; `/orders/\(id)` percent-encodes; `https://\(x)`, `//x` and `/\x` prefixes are refused; `<script src>` takes only an asset; `<link rel="canonical" href>` takes an `Href`; a partial placeholder in `<script src>` is `code_loading_not_asset`; `<iframe src>` is pinned in four cases: no `sandbox` (C7), a safe literal `sandbox="allow-forms"` (C5), `sandbox="allow-scripts allow-same-origin"` (C7) and `sandbox="\(s)"` (refused); decoding a record with an `Href` field (`Json.decode`, a request parameter, a `store` field) is `bynk.html.at_boundary`. |
-| 3 | `html"…"` and `html"""…"""` literals; `Html.join`, `empty`, `text`, `unsafe`, `toString`; the fragment rule; `bynk check --unsafe-html` | 1 | The §4.2 examples compile and render; a fragment ending inside a tag is `bynk.template.fragment_unclosed_state`; `Html.unsafe` with a non-literal reason is refused and with a literal markup gets the hint; the listing prints a dependency's call site under its package; the escaper property tests are in `bynk.html`'s suite. |
+| 3 | `html"…"` and `html"""…"""` literals; `Html.join`, `empty`, `text`, `unsafe`, `toString`; the fragment rule; `bynk check --unsafe-html` | 1 | The §4.2 examples compile and render; a fragment ending inside a tag, or in `<` or `</`, is `bynk.template.fragment_unclosed_state`; `Html.unsafe` with a non-literal reason is refused and with a literal markup gets the hint; the listing prints a dependency's call site under its package; the escaper property tests are in `bynk.html`'s suite. |
 | 4 | `Page` and `PageError`, with ADR 0954's defaults; composition with `PassThrough` once it exists | 1, and #3752's `PassThrough` for the composition fixture | `Page(h)` answers 200 with `text/html; charset=utf-8`, `frame-ancestors 'none'` and a weak `ETag`; `PageError(NotFound, h)` answers 404; a user `Page` variant still compiles; once #3752 lands, `Respond(Page(h))` compiles on an `ANY` route and no expression turns a `Forwarded` into `Html` (a negative fixture). |
 | 5 | Tooling: tree-sitter, formatter, vscode-bynk, the site grammar and `site-theme`, the language server (§12) | 1; 2 and 3 for the complete set | tree-sitter and the formatter accept every form in §4 and leave `html"…"` markup unchanged; vscode-bynk highlights `html"…"`, `template` and placeholders in a template file; the site grammar copy is updated and `site-theme` released with the placeholder colour; hover, completion, go to definition, rename and the quick fixes of §12 work in a template file and a fragment, each with an IDE test. |
 | 6 | The book | 2, 3, 4, 5 | The serve-a-page guide uses `template`, `Href`, `Page` and no hand-written escaping or "leftover `{{`" test; the docs delta (§18) is applied. |
