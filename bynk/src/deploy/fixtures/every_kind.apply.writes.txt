@@ -10,11 +10,12 @@
 -- write 3 (after call 3: deploy --secrets-file <secrets-file>)
 +120 [environments.default.workers.shop-cart]
 +121 deployed = true
-+122 
-+123 [environments.default.workers.shop-cart.contracts]
-+124 
-+125 [environments.default.workers.shop-cart.expects]
-+126 
++122 consumes = ["shared-feed"]
++123 
++124 [environments.default.workers.shop-cart.contracts]
++125 
++126 [environments.default.workers.shop-cart.expects]
++127 
 -- write 4 (after call 4: kv namespace create shop-cart)
 + 20 [environments.default.kv_instances.shop.KV_CART]
 + 21 id = "kv-shop-cart"
@@ -62,53 +63,54 @@
 -- write 15 (after call 22: queues info outbound)
 + 71 Renderer = "registry.example/renderer@sha256:bbbb"
 - 71 Renderer = "registry.example/renderer@sha256:aaaa"
--- write 16 (after call 25: deploy)
+-- write 16 (after call 28: deploy)
 -130 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -131 namespace_id = "1002"
 -132 
-+147 [environments.default.workers.shop.contracts]
-+148 
-+149 [environments.default.workers.shop.expects]
-+150 
-+164 [environments.default.agent_jurisdictions.shop]
-+165 Cart = "none"
-+166 
-+168 shop = ["orders@example.com"]
--164 shop = [
--165     "orders@example.com",
--166     "returns@example.com",
--167 ]
--- write 17 (after call 26: kv namespace delete --namespace-id kv-gone-default --skip-confirmation)
++146 consumes = ["intake"]
++148 [environments.default.workers.shop.contracts]
++149 
++150 [environments.default.workers.shop.expects]
++151 
++166 [environments.default.agent_jurisdictions.shop]
++167 Cart = "none"
++168 
++170 shop = ["orders@example.com"]
+-165 shop = [
+-166     "orders@example.com",
+-167     "returns@example.com",
+-168 ]
+-- write 17 (after call 29: kv namespace delete --namespace-id kv-gone-default --skip-confirmation)
 - 12 [environments.default.kv.gone]
 - 13 id = "kv-gone-default"
 - 14 
--- write 18 (after call 27: kv namespace delete --namespace-id kv-gone-cache-default --skip-confirmation)
+-- write 18 (after call 30: kv namespace delete --namespace-id kv-gone-cache-default --skip-confirmation)
 - 15 [environments.default.kv_instances.gone.KV_CACHE]
 - 16 id = "kv-gone-cache-default"
 - 17 
--- write 19 (after call 28: kv namespace delete --namespace-id kv-shop-old-default --skip-confirmation)
+-- write 19 (after call 31: kv namespace delete --namespace-id kv-shop-old-default --skip-confirmation)
 - 18 [environments.default.kv_instances.shop.KV_OLD]
 - 19 id = "kv-shop-old-default"
 - 20 
--- write 20 (after call 29: vectorize list --json)
+-- write 20 (after call 32: vectorize list --json)
 - 45 [environments.default.vectorize_instances.gone.VECTORIZE_GONE]
 - 46 name = "gone-index"
 - 47 
--- write 21 (after call 30: vectorize list --json)
+-- write 21 (after call 33: vectorize list --json)
 - 48 [[environments.default.vectorize_instances.shop.VECTORIZE_DOCS.superseded]]
 - 49 name = "shop-docs-v0"
 - 50 
--- write 22 (after call 31: hyperdrive delete hd-gone)
+-- write 22 (after call 34: hyperdrive delete hd-gone)
 - 74 [environments.default.hyperdrive_instances.gone.HYPERDRIVE_GONE]
 - 75 name = "gone-main"
 - 76 id = "hd-gone"
 - 77 
--- write 23 (after call 32: hyperdrive delete hd-shop-main-was)
+-- write 23 (after call 35: hyperdrive delete hd-shop-main-was)
 - 83 [[environments.default.hyperdrive_instances.shop.HYPERDRIVE_MAIN.superseded]]
 - 84 name = "shop-main-was"
 - 85 id = "hd-shop-main-was"
 - 86 
--- write 24 (after call 33: queues delete old-jobs)
+-- write 24 (after call 36: queues delete old-jobs)
 -  6     "old-jobs",
 == staging ==
 -- write 1 (after call 1: kv namespace create shop-cart-sessions-staging)
@@ -130,10 +132,11 @@
 +154 
 +155 [environments.staging.workers.shop-cart]
 +156 deployed = true
-+157 
-+158 [environments.staging.workers.shop-cart.contracts]
-+159 
-+160 [environments.staging.workers.shop-cart.expects]
++157 consumes = ["shared-feed"]
++158 
++159 [environments.staging.workers.shop-cart.contracts]
++160 
++161 [environments.staging.workers.shop-cart.expects]
 -- write 5 (after call 4: kv namespace create shop-cart-staging)
 +136 [environments.staging.kv_instances.shop.KV_CART]
 +137 id = "kv-shop-cart-staging"
@@ -215,22 +218,23 @@
 +167 [environments.staging.container_images.shop]
 +168 Renderer = "registry.example/renderer@sha256:bbbb"
 +169 
--- write 23 (after call 27: deploy --env staging)
-+215 [environments.staging.workers.shop.contracts]
-+216 
-+217 [environments.staging.workers.shop.expects]
-+218 
-+225 
-+226 [environments.staging.deleted_classes]
-+227 shop = ["Legacy"]
-+228 
-+229 [environments.staging.renamed_classes.shop]
-+230 Basket = "Cart"
-+231 
-+232 [environments.staging.agent_jurisdictions.shop]
-+233 Cart = "none"
-+234 
-+235 [environments.staging.email_addresses]
-+236 shop = ["orders@example.com"]
--- write 24 (after call 28: queues delete old-jobs-staging)
+-- write 23 (after call 30: deploy --env staging)
++214 consumes = ["intake"]
++216 [environments.staging.workers.shop.contracts]
++217 
++218 [environments.staging.workers.shop.expects]
++219 
++227 
++228 [environments.staging.deleted_classes]
++229 shop = ["Legacy"]
++230 
++231 [environments.staging.renamed_classes.shop]
++232 Basket = "Cart"
++233 
++234 [environments.staging.agent_jurisdictions.shop]
++235 Cart = "none"
++236 
++237 [environments.staging.email_addresses]
++238 shop = ["orders@example.com"]
+-- write 24 (after call 31: queues delete old-jobs-staging)
 -129     "old-jobs",

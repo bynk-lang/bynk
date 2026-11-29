@@ -187,6 +187,31 @@ bynk: note: Cloudflare showed the queue `jobs` after 3 s
 
 A queue or Worker that was there at once prints nothing.
 
+When a Worker you keep stops consuming a queue (you delete its `from queue("n")`
+service), the deploy detaches the Worker from the queue before it pushes the new
+version. Cloudflare refuses a version without the queue's handler while the queue
+still lists the Worker as its consumer (`Queue handler is missing`, `11001`). The
+plan says so, with or without `--prune`:
+
+```text
+consumer detach jobs from shop
+redeploy shop
+```
+
+Only this Worker's own consumer is detached. Another Worker reading the same queue,
+or an HTTP pull consumer, is left as it is. The queue itself stays, unless
+`--prune` deletes it as an orphan. If a later step fails, the next deploy detaches
+nothing more and carries on.
+
+`bynk.deploy.lock` records which queues each Worker consumed at its last push. A
+Worker last pushed by an older `bynk` has no such record, so its next deploy asks
+Cloudflare instead, about each queue the lock records that the Worker no longer
+consumes, and says what it detached:
+
+```text
+bynk: note: detached the Worker `shop` as a consumer of the queue `jobs`, which it no longer consumes, before pushing it (the ledger had no record of what it consumed, so the account was asked)
+```
+
 A Worker that consumes both `jobs` and `jobs-staging` can't be deployed with
 `--env staging`. There, `jobs` is deployed as `jobs-staging`, which is the other
 queue's name, so the plan refuses the environment rather than let one

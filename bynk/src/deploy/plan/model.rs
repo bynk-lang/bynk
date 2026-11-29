@@ -197,6 +197,12 @@ pub(crate) struct ContextPlan<'a> {
     /// the field that stops a CI job trusting a short list — the failure the
     /// whole increment exists to prevent is a reader taking silence for absence.
     secrets_complete: bool,
+    /// #4683: each queue this Worker stops consuming with this push, detached before it, since
+    /// Cloudflare refuses a version without a queue handler while the queue lists the Worker.
+    /// From the ledger only; a Worker with no record of what it consumed is checked against the
+    /// account by the push, which says what it detached.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) consumer_detaches: Vec<crate::deploy::kind::PlanConsumerDetach>,
     /// `deploy` first time, `redeploy` when the ledger has pushed it before —
     /// the honest word, since a re-run re-pushes rather than skipping.
     pub(super) action: &'static str,
@@ -818,6 +824,12 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
                             .unwrap_or_default()
                     ));
                 }
+                for detach in &context.consumer_detaches {
+                    out.push_str(&format!(
+                        "consumer detach {} from {}\n",
+                        detach.queue, detach.worker
+                    ));
+                }
                 out.push_str(&format!("{} {}\n", context.action, context.worker));
             }
             // The order is the plan's load-bearing claim once there is more
@@ -900,6 +912,28 @@ pub(super) fn account_name_problem(
         order: &[],
     })
     .or_else(|| analytics_dataset_problem(resources, lock, environment))
+}
+
+/// #4683: the queues `worker` stops consuming with this push, as the plan shows their detach:
+/// the queue's account name and the Worker's script as the queue lists it.
+fn consumer_detaches(
+    lock: &DeployLock,
+    environment: &str,
+    worker: &str,
+    declared: &Resources,
+) -> Vec<crate::deploy::kind::PlanConsumerDetach> {
+    let env = lock.environments.get(environment);
+    let script = env
+        .and_then(|env| env.worker_script(environment, worker))
+        .unwrap_or_else(|| deployed_worker_name(environment, worker));
+    crate::deploy::kind::dropped_consumers(env, worker, declared)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|queue| crate::deploy::kind::PlanConsumerDetach {
+            queue: bynk_project::environment::env_qualify(environment, &queue),
+            worker: script.clone(),
+        })
+        .collect()
 }
 
 impl<'a> Plan<'a> {
@@ -1178,6 +1212,7 @@ pub(crate) fn derive_plan<'a>(
                         (force, lock.is_deployed(environment, worker)),
                     ),
                     secrets_complete: declared.reads_complete,
+                    consumer_detaches: consumer_detaches(lock, environment, worker, declared),
                     action: if lock.is_deployed(environment, worker) {
                         "redeploy"
                     } else {

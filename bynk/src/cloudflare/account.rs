@@ -257,6 +257,28 @@ impl CloudflareApi for Account<'_> {
         }
     }
 
+    fn queue_detach(&self, name: &str, script: &str) -> Result<bool, CloudflareError> {
+        let Some(id) = self.queue_id(name)? else {
+            return Ok(false);
+        };
+        let consumers = self.consumers_of(name, &id)?;
+        let Some(consumer) = consumers
+            .iter()
+            .find(|c| c.script.as_deref() == Some(script))
+        else {
+            return Ok(false);
+        };
+        match self.send(
+            Purpose::Queues,
+            &rest::queues::delete_consumer(&id, &consumer.id),
+        ) {
+            Ok(_) => Ok(true),
+            // Gone between the listing and the delete: the end state.
+            Err(e) if e.status() == Some(404) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     fn queue_delete(&self, name: &str, detach: &BTreeSet<String>) -> Result<bool, CloudflareError> {
         let Some(id) = self.queue_id(name)? else {
             return Ok(false);
@@ -708,6 +730,51 @@ mod tests {
             }
         });
         (base, log)
+    }
+
+    /// #4683: a queue that does not list the Worker, a queue the account does not have, and a
+    /// consumer gone between the listing and the delete (404) each detach nothing, which is no
+    /// failure: the end state.
+    #[test]
+    fn a_detach_with_nothing_to_detach_is_no_failure() {
+        let root = std::env::temp_dir();
+        const LISTED: &str = r#"{"success":true,"result":[{"queue_id":"4e5f6a7b","queue_name":"jobs"}],"result_info":{"page":1,"per_page":100,"total_pages":1}}"#;
+        let (base, seen) = answering_in_turn(&[
+            (200, LISTED),
+            (
+                200,
+                r#"{"success":true,"result":[{"consumer_id":"2b2b2b","script":"other","type":"worker"}]}"#,
+            ),
+        ]);
+        assert_eq!(account(base, &root).queue_detach("jobs", "shop"), Ok(false));
+        assert_eq!(
+            seen.join().unwrap().len(),
+            2,
+            "no DELETE for another Worker"
+        );
+
+        let (base, _seen) = answering_in_turn(&[(
+            200,
+            r#"{"success":true,"result":[],"result_info":{"page":1,"per_page":100,"total_pages":1}}"#,
+        )]);
+        assert_eq!(account(base, &root).queue_detach("jobs", "shop"), Ok(false));
+
+        let (base, seen) = answering_in_turn(&[
+            (200, LISTED),
+            (
+                200,
+                r#"{"success":true,"result":[{"consumer_id":"9f8e7d","script":"shop","type":"worker"}]}"#,
+            ),
+            (
+                404,
+                r#"{"success":false,"errors":[{"code":11004,"message":"not found"}]}"#,
+            ),
+        ]);
+        assert_eq!(account(base, &root).queue_detach("jobs", "shop"), Ok(false));
+        assert_eq!(
+            seen.join().unwrap().last().map(String::as_str),
+            Some("DELETE /accounts/acct/queues/4e5f6a7b/consumers/9f8e7d")
+        );
     }
 
     /// #4601: a queue a Worker consumes is deleted by removing the consumer first, then the queue.

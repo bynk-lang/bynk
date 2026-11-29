@@ -976,6 +976,15 @@ fn push_worker(
     declared: &Resources,
 ) -> Result<Pushed, DeployFailure> {
     let (api, project_root, environment) = (run.tools.api, run.tools.project_root, run.environment);
+    // #4683: a queue this Worker stops consuming lets go of it first, or Cloudflare refuses the
+    // version (`11001`, "Queue handler is missing") while the queue still lists it.
+    crate::deploy::kind::detach_dropped_consumers(
+        api,
+        run.writer.lock(),
+        environment,
+        worker,
+        declared,
+    )?;
     // Secrets straddle the push, and which side depends on whether the Worker
     // already exists (ADR 0195 D6).
     //

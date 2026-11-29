@@ -20,11 +20,12 @@ stopped: exit 1: could not create KV namespace `KV_CART` for `shop`: Cloudflare 
 +108 
 +120 [environments.default.workers.shop-cart]
 +121 deployed = true
-+122 
-+123 [environments.default.workers.shop-cart.contracts]
-+124 
-+125 [environments.default.workers.shop-cart.expects]
-+126 
++122 consumes = ["shared-feed"]
++123 
++124 [environments.default.workers.shop-cart.contracts]
++125 
++126 [environments.default.workers.shop-cart.expects]
++127 
 -- call 5 fails: r2 bucket create shop-archive --jurisdiction eu
 stopped: exit 1: could not create the R2 bucket `shop-archive` for `shop`'s `R2_ARCHIVE`: Cloudflare answered 500 to call 5
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -38,11 +39,12 @@ stopped: exit 1: could not create the R2 bucket `shop-archive` for `shop`'s `R2_
 +111 
 +123 [environments.default.workers.shop-cart]
 +124 deployed = true
-+125 
-+126 [environments.default.workers.shop-cart.contracts]
-+127 
-+128 [environments.default.workers.shop-cart.expects]
-+129 
++125 consumes = ["shared-feed"]
++126 
++127 [environments.default.workers.shop-cart.contracts]
++128 
++129 [environments.default.workers.shop-cart.expects]
++130 
 -- call 6 fails: r2 bucket create shop-new
 stopped: exit 1: could not create the R2 bucket `shop-new` for `shop`'s `R2_NEW`: Cloudflare answered 500 to call 6
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -60,11 +62,12 @@ stopped: exit 1: could not create the R2 bucket `shop-new` for `shop`'s `R2_NEW`
 +115 
 +127 [environments.default.workers.shop-cart]
 +128 deployed = true
-+129 
-+130 [environments.default.workers.shop-cart.contracts]
-+131 
-+132 [environments.default.workers.shop-cart.expects]
-+133 
++129 consumes = ["shared-feed"]
++130 
++131 [environments.default.workers.shop-cart.contracts]
++132 
++133 [environments.default.workers.shop-cart.expects]
++134 
 -- call 10 fails: vectorize create-metadata-index shop-docs --propertyName category --type string
 stopped: exit 1: could not create the metadata index `category:string` on the Vectorize index `shop-docs` for `shop`'s `VECTORIZE_DOCS`: Cloudflare answered 500 to call 10
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -85,11 +88,12 @@ stopped: exit 1: could not create the metadata index `category:string` on the Ve
 +118 
 +130 [environments.default.workers.shop-cart]
 +131 deployed = true
-+132 
-+133 [environments.default.workers.shop-cart.contracts]
-+134 
-+135 [environments.default.workers.shop-cart.expects]
-+136 
++132 consumes = ["shared-feed"]
++133 
++134 [environments.default.workers.shop-cart.contracts]
++135 
++136 [environments.default.workers.shop-cart.expects]
++137 
 -- call 13 fails: vectorize create shop-new --dimensions 384 --metric euclidean
 stopped: exit 1: could not create the Vectorize index `shop-new` for `shop`'s `VECTORIZE_NEW`: Cloudflare answered 500 to call 13
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -110,11 +114,12 @@ stopped: exit 1: could not create the Vectorize index `shop-new` for `shop`'s `V
 +118 
 +130 [environments.default.workers.shop-cart]
 +131 deployed = true
-+132 
-+133 [environments.default.workers.shop-cart.contracts]
-+134 
-+135 [environments.default.workers.shop-cart.expects]
-+136 
++132 consumes = ["shared-feed"]
++133 
++134 [environments.default.workers.shop-cart.contracts]
++135 
++136 [environments.default.workers.shop-cart.expects]
++137 
 -- call 15 fails: d1 create shop-new
 stopped: exit 1: could not create the D1 database `shop-new` for `shop`'s `D1_NEW`: Cloudflare answered 500 to call 15
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -138,11 +143,12 @@ stopped: exit 1: could not create the D1 database `shop-new` for `shop`'s `D1_NE
 +121 
 +133 [environments.default.workers.shop-cart]
 +134 deployed = true
-+135 
-+136 [environments.default.workers.shop-cart.contracts]
-+137 
-+138 [environments.default.workers.shop-cart.expects]
-+139 
++135 consumes = ["shared-feed"]
++136 
++137 [environments.default.workers.shop-cart.contracts]
++138 
++139 [environments.default.workers.shop-cart.expects]
++140 
 -- call 17 fails: hyperdrive update hd-shop-main shop-main db.example
 stopped: exit 1: could not sync the Hyperdrive config `shop-main` for `shop`'s `HYPERDRIVE_MAIN`: Cloudflare answered 500 to call 17
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -175,11 +181,12 @@ stopped: exit 1: could not sync the Hyperdrive config `shop-main` for `shop`'s `
 +130 
 +142 [environments.default.workers.shop-cart]
 +143 deployed = true
-+144 
-+145 [environments.default.workers.shop-cart.contracts]
-+146 
-+147 [environments.default.workers.shop-cart.expects]
-+148 
++144 consumes = ["shared-feed"]
++145 
++146 [environments.default.workers.shop-cart.contracts]
++147 
++148 [environments.default.workers.shop-cart.expects]
++149 
 -- call 18 fails: hyperdrive create shop-new db.example
 stopped: exit 1: could not create the Hyperdrive config `shop-new` for `shop`'s `HYPERDRIVE_NEW`: Cloudflare answered 500 to call 18
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -212,11 +219,12 @@ stopped: exit 1: could not create the Hyperdrive config `shop-new` for `shop`'s 
 +130 
 +142 [environments.default.workers.shop-cart]
 +143 deployed = true
-+144 
-+145 [environments.default.workers.shop-cart.contracts]
-+146 
-+147 [environments.default.workers.shop-cart.expects]
-+148 
++144 consumes = ["shared-feed"]
++145 
++146 [environments.default.workers.shop-cart.contracts]
++147 
++148 [environments.default.workers.shop-cart.expects]
++149 
 -- call 21 fails: queues create outbound
 stopped: exit 1: could not create the queue `outbound`: Cloudflare answered 500 to call 21
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -258,11 +266,12 @@ stopped: exit 1: could not create the queue `outbound`: Cloudflare answered 500 
 +137 
 +149 [environments.default.workers.shop-cart]
 +150 deployed = true
-+151 
-+152 [environments.default.workers.shop-cart.contracts]
-+153 
-+154 [environments.default.workers.shop-cart.expects]
-+155 
++151 consumes = ["shared-feed"]
++152 
++153 [environments.default.workers.shop-cart.contracts]
++154 
++155 [environments.default.workers.shop-cart.expects]
++156 
 -- call 23 fails: d1 migrations apply D1_ORDERS --remote
 stopped: exit 1: could not apply the migrations of the D1 database `shop-orders` for `shop`'s `D1_ORDERS`, so nothing was pushed: ✘ [ERROR] the stand-in failed call 23
 +  7     "outbound",
@@ -307,13 +316,14 @@ stopped: exit 1: could not apply the migrations of the D1 database `shop-orders`
 +138 
 +150 [environments.default.workers.shop-cart]
 +151 deployed = true
-+152 
-+153 [environments.default.workers.shop-cart.contracts]
-+154 
-+155 [environments.default.workers.shop-cart.expects]
-+156 
--- call 24 fails: secret put API_TOKEN
-stopped: exit 1: could not set the secret `API_TOKEN` on `shop`: ✘ [ERROR] the stand-in failed call 24
++152 consumes = ["shared-feed"]
++153 
++154 [environments.default.workers.shop-cart.contracts]
++155 
++156 [environments.default.workers.shop-cart.expects]
++157 
+-- call 24 fails: queues consumer detach old-jobs shop
+stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `old-jobs`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 24
 +  7     "outbound",
 + 21 [environments.default.kv_instances.shop.KV_CART]
 + 22 id = "kv-shop-cart"
@@ -356,12 +366,163 @@ stopped: exit 1: could not set the secret `API_TOKEN` on `shop`: ✘ [ERROR] the
 +138 
 +150 [environments.default.workers.shop-cart]
 +151 deployed = true
-+152 
-+153 [environments.default.workers.shop-cart.contracts]
-+154 
-+155 [environments.default.workers.shop-cart.expects]
-+156 
--- call 25 fails: deploy
++152 consumes = ["shared-feed"]
++153 
++154 [environments.default.workers.shop-cart.contracts]
++155 
++156 [environments.default.workers.shop-cart.expects]
++157 
+-- call 25 fails: queues consumer detach outbound shop
+stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `outbound`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 25
++  7     "outbound",
++ 21 [environments.default.kv_instances.shop.KV_CART]
++ 22 id = "kv-shop-cart"
++ 23 
++ 30 [environments.default.kv_instances.shop-cart.KV_SESSIONS]
++ 31 id = "kv-shop-cart-sessions"
++ 32 
++ 35 jurisdiction = "eu"
++ 41 [[environments.default.r2_instances.shop.R2_ARCHIVE.superseded]]
++ 42 name = "shop-archive"
++ 43 
++ 47 [environments.default.r2_instances.shop.R2_NEW]
++ 48 name = "shop-new"
++ 49 
++ 63 [environments.default.vectorize_instances.shop.VECTORIZE_NEW]
++ 64 name = "shop-new"
++ 65 
++ 71 Renderer = "registry.example/renderer@sha256:bbbb"
++ 72 
++ 73 [environments.default.d1_instances.shop.D1_NEW]
++ 74 name = "shop-new"
++ 75 id = "0d1d0000-0000-4000-8000-000000000008"
+- 54 Renderer = "registry.example/renderer@sha256:aaaa"
++ 93 [environments.default.hyperdrive_instances.shop.HYPERDRIVE_ADOPTED]
++ 94 name = "hd-adopted-on-account"
++ 95 id = "hd-adopted"
++ 96 adopted = true
++ 97 
++106 [environments.default.hyperdrive_instances.shop.HYPERDRIVE_NEW]
++107 name = "shop-new"
++108 id = "hd-shop-new"
++109 
++125 certificate_id = "cert-2"
+- 95 certificate_id = "cert-1"
++133 [environments.default.ratelimit_instances.shop.RATELIMIT_SIGNUP]
++134 namespace_id = "301720278"
++135 
++136 [environments.default.ratelimit_instances.shop-cart.RATELIMIT_CHECKOUT]
++137 namespace_id = "958303813"
++138 
++150 [environments.default.workers.shop-cart]
++151 deployed = true
++152 consumes = ["shared-feed"]
++153 
++154 [environments.default.workers.shop-cart.contracts]
++155 
++156 [environments.default.workers.shop-cart.expects]
++157 
+-- call 26 fails: queues consumer detach shared-feed shop
+stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `shared-feed`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 26
++  7     "outbound",
++ 21 [environments.default.kv_instances.shop.KV_CART]
++ 22 id = "kv-shop-cart"
++ 23 
++ 30 [environments.default.kv_instances.shop-cart.KV_SESSIONS]
++ 31 id = "kv-shop-cart-sessions"
++ 32 
++ 35 jurisdiction = "eu"
++ 41 [[environments.default.r2_instances.shop.R2_ARCHIVE.superseded]]
++ 42 name = "shop-archive"
++ 43 
++ 47 [environments.default.r2_instances.shop.R2_NEW]
++ 48 name = "shop-new"
++ 49 
++ 63 [environments.default.vectorize_instances.shop.VECTORIZE_NEW]
++ 64 name = "shop-new"
++ 65 
++ 71 Renderer = "registry.example/renderer@sha256:bbbb"
++ 72 
++ 73 [environments.default.d1_instances.shop.D1_NEW]
++ 74 name = "shop-new"
++ 75 id = "0d1d0000-0000-4000-8000-000000000008"
+- 54 Renderer = "registry.example/renderer@sha256:aaaa"
++ 93 [environments.default.hyperdrive_instances.shop.HYPERDRIVE_ADOPTED]
++ 94 name = "hd-adopted-on-account"
++ 95 id = "hd-adopted"
++ 96 adopted = true
++ 97 
++106 [environments.default.hyperdrive_instances.shop.HYPERDRIVE_NEW]
++107 name = "shop-new"
++108 id = "hd-shop-new"
++109 
++125 certificate_id = "cert-2"
+- 95 certificate_id = "cert-1"
++133 [environments.default.ratelimit_instances.shop.RATELIMIT_SIGNUP]
++134 namespace_id = "301720278"
++135 
++136 [environments.default.ratelimit_instances.shop-cart.RATELIMIT_CHECKOUT]
++137 namespace_id = "958303813"
++138 
++150 [environments.default.workers.shop-cart]
++151 deployed = true
++152 consumes = ["shared-feed"]
++153 
++154 [environments.default.workers.shop-cart.contracts]
++155 
++156 [environments.default.workers.shop-cart.expects]
++157 
+-- call 27 fails: secret put API_TOKEN
+stopped: exit 1: could not set the secret `API_TOKEN` on `shop`: ✘ [ERROR] the stand-in failed call 27
++  7     "outbound",
++ 21 [environments.default.kv_instances.shop.KV_CART]
++ 22 id = "kv-shop-cart"
++ 23 
++ 30 [environments.default.kv_instances.shop-cart.KV_SESSIONS]
++ 31 id = "kv-shop-cart-sessions"
++ 32 
++ 35 jurisdiction = "eu"
++ 41 [[environments.default.r2_instances.shop.R2_ARCHIVE.superseded]]
++ 42 name = "shop-archive"
++ 43 
++ 47 [environments.default.r2_instances.shop.R2_NEW]
++ 48 name = "shop-new"
++ 49 
++ 63 [environments.default.vectorize_instances.shop.VECTORIZE_NEW]
++ 64 name = "shop-new"
++ 65 
++ 71 Renderer = "registry.example/renderer@sha256:bbbb"
++ 72 
++ 73 [environments.default.d1_instances.shop.D1_NEW]
++ 74 name = "shop-new"
++ 75 id = "0d1d0000-0000-4000-8000-000000000008"
+- 54 Renderer = "registry.example/renderer@sha256:aaaa"
++ 93 [environments.default.hyperdrive_instances.shop.HYPERDRIVE_ADOPTED]
++ 94 name = "hd-adopted-on-account"
++ 95 id = "hd-adopted"
++ 96 adopted = true
++ 97 
++106 [environments.default.hyperdrive_instances.shop.HYPERDRIVE_NEW]
++107 name = "shop-new"
++108 id = "hd-shop-new"
++109 
++125 certificate_id = "cert-2"
+- 95 certificate_id = "cert-1"
++133 [environments.default.ratelimit_instances.shop.RATELIMIT_SIGNUP]
++134 namespace_id = "301720278"
++135 
++136 [environments.default.ratelimit_instances.shop-cart.RATELIMIT_CHECKOUT]
++137 namespace_id = "958303813"
++138 
++150 [environments.default.workers.shop-cart]
++151 deployed = true
++152 consumes = ["shared-feed"]
++153 
++154 [environments.default.workers.shop-cart.contracts]
++155 
++156 [environments.default.workers.shop-cart.expects]
++157 
+-- call 28 fails: deploy
 stopped: exit 1: wrangler deploy failed for `shop` (exit 1)
 +  7     "outbound",
 + 21 [environments.default.kv_instances.shop.KV_CART]
@@ -405,13 +566,14 @@ stopped: exit 1: wrangler deploy failed for `shop` (exit 1)
 +138 
 +150 [environments.default.workers.shop-cart]
 +151 deployed = true
-+152 
-+153 [environments.default.workers.shop-cart.contracts]
-+154 
-+155 [environments.default.workers.shop-cart.expects]
-+156 
--- call 26 fails: kv namespace delete --namespace-id kv-gone-default --skip-confirmation
-stopped: exit 1: could not delete the orphaned KV namespace for `gone`: Cloudflare answered 500 to call 26
++152 consumes = ["shared-feed"]
++153 
++154 [environments.default.workers.shop-cart.contracts]
++155 
++156 [environments.default.workers.shop-cart.expects]
++157 
+-- call 29 fails: kv namespace delete --namespace-id kv-gone-default --skip-confirmation
+stopped: exit 1: could not delete the orphaned KV namespace for `gone`: Cloudflare answered 500 to call 29
 +  7     "outbound",
 + 21 [environments.default.kv_instances.shop.KV_CART]
 + 22 id = "kv-shop-cart"
@@ -453,27 +615,29 @@ stopped: exit 1: could not delete the orphaned KV namespace for `gone`: Cloudfla
 +134 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+147 [environments.default.workers.shop.contracts]
-+148 
-+149 [environments.default.workers.shop.expects]
-+150 
-+151 [environments.default.workers.shop-cart]
-+152 deployed = true
-+153 
-+154 [environments.default.workers.shop-cart.contracts]
++146 consumes = ["intake"]
++148 [environments.default.workers.shop.contracts]
++149 
++150 [environments.default.workers.shop.expects]
++151 
++152 [environments.default.workers.shop-cart]
++153 deployed = true
++154 consumes = ["shared-feed"]
 +155 
-+156 [environments.default.workers.shop-cart.expects]
++156 [environments.default.workers.shop-cart.contracts]
 +157 
-+164 [environments.default.agent_jurisdictions.shop]
-+165 Cart = "none"
-+166 
-+168 shop = ["orders@example.com"]
++158 [environments.default.workers.shop-cart.expects]
++159 
++166 [environments.default.agent_jurisdictions.shop]
++167 Cart = "none"
++168 
++170 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
 -124 ]
--- call 27 fails: kv namespace delete --namespace-id kv-gone-cache-default --skip-confirmation
-stopped: exit 1: could not delete the orphaned KV namespace `KV_CACHE` for `gone`: Cloudflare answered 500 to call 27
+-- call 30 fails: kv namespace delete --namespace-id kv-gone-cache-default --skip-confirmation
+stopped: exit 1: could not delete the orphaned KV namespace `KV_CACHE` for `gone`: Cloudflare answered 500 to call 30
 +  7     "outbound",
 - 11 [environments.default.kv.gone]
 - 12 id = "kv-gone-default"
@@ -518,27 +682,29 @@ stopped: exit 1: could not delete the orphaned KV namespace `KV_CACHE` for `gone
 +131 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+144 [environments.default.workers.shop.contracts]
-+145 
-+146 [environments.default.workers.shop.expects]
-+147 
-+148 [environments.default.workers.shop-cart]
-+149 deployed = true
-+150 
-+151 [environments.default.workers.shop-cart.contracts]
++143 consumes = ["intake"]
++145 [environments.default.workers.shop.contracts]
++146 
++147 [environments.default.workers.shop.expects]
++148 
++149 [environments.default.workers.shop-cart]
++150 deployed = true
++151 consumes = ["shared-feed"]
 +152 
-+153 [environments.default.workers.shop-cart.expects]
++153 [environments.default.workers.shop-cart.contracts]
 +154 
-+161 [environments.default.agent_jurisdictions.shop]
-+162 Cart = "none"
-+163 
-+165 shop = ["orders@example.com"]
++155 [environments.default.workers.shop-cart.expects]
++156 
++163 [environments.default.agent_jurisdictions.shop]
++164 Cart = "none"
++165 
++167 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
 -124 ]
--- call 28 fails: kv namespace delete --namespace-id kv-shop-old-default --skip-confirmation
-stopped: exit 1: could not delete the orphaned KV namespace `KV_OLD` for `shop`: Cloudflare answered 500 to call 28
+-- call 31 fails: kv namespace delete --namespace-id kv-shop-old-default --skip-confirmation
+stopped: exit 1: could not delete the orphaned KV namespace `KV_OLD` for `shop`: Cloudflare answered 500 to call 31
 +  7     "outbound",
 - 11 [environments.default.kv.gone]
 - 12 id = "kv-gone-default"
@@ -584,27 +750,29 @@ stopped: exit 1: could not delete the orphaned KV namespace `KV_OLD` for `shop`:
 +128 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+141 [environments.default.workers.shop.contracts]
-+142 
-+143 [environments.default.workers.shop.expects]
-+144 
-+145 [environments.default.workers.shop-cart]
-+146 deployed = true
-+147 
-+148 [environments.default.workers.shop-cart.contracts]
++140 consumes = ["intake"]
++142 [environments.default.workers.shop.contracts]
++143 
++144 [environments.default.workers.shop.expects]
++145 
++146 [environments.default.workers.shop-cart]
++147 deployed = true
++148 consumes = ["shared-feed"]
 +149 
-+150 [environments.default.workers.shop-cart.expects]
++150 [environments.default.workers.shop-cart.contracts]
 +151 
-+158 [environments.default.agent_jurisdictions.shop]
-+159 Cart = "none"
-+160 
-+162 shop = ["orders@example.com"]
++152 [environments.default.workers.shop-cart.expects]
++153 
++160 [environments.default.agent_jurisdictions.shop]
++161 Cart = "none"
++162 
++164 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
 -124 ]
--- call 31 fails: hyperdrive delete hd-gone
-stopped: exit 1: could not delete the orphaned Hyperdrive config `gone-main` of `gone`'s `HYPERDRIVE_GONE`: Cloudflare answered 500 to call 31
+-- call 34 fails: hyperdrive delete hd-gone
+stopped: exit 1: could not delete the orphaned Hyperdrive config `gone-main` of `gone`'s `HYPERDRIVE_GONE`: Cloudflare answered 500 to call 34
 +  7     "outbound",
 - 11 [environments.default.kv.gone]
 - 12 id = "kv-gone-default"
@@ -657,27 +825,29 @@ stopped: exit 1: could not delete the orphaned Hyperdrive config `gone-main` of 
 +119 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+132 [environments.default.workers.shop.contracts]
-+133 
-+134 [environments.default.workers.shop.expects]
-+135 
-+136 [environments.default.workers.shop-cart]
-+137 deployed = true
-+138 
-+139 [environments.default.workers.shop-cart.contracts]
++131 consumes = ["intake"]
++133 [environments.default.workers.shop.contracts]
++134 
++135 [environments.default.workers.shop.expects]
++136 
++137 [environments.default.workers.shop-cart]
++138 deployed = true
++139 consumes = ["shared-feed"]
 +140 
-+141 [environments.default.workers.shop-cart.expects]
++141 [environments.default.workers.shop-cart.contracts]
 +142 
-+149 [environments.default.agent_jurisdictions.shop]
-+150 Cart = "none"
-+151 
-+153 shop = ["orders@example.com"]
++143 [environments.default.workers.shop-cart.expects]
++144 
++151 [environments.default.agent_jurisdictions.shop]
++152 Cart = "none"
++153 
++155 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
 -124 ]
--- call 32 fails: hyperdrive delete hd-shop-main-was
-stopped: exit 1: could not delete the orphaned Hyperdrive config `shop-main-was` of `shop`'s `HYPERDRIVE_MAIN`: Cloudflare answered 500 to call 32
+-- call 35 fails: hyperdrive delete hd-shop-main-was
+stopped: exit 1: could not delete the orphaned Hyperdrive config `shop-main-was` of `shop`'s `HYPERDRIVE_MAIN`: Cloudflare answered 500 to call 35
 +  7     "outbound",
 - 11 [environments.default.kv.gone]
 - 12 id = "kv-gone-default"
@@ -732,27 +902,29 @@ stopped: exit 1: could not delete the orphaned Hyperdrive config `shop-main-was`
 +115 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+128 [environments.default.workers.shop.contracts]
-+129 
-+130 [environments.default.workers.shop.expects]
-+131 
-+132 [environments.default.workers.shop-cart]
-+133 deployed = true
-+134 
-+135 [environments.default.workers.shop-cart.contracts]
++127 consumes = ["intake"]
++129 [environments.default.workers.shop.contracts]
++130 
++131 [environments.default.workers.shop.expects]
++132 
++133 [environments.default.workers.shop-cart]
++134 deployed = true
++135 consumes = ["shared-feed"]
 +136 
-+137 [environments.default.workers.shop-cart.expects]
++137 [environments.default.workers.shop-cart.contracts]
 +138 
-+145 [environments.default.agent_jurisdictions.shop]
-+146 Cart = "none"
-+147 
-+149 shop = ["orders@example.com"]
++139 [environments.default.workers.shop-cart.expects]
++140 
++147 [environments.default.agent_jurisdictions.shop]
++148 Cart = "none"
++149 
++151 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
 -124 ]
--- call 33 fails: queues delete old-jobs
-stopped: exit 1: could not delete the orphaned queue `old-jobs`: Cloudflare answered 500 to call 33
+-- call 36 fails: queues delete old-jobs
+stopped: exit 1: could not delete the orphaned queue `old-jobs`: Cloudflare answered 500 to call 36
 +  7     "outbound",
 - 11 [environments.default.kv.gone]
 - 12 id = "kv-gone-default"
@@ -809,21 +981,23 @@ stopped: exit 1: could not delete the orphaned queue `old-jobs`: Cloudflare answ
 +111 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+124 [environments.default.workers.shop.contracts]
-+125 
-+126 [environments.default.workers.shop.expects]
-+127 
-+128 [environments.default.workers.shop-cart]
-+129 deployed = true
-+130 
-+131 [environments.default.workers.shop-cart.contracts]
++123 consumes = ["intake"]
++125 [environments.default.workers.shop.contracts]
++126 
++127 [environments.default.workers.shop.expects]
++128 
++129 [environments.default.workers.shop-cart]
++130 deployed = true
++131 consumes = ["shared-feed"]
 +132 
-+133 [environments.default.workers.shop-cart.expects]
++133 [environments.default.workers.shop-cart.contracts]
 +134 
-+141 [environments.default.agent_jurisdictions.shop]
-+142 Cart = "none"
-+143 
-+145 shop = ["orders@example.com"]
++135 [environments.default.workers.shop-cart.expects]
++136 
++143 [environments.default.agent_jurisdictions.shop]
++144 Cart = "none"
++145 
++147 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -855,11 +1029,12 @@ stopped: exit 1: created KV namespace `KV_CART` for `shop` but could not record 
 +108 
 +120 [environments.default.workers.shop-cart]
 +121 deployed = true
-+122 
-+123 [environments.default.workers.shop-cart.contracts]
-+124 
-+125 [environments.default.workers.shop-cart.expects]
-+126 
++122 consumes = ["shared-feed"]
++123 
++124 [environments.default.workers.shop-cart.contracts]
++125 
++126 [environments.default.workers.shop-cart.expects]
++127 
 -- write 5 fails
 stopped: exit 1: created the R2 bucket `shop-archive` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -873,11 +1048,12 @@ stopped: exit 1: created the R2 bucket `shop-archive` but could not record it in
 +111 
 +123 [environments.default.workers.shop-cart]
 +124 deployed = true
-+125 
-+126 [environments.default.workers.shop-cart.contracts]
-+127 
-+128 [environments.default.workers.shop-cart.expects]
-+129 
++125 consumes = ["shared-feed"]
++126 
++127 [environments.default.workers.shop-cart.contracts]
++128 
++129 [environments.default.workers.shop-cart.expects]
++130 
 -- write 6 fails
 stopped: exit 1: created the R2 bucket `shop-new` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -895,11 +1071,12 @@ stopped: exit 1: created the R2 bucket `shop-new` but could not record it in <ro
 +115 
 +127 [environments.default.workers.shop-cart]
 +128 deployed = true
-+129 
-+130 [environments.default.workers.shop-cart.contracts]
-+131 
-+132 [environments.default.workers.shop-cart.expects]
-+133 
++129 consumes = ["shared-feed"]
++130 
++131 [environments.default.workers.shop-cart.contracts]
++132 
++133 [environments.default.workers.shop-cart.expects]
++134 
 -- write 7 fails
 stopped: exit 1: provisioned the Vectorize index `shop-new` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -920,11 +1097,12 @@ stopped: exit 1: provisioned the Vectorize index `shop-new` but could not record
 +118 
 +130 [environments.default.workers.shop-cart]
 +131 deployed = true
-+132 
-+133 [environments.default.workers.shop-cart.contracts]
-+134 
-+135 [environments.default.workers.shop-cart.expects]
-+136 
++132 consumes = ["shared-feed"]
++133 
++134 [environments.default.workers.shop-cart.contracts]
++135 
++136 [environments.default.workers.shop-cart.expects]
++137 
 -- write 8 fails
 stopped: exit 1: created the D1 database `shop-new` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -948,11 +1126,12 @@ stopped: exit 1: created the D1 database `shop-new` but could not record it in <
 +121 
 +133 [environments.default.workers.shop-cart]
 +134 deployed = true
-+135 
-+136 [environments.default.workers.shop-cart.contracts]
-+137 
-+138 [environments.default.workers.shop-cart.expects]
-+139 
++135 consumes = ["shared-feed"]
++136 
++137 [environments.default.workers.shop-cart.contracts]
++138 
++139 [environments.default.workers.shop-cart.expects]
++140 
 -- write 9 fails
 stopped: exit 1: changed the Hyperdrive config `hd-adopted-on-account` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -980,11 +1159,12 @@ stopped: exit 1: changed the Hyperdrive config `hd-adopted-on-account` but could
 +125 
 +137 [environments.default.workers.shop-cart]
 +138 deployed = true
-+139 
-+140 [environments.default.workers.shop-cart.contracts]
-+141 
-+142 [environments.default.workers.shop-cart.expects]
-+143 
++139 consumes = ["shared-feed"]
++140 
++141 [environments.default.workers.shop-cart.contracts]
++142 
++143 [environments.default.workers.shop-cart.expects]
++144 
 -- write 10 fails
 stopped: exit 1: changed the Hyperdrive config `shop-main` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1017,11 +1197,12 @@ stopped: exit 1: changed the Hyperdrive config `shop-main` but could not record 
 +130 
 +142 [environments.default.workers.shop-cart]
 +143 deployed = true
-+144 
-+145 [environments.default.workers.shop-cart.contracts]
-+146 
-+147 [environments.default.workers.shop-cart.expects]
-+148 
++144 consumes = ["shared-feed"]
++145 
++146 [environments.default.workers.shop-cart.contracts]
++147 
++148 [environments.default.workers.shop-cart.expects]
++149 
 -- write 11 fails
 stopped: exit 1: changed the Hyperdrive config `shop-new` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1054,11 +1235,12 @@ stopped: exit 1: changed the Hyperdrive config `shop-new` but could not record i
 +130 
 +142 [environments.default.workers.shop-cart]
 +143 deployed = true
-+144 
-+145 [environments.default.workers.shop-cart.contracts]
-+146 
-+147 [environments.default.workers.shop-cart.expects]
-+148 
++144 consumes = ["shared-feed"]
++145 
++146 [environments.default.workers.shop-cart.contracts]
++147 
++148 [environments.default.workers.shop-cart.expects]
++149 
 -- write 12 fails
 stopped: exit 1: linked `shop`'s mTLS certificates but could not record them in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1095,11 +1277,12 @@ stopped: exit 1: linked `shop`'s mTLS certificates but could not record them in 
 +134 
 +146 [environments.default.workers.shop-cart]
 +147 deployed = true
-+148 
-+149 [environments.default.workers.shop-cart.contracts]
-+150 
-+151 [environments.default.workers.shop-cart.expects]
-+152 
++148 consumes = ["shared-feed"]
++149 
++150 [environments.default.workers.shop-cart.contracts]
++151 
++152 [environments.default.workers.shop-cart.expects]
++153 
 -- write 13 fails
 stopped: exit 1: allocated `shop`'s rate limiter ids but could not record them in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1138,11 +1321,12 @@ stopped: exit 1: allocated `shop`'s rate limiter ids but could not record them i
 +134 
 +146 [environments.default.workers.shop-cart]
 +147 deployed = true
-+148 
-+149 [environments.default.workers.shop-cart.contracts]
-+150 
-+151 [environments.default.workers.shop-cart.expects]
-+152 
++148 consumes = ["shared-feed"]
++149 
++150 [environments.default.workers.shop-cart.contracts]
++151 
++152 [environments.default.workers.shop-cart.expects]
++153 
 -- write 14 fails
 stopped: exit 1: provisioned the queue `outbound` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1184,11 +1368,12 @@ stopped: exit 1: provisioned the queue `outbound` but could not record it in <ro
 +137 
 +149 [environments.default.workers.shop-cart]
 +150 deployed = true
-+151 
-+152 [environments.default.workers.shop-cart.contracts]
-+153 
-+154 [environments.default.workers.shop-cart.expects]
-+155 
++151 consumes = ["shared-feed"]
++152 
++153 [environments.default.workers.shop-cart.contracts]
++154 
++155 [environments.default.workers.shop-cart.expects]
++156 
 -- write 15 fails
 stopped: exit 1: could not record the container images of `shop` in <root>/bynk.deploy.lock: the disk is full
 +  7     "outbound",
@@ -1231,11 +1416,12 @@ stopped: exit 1: could not record the container images of `shop` in <root>/bynk.
 +138 
 +150 [environments.default.workers.shop-cart]
 +151 deployed = true
-+152 
-+153 [environments.default.workers.shop-cart.contracts]
-+154 
-+155 [environments.default.workers.shop-cart.expects]
-+156 
++152 consumes = ["shared-feed"]
++153 
++154 [environments.default.workers.shop-cart.contracts]
++155 
++156 [environments.default.workers.shop-cart.expects]
++157 
 -- write 16 fails
 stopped: bynk: error: deployed `shop` but could not record it in <root>/bynk.deploy.lock: the disk is full
 
@@ -1281,11 +1467,12 @@ stopped: bynk: error: deployed `shop` but could not record it in <root>/bynk.dep
 +138 
 +150 [environments.default.workers.shop-cart]
 +151 deployed = true
-+152 
-+153 [environments.default.workers.shop-cart.contracts]
-+154 
-+155 [environments.default.workers.shop-cart.expects]
-+156 
++152 consumes = ["shared-feed"]
++153 
++154 [environments.default.workers.shop-cart.contracts]
++155 
++156 [environments.default.workers.shop-cart.expects]
++157 
 -- write 17 fails
 stopped: exit 1: deleted the orphaned KV namespace for `gone` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +  7     "outbound",
@@ -1329,21 +1516,23 @@ stopped: exit 1: deleted the orphaned KV namespace for `gone` but could not reco
 +134 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+147 [environments.default.workers.shop.contracts]
-+148 
-+149 [environments.default.workers.shop.expects]
-+150 
-+151 [environments.default.workers.shop-cart]
-+152 deployed = true
-+153 
-+154 [environments.default.workers.shop-cart.contracts]
++146 consumes = ["intake"]
++148 [environments.default.workers.shop.contracts]
++149 
++150 [environments.default.workers.shop.expects]
++151 
++152 [environments.default.workers.shop-cart]
++153 deployed = true
++154 consumes = ["shared-feed"]
 +155 
-+156 [environments.default.workers.shop-cart.expects]
++156 [environments.default.workers.shop-cart.contracts]
 +157 
-+164 [environments.default.agent_jurisdictions.shop]
-+165 Cart = "none"
-+166 
-+168 shop = ["orders@example.com"]
++158 [environments.default.workers.shop-cart.expects]
++159 
++166 [environments.default.agent_jurisdictions.shop]
++167 Cart = "none"
++168 
++170 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1394,21 +1583,23 @@ stopped: exit 1: deleted the orphaned KV namespace `KV_CACHE` for `gone` but cou
 +131 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+144 [environments.default.workers.shop.contracts]
-+145 
-+146 [environments.default.workers.shop.expects]
-+147 
-+148 [environments.default.workers.shop-cart]
-+149 deployed = true
-+150 
-+151 [environments.default.workers.shop-cart.contracts]
++143 consumes = ["intake"]
++145 [environments.default.workers.shop.contracts]
++146 
++147 [environments.default.workers.shop.expects]
++148 
++149 [environments.default.workers.shop-cart]
++150 deployed = true
++151 consumes = ["shared-feed"]
 +152 
-+153 [environments.default.workers.shop-cart.expects]
++153 [environments.default.workers.shop-cart.contracts]
 +154 
-+161 [environments.default.agent_jurisdictions.shop]
-+162 Cart = "none"
-+163 
-+165 shop = ["orders@example.com"]
++155 [environments.default.workers.shop-cart.expects]
++156 
++163 [environments.default.agent_jurisdictions.shop]
++164 Cart = "none"
++165 
++167 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1460,21 +1651,23 @@ stopped: exit 1: deleted the orphaned KV namespace `KV_OLD` for `shop` but could
 +128 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+141 [environments.default.workers.shop.contracts]
-+142 
-+143 [environments.default.workers.shop.expects]
-+144 
-+145 [environments.default.workers.shop-cart]
-+146 deployed = true
-+147 
-+148 [environments.default.workers.shop-cart.contracts]
++140 consumes = ["intake"]
++142 [environments.default.workers.shop.contracts]
++143 
++144 [environments.default.workers.shop.expects]
++145 
++146 [environments.default.workers.shop-cart]
++147 deployed = true
++148 consumes = ["shared-feed"]
 +149 
-+150 [environments.default.workers.shop-cart.expects]
++150 [environments.default.workers.shop-cart.contracts]
 +151 
-+158 [environments.default.agent_jurisdictions.shop]
-+159 Cart = "none"
-+160 
-+162 shop = ["orders@example.com"]
++152 [environments.default.workers.shop-cart.expects]
++153 
++160 [environments.default.agent_jurisdictions.shop]
++161 Cart = "none"
++162 
++164 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1529,21 +1722,23 @@ stopped: exit 1: deleted the orphaned Vectorize index `gone-index` but could not
 +125 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+138 [environments.default.workers.shop.contracts]
-+139 
-+140 [environments.default.workers.shop.expects]
-+141 
-+142 [environments.default.workers.shop-cart]
-+143 deployed = true
-+144 
-+145 [environments.default.workers.shop-cart.contracts]
++137 consumes = ["intake"]
++139 [environments.default.workers.shop.contracts]
++140 
++141 [environments.default.workers.shop.expects]
++142 
++143 [environments.default.workers.shop-cart]
++144 deployed = true
++145 consumes = ["shared-feed"]
 +146 
-+147 [environments.default.workers.shop-cart.expects]
++147 [environments.default.workers.shop-cart.contracts]
 +148 
-+155 [environments.default.agent_jurisdictions.shop]
-+156 Cart = "none"
-+157 
-+159 shop = ["orders@example.com"]
++149 [environments.default.workers.shop-cart.expects]
++150 
++157 [environments.default.agent_jurisdictions.shop]
++158 Cart = "none"
++159 
++161 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1601,21 +1796,23 @@ stopped: exit 1: deleted the orphaned Vectorize index `shop-docs-v0` but could n
 +122 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+135 [environments.default.workers.shop.contracts]
-+136 
-+137 [environments.default.workers.shop.expects]
-+138 
-+139 [environments.default.workers.shop-cart]
-+140 deployed = true
-+141 
-+142 [environments.default.workers.shop-cart.contracts]
++134 consumes = ["intake"]
++136 [environments.default.workers.shop.contracts]
++137 
++138 [environments.default.workers.shop.expects]
++139 
++140 [environments.default.workers.shop-cart]
++141 deployed = true
++142 consumes = ["shared-feed"]
 +143 
-+144 [environments.default.workers.shop-cart.expects]
++144 [environments.default.workers.shop-cart.contracts]
 +145 
-+152 [environments.default.agent_jurisdictions.shop]
-+153 Cart = "none"
-+154 
-+156 shop = ["orders@example.com"]
++146 [environments.default.workers.shop-cart.expects]
++147 
++154 [environments.default.agent_jurisdictions.shop]
++155 Cart = "none"
++156 
++158 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1674,21 +1871,23 @@ stopped: exit 1: deleted the orphaned Hyperdrive config `gone-main` but could no
 +119 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+132 [environments.default.workers.shop.contracts]
-+133 
-+134 [environments.default.workers.shop.expects]
-+135 
-+136 [environments.default.workers.shop-cart]
-+137 deployed = true
-+138 
-+139 [environments.default.workers.shop-cart.contracts]
++131 consumes = ["intake"]
++133 [environments.default.workers.shop.contracts]
++134 
++135 [environments.default.workers.shop.expects]
++136 
++137 [environments.default.workers.shop-cart]
++138 deployed = true
++139 consumes = ["shared-feed"]
 +140 
-+141 [environments.default.workers.shop-cart.expects]
++141 [environments.default.workers.shop-cart.contracts]
 +142 
-+149 [environments.default.agent_jurisdictions.shop]
-+150 Cart = "none"
-+151 
-+153 shop = ["orders@example.com"]
++143 [environments.default.workers.shop-cart.expects]
++144 
++151 [environments.default.agent_jurisdictions.shop]
++152 Cart = "none"
++153 
++155 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1749,21 +1948,23 @@ stopped: exit 1: deleted the orphaned Hyperdrive config `shop-main-was` but coul
 +115 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+128 [environments.default.workers.shop.contracts]
-+129 
-+130 [environments.default.workers.shop.expects]
-+131 
-+132 [environments.default.workers.shop-cart]
-+133 deployed = true
-+134 
-+135 [environments.default.workers.shop-cart.contracts]
++127 consumes = ["intake"]
++129 [environments.default.workers.shop.contracts]
++130 
++131 [environments.default.workers.shop.expects]
++132 
++133 [environments.default.workers.shop-cart]
++134 deployed = true
++135 consumes = ["shared-feed"]
 +136 
-+137 [environments.default.workers.shop-cart.expects]
++137 [environments.default.workers.shop-cart.contracts]
 +138 
-+145 [environments.default.agent_jurisdictions.shop]
-+146 Cart = "none"
-+147 
-+149 shop = ["orders@example.com"]
++139 [environments.default.workers.shop-cart.expects]
++140 
++147 [environments.default.agent_jurisdictions.shop]
++148 Cart = "none"
++149 
++151 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1826,21 +2027,23 @@ stopped: exit 1: deleted the orphaned queue `old-jobs` but could not record it i
 +111 namespace_id = "958303813"
 -100 [environments.default.ratelimit_instances.shop.RATELIMIT_OLD]
 -101 namespace_id = "1002"
-+124 [environments.default.workers.shop.contracts]
-+125 
-+126 [environments.default.workers.shop.expects]
-+127 
-+128 [environments.default.workers.shop-cart]
-+129 deployed = true
-+130 
-+131 [environments.default.workers.shop-cart.contracts]
++123 consumes = ["intake"]
++125 [environments.default.workers.shop.contracts]
++126 
++127 [environments.default.workers.shop.expects]
++128 
++129 [environments.default.workers.shop-cart]
++130 deployed = true
++131 consumes = ["shared-feed"]
 +132 
-+133 [environments.default.workers.shop-cart.expects]
++133 [environments.default.workers.shop-cart.contracts]
 +134 
-+141 [environments.default.agent_jurisdictions.shop]
-+142 Cart = "none"
-+143 
-+145 shop = ["orders@example.com"]
++135 [environments.default.workers.shop-cart.expects]
++136 
++143 [environments.default.agent_jurisdictions.shop]
++144 Cart = "none"
++145 
++147 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1880,10 +2083,11 @@ stopped: exit 1: could not create KV namespace `KV_CART` for `shop`: Cloudflare 
 +154 
 +155 [environments.staging.workers.shop-cart]
 +156 deployed = true
-+157 
-+158 [environments.staging.workers.shop-cart.contracts]
-+159 
-+160 [environments.staging.workers.shop-cart.expects]
++157 consumes = ["shared-feed"]
++158 
++159 [environments.staging.workers.shop-cart.contracts]
++160 
++161 [environments.staging.workers.shop-cart.expects]
 -- call 5 fails: kv namespace create shop-sessions-staging
 stopped: exit 1: could not create KV namespace `KV_SESSIONS` for `shop`: Cloudflare answered 500 to call 5
 +127 queues = [
@@ -1904,10 +2108,11 @@ stopped: exit 1: could not create KV namespace `KV_SESSIONS` for `shop`: Cloudfl
 +157 
 +158 [environments.staging.workers.shop-cart]
 +159 deployed = true
-+160 
-+161 [environments.staging.workers.shop-cart.contracts]
-+162 
-+163 [environments.staging.workers.shop-cart.expects]
++160 consumes = ["shared-feed"]
++161 
++162 [environments.staging.workers.shop-cart.contracts]
++163 
++164 [environments.staging.workers.shop-cart.expects]
 -- call 6 fails: r2 bucket create shop-archive-staging --jurisdiction eu
 stopped: exit 1: could not create the R2 bucket `shop-archive-staging` for `shop`'s `R2_ARCHIVE`: Cloudflare answered 500 to call 6
 +127 queues = [
@@ -1928,10 +2133,11 @@ stopped: exit 1: could not create the R2 bucket `shop-archive-staging` for `shop
 +157 
 +158 [environments.staging.workers.shop-cart]
 +159 deployed = true
-+160 
-+161 [environments.staging.workers.shop-cart.contracts]
-+162 
-+163 [environments.staging.workers.shop-cart.expects]
++160 consumes = ["shared-feed"]
++161 
++162 [environments.staging.workers.shop-cart.contracts]
++163 
++164 [environments.staging.workers.shop-cart.expects]
 -- call 7 fails: r2 bucket create shop-files-staging
 stopped: exit 1: could not create the R2 bucket `shop-files-staging` for `shop`'s `R2_FILES`: Cloudflare answered 500 to call 7
 +127 queues = [
@@ -1956,10 +2162,11 @@ stopped: exit 1: could not create the R2 bucket `shop-files-staging` for `shop`'
 +161 
 +162 [environments.staging.workers.shop-cart]
 +163 deployed = true
-+164 
-+165 [environments.staging.workers.shop-cart.contracts]
-+166 
-+167 [environments.staging.workers.shop-cart.expects]
++164 consumes = ["shared-feed"]
++165 
++166 [environments.staging.workers.shop-cart.contracts]
++167 
++168 [environments.staging.workers.shop-cart.expects]
 -- call 8 fails: r2 bucket create shop-new-staging
 stopped: exit 1: could not create the R2 bucket `shop-new-staging` for `shop`'s `R2_NEW`: Cloudflare answered 500 to call 8
 +127 queues = [
@@ -1987,10 +2194,11 @@ stopped: exit 1: could not create the R2 bucket `shop-new-staging` for `shop`'s 
 +164 
 +165 [environments.staging.workers.shop-cart]
 +166 deployed = true
-+167 
-+168 [environments.staging.workers.shop-cart.contracts]
-+169 
-+170 [environments.staging.workers.shop-cart.expects]
++167 consumes = ["shared-feed"]
++168 
++169 [environments.staging.workers.shop-cart.contracts]
++170 
++171 [environments.staging.workers.shop-cart.expects]
 -- call 12 fails: vectorize create-metadata-index shop-docs-staging --propertyName category --type string
 stopped: exit 1: could not create the metadata index `category:string` on the Vectorize index `shop-docs-staging` for `shop`'s `VECTORIZE_DOCS`: Cloudflare answered 500 to call 12
 +127 queues = [
@@ -2025,10 +2233,11 @@ stopped: exit 1: could not create the metadata index `category:string` on the Ve
 +171 
 +172 [environments.staging.workers.shop-cart]
 +173 deployed = true
-+174 
-+175 [environments.staging.workers.shop-cart.contracts]
-+176 
-+177 [environments.staging.workers.shop-cart.expects]
++174 consumes = ["shared-feed"]
++175 
++176 [environments.staging.workers.shop-cart.contracts]
++177 
++178 [environments.staging.workers.shop-cart.expects]
 -- call 15 fails: vectorize create shop-new-staging --dimensions 384 --metric euclidean
 stopped: exit 1: could not create the Vectorize index `shop-new-staging` for `shop`'s `VECTORIZE_NEW`: Cloudflare answered 500 to call 15
 +127 queues = [
@@ -2063,10 +2272,11 @@ stopped: exit 1: could not create the Vectorize index `shop-new-staging` for `sh
 +171 
 +172 [environments.staging.workers.shop-cart]
 +173 deployed = true
-+174 
-+175 [environments.staging.workers.shop-cart.contracts]
-+176 
-+177 [environments.staging.workers.shop-cart.expects]
++174 consumes = ["shared-feed"]
++175 
++176 [environments.staging.workers.shop-cart.contracts]
++177 
++178 [environments.staging.workers.shop-cart.expects]
 -- call 17 fails: d1 create shop-new-staging
 stopped: exit 1: could not create the D1 database `shop-new-staging` for `shop`'s `D1_NEW`: Cloudflare answered 500 to call 17
 +127 queues = [
@@ -2104,10 +2314,11 @@ stopped: exit 1: could not create the D1 database `shop-new-staging` for `shop`'
 +174 
 +175 [environments.staging.workers.shop-cart]
 +176 deployed = true
-+177 
-+178 [environments.staging.workers.shop-cart.contracts]
-+179 
-+180 [environments.staging.workers.shop-cart.expects]
++177 consumes = ["shared-feed"]
++178 
++179 [environments.staging.workers.shop-cart.contracts]
++180 
++181 [environments.staging.workers.shop-cart.expects]
 -- call 19 fails: hyperdrive create shop-main-staging db.example
 stopped: exit 1: could not create the Hyperdrive config `shop-main-staging` for `shop`'s `HYPERDRIVE_MAIN`: Cloudflare answered 500 to call 19
 +127 queues = [
@@ -2154,10 +2365,11 @@ stopped: exit 1: could not create the Hyperdrive config `shop-main-staging` for 
 +183 
 +184 [environments.staging.workers.shop-cart]
 +185 deployed = true
-+186 
-+187 [environments.staging.workers.shop-cart.contracts]
-+188 
-+189 [environments.staging.workers.shop-cart.expects]
++186 consumes = ["shared-feed"]
++187 
++188 [environments.staging.workers.shop-cart.contracts]
++189 
++190 [environments.staging.workers.shop-cart.expects]
 -- call 20 fails: hyperdrive create shop-new-staging db.example
 stopped: exit 1: could not create the Hyperdrive config `shop-new-staging` for `shop`'s `HYPERDRIVE_NEW`: Cloudflare answered 500 to call 20
 +127 queues = [
@@ -2208,10 +2420,11 @@ stopped: exit 1: could not create the Hyperdrive config `shop-new-staging` for `
 +187 
 +188 [environments.staging.workers.shop-cart]
 +189 deployed = true
-+190 
-+191 [environments.staging.workers.shop-cart.contracts]
-+192 
-+193 [environments.staging.workers.shop-cart.expects]
++190 consumes = ["shared-feed"]
++191 
++192 [environments.staging.workers.shop-cart.contracts]
++193 
++194 [environments.staging.workers.shop-cart.expects]
 -- call 23 fails: queues create outbound-staging
 stopped: exit 1: could not create the queue `outbound-staging`: Cloudflare answered 500 to call 23
 +127 queues = [
@@ -2281,10 +2494,11 @@ stopped: exit 1: could not create the queue `outbound-staging`: Cloudflare answe
 +206 
 +207 [environments.staging.workers.shop-cart]
 +208 deployed = true
-+209 
-+210 [environments.staging.workers.shop-cart.contracts]
-+211 
-+212 [environments.staging.workers.shop-cart.expects]
++209 consumes = ["shared-feed"]
++210 
++211 [environments.staging.workers.shop-cart.contracts]
++212 
++213 [environments.staging.workers.shop-cart.expects]
 -- call 25 fails: d1 migrations apply D1_ORDERS --remote --env staging
 stopped: exit 1: could not apply the migrations of the D1 database `shop-orders-staging` for `shop`'s `D1_ORDERS`, so nothing was pushed: ✘ [ERROR] the stand-in failed call 25
 +127 queues = [
@@ -2362,12 +2576,13 @@ stopped: exit 1: could not apply the migrations of the D1 database `shop-orders-
 +214 
 +215 [environments.staging.workers.shop-cart]
 +216 deployed = true
-+217 
-+218 [environments.staging.workers.shop-cart.contracts]
-+219 
-+220 [environments.staging.workers.shop-cart.expects]
--- call 26 fails: secret put API_TOKEN --env staging
-stopped: exit 1: could not set the secret `API_TOKEN` on `shop-staging`: ✘ [ERROR] the stand-in failed call 26
++217 consumes = ["shared-feed"]
++218 
++219 [environments.staging.workers.shop-cart.contracts]
++220 
++221 [environments.staging.workers.shop-cart.expects]
+-- call 26 fails: queues consumer detach old-jobs-staging shop-staging
+stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the queue `old-jobs-staging`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 26
 +127 queues = [
 +128     "intake",
 +129     "old-jobs",
@@ -2443,11 +2658,258 @@ stopped: exit 1: could not set the secret `API_TOKEN` on `shop-staging`: ✘ [ER
 +214 
 +215 [environments.staging.workers.shop-cart]
 +216 deployed = true
-+217 
-+218 [environments.staging.workers.shop-cart.contracts]
-+219 
-+220 [environments.staging.workers.shop-cart.expects]
--- call 27 fails: deploy --env staging
++217 consumes = ["shared-feed"]
++218 
++219 [environments.staging.workers.shop-cart.contracts]
++220 
++221 [environments.staging.workers.shop-cart.expects]
+-- call 27 fails: queues consumer detach outbound-staging shop-staging
+stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the queue `outbound-staging`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 27
++127 queues = [
++128     "intake",
++129     "old-jobs",
++130     "outbound",
++131     "shared-feed",
++132 ]
++133 reused_queues = [
++134     "intake",
++135     "shared-feed",
++136 ]
+-127 queues = ["old-jobs"]
++141 [environments.staging.kv_instances.shop.KV_CART]
++142 id = "kv-shop-cart-staging"
++143 
++147 [environments.staging.kv_instances.shop-cart.KV_SESSIONS]
++148 id = "kv-shop-cart-sessions-staging"
++149 
++150 [environments.staging.r2_instances.shop.R2_ARCHIVE]
++151 name = "shop-archive-staging"
++152 jurisdiction = "eu"
++153 
++154 [environments.staging.r2_instances.shop.R2_FILES]
++155 name = "shop-files-staging"
++156 
++157 [environments.staging.r2_instances.shop.R2_NEW]
++158 name = "shop-new-staging"
++159 
++160 [environments.staging.vectorize_instances.shop.VECTORIZE_DOCS]
++161 name = "shop-docs-staging"
++162 adopted = true
++163 
++164 [environments.staging.vectorize_instances.shop.VECTORIZE_NEW]
++165 name = "shop-new-staging"
++166 
++167 [environments.staging.container_images.shop]
++168 Renderer = "registry.example/renderer@sha256:bbbb"
++169 
++170 [environments.staging.d1_instances.shop.D1_NEW]
++171 name = "shop-new-staging"
++172 id = "0d1d0000-0000-4000-8000-000000000016"
++173 
++178 [environments.staging.hyperdrive_instances.shop.HYPERDRIVE_ADOPTED]
++179 name = "hd-adopted-on-account"
++180 id = "hd-adopted"
++181 adopted = true
++182 
++183 [environments.staging.hyperdrive_instances.shop.HYPERDRIVE_MAIN]
++184 name = "shop-main-staging"
++185 id = "hd-shop-main-staging"
++186 
++187 [environments.staging.hyperdrive_instances.shop.HYPERDRIVE_NEW]
++188 name = "shop-new-staging"
++189 id = "hd-shop-new-staging"
++190 
++191 [environments.staging.stored_secret_links.shop.SECRET_STRIPE_KEY]
++192 store = "default_secrets_store"
++193 store_id = "store-1"
++194 secret = "stripe_key"
++195 
++196 [environments.staging.ai_search_links.shop.AI_SEARCH_KB]
++197 instance = "kb"
++198 
++199 [environments.staging.mtls_certificate_links.shop.MTLS_BACKEND]
++200 certificate = "backend-client"
++201 certificate_id = "cert-2"
++202 
++206 [environments.staging.ratelimit_instances.shop.RATELIMIT_SIGNUP]
++207 namespace_id = "856287038"
++208 
++209 [environments.staging.ratelimit_instances.shop-cart.RATELIMIT_CHECKOUT]
++210 namespace_id = "338888791"
++211 
++214 
++215 [environments.staging.workers.shop-cart]
++216 deployed = true
++217 consumes = ["shared-feed"]
++218 
++219 [environments.staging.workers.shop-cart.contracts]
++220 
++221 [environments.staging.workers.shop-cart.expects]
+-- call 28 fails: queues consumer detach shared-feed-staging shop-staging
+stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the queue `shared-feed-staging`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 28
++127 queues = [
++128     "intake",
++129     "old-jobs",
++130     "outbound",
++131     "shared-feed",
++132 ]
++133 reused_queues = [
++134     "intake",
++135     "shared-feed",
++136 ]
+-127 queues = ["old-jobs"]
++141 [environments.staging.kv_instances.shop.KV_CART]
++142 id = "kv-shop-cart-staging"
++143 
++147 [environments.staging.kv_instances.shop-cart.KV_SESSIONS]
++148 id = "kv-shop-cart-sessions-staging"
++149 
++150 [environments.staging.r2_instances.shop.R2_ARCHIVE]
++151 name = "shop-archive-staging"
++152 jurisdiction = "eu"
++153 
++154 [environments.staging.r2_instances.shop.R2_FILES]
++155 name = "shop-files-staging"
++156 
++157 [environments.staging.r2_instances.shop.R2_NEW]
++158 name = "shop-new-staging"
++159 
++160 [environments.staging.vectorize_instances.shop.VECTORIZE_DOCS]
++161 name = "shop-docs-staging"
++162 adopted = true
++163 
++164 [environments.staging.vectorize_instances.shop.VECTORIZE_NEW]
++165 name = "shop-new-staging"
++166 
++167 [environments.staging.container_images.shop]
++168 Renderer = "registry.example/renderer@sha256:bbbb"
++169 
++170 [environments.staging.d1_instances.shop.D1_NEW]
++171 name = "shop-new-staging"
++172 id = "0d1d0000-0000-4000-8000-000000000016"
++173 
++178 [environments.staging.hyperdrive_instances.shop.HYPERDRIVE_ADOPTED]
++179 name = "hd-adopted-on-account"
++180 id = "hd-adopted"
++181 adopted = true
++182 
++183 [environments.staging.hyperdrive_instances.shop.HYPERDRIVE_MAIN]
++184 name = "shop-main-staging"
++185 id = "hd-shop-main-staging"
++186 
++187 [environments.staging.hyperdrive_instances.shop.HYPERDRIVE_NEW]
++188 name = "shop-new-staging"
++189 id = "hd-shop-new-staging"
++190 
++191 [environments.staging.stored_secret_links.shop.SECRET_STRIPE_KEY]
++192 store = "default_secrets_store"
++193 store_id = "store-1"
++194 secret = "stripe_key"
++195 
++196 [environments.staging.ai_search_links.shop.AI_SEARCH_KB]
++197 instance = "kb"
++198 
++199 [environments.staging.mtls_certificate_links.shop.MTLS_BACKEND]
++200 certificate = "backend-client"
++201 certificate_id = "cert-2"
++202 
++206 [environments.staging.ratelimit_instances.shop.RATELIMIT_SIGNUP]
++207 namespace_id = "856287038"
++208 
++209 [environments.staging.ratelimit_instances.shop-cart.RATELIMIT_CHECKOUT]
++210 namespace_id = "338888791"
++211 
++214 
++215 [environments.staging.workers.shop-cart]
++216 deployed = true
++217 consumes = ["shared-feed"]
++218 
++219 [environments.staging.workers.shop-cart.contracts]
++220 
++221 [environments.staging.workers.shop-cart.expects]
+-- call 29 fails: secret put API_TOKEN --env staging
+stopped: exit 1: could not set the secret `API_TOKEN` on `shop-staging`: ✘ [ERROR] the stand-in failed call 29
++127 queues = [
++128     "intake",
++129     "old-jobs",
++130     "outbound",
++131     "shared-feed",
++132 ]
++133 reused_queues = [
++134     "intake",
++135     "shared-feed",
++136 ]
+-127 queues = ["old-jobs"]
++141 [environments.staging.kv_instances.shop.KV_CART]
++142 id = "kv-shop-cart-staging"
++143 
++147 [environments.staging.kv_instances.shop-cart.KV_SESSIONS]
++148 id = "kv-shop-cart-sessions-staging"
++149 
++150 [environments.staging.r2_instances.shop.R2_ARCHIVE]
++151 name = "shop-archive-staging"
++152 jurisdiction = "eu"
++153 
++154 [environments.staging.r2_instances.shop.R2_FILES]
++155 name = "shop-files-staging"
++156 
++157 [environments.staging.r2_instances.shop.R2_NEW]
++158 name = "shop-new-staging"
++159 
++160 [environments.staging.vectorize_instances.shop.VECTORIZE_DOCS]
++161 name = "shop-docs-staging"
++162 adopted = true
++163 
++164 [environments.staging.vectorize_instances.shop.VECTORIZE_NEW]
++165 name = "shop-new-staging"
++166 
++167 [environments.staging.container_images.shop]
++168 Renderer = "registry.example/renderer@sha256:bbbb"
++169 
++170 [environments.staging.d1_instances.shop.D1_NEW]
++171 name = "shop-new-staging"
++172 id = "0d1d0000-0000-4000-8000-000000000016"
++173 
++178 [environments.staging.hyperdrive_instances.shop.HYPERDRIVE_ADOPTED]
++179 name = "hd-adopted-on-account"
++180 id = "hd-adopted"
++181 adopted = true
++182 
++183 [environments.staging.hyperdrive_instances.shop.HYPERDRIVE_MAIN]
++184 name = "shop-main-staging"
++185 id = "hd-shop-main-staging"
++186 
++187 [environments.staging.hyperdrive_instances.shop.HYPERDRIVE_NEW]
++188 name = "shop-new-staging"
++189 id = "hd-shop-new-staging"
++190 
++191 [environments.staging.stored_secret_links.shop.SECRET_STRIPE_KEY]
++192 store = "default_secrets_store"
++193 store_id = "store-1"
++194 secret = "stripe_key"
++195 
++196 [environments.staging.ai_search_links.shop.AI_SEARCH_KB]
++197 instance = "kb"
++198 
++199 [environments.staging.mtls_certificate_links.shop.MTLS_BACKEND]
++200 certificate = "backend-client"
++201 certificate_id = "cert-2"
++202 
++206 [environments.staging.ratelimit_instances.shop.RATELIMIT_SIGNUP]
++207 namespace_id = "856287038"
++208 
++209 [environments.staging.ratelimit_instances.shop-cart.RATELIMIT_CHECKOUT]
++210 namespace_id = "338888791"
++211 
++214 
++215 [environments.staging.workers.shop-cart]
++216 deployed = true
++217 consumes = ["shared-feed"]
++218 
++219 [environments.staging.workers.shop-cart.contracts]
++220 
++221 [environments.staging.workers.shop-cart.expects]
+-- call 30 fails: deploy --env staging
 stopped: exit 1: wrangler deploy failed for `shop-staging` (exit 1)
 +127 queues = [
 +128     "intake",
@@ -2524,12 +2986,13 @@ stopped: exit 1: wrangler deploy failed for `shop-staging` (exit 1)
 +214 
 +215 [environments.staging.workers.shop-cart]
 +216 deployed = true
-+217 
-+218 [environments.staging.workers.shop-cart.contracts]
-+219 
-+220 [environments.staging.workers.shop-cart.expects]
--- call 28 fails: queues delete old-jobs-staging
-stopped: exit 1: could not delete the orphaned queue `old-jobs-staging`: Cloudflare answered 500 to call 28
++217 consumes = ["shared-feed"]
++218 
++219 [environments.staging.workers.shop-cart.contracts]
++220 
++221 [environments.staging.workers.shop-cart.expects]
+-- call 31 fails: queues delete old-jobs-staging
+stopped: exit 1: could not delete the orphaned queue `old-jobs-staging`: Cloudflare answered 500 to call 31
 +127 queues = [
 +128     "intake",
 +129     "old-jobs",
@@ -2602,29 +3065,31 @@ stopped: exit 1: could not delete the orphaned queue `old-jobs-staging`: Cloudfl
 +209 [environments.staging.ratelimit_instances.shop-cart.RATELIMIT_CHECKOUT]
 +210 namespace_id = "338888791"
 +211 
-+214 
-+215 [environments.staging.workers.shop.contracts]
-+216 
-+217 [environments.staging.workers.shop.expects]
-+218 
-+219 [environments.staging.workers.shop-cart]
-+220 deployed = true
-+221 
-+222 [environments.staging.workers.shop-cart.contracts]
++214 consumes = ["intake"]
++215 
++216 [environments.staging.workers.shop.contracts]
++217 
++218 [environments.staging.workers.shop.expects]
++219 
++220 [environments.staging.workers.shop-cart]
++221 deployed = true
++222 consumes = ["shared-feed"]
 +223 
-+224 [environments.staging.workers.shop-cart.expects]
++224 [environments.staging.workers.shop-cart.contracts]
 +225 
-+226 [environments.staging.deleted_classes]
-+227 shop = ["Legacy"]
-+228 
-+229 [environments.staging.renamed_classes.shop]
-+230 Basket = "Cart"
-+231 
-+232 [environments.staging.agent_jurisdictions.shop]
-+233 Cart = "none"
-+234 
-+235 [environments.staging.email_addresses]
-+236 shop = ["orders@example.com"]
++226 [environments.staging.workers.shop-cart.expects]
++227 
++228 [environments.staging.deleted_classes]
++229 shop = ["Legacy"]
++230 
++231 [environments.staging.renamed_classes.shop]
++232 Basket = "Cart"
++233 
++234 [environments.staging.agent_jurisdictions.shop]
++235 Cart = "none"
++236 
++237 [environments.staging.email_addresses]
++238 shop = ["orders@example.com"]
 -- write 1 fails
 stopped: exit 1: created KV namespace `KV_SESSIONS` for `shop-cart` but could not record it in <root>/bynk.deploy.lock: the disk is full
   (unchanged)
@@ -2673,10 +3138,11 @@ stopped: exit 1: created KV namespace `KV_CART` for `shop` but could not record 
 +154 
 +155 [environments.staging.workers.shop-cart]
 +156 deployed = true
-+157 
-+158 [environments.staging.workers.shop-cart.contracts]
-+159 
-+160 [environments.staging.workers.shop-cart.expects]
++157 consumes = ["shared-feed"]
++158 
++159 [environments.staging.workers.shop-cart.contracts]
++160 
++161 [environments.staging.workers.shop-cart.expects]
 -- write 6 fails
 stopped: exit 1: created KV namespace `KV_SESSIONS` for `shop` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -2697,10 +3163,11 @@ stopped: exit 1: created KV namespace `KV_SESSIONS` for `shop` but could not rec
 +157 
 +158 [environments.staging.workers.shop-cart]
 +159 deployed = true
-+160 
-+161 [environments.staging.workers.shop-cart.contracts]
-+162 
-+163 [environments.staging.workers.shop-cart.expects]
++160 consumes = ["shared-feed"]
++161 
++162 [environments.staging.workers.shop-cart.contracts]
++163 
++164 [environments.staging.workers.shop-cart.expects]
 -- write 7 fails
 stopped: exit 1: created the R2 bucket `shop-archive-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -2721,10 +3188,11 @@ stopped: exit 1: created the R2 bucket `shop-archive-staging` but could not reco
 +157 
 +158 [environments.staging.workers.shop-cart]
 +159 deployed = true
-+160 
-+161 [environments.staging.workers.shop-cart.contracts]
-+162 
-+163 [environments.staging.workers.shop-cart.expects]
++160 consumes = ["shared-feed"]
++161 
++162 [environments.staging.workers.shop-cart.contracts]
++163 
++164 [environments.staging.workers.shop-cart.expects]
 -- write 8 fails
 stopped: exit 1: created the R2 bucket `shop-files-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -2749,10 +3217,11 @@ stopped: exit 1: created the R2 bucket `shop-files-staging` but could not record
 +161 
 +162 [environments.staging.workers.shop-cart]
 +163 deployed = true
-+164 
-+165 [environments.staging.workers.shop-cart.contracts]
-+166 
-+167 [environments.staging.workers.shop-cart.expects]
++164 consumes = ["shared-feed"]
++165 
++166 [environments.staging.workers.shop-cart.contracts]
++167 
++168 [environments.staging.workers.shop-cart.expects]
 -- write 9 fails
 stopped: exit 1: created the R2 bucket `shop-new-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -2780,10 +3249,11 @@ stopped: exit 1: created the R2 bucket `shop-new-staging` but could not record i
 +164 
 +165 [environments.staging.workers.shop-cart]
 +166 deployed = true
-+167 
-+168 [environments.staging.workers.shop-cart.contracts]
-+169 
-+170 [environments.staging.workers.shop-cart.expects]
++167 consumes = ["shared-feed"]
++168 
++169 [environments.staging.workers.shop-cart.contracts]
++170 
++171 [environments.staging.workers.shop-cart.expects]
 -- write 10 fails
 stopped: exit 1: provisioned the Vectorize index `shop-docs-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -2814,10 +3284,11 @@ stopped: exit 1: provisioned the Vectorize index `shop-docs-staging` but could n
 +167 
 +168 [environments.staging.workers.shop-cart]
 +169 deployed = true
-+170 
-+171 [environments.staging.workers.shop-cart.contracts]
-+172 
-+173 [environments.staging.workers.shop-cart.expects]
++170 consumes = ["shared-feed"]
++171 
++172 [environments.staging.workers.shop-cart.contracts]
++173 
++174 [environments.staging.workers.shop-cart.expects]
 -- write 11 fails
 stopped: exit 1: provisioned the Vectorize index `shop-new-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -2852,10 +3323,11 @@ stopped: exit 1: provisioned the Vectorize index `shop-new-staging` but could no
 +171 
 +172 [environments.staging.workers.shop-cart]
 +173 deployed = true
-+174 
-+175 [environments.staging.workers.shop-cart.contracts]
-+176 
-+177 [environments.staging.workers.shop-cart.expects]
++174 consumes = ["shared-feed"]
++175 
++176 [environments.staging.workers.shop-cart.contracts]
++177 
++178 [environments.staging.workers.shop-cart.expects]
 -- write 12 fails
 stopped: exit 1: created the D1 database `shop-new-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -2893,10 +3365,11 @@ stopped: exit 1: created the D1 database `shop-new-staging` but could not record
 +174 
 +175 [environments.staging.workers.shop-cart]
 +176 deployed = true
-+177 
-+178 [environments.staging.workers.shop-cart.contracts]
-+179 
-+180 [environments.staging.workers.shop-cart.expects]
++177 consumes = ["shared-feed"]
++178 
++179 [environments.staging.workers.shop-cart.contracts]
++180 
++181 [environments.staging.workers.shop-cart.expects]
 -- write 13 fails
 stopped: exit 1: changed the Hyperdrive config `hd-adopted-on-account` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -2938,10 +3411,11 @@ stopped: exit 1: changed the Hyperdrive config `hd-adopted-on-account` but could
 +178 
 +179 [environments.staging.workers.shop-cart]
 +180 deployed = true
-+181 
-+182 [environments.staging.workers.shop-cart.contracts]
-+183 
-+184 [environments.staging.workers.shop-cart.expects]
++181 consumes = ["shared-feed"]
++182 
++183 [environments.staging.workers.shop-cart.contracts]
++184 
++185 [environments.staging.workers.shop-cart.expects]
 -- write 14 fails
 stopped: exit 1: changed the Hyperdrive config `shop-main-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -2988,10 +3462,11 @@ stopped: exit 1: changed the Hyperdrive config `shop-main-staging` but could not
 +183 
 +184 [environments.staging.workers.shop-cart]
 +185 deployed = true
-+186 
-+187 [environments.staging.workers.shop-cart.contracts]
-+188 
-+189 [environments.staging.workers.shop-cart.expects]
++186 consumes = ["shared-feed"]
++187 
++188 [environments.staging.workers.shop-cart.contracts]
++189 
++190 [environments.staging.workers.shop-cart.expects]
 -- write 15 fails
 stopped: exit 1: changed the Hyperdrive config `shop-new-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3042,10 +3517,11 @@ stopped: exit 1: changed the Hyperdrive config `shop-new-staging` but could not 
 +187 
 +188 [environments.staging.workers.shop-cart]
 +189 deployed = true
-+190 
-+191 [environments.staging.workers.shop-cart.contracts]
-+192 
-+193 [environments.staging.workers.shop-cart.expects]
++190 consumes = ["shared-feed"]
++191 
++192 [environments.staging.workers.shop-cart.contracts]
++193 
++194 [environments.staging.workers.shop-cart.expects]
 -- write 16 fails
 stopped: exit 1: linked `shop`'s Secrets Store secrets but could not record them in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3100,10 +3576,11 @@ stopped: exit 1: linked `shop`'s Secrets Store secrets but could not record them
 +191 
 +192 [environments.staging.workers.shop-cart]
 +193 deployed = true
-+194 
-+195 [environments.staging.workers.shop-cart.contracts]
-+196 
-+197 [environments.staging.workers.shop-cart.expects]
++194 consumes = ["shared-feed"]
++195 
++196 [environments.staging.workers.shop-cart.contracts]
++197 
++198 [environments.staging.workers.shop-cart.expects]
 -- write 17 fails
 stopped: exit 1: linked `shop`'s mTLS certificates but could not record them in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3163,10 +3640,11 @@ stopped: exit 1: linked `shop`'s mTLS certificates but could not record them in 
 +196 
 +197 [environments.staging.workers.shop-cart]
 +198 deployed = true
-+199 
-+200 [environments.staging.workers.shop-cart.contracts]
-+201 
-+202 [environments.staging.workers.shop-cart.expects]
++199 consumes = ["shared-feed"]
++200 
++201 [environments.staging.workers.shop-cart.contracts]
++202 
++203 [environments.staging.workers.shop-cart.expects]
 -- write 18 fails
 stopped: exit 1: linked `shop`'s AI Search instances but could not record them in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3230,10 +3708,11 @@ stopped: exit 1: linked `shop`'s AI Search instances but could not record them i
 +200 
 +201 [environments.staging.workers.shop-cart]
 +202 deployed = true
-+203 
-+204 [environments.staging.workers.shop-cart.contracts]
-+205 
-+206 [environments.staging.workers.shop-cart.expects]
++203 consumes = ["shared-feed"]
++204 
++205 [environments.staging.workers.shop-cart.contracts]
++206 
++207 [environments.staging.workers.shop-cart.expects]
 -- write 19 fails
 stopped: exit 1: allocated `shop`'s rate limiter ids but could not record them in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3300,10 +3779,11 @@ stopped: exit 1: allocated `shop`'s rate limiter ids but could not record them i
 +203 
 +204 [environments.staging.workers.shop-cart]
 +205 deployed = true
-+206 
-+207 [environments.staging.workers.shop-cart.contracts]
-+208 
-+209 [environments.staging.workers.shop-cart.expects]
++206 consumes = ["shared-feed"]
++207 
++208 [environments.staging.workers.shop-cart.contracts]
++209 
++210 [environments.staging.workers.shop-cart.expects]
 -- write 20 fails
 stopped: exit 1: provisioned the queue `intake-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3373,10 +3853,11 @@ stopped: exit 1: provisioned the queue `intake-staging` but could not record it 
 +206 
 +207 [environments.staging.workers.shop-cart]
 +208 deployed = true
-+209 
-+210 [environments.staging.workers.shop-cart.contracts]
-+211 
-+212 [environments.staging.workers.shop-cart.expects]
++209 consumes = ["shared-feed"]
++210 
++211 [environments.staging.workers.shop-cart.contracts]
++212 
++213 [environments.staging.workers.shop-cart.expects]
 -- write 21 fails
 stopped: exit 1: provisioned the queue `outbound-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3450,10 +3931,11 @@ stopped: exit 1: provisioned the queue `outbound-staging` but could not record i
 +210 
 +211 [environments.staging.workers.shop-cart]
 +212 deployed = true
-+213 
-+214 [environments.staging.workers.shop-cart.contracts]
-+215 
-+216 [environments.staging.workers.shop-cart.expects]
++213 consumes = ["shared-feed"]
++214 
++215 [environments.staging.workers.shop-cart.contracts]
++216 
++217 [environments.staging.workers.shop-cart.expects]
 -- write 22 fails
 stopped: exit 1: could not record the container images of `shop` in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3528,10 +4010,11 @@ stopped: exit 1: could not record the container images of `shop` in <root>/bynk.
 +211 
 +212 [environments.staging.workers.shop-cart]
 +213 deployed = true
-+214 
-+215 [environments.staging.workers.shop-cart.contracts]
-+216 
-+217 [environments.staging.workers.shop-cart.expects]
++214 consumes = ["shared-feed"]
++215 
++216 [environments.staging.workers.shop-cart.contracts]
++217 
++218 [environments.staging.workers.shop-cart.expects]
 -- write 23 fails
 stopped: bynk: error: deployed `shop-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 
@@ -3610,10 +4093,11 @@ stopped: bynk: error: deployed `shop-staging` but could not record it in <root>/
 +214 
 +215 [environments.staging.workers.shop-cart]
 +216 deployed = true
-+217 
-+218 [environments.staging.workers.shop-cart.contracts]
-+219 
-+220 [environments.staging.workers.shop-cart.expects]
++217 consumes = ["shared-feed"]
++218 
++219 [environments.staging.workers.shop-cart.contracts]
++220 
++221 [environments.staging.workers.shop-cart.expects]
 -- write 24 fails
 stopped: exit 1: deleted the orphaned queue `old-jobs-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3688,26 +4172,28 @@ stopped: exit 1: deleted the orphaned queue `old-jobs-staging` but could not rec
 +209 [environments.staging.ratelimit_instances.shop-cart.RATELIMIT_CHECKOUT]
 +210 namespace_id = "338888791"
 +211 
-+214 
-+215 [environments.staging.workers.shop.contracts]
-+216 
-+217 [environments.staging.workers.shop.expects]
-+218 
-+219 [environments.staging.workers.shop-cart]
-+220 deployed = true
-+221 
-+222 [environments.staging.workers.shop-cart.contracts]
++214 consumes = ["intake"]
++215 
++216 [environments.staging.workers.shop.contracts]
++217 
++218 [environments.staging.workers.shop.expects]
++219 
++220 [environments.staging.workers.shop-cart]
++221 deployed = true
++222 consumes = ["shared-feed"]
 +223 
-+224 [environments.staging.workers.shop-cart.expects]
++224 [environments.staging.workers.shop-cart.contracts]
 +225 
-+226 [environments.staging.deleted_classes]
-+227 shop = ["Legacy"]
-+228 
-+229 [environments.staging.renamed_classes.shop]
-+230 Basket = "Cart"
-+231 
-+232 [environments.staging.agent_jurisdictions.shop]
-+233 Cart = "none"
-+234 
-+235 [environments.staging.email_addresses]
-+236 shop = ["orders@example.com"]
++226 [environments.staging.workers.shop-cart.expects]
++227 
++228 [environments.staging.deleted_classes]
++229 shop = ["Legacy"]
++230 
++231 [environments.staging.renamed_classes.shop]
++232 Basket = "Cart"
++233 
++234 [environments.staging.agent_jurisdictions.shop]
++235 Cart = "none"
++236 
++237 [environments.staging.email_addresses]
++238 shop = ["orders@example.com"]

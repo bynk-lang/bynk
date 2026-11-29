@@ -61,6 +61,7 @@ fn account(root: PathBuf) -> crate::cloudflare::fake::Recording {
                     | Op::Vectorize(_)
                     | Op::QueueCreate { .. }
                     | Op::QueueInfo { .. }
+                    | Op::QueueDetach { .. }
                     | Op::QueueDelete { .. }
             ) {
                 return Err(CloudflareError::Other(format!(
@@ -660,6 +661,8 @@ fn changes_the_account(call: &str) -> bool {
         "vectorize delete ",
         "queues create ",
         "queues delete ",
+        // #4683: a kept Worker let go of a queue it no longer consumes.
+        "queues consumer detach ",
         "secret ",
         "deploy",
         "hyperdrive create ",
