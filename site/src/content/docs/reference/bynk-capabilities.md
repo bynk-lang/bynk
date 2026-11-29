@@ -685,9 +685,13 @@ The `Forwarded` that `forward` returns is what the route passes on:
   A kept cookie lands on the proxy's own host, so it shares a namespace with the proxy's own
   cookies. An upstream cookie named like one of the program's `SignedCookie` sessions (its
   `cookie`, `__Host-session` by default) is therefore dropped and logged without its value, so
-  an upstream can never replace a visitor's session or sign them out. Names compare as a browser
-  compares them, exactly, once a `__Host-` or `__Secure-` prefix (in any case) is set aside, so
-  `session`, `__Host-session` and `__SECURE-session` all collide with `__Host-session`. Every
+  an upstream can never replace a visitor's session or sign them out. Names are compared
+  exactly once a `__Host-` or `__Secure-` prefix (in any case) is set aside, so `session`,
+  `__Host-session` and `__SECURE-session` all collide with `__Host-session`. A browser keeps
+  those apart; the comparison errs towards dropping on purpose, for a server that reads either
+  name. A nameless cookie (`=session=evil`, or one with no `=`) is always dropped, since a
+  browser sends it back as its bare value, which the server reads as whatever name it starts
+  with. Every
   `SignedCookie` actor in the program counts, since Workers may share a host. A cookie the
   program writes itself from a record ([typed cookie writes](/reference/http/#typed-cookie-write))
   isn't protected yet: choose names an upstream won't use.

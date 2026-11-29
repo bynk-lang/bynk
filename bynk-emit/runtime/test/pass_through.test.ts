@@ -607,6 +607,14 @@ test("§8 Set-Cookie scoping (#4669): names collide as a browser compares them, 
   assert.equal(collidesWithOwnCookie("sid=1", []), false);
 });
 
+test("§8 Set-Cookie scoping (#4669): a nameless upstream cookie, which a browser sends back as its bare value, is always dropped", async () => {
+  assert.equal(collidesWithOwnCookie("=session=evil; Path=/", ["session"]), true, "read back as `session=evil`");
+  assert.equal(collidesWithOwnCookie("session; Path=/", ["session"]), true, "no `=`: an empty name, the value `session`");
+  assert.equal(collidesWithOwnCookie(" =x=1", []), true, "whatever the proxy owns");
+  const got = await cookiesPassed("/*path", "/x", "/x", ["=session=evil; Path=/", "theirs=1; Path=/"]);
+  assert.deepEqual(got, ["theirs=1; Path=/"]);
+});
+
 test("§8 Set-Cookie scoping (#4669): a __HOST- prefix is a __Host- one, so it is dropped under a non-root mount", async () => {
   assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/x", "/x", ["__HOST-s=1; Path=/; Secure"]), []);
   assert.deepEqual(await cookiesPassed("/*path", "/x", "/x", ["__HOST-s=1; Path=/; Secure"]), ["__HOST-s=1; Secure; Path=/"]);
