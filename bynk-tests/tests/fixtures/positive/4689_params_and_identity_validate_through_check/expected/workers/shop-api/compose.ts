@@ -22,16 +22,5 @@ export function compose(env: Env) {
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_s_Param_slug(slug, { ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
-    async http_GET_sealed(request: globalThis.Request) {
-      const __authz = request.headers.get("Authorization");
-      if (__authz === null || !__authz.startsWith("Bearer ")) return HttpResult.Unauthorized;
-      const __secret = (env as unknown as globalThis.Record<string, unknown>)["SEALED_TOKEN_SECRET"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SEALED_TOKEN_SECRET"];
-      if (typeof __secret !== "string") return HttpResult.Unauthorized;
-      const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
-      if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.Locked.__bynkCheck(__claims.value.sub);
-      if (__id.tag === "Err") return HttpResult.Unauthorized;
-      return handlers.api.http_GET_sealed({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
-    },
   };
 }

@@ -31,8 +31,6 @@ function __makeHarness() {
 <<bynk-shared: testing/jwt_signer>>
 (globalThis as unknown as { process: { env: globalThis.Record<string, string> } }).process = (globalThis as unknown as { process?: { env: globalThis.Record<string, string> } }).process ?? { env: {} };
 (globalThis as unknown as { process: { env: globalThis.Record<string, string> } }).process.env["API_TOKEN_SECRET"] = "__bynk_test_secret";
-(globalThis as unknown as { process: { env: globalThis.Record<string, string> } }).process = (globalThis as unknown as { process?: { env: globalThis.Record<string, string> } }).process ?? { env: {} };
-(globalThis as unknown as { process: { env: globalThis.Record<string, string> } }).process.env["SEALED_TOKEN_SECRET"] = "__bynk_test_secret";
 async function __sysdrive_api_http_GET_s_Param_slug(slug: any, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string, __claims: globalThis.Record<string, unknown>) {
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/s/${slug}`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __bynkSignHs256({ ...__claims, sub: __sub, exp: __bynkNow() + 3600 }, (__bynkEnv["API_TOKEN_SECRET"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["API_TOKEN_SECRET"] ?? ""))}` } });
@@ -85,32 +83,6 @@ async function __sysdrive_rawforged_api_http_GET_s_Param_slug(slug: string, __ex
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_api_http_GET_sealed(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string, __claims: globalThis.Record<string, unknown>) {
-  const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/sealed`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __bynkSignHs256({ ...__claims, sub: __sub, exp: __bynkNow() + 3600 }, (__bynkEnv["SEALED_TOKEN_SECRET"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SEALED_TOKEN_SECRET"] ?? ""))}` } });
-  const __res = await __h.env.SHOP_API.fetch(__req);
-  return __responseToHttpResult(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
-}
-async function __sysdrive_noauth_api_http_GET_sealed(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
-  const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/sealed`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) } });
-  const __res = await __h.env.SHOP_API.fetch(__req);
-  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
-}
-async function __sysdrive_expired_api_http_GET_sealed(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
-  const __token = `Bearer ${await __bynkSignHs256({ sub: "bynk-test", exp: __bynkNow() - 3600 }, ((__bynkEnv["SEALED_TOKEN_SECRET"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SEALED_TOKEN_SECRET"] ?? "")))}`;
-  const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/sealed`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
-  const __res = await __h.env.SHOP_API.fetch(__req);
-  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
-}
-async function __sysdrive_forged_api_http_GET_sealed(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
-  const __token = `Bearer ${await __bynkSignHs256({ sub: "bynk-test", exp: __bynkNow() + 3600 }, ((__bynkEnv["SEALED_TOKEN_SECRET"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SEALED_TOKEN_SECRET"] ?? "") + "!"))}`;
-  const __h = __makeHarness();
-  const __req = new globalThis.Request(`https://test/sealed`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
-  const __res = await __h.env.SHOP_API.fetch(__req);
-  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
-}
 async function __sysdrive_wrongmethod_api(method: string, path: string) {
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test${path}`, { method });
@@ -120,12 +92,12 @@ async function __sysdrive_wrongmethod_api(method: string, path: string) {
 
 async function test_a_path_parameter_that_meets_its_predicate_is_accepted() {
   try {
-    __bynkEnv = { API_TOKEN_SECRET: "test-api-secret", SEALED_TOKEN_SECRET: "test-sealed-secret" };
+    __bynkEnv = { API_TOKEN_SECRET: "test-api-secret" };
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const ok = await __sysdrive_raw_api_http_GET_s_Param_slug("abc", undefined, ("ada" as any), {});
-    if (!(((__c: boolean) => __c)(ok.tag === "Handled" && ok.value.tag === "Ok" && ok.value.value === "abc for ada"))) { throw __bynkExpectFailure("tests/api.bynk:7:10", 288, 320, "expect ok is Handled(Ok(\"abc for ada\"))", "ok", () => __bynkShow(ok)); }
+    if (!(((__c: boolean) => __c)(ok.tag === "Handled" && ok.value.tag === "Ok" && ok.value.value === "abc for ada"))) { throw __bynkExpectFailure("tests/api.bynk:7:10", 244, 276, "expect ok is Handled(Ok(\"abc for ada\"))", "ok", () => __bynkShow(ok)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -137,29 +109,12 @@ async function test_a_path_parameter_that_meets_its_predicate_is_accepted() {
 
 async function test_a_path_parameter_that_breaks_its_predicate_is_refused__not_built() {
   try {
-    __bynkEnv = { API_TOKEN_SECRET: "test-api-secret", SEALED_TOKEN_SECRET: "test-sealed-secret" };
+    __bynkEnv = { API_TOKEN_SECRET: "test-api-secret" };
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const bad = await __sysdrive_raw_api_http_GET_s_Param_slug("ab", undefined, ("ada" as any), {});
-    if (!(((__c: boolean) => __c)(bad.tag === "Rejected" && bad.value.tag === "RefinementViolation"))) { throw __bynkExpectFailure("tests/api.bynk:12:10", 471, 510, "expect bad is Rejected(RefinementViolation(_))", "bad", () => __bynkShow(bad)); }
-    return { pass: true };
-  } catch (e) {
-    if (e instanceof ExpectationError) {
-      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
-    }
-    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
-  }
-}
-
-async function test_an_identity_type_that_declares_its_own__of__is_never_minted_from_a_token() {
-  try {
-    __bynkEnv = { API_TOKEN_SECRET: "test-api-secret", SEALED_TOKEN_SECRET: "test-sealed-secret" };
-    __bynkHarness = undefined;
-    __bynkClockNow = 0;
-    const deps = __makeHarness();
-    const sealed = await __sysdrive_api_http_GET_sealed(undefined, ("ada" as any), {});
-    if (!(((__c: boolean) => __c)(sealed.tag === "Unauthorized"))) { throw __bynkExpectFailure("tests/api.bynk:19:10", 819, 841, "expect sealed is Unauthorized", "sealed", () => __bynkShow(sealed)); }
+    if (!(((__c: boolean) => __c)(bad.tag === "Rejected" && bad.value.tag === "RefinementViolation"))) { throw __bynkExpectFailure("tests/api.bynk:12:10", 427, 466, "expect bad is Rejected(RefinementViolation(_))", "bad", () => __bynkShow(bad)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -171,7 +126,7 @@ async function test_an_identity_type_that_declares_its_own__of__is_never_minted_
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a path parameter that meets its predicate is accepted", "a path parameter that breaks its predicate is refused, not built", "an identity type that declares its own `of` is never minted from a token"];
+export const __bynkCases: readonly string[] = ["a path parameter that meets its predicate is accepted", "a path parameter that breaks its predicate is refused, not built"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -185,12 +140,6 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("a path parameter that breaks its predicate is refused, not built")) {
     const started = __bynkCaseNow();
     const r = { name: "a path parameter that breaks its predicate is refused, not built", ...(await test_a_path_parameter_that_breaks_its_predicate_is_refused__not_built()), durationMs: __bynkCaseSince(started) };
-    results.push(r);
-    if (onCase) onCase(r);
-  }
-  if (want("an identity type that declares its own `of` is never minted from a token")) {
-    const started = __bynkCaseNow();
-    const r = { name: "an identity type that declares its own `of` is never minted from a token", ...(await test_an_identity_type_that_declares_its_own__of__is_never_minted_from_a_token()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
