@@ -234,7 +234,20 @@ fn emit_queue_handler(
     }
     cases.push(default_case(vec![return_(None)]));
     if !queue_routes.is_empty() {
-        body.push(switch_stmt(member(ident("batch"), "queue"), cases));
+        // #4643: the delivery's declared queue, which `batch.queue` is not under `--env`.
+        let declared = TsExpr::array(
+            queue_routes
+                .iter()
+                .map(|r| str_lit(r.name.clone()))
+                .collect(),
+        );
+        body.push(switch_stmt(
+            call(
+                ident("__bynkQueueRoute"),
+                vec![member(ident("batch"), "queue"), declared],
+            ),
+            cases,
+        ));
     }
 
     TsObjectEntry::Method {

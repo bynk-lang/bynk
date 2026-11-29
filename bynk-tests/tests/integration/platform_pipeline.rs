@@ -27,6 +27,25 @@ agent Ledger {
 }
 ";
 
+const QUEUES: &str = "context jobs
+
+type Job = {
+  id: String,
+}
+
+service low from queue(\"jobs\") {
+  on message(message: Job) -> Effect[QueueResult] by Producer {
+    Ack
+  }
+}
+
+service high from queue(\"jobs-high\") {
+  on message(message: Job) -> Effect[QueueResult] by Producer {
+    Ack
+  }
+}
+";
+
 const HOOKS: &str = "context shop.hooks
 
 consumes bynk { Idempotency, Claim }
@@ -167,6 +186,63 @@ fn events_emit_is_a_block_iife_with_the_envelope() {
             ),
             "{ts}"
         );
+}
+
+/// #4643: under `--env X` a consumer's queue is `<queue>-X`, and so is `batch.queue`; the entry cannot know
+/// `X`, so it routes the delivery to the declared queue it names. This runs the emitted helper itself, on the
+/// names a `jobs` and a `jobs-high` consumer are delivered under, in the default and a named environment.
+#[test]
+fn a_queue_entry_routes_a_delivery_in_a_named_environment() {
+    let ts = handlers("jobs.bynk", QUEUES, "workers/jobs/index.ts");
+    assert!(
+        ts.contains("switch (__bynkQueueRoute(batch.queue, [\"jobs\", \"jobs-high\"]))"),
+        "{ts}"
+    );
+    let start = ts
+        .find("function __bynkQueueRoute")
+        .expect("the helper is emitted");
+    let end = start + ts[start..].find("\n}\n").expect("the helper ends") + 3;
+    let helper = &ts[start..end];
+    let script = format!(
+        "{helper}\nconst declared = [\"jobs\", \"jobs-high\"];\n\
+         const want: Record<string, string> = {{\n\
+           \"jobs\": \"jobs\", \"jobs-staging\": \"jobs\", \"jobs-high\": \"jobs-high\",\n\
+           \"jobs-high-staging\": \"jobs-high\", \"other\": \"other\", \"jobsx\": \"jobsx\",\n\
+         }};\n\
+         for (const [queue, route] of Object.entries(want)) {{\n\
+           const got = __bynkQueueRoute(queue, declared);\n\
+           if (got !== route) {{ console.error(`${{queue}} -> ${{got}}, wanted ${{route}}`); process.exit(1); }}\n\
+         }}\n"
+    );
+    let dir = std::env::temp_dir().join(format!("bynk-queue-route-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("route.ts");
+    std::fs::write(&file, script).unwrap();
+    let run = std::process::Command::new("node")
+        .args(["--experimental-strip-types", "--no-warnings"])
+        .arg(&file)
+        .output();
+    let _ = std::fs::remove_dir_all(&dir);
+    match run {
+        // `--experimental-strip-types` needs Node 22.6; an older node says so and the check is skipped.
+        Ok(out)
+            if !out.status.success()
+                && String::from_utf8_lossy(&out.stderr).contains("bad option")
+                && std::env::var_os("BYNK_REQUIRE_TSC").is_none() =>
+        {
+            eprintln!("skipped: this node cannot strip types");
+        }
+        Ok(out) => assert!(
+            out.status.success(),
+            "the emitted helper misroutes: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ),
+        // Node is the test environment's, as `tsc` is; CI requires it.
+        Err(e) if std::env::var_os("BYNK_REQUIRE_TSC").is_none() => {
+            eprintln!("skipped: node is not available ({e})");
+        }
+        Err(e) => panic!("BYNK_REQUIRE_TSC is set but node did not run: {e}"),
+    }
 }
 
 /// First-party `Idempotency` scopes its key once, as a template literal; a tracked `claim`
