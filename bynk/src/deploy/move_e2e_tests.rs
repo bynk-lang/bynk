@@ -1253,3 +1253,73 @@ fn a_whole_move_reads_the_namespace_listing_once_for_the_commit_and_the_go_live(
         .count();
     assert_eq!(listings, 2, "{requests:?}");
 }
+
+/// The `edge_keyed` records of the default environment, as `worker.key = against`, sorted.
+fn edge_keyed_records(fx: &Fixture) -> Vec<String> {
+    let lock = fx.lock();
+    let Some(env) = lock.environments.get("default") else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = env
+        .edge_keyed
+        .iter()
+        .flat_map(|(worker, names)| {
+            names
+                .iter()
+                .map(move |(name, against)| format!("{worker}.{name} = {against}"))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// #4713: a finished move forgets the edge keys its Workers no longer hold: after a context moves
+/// away and back, `edge_keyed` lists only live edges, a plain deploy keeps the keys, and a third
+/// leg away still re-keys the moved edge (#4700's protection survives the pruning).
+#[test]
+fn a_finished_move_leaves_only_live_edge_records_and_the_next_leg_still_rekeys() {
+    let fx = Fixture::new("prune");
+    fx.with_a_caller();
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    assert_eq!(
+        edge_keyed_records(&fx),
+        [
+            "shop-orders.BYNK_CALL_FROM_SHOP__WEB = shop-web",
+            "shop-web.BYNK_CALL_TO_SHOP__ORDERS = shop-orders",
+        ]
+    );
+    // Away, into `core`: the dissolved `shop-orders` keeps no record.
+    fx.group_orders(true);
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    assert_eq!(
+        edge_keyed_records(&fx),
+        [
+            "core.BYNK_CALL_FROM_SHOP__WEB = shop-web",
+            "shop-web.BYNK_CALL_TO_SHOP__ORDERS = core",
+        ]
+    );
+    // And back: `core` is gone, and so are its records.
+    fx.group_orders(false);
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    assert_eq!(
+        edge_keyed_records(&fx),
+        [
+            "shop-orders.BYNK_CALL_FROM_SHOP__WEB = shop-web",
+            "shop-web.BYNK_CALL_TO_SHOP__ORDERS = shop-orders",
+        ]
+    );
+    // The next plain deploy re-keys nothing.
+    let key = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    assert_eq!(fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS"), key);
+    // A third leg, away again: the moved edge is re-keyed, so the caller and `core` agree.
+    fx.group_orders(true);
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    let to = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    assert_ne!(to, key, "the third leg did not re-key the moved edge");
+    let held: Vec<Option<String>> = ["BYNK_CALL_FROM_SHOP__WEB", "BYNK_CALL_FROM2_SHOP__WEB"]
+        .iter()
+        .map(|name| fx.secret("core", name))
+        .collect();
+    assert!(held.contains(&to), "{to:?} against {held:?}");
+}

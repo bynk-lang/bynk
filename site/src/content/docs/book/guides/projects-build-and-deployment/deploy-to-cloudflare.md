@@ -1585,7 +1585,10 @@ round trips within 15 days), the previous key is dropped at once, as `--revoke-p
 does, because neither slot holds the caller's key. A project whose ledger was written before this
 record, and whose edge already answers 401 after an earlier move back, needs one
 `bynk deploy --force` to repair it; one that moved a context forward on an older bynk should run a
-plain `bynk deploy` once on this version before moving it back, so the ledger records the pair.
+plain `bynk deploy` once on this version before moving it back, so the ledger records the pair. When a move closes, a
+whole-project run forgets the records of the edge keys a Worker no longer holds (the Worker a
+context left, or one the move dissolved), so the ledger lists only live edges; a `--context` run
+leaves them.
 
 **Undoing a move** is a move back, `--move-agent` the other way, which takes the data with it.
 A finished move's source stays live on its commit version until its next push, and

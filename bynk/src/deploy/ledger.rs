@@ -165,7 +165,8 @@ pub(crate) struct Environment {
     /// its caller's). An edge key's name is the context's, not the Worker's, so an agent move
     /// leaves the name on both Workers while the key it holds is one the other end no longer
     /// shares; this is what tells a plain deploy the pair changed. Names only, no key
-    /// (ADR 0195 D1). Additive and `default`ed, so an older ledger still reads.
+    /// (ADR 0195 D1). A closed move prunes the records of a Worker that no longer holds the key
+    /// (#4713). Additive and `default`ed, so an older ledger still reads.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) edge_keyed: BTreeMap<String, BTreeMap<String, String>>,
     /// Slice 2: which Workers this project has ever pushed. Additive and
