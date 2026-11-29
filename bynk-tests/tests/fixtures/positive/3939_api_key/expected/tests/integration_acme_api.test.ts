@@ -186,6 +186,81 @@ async function __sysdrive_revoked_api_http_GET_usage(...__a: Parameters<typeof _
   __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 1 }, "Revoked");
   return __out0;
 }
+async function __sysdrive_api_http_GET_quota(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/quota`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __apiKeyForTest(__makeHarness().env___ns_acme_api, "Client", __sub, { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "acme", __bynkNow() * 1000, 100, async (__req) => __ns_acme_api.__makeClientKeyOwner(__sub as never, __makeHarness().env___ns_acme_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_acme_api }))}` } });
+  const __res = await __h.env.ACME_API.fetch(__req);
+  return __responseToHttpResult(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_noauth_api_http_GET_quota(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/quota`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) } });
+  const __res = await __h.env.ACME_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keymalformed_api_http_GET_quota(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = __apiKeyBadKey("malformed", await __apiKeyForTest(__makeHarness().env___ns_acme_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "acme", __bynkNow() * 1000, 100, async (__req) => __ns_acme_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_acme_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_acme_api })), "acme");
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/quota`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __res = await __h.env.ACME_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keyunknownkey_api_http_GET_quota(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = __apiKeyBadKey("unknownkey", await __apiKeyForTest(__makeHarness().env___ns_acme_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "acme", __bynkNow() * 1000, 100, async (__req) => __ns_acme_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_acme_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_acme_api })), "acme");
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/quota`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __res = await __h.env.ACME_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keyunknownhandle_api_http_GET_quota(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = __apiKeyBadKey("unknownhandle", await __apiKeyForTest(__makeHarness().env___ns_acme_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "acme", __bynkNow() * 1000, 100, async (__req) => __ns_acme_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_acme_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_acme_api })), "acme");
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/quota`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __res = await __h.env.ACME_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keyforged_api_http_GET_quota(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = __apiKeyBadKey("forged", await __apiKeyForTest(__makeHarness().env___ns_acme_api, "Client", "bynk-test", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "acme", __bynkNow() * 1000, 100, async (__req) => __ns_acme_api.__makeClientKeyOwner("bynk-test" as never, __makeHarness().env___ns_acme_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_acme_api })), "acme");
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/quota`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __res = await __h.env.ACME_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_keyrevoked_api_http_GET_quota(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __key = await __apiKeyRevokedForTest(await __apiKeyForTest(__makeHarness().env___ns_acme_api, "Client", "bynk-test-revoked", { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "acme", __bynkNow() * 1000, 100, async (__req) => __ns_acme_api.__makeClientKeyOwner("bynk-test-revoked" as never, __makeHarness().env___ns_acme_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_acme_api })), "acme", async (__h, __k) => __ns_acme_api.__makeClientKeyOwner("bynk-test-revoked" as never, __makeHarness().env___ns_acme_api).revoke(__h, __k, { env: __makeHarness().env___ns_acme_api }));
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/quota`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${__key}` } });
+  const __res = await __h.env.ACME_API.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_malformed_api_http_GET_quota(...__a: Parameters<typeof __sysdrive_keymalformed_api_http_GET_quota>) {
+  const __before0 = { ...__apiKeyCompares };
+  const __out0 = await __sysdrive_keymalformed_api_http_GET_quota(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 0, dummy: 0 }, "Malformed");
+  return __out0;
+}
+async function __sysdrive_unknown_api_http_GET_quota(...__a: Parameters<typeof __sysdrive_keyunknownkey_api_http_GET_quota>) {
+  const __before0 = { ...__apiKeyCompares };
+  const __out0 = await __sysdrive_keyunknownkey_api_http_GET_quota(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 1 }, "Unknown");
+  if (__out0.tag !== "Rejected" || __out0.value.tag !== "Unauthorized") return __out0;
+  const __before1 = { ...__apiKeyCompares };
+  const __out1 = await __sysdrive_keyunknownhandle_api_http_GET_quota(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before1, { all: 1, dummy: 1 }, "Unknown");
+  return __out1;
+}
+async function __sysdrive_forged_api_http_GET_quota(...__a: Parameters<typeof __sysdrive_keyforged_api_http_GET_quota>) {
+  const __before0 = { ...__apiKeyCompares };
+  const __out0 = await __sysdrive_keyforged_api_http_GET_quota(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 0 }, "Forged");
+  return __out0;
+}
+async function __sysdrive_revoked_api_http_GET_quota(...__a: Parameters<typeof __sysdrive_keyrevoked_api_http_GET_quota>) {
+  const __before0 = { ...__apiKeyCompares };
+  const __out0 = await __sysdrive_keyrevoked_api_http_GET_quota(...__a);
+  __apiKeyExpectCompares(__apiKeyCompares, __before0, { all: 1, dummy: 1 }, "Revoked");
+  return __out0;
+}
 async function __sysdrive_api_http_GET_auth_header(headers: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> }, __sub: string) {
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/auth-header`, { method: "GET", headers: { ...__requestHeaderPairs(headers), "authorization": `Bearer ${await __apiKeyForTest(__makeHarness().env___ns_acme_api, "Client", __sub, { secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["CLIENT_KEY_PEPPER"] ?? "") }, "CLIENT_KEY_PEPPER", "acme", __bynkNow() * 1000, 100, async (__req) => __ns_acme_api.__makeClientKeyOwner(__sub as never, __makeHarness().env___ns_acme_api).mint(__req.handle, __req.keyNo, __req.digest, __req.kid, "bynk-test", __bynkNow() * 1000, 100, { env: __makeHarness().env___ns_acme_api }))}` } });

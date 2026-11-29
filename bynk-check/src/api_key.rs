@@ -451,9 +451,11 @@ pub(crate) fn unlimited_warning(handler: &Handler, table: &UnitTable) -> Option<
     }
     let seam = api_key_seam_for(handler, &table.actors)?;
     let by = handler.by_clause.as_ref()?;
-    let limited = crate::http_rate_limit::route_rate_limit(handler, table)
-        .is_some_and(|r| r.key == crate::http_rate_limit::RateLimitKey::ClientIp);
-    if limited {
+    // #4614: a `clientIp` limit beside an `identity` one is the defence too.
+    if crate::http_rate_limit::route_rate_limits(handler, table)
+        .client_ip
+        .is_some()
+    {
         return None;
     }
     Some(

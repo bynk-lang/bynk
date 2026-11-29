@@ -137,8 +137,9 @@ fn http_route_wrappers(
     // `Caller` is a prelude actor, not a key of `table.actors`).
     // #3926: a route counted by `identity` is served by a verify step and a
     // run step, so the entry can ask the limiter between them.
-    let identity_limited = bynk_check::http_rate_limit::route_rate_limit(h, table)
-        .is_some_and(|r| r.key == bynk_check::http_rate_limit::RateLimitKey::Identity);
+    let identity_limited = bynk_check::http_rate_limit::route_rate_limits(h, table)
+        .identity
+        .is_some();
     match bynk_model::lower_actor_seam_ir(h, &table.actors) {
         bynk_model::ActorSeamIr::Oidc(oidc) if identity_limited => {
             return_entries.extend(oidc_identity_split(sname, h, method, path, &oidc));
