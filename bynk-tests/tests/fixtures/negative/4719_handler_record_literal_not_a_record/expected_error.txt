@@ -1,0 +1,1 @@
+bynk.resolve.not_a_record_type
