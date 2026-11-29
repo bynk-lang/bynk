@@ -85,9 +85,9 @@ fn check_read(
             "bynk.capability.op_arity",
             span,
             format!(
-                "capability operation `{name}` expects {} argument(s), but {} were given",
+                "capability operation `{name}` expects {} argument(s), but {} given",
                 expected.len(),
-                args.len()
+                crate::arity_text::count_given(args.len())
             ),
         ));
         return bail(ctx);

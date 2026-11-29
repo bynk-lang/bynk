@@ -4857,10 +4857,10 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                                 "bynk.resolve.arity_mismatch",
                                 name.span,
                                 format!(
-                                    "function `{}` expects {} argument(s), but {} were given",
+                                    "function `{}` expects {} argument(s), but {} given",
                                     name.name,
                                     decl.params.len(),
-                                    args.len()
+                                    crate::arity_text::count_given(args.len())
                                 ),
                             )
                             // Finding #46: `decl` is looked up in the

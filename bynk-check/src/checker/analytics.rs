@@ -191,8 +191,8 @@ pub(crate) fn check_write_value(
             "bynk.capability.op_arity",
             span,
             format!(
-                "capability operation `{name}` expects 1 argument(s), but {} were given",
-                args.len()
+                "capability operation `{name}` expects 1 argument(s), but {} given",
+                crate::arity_text::count_given(args.len())
             ),
         ));
         return bail(ctx);
@@ -437,8 +437,8 @@ pub(crate) fn check_select(
                 "bynk.capability.op_arity",
                 span,
                 format!(
-                    "capability operation `{name}` expects 3 argument(s), but {} were given",
-                    args.len()
+                    "capability operation `{name}` expects 3 argument(s), but {} given",
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_note(

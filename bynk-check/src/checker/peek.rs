@@ -193,8 +193,8 @@ fn check_create(args: &[Expr], span: Span, expr_id: ExprId, ctx: &mut Ctx) -> Op
             "bynk.test.peek_unknown_capability",
             span,
             format!(
-                "`D1.peek` takes one argument, a participant's D1 capability, but {} were given",
-                args.len()
+                "`D1.peek` takes one argument, a participant's D1 capability, but {} given",
+                crate::arity_text::count_given(args.len())
             ),
             "write `D1.peek(<participant>.<Capability>)`, for example `D1.peek(shop.orders.Orders)`",
             ctx,
