@@ -497,7 +497,17 @@ pub(crate) fn decide_edge_keys(
     for edge in edges {
         // #4697: a cancel pushes only the receivers of the cancelled set, so an edge with an end
         // outside them is abandoned: it keeps the keys it holds, and nothing is re-keyed or noted.
+        // Nor are its expired retiring slots cleaned up by this run (the next deploy does).
         if abandoned_by_cancel(edge, cancelling) {
+            // A revoke that quietly did nothing would leave a leaked key working.
+            if opts.revoke_edge_keys.iter().any(|c| edge.involves(c)) {
+                emsg!(
+                    "bynk: error: the edge key {} was not revoked: a `--cancel-move` run pushes only the cancelled move's receivers, so it cannot re-key an edge with an end outside them.\n  Cancel first, then revoke with `{} --revoke-previous-edge-key ...`.",
+                    edge.describe(&opts.environment),
+                    deploy_command(&opts.environment)
+                );
+                return Err(ExitCode::FAILURE);
+            }
             decisions.keys.insert(edge.clone(), EdgeKey::Keep);
             continue;
         }
@@ -1145,6 +1155,20 @@ mod tests {
             )
             .map(|d| d.keys[&edge()].clone())
         };
+        // A revoke the cancel cannot carry out is refused, not silently dropped.
+        let revoking = options(false, &[CALLER]);
+        let receivers = vec![CALLEE.to_string()];
+        assert!(
+            decide_edge_keys(
+                &[edge()],
+                &in_run,
+                &listed,
+                &lock,
+                (&revoking, NOW),
+                Some(&receivers),
+            )
+            .is_err()
+        );
         assert_eq!(decide_cancel(&[CALLEE]), Ok(EdgeKey::Keep));
         assert_eq!(decide_cancel(&[CALLER]), Ok(EdgeKey::Keep));
         assert!(matches!(
