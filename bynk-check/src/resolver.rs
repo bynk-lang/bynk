@@ -3425,6 +3425,40 @@ fn gate_suite(g: &mut Gate<'_>, suite: &SuiteDecl) {
     }
 }
 
+/// `bynk.resolve.opaque_record_construction`: an opaque type built with record-literal syntax.
+/// Shared with the checker, which reports it for a handler body the resolver does not walk
+/// (#4719).
+pub(crate) fn opaque_record_construction_error(type_name: &Ident) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.opaque_record_construction",
+        type_name.span,
+        format!(
+            "opaque type `{}` cannot be constructed with record-literal syntax",
+            type_name.name
+        ),
+    )
+    // Finding #46: cross-file table lookup — see resolver.rs:1029.
+    .with_note("type declared here")
+    .with_note(
+        "construct opaque values via `T.of(value)` (validated) or `T.unsafe(value)` (inside the defining commons)",
+    )
+}
+
+/// `bynk.resolve.not_a_record_type`: a record literal of a type that is not a record. Shared
+/// with the checker, as [`opaque_record_construction_error`] is (#4719).
+pub(crate) fn not_a_record_type_error(type_name: &Ident) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.not_a_record_type",
+        type_name.span,
+        format!(
+            "`{}` is not a record type — only record types can be constructed with `{{ ... }}`",
+            type_name.name
+        ),
+    )
+    // Finding #46: cross-file table lookup — see resolver.rs:1029.
+    .with_note("type declared here")
+}
+
 pub(crate) fn unknown_type_error(id: &Ident) -> CompileError {
     let err = CompileError::new(
         "bynk.resolve.unknown_type",
@@ -4170,31 +4204,9 @@ fn check_statement_references(stmt: &Statement, cx: &mut RefCheckCtx) {
                 cx.check_type_ref(annot);
             }
             if let Some(prev) = cx.types.get(&l.name.name) {
-                cx.errors.push(
-                    CompileError::new(
-                        "bynk.resolve.let_shadows_type",
-                        l.name.span,
-                        format!(
-                            "`let {}` shadows the declared type `{}`",
-                            l.name.name, l.name.name
-                        ),
-                    )
-                    .with_label(prev.name.span, "type declared here")
-                    .with_note("choose a different name for the let binding"),
-                );
+                cx.errors.push(let_shadows_type_error(&l.name, prev));
             } else if let Some(prev) = cx.fns.get(&l.name.name) {
-                cx.errors.push(
-                    CompileError::new(
-                        "bynk.resolve.let_shadows_fn",
-                        l.name.span,
-                        format!(
-                            "`let {}` shadows the declared function `{}`",
-                            l.name.name, l.name.name
-                        ),
-                    )
-                    .with_label(prev.name.ident().span, "function declared here")
-                    .with_note("choose a different name for the let binding"),
-                );
+                cx.errors.push(let_shadows_fn_error(&l.name, prev));
             } else if l.name.name != "_" {
                 cx.scopes
                     .last_mut()
@@ -4309,6 +4321,118 @@ fn report_unknown_call(name: &bynk_syntax::ast::Ident, cx: &mut RefCheckCtx) -> 
         .with_note(unknown_function_note(&name.name)),
     );
     false
+}
+
+/// `let name` where `name` is a declared type (#4712: shared with the checker, which reports it
+/// in a handler body, so the two cannot word it differently).
+pub(crate) fn let_shadows_type_error(name: &Ident, decl: &TypeDecl) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.let_shadows_type",
+        name.span,
+        format!(
+            "`let {}` shadows the declared type `{}`",
+            name.name, name.name
+        ),
+    )
+    .with_label(decl.name.span, "type declared here")
+    .with_note("choose a different name for the let binding")
+}
+
+/// `let name` where `name` is a declared function.
+pub(crate) fn let_shadows_fn_error(name: &Ident, decl: &FnDecl) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.let_shadows_fn",
+        name.span,
+        format!(
+            "`let {}` shadows the declared function `{}`",
+            name.name, name.name
+        ),
+    )
+    .with_label(decl.name.ident().span, "function declared here")
+    .with_note("choose a different name for the let binding")
+}
+
+/// `ty.method(…)` where the built-in type `ty` has no such static (`allowed` are its statics).
+pub(crate) fn unknown_builtin_static_error(
+    ty: &str,
+    method: &Ident,
+    allowed: &[&str],
+) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.unknown_static_member",
+        method.span,
+        format!(
+            "the built-in `{ty}` type has no static method named `{}` — the statics are `{}`",
+            method.name,
+            allowed.join("`/`")
+        ),
+    )
+}
+
+/// The static methods of a built-in type that has no declaration to resolve a call against
+/// (`List.empty`, `Int.parse`, …), or `None` for a name that is not one. The resolver checks a
+/// call in a `fn` body against it, and the checker one in a handler (#4712).
+pub(crate) fn builtin_static_methods(name: &str) -> Option<&'static [&'static str]> {
+    if !matches!(
+        name,
+        "List"
+            | "Map"
+            | "Set"
+            | "Int"
+            | "Float"
+            | "Json"
+            | "Yaml"
+            | "Form"
+            | "Duration"
+            | "Instant"
+            | "Stream"
+            | "Bytes"
+            | "Decimal"
+            | "RequestHeaders"
+            | "RequestQuery"
+            | "RequestCookies"
+            | "TokenClaims"
+    ) {
+        return None;
+    }
+    Some(match name {
+        "List" => &["empty"],
+        // K6a (#2596): `Set.empty()` and `Set.of(xs)`; #3961: `Map.of(entries)`.
+        "Map" | "Set" => &["empty", "of"],
+        // P4c (#2628): `decodeSql`, `decode` with SQLite's `0`/`1` flags.
+        "Json" => &["encode", "encodePlain", "decode", "decodeSql"],
+        // #3214: decode only; there is no `Yaml.encode`.
+        "Yaml" => &["decode"],
+        // #3276: the form codec.
+        "Form" => &["decode", "encode"],
+        // v0.86 (ADR 0112): `Duration.millis(n)`.
+        "Duration" => &["millis"],
+        // v0.90 (ADR 0114): `Instant.fromEpochMillis(n)`; K3
+        // (#2592): `Instant.fromIso(s)`.
+        "Instant" => &["fromEpochMillis", "fromIso"],
+        // v0.100: `Stream.of(xs)`.
+        "Stream" => &["of"],
+        // v0.110 (ADR 0142): `Bytes.fromUtf8(s)`/`fromBase64(s)`/`empty()`;
+        // #2016: `fromHex(s)`/`fromBase64Url(s)`.
+        "Bytes" => &[
+            "fromUtf8",
+            "fromBase64",
+            "fromHex",
+            "fromBase64Url",
+            "empty",
+        ],
+        // #2622: `Decimal.parse(s)` and `Decimal.fromInt(n)`.
+        "Decimal" => &["parse", "fromInt"],
+        // #2341 (L4): the test-side constructors.
+        "RequestHeaders" => &["of", "empty"],
+        "RequestQuery" => &["of", "empty"],
+        "RequestCookies" => &["of", "empty"],
+        // #2380 (L5): the test-side constructor.
+        "TokenClaims" => &["of"],
+        // K6b (#2598): the two constants beside `parse`.
+        "Float" => &["parse", "pi", "e"],
+        _ => &["parse"],
+    })
 }
 
 #[allow(clippy::too_many_lines)]
@@ -4691,35 +4815,10 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                             }
                         }
                         TypeBody::Opaque { .. } => {
-                            cx.errors.push(
-                            CompileError::new(
-                                "bynk.resolve.opaque_record_construction",
-                                type_name.span,
-                                format!(
-                                    "opaque type `{}` cannot be constructed with record-literal syntax",
-                                    type_name.name
-                                ),
-                            )
-                            // Finding #46: cross-file table lookup — see resolver.rs:1029.
-                            .with_note("type declared here")
-                            .with_note(
-                                "construct opaque values via `T.of(value)` (validated) or `T.unsafe(value)` (inside the defining commons)",
-                            ),
-                        );
+                            cx.errors.push(opaque_record_construction_error(type_name));
                         }
                         _ => {
-                            cx.errors.push(
-                            CompileError::new(
-                                "bynk.resolve.not_a_record_type",
-                                type_name.span,
-                                format!(
-                                    "`{}` is not a record type — only record types can be constructed with `{{ ... }}`",
-                                    type_name.name
-                                ),
-                            )
-                            // Finding #46: cross-file table lookup — see resolver.rs:1029.
-                            .with_note("type declared here"),
-                        );
+                            cx.errors.push(not_a_record_type_error(type_name));
                         }
                     }
                 }
@@ -4865,54 +4964,10 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                 )
                 && !cx.types.contains_key(&id.name)
             {
-                let allowed: &[&str] = match id.name.as_str() {
-                    "List" => &["empty"],
-                    // K6a (#2596): `Set.empty()` and `Set.of(xs)`; #3961: `Map.of(entries)`.
-                    "Map" | "Set" => &["empty", "of"],
-                    // P4c (#2628): `decodeSql`, `decode` with SQLite's `0`/`1` flags.
-                    "Json" => &["encode", "encodePlain", "decode", "decodeSql"],
-                    // #3214: decode only; there is no `Yaml.encode`.
-                    "Yaml" => &["decode"],
-                    // #3276: the form codec.
-                    "Form" => &["decode", "encode"],
-                    // v0.86 (ADR 0112): `Duration.millis(n)`.
-                    "Duration" => &["millis"],
-                    // v0.90 (ADR 0114): `Instant.fromEpochMillis(n)`; K3
-                    // (#2592): `Instant.fromIso(s)`.
-                    "Instant" => &["fromEpochMillis", "fromIso"],
-                    // v0.100: `Stream.of(xs)`.
-                    "Stream" => &["of"],
-                    // v0.110 (ADR 0142): `Bytes.fromUtf8(s)`/`fromBase64(s)`/`empty()`;
-                    // #2016: `fromHex(s)`/`fromBase64Url(s)`.
-                    "Bytes" => &[
-                        "fromUtf8",
-                        "fromBase64",
-                        "fromHex",
-                        "fromBase64Url",
-                        "empty",
-                    ],
-                    // #2622: `Decimal.parse(s)` and `Decimal.fromInt(n)`.
-                    "Decimal" => &["parse", "fromInt"],
-                    // #2341 (L4): the test-side constructors.
-                    "RequestHeaders" => &["of", "empty"],
-                    "RequestQuery" => &["of", "empty"],
-                    "RequestCookies" => &["of", "empty"],
-                    // #2380 (L5): the test-side constructor.
-                    "TokenClaims" => &["of"],
-                    // K6b (#2598): the two constants beside `parse`.
-                    "Float" => &["parse", "pi", "e"],
-                    _ => &["parse"],
-                };
-                let only = allowed.join("`/`");
+                let allowed: &[&str] = builtin_static_methods(&id.name).unwrap_or(&[]);
                 if !allowed.contains(&method.name.as_str()) {
-                    cx.errors.push(CompileError::new(
-                        "bynk.resolve.unknown_static_member",
-                        method.span,
-                        format!(
-                            "the built-in `{}` type has no static method named `{}` — the statics are `{only}`",
-                            id.name, method.name
-                        ),
-                    ));
+                    cx.errors
+                        .push(unknown_builtin_static_error(&id.name, method, allowed));
                 }
                 for a in args {
                     check_expr_references(a, cx);

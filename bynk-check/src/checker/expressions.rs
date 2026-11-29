@@ -3814,19 +3814,39 @@ pub(crate) fn check_record_construction(
     ctx: &mut Ctx,
 ) -> Option<TyId> {
     let tys = ctx.tys;
-    let decl = crate::prelude_record::lookup(&type_name.name, &ctx.input.types)?;
+    // The resolver reports an unknown type, an opaque type and a type that is not a record for
+    // an `fn` or method body and the check only runs once it passed, so those cases reach here
+    // only from a body the resolver does not walk (a service, agent or actor handler). There the
+    // checker reports them itself, with the resolver's own codes (#4719): they used to be
+    // dropped silently, so `Nope { a: 1 }` compiled and emitted TypeScript that failed `tsc`.
+    // A suite's view is closed over what it consumes, and a prelude record it consumes
+    // (`CloseInfo`) is not always in the checker's table there, so a test body keeps the quiet
+    // `None` and reports nothing here.
+    let report = !(ctx.in_test_body || ctx.test_values);
+    let Some(decl) = crate::prelude_record::lookup(&type_name.name, &ctx.input.types) else {
+        if report {
+            ctx.errors
+                .push(crate::resolver::unknown_type_error(type_name));
+        }
+        return None;
+    };
     // #4192: the prelude record's spans are offsets into its own source, so no
     // label may point at them from the user's file.
     let prelude = !ctx.input.types.contains_key(&type_name.name);
     ctx.refs
         .record(type_name.span, SymbolKind::Type, &type_name.name);
-    // An opaque type built with record-literal syntax is reported by the
-    // resolver (`bynk.resolve.opaque_record_construction`), which runs first;
-    // here it only stops the record checks from cascading (#1662).
     if matches!(decl.body, TypeBody::Opaque { .. }) {
+        if report {
+            ctx.errors
+                .push(crate::resolver::opaque_record_construction_error(type_name));
+        }
         return None;
     }
     let TypeBody::Record(r) = &decl.body else {
+        if report {
+            ctx.errors
+                .push(crate::resolver::not_a_record_type_error(type_name));
+        }
         return None;
     };
     // Collect declared fields.

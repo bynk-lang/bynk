@@ -1253,3 +1253,96 @@ fn a_whole_move_reads_the_namespace_listing_once_for_the_commit_and_the_go_live(
         .count();
     assert_eq!(listings, 2, "{requests:?}");
 }
+
+/// `held` is a slot of `worker`'s verifying keys (`BYNK_CALL_FROM_…` or the second slot).
+fn callee_verifies(fx: &Fixture, worker: &str, key: &Option<String>) -> bool {
+    ["BYNK_CALL_FROM_SHOP__WEB", "BYNK_CALL_FROM2_SHOP__WEB"]
+        .iter()
+        .any(|name| &fx.secret(worker, name) == key)
+}
+
+/// `shop.web` in its own group `front` (a Worker the caller moves to), or on its own Worker again.
+fn group_web(fx: &Fixture, grouped: bool, orders_grouped: bool) {
+    let mut tail = String::new();
+    if grouped {
+        tail.push_str("\n[deploy.workers.front]\ncontexts = [\"shop.web\"]\n");
+    }
+    if orders_grouped {
+        tail.push_str("\n[deploy.workers.core]\ncontexts = [\"shop.orders\"]\n");
+    }
+    std::fs::write(
+        fx.proj.join("bynk.toml"),
+        format!("[project]\nname = \"moving\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n{tail}"),
+    )
+    .unwrap();
+}
+
+/// #4713: the lock keeps an `edge_keyed` record after the Worker it describes is dissolved, and a
+/// move away, back and away again still re-keys the moved edge each time (a plain deploy between
+/// keeps the keys).
+#[test]
+fn a_context_moved_away_back_and_away_again_is_rekeyed_each_leg() {
+    let fx = Fixture::new("legs");
+    fx.with_a_caller();
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    let first = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    fx.group_orders(true);
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    let away = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    assert_ne!(away, first);
+    assert!(callee_verifies(&fx, "core", &away));
+    // The dissolved `shop-orders` keeps its record, and its secret.
+    let lock = fx.lock();
+    assert!(
+        lock.environments["default"]
+            .edge_keyed
+            .contains_key("shop-orders"),
+        "{}",
+        fx.lock_text()
+    );
+    fx.group_orders(false);
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    let back = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    assert_ne!(back, away);
+    assert!(callee_verifies(&fx, "shop-orders", &back));
+    // A plain deploy keeps what is set.
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    assert_eq!(fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS"), back);
+    fx.group_orders(true);
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    let again = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    assert_ne!(again, back);
+    assert!(callee_verifies(&fx, "core", &again));
+}
+
+/// #4713 review: both ends of an edge move in separate legs and come back in one run. The records
+/// of the dissolved Workers are what show the pair changed: with them forgotten, the edge between the
+/// two Workers that come back would keep two keys that no longer match, a 401. The caller `shop-web`
+/// moves into `front`, the callee `shop-orders` into `core`, and both go back in one run.
+#[test]
+fn both_ends_moved_apart_and_back_in_one_run_are_rekeyed() {
+    let fx = Fixture::new("both-ends");
+    fx.with_a_caller();
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    let original = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    // The caller moves to `front`: the edge `front → shop-orders` is keyed.
+    group_web(&fx, true, false);
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    // Then the callee moves to `core`: `front → core` is keyed.
+    group_web(&fx, true, true);
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    // The old caller Worker still holds the key it had at the start.
+    assert_eq!(fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS"), original);
+    // Both come back in one run.
+    group_web(&fx, false, false);
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    let to = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    assert_ne!(
+        to, original,
+        "the edge between the two returning Workers was kept"
+    );
+    assert!(
+        callee_verifies(&fx, "shop-orders", &to),
+        "{to:?} is not a key shop-orders verifies"
+    );
+}

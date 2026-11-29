@@ -1,0 +1,12 @@
+context ev.shadow
+
+type Order = {
+  id: Int,
+}
+
+service api {
+  on call(n: Int) -> Effect[Int] by Caller {
+    let Order = n
+    Order
+  }
+}

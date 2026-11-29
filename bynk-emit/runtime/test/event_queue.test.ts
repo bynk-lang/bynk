@@ -15,7 +15,7 @@ import {
 } from "../src/queue_admit.ts";
 import { signQueueMessage } from "../src/queue_signing.ts";
 import { Err, Ok, type Result } from "../src/result.ts";
-import { currentTraceId } from "../src/traceparent.ts";
+import { currentTraceId, withTraceField } from "../src/traceparent.ts";
 
 const QUEUE = "bynk-ev-shop-ledger-onplaced-1a2b3c4d";
 const route: EventQueueRoute = { subscriber: "shop.ledger.OnPlaced", event: "Placed", owner: "shop.order", deadLetter: "__BYNK_DLQ_X" };
@@ -374,4 +374,65 @@ test("#4662 an event queue routes only its own name in the Worker's environment"
   assert.equal(eventQueueRoute(routes, "bynk-ev-shop-onplaced-0123abcd-prod", { __BYNK_ENVIRONMENT: "prod" }), q);
   assert.equal(eventQueueRoute(routes, "bynk-ev-shop-onplaced-0123abcd-prod", { __BYNK_ENVIRONMENT: "staging" }), undefined);
   assert.equal(eventQueueRoute(routes, "bynk-ev-shop-onplaced-0123abcdx", {}), undefined);
+});
+
+const traceOf = (l: unknown[] | undefined) => (l?.[1] as { trace?: string } | undefined)?.trace;
+const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
+const boom = async () => {
+  throw new Error("still down");
+};
+
+test("#4714: every EventDelivery line of a verified delivery names the emission's trace: first attempt, retry, last attempt, replay", async () => {
+  const w = world();
+  const env = await signed(eventBody({}, { trace: TRACE }));
+  const first = await quietly(() => deliver(w, message(env, 1), boom));
+  assert.equal(traceOf(first.find((l) => l[0] === "EventDelivery faulted")), TRACE, "first attempt");
+  const retry = await quietly(() => deliver(w, message(env, 2), boom));
+  assert.equal(traceOf(retry.find((l) => l[0] === "EventDelivery faulted")), TRACE, "retry");
+  const last = await quietly(() => deliver(w, message(env, 4), boom));
+  assert.equal(traceOf(last.find((l) => l[0] === "EventDelivery faulted")), TRACE, "last attempt");
+  assert.equal(traceOf(last.find((l) => l[0] === "EventDelivery dead-lettered")), TRACE, "dead-lettered");
+  await quietly(() => deliver(w, message(env, 5)));
+  const replay = await quietly(() => deliver(w, message(env, 6)));
+  assert.equal(traceOf(replay.find((l) => l[0] === "EventDelivery replayed")), TRACE, "replayed");
+});
+
+test("#4714: a skew dead-letter and its redrive name the trace; a refused message and a traceless event add no field", async () => {
+  const w = world();
+  const env = await signed(eventBody({}, { trace: TRACE }));
+  skewed = true;
+  const dead = await quietly(() => deliver(w, message(env)));
+  skewed = false;
+  assert.equal(traceOf(dead.find((l) => l[0] === "EventDelivery undecodable")), TRACE, "dead-lettered by the skew");
+  // The redrive is the same message, handled once decodable; a second delivery is its replay.
+  await quietly(() => deliver(w, message(w.dead[0])));
+  const again = await quietly(() => deliver(w, message(w.dead[0])));
+  assert.equal(traceOf(again.find((l) => l[0] === "EventDelivery replayed")), TRACE, "after the redrive");
+  const forged = await signed(eventBody({}, { trace: TRACE }), "wrong-key");
+  const refused = await quietly(() => deliver(world(), message(forged)));
+  assert.equal(traceOf(refused.find((l) => l[0] === "EventDelivery refused")), undefined, "unverified, so no trace");
+  const plain = await quietly(async () => deliver(world(), message(await signed(eventBody()), 1), boom));
+  assert.deepEqual(plain.find((l) => l[0] === "EventDelivery faulted")?.[1], { event: "Placed", subscriber: "shop.ledger.OnPlaced", eventId: "evt-1", attempts: 1 });
+});
+
+test("#4714: a handler's structured Logger.log fields carry the emission's trace, on a first delivery and on a redrive", async () => {
+  const w = world();
+  const env = await signed(eventBody({}, { trace: TRACE }));
+  const seen: unknown[] = [];
+  const handler = async () => void seen.push(withTraceField({ k: "v" }));
+  await quietly(() => deliver(w, message(env), handler));
+  w.db.held.clear(); // a redrive after the claim's release is admitted again
+  await quietly(() => deliver(w, message(env, 1), handler));
+  assert.deepEqual(seen, [{ k: "v", trace: TRACE }, { k: "v", trace: TRACE }]);
+});
+
+test("#4714: a verified message refused as stale names the trace, the only record of the event it drops", async () => {
+  const old = Math.floor(Date.now() / 1000) - 16 * 86_400;
+  const env = await signQueueMessage("edge-key", { from: "shop.order", id: "evt-1", ts: old, queue: QUEUE, body: eventBody({}, { trace: TRACE }) });
+  const w = world();
+  const m = message(env);
+  const logged = await quietly(() => deliver(w, m));
+  assert.equal(traceOf(logged.find((l) => l[0] === "EventDelivery refused")), TRACE);
+  assert.equal((logged.find((l) => l[0] === "EventDelivery refused")?.[1] as { reason: string }).reason, "stale");
+  assert.equal(w.runs.length, 0, "never handled");
 });

@@ -3323,6 +3323,7 @@ pub(crate) fn check_method_call(
             .or_else(|| {
                 super::fragments::check_html_unsafe(receiver, method, args, span, expr_id, ctx)
             })
+            .or_else(|| unknown_builtin_static(receiver, method, args, ctx).then_some(None))
     {
         return r;
     }
@@ -3330,6 +3331,33 @@ pub(crate) fn check_method_call(
         receiver, method, type_args, args, span, expected, expr_id, ctx,
     );
     super::nested_effect::method_result(r, span, ctx)
+}
+
+/// #4712: a call `T.m(…)` on a built-in type `T` whose statics lack `m`. The resolver reports it in
+/// a `fn` body, but does not walk a handler's, so the checker reports it there: without a
+/// diagnostic the call types as an error and the code generator faults on it. Whether it was one
+/// (and so reported), its arguments checked.
+fn unknown_builtin_static(receiver: &Expr, method: &Ident, args: &[Expr], ctx: &mut Ctx) -> bool {
+    let ExprKind::Ident(id) = &receiver.kind else {
+        return false;
+    };
+    if ctx.lookup(id.name.as_str()).is_some() || ctx.input.types.contains_key(&id.name) {
+        return false;
+    }
+    let Some(allowed) = crate::resolver::builtin_static_methods(&id.name) else {
+        return false;
+    };
+    if allowed.contains(&method.name.as_str()) {
+        return false;
+    }
+    ctx.errors
+        .push(crate::resolver::unknown_builtin_static_error(
+            &id.name, method, allowed,
+        ));
+    for a in args {
+        let _ = type_of(a, None, ctx);
+    }
+    true
 }
 
 #[allow(clippy::too_many_arguments)]

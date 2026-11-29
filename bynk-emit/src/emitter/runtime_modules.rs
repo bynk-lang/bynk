@@ -1170,6 +1170,7 @@ pub(crate) const RUNTIME_EXPORTS: &[(&str, &str)] = &[
     ("wirePostings", "store"),
     ("wireRefusal", "boundary"),
     ("wireSet", "store"),
+    ("wireTrace", "queue_admit"),
     ("withDownload", "http"),
     ("withETag", "http"),
     ("withHeartbeat", "http"),

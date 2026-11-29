@@ -3176,6 +3176,22 @@ impl Backend {
         )))
     }
 
+    /// #3927: the fields (or assets) a placeholder just after `\(` in a template file takes.
+    async fn template_completions(
+        &self,
+        uri: &Url,
+        text: &str,
+        offset: usize,
+    ) -> Option<CompletionResponse> {
+        let a = self.project_analysis_for(uri).await?;
+        let rel = Self::uri_to_rel(&a, uri)?;
+        let scope = a.index.template_scopes.get(&rel)?;
+        let items = bynk_ide::template_hover::placeholder_completions(text, offset, scope)?;
+        Some(CompletionResponse::Array(
+            items.into_iter().map(to_completion_item).collect(),
+        ))
+    }
+
     /// #2458: the doc-link completion items for `ctx`, in resolution order
     /// (`index_queries::doc_link_suggestions`). Each inserts `Name]`, omitting the
     /// `]` when one already follows the cursor. Empty for a suite or a file with
@@ -3514,7 +3530,11 @@ impl LanguageServer for Backend {
                 .and_then(|vars| crate::env_const::describe_at(text, offset, &vars)),
             _ => None,
         };
-        let content = snapshot_hover.or(env_hover).or_else(|| {
+        // #3927: `Html.unsafe` hovers with its reason; a placeholder in a template file, below,
+        // gains where it sits and what fills it there.
+        let unsafe_hover =
+            doc.and_then(|(text, offset)| bynk_ide::template_hover::unsafe_hover_at(text, offset));
+        let content = unsafe_hover.or(snapshot_hover).or(env_hover).or_else(|| {
             crate::hover::hover_content(&crate::hover::HoverInput {
                 analysis,
                 doc,
@@ -3530,6 +3550,21 @@ impl LanguageServer for Backend {
                 files.as_deref(),
             )
         });
+        let is_template = positioned
+            .as_ref()
+            .is_some_and(|(a, rel, offset)| a.index.symbol_at(rel, *offset).is_some());
+        let content = bynk_ide::template_hover::with_placeholder_note(
+            content,
+            uri.to_file_path().ok().as_deref(),
+            doc,
+            is_template,
+        );
+        let content = match &positioned {
+            Some((a, rel, offset)) => {
+                bynk_ide::template_hover::with_hole_note(content, &a.index, rel, *offset)
+            }
+            None => content,
+        };
         // #2470: a refined type's hover gains its predicates in words and,
         // for a client that runs the command, a "Try values…" link.
         let content = match content {
@@ -4106,6 +4141,11 @@ impl LanguageServer for Backend {
         // Derived from the converted offset (always a char boundary), not by
         // slicing the line at `pos.character` bytes.
         let line_prefix = text[..offset].rsplit('\n').next().unwrap_or("").to_string();
+        // #3927: an `.html` file is not Bynk, so none of the Bynk completions below apply: only the
+        // name just after `\(` in a template is completed.
+        if uri.path().ends_with(".html") {
+            return Ok(self.template_completions(&uri, &text, offset).await);
+        }
         // #2458: inside a doc comment, `[` (and typing after it) offers the names
         // a doc link would resolve. The `[` trigger character is server-wide, so a
         // `[` anywhere else (a list literal) must offer nothing: the cheap

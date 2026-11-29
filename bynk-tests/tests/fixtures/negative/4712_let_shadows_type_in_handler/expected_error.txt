@@ -1,0 +1,1 @@
+bynk.resolve.let_shadows_type

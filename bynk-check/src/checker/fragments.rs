@@ -124,6 +124,17 @@ pub(super) fn check_html_literal(expr: &Expr, parts: &[InterpPart], ctx: &mut Ct
     let judged = analysis.holes().ok();
     let mut treatments = Vec::with_capacity(holes.len());
     for (n, hole) in holes.iter().enumerate() {
+        // Hover on the hole says where it sits and what fills it there (§12): the editor's note.
+        let note = match (refused.get(&n), judged.as_ref().and_then(|j| j.get(n))) {
+            (Some(r), _) => Some(format!("Refused here: {}", r.message)),
+            (_, Some(Some(Ok(context)))) => Some(templates::describe_context(context)),
+            _ => None,
+        };
+        if let Some(note) = note {
+            // The hole is `\(`, the expression and `)`; the span read is the expression's.
+            let span = Span::new(hole.span.start.saturating_sub(2), hole.span.end + 1);
+            ctx.refs.record_hole_note(span, note);
+        }
         if let Some(r) = refused.get(&n) {
             let mut err = CompileError::new(
                 templates::refusal_code(r.code),
