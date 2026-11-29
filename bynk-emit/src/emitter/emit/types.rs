@@ -8,7 +8,7 @@ use crate::emitter::{RuntimeUse, UnitFacts, payload_prop, ts_ident};
 use crate::ts_build::{call, ident};
 use bynk_check::checker::{TyId, TypedCommons};
 use bynk_model::TypeShape;
-use bynk_syntax::ast::{BaseType, PredKind, Refinement, TypeDecl, TypeParam};
+use bynk_syntax::ast::{BaseType, CommonsItem, FnName, PredKind, Refinement, TypeDecl, TypeParam};
 
 /// P6.x (#1188): reads `shape` — `t`'s already-lowered `bynk-emit::ir::TypeShape`
 /// — instead of walking `t.body` (the AST's own `TypeBody`) directly. (This file
@@ -155,6 +155,11 @@ pub(in crate::emitter) struct RefinedShape<'a> {
 /// itself, whose own top-level loop already inserts exactly one blank line
 /// between adjacent real statements; keeping both would have doubled every
 /// blank line this function's own two-statement output produces.
+/// #4689: the reserved member of a refined or opaque type's object that checks a value against the
+/// type's predicate. Every codec, parameter reader and identity mint validates through it, not
+/// through `of`, which a unit's own static of that name replaces.
+pub(in crate::emitter) const BYNK_CHECK: &str = "__bynkCheck";
+
 fn emit_refined_type(
     t: &TypeDecl,
     shape: RefinedShape<'_>,
@@ -199,36 +204,85 @@ fn emit_refined_type(
     };
     let total = (is_opaque && bynk_check::context_checks::is_secret_decl(t))
         || bynk_syntax::ast::of_is_total(base, refinement, is_opaque);
-    let of_body = refined_of_body(
-        t,
-        &name,
-        shape_parts(base, refinement, is_opaque),
-        runtime_use,
-    );
+    // #4689: the reserved member every reader validates through. It is emitted first, so no member
+    // a unit declares can come before it, and its name cannot be written in source (a leading
+    // underscore is not part of an identifier), so none can replace it. A type that declares its own
+    // `of` has a `__bynkCheck` that refuses: its constructor is its only way in.
+    let own_of = declares_own_of(commons, &name);
+    let result_ty = || {
+        bynk_ts::TsType::named_with_args(
+            "Result",
+            vec![
+                bynk_ts::TsType::named(name.clone()),
+                bynk_ts::TsType::named("ValidationError"),
+            ],
+        )
+    };
+    let check_body = if own_of {
+        fail_closed_check_body(&name)
+    } else {
+        refined_check_body(
+            t,
+            &name,
+            shape_parts(base, refinement, is_opaque),
+            runtime_use,
+        )
+    };
     let mut entries: Vec<bynk_ts::TsObjectEntry> = vec![bynk_ts::TsObjectEntry::Method {
-        name: "of".to_string(),
+        name: BYNK_CHECK.to_string(),
         is_async: false,
         generics: Vec::new(),
         params: vec![bynk_ts::TsParam::new(
             "value".to_string(),
             Some(base_ty.clone()),
         )],
-        return_type: Some(if total {
-            bynk_ts::TsType::named(name.clone())
-        } else {
-            bynk_ts::TsType::named_with_args(
-                "Result",
-                vec![
-                    bynk_ts::TsType::named(name.clone()),
-                    bynk_ts::TsType::named("ValidationError"),
-                ],
-            )
-        }),
+        return_type: Some(result_ty()),
         doc: None,
         inline: false,
-        body: of_body,
+        body: check_body,
         span: None,
     }];
+    // The built-in `of` is the check, unless the type declares its own: then that one, emitted
+    // with the unit's methods below, is the only `of`.
+    if !own_of {
+        let of_body = if total {
+            refined_of_body(
+                t,
+                &name,
+                shape_parts(base, refinement, is_opaque),
+                runtime_use,
+            )
+        } else {
+            vec![bynk_ts::TsStmt::return_stmt(
+                Some(call(
+                    bynk_ts::TsExpr::Member {
+                        object: Box::new(ident(&name)),
+                        property: BYNK_CHECK.to_string(),
+                    },
+                    vec![ident("value")],
+                )),
+                None,
+            )]
+        };
+        entries.push(bynk_ts::TsObjectEntry::Method {
+            name: "of".to_string(),
+            is_async: false,
+            generics: Vec::new(),
+            params: vec![bynk_ts::TsParam::new(
+                "value".to_string(),
+                Some(base_ty.clone()),
+            )],
+            return_type: Some(if total {
+                bynk_ts::TsType::named(name.clone())
+            } else {
+                result_ty()
+            }),
+            doc: None,
+            inline: false,
+            body: of_body,
+            span: None,
+        });
+    }
     // ADR 0182: only opaque types expose a public `unsafe` constructor. A refined
     // or alias type omits it — host code cannot bypass the predicate — and its
     // admitted/generated values brand via an inline `as` cast instead (see
@@ -247,14 +301,9 @@ fn emit_refined_type(
         });
     }
     let attached = emit_attached_methods(&t.name.name, &t.type_params, commons, runtime_use, unit);
-    // #3927: a type that declares its own static `of` (`bynk.html`'s `Href.of`, which checks
-    // and returns an `Option`) replaces the built-in constructor, which a call never reaches.
-    if attached
-        .iter()
-        .any(|e| matches!(e, bynk_ts::TsObjectEntry::Method { name, .. } if name == "of"))
-    {
-        entries.remove(0);
-    }
+    // #3927: a type that declares its own static `of` (`bynk.html`'s `Href.of`, which checks and
+    // returns an `Option`) has no built-in `of` (omitted above), so its own is the only one; the
+    // reserved `__bynkCheck` stays, and refuses (#4689).
     entries.extend(attached);
     let const_decl = bynk_ts::TsStmt::decl(
         bynk_ts::TsDecl::Export(Box::new(bynk_ts::TsDecl::ConstDecl {
@@ -330,6 +379,28 @@ pub(in crate::emitter) fn refined_of_body(
     shape: RefinedShape<'_>,
     runtime_use: &RuntimeUse,
 ) -> Vec<bynk_ts::TsStmt> {
+    refined_body(t, cast_name, shape, runtime_use, false)
+}
+
+/// #4689: the body of `__bynkCheck`, the reserved member every codec and parameter reader
+/// validates through. The checks of [`refined_of_body`], but it always answers a `Result`
+/// (a total type's is `Ok`), so a reader never has to ask whether the type has a check.
+pub(in crate::emitter) fn refined_check_body(
+    t: &TypeDecl,
+    cast_name: &str,
+    shape: RefinedShape<'_>,
+    runtime_use: &RuntimeUse,
+) -> Vec<bynk_ts::TsStmt> {
+    refined_body(t, cast_name, shape, runtime_use, true)
+}
+
+fn refined_body(
+    t: &TypeDecl,
+    cast_name: &str,
+    shape: RefinedShape<'_>,
+    runtime_use: &RuntimeUse,
+    always_result: bool,
+) -> Vec<bynk_ts::TsStmt> {
     let RefinedShape {
         base,
         refinement,
@@ -354,7 +425,7 @@ pub(in crate::emitter) fn refined_of_body(
         ty: bynk_ts::TsType::named(cast_name.to_string()),
     };
     body.push(bynk_ts::TsStmt::return_stmt(
-        Some(if total {
+        Some(if total && !always_result {
             cast
         } else {
             bynk_ts::TsExpr::Call {
@@ -365,6 +436,49 @@ pub(in crate::emitter) fn refined_of_body(
         None,
     ));
     body
+}
+
+/// #4689: the body of `__bynkCheck` on a type that declares its own `of` (a standard-library type
+/// whose constructor enforces more than its predicate, as `Href`'s does): it refuses, so a boundary
+/// path that reached the type without the checker noticing refuses the value instead of admitting
+/// one the type's own `of` never saw.
+fn fail_closed_check_body(name: &str) -> Vec<bynk_ts::TsStmt> {
+    let message = format!("{name} is built only by {name}.of");
+    let violation = bynk_ts::TsExpr::object_entries(vec![
+        bynk_ts::TsObjectEntry::prop(
+            "field".to_string(),
+            bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(name.to_string())),
+        ),
+        bynk_ts::TsObjectEntry::prop(
+            "message".to_string(),
+            bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(message)),
+        ),
+        bynk_ts::TsObjectEntry::prop(
+            "rule".to_string(),
+            bynk_ts::TsExpr::object_entries(vec![bynk_ts::TsObjectEntry::prop(
+                "tag".to_string(),
+                bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str("WellFormed".to_string())),
+            )]),
+        ),
+        bynk_ts::TsObjectEntry::Shorthand("value".to_string()),
+    ]);
+    vec![bynk_ts::TsStmt::return_stmt(
+        Some(bynk_ts::TsExpr::Call {
+            callee: Box::new(bynk_ts::TsExpr::Ident("Err".to_string())),
+            args: vec![violation],
+        }),
+        None,
+    )]
+}
+
+/// Whether `commons` declares a static `of` on `type_name`: the type has its own constructor, which
+/// the compiler no longer trusts to be the check (#4689).
+fn declares_own_of(commons: &TypedCommons, type_name: &str) -> bool {
+    commons.commons.items.iter().any(|item| {
+        matches!(item, CommonsItem::Fn(f) if !f.has_self
+            && matches!(&f.name, FnName::Method { type_name: t, method_name }
+                if t.name == type_name && method_name.name == "of"))
+    })
 }
 
 /// #4111: the value a refined or opaque type's constructor brands: the parameter itself, or,
@@ -1118,12 +1232,13 @@ commons envelope {
         );
         assert!(
             ts.contains(
-                "export const Age = {\n  of(value: number): Result<Age, ValidationError> {\n    \
+                "export const Age = {\n  __bynkCheck(value: number): Result<Age, ValidationError> {\n    \
                  if (!globalThis.Number.isSafeInteger(value)) {\n      \
                  return Err({ field: \"Age\", message: \"must be a safe integer\", rule: { tag: \"WellFormed\" }, value });\n    }\n    \
                  if (!(value > 0)) {\n      \
                  return Err({ field: \"Age\", message: \"must be positive\", rule: { tag: \"Positive\" }, value });\n    }\n    \
-                 return Ok(value as Age);\n  },\n};\n"
+                 return Ok(value as Age);\n  },\n  \
+                 of(value: number): Result<Age, ValidationError> {\n    return Age.__bynkCheck(value);\n  },\n};\n"
             ),
             "{ts}"
         );
@@ -1140,6 +1255,37 @@ commons envelope {
         assert!(
             ts.contains("  unsafe(value: number): UserId {\n    return value as UserId;\n  },\n"),
             "{ts}"
+        );
+    }
+
+    /// #4689: a first-party type that declares its own `of` (`bynk.html`'s `Href` does) has no
+    /// built-in `of`, and its reserved check refuses: a boundary path that reached it would refuse
+    /// rather than admit, whatever the type's own constructor answers.
+    #[test]
+    fn a_type_with_its_own_of_gets_a_check_that_always_refuses() {
+        let ts = emit_source(
+            r#"
+commons bynk.demo {
+  type Link = opaque String
+
+  fn Link.of(s: String) -> Option[Link] {
+    None
+  }
+}
+"#,
+        );
+        assert!(
+            ts.contains("__bynkCheck(value: string): Result<Link, ValidationError> {"),
+            "{ts}"
+        );
+        assert!(
+            ts.contains("Link is built only by Link.of"),
+            "the check must refuse every value: {ts}"
+        );
+        assert_eq!(
+            ts.matches("  of(").count(),
+            1,
+            "only the type's own `of` is emitted, not a built-in beside it: {ts}"
         );
     }
 

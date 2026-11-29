@@ -8,8 +8,11 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type AuthId = string & { readonly __brand: "demo.pay.AuthId" };
 
 export const AuthId = {
-  of(value: string): Result<AuthId, ValidationError> {
+  __bynkCheck(value: string): Result<AuthId, ValidationError> {
     return Ok(value as AuthId);
+  },
+  of(value: string): Result<AuthId, ValidationError> {
+    return AuthId.__bynkCheck(value);
   },
   unsafe(value: string): AuthId {
     return value as AuthId;
@@ -19,11 +22,14 @@ export const AuthId = {
 export type Day = string & { readonly __brand: "demo.pay.Day" };
 
 export const Day = {
-  of(value: string): Result<Day, ValidationError> {
+  __bynkCheck(value: string): Result<Day, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Day", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as Day);
+  },
+  of(value: string): Result<Day, ValidationError> {
+    return Day.__bynkCheck(value);
   },
 };
 

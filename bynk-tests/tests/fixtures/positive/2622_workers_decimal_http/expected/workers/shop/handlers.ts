@@ -10,11 +10,14 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type Price = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "shop.Price" };
 
 export const Price = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
     if (!((value).coefficient > 0n)) {
       return Err({ field: "Price", message: "must be positive", rule: { tag: "Positive" }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Price);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+    return Price.__bynkCheck(value);
   },
 };
 
@@ -58,9 +61,7 @@ export function __deserialise_Price(json: __JsonValue, path: string = "$"): Resu
   if (__d.tag === "None") {
     return Err({ kind: "StructuralMismatch", path, expected: "decimal string", actual: "invalid decimal" });
   }
-  const validated = (typeof (Price as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Price as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(__d.value)
-    : (Ok(__d.value as unknown as Price) as Result<unknown, ValidationError>);
+  const validated = (Price as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(__d.value);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

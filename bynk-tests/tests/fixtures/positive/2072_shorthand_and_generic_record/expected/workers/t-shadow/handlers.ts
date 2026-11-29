@@ -14,7 +14,7 @@ export type Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "t.shadow" };
 export type Cents = number & { readonly __brand: "t.shadow.Cents" };
 
 export const Cents = {
-  of(value: number): Result<Cents, ValidationError> {
+  __bynkCheck(value: number): Result<Cents, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Cents", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -22,6 +22,9 @@ export const Cents = {
       return Err({ field: "Cents", message: "must be in range [1, 5000]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 1 }, hi: { tag: "IntBound", value: 5000 } }, value });
     }
     return Ok(value as Cents);
+  },
+  of(value: number): Result<Cents, ValidationError> {
+    return Cents.__bynkCheck(value);
   },
 };
 

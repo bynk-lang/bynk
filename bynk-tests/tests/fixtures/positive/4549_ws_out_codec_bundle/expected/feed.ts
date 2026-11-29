@@ -14,8 +14,11 @@ import type { Connection } from "./__bynk_runtime/connection.js";
 export type DeskId = string & { readonly __brand: "feed.DeskId" };
 
 export const DeskId = {
-  of(value: string): Result<DeskId, ValidationError> {
+  __bynkCheck(value: string): Result<DeskId, ValidationError> {
     return Ok(value as DeskId);
+  },
+  of(value: string): Result<DeskId, ValidationError> {
+    return DeskId.__bynkCheck(value);
   },
   unsafe(value: string): DeskId {
     return value as DeskId;
@@ -171,9 +174,7 @@ export function __deserialise_DeskId(json: __JsonValue, path: string = "$"): Res
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (DeskId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (DeskId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as DeskId) as Result<unknown, ValidationError>);
+  const validated = (DeskId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

@@ -20,7 +20,7 @@ export function compose(env: Env) {
       if (__authz === null || !__authz.startsWith("Bearer ")) return { tag: "Err", error: HttpResult.Unauthorized };
       const __claims = await __verifyOidcJwt(__authz.slice(7), "https://issuer.example.com", "bynk-registry", "https://issuer.example.com/.well-known/jwks.json");
       if (__claims.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
-      const __id = handlers.WorkloadId.of(__claims.value.sub);
+      const __id = handlers.WorkloadId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
       return { tag: "Ok", value: { key: "identity:Workload:".concat(globalThis.String(__claims.value.sub)), principal: { identity: __id.value, claims: __tokenClaims(__claims.value.claims) } } };
     },

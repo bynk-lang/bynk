@@ -75,8 +75,11 @@ export const CryptoError = {
 export type SigningKey = globalThis.Uint8Array & { readonly __brand: "SigningKey" };
 
 export const SigningKey = {
-  of(value: globalThis.Uint8Array): Result<SigningKey, ValidationError> {
+  __bynkCheck(value: globalThis.Uint8Array): Result<SigningKey, ValidationError> {
     return Ok(value as SigningKey);
+  },
+  of(value: globalThis.Uint8Array): Result<SigningKey, ValidationError> {
+    return SigningKey.__bynkCheck(value);
   },
   unsafe(value: globalThis.Uint8Array): SigningKey {
     return value as SigningKey;
@@ -90,8 +93,11 @@ export const SigningKey = {
 export type VerifyKey = globalThis.Uint8Array & { readonly __brand: "VerifyKey" };
 
 export const VerifyKey = {
-  of(value: globalThis.Uint8Array): Result<VerifyKey, ValidationError> {
+  __bynkCheck(value: globalThis.Uint8Array): Result<VerifyKey, ValidationError> {
     return Ok(value as VerifyKey);
+  },
+  of(value: globalThis.Uint8Array): Result<VerifyKey, ValidationError> {
+    return VerifyKey.__bynkCheck(value);
   },
   unsafe(value: globalThis.Uint8Array): VerifyKey {
     return value as VerifyKey;
@@ -106,8 +112,11 @@ export const VerifyKey = {
 export type CipherKey = globalThis.Uint8Array & { readonly __brand: "CipherKey" };
 
 export const CipherKey = {
-  of(value: globalThis.Uint8Array): Result<CipherKey, ValidationError> {
+  __bynkCheck(value: globalThis.Uint8Array): Result<CipherKey, ValidationError> {
     return Ok(value as CipherKey);
+  },
+  of(value: globalThis.Uint8Array): Result<CipherKey, ValidationError> {
+    return CipherKey.__bynkCheck(value);
   },
   unsafe(value: globalThis.Uint8Array): CipherKey {
     return value as CipherKey;

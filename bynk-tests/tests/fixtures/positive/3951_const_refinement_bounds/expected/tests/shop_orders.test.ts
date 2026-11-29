@@ -28,7 +28,7 @@ async function test_a_quantity_is_bounded_by_the_constants() {
     type Count = __ns_shop_limits.Count;
     type Batch = number & { readonly __brand: "Batch" };
     const Batch = {
-      of(value: number): Result<Batch, ValidationError> {
+      __bynkCheck(value: number): Result<Batch, ValidationError> {
         if (!globalThis.Number.isSafeInteger(value)) {
           return Err({ field: "Batch", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
         }
@@ -37,10 +37,13 @@ async function test_a_quantity_is_bounded_by_the_constants() {
         }
         return Ok(value as Batch);
       },
+      of(value: number): Result<Batch, ValidationError> {
+        return Batch.__bynkCheck(value);
+      },
     };
     type Handful = number & { readonly __brand: "Handful" };
     const Handful = {
-      of(value: number): Result<Handful, ValidationError> {
+      __bynkCheck(value: number): Result<Handful, ValidationError> {
         if (!globalThis.Number.isSafeInteger(value)) {
           return Err({ field: "Handful", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
         }
@@ -48,6 +51,9 @@ async function test_a_quantity_is_bounded_by_the_constants() {
           return Err({ field: "Handful", message: "must be at most 3", rule: { tag: "AtMost", bound: { tag: "IntBound", value: 3 } }, value });
         }
         return Ok(value as Handful);
+      },
+      of(value: number): Result<Handful, ValidationError> {
+        return Handful.__bynkCheck(value);
       },
     };
     function __serialise_Batch(value: Batch): __JsonValue {
@@ -57,9 +63,7 @@ async function test_a_quantity_is_bounded_by_the_constants() {
       if (typeof json !== "number") {
         return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
       }
-      const validated = (typeof (Batch as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-        ? (Batch as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-        : (Ok(json as unknown as Batch) as Result<unknown, ValidationError>);
+      const validated = (Batch as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
       if (validated.tag === "Err") {
         return Err({ kind: "RefinementViolation", path, violation: validated.error });
       }
@@ -72,9 +76,7 @@ async function test_a_quantity_is_bounded_by_the_constants() {
       if (typeof json !== "number") {
         return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
       }
-      const validated = (typeof (Handful as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-        ? (Handful as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-        : (Ok(json as unknown as Handful) as Result<unknown, ValidationError>);
+      const validated = (Handful as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
       if (validated.tag === "Err") {
         return Err({ kind: "RefinementViolation", path, violation: validated.error });
       }
@@ -220,7 +222,7 @@ async function test_a_note_is_bounded_by_a_length_constant() {
     type Count = __ns_shop_limits.Count;
     type Batch = number & { readonly __brand: "Batch" };
     const Batch = {
-      of(value: number): Result<Batch, ValidationError> {
+      __bynkCheck(value: number): Result<Batch, ValidationError> {
         if (!globalThis.Number.isSafeInteger(value)) {
           return Err({ field: "Batch", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
         }
@@ -229,10 +231,13 @@ async function test_a_note_is_bounded_by_a_length_constant() {
         }
         return Ok(value as Batch);
       },
+      of(value: number): Result<Batch, ValidationError> {
+        return Batch.__bynkCheck(value);
+      },
     };
     type Handful = number & { readonly __brand: "Handful" };
     const Handful = {
-      of(value: number): Result<Handful, ValidationError> {
+      __bynkCheck(value: number): Result<Handful, ValidationError> {
         if (!globalThis.Number.isSafeInteger(value)) {
           return Err({ field: "Handful", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
         }
@@ -240,6 +245,9 @@ async function test_a_note_is_bounded_by_a_length_constant() {
           return Err({ field: "Handful", message: "must be at most 3", rule: { tag: "AtMost", bound: { tag: "IntBound", value: 3 } }, value });
         }
         return Ok(value as Handful);
+      },
+      of(value: number): Result<Handful, ValidationError> {
+        return Handful.__bynkCheck(value);
       },
     };
     function __serialise_Batch(value: Batch): __JsonValue {
@@ -249,9 +257,7 @@ async function test_a_note_is_bounded_by_a_length_constant() {
       if (typeof json !== "number") {
         return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
       }
-      const validated = (typeof (Batch as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-        ? (Batch as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-        : (Ok(json as unknown as Batch) as Result<unknown, ValidationError>);
+      const validated = (Batch as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
       if (validated.tag === "Err") {
         return Err({ kind: "RefinementViolation", path, violation: validated.error });
       }
@@ -264,9 +270,7 @@ async function test_a_note_is_bounded_by_a_length_constant() {
       if (typeof json !== "number") {
         return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
       }
-      const validated = (typeof (Handful as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-        ? (Handful as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-        : (Ok(json as unknown as Handful) as Result<unknown, ValidationError>);
+      const validated = (Handful as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
       if (validated.tag === "Err") {
         return Err({ kind: "RefinementViolation", path, violation: validated.error });
       }
@@ -410,7 +414,7 @@ async function test_a_pattern_constant_is_the_pattern() {
     type Count = __ns_shop_limits.Count;
     type Batch = number & { readonly __brand: "Batch" };
     const Batch = {
-      of(value: number): Result<Batch, ValidationError> {
+      __bynkCheck(value: number): Result<Batch, ValidationError> {
         if (!globalThis.Number.isSafeInteger(value)) {
           return Err({ field: "Batch", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
         }
@@ -419,10 +423,13 @@ async function test_a_pattern_constant_is_the_pattern() {
         }
         return Ok(value as Batch);
       },
+      of(value: number): Result<Batch, ValidationError> {
+        return Batch.__bynkCheck(value);
+      },
     };
     type Handful = number & { readonly __brand: "Handful" };
     const Handful = {
-      of(value: number): Result<Handful, ValidationError> {
+      __bynkCheck(value: number): Result<Handful, ValidationError> {
         if (!globalThis.Number.isSafeInteger(value)) {
           return Err({ field: "Handful", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
         }
@@ -430,6 +437,9 @@ async function test_a_pattern_constant_is_the_pattern() {
           return Err({ field: "Handful", message: "must be at most 3", rule: { tag: "AtMost", bound: { tag: "IntBound", value: 3 } }, value });
         }
         return Ok(value as Handful);
+      },
+      of(value: number): Result<Handful, ValidationError> {
+        return Handful.__bynkCheck(value);
       },
     };
     function __serialise_Batch(value: Batch): __JsonValue {
@@ -439,9 +449,7 @@ async function test_a_pattern_constant_is_the_pattern() {
       if (typeof json !== "number") {
         return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
       }
-      const validated = (typeof (Batch as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-        ? (Batch as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-        : (Ok(json as unknown as Batch) as Result<unknown, ValidationError>);
+      const validated = (Batch as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
       if (validated.tag === "Err") {
         return Err({ kind: "RefinementViolation", path, violation: validated.error });
       }
@@ -454,9 +462,7 @@ async function test_a_pattern_constant_is_the_pattern() {
       if (typeof json !== "number") {
         return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
       }
-      const validated = (typeof (Handful as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-        ? (Handful as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-        : (Ok(json as unknown as Handful) as Result<unknown, ValidationError>);
+      const validated = (Handful as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
       if (validated.tag === "Err") {
         return Err({ kind: "RefinementViolation", path, violation: validated.error });
       }
@@ -600,7 +606,7 @@ async function test_a_float_bound_constant() {
     type Count = __ns_shop_limits.Count;
     type Batch = number & { readonly __brand: "Batch" };
     const Batch = {
-      of(value: number): Result<Batch, ValidationError> {
+      __bynkCheck(value: number): Result<Batch, ValidationError> {
         if (!globalThis.Number.isSafeInteger(value)) {
           return Err({ field: "Batch", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
         }
@@ -609,10 +615,13 @@ async function test_a_float_bound_constant() {
         }
         return Ok(value as Batch);
       },
+      of(value: number): Result<Batch, ValidationError> {
+        return Batch.__bynkCheck(value);
+      },
     };
     type Handful = number & { readonly __brand: "Handful" };
     const Handful = {
-      of(value: number): Result<Handful, ValidationError> {
+      __bynkCheck(value: number): Result<Handful, ValidationError> {
         if (!globalThis.Number.isSafeInteger(value)) {
           return Err({ field: "Handful", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
         }
@@ -620,6 +629,9 @@ async function test_a_float_bound_constant() {
           return Err({ field: "Handful", message: "must be at most 3", rule: { tag: "AtMost", bound: { tag: "IntBound", value: 3 } }, value });
         }
         return Ok(value as Handful);
+      },
+      of(value: number): Result<Handful, ValidationError> {
+        return Handful.__bynkCheck(value);
       },
     };
     function __serialise_Batch(value: Batch): __JsonValue {
@@ -629,9 +641,7 @@ async function test_a_float_bound_constant() {
       if (typeof json !== "number") {
         return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
       }
-      const validated = (typeof (Batch as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-        ? (Batch as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-        : (Ok(json as unknown as Batch) as Result<unknown, ValidationError>);
+      const validated = (Batch as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
       if (validated.tag === "Err") {
         return Err({ kind: "RefinementViolation", path, violation: validated.error });
       }
@@ -644,9 +654,7 @@ async function test_a_float_bound_constant() {
       if (typeof json !== "number") {
         return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
       }
-      const validated = (typeof (Handful as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-        ? (Handful as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-        : (Ok(json as unknown as Handful) as Result<unknown, ValidationError>);
+      const validated = (Handful as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
       if (validated.tag === "Err") {
         return Err({ kind: "RefinementViolation", path, violation: validated.error });
       }
@@ -790,7 +798,7 @@ async function test_a_literal_at_the_constant_s_value_is_admitted_at_compile_tim
     type Count = __ns_shop_limits.Count;
     type Batch = number & { readonly __brand: "Batch" };
     const Batch = {
-      of(value: number): Result<Batch, ValidationError> {
+      __bynkCheck(value: number): Result<Batch, ValidationError> {
         if (!globalThis.Number.isSafeInteger(value)) {
           return Err({ field: "Batch", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
         }
@@ -799,10 +807,13 @@ async function test_a_literal_at_the_constant_s_value_is_admitted_at_compile_tim
         }
         return Ok(value as Batch);
       },
+      of(value: number): Result<Batch, ValidationError> {
+        return Batch.__bynkCheck(value);
+      },
     };
     type Handful = number & { readonly __brand: "Handful" };
     const Handful = {
-      of(value: number): Result<Handful, ValidationError> {
+      __bynkCheck(value: number): Result<Handful, ValidationError> {
         if (!globalThis.Number.isSafeInteger(value)) {
           return Err({ field: "Handful", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
         }
@@ -810,6 +821,9 @@ async function test_a_literal_at_the_constant_s_value_is_admitted_at_compile_tim
           return Err({ field: "Handful", message: "must be at most 3", rule: { tag: "AtMost", bound: { tag: "IntBound", value: 3 } }, value });
         }
         return Ok(value as Handful);
+      },
+      of(value: number): Result<Handful, ValidationError> {
+        return Handful.__bynkCheck(value);
       },
     };
     function __serialise_Batch(value: Batch): __JsonValue {
@@ -819,9 +833,7 @@ async function test_a_literal_at_the_constant_s_value_is_admitted_at_compile_tim
       if (typeof json !== "number") {
         return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
       }
-      const validated = (typeof (Batch as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-        ? (Batch as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-        : (Ok(json as unknown as Batch) as Result<unknown, ValidationError>);
+      const validated = (Batch as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
       if (validated.tag === "Err") {
         return Err({ kind: "RefinementViolation", path, violation: validated.error });
       }
@@ -834,9 +846,7 @@ async function test_a_literal_at_the_constant_s_value_is_admitted_at_compile_tim
       if (typeof json !== "number") {
         return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
       }
-      const validated = (typeof (Handful as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-        ? (Handful as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-        : (Ok(json as unknown as Handful) as Result<unknown, ValidationError>);
+      const validated = (Handful as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
       if (validated.tag === "Err") {
         return Err({ kind: "RefinementViolation", path, violation: validated.error });
       }
@@ -980,7 +990,7 @@ async function test_a_suite_s_own_types_take_constant_bounds_too() {
     type Count = __ns_shop_limits.Count;
     type Batch = number & { readonly __brand: "Batch" };
     const Batch = {
-      of(value: number): Result<Batch, ValidationError> {
+      __bynkCheck(value: number): Result<Batch, ValidationError> {
         if (!globalThis.Number.isSafeInteger(value)) {
           return Err({ field: "Batch", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
         }
@@ -989,10 +999,13 @@ async function test_a_suite_s_own_types_take_constant_bounds_too() {
         }
         return Ok(value as Batch);
       },
+      of(value: number): Result<Batch, ValidationError> {
+        return Batch.__bynkCheck(value);
+      },
     };
     type Handful = number & { readonly __brand: "Handful" };
     const Handful = {
-      of(value: number): Result<Handful, ValidationError> {
+      __bynkCheck(value: number): Result<Handful, ValidationError> {
         if (!globalThis.Number.isSafeInteger(value)) {
           return Err({ field: "Handful", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
         }
@@ -1000,6 +1013,9 @@ async function test_a_suite_s_own_types_take_constant_bounds_too() {
           return Err({ field: "Handful", message: "must be at most 3", rule: { tag: "AtMost", bound: { tag: "IntBound", value: 3 } }, value });
         }
         return Ok(value as Handful);
+      },
+      of(value: number): Result<Handful, ValidationError> {
+        return Handful.__bynkCheck(value);
       },
     };
     function __serialise_Batch(value: Batch): __JsonValue {
@@ -1009,9 +1025,7 @@ async function test_a_suite_s_own_types_take_constant_bounds_too() {
       if (typeof json !== "number") {
         return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
       }
-      const validated = (typeof (Batch as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-        ? (Batch as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-        : (Ok(json as unknown as Batch) as Result<unknown, ValidationError>);
+      const validated = (Batch as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
       if (validated.tag === "Err") {
         return Err({ kind: "RefinementViolation", path, violation: validated.error });
       }
@@ -1024,9 +1038,7 @@ async function test_a_suite_s_own_types_take_constant_bounds_too() {
       if (typeof json !== "number") {
         return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
       }
-      const validated = (typeof (Handful as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-        ? (Handful as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-        : (Ok(json as unknown as Handful) as Result<unknown, ValidationError>);
+      const validated = (Handful as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
       if (validated.tag === "Err") {
         return Err({ kind: "RefinementViolation", path, violation: validated.error });
       }

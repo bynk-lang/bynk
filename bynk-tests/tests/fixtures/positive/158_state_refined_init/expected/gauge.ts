@@ -11,7 +11,7 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "./_
 export type Level = number & { readonly __brand: "gauge.Level" };
 
 export const Level = {
-  of(value: number): Result<Level, ValidationError> {
+  __bynkCheck(value: number): Result<Level, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Level", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -19,6 +19,9 @@ export const Level = {
       return Err({ field: "Level", message: "must be positive", rule: { tag: "Positive" }, value });
     }
     return Ok(value as Level);
+  },
+  of(value: number): Result<Level, ValidationError> {
+    return Level.__bynkCheck(value);
   },
 };
 
@@ -87,9 +90,7 @@ export function __deserialise_Level(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Level as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Level as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Level) as Result<unknown, ValidationError>);
+  const validated = (Level as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

@@ -15,11 +15,14 @@ import * as bynk_cloudflare from "../../bynk/cloudflare.js";
 export type TenantId = string & { readonly __brand: "shop.render.TenantId" };
 
 export const TenantId = {
-  of(value: string): Result<TenantId, ValidationError> {
+  __bynkCheck(value: string): Result<TenantId, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[a-z0-9-]{3,32}" + ")$", "u").test(value))) {
       return Err({ field: "TenantId", message: "must match /[a-z0-9-]{3,32}/", rule: { tag: "Matches", pattern: "[a-z0-9-]{3,32}" }, value });
     }
     return Ok(value as TenantId);
+  },
+  of(value: string): Result<TenantId, ValidationError> {
+    return TenantId.__bynkCheck(value);
   },
 };
 
@@ -67,9 +70,7 @@ export function __deserialise_TenantId(json: __JsonValue, path: string = "$"): R
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (TenantId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (TenantId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as TenantId) as Result<unknown, ValidationError>);
+  const validated = (TenantId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

@@ -166,11 +166,11 @@ fn emit_decimal_named_codec(
             )],
         ))
     };
-    if scalar.predicates.is_empty() || (!owned && scalar.opaque) {
+    if (!owned && scalar.predicates.is_empty()) || (!owned && scalar.opaque) {
         body.push(cast_ok());
     } else if owned {
-        // The owner's own `.of` applies the refinement.
-        body.push(of_probe(name, member(ident("__d"), "value")));
+        // The owner's `__bynkCheck` applies the refinement.
+        body.push(check_stmt(name, member(ident("__d"), "value")));
         body.push(if_(
             strict_eq(member(ident("validated"), "tag"), str_lit("Err")),
             block(vec![ret(call(
@@ -245,64 +245,36 @@ fn emit_decimal_named_codec(
     vec![serialise, deserialise]
 }
 
-/// The runtime `.of` probe of a refined type's owner module:
+/// #4689: the check every codec of a refined or opaque type this module owns validates through:
 ///
 /// ```text
-/// const validated = (typeof (T as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-///   ? (T as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(ARG)
-///   : (Ok(ARG as unknown as T) as Result<unknown, ValidationError>);
+/// const validated = (T as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(ARG);
 /// ```
 ///
-/// `T`'s declared type does not know about a conditional `.of` constructor (that is
-/// why this probes at runtime), so the marker type states exactly the shape the
-/// code depends on. `.error` is a `ValidationError` (a runtime interface), not
-/// `unknown`, so the `RefinementViolation` built from it type-checks; the `else`
-/// branch is annotated to match, so both arms unify to one `Result`.
-fn of_probe(name: &str, arg: TsExpr) -> TsStmt {
-    let result_ty = || {
-        TsType::named_with_args(
-            "Result",
-            vec![TsType::named("unknown"), TsType::named("ValidationError")],
-        )
-    };
-    let of_ty = |optional: bool| {
-        let f = TsType::Fn {
+/// `__bynkCheck` is the reserved member the type's object always has (`emit_refined_type`): the
+/// declared predicate, or, for a type that declares its own `of`, a refusal. It is never `of`,
+/// which a unit's own static of that name replaces, and it is always present, so there is no
+/// "is there a check" probe that could skip one. `T`'s declared type does know the member, but the
+/// codec's argument is a `__JsonValue`, so the call is typed by the marker, `.error` being a
+/// `ValidationError` for the `RefinementViolation` built from it.
+fn check_stmt(name: &str, arg: TsExpr) -> TsStmt {
+    let check_ty = TsType::Object(vec![TsTypeMember::prop(
+        "__bynkCheck",
+        TsType::Fn {
             rest: false,
             params: vec![TsType::named("unknown")],
             names: vec!["json".to_string()],
-            ret: Box::new(result_ty()),
-        };
-        TsType::Object(vec![if optional {
-            TsTypeMember::optional_prop("of", f)
-        } else {
-            TsTypeMember::prop("of", f)
-        }])
-    };
-    let cast = |optional: bool| {
-        TsExpr::Paren(Box::new(as_expr(
-            as_expr(ident(name), TsType::named("unknown")),
-            of_ty(optional),
-        )))
-    };
-    let test = TsExpr::Paren(Box::new(strict_eq(
-        typeof_expr(member(cast(true), "of")),
-        str_lit("function"),
+            ret: Box::new(TsType::named_with_args(
+                "Result",
+                vec![TsType::named("unknown"), TsType::named("ValidationError")],
+            )),
+        },
+    )]);
+    let target = TsExpr::Paren(Box::new(as_expr(
+        as_expr(ident(name), TsType::named("unknown")),
+        check_ty,
     )));
-    let present = call(member(cast(false), "of"), vec![arg.clone()]);
-    let absent = TsExpr::Paren(Box::new(as_expr(
-        call(
-            ident("Ok"),
-            vec![as_expr(
-                as_expr(arg, TsType::named("unknown")),
-                TsType::named(name),
-            )],
-        ),
-        result_ty(),
-    )));
-    const_(
-        "validated",
-        TsExpr::multiline_conditional(test, present, absent),
-    )
+    const_("validated", call(member(target, "__bynkCheck"), vec![arg]))
 }
 
 /// #855 (Phase 2 step 5): which of the four TS shapes a named scalar's codec
@@ -461,7 +433,7 @@ pub(super) fn emit_refined(
             // to a direct cast.
             // The `.of` probe, [`of_probe`]: `name`'s declared type does not know of a
             // conditional `.of`, which is why it probes at runtime.
-            body.push(of_probe(name, ident("json")));
+            body.push(check_stmt(name, ident("json")));
             body.push(if_(
                 strict_eq(member(ident("validated"), "tag"), str_lit("Err")),
                 block(vec![ret(call(
@@ -730,24 +702,22 @@ mod emit_inline_refinement_checks_tests {
 mod converted_site_tests {
     use super::*;
 
-    /// The refined-type `.of` probe prints as the three-line ternary it always was,
-    /// at the depth-1 indent of a codec body.
+    /// The check prints as one call of the reserved member, at the depth-1 indent of a codec body.
     #[test]
-    fn the_of_probe_prints_as_its_three_line_ternary() {
-        let stmt = of_probe("Percent", ident("json"));
+    fn the_check_prints_as_one_call_of_the_reserved_member() {
+        let stmt = check_stmt("Percent", ident("json"));
         assert_eq!(
             bynk_ts::print_stmt(&stmt, 1),
-            "  const validated = (typeof (Percent as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === \"function\")\n    ? (Percent as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)\n    : (Ok(json as unknown as Percent) as Result<unknown, ValidationError>);\n"
+            "  const validated = (Percent as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);\n"
         );
     }
 
-    /// The Decimal codec's probe takes the parsed value, not `json`, in both of the
-    /// places the argument appears.
+    /// The Decimal codec's check takes the parsed value, not `json`, and never names `of`.
     #[test]
-    fn the_of_probe_threads_its_argument() {
-        let stmt = of_probe("Money", member(ident("__d"), "value"));
+    fn the_check_threads_its_argument_and_never_names_of() {
+        let stmt = check_stmt("Money", member(ident("__d"), "value"));
         let text = bynk_ts::print_stmt(&stmt, 1);
-        assert!(text.contains(".of(__d.value)\n"), "{text}");
-        assert!(text.contains("Ok(__d.value as unknown as Money)"), "{text}");
+        assert!(text.contains(".__bynkCheck(__d.value)"), "{text}");
+        assert!(!text.contains(".of"), "{text}");
     }
 }

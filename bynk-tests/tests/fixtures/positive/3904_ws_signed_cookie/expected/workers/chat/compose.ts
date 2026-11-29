@@ -24,9 +24,9 @@ export function compose(env: Env) {
       if (__cookie === null) return new globalThis.Response("Unauthorized", { status: 401 });
       const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: undefined }, "Member", 43200);
       if (__session.tag === "Err") return new globalThis.Response("Unauthorized", { status: 401 });
-      const __id = handlers.UserId.of(__session.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__session.value.sub);
       if (__id.tag === "Err") return new globalThis.Response("Unauthorized", { status: 401 });
-      const __r_roomId = handlers.RoomId.of(roomId);
+      const __r_roomId = handlers.RoomId.__bynkCheck(roomId);
       if (__r_roomId.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "param.roomId", violation: __r_roomId.error })), { status: 400, headers: { "content-type": "application/json" } });
       const __ns = deps.env.ROOM;
       const __stub = __ns.get(__ns.idFromName(__serialiseAgentKey(__r_roomId.value)));

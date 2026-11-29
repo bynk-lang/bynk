@@ -12,17 +12,21 @@ import * as boundary_provider from "./provider.js";
 
 export type Cents = __CommonsCents & { readonly __ctxBrand?: "boundary.consumer" };
 export const Cents = {
+  __bynkCheck(value: number): Result<Cents, ValidationError> { return __CommonsCents.__bynkCheck(value); },
   of(value: number): Result<Cents, ValidationError> { return __CommonsCents.of(value); },
 };
 
 export type Reply = string & { readonly __brand: "boundary.consumer.Reply" };
 
 export const Reply = {
-  of(value: string): Result<Reply, ValidationError> {
+  __bynkCheck(value: string): Result<Reply, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 8)) {
       return Err({ field: "Reply", message: "length must be at most 8", rule: { tag: "MaxLength", limit: 8 }, value });
     }
     return Ok(value as Reply);
+  },
+  of(value: string): Result<Reply, ValidationError> {
+    return Reply.__bynkCheck(value);
   },
 };
 

@@ -9,6 +9,7 @@ import { Cents as __CommonsCents } from "../lib/money.js";
 
 export type Cents = __CommonsCents & { readonly __ctxBrand?: "boundary.provider" };
 export const Cents = {
+  __bynkCheck(value: number): Result<Cents, ValidationError> { return __CommonsCents.__bynkCheck(value); },
   of(value: number): Result<Cents, ValidationError> { return __CommonsCents.of(value); },
 };
 
@@ -24,11 +25,14 @@ export const Cents = {
 export type Reply = string & { readonly __brand: "boundary.provider.Reply" };
 
 export const Reply = {
-  of(value: string): Result<Reply, ValidationError> {
+  __bynkCheck(value: string): Result<Reply, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 8)) {
       return Err({ field: "Reply", message: "length must be at most 8", rule: { tag: "MaxLength", limit: 8 }, value });
     }
     return Ok(value as Reply);
+  },
+  of(value: string): Result<Reply, ValidationError> {
+    return Reply.__bynkCheck(value);
   },
 };
 
@@ -51,11 +55,14 @@ export const Outcome = {
 export type Token = string & { readonly __brand: "boundary.provider.Token" };
 
 export const Token = {
-  of(value: string): Result<Token, ValidationError> {
+  __bynkCheck(value: string): Result<Token, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 8)) {
       return Err({ field: "Token", message: "length must be at most 8", rule: { tag: "MaxLength", limit: 8 }, value });
     }
     return Ok(value as Token);
+  },
+  of(value: string): Result<Token, ValidationError> {
+    return Token.__bynkCheck(value);
   },
   unsafe(value: string): Token {
     return value as Token;

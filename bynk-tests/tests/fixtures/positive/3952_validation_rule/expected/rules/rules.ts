@@ -18,7 +18,7 @@ import { Bound } from "../bynk/validation.js";
 export type Count = number & { readonly __brand: "Count" };
 
 export const Count = {
-  of(value: number): Result<Count, ValidationError> {
+  __bynkCheck(value: number): Result<Count, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Count", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -27,12 +27,15 @@ export const Count = {
     }
     return Ok(value as Count);
   },
+  of(value: number): Result<Count, ValidationError> {
+    return Count.__bynkCheck(value);
+  },
 };
 
 export type Price = number & { readonly __brand: "Price" };
 
 export const Price = {
-  of(value: number): Result<Price, ValidationError> {
+  __bynkCheck(value: number): Result<Price, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Price", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -41,12 +44,15 @@ export const Price = {
     }
     return Ok(value as Price);
   },
+  of(value: number): Result<Price, ValidationError> {
+    return Price.__bynkCheck(value);
+  },
 };
 
 export type Qty = number & { readonly __brand: "Qty" };
 
 export const Qty = {
-  of(value: number): Result<Qty, ValidationError> {
+  __bynkCheck(value: number): Result<Qty, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Qty", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -55,12 +61,15 @@ export const Qty = {
     }
     return Ok(value as Qty);
   },
+  of(value: number): Result<Qty, ValidationError> {
+    return Qty.__bynkCheck(value);
+  },
 };
 
 export type Ratio = number & { readonly __brand: "Ratio" };
 
 export const Ratio = {
-  of(value: number): Result<Ratio, ValidationError> {
+  __bynkCheck(value: number): Result<Ratio, ValidationError> {
     if (!globalThis.Number.isFinite(value)) {
       return Err({ field: "Ratio", message: "must be a finite number", rule: { tag: "WellFormed" }, value });
     }
@@ -69,34 +78,43 @@ export const Ratio = {
     }
     return Ok(value as Ratio);
   },
+  of(value: number): Result<Ratio, ValidationError> {
+    return Ratio.__bynkCheck(value);
+  },
 };
 
 export type Money = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "Money" };
 
 export const Money = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Money, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Money, ValidationError> {
     if (!((((value).coefficient * 10n ** globalThis.BigInt(2) >= (0n) * 10n ** globalThis.BigInt((value).scale)) && ((value).coefficient * 10n ** globalThis.BigInt(2) <= (9950n) * 10n ** globalThis.BigInt((value).scale))))) {
       return Err({ field: "Money", message: "must be in range [0.00, 99.50]", rule: { tag: "InRange", lo: { tag: "DecimalBound", value: { coefficient: 0n, scale: 2 } }, hi: { tag: "DecimalBound", value: { coefficient: 9950n, scale: 2 } } }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Money);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Money, ValidationError> {
+    return Money.__bynkCheck(value);
   },
 };
 
 export type Wait = number & { readonly __brand: "Wait" };
 
 export const Wait = {
-  of(value: number): Result<Wait, ValidationError> {
+  __bynkCheck(value: number): Result<Wait, ValidationError> {
     if (!(value >= 1000 && value <= 60000)) {
       return Err({ field: "Wait", message: "must be in range [1.second, 1.minute]", rule: { tag: "InRange", lo: { tag: "DurationBound", value: 1000 }, hi: { tag: "DurationBound", value: 60000 } }, value });
     }
     return Ok(value as Wait);
+  },
+  of(value: number): Result<Wait, ValidationError> {
+    return Wait.__bynkCheck(value);
   },
 };
 
 export type Floor = number & { readonly __brand: "Floor" };
 
 export const Floor = {
-  of(value: number): Result<Floor, ValidationError> {
+  __bynkCheck(value: number): Result<Floor, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Floor", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -105,12 +123,15 @@ export const Floor = {
     }
     return Ok(value as Floor);
   },
+  of(value: number): Result<Floor, ValidationError> {
+    return Floor.__bynkCheck(value);
+  },
 };
 
 export type Cap = number & { readonly __brand: "Cap" };
 
 export const Cap = {
-  of(value: number): Result<Cap, ValidationError> {
+  __bynkCheck(value: number): Result<Cap, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Cap", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -119,100 +140,127 @@ export const Cap = {
     }
     return Ok(value as Cap);
   },
+  of(value: number): Result<Cap, ValidationError> {
+    return Cap.__bynkCheck(value);
+  },
 };
 
 export type Slow = number & { readonly __brand: "Slow" };
 
 export const Slow = {
-  of(value: number): Result<Slow, ValidationError> {
+  __bynkCheck(value: number): Result<Slow, ValidationError> {
     if (!(value >= 5000)) {
       return Err({ field: "Slow", message: "must be at least 5.seconds", rule: { tag: "AtLeast", bound: { tag: "DurationBound", value: 5000 } }, value });
     }
     return Ok(value as Slow);
+  },
+  of(value: number): Result<Slow, ValidationError> {
+    return Slow.__bynkCheck(value);
   },
 };
 
 export type Name = string & { readonly __brand: "Name" };
 
 export const Name = {
-  of(value: string): Result<Name, ValidationError> {
+  __bynkCheck(value: string): Result<Name, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Name", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as Name);
+  },
+  of(value: string): Result<Name, ValidationError> {
+    return Name.__bynkCheck(value);
   },
 };
 
 export type Short = string & { readonly __brand: "Short" };
 
 export const Short = {
-  of(value: string): Result<Short, ValidationError> {
+  __bynkCheck(value: string): Result<Short, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 3)) {
       return Err({ field: "Short", message: "length must be at least 3", rule: { tag: "MinLength", limit: 3 }, value });
     }
     return Ok(value as Short);
+  },
+  of(value: string): Result<Short, ValidationError> {
+    return Short.__bynkCheck(value);
   },
 };
 
 export type Note = string & { readonly __brand: "Note" };
 
 export const Note = {
-  of(value: string): Result<Note, ValidationError> {
+  __bynkCheck(value: string): Result<Note, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 5)) {
       return Err({ field: "Note", message: "length must be at most 5", rule: { tag: "MaxLength", limit: 5 }, value });
     }
     return Ok(value as Note);
+  },
+  of(value: string): Result<Note, ValidationError> {
+    return Note.__bynkCheck(value);
   },
 };
 
 export type Code = string & { readonly __brand: "Code" };
 
 export const Code = {
-  of(value: string): Result<Code, ValidationError> {
+  __bynkCheck(value: string): Result<Code, ValidationError> {
     if (!(__bynkCodePointLength(value) === 4)) {
       return Err({ field: "Code", message: "length must be exactly 4", rule: { tag: "Length", limit: 4 }, value });
     }
     return Ok(value as Code);
+  },
+  of(value: string): Result<Code, ValidationError> {
+    return Code.__bynkCheck(value);
   },
 };
 
 export type Slug = string & { readonly __brand: "Slug" };
 
 export const Slug = {
-  of(value: string): Result<Slug, ValidationError> {
+  __bynkCheck(value: string): Result<Slug, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "^[a-z]+$" + ")$", "u").test(value))) {
       return Err({ field: "Slug", message: "must match /^[a-z]+$/", rule: { tag: "Matches", pattern: "^[a-z]+$" }, value });
     }
     return Ok(value as Slug);
+  },
+  of(value: string): Result<Slug, ValidationError> {
+    return Slug.__bynkCheck(value);
   },
 };
 
 export type Day = string & { readonly __brand: "Day" };
 
 export const Day = {
-  of(value: string): Result<Day, ValidationError> {
+  __bynkCheck(value: string): Result<Day, ValidationError> {
     if (!(__bynkIsIsoDate(value))) {
       return Err({ field: "Day", message: "must be a calendar date (YYYY-MM-DD)", rule: { tag: "IsoDate" }, value });
     }
     return Ok(value as Day);
+  },
+  of(value: string): Result<Day, ValidationError> {
+    return Day.__bynkCheck(value);
   },
 };
 
 export type Nightly = string & { readonly __brand: "Nightly" };
 
 export const Nightly = {
-  of(value: string): Result<Nightly, ValidationError> {
+  __bynkCheck(value: string): Result<Nightly, ValidationError> {
     if (!(__bynkIsCron(value))) {
       return Err({ field: "Nightly", message: "must be a valid cron schedule", rule: { tag: "Cron" }, value });
     }
     return Ok(value as Nightly);
+  },
+  of(value: string): Result<Nightly, ValidationError> {
+    return Nightly.__bynkCheck(value);
   },
 };
 
 export type Capped = number & { readonly __brand: "Capped" };
 
 export const Capped = {
-  of(value: number): Result<Capped, ValidationError> {
+  __bynkCheck(value: number): Result<Capped, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Capped", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -221,23 +269,29 @@ export const Capped = {
     }
     return Ok(value as Capped);
   },
+  of(value: number): Result<Capped, ValidationError> {
+    return Capped.__bynkCheck(value);
+  },
 };
 
 export type Tag = string & { readonly __brand: "Tag" };
 
 export const Tag = {
-  of(value: string): Result<Tag, ValidationError> {
+  __bynkCheck(value: string): Result<Tag, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "^[a-z]+$" + ")$", "u").test(value))) {
       return Err({ field: "Tag", message: "must match /^[a-z]+$/", rule: { tag: "Matches", pattern: "^[a-z]+$" }, value });
     }
     return Ok(value as Tag);
+  },
+  of(value: string): Result<Tag, ValidationError> {
+    return Tag.__bynkCheck(value);
   },
 };
 
 export type Atmost = number & { readonly __brand: "Atmost" };
 
 export const Atmost = {
-  of(value: number): Result<Atmost, ValidationError> {
+  __bynkCheck(value: number): Result<Atmost, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Atmost", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -245,6 +299,9 @@ export const Atmost = {
       return Err({ field: "Atmost", message: "must be at most 10", rule: { tag: "AtMost", bound: { tag: "IntBound", value: 10 } }, value });
     }
     return Ok(value as Atmost);
+  },
+  of(value: number): Result<Atmost, ValidationError> {
+    return Atmost.__bynkCheck(value);
   },
 };
 

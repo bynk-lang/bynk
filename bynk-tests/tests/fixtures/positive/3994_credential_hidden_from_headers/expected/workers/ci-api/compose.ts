@@ -20,7 +20,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__claims.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_bearer(headers, { ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -38,7 +38,7 @@ export function compose(env: Env) {
       if (__authz === null || !__authz.startsWith("Bearer ")) return HttpResult.Unauthorized;
       const __claims = await __verifyOidcJwt(__authz.slice(7), "https://issuer.example.com", "bynk-registry", "https://issuer.example.com/.well-known/jwks.json");
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__claims.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_oidc(headers, { ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -51,7 +51,7 @@ export function compose(env: Env) {
           if (typeof __secret === "string") {
             const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
             if (__claims.tag === "Ok") {
-              const __id = handlers.UserId.of(__claims.value.sub);
+              const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
               if (__id.tag === "Ok") __who = { tag: "User", identity: __id.value, claims: __tokenClaims(__claims.value.claims) };
             }
           }

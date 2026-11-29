@@ -13,8 +13,11 @@ import { type Connection, __resolveConnection, __connIdOf } from "../../__bynk_r
 export type RoomId = string & { readonly __brand: "room.RoomId" };
 
 export const RoomId = {
-  of(value: string): Result<RoomId, ValidationError> {
+  __bynkCheck(value: string): Result<RoomId, ValidationError> {
     return Ok(value as RoomId);
+  },
+  of(value: string): Result<RoomId, ValidationError> {
+    return RoomId.__bynkCheck(value);
   },
   unsafe(value: string): RoomId {
     return value as RoomId;
@@ -24,8 +27,11 @@ export const RoomId = {
 export type UserId = string & { readonly __brand: "room.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
   unsafe(value: string): UserId {
     return value as UserId;
@@ -176,9 +182,7 @@ export function __deserialise_UserId(json: __JsonValue, path: string = "$"): Res
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (UserId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (UserId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as UserId) as Result<unknown, ValidationError>);
+  const validated = (UserId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

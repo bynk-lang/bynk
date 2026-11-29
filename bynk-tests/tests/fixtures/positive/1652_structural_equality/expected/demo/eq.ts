@@ -50,8 +50,11 @@ export const Blob = {
 export type Token = globalThis.Uint8Array & { readonly __brand: "Token" };
 
 export const Token = {
-  of(value: globalThis.Uint8Array): Result<Token, ValidationError> {
+  __bynkCheck(value: globalThis.Uint8Array): Result<Token, ValidationError> {
     return Ok(value as Token);
+  },
+  of(value: globalThis.Uint8Array): Result<Token, ValidationError> {
+    return Token.__bynkCheck(value);
   },
   unsafe(value: globalThis.Uint8Array): Token {
     return value as Token;

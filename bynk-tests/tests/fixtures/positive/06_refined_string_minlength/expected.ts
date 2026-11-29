@@ -8,10 +8,13 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Password = string & { readonly __brand: "Password" };
 
 export const Password = {
-  of(value: string): Result<Password, ValidationError> {
+  __bynkCheck(value: string): Result<Password, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 8)) {
       return Err({ field: "Password", message: "length must be at least 8", rule: { tag: "MinLength", limit: 8 }, value });
     }
     return Ok(value as Password);
+  },
+  of(value: string): Result<Password, ValidationError> {
+    return Password.__bynkCheck(value);
   },
 };

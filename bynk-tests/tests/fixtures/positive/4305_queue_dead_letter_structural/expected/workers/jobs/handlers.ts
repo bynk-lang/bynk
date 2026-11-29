@@ -23,7 +23,7 @@ export const Retried = {
 export type Small = number & { readonly __brand: "jobs.Small" };
 
 export const Small = {
-  of(value: number): Result<Small, ValidationError> {
+  __bynkCheck(value: number): Result<Small, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Small", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -32,12 +32,15 @@ export const Small = {
     }
     return Ok(value as Small);
   },
+  of(value: number): Result<Small, ValidationError> {
+    return Small.__bynkCheck(value);
+  },
 };
 
 export type Wide = number & { readonly __brand: "jobs.Wide" };
 
 export const Wide = {
-  of(value: number): Result<Wide, ValidationError> {
+  __bynkCheck(value: number): Result<Wide, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Wide", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -45,6 +48,9 @@ export const Wide = {
       return Err({ field: "Wide", message: "must be in range [1, 100]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 1 }, hi: { tag: "IntBound", value: 100 } }, value });
     }
     return Ok(value as Wide);
+  },
+  of(value: number): Result<Wide, ValidationError> {
+    return Wide.__bynkCheck(value);
   },
 };
 
@@ -116,9 +122,7 @@ export function __deserialise_Small(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Small as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Small as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Small) as Result<unknown, ValidationError>);
+  const validated = (Small as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -133,9 +137,7 @@ export function __deserialise_Wide(json: __JsonValue, path: string = "$"): Resul
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Wide as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Wide as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Wide) as Result<unknown, ValidationError>);
+  const validated = (Wide as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

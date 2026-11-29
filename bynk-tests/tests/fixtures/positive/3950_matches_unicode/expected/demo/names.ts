@@ -13,7 +13,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type DisplayName = string & { readonly __brand: "DisplayName" };
 
 export const DisplayName = {
-  of(value: string): Result<DisplayName, ValidationError> {
+  __bynkCheck(value: string): Result<DisplayName, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 1)) {
       return Err({ field: "DisplayName", message: "length must be at least 1", rule: { tag: "MinLength", limit: 1 }, value });
     }
@@ -25,27 +25,36 @@ export const DisplayName = {
     }
     return Ok(value as DisplayName);
   },
+  of(value: string): Result<DisplayName, ValidationError> {
+    return DisplayName.__bynkCheck(value);
+  },
 };
 
 export type OneChar = string & { readonly __brand: "OneChar" };
 
 export const OneChar = {
-  of(value: string): Result<OneChar, ValidationError> {
+  __bynkCheck(value: string): Result<OneChar, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "." + ")$", "u").test(value))) {
       return Err({ field: "OneChar", message: "must match /./", rule: { tag: "Matches", pattern: "." }, value });
     }
     return Ok(value as OneChar);
+  },
+  of(value: string): Result<OneChar, ValidationError> {
+    return OneChar.__bynkCheck(value);
   },
 };
 
 export type Code = string & { readonly __brand: "Code" };
 
 export const Code = {
-  of(value: string): Result<Code, ValidationError> {
+  __bynkCheck(value: string): Result<Code, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[a-z]{3}-\\d{4}" + ")$", "iu").test(value))) {
       return Err({ field: "Code", message: "must match /(?i)[a-z]{3}-\\d{4}/", rule: { tag: "Matches", pattern: "(?i)[a-z]{3}-\\d{4}" }, value });
     }
     return Ok(value as Code);
+  },
+  of(value: string): Result<Code, ValidationError> {
+    return Code.__bynkCheck(value);
   },
 };
 

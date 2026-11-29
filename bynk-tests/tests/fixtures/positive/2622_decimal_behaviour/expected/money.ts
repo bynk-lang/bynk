@@ -11,44 +11,56 @@ import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "
 export type Price = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "Price" };
 
 export const Price = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
     if (!((value).coefficient > 0n)) {
       return Err({ field: "Price", message: "must be positive", rule: { tag: "Positive" }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Price);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+    return Price.__bynkCheck(value);
   },
 };
 
 export type Rate = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "Rate" };
 
 export const Rate = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Rate, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Rate, ValidationError> {
     if (!((((value).coefficient * 10n ** globalThis.BigInt(2) >= (0n) * 10n ** globalThis.BigInt((value).scale)) && ((value).coefficient * 10n ** globalThis.BigInt(2) <= (100n) * 10n ** globalThis.BigInt((value).scale))))) {
       return Err({ field: "Rate", message: "must be in range [0.00, 1.00]", rule: { tag: "InRange", lo: { tag: "DecimalBound", value: { coefficient: 0n, scale: 2 } }, hi: { tag: "DecimalBound", value: { coefficient: 100n, scale: 2 } } }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Rate);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Rate, ValidationError> {
+    return Rate.__bynkCheck(value);
   },
 };
 
 export type Debt = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "Debt" };
 
 export const Debt = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Debt, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Debt, ValidationError> {
     if (!((((value).coefficient * 10n ** globalThis.BigInt(2) >= (-500n) * 10n ** globalThis.BigInt((value).scale)) && ((value).coefficient * 10n ** globalThis.BigInt(2) <= (-100n) * 10n ** globalThis.BigInt((value).scale))))) {
       return Err({ field: "Debt", message: "must be in range [-5.00, -1.00]", rule: { tag: "InRange", lo: { tag: "DecimalBound", value: { coefficient: -500n, scale: 2 } }, hi: { tag: "DecimalBound", value: { coefficient: -100n, scale: 2 } } }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Debt);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Debt, ValidationError> {
+    return Debt.__bynkCheck(value);
   },
 };
 
 export type Wide = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "Wide" };
 
 export const Wide = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Wide, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Wide, ValidationError> {
     if (!((((value).coefficient * 10n ** globalThis.BigInt(0) >= (1n) * 10n ** globalThis.BigInt((value).scale)) && ((value).coefficient * 10n ** globalThis.BigInt(40) <= (20000000000000000000000000000000000000000n) * 10n ** globalThis.BigInt((value).scale))))) {
       return Err({ field: "Wide", message: "must be in range [1, 2.0000000000000000000000000000000000000000]", rule: { tag: "InRange", lo: { tag: "DecimalBound", value: { coefficient: 1n, scale: 0 } }, hi: { tag: "DecimalBound", value: { coefficient: 20000000000000000000000000000000000000000n, scale: 40 } } }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Wide);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Wide, ValidationError> {
+    return Wide.__bynkCheck(value);
   },
 };
 
@@ -415,9 +427,7 @@ export function __deserialise_Price(json: __JsonValue, path: string = "$"): Resu
   if (__d.tag === "None") {
     return Err({ kind: "StructuralMismatch", path, expected: "decimal string", actual: "invalid decimal" });
   }
-  const validated = (typeof (Price as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Price as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(__d.value)
-    : (Ok(__d.value as unknown as Price) as Result<unknown, ValidationError>);
+  const validated = (Price as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(__d.value);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

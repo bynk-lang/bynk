@@ -10,11 +10,14 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type ReaderId = string & { readonly __brand: "qrepro.ReaderId" };
 
 export const ReaderId = {
-  of(value: string): Result<ReaderId, ValidationError> {
+  __bynkCheck(value: string): Result<ReaderId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "ReaderId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as ReaderId);
+  },
+  of(value: string): Result<ReaderId, ValidationError> {
+    return ReaderId.__bynkCheck(value);
   },
 };
 

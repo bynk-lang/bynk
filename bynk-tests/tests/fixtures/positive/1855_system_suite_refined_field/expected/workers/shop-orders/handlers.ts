@@ -9,11 +9,14 @@ import { type __JsonValue, type __BoundaryError, type __ServiceBinding, __callSe
 export type OrderId = string & { readonly __brand: "shop.orders.OrderId" };
 
 export const OrderId = {
-  of(value: string): Result<OrderId, ValidationError> {
+  __bynkCheck(value: string): Result<OrderId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "OrderId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as OrderId);
+  },
+  of(value: string): Result<OrderId, ValidationError> {
+    return OrderId.__bynkCheck(value);
   },
 };
 
@@ -76,9 +79,7 @@ export function __deserialise_OrderId(json: __JsonValue, path: string = "$"): Re
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (OrderId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (OrderId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as OrderId) as Result<unknown, ValidationError>);
+  const validated = (OrderId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

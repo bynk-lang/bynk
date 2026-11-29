@@ -14,8 +14,11 @@ import * as bynk_cloudflare from "../../bynk/cloudflare.js";
 export type JobId = string & { readonly __brand: "ops.hub.JobId" };
 
 export const JobId = {
-  of(value: string): Result<JobId, ValidationError> {
+  __bynkCheck(value: string): Result<JobId, ValidationError> {
     return Ok(value as JobId);
+  },
+  of(value: string): Result<JobId, ValidationError> {
+    return JobId.__bynkCheck(value);
   },
   unsafe(value: string): JobId {
     return value as JobId;

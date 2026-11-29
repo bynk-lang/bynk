@@ -7,7 +7,7 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Metres = number & { readonly __brand: "Metres" };
 
 export const Metres = {
-  of(value: number): Result<Metres, ValidationError> {
+  __bynkCheck(value: number): Result<Metres, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Metres", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -15,6 +15,9 @@ export const Metres = {
       return Err({ field: "Metres", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Metres);
+  },
+  of(value: number): Result<Metres, ValidationError> {
+    return Metres.__bynkCheck(value);
   },
 };
 

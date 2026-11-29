@@ -9,7 +9,7 @@ import { __bynkYamlParse } from "./__bynk_runtime/yaml.js";
 export type AfterDays = number & { readonly __brand: "AfterDays" };
 
 export const AfterDays = {
-  of(value: number): Result<AfterDays, ValidationError> {
+  __bynkCheck(value: number): Result<AfterDays, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "AfterDays", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -17,6 +17,9 @@ export const AfterDays = {
       return Err({ field: "AfterDays", message: "must be in range [1, 30]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 1 }, hi: { tag: "IntBound", value: 30 } }, value });
     }
     return Ok(value as AfterDays);
+  },
+  of(value: number): Result<AfterDays, ValidationError> {
+    return AfterDays.__bynkCheck(value);
   },
 };
 
@@ -125,9 +128,7 @@ export function __deserialise_AfterDays(json: __JsonValue, path: string = "$"): 
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (AfterDays as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (AfterDays as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as AfterDays) as Result<unknown, ValidationError>);
+  const validated = (AfterDays as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

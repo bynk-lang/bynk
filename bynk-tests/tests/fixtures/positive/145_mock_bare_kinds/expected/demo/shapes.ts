@@ -7,8 +7,11 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type OrderId = string & { readonly __brand: "OrderId" };
 
 export const OrderId = {
-  of(value: string): Result<OrderId, ValidationError> {
+  __bynkCheck(value: string): Result<OrderId, ValidationError> {
     return Ok(value as OrderId);
+  },
+  of(value: string): Result<OrderId, ValidationError> {
+    return OrderId.__bynkCheck(value);
   },
   unsafe(value: string): OrderId {
     return value as OrderId;

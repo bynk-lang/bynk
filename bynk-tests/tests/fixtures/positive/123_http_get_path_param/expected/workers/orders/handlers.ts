@@ -9,8 +9,11 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type OrderId = string & { readonly __brand: "orders.OrderId" };
 
 export const OrderId = {
-  of(value: string): Result<OrderId, ValidationError> {
+  __bynkCheck(value: string): Result<OrderId, ValidationError> {
     return Ok(value as OrderId);
+  },
+  of(value: string): Result<OrderId, ValidationError> {
+    return OrderId.__bynkCheck(value);
   },
   unsafe(value: string): OrderId {
     return value as OrderId;
@@ -31,9 +34,7 @@ export function __deserialise_OrderId(json: __JsonValue, path: string = "$"): Re
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (OrderId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (OrderId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as OrderId) as Result<unknown, ValidationError>);
+  const validated = (OrderId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

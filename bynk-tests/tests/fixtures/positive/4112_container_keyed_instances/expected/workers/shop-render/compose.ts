@@ -23,7 +23,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.TenantId.of(__claims.value.sub);
+      const __id = handlers.TenantId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_render_Param_tenant(tenant, { ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -34,7 +34,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.TenantId.of(__claims.value.sub);
+      const __id = handlers.TenantId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_thumb_Param_tenant(tenant, { ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },

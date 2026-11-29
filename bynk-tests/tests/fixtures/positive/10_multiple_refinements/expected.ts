@@ -8,7 +8,7 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Username = string & { readonly __brand: "Username" };
 
 export const Username = {
-  of(value: string): Result<Username, ValidationError> {
+  __bynkCheck(value: string): Result<Username, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 3)) {
       return Err({ field: "Username", message: "length must be at least 3", rule: { tag: "MinLength", limit: 3 }, value });
     }
@@ -19,5 +19,8 @@ export const Username = {
       return Err({ field: "Username", message: "must match /[a-z0-9_]+/", rule: { tag: "Matches", pattern: "[a-z0-9_]+" }, value });
     }
     return Ok(value as Username);
+  },
+  of(value: string): Result<Username, ValidationError> {
+    return Username.__bynkCheck(value);
   },
 };

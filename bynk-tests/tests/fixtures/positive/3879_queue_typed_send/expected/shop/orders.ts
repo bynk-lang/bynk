@@ -10,7 +10,7 @@ import * as bynk_cloudflare from "../bynk/cloudflare.js";
 export type Qty = number & { readonly __brand: "shop.orders.Qty" };
 
 export const Qty = {
-  of(value: number): Result<Qty, ValidationError> {
+  __bynkCheck(value: number): Result<Qty, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Qty", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -18,6 +18,9 @@ export const Qty = {
       return Err({ field: "Qty", message: "must be in range [1, 100]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 1 }, hi: { tag: "IntBound", value: 100 } }, value });
     }
     return Ok(value as Qty);
+  },
+  of(value: number): Result<Qty, ValidationError> {
+    return Qty.__bynkCheck(value);
   },
 };
 
@@ -133,9 +136,7 @@ export function __deserialise_Qty(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Qty as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Qty as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Qty) as Result<unknown, ValidationError>);
+  const validated = (Qty as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

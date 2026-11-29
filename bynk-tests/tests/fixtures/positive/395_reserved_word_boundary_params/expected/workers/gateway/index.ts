@@ -214,7 +214,7 @@ export default {
               return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedPath", details: __m.malformed })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
             }
             const __raw_public = __m.params["public"];
-            const __r_public = handlers.Tag.of(__raw_public);
+            const __r_public = handlers.Tag.__bynkCheck(__raw_public);
             if (__r_public.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.public", violation: __r_public.error })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
             const __id_public = __r_public.value;
             const result = await surface.http_GET_tag_Param_public(__id_public);

@@ -17,7 +17,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Code = string & { readonly __brand: "Code" };
 
 export const Code = {
-  of(value: string): Result<Code, ValidationError> {
+  __bynkCheck(value: string): Result<Code, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 16)) {
       return Err({ field: "Code", message: "length must be at most 16", rule: { tag: "MaxLength", limit: 16 }, value });
     }
@@ -25,6 +25,9 @@ export const Code = {
       return Err({ field: "Code", message: "must match /\\d*-?\\d*/", rule: { tag: "Matches", pattern: "\\d*-?\\d*" }, value });
     }
     return Ok(value as Code);
+  },
+  of(value: string): Result<Code, ValidationError> {
+    return Code.__bynkCheck(value);
   },
 };
 

@@ -12,10 +12,12 @@ import { __serialise_Cents, __deserialise_Cents, __serialise_Delta, __deserialis
 
 export type Cents = __CommonsCents & { readonly __ctxBrand?: "t.pay" };
 export const Cents = {
+  __bynkCheck(value: number): Result<Cents, ValidationError> { return __CommonsCents.__bynkCheck(value); },
   of(value: number): Result<Cents, ValidationError> { return __CommonsCents.of(value); },
 };
 export type Delta = __CommonsDelta & { readonly __ctxBrand?: "t.pay" };
 export const Delta = {
+  __bynkCheck(value: number): Result<Delta, ValidationError> { return __CommonsDelta.__bynkCheck(value); },
   of(value: number): Result<Delta, ValidationError> { return __CommonsDelta.of(value); },
 };
 export type Order = __CommonsOrder & { readonly __ctxBrand?: "t.pay" };

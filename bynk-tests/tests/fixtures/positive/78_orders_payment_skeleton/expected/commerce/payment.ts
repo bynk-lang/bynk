@@ -8,11 +8,14 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type AuthId = string & { readonly __brand: "commerce.payment.AuthId" };
 
 export const AuthId = {
-  of(value: string): Result<AuthId, ValidationError> {
+  __bynkCheck(value: string): Result<AuthId, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "AUTH-[0-9]+" + ")$", "u").test(value))) {
       return Err({ field: "AuthId", message: "must match /AUTH-[0-9]+/", rule: { tag: "Matches", pattern: "AUTH-[0-9]+" }, value });
     }
     return Ok(value as AuthId);
+  },
+  of(value: string): Result<AuthId, ValidationError> {
+    return AuthId.__bynkCheck(value);
   },
 };
 

@@ -33,7 +33,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return { tag: "Err", error: HttpResult.Unauthorized };
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
       if (__claims.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
-      const __id = handlers.UserId.of(__claims.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
       return { tag: "Ok", value: { key: "identity:Partner:".concat(globalThis.String(__claims.value.sub)), principal: { identity: __id.value, claims: __tokenClaims(__claims.value.claims) } } };
     },

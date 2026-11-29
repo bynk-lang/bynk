@@ -16,11 +16,14 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Pair = string & { readonly __brand: "Pair" };
 
 export const Pair = {
-  of(value: string): Result<Pair, ValidationError> {
+  __bynkCheck(value: string): Result<Pair, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 2)) {
       return Err({ field: "Pair", message: "length must be at most 2", rule: { tag: "MaxLength", limit: 2 }, value });
     }
     return Ok(value as Pair);
+  },
+  of(value: string): Result<Pair, ValidationError> {
+    return Pair.__bynkCheck(value);
   },
 };
 

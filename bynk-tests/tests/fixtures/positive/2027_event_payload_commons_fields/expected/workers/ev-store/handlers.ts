@@ -12,6 +12,7 @@ export type Line = __CommonsLine & { readonly __ctxBrand?: "ev.store" };
 export type Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "ev.store" };
 export type Qty = __CommonsQty & { readonly __ctxBrand?: "ev.store" };
 export const Qty = {
+  __bynkCheck(value: number): Result<Qty, ValidationError> { return __CommonsQty.__bynkCheck(value); },
   of(value: number): Result<Qty, ValidationError> { return __CommonsQty.of(value); },
 };
 

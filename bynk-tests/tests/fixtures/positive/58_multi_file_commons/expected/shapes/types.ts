@@ -7,7 +7,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Width = number & { readonly __brand: "Width" };
 
 export const Width = {
-  of(value: number): Result<Width, ValidationError> {
+  __bynkCheck(value: number): Result<Width, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Width", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -16,12 +16,15 @@ export const Width = {
     }
     return Ok(value as Width);
   },
+  of(value: number): Result<Width, ValidationError> {
+    return Width.__bynkCheck(value);
+  },
 };
 
 export type Height = number & { readonly __brand: "Height" };
 
 export const Height = {
-  of(value: number): Result<Height, ValidationError> {
+  __bynkCheck(value: number): Result<Height, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Height", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -29,5 +32,8 @@ export const Height = {
       return Err({ field: "Height", message: "must be positive", rule: { tag: "Positive" }, value });
     }
     return Ok(value as Height);
+  },
+  of(value: number): Result<Height, ValidationError> {
+    return Height.__bynkCheck(value);
   },
 };

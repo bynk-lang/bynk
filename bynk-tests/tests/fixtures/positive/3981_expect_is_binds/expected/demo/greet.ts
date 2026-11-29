@@ -18,7 +18,7 @@ export const Shape = {
 export type Positive = number & { readonly __brand: "demo.greet.Positive" };
 
 export const Positive = {
-  of(value: number): Result<Positive, ValidationError> {
+  __bynkCheck(value: number): Result<Positive, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Positive", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -26,6 +26,9 @@ export const Positive = {
       return Err({ field: "Positive", message: "must be in range [1, 100]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 1 }, hi: { tag: "IntBound", value: 100 } }, value });
     }
     return Ok(value as Positive);
+  },
+  of(value: number): Result<Positive, ValidationError> {
+    return Positive.__bynkCheck(value);
   },
 };
 

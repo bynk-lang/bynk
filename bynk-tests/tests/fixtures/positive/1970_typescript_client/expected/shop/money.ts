@@ -9,11 +9,14 @@ import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js
 export type Currency = string & { readonly __brand: "Currency" };
 
 export const Currency = {
-  of(value: string): Result<Currency, ValidationError> {
+  __bynkCheck(value: string): Result<Currency, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[A-Z]{3}" + ")$", "u").test(value))) {
       return Err({ field: "Currency", message: "must match /[A-Z]{3}/", rule: { tag: "Matches", pattern: "[A-Z]{3}" }, value });
     }
     return Ok(value as Currency);
+  },
+  of(value: string): Result<Currency, ValidationError> {
+    return Currency.__bynkCheck(value);
   },
 };
 
@@ -33,9 +36,7 @@ export function __deserialise_Currency(json: __JsonValue, path: string = "$"): R
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Currency as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Currency as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Currency) as Result<unknown, ValidationError>);
+  const validated = (Currency as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

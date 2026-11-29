@@ -9,7 +9,7 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type Retries = number & { readonly __brand: "hooks.github.Retries" };
 
 export const Retries = {
-  of(value: number): Result<Retries, ValidationError> {
+  __bynkCheck(value: number): Result<Retries, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Retries", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -17,6 +17,9 @@ export const Retries = {
       return Err({ field: "Retries", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Retries);
+  },
+  of(value: number): Result<Retries, ValidationError> {
+    return Retries.__bynkCheck(value);
   },
 };
 

@@ -12,11 +12,14 @@ export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.payment" 
 export type Token = string & { readonly __brand: "commerce.payment.Token" };
 
 export const Token = {
-  of(value: string): Result<Token, ValidationError> {
+  __bynkCheck(value: string): Result<Token, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "T-[0-9]+" + ")$", "u").test(value))) {
       return Err({ field: "Token", message: "must match /T-[0-9]+/", rule: { tag: "Matches", pattern: "T-[0-9]+" }, value });
     }
     return Ok(value as Token);
+  },
+  of(value: string): Result<Token, ValidationError> {
+    return Token.__bynkCheck(value);
   },
   unsafe(value: string): Token {
     return value as Token;

@@ -10,7 +10,7 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type IdempotencyKey = string & { readonly __brand: "shop.api.IdempotencyKey" };
 
 export const IdempotencyKey = {
-  of(value: string): Result<IdempotencyKey, ValidationError> {
+  __bynkCheck(value: string): Result<IdempotencyKey, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 8)) {
       return Err({ field: "IdempotencyKey", message: "length must be at least 8", rule: { tag: "MinLength", limit: 8 }, value });
     }
@@ -18,6 +18,9 @@ export const IdempotencyKey = {
       return Err({ field: "IdempotencyKey", message: "length must be at most 64", rule: { tag: "MaxLength", limit: 64 }, value });
     }
     return Ok(value as IdempotencyKey);
+  },
+  of(value: string): Result<IdempotencyKey, ValidationError> {
+    return IdempotencyKey.__bynkCheck(value);
   },
 };
 
@@ -82,9 +85,7 @@ export function __deserialise_IdempotencyKey(json: __JsonValue, path: string = "
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (IdempotencyKey as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (IdempotencyKey as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as IdempotencyKey) as Result<unknown, ValidationError>);
+  const validated = (IdempotencyKey as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

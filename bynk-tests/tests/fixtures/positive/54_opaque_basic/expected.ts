@@ -7,11 +7,14 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type UserId = number & { readonly __brand: "UserId" };
 
 export const UserId = {
-  of(value: number): Result<UserId, ValidationError> {
+  __bynkCheck(value: number): Result<UserId, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "UserId", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     return Ok(value as UserId);
+  },
+  of(value: number): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
   unsafe(value: number): UserId {
     return value as UserId;

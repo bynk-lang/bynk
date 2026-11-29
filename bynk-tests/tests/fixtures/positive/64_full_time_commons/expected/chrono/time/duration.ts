@@ -10,11 +10,14 @@ import type { ValidationError } from "../../__bynk_runtime/errors.js";
 export type Span = number & { readonly __brand: "Span" };
 
 export const Span = {
-  of(value: number): Result<Span, ValidationError> {
+  __bynkCheck(value: number): Result<Span, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Span", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     return Ok(value as Span);
+  },
+  of(value: number): Result<Span, ValidationError> {
+    return Span.__bynkCheck(value);
   },
   unsafe(value: number): Span {
     return value as Span;

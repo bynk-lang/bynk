@@ -14,10 +14,12 @@ import { __serialise_Line, __deserialise_Line, __serialise_Qty, __deserialise_Qt
 export type Line = __CommonsLine & { readonly __ctxBrand?: "ev.emitter" };
 export type Qty = __CommonsQty & { readonly __ctxBrand?: "ev.emitter" };
 export const Qty = {
+  __bynkCheck(value: number): Result<Qty, ValidationError> { return __CommonsQty.__bynkCheck(value); },
   of(value: number): Result<Qty, ValidationError> { return __CommonsQty.of(value); },
 };
 export type Tag = __CommonsTag & { readonly __ctxBrand?: "ev.emitter" };
 export const Tag = {
+  __bynkCheck(value: string): Result<Tag, ValidationError> { return __CommonsTag.__bynkCheck(value); },
   of(value: string): Result<Tag, ValidationError> { return __CommonsTag.of(value); },
   unsafe(value: string): Tag { return __CommonsTag.unsafe(value); },
 };

@@ -8,7 +8,7 @@ import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js
 export type Cents = number & { readonly __brand: "Cents" };
 
 export const Cents = {
-  of(value: number): Result<Cents, ValidationError> {
+  __bynkCheck(value: number): Result<Cents, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Cents", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -17,12 +17,15 @@ export const Cents = {
     }
     return Ok(value as Cents);
   },
+  of(value: number): Result<Cents, ValidationError> {
+    return Cents.__bynkCheck(value);
+  },
 };
 
 export type Delta = number & { readonly __brand: "Delta" };
 
 export const Delta = {
-  of(value: number): Result<Delta, ValidationError> {
+  __bynkCheck(value: number): Result<Delta, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Delta", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -30,6 +33,9 @@ export const Delta = {
       return Err({ field: "Delta", message: "must be in range [-10, 10]", rule: { tag: "InRange", lo: { tag: "IntBound", value: -10 }, hi: { tag: "IntBound", value: 10 } }, value });
     }
     return Ok(value as Delta);
+  },
+  of(value: number): Result<Delta, ValidationError> {
+    return Delta.__bynkCheck(value);
   },
 };
 
@@ -41,9 +47,7 @@ export function __deserialise_Cents(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Cents as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Cents as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Cents) as Result<unknown, ValidationError>);
+  const validated = (Cents as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -58,9 +62,7 @@ export function __deserialise_Delta(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Delta as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Delta as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Delta) as Result<unknown, ValidationError>);
+  const validated = (Delta as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

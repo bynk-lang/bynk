@@ -20,11 +20,14 @@ import { BytesResponse, FetchError, Request, Response, Secret } from "../bynk.js
 export type KvTtl = number & { readonly __brand: "KvTtl" };
 
 export const KvTtl = {
-  of(value: number): Result<KvTtl, ValidationError> {
+  __bynkCheck(value: number): Result<KvTtl, ValidationError> {
     if (!(value >= 60000)) {
       return Err({ field: "KvTtl", message: "must be at least 60.seconds", rule: { tag: "AtLeast", bound: { tag: "DurationBound", value: 60000 } }, value });
     }
     return Ok(value as KvTtl);
+  },
+  of(value: number): Result<KvTtl, ValidationError> {
+    return KvTtl.__bynkCheck(value);
   },
 };
 
@@ -36,11 +39,14 @@ export const KvTtl = {
 export type KvCacheTtl = number & { readonly __brand: "KvCacheTtl" };
 
 export const KvCacheTtl = {
-  of(value: number): Result<KvCacheTtl, ValidationError> {
+  __bynkCheck(value: number): Result<KvCacheTtl, ValidationError> {
     if (!(value >= 30000)) {
       return Err({ field: "KvCacheTtl", message: "must be at least 30.seconds", rule: { tag: "AtLeast", bound: { tag: "DurationBound", value: 30000 } }, value });
     }
     return Ok(value as KvCacheTtl);
+  },
+  of(value: number): Result<KvCacheTtl, ValidationError> {
+    return KvCacheTtl.__bynkCheck(value);
   },
 };
 
@@ -373,11 +379,14 @@ export const QueueDelivery = {
 export type QueueDelay = number & { readonly __brand: "QueueDelay" };
 
 export const QueueDelay = {
-  of(value: number): Result<QueueDelay, ValidationError> {
+  __bynkCheck(value: number): Result<QueueDelay, ValidationError> {
     if (!(value >= 0 && value <= 86400000)) {
       return Err({ field: "QueueDelay", message: "must be in range [0.seconds, 24.hours]", rule: { tag: "InRange", lo: { tag: "DurationBound", value: 0 }, hi: { tag: "DurationBound", value: 86400000 } }, value });
     }
     return Ok(value as QueueDelay);
+  },
+  of(value: number): Result<QueueDelay, ValidationError> {
+    return QueueDelay.__bynkCheck(value);
   },
 };
 
@@ -3768,9 +3777,7 @@ export function __deserialise_KvCacheTtl(json: __JsonValue, path: string = "$"):
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (KvCacheTtl as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (KvCacheTtl as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as KvCacheTtl) as Result<unknown, ValidationError>);
+  const validated = (KvCacheTtl as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -3964,9 +3971,7 @@ export function __deserialise_KvTtl(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (KvTtl as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (KvTtl as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as KvTtl) as Result<unknown, ValidationError>);
+  const validated = (KvTtl as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -4769,9 +4774,7 @@ export function __deserialise_QueueDelay(json: __JsonValue, path: string = "$"):
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (QueueDelay as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (QueueDelay as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as QueueDelay) as Result<unknown, ValidationError>);
+  const validated = (QueueDelay as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

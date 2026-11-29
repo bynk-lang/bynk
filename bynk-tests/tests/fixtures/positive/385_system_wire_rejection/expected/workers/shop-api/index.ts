@@ -119,7 +119,7 @@ export default {
               return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify({ kind: "PayloadTooLarge", details: "request body exceeds 1048576 bytes; `@limit(maxBody: …)` raises it" }), { status: 413, headers: { "content-type": "application/json" } }), __security_api);
             }
             const __raw_sku = __m.params["sku"];
-            const __r_sku = handlers.Sku.of(__raw_sku);
+            const __r_sku = handlers.Sku.__bynkCheck(__raw_sku);
             if (__r_sku.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.sku", violation: __r_sku.error })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
             const sku = __r_sku.value;
             let __bytes: globalThis.Uint8Array | undefined;
