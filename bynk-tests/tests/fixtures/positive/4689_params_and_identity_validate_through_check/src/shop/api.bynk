@@ -1,27 +1,17 @@
 context shop.api
 
 // #4689: a path parameter and an actor's identity are validated through the type's own predicate,
-// never through an `of` a unit declares. `Locked` declares one, so it is built only by that `of`:
-// the Worker never builds one from a request or a token, and the caller is refused.
+// never through an `of` a unit declares (a non-first-party unit cannot declare one:
+// `bynk.types.refined_own_of`).
 
 type UserId = String where NonEmpty && MaxLength(8)
 
 type Slug = String where MinLength(3)
 
-type Locked = String where MinLength(1)
-
-fn Locked.of(s: String) -> Option[Locked] { None }
-
 actor Reader { auth = Bearer(secret = "API_TOKEN_SECRET"), identity = UserId }
-
-actor Sealed { auth = Bearer(secret = "SEALED_TOKEN_SECRET"), identity = Locked }
 
 service api from http {
   on GET("/s/:slug") (slug: Slug) -> Effect[HttpResult[String]] by r: Reader {
     Ok("\(slug) for \(r.identity)")
-  }
-
-  on GET("/sealed") () -> Effect[HttpResult[String]] by r: Sealed {
-    Ok("sealed")
   }
 }

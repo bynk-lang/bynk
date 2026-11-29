@@ -242,3 +242,35 @@ fn login_error_sum_codec_matches_the_wire_discriminant_the_ir_declares() {
         "__serialise_LoginError should switch on `{memory_needle}` (the IR's memory_discriminant):\n{ser}"
     );
 }
+
+/// #4689: `bynk.html`'s `Href` declares its own `of`, which answers an `Option`, not a `Result`.
+/// It is not `Codable` (`bynk.html.at_boundary`), but a codec or an identity mint that reached it
+/// anyway must refuse, not admit. Every reader calls the reserved `__bynkCheck`, which for such a
+/// type returns an `Err` whatever the input, and there is no built-in `of` beside the type's own.
+#[test]
+fn href_is_refused_through_the_reserved_check_even_if_the_boundary_check_is_bypassed() {
+    let std_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shared/std/bynk");
+    let html = read(&std_dir.join("html@errors+result.ts"));
+    let href = html
+        .split("export const Href = {")
+        .nth(1)
+        .expect("the emitted `bynk.html` declares `Href`");
+    let href = href.split("\n};\n").next().expect("the object ends");
+    assert!(
+        href.contains("__bynkCheck(value: string): Result<Href, ValidationError> {"),
+        "Href carries the reserved check:\n{href}"
+    );
+    assert!(
+        href.contains("Href is built only by Href.of"),
+        "Href's check refuses every input:\n{href}"
+    );
+    assert!(
+        !href.contains("return Ok("),
+        "Href's reserved check never admits:\n{href}"
+    );
+    assert_eq!(
+        href.matches("\n  of(").count(),
+        1,
+        "only Href's own `of` exists, so no boundary can reach a built-in one:\n{href}"
+    );
+}

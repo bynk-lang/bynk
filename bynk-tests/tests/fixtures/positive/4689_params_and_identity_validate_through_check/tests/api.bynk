@@ -1,6 +1,6 @@
 // #4689: through the real Worker.
 suite shop.api as system {
-	env { API_TOKEN_SECRET = "test-api-secret", SEALED_TOKEN_SECRET = "test-sealed-secret" }
+	env { API_TOKEN_SECRET = "test-api-secret" }
 
 	case "a path parameter that meets its predicate is accepted" {
 		let ok <- api.GET("/s/:slug", Wire("abc")) by Reader("ada")
@@ -10,12 +10,5 @@ suite shop.api as system {
 	case "a path parameter that breaks its predicate is refused, not built" {
 		let bad <- api.GET("/s/:slug", Wire("ab")) by Reader("ada")
 		expect bad is Rejected(RefinementViolation(_))
-	}
-
-	case "an identity type that declares its own `of` is never minted from a token" {
-		// Before #4689 the Worker minted the identity through that `of`, which answered `None`: not an
-		// `Err`, so the caller was let in with no identity at all.
-		let sealed <- api.GET("/sealed") by Sealed("ada")
-		expect sealed is Unauthorized
 	}
 }

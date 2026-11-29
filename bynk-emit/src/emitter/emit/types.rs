@@ -301,14 +301,9 @@ fn emit_refined_type(
         });
     }
     let attached = emit_attached_methods(&t.name.name, &t.type_params, commons, runtime_use, unit);
-    // #3927: a type that declares its own static `of` (`bynk.html`'s `Href.of`, which checks
-    // and returns an `Option`) replaces the built-in constructor, which a call never reaches.
-    if attached
-        .iter()
-        .any(|e| matches!(e, bynk_ts::TsObjectEntry::Method { name, .. } if name == "of"))
-    {
-        entries.remove(0);
-    }
+    // #3927: a type that declares its own static `of` (`bynk.html`'s `Href.of`, which checks and
+    // returns an `Option`) has no built-in `of` (omitted above), so its own is the only one; the
+    // reserved `__bynkCheck` stays, and refuses (#4689).
     entries.extend(attached);
     let const_decl = bynk_ts::TsStmt::decl(
         bynk_ts::TsDecl::Export(Box::new(bynk_ts::TsDecl::ConstDecl {
@@ -1260,6 +1255,37 @@ commons envelope {
         assert!(
             ts.contains("  unsafe(value: number): UserId {\n    return value as UserId;\n  },\n"),
             "{ts}"
+        );
+    }
+
+    /// #4689: a first-party type that declares its own `of` (`bynk.html`'s `Href` does) has no
+    /// built-in `of`, and its reserved check refuses: a boundary path that reached it would refuse
+    /// rather than admit, whatever the type's own constructor answers.
+    #[test]
+    fn a_type_with_its_own_of_gets_a_check_that_always_refuses() {
+        let ts = emit_source(
+            r#"
+commons bynk.demo {
+  type Link = opaque String
+
+  fn Link.of(s: String) -> Option[Link] {
+    None
+  }
+}
+"#,
+        );
+        assert!(
+            ts.contains("__bynkCheck(value: string): Result<Link, ValidationError> {"),
+            "{ts}"
+        );
+        assert!(
+            ts.contains("Link is built only by Link.of"),
+            "the check must refuse every value: {ts}"
+        );
+        assert_eq!(
+            ts.matches("  of(").count(),
+            1,
+            "only the type's own `of` is emitted, not a built-in beside it: {ts}"
         );
     }
 
