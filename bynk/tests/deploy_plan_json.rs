@@ -46,6 +46,10 @@ fn deploy(dir: &Path, extra: &[&str]) -> Output {
         .args(extra)
         .arg(dir)
         .env("BYNK_NO_INSTALL", "1")
+        // #4681: a `--move-agent` dry run reads the account when it can; these tests never do,
+        // whatever credentials the developer running them has exported.
+        .env_remove("CLOUDFLARE_API_TOKEN")
+        .env_remove("CLOUDFLARE_ACCOUNT_ID")
         .output()
         .expect("runs bynk")
 }

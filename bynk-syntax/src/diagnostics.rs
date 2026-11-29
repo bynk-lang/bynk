@@ -1772,7 +1772,7 @@ bynk deploy   # pushes the commit again, then goes live",
     },
     Explain {
         code: "bynk.deploy.move_interleaved",
-        blurb: "An agent move records each of its Workers' deployments before it starts, and checks them before every push. Something else deployed one of them since (another checkout, a hand `wrangler deploy`), or a move is under way for a checkout whose deploy lock does not record it, so the run stopped rather than push over that deployment. Restore the recorded deployment and run `bynk deploy` again, or run it from the checkout whose deploy lock holds the move. Before any commit can have landed, `--cancel-move` is also open to you.",
+        blurb: "An agent move records each of its Workers' deployments before it starts, and checks them before every push. Something else deployed one of them since (another checkout, a hand `wrangler deploy`), or a move is under way for a checkout whose deploy lock does not record it, so the run stopped rather than push over that deployment. Restore the recorded deployment and run `bynk deploy` again, or run it from the checkout whose deploy lock holds the move. Before any commit can have landed, `--cancel-move` is also open to you. Before a new move, a Worker live on a receive or commit version of a move this deploy lock neither has under way nor remembers is refused too, by `--dry-run` as well: the lock remembers the last 32 moves it finished or cancelled, so finish that move in the checkout that holds it, or, if it closed long ago, push the Worker once without the new move.",
         example: "wrangler deploy   # ✗ a hand push of a Worker of the move\n\
 \n\
 bynk deploy       # ✓ from the checkout that holds the move's record",

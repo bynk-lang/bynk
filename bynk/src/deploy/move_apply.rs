@@ -912,7 +912,6 @@ fn fully_committed_sources(record: &AgentMoveRecord) -> Vec<String> {
         .collect()
 }
 
-/// Every Worker of the moves, with its script: the sources, then the receivers.
 /// A Worker's newest deployment id (or [`NO_DEPLOYMENT`]), with its version and that version's
 /// `transfer`, when it serves one version.
 #[allow(clippy::type_complexity)]
@@ -989,6 +988,7 @@ pub(crate) fn live_baselines(
     Ok((deployments, refusals))
 }
 
+/// Every Worker of the moves, with its script: the sources, then the receivers.
 fn workers_of(moves: &[AgentMoveEntry]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for m in moves {
