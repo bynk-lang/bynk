@@ -281,7 +281,7 @@ export function eventQueueRoute(routes: readonly string[], received: string, env
 }
 
 /** The environment `bynk deploy` wrote into `env.__BYNK_ENVIRONMENT`; absent or empty, `default`. */
-function deployedEnvironment(env: unknown): string {
+export function deployedEnvironment(env: unknown): string {
   const named = env !== null && typeof env === "object"
     ? (env as Record<string, unknown>).__BYNK_ENVIRONMENT
     : undefined;

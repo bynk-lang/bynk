@@ -1,0 +1,173 @@
+// Durable event delivery slice 4b (#3898): a publisher sends each event it emitted to every
+// subscriber's event queue, as one signed #3899 message per (event, subscriber queue). The message is
+// signed under the edge key to the subscriber's context (`BYNK_CALL_TO_<SUBSCRIBER>`, the key the
+// subscriber verifies under as `BYNK_CALL_FROM_<PUBLISHER>`), names the subscriber queue's deployed
+// name (so a message moved to another queue does not verify), and carries the event's `eventId` as its
+// id (so the subscriber's claim of `consumer + queue + id` absorbs a repeat, D11).
+
+import { EDGE_TO_PREFIX, edgeKeyOf } from "./boundary.ts";
+import { deployedEnvironment, qualifyEventQueue } from "./queue_admit.ts";
+import { signQueueMessage, type SignedQueueEnvelope } from "./queue_signing.ts";
+import type { QueueProducer } from "./storage.ts";
+
+/** One subscriber's event queue, as the publisher's routing table knows it (compile time). */
+export interface EventRoute {
+  /** The Worker's producer binding to the queue (`__BYNK_EVQ_…`). */
+  readonly binding: string;
+  /** The queue's name in the `default` environment (`bynk-ev-…`); qualified at run time. */
+  readonly queue: string;
+  /** The subscriber's context: whose edge key signs the message. */
+  readonly context: string;
+}
+
+export interface SendableEvent {
+  readonly type: string;
+  readonly payload: unknown;
+  readonly envelope: {
+    readonly eventId: string;
+    readonly publisherId: string;
+    readonly emittedAt: number;
+    readonly schemaVersion: number;
+    readonly trace?: string;
+  };
+}
+
+/** The fault of a service handler whose send did not reach a subscriber's queue, after the retries. */
+export class EventSendFailed extends Error {
+  readonly eventTypes: readonly string[];
+  readonly queue: string;
+  constructor(eventTypes: readonly string[], queue: string, cause: unknown) {
+    super(`EventSendFailed: ${eventTypes.join(", ")} did not reach queue ${queue}: ${String(cause)}`);
+    this.name = "EventSendFailed";
+    this.eventTypes = eventTypes;
+    this.queue = queue;
+  }
+}
+
+/** A send is retried twice, after 100 ms and then 400 ms (D1). The time a message has waited is not
+ * part of its signature: the same message, the same `ts`, is sent again. */
+export const EVENT_SEND_RETRY_DELAYS_MS: readonly number[] = [100, 400];
+
+/** `sendBatch` takes at most 100 messages and 256 KB per call. */
+export const EVENT_SEND_BATCH_MAX_MESSAGES = 100;
+export const EVENT_SEND_BATCH_MAX_BYTES = 256 * 1024;
+
+const encoder = new TextEncoder();
+
+interface Outgoing {
+  readonly type: string;
+  readonly message: SignedQueueEnvelope;
+  readonly bytes: number;
+}
+
+/** Split one queue's messages into `sendBatch` calls within the platform's limits. */
+export function chunkForSendBatch(messages: readonly Outgoing[]): Outgoing[][] {
+  const chunks: Outgoing[][] = [];
+  let current: Outgoing[] = [];
+  let bytes = 0;
+  for (const m of messages) {
+    if (current.length > 0 && (current.length >= EVENT_SEND_BATCH_MAX_MESSAGES || bytes + m.bytes > EVENT_SEND_BATCH_MAX_BYTES)) {
+      chunks.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push(m);
+    bytes += m.bytes;
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
+
+export interface SendOptions {
+  /** The clock in milliseconds; the real one unless a test supplies one. */
+  readonly now?: () => number;
+  /** The wait between attempts; the real timer unless a test supplies one. */
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Send `events` to every route their type has in `routes`. All queues are sent to concurrently, one or
+ * more `sendBatch` calls each. Rejects with `EventSendFailed` when a call still fails after its
+ * retries; the others have still been attempted, so a failure never hides a delivery.
+ */
+export async function sendEvents(
+  env: unknown,
+  routes: Readonly<Record<string, readonly EventRoute[]>>,
+  events: readonly SendableEvent[],
+  options: SendOptions = {},
+): Promise<void> {
+  const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const environment = deployedEnvironment(env);
+  const ts = Math.floor(now() / 1000);
+  const byQueue = new Map<string, { route: EventRoute; queue: string; messages: Outgoing[] }>();
+  const failures: EventSendFailed[] = [];
+  for (const event of events) {
+    for (const route of routes[event.type] ?? []) {
+      const queue = qualifyEventQueue(environment, route.queue);
+      const key = edgeKeyOf(env, EDGE_TO_PREFIX, route.context);
+      if (queue === undefined || key === undefined) {
+        failures.push(new EventSendFailed([event.type], route.queue, key === undefined ? `${EDGE_TO_PREFIX} key for ${route.context} is not set` : "the queue name does not fit the environment"));
+        continue;
+      }
+      const message = await signQueueMessage(key, { from: event.envelope.publisherId, id: event.envelope.eventId, ts, queue, body: event });
+      const entry = byQueue.get(route.binding) ?? { route, queue, messages: [] };
+      entry.messages.push({ type: event.type, message, bytes: encoder.encode(JSON.stringify(message)).length });
+      byQueue.set(route.binding, entry);
+    }
+  }
+  const sends: Promise<void>[] = [];
+  for (const { route, queue, messages } of byQueue.values()) {
+    const producer = (env as Record<string, QueueProducer | undefined>)[route.binding];
+    for (const chunk of chunkForSendBatch(messages)) {
+      sends.push(sendChunk(producer, route, queue, chunk, sleep).catch((e: unknown) => {
+        failures.push(e instanceof EventSendFailed ? e : new EventSendFailed(chunk.map((m) => m.type), queue, e));
+      }));
+    }
+  }
+  await Promise.all(sends);
+  if (failures.length > 0) throw failures[0];
+}
+
+async function sendChunk(
+  producer: QueueProducer | undefined,
+  route: EventRoute,
+  queue: string,
+  chunk: readonly Outgoing[],
+  sleep: (ms: number) => Promise<void>,
+): Promise<void> {
+  if (producer === undefined) throw new EventSendFailed(chunk.map((m) => m.type), queue, `binding ${route.binding} is not set`);
+  let last: unknown;
+  for (let attempt = 0; attempt <= EVENT_SEND_RETRY_DELAYS_MS.length; attempt++) {
+    if (attempt > 0) await sleep(EVENT_SEND_RETRY_DELAYS_MS[attempt - 1]);
+    try {
+      await producer.sendBatch(chunk.map((m) => ({ body: m.message, contentType: "json" as const })));
+      return;
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw new EventSendFailed(chunk.map((m) => m.type), queue, last);
+}
+
+/**
+ * The agent's send, after its commit (slice 4b: still at most once; the outbox is slice 5). A failure
+ * cannot fail the handler that already committed, so it is logged, with the events it lost.
+ */
+export async function sendEventsAfterCommit(
+  env: unknown,
+  routes: Readonly<Record<string, readonly EventRoute[]>>,
+  events: readonly SendableEvent[],
+): Promise<void> {
+  try {
+    await sendEvents(env, routes, events);
+  } catch (e) {
+    console.error("EventSend failed after commit", {
+      error: String(e),
+      events: events.map((event) => ({ type: event.type, eventId: event.envelope.eventId })),
+    });
+  }
+}
+
+// #1653: the `__` aliases emitted code imports.
+export { sendEvents as __bynkSendEvents, sendEventsAfterCommit as __bynkSendEventsAfterCommit };
