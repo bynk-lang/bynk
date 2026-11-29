@@ -227,20 +227,7 @@ impl Gen {
                 ),
             ),
         ];
-        if !r.api_keys.is_empty() {
-            let keys = r
-                .api_keys
-                .iter()
-                .map(|k| {
-                    let mut fields = vec![("actor", str_lit(&k.actor))];
-                    if let Some(h) = &k.header {
-                        fields.push(("header", str_lit(h)));
-                    }
-                    object_of(fields)
-                })
-                .collect();
-            constant_entries.push(TsObjectEntry::prop("apiKeys", TsExpr::array(keys)));
-        }
+        constant_entries.extend(api_keys_entry(r));
         if replies
             .iter()
             .any(|(_, _, p)| p.is_raw() || *p == ReplyPayload::Events)
@@ -1078,4 +1065,24 @@ fn event_source_entry(
     .with_doc(
         "The same route read through the browser's own `EventSource`, which reconnects by itself and sends the last event's `id` back as `Last-Event-ID`. It can send no `Authorization` or other header, so a route that needs one is read through the call's `events` instead; `credentials: \"include\"` sends cookies to another origin.",
     )
+}
+
+/// #3939: the route descriptor's `apiKeys`, naming each `ApiKey` actor that guards the route and the
+/// header it reads its key from (none for `Authorization: Bearer`).
+fn api_keys_entry(r: &RouteInput) -> Option<TsObjectEntry> {
+    if r.api_keys.is_empty() {
+        return None;
+    }
+    let keys = r
+        .api_keys
+        .iter()
+        .map(|k| {
+            let mut fields = vec![("actor", str_lit(&k.actor))];
+            if let Some(h) = &k.header {
+                fields.push(("header", str_lit(h)));
+            }
+            object_of(fields)
+        })
+        .collect();
+    Some(TsObjectEntry::prop("apiKeys", TsExpr::array(keys)))
 }
