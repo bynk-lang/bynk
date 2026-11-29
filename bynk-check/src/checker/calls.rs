@@ -3350,16 +3350,10 @@ fn unknown_builtin_static(receiver: &Expr, method: &Ident, args: &[Expr], ctx: &
     if allowed.contains(&method.name.as_str()) {
         return false;
     }
-    ctx.errors.push(CompileError::new(
-        "bynk.resolve.unknown_static_member",
-        method.span,
-        format!(
-            "the built-in `{}` type has no static method named `{}` — the statics are `{}`",
-            id.name,
-            method.name,
-            allowed.join("`/`")
-        ),
-    ));
+    ctx.errors
+        .push(crate::resolver::unknown_builtin_static_error(
+            &id.name, method, allowed,
+        ));
     for a in args {
         let _ = type_of(a, None, ctx);
     }

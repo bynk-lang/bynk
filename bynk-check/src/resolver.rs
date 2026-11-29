@@ -4170,31 +4170,9 @@ fn check_statement_references(stmt: &Statement, cx: &mut RefCheckCtx) {
                 cx.check_type_ref(annot);
             }
             if let Some(prev) = cx.types.get(&l.name.name) {
-                cx.errors.push(
-                    CompileError::new(
-                        "bynk.resolve.let_shadows_type",
-                        l.name.span,
-                        format!(
-                            "`let {}` shadows the declared type `{}`",
-                            l.name.name, l.name.name
-                        ),
-                    )
-                    .with_label(prev.name.span, "type declared here")
-                    .with_note("choose a different name for the let binding"),
-                );
+                cx.errors.push(let_shadows_type_error(&l.name, prev));
             } else if let Some(prev) = cx.fns.get(&l.name.name) {
-                cx.errors.push(
-                    CompileError::new(
-                        "bynk.resolve.let_shadows_fn",
-                        l.name.span,
-                        format!(
-                            "`let {}` shadows the declared function `{}`",
-                            l.name.name, l.name.name
-                        ),
-                    )
-                    .with_label(prev.name.ident().span, "function declared here")
-                    .with_note("choose a different name for the let binding"),
-                );
+                cx.errors.push(let_shadows_fn_error(&l.name, prev));
             } else if l.name.name != "_" {
                 cx.scopes
                     .last_mut()
@@ -4309,6 +4287,52 @@ fn report_unknown_call(name: &bynk_syntax::ast::Ident, cx: &mut RefCheckCtx) -> 
         .with_note(unknown_function_note(&name.name)),
     );
     false
+}
+
+/// `let name` where `name` is a declared type (#4712: shared with the checker, which reports it
+/// in a handler body, so the two cannot word it differently).
+pub(crate) fn let_shadows_type_error(name: &Ident, decl: &TypeDecl) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.let_shadows_type",
+        name.span,
+        format!(
+            "`let {}` shadows the declared type `{}`",
+            name.name, name.name
+        ),
+    )
+    .with_label(decl.name.span, "type declared here")
+    .with_note("choose a different name for the let binding")
+}
+
+/// `let name` where `name` is a declared function.
+pub(crate) fn let_shadows_fn_error(name: &Ident, decl: &FnDecl) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.let_shadows_fn",
+        name.span,
+        format!(
+            "`let {}` shadows the declared function `{}`",
+            name.name, name.name
+        ),
+    )
+    .with_label(decl.name.ident().span, "function declared here")
+    .with_note("choose a different name for the let binding")
+}
+
+/// `ty.method(…)` where the built-in type `ty` has no such static (`allowed` are its statics).
+pub(crate) fn unknown_builtin_static_error(
+    ty: &str,
+    method: &Ident,
+    allowed: &[&str],
+) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.unknown_static_member",
+        method.span,
+        format!(
+            "the built-in `{ty}` type has no static method named `{}` — the statics are `{}`",
+            method.name,
+            allowed.join("`/`")
+        ),
+    )
 }
 
 /// The static methods of a built-in type that has no declaration to resolve a call against
@@ -4932,16 +4956,9 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                 && !cx.types.contains_key(&id.name)
             {
                 let allowed: &[&str] = builtin_static_methods(&id.name).unwrap_or(&[]);
-                let only = allowed.join("`/`");
                 if !allowed.contains(&method.name.as_str()) {
-                    cx.errors.push(CompileError::new(
-                        "bynk.resolve.unknown_static_member",
-                        method.span,
-                        format!(
-                            "the built-in `{}` type has no static method named `{}` — the statics are `{only}`",
-                            id.name, method.name
-                        ),
-                    ));
+                    cx.errors
+                        .push(unknown_builtin_static_error(&id.name, method, allowed));
                 }
                 for a in args {
                     check_expr_references(a, cx);
