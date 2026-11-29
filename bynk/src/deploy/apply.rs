@@ -912,6 +912,15 @@ fn prepare_push(
     declared: &Resources,
 ) -> Result<PreparedPush, DeployFailure> {
     let (api, project_root, environment) = (run.tools.api, run.tools.project_root, run.environment);
+    // #4683: a Worker an agent move pushes lets go of a queue it stops consuming as well, before
+    // the move reads or pushes anything: its phase pushes meet the same `11001`.
+    crate::deploy::kind::detach_dropped_consumers(
+        api,
+        run.writer.lock(),
+        environment,
+        worker,
+        declared,
+    )?;
     let first_deploy = !run.writer.lock().is_deployed(environment, worker);
     let secrets = prepare_bindings(
         api,

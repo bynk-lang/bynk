@@ -645,7 +645,8 @@ pub(crate) fn detach_dropped_consumers(
             Ok(false) => {}
             Err(e) => {
                 return Err(DeployFailure::driver(format!(
-                    "could not detach the Worker `{script}` as a consumer of the queue `{physical}`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): {e}"
+                    "could not detach the Worker `{script}` as a consumer of the queue `{physical}`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): {e}. Run `{}` again to retry the detach, or detach it by hand (`wrangler queues consumer remove {physical} {script}`)",
+                    deploy_command(environment)
                 )));
             }
         }
@@ -841,7 +842,7 @@ mod tests {
                 .unwrap_err();
         assert_eq!(
             failed.message,
-            "could not detach the Worker `acme-shop` as a consumer of the queue `jobs`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 403"
+            "could not detach the Worker `acme-shop` as a consumer of the queue `jobs`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 403. Run `bynk deploy` again to retry the detach, or detach it by hand (`wrangler queues consumer remove jobs acme-shop`)"
         );
     }
 

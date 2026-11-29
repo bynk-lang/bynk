@@ -323,7 +323,7 @@ stopped: exit 1: could not apply the migrations of the D1 database `shop-orders`
 +156 [environments.default.workers.shop-cart.expects]
 +157 
 -- call 24 fails: queues consumer detach old-jobs shop
-stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `old-jobs`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 24
+stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `old-jobs`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 24. Run `bynk deploy` again to retry the detach, or detach it by hand (`wrangler queues consumer remove old-jobs shop`)
 +  7     "outbound",
 + 21 [environments.default.kv_instances.shop.KV_CART]
 + 22 id = "kv-shop-cart"
@@ -373,7 +373,7 @@ stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `
 +156 [environments.default.workers.shop-cart.expects]
 +157 
 -- call 25 fails: queues consumer detach outbound shop
-stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `outbound`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 25
+stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `outbound`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 25. Run `bynk deploy` again to retry the detach, or detach it by hand (`wrangler queues consumer remove outbound shop`)
 +  7     "outbound",
 + 21 [environments.default.kv_instances.shop.KV_CART]
 + 22 id = "kv-shop-cart"
@@ -423,7 +423,7 @@ stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `
 +156 [environments.default.workers.shop-cart.expects]
 +157 
 -- call 26 fails: queues consumer detach shared-feed shop
-stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `shared-feed`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 26
+stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `shared-feed`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 26. Run `bynk deploy` again to retry the detach, or detach it by hand (`wrangler queues consumer remove shared-feed shop`)
 +  7     "outbound",
 + 21 [environments.default.kv_instances.shop.KV_CART]
 + 22 id = "kv-shop-cart"
@@ -2582,7 +2582,7 @@ stopped: exit 1: could not apply the migrations of the D1 database `shop-orders-
 +220 
 +221 [environments.staging.workers.shop-cart.expects]
 -- call 26 fails: queues consumer detach old-jobs-staging shop-staging
-stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the queue `old-jobs-staging`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 26
+stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the queue `old-jobs-staging`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 26. Run `bynk deploy --env staging` again to retry the detach, or detach it by hand (`wrangler queues consumer remove old-jobs-staging shop-staging`)
 +127 queues = [
 +128     "intake",
 +129     "old-jobs",
@@ -2664,7 +2664,7 @@ stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the
 +220 
 +221 [environments.staging.workers.shop-cart.expects]
 -- call 27 fails: queues consumer detach outbound-staging shop-staging
-stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the queue `outbound-staging`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 27
+stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the queue `outbound-staging`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 27. Run `bynk deploy --env staging` again to retry the detach, or detach it by hand (`wrangler queues consumer remove outbound-staging shop-staging`)
 +127 queues = [
 +128     "intake",
 +129     "old-jobs",
@@ -2746,7 +2746,7 @@ stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the
 +220 
 +221 [environments.staging.workers.shop-cart.expects]
 -- call 28 fails: queues consumer detach shared-feed-staging shop-staging
-stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the queue `shared-feed-staging`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 28
+stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the queue `shared-feed-staging`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 28. Run `bynk deploy --env staging` again to retry the detach, or detach it by hand (`wrangler queues consumer remove shared-feed-staging shop-staging`)
 +127 queues = [
 +128     "intake",
 +129     "old-jobs",
