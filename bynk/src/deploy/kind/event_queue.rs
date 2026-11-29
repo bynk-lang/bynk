@@ -352,12 +352,21 @@ fn provision_event_queue(
         return Ok(());
     }
     match api.event_queue_create(name) {
-        Ok(()) => wait_for_queue(api, name, visibility, &mut std::thread::sleep).map_err(|e| {
-            EventQueueFailed {
-                made: true,
-                failure: DeployFailure::driver(e),
+        Ok(()) => {
+            let slept =
+                wait_for_queue(api, name, visibility, &mut std::thread::sleep).map_err(|e| {
+                    EventQueueFailed {
+                        made: true,
+                        failure: DeployFailure::driver(e),
+                    }
+                })?;
+            if let Some(note) =
+                crate::deploy::visible::shown(&format!("the event queue `{name}`"), slept)
+            {
+                bynk_driver::emsg!("{note}");
             }
-        }),
+            Ok(())
+        }
         Err(e) if e.is_refusal() && matches!(api.queue_find(name), Ok(Some(_))) => Ok(()),
         Err(e) => Err(EventQueueFailed {
             made: false,
