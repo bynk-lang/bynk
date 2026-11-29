@@ -4011,3 +4011,57 @@ fn a_plan_with_event_subscribers_notes_what_workers_free_allows() {
     let plan = plan_of(&order, &plain, &DeployLock::default()).noting_free_plan_event_delivery();
     assert!(plan.account_notes().is_empty());
 }
+
+// ---- #4683: a kept Worker lets go of a queue it no longer consumes ----
+
+/// A Worker whose last push consumed `jobs` and `mail`, and whose source now consumes `mail`
+/// alone, is planned to detach from `jobs` before its redeploy, with or without `--prune`, from
+/// the ledger alone. With no record of what it consumed the plan cannot tell, and says nothing
+/// (the push asks the account); a first deploy has nothing to detach.
+#[test]
+fn a_kept_worker_that_stops_consuming_a_queue_is_planned_to_detach_first() {
+    let order = names(&["shop"]);
+    let declared = project(vec![("shop", Resources::default().consumes(&["mail"]))]);
+    let mut lock = DeployLock::default();
+    lock.record_deployed("staging", "shop", None);
+    lock.environments
+        .get_mut("staging")
+        .unwrap()
+        .record_consumes("shop", ["jobs", "mail"].map(String::from).into());
+    let plan = derive_plan(
+        &order,
+        &declared,
+        &lock,
+        &SecretSource::default(),
+        false,
+        "staging",
+    );
+    let text = plan_report(&plan, DeployFormat::Short);
+    assert!(
+        text.contains("consumer detach jobs-staging from shop-staging\nredeploy shop-staging\n"),
+        "{text}"
+    );
+    assert!(!text.contains("detach mail"), "{text}");
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).unwrap();
+    assert_eq!(
+        json["contexts"][0]["consumer_detaches"],
+        serde_json::json!([{"queue": "jobs-staging", "worker": "shop-staging"}])
+    );
+
+    // No record of what it consumed: no line, and no field.
+    let mut unrecorded = DeployLock::default();
+    unrecorded.record_deployed("default", "shop", None);
+    let plan = plan_of(&order, &declared, &unrecorded);
+    assert!(plan.contexts[0].consumer_detaches.is_empty());
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).unwrap();
+    assert!(
+        json["contexts"][0].get("consumer_detaches").is_none(),
+        "{json}"
+    );
+
+    // A first deploy has no consumer to detach.
+    let plan = plan_of(&order, &declared, &DeployLock::default());
+    assert!(plan.contexts[0].consumer_detaches.is_empty());
+}

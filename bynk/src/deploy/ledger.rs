@@ -564,6 +564,14 @@ struct WorkerRecord {
     /// Recorded so an orphan report never calls the script empty. Omitted when none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     fresh_agents: BTreeMap<String, Vec<String>>,
+    /// #4683: the queues (by logical name) this Worker consumed as of the push that recorded it,
+    /// so the next push of a Worker that stops consuming one detaches it first: Cloudflare refuses
+    /// a version without a queue handler while the queue still lists the Worker as its consumer
+    /// (`11001`). `None` means **no record** (a Worker pushed before this field), which the deploy
+    /// answers by asking the account once ([`crate::deploy::apply`]). Additive and `default`ed,
+    /// so an older ledger still reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    consumes: Option<BTreeSet<String>>,
 }
 
 /// #3565 (D5): the ledger is written with the version its content needs, never the one it
@@ -896,6 +904,7 @@ impl DeployLock {
                     contexts: Vec::new(),
                     script: None,
                     fresh_agents: BTreeMap::new(),
+                    consumes: None,
                 },
             );
     }
@@ -1283,6 +1292,29 @@ impl Orphans {
 }
 
 impl Environment {
+    /// #4683: the queues `worker` consumed as of its last push, or `None` when the ledger has no
+    /// record of it (a Worker never pushed, or pushed before the record existed).
+    pub(crate) fn consumed_by(&self, worker: &str) -> Option<&BTreeSet<String>> {
+        self.workers.get(worker)?.consumes.as_ref()
+    }
+
+    /// #4683: record the queues `worker` consumes as of the push that just succeeded.
+    pub(crate) fn record_consumes(&mut self, worker: &str, queues: BTreeSet<String>) {
+        if let Some(record) = self.workers.get_mut(worker) {
+            record.consumes = Some(queues);
+        }
+    }
+
+    /// #4683: the script `worker` was last pushed under in `environment`, as it is named on the
+    /// account (the [`Environment::worker_scripts`] entry for that one Worker).
+    pub(crate) fn worker_script(&self, environment: &str, worker: &str) -> Option<String> {
+        let record = self.workers.get(worker)?;
+        Some(env_qualify(
+            environment,
+            record.script.as_deref().unwrap_or(worker),
+        ))
+    }
+
     /// #4601: the script name, on Cloudflare in `environment`, of every Worker this ledger records
     /// for it: the project's own Workers, the only queue consumers `--prune` detaches.
     pub(crate) fn worker_scripts(&self, environment: &str) -> BTreeSet<String> {
@@ -2034,6 +2066,7 @@ pub(crate) mod tests {
                             contexts: Vec::new(),
                             script: None,
                             fresh_agents: BTreeMap::new(),
+                            consumes: None,
                         },
                     )]),
                     queues: BTreeSet::from(["intake".to_string()]),
@@ -3373,6 +3406,34 @@ pub(crate) mod tests {
         ));
         let orphans = find_orphans(&lock, "default", &resources);
         assert_eq!(orphans.queues, names(&["ours", "theirs"]));
+    }
+
+    /// #4683: what a Worker consumed round-trips; a Worker recorded before the field reads as
+    /// no record, and one whose record is unset writes no key, so an older ledger is unchanged.
+    #[test]
+    fn what_a_worker_consumes_round_trips_and_an_older_record_reads_as_none() {
+        let mut lock = DeployLock {
+            version: 1,
+            ..Default::default()
+        };
+        lock.record_deployed("default", "shop", None);
+        let unset = toml::to_string_pretty(&lock).unwrap();
+        assert!(!unset.contains("consumes"), "{unset}");
+        let env = lock.environments.get_mut("default").unwrap();
+        assert_eq!(env.consumed_by("shop"), None);
+        env.record_consumes("shop", BTreeSet::from(["jobs".to_string()]));
+        let text = toml::to_string_pretty(&lock).unwrap();
+        assert!(text.contains("consumes = [\"jobs\"]"), "{text}");
+        let read = toml::from_str::<DeployLock>(&text).unwrap();
+        assert_eq!(read, lock);
+        assert_eq!(
+            read.environments["default"].consumed_by("shop"),
+            Some(&BTreeSet::from(["jobs".to_string()]))
+        );
+        // An empty record is a record: it consumed nothing.
+        let env = lock.environments.get_mut("default").unwrap();
+        env.record_consumes("shop", BTreeSet::new());
+        assert_eq!(env.consumed_by("shop"), Some(&BTreeSet::new()));
     }
 
     #[test]

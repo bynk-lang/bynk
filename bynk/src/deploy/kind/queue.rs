@@ -168,6 +168,12 @@ impl ResourceKind for Queue {
         }
     }
 
+    /// #4683: what the Worker consumes as of this push, so its next push can detach a queue it
+    /// stops consuming before Cloudflare refuses the version for it.
+    fn after_push(env: &mut Environment, worker: &str, declared: &Resources) {
+        env.record_consumes(worker, declared.queues.iter().cloned().collect());
+    }
+
     fn short_line(queue: &PlanQueue, out: &mut String) {
         out.push_str(&format!("queue {} {}\n", queue.action, queue.queue));
     }
@@ -567,6 +573,96 @@ pub(crate) struct PlanQueue {
     pub(crate) queue: String,
 }
 
+/// #4683: the queues `worker` stops consuming with this push, by logical name: those its last
+/// push recorded consuming that `declared` no longer consumes, in name order. `None` when the
+/// ledger has no record of what it consumed (never pushed, or pushed before the record).
+pub(crate) fn dropped_consumers(
+    env: Option<&Environment>,
+    worker: &str,
+    declared: &Resources,
+) -> Option<Vec<String>> {
+    let consumed = env?.consumed_by(worker)?;
+    Some(
+        consumed
+            .iter()
+            .filter(|queue| !declared.queues.contains(queue))
+            .cloned()
+            .collect(),
+    )
+}
+
+/// #4683: for a Worker the ledger has no `consumes` record of, the queues it may still be a
+/// consumer of: every queue the environment records, made or reused, that `declared` no longer
+/// consumes. The account answers which of them still lists the Worker.
+pub(crate) fn maybe_dropped_consumers(env: &Environment, declared: &Resources) -> Vec<String> {
+    env.queues
+        .iter()
+        .chain(&env.reused_queues)
+        .filter(|queue| !declared.queues.contains(queue))
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+/// #4683: before `worker` is pushed again, detach it from each queue it stops consuming, since
+/// Cloudflare refuses a version without a queue handler while the queue still lists the Worker
+/// as its consumer (`11001`). Only the consumer whose script is exactly this Worker's, as it was
+/// last pushed in `environment`, is removed; any other consumer of the queue is left alone. The
+/// queues are those its last push recorded consuming, or, for a Worker pushed before that record
+/// existed, every queue the environment records that it no longer consumes, asked of the account
+/// once (the push then writes the record). A queue or consumer already gone is the end state, so
+/// a run that stops after the detach detaches nothing the next time. A Worker never pushed has
+/// no consumer to detach.
+pub(crate) fn detach_dropped_consumers(
+    api: &dyn CloudflareApi,
+    lock: &DeployLock,
+    environment: &str,
+    worker: &str,
+    declared: &Resources,
+) -> Result<(), DeployFailure> {
+    let Some(env) = lock.environments.get(environment) else {
+        return Ok(());
+    };
+    let Some(script) = env.worker_script(environment, worker) else {
+        return Ok(());
+    };
+    let (queues, recorded) = match dropped_consumers(Some(env), worker, declared) {
+        Some(queues) => (queues, true),
+        None => (maybe_dropped_consumers(env, declared), false),
+    };
+    for queue in queues {
+        let physical = env_qualify(environment, &queue);
+        match api.queue_detach(&physical, &script) {
+            Ok(true) => bynk_driver::emsg!(
+                "bynk: note: detached the Worker `{script}` as a consumer of the queue `{physical}`, which it no longer consumes, before pushing it{}",
+                if recorded {
+                    ""
+                } else {
+                    " (the ledger had no record of what it consumed, so the account was asked)"
+                }
+            ),
+            Ok(false) => {}
+            Err(e) => {
+                return Err(DeployFailure::driver(format!(
+                    "could not detach the Worker `{script}` as a consumer of the queue `{physical}`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): {e}. Run `{}` again to retry the detach, or detach it by hand (`wrangler queues consumer remove {physical} {script}`)",
+                    deploy_command(environment)
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// #4683: one consumer a kept Worker's push detaches first, as the plan shows it.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub(crate) struct PlanConsumerDetach {
+    /// The queue's account name, [`env_qualify`]d.
+    pub(crate) queue: String,
+    /// The Worker's script, as the queue lists it.
+    pub(crate) worker: String,
+}
+
 /// #4601: the script of every Worker the ledger records for `environment`: the project's own,
 /// the only queue consumers `--prune` detaches.
 pub(crate) fn own_workers(lock: &DeployLock, environment: &str) -> BTreeSet<String> {
@@ -646,6 +742,143 @@ mod tests {
     use crate::cloudflare::Op;
     use crate::cloudflare::fake::Recording;
     use crate::deploy::config::tests::project;
+
+    // ---- #4683: a kept Worker lets go of a queue it no longer consumes ----
+
+    /// A ledger where `shop` was pushed in `environment` as the script `acme-shop`, consuming
+    /// `consumes` (or with no record of it, `None`), with `queues` and `reused` recorded.
+    fn kept(
+        environment: &str,
+        consumes: Option<&[&str]>,
+        queues: &[&str],
+        reused: &[&str],
+    ) -> DeployLock {
+        let mut lock = DeployLock::default();
+        lock.record_deployed(environment, "shop", None);
+        lock.record_script(environment, "shop", "acme-shop");
+        let env = lock.environments.get_mut(environment).unwrap();
+        if let Some(consumes) = consumes {
+            env.record_consumes("shop", consumes.iter().map(|q| q.to_string()).collect());
+        }
+        env.queues = queues.iter().map(|q| q.to_string()).collect();
+        env.reused_queues = reused.iter().map(|q| q.to_string()).collect();
+        lock
+    }
+
+    /// The queues `shop`'s last push recorded and its source no longer consumes are detached, by
+    /// the script it was pushed as (a group's `name`, with the environment's suffix), and only
+    /// those: a queue it still consumes is not asked about.
+    #[test]
+    fn a_kept_worker_is_detached_from_the_queues_it_stops_consuming() {
+        let lock = kept("staging", Some(&["jobs", "mail"]), &["jobs", "mail"], &[]);
+        let api = Recording::new(|_: &Op<'_>| Ok::<_, CloudflareError>("detached".to_string()));
+        let declared = Resources::default().consumes(&["mail"]);
+        detach_dropped_consumers(&api, &lock, "staging", "shop", &declared).unwrap();
+        assert_eq!(
+            api.calls(),
+            ["queues consumer detach jobs-staging acme-shop-staging"]
+        );
+        // The plan's line for it, from the ledger alone.
+        assert_eq!(
+            dropped_consumers(lock.environments.get("staging"), "shop", &declared),
+            Some(vec!["jobs".to_string()])
+        );
+        // Nothing dropped: nothing asked.
+        let api = Recording::new(|_: &Op<'_>| Ok::<_, CloudflareError>("detached".to_string()));
+        let both = Resources::default().consumes(&["jobs", "mail"]);
+        detach_dropped_consumers(&api, &lock, "staging", "shop", &both).unwrap();
+        assert!(api.calls().is_empty(), "{:?}", api.calls());
+    }
+
+    /// A Worker pushed before the record existed is checked against the account once: every
+    /// queue the environment records, made or reused, that it no longer consumes. A Worker never
+    /// pushed has no consumer to detach and nothing is asked.
+    #[test]
+    fn a_worker_with_no_record_is_checked_against_the_account_and_one_never_pushed_is_not() {
+        let lock = kept("default", None, &["feed", "jobs", "mail"], &["shared"]);
+        let api = Recording::new(|op: &Op<'_>| {
+            Ok::<_, CloudflareError>(
+                match op {
+                    Op::QueueDetach { name: "jobs", .. } => "detached",
+                    _ => "",
+                }
+                .to_string(),
+            )
+        });
+        let declared = Resources::default().consumes(&["mail"]);
+        assert_eq!(
+            dropped_consumers(lock.environments.get("default"), "shop", &declared),
+            None,
+            "no record: the plan cannot tell"
+        );
+        detach_dropped_consumers(&api, &lock, "default", "shop", &declared).unwrap();
+        assert_eq!(
+            api.calls(),
+            [
+                "queues consumer detach feed acme-shop",
+                "queues consumer detach jobs acme-shop",
+                "queues consumer detach shared acme-shop",
+            ]
+        );
+
+        let api = Recording::new(|_: &Op<'_>| Ok::<_, CloudflareError>("detached".to_string()));
+        detach_dropped_consumers(&api, &lock, "default", "never-pushed", &declared).unwrap();
+        detach_dropped_consumers(&api, &DeployLock::default(), "default", "shop", &declared)
+            .unwrap();
+        assert!(api.calls().is_empty(), "{:?}", api.calls());
+    }
+
+    /// A detach that fails stops the Worker's push, and says which Worker, which queue and why.
+    #[test]
+    fn a_detach_that_fails_stops_the_push_and_says_why() {
+        let lock = kept("default", Some(&["jobs"]), &["jobs"], &[]);
+        let api = Recording::new(|_: &Op<'_>| {
+            Err(crate::cloudflare::CloudflareError::Other(
+                "Cloudflare answered 403".to_string(),
+            ))
+        });
+        let failed =
+            detach_dropped_consumers(&api, &lock, "default", "shop", &Resources::default())
+                .unwrap_err();
+        assert_eq!(
+            failed.message,
+            "could not detach the Worker `acme-shop` as a consumer of the queue `jobs`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 403. Run `bynk deploy` again to retry the detach, or detach it by hand (`wrangler queues consumer remove jobs acme-shop`)"
+        );
+    }
+
+    /// Over the real REST client: the queue is found by name, its consumers listed, and only the
+    /// consumer whose script is exactly this Worker's is deleted. Another Worker's, one whose name
+    /// only starts with it, and an HTTP pull consumer are left as they are.
+    #[test]
+    fn over_rest_only_the_workers_own_consumer_is_deleted() {
+        use crate::cloudflare::rest::tests::answering_in_turn;
+        let (base, seen) = answering_in_turn(&[
+            (
+                200,
+                r#"{"success":true,"result":[{"queue_id":"4e5f6a7b","queue_name":"jobs"}],"result_info":{"page":1,"per_page":100,"total_pages":1}}"#,
+            ),
+            (
+                200,
+                r#"{"success":true,"result":[{"consumer_id":"1a1a1a","script":"acme-shop-old","type":"worker"},{"consumer_id":"2b2b2b","script":"other","type":"worker"},{"consumer_id":"3c3c3c","type":"http_pull"},{"consumer_id":"9f8e7d","script":"acme-shop","type":"worker"}]}"#,
+            ),
+            (200, r#"{"success":true,"result":null}"#),
+        ]);
+        let root = std::env::temp_dir();
+        let api = crate::cloudflare::Account::with_rest(
+            crate::cloudflare::Wrangler::scripted("echo \"wrangler ran: $*\" >&2; exit 1", &root),
+            crate::cloudflare::rest::tests::rest(base),
+        );
+        let lock = kept("default", Some(&["jobs"]), &["jobs"], &[]);
+        detach_dropped_consumers(&api, &lock, "default", "shop", &Resources::default()).unwrap();
+        assert_eq!(
+            seen.join().unwrap(),
+            [
+                "GET /accounts/acct/queues?per_page=100&page=1",
+                "GET /accounts/acct/queues/4e5f6a7b/consumers",
+                "DELETE /accounts/acct/queues/4e5f6a7b/consumers/9f8e7d",
+            ]
+        );
+    }
 
     /// #4661: queues `jobs` and `jobs-staging` in one Worker (one context, or two contexts of a
     /// group) are refused under `--env staging`, and deploy anywhere else.

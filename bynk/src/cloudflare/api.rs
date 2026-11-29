@@ -31,6 +31,11 @@ pub(crate) trait CloudflareApi {
         &self,
         name: &str,
     ) -> Result<Option<Vec<super::rest::queues::Consumer>>, CloudflareError>;
+    /// #4683: detach the Worker `script` from the queue `name` (REST, `DELETE
+    /// /queues/{id}/consumers/{consumer_id}`), and only the consumer whose `script_name` is
+    /// exactly `script`: any other consumer of the queue is left as it is. `false` when there was
+    /// nothing to detach: no queue of that name, no such consumer, or one already gone.
+    fn queue_detach(&self, name: &str, script: &str) -> Result<bool, CloudflareError>;
     /// Delete the queue `name`, found by name and deleted by id (REST, `DELETE /queues/{id}`):
     /// `false` when the account has no queue of that name, so nothing was deleted. Its consumers
     /// are removed first (Cloudflare refuses to delete a consumed queue, `11005`), but only when
@@ -224,6 +229,11 @@ pub(crate) enum Op<'a> {
     QueueDelete {
         name: &'a str,
     },
+    #[cfg(test)]
+    QueueDetach {
+        name: &'a str,
+        script: &'a str,
+    },
     // Over REST since 1D.4a: logged by the fake, never run.
     #[cfg(test)]
     KvCreate {
@@ -332,6 +342,10 @@ impl Op<'_> {
             Op::QueueDelete { name } => words(&["queues", "delete", name]),
             #[cfg(test)]
             Op::QueueConsumers { name } => words(&["queues", "consumers", name]),
+            #[cfg(test)]
+            Op::QueueDetach { name, script } => {
+                words(&["queues", "consumer", "detach", name, script])
+            }
             // KV's lines are the wrangler calls it made before 1D.4a, kept for the fake's log.
             #[cfg(test)]
             Op::KvCreate { title } => words(&["kv", "namespace", "create", title]),
@@ -484,6 +498,7 @@ impl Op<'_> {
             | Op::EventQueueCreate { .. }
             | Op::QueueInfo { .. }
             | Op::QueueConsumers { .. }
+            | Op::QueueDetach { .. }
             | Op::QueueDelete { .. } => {
                 return None;
             }
@@ -530,6 +545,13 @@ mod tests {
             (Op::QueueInfo { name: "jobs" }, "queues info jobs"),
             (Op::QueueDelete { name: "jobs" }, "queues delete jobs"),
             (Op::QueueConsumers { name: "jobs" }, "queues consumers jobs"),
+            (
+                Op::QueueDetach {
+                    name: "jobs",
+                    script: "shop",
+                },
+                "queues consumer detach jobs shop",
+            ),
             (Op::KvCreate { title: "api" }, "kv namespace create api"),
             (Op::KvList, "kv namespace list"),
             (
