@@ -14,6 +14,7 @@ import {
   writeOutbox,
   type OutboxStorage,
 } from "../src/outbox.ts";
+import { verifyQueueMessage } from "../src/queue_signing.ts";
 import { InMemoryStorage } from "../src/storage.ts";
 
 const A: EventRoute = { binding: "__BYNK_EVQ_A", queue: "bynk-ev-shop-ledger-onplaced-aaaaaaaa", context: "shop.ledger" };
@@ -27,15 +28,20 @@ function event(id: string, at = 1_700_000_000_000, type = "Placed"): SendableEve
 /** A producer that can be made to fail and to wait, recording the event ids it was sent. */
 function producer() {
   const sent: string[] = [];
+  const bodies: unknown[] = [];
   const state = { fail: false, gate: undefined as Promise<void> | undefined, calls: 0 };
   return {
     sent,
+    bodies,
     state,
     async sendBatch(messages: Iterable<{ body: unknown }>) {
       state.calls += 1;
       if (state.gate !== undefined) await state.gate;
       if (state.fail) throw new Error("queue unavailable");
-      for (const m of messages) sent.push((m.body as { bynk: { id: string } }).bynk.id);
+      for (const m of messages) {
+        sent.push((m.body as { bynk: { id: string } }).bynk.id);
+        bodies.push(m.body);
+      }
     },
     send() {
       return Promise.resolve();
@@ -237,4 +243,36 @@ test("deleteAll deletes the alarm, as on the compatibility date Bynk emits", asy
   await storage.setAlarm(5);
   await storage.deleteAll();
   assert.equal(await storage.getAlarm(), null);
+});
+
+test("a row key is fixed-width, so key order is emission-time order across a digit-count boundary", async () => {
+  const { env, storage } = world([A]);
+  const times = [999, 1_000, 9_999_999_999_999, 10_000_000_000_000, 1_700_000_000_000];
+  await commit(storage, env, times.map((t, i) => event(`e-${i}`, t)));
+  const keys = (await rows(storage)).map(([k]) => k);
+  const expected = times
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => a.t - b.t)
+    .map(({ i }) => outboxKey(event(`e-${i}`, times[i])));
+  assert.deepEqual(keys, expected, "the storage lists keys lexicographically, and that is time order");
+  assert.ok(keys.every((k) => k.length === keys[0].length), "every key has the same width");
+});
+
+test("a row stores the event, not a signed message: a resend is signed afresh with the same eventId and a new ts, and carries the stored event unchanged", async () => {
+  const { env, storage, qa } = world([A]);
+  await commit(storage, env, [event("e-1")]);
+  const stored = (await rows(storage))[0][1] as unknown as { envelope: unknown; payload: unknown; type: string };
+  assert.equal("bynk" in stored, false, "no signature is stored");
+  // The first flush's send fails after the queue took nothing; the next runs a minute later.
+  qa.state.fail = true;
+  await flushOutbox(storage as OutboxStorage, env, { ...opts, now: () => NOW });
+  qa.state.fail = false;
+  await flushOutbox(storage as OutboxStorage, env, { ...opts, now: () => NOW + 60_000 });
+  assert.equal(qa.bodies.length, 1);
+  const keysFor = (from: string) => (from === "shop.orders" ? ["key-ledger"] : []);
+  const verified = await verifyQueueMessage(qa.bodies[0], A.queue, keysFor);
+  assert.ok(verified.ok);
+  assert.equal(verified.id, "e-1");
+  assert.equal(verified.ts, Math.floor((NOW + 60_000) / 1000), "signed when it is sent, not when it was emitted");
+  assert.deepEqual(verified.body, event("e-1"), "the event is exactly what the commit stored");
 });
