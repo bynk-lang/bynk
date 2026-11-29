@@ -140,6 +140,17 @@ external scanner, because the number of `#`s is not regular. The multi-line
 form's opening line is `multiline_opener_rest`, so it may carry a language tag
 (#2958), and its body is `raw_string_body`, opaque text up to the closing `"""`.
 
+### html_string {#rule-html_string}
+
+{{#grammar html_string}}
+
+A typed-HTML fragment (#3927): `html"…"` on one line, or `html"""…"""` on several. The
+`html` is a prefix of the opening quote, like the `r` of a raw string, so the body is a
+string's, with its escapes and `\(expr)` holes. `html "x"` with a space is an identifier and a
+string, and `"""html` is still a plain string with a language tag. The value is `Html`,
+and each hole is escaped for the context the markup puts it in. Experimental, behind
+`bynk.html.typed`. See [Html fragments](/reference/bynk-capabilities/#html-fragments).
+
 ### multiline_opener_rest {#rule-_multiline_opener_rest}
 
 {{#grammar _multiline_opener_rest}}

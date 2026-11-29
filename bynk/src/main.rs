@@ -174,14 +174,9 @@ fn run() -> ExitCode {
             emit,
             each,
             env,
+            unsafe_html,
             lock,
-        } => {
-            let prepared = prepare_each(&input, each, lock.options());
-            if matches!(prepared, Prepared::Stop) {
-                return ExitCode::FAILURE;
-            }
-            prepared.finish(run_check(input, format, fix, emit, each, env))
-        }
+        } => run_check_command(input, format, fix, emit, each, env, unsafe_html, lock),
         Command::Client {
             input,
             out,
@@ -1174,6 +1169,32 @@ fn run_deploy(path: PathBuf, opts: DeployOptions) -> ExitCode {
         return ExitCode::FAILURE;
     }
     deploy::run(&tb, &project_root, bynk_emit::NODE_FLOOR, &opts)
+}
+
+/// `bynk check`'s arm: fetch what a lockfile needs, then check (or, with `--unsafe-html`, list
+/// the `Html.unsafe` calls of the build).
+#[allow(clippy::too_many_arguments)]
+fn run_check_command(
+    input: PathBuf,
+    format: CheckFormatArg,
+    fix: Option<Vec<String>>,
+    emit: bool,
+    each: bool,
+    env: String,
+    unsafe_html: bool,
+    lock: bynk::cli::LockArgs,
+) -> ExitCode {
+    let prepared = prepare_each(&input, each, lock.options());
+    if matches!(prepared, Prepared::Stop) {
+        return ExitCode::FAILURE;
+    }
+    if unsafe_html {
+        let target = bynk_driver::check_target(&input, each);
+        let short = matches!(format, CheckFormatArg::Short);
+        let listed = bynk_driver::unsafe_html_cmd::run("bynk", &target, short, &env);
+        return prepared.finish(listed);
+    }
+    prepared.finish(run_check(input, format, fix, emit, each, env))
 }
 
 /// `bynk check` (#487): type-check in-process via the linked pipeline.

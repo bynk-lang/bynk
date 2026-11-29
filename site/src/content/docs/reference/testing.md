@@ -1244,6 +1244,12 @@ case "an issues delivery reads whole" {
   their tagged form, and an `Err` is a value like any other. A value that
   mentions an instant or a random id is not stable; stub `Clock` and `Random`
   (already deterministic under test) so it is.
+- **A page is snapshotted as text.** `Html` and `Href` are not `Codable` (typed HTML, experimental
+  behind `bynk.html.typed`), so `expect page matches snapshot "home"` on one is
+  `bynk.test.snapshot_not_codable`, with a note that says so. Snapshot its markup instead:
+  `expect page.toString() matches snapshot "home"`. A short page is as easily pinned with
+  `expect page.toString() == "…"`, or `contains` for one part of it. There is no structural
+  assertion, because the output is deterministic text and the runtime holds no HTML parser.
 - **The name is a string literal**, unique within its case
   (`bynk.test.snapshot_name_not_literal`, `bynk.test.snapshot_duplicate_name`), so
   the compiler knows every snapshot a suite takes. `matches` and `snapshot` are

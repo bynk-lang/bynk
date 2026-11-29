@@ -9,9 +9,24 @@
 //! and a value after a URL prefix chooses neither the scheme nor the host, even when every other
 //! value is empty.
 
-use bynk_check::html_template::{Context, analyse_template};
+use bynk_check::html_template::{Context, TemplateAnalysis, analyse_fragment, analyse_template};
 use html5ever::tendril::TendrilSink;
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
+
+/// What the text is: a template file, or the body of an `html"…"` fragment, which must also end
+/// in element text (§5.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Template,
+    Fragment,
+}
+
+fn analyse(text: &str, mode: Mode) -> TemplateAnalysis {
+    match mode {
+        Mode::Template => analyse_template(text),
+        Mode::Fragment => analyse_fragment(text),
+    }
+}
 
 /// `escapeText`, as `bynk.html` writes it.
 pub fn escape_text(s: &str) -> String {
@@ -145,7 +160,7 @@ const HOST: &str = "zqhost.example";
 /// is empty (the worst case, since a value may be empty): the URL the browser resolves, against
 /// a page on `https://site.example`, has neither [`HOST`] in its host nor a scheme but `http` or
 /// `https`.
-fn host_is_fixed(text: &str, contexts: &[Context]) -> Result<(), String> {
+fn host_is_fixed(text: &str, contexts: &[Context], mode: Mode) -> Result<(), String> {
     let base = url::Url::parse("https://site.example/dir/page").expect("a base URL");
     for (n, context) in contexts.iter().enumerate() {
         if !matches!(context, Context::Url { whole: false, .. }) {
@@ -158,7 +173,7 @@ fn host_is_fixed(text: &str, contexts: &[Context]) -> Result<(), String> {
                 String::new()
             }
         };
-        let (filled, _) = fill(text, &value).expect("accepted once, accepted again");
+        let (filled, _) = fill(text, &value, mode).expect("accepted once, accepted again");
         let mut values = Vec::new();
         attr_values(&parse(&filled).document, HOST, &mut values);
         for v in values {
@@ -252,8 +267,8 @@ fn acceptable(found: &[Found], context: &Context) -> bool {
 
 /// The template's text with each accepted placeholder filled by `value(n)` escaped for its
 /// context, or `None` when the tokeniser did not accept the template.
-fn fill(text: &str, value: &dyn Fn(usize) -> String) -> Option<(String, Vec<Context>)> {
-    let a = analyse_template(text);
+fn fill(text: &str, value: &dyn Fn(usize) -> String, mode: Mode) -> Option<(String, Vec<Context>)> {
+    let a = analyse(text, mode);
     let holes = a.analysis.holes().ok()?;
     let mut contexts = Vec::new();
     for n in 0..a.split.placeholders.len() {
@@ -283,8 +298,42 @@ fn fill(text: &str, value: &dyn Fn(usize) -> String) -> Option<(String, Vec<Cont
 /// browser agrees, `Ok(false)` when the tokeniser refused it (nothing to check), and `Err` with
 /// what disagreed.
 pub fn check(text: &str) -> Result<bool, String> {
+    check_in(text, Mode::Template)
+}
+
+/// [`check`] for the body of an `html"…"` fragment. It holds the same property, and one more: the
+/// fragment ends in the data state, so text placed after it, filled with any value, is text: it
+/// is not part of a tag, an attribute, a comment or raw text the fragment left open.
+pub fn check_fragment(text: &str) -> Result<bool, String> {
+    check_in(text, Mode::Fragment)
+}
+
+/// What follows a fragment in the page it is placed in: text a tag, a comment or an attribute
+/// the fragment left open would swallow, and a `<` it left pending would turn into an element.
+const FOLLOW: &str = "zqfollow onerror=zqy>zqfollow";
+
+/// After a fragment, [`FOLLOW`] is element text of an ordinary element, found twice and nowhere
+/// else, whatever the fragment's values were.
+fn fragment_ends_in_text(filled: &str, what: &str) -> Result<(), String> {
+    let dom = parse(&format!("{filled}{FOLLOW}"));
+    let mut found = Vec::new();
+    find(&dom.document, "zqfollow", None, &mut found);
+    let mut onerror = Vec::new();
+    attr_values(&dom.document, "zqy", &mut onerror);
+    if found.is_empty()
+        || !found.iter().all(|f| expected_place(f, &Context::Text))
+        || !onerror.is_empty()
+    {
+        return Err(format!(
+            "after the fragment filled with {what}, the text after it is not element text: {found:?} {onerror:?}\n--- filled ---\n{filled}"
+        ));
+    }
+    Ok(())
+}
+
+fn check_in(text: &str, mode: Mode) -> Result<bool, String> {
     let marker = |n: usize| format!("zqmark{n}q");
-    let Some((benign, contexts)) = fill(text, &marker) else {
+    let Some((benign, contexts)) = fill(text, &marker, mode) else {
         return Ok(false);
     };
     let dom = parse(&benign);
@@ -297,12 +346,18 @@ pub fn check(text: &str) -> Result<bool, String> {
             ));
         }
     }
-    host_is_fixed(text, &contexts)?;
+    host_is_fixed(text, &contexts, mode)?;
+    if mode == Mode::Fragment {
+        fragment_ends_in_text(&benign, "markers")?;
+    }
     let mut want = (0, 0);
     shape(&dom.document, &mut want);
     for bad in ADVERSARIAL {
         let tagged = |n: usize| format!("{}{bad}{}", marker(n), marker(n));
-        let (filled, _) = fill(text, &tagged).expect("accepted once, accepted again");
+        let (filled, _) = fill(text, &tagged, mode).expect("accepted once, accepted again");
+        if mode == Mode::Fragment {
+            fragment_ends_in_text(&filled, bad)?;
+        }
         let dom = parse(&filled);
         let mut got = (0, 0);
         shape(&dom.document, &mut got);

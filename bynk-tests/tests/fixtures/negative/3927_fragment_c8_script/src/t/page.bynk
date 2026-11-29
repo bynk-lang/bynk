@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 3): C8: a hole in `<script>` is refused (a fragment)
+commons t.page
+
+uses bynk.html
+
+fn tag(s: String) -> Html {
+	html"<script>var x = \(s);</script>"
+}

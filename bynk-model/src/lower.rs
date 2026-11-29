@@ -532,6 +532,7 @@ pub fn body_writes_state(body: &Block, program: &TypedCommons) -> bool {
             | ExprKind::DurationLit { .. }
             | ExprKind::StrLit(_)
             | ExprKind::InterpStr(_)
+            | ExprKind::HtmlLit(_)
             | ExprKind::BoolLit(_)
             | ExprKind::Ident(_)
             | ExprKind::Call { .. }

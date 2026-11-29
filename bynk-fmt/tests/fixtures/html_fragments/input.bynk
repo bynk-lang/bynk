@@ -1,0 +1,18 @@
+commons t.page
+
+uses bynk.html
+
+fn row(name:String,link:Href)->Html{
+html"<li  class=\"x\"><a   href=\"\(link)\">\(  name  )</a></li>"
+}
+
+fn card(title:String,body:Html)->Html{
+Html.join([html"""
+  <section   class="card">
+    <h2>\(title)</h2>
+      \(body)
+  </section>
+  """,Html.empty()])
+}
+
+fn note(s:String)->Html{Html.unsafe(s,"a note")}

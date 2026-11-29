@@ -1,0 +1,2 @@
+# exact
+bynk.template.srcset a placeholder cannot be in `srcset`

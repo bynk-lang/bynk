@@ -219,6 +219,7 @@ fn atomic(e: &Expr) -> bool {
             | ExprKind::DurationLit { .. }
             | ExprKind::StrLit(_)
             | ExprKind::InterpStr(_)
+            | ExprKind::HtmlLit(_)
             | ExprKind::BoolLit(_)
             | ExprKind::Ident(_)
             | ExprKind::Call { .. }

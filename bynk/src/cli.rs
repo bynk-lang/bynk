@@ -484,6 +484,13 @@ pub enum Command {
         /// default. Omit it for `default`.
         #[arg(long, default_value = "default", value_name = "NAME")]
         env: String,
+        /// List every `Html.unsafe` call the build compiles (#3927), grouped by
+        /// package with the project's own first, each with its file, line and
+        /// reason: the one place typed HTML's escaping stops, in the project
+        /// and in its dependencies. The check's diagnostics are reported as
+        /// usual and fail the run. A project directory only.
+        #[arg(long, conflicts_with_all = ["fix", "emit", "each"])]
+        unsafe_html: bool,
         #[command(flatten)]
         lock: LockArgs,
     },

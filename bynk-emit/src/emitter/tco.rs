@@ -132,6 +132,7 @@ fn walk_expr(
         | ExprKind::DurationLit { .. }
         | ExprKind::StrLit(_)
         | ExprKind::InterpStr(_)
+        | ExprKind::HtmlLit(_)
         | ExprKind::BoolLit(_)
         | ExprKind::Ident(_)
         | ExprKind::Call { .. }
@@ -212,6 +213,7 @@ fn call_parts<'e>(
         | ExprKind::DurationLit { .. }
         | ExprKind::StrLit(_)
         | ExprKind::InterpStr(_)
+        | ExprKind::HtmlLit(_)
         | ExprKind::BoolLit(_)
         | ExprKind::Ident(_)
         | ExprKind::Lambda(_)
@@ -273,6 +275,8 @@ fn self_call_args<'e>(
         | Callee::ApiKeyMember { .. }
         | Callee::ApiKeyEqual
         | Callee::TemplateFill { .. }
+        | Callee::HtmlLit(_)
+        | Callee::HtmlUnsafe(_)
         | Callee::CookieField { .. }
         | Callee::Intrinsic { .. }
         | Callee::Fault { .. }

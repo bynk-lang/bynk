@@ -1,0 +1,2 @@
+# exact
+bynk.template.url_prefix `https://` is not a safe prefix

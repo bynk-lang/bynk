@@ -1,0 +1,2 @@
+# exact
+bynk.template.code_loading_not_asset `<script src>` takes an asset, not

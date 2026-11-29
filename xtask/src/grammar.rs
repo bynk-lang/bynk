@@ -600,7 +600,8 @@ mod tests {
         // #3959 (capability parameters) added: capability_parameter,
         // capability_bindings, capability_binding, _call_arguments. Net +4.
         // #3927 (typed HTML templates) added: template_decl. Net +1.
-        assert_eq!(rules.len(), 214);
+        // #3927 (typed HTML fragments, slice 3) added: html_string. Net +1.
+        assert_eq!(rules.len(), 215);
         assert!(rules.iter().any(|r| r == "http_handler"));
         assert!(rules.iter().any(|r| r == "_type_ref"));
         // The two trivial wrappers the display layer collapses are excluded.
