@@ -27,6 +27,11 @@ export interface DurableObjectTransaction {
   delete(keys: readonly string[]): Promise<number>;
   list<T>(options?: DurableObjectListOptions): Promise<Map<string, T>>;
   rollback(): void;
+  // The object's alarm, read and written as part of the transaction: committed with its writes,
+  // discarded with a rollback (#3898 slice 5a: the outbox's alarm is set with its rows).
+  getAlarm(): Promise<number | null>;
+  setAlarm(scheduledTime: number): Promise<void>;
+  deleteAlarm(): Promise<void>;
 }
 
 export interface DurableObjectStorage {
@@ -182,6 +187,23 @@ export class InMemoryStorage implements DurableObjectStorage {
     this.stats.writes += 1;
     this.stats.keysWritten += this.data.size;
     this.data.clear();
+    // On the compatibility date Bynk emits (2026-02-24 or later), `deleteAll` also deletes the alarm.
+    this.alarm = null;
+  }
+
+  // The Durable Object alarm: one per object, as a time in milliseconds (#3898 slice 5's outbox).
+  private alarm: number | null = null;
+
+  async getAlarm(): Promise<number | null> {
+    return this.alarm;
+  }
+
+  async setAlarm(scheduledTime: number): Promise<void> {
+    this.alarm = scheduledTime;
+  }
+
+  async deleteAlarm(): Promise<void> {
+    this.alarm = null;
   }
 
   async list<T>(options?: DurableObjectListOptions): Promise<Map<string, T>> {
@@ -202,6 +224,7 @@ export class InMemoryStorage implements DurableObjectStorage {
     this.stats.transactions += 1;
     const staged = new Map<string, unknown>(); // a value, or `undefined` for a delete
     let rolledBack = false;
+    let stagedAlarm: number | null | undefined; // `undefined`: the transaction has not touched it
     const view = (): Map<string, unknown> => {
       const v = new Map(this.data);
       for (const [k, x] of staged) {
@@ -250,6 +273,13 @@ export class InMemoryStorage implements DurableObjectStorage {
       rollback: () => {
         rolledBack = true;
       },
+      getAlarm: async () => (stagedAlarm === undefined ? this.alarm : stagedAlarm),
+      setAlarm: async (scheduledTime: number) => {
+        stagedAlarm = scheduledTime;
+      },
+      deleteAlarm: async () => {
+        stagedAlarm = null;
+      },
     };
     try {
       const result = await closure(txn);
@@ -262,6 +292,7 @@ export class InMemoryStorage implements DurableObjectStorage {
         }
         this.stats.writes += 1;
         this.stats.keysWritten += written;
+        if (stagedAlarm !== undefined) this.alarm = stagedAlarm;
       }
       return result;
     } finally {
