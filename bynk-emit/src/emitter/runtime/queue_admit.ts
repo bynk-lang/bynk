@@ -235,6 +235,54 @@ export async function admitQueueBody(
 // the handler, and acknowledges or retries (D5). Nothing sends to these queues before the cut-over
 // (slice 4): the legacy `/_bynk/event/` route still delivers.
 
+// ---- Event queue routing (#3898 3c, #4662) ----
+//
+// A Worker is built once for every environment, so its `queue` entry can't know which name
+// `batch.queue` carries: `bynk deploy` tells it, in `__BYNK_ENVIRONMENT`. These mirror
+// `bynk_project::environment`'s `qualify_event_queue` and `event_queue_route` exactly: the entry
+// takes a batch for the route whose name in its environment it is, never by a prefix (#4662).
+
+const EVENT_QUEUE_PREFIXES = ["bynk-ev-", "bynk-dl-"] as const;
+const QUEUE_NAME_MAX = 63;
+const EVENT_QUEUE_HASH_DIGITS = 8;
+
+/** A default event queue name's prefix, slug and hash, or `undefined` when it is not one. */
+function eventQueueParts(name: string): { prefix: string; slug: string; hash: string } | undefined {
+  const prefix = EVENT_QUEUE_PREFIXES.find((p) => name.startsWith(p));
+  if (prefix === undefined) return undefined;
+  const rest = name.slice(prefix.length);
+  const dash = rest.lastIndexOf("-");
+  if (dash <= 0) return undefined;
+  const hash = rest.slice(dash + 1);
+  if (hash.length !== EVENT_QUEUE_HASH_DIGITS || !/^[0-9a-f]+$/.test(hash)) return undefined;
+  return { prefix, slug: rest.slice(0, dash), hash };
+}
+
+/** The name the event queue whose default name is `name` is deployed under in `environment`. */
+export function qualifyEventQueue(environment: string, name: string): string | undefined {
+  if (environment === "default") return name;
+  const parts = eventQueueParts(name);
+  if (parts === undefined) return undefined;
+  const budget = QUEUE_NAME_MAX - parts.prefix.length - 1 - EVENT_QUEUE_HASH_DIGITS - (environment.length + 1);
+  if (budget < 1) return undefined;
+  const slug = parts.slug.slice(0, budget).replace(/-+$/, "");
+  return `${parts.prefix}${slug}-${parts.hash}-${environment}`;
+}
+
+/**
+ * The route of a batch from `received` among one Worker's event queues (their default names),
+ * deployed to the environment `env.__BYNK_ENVIRONMENT` names (absent or empty: `default`): the
+ * route whose name there is exactly `received`. `bynk deploy` writes the variable; the name of the
+ * queue a batch came from is never read for an environment, and never matched by a prefix.
+ */
+export function eventQueueRoute(routes: readonly string[], received: string, env: unknown): string | undefined {
+  const named = env !== null && typeof env === "object"
+    ? (env as Record<string, unknown>).__BYNK_ENVIRONMENT
+    : undefined;
+  const environment = typeof named === "string" && named !== "" ? named : "default";
+  return routes.find((route) => qualifyEventQueue(environment, route) === received);
+}
+
 /** D5: the retries of an event queue's consumer, Cloudflare's default (3b has no `delivery { }` on events). */
 export const EVENT_QUEUE_RETRIES = 3;
 
@@ -459,4 +507,4 @@ export async function deliverEventMessage(
 }
 
 // #1653: the `__` aliases emitted code imports.
-export { admitQueueBody as __bynkQueueAdmit, deliverEventMessage as __bynkEventQueueDeliver };
+export { admitQueueBody as __bynkQueueAdmit, deliverEventMessage as __bynkEventQueueDeliver, eventQueueRoute as __bynkEventQueueRoute };

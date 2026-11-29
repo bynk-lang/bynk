@@ -75,6 +75,10 @@ impl CloudflareApi for Recording {
         self.rest(Op::QueueCreate { name }).map(drop)
     }
 
+    fn event_queue_create(&self, name: &str) -> Result<(), CloudflareError> {
+        self.rest(Op::EventQueueCreate { name }).map(drop)
+    }
+
     /// Logged as the `queues info` it replaced. A reply of `Ok` finds the queue (with the reply
     /// as its id, or `id-<name>` when empty); the reply `"absent"` finds none.
     fn queue_find(&self, name: &str) -> Result<Option<String>, CloudflareError> {

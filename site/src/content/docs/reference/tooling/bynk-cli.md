@@ -765,6 +765,7 @@ Per context, the plan carries one line per resource it declares:
 | `kv create\|reuse <namespace>` | A KV namespace is created, or its recorded id reused. A derived instance's line ends with its binding (`kv create shop-cart-sessions (KV_SESSIONS)`). In `--format json` the context's `"kv"` is a list of `{"binding", "action", "namespace"}`, empty for a context with no KV. |
 | `orphan kv <worker> [<binding>]` | A recorded KV namespace the build no longer declares: a removed context's, or a derived instance its context dropped or renamed. Deleted only by `--prune`, behind its own confirmation. In `--format json`, `"orphans": {"kv": [{"worker", "binding"?}]}`, with no `binding` for the bare namespace. |
 | `queue create\|reuse <name>` | A queue is provisioned before the push, which `wrangler deploy` will not do for you. `reuse` forecasts that it already exists; existence is checked against Cloudflare at provision time regardless, so a queue deleted out-of-band is restored. |
+| `event queue create\|reuse <name> (event delivery\|event dead letters)` | A subscribing service's compiler-owned event queue (`bynk-ev-…`) or its dead-letter queue (`bynk-dl-…`), made before the push with a 14-day message retention if the account lacks it. These are always Bynk's: one already on the account is adopted. In a named environment the name keeps its hash and cuts its slug to fit, so it is not always the default name with `-<environment>` added. In `--format json`, `"event_queues": [{"action", "queue", "role"}]`, present only for a context with subscribers. An orphaned one (`orphan event queue <name>`, `"orphans": {"event_queues": […]}`) is deleted only by `--prune --force`, since it may still hold undelivered events. |
 | `durable object <Class> (<storage>; advisory — Cloudflare reconciles it)` | One line per Durable Object class (each agent, and a context's events fan-out) the push declares in the config's `exports` map. **Advisory**: Cloudflare compares the declared classes with the Worker's namespaces on every deploy and creates what's missing, and `bynk` keeps no record of them, so this states what the push will declare, never which namespaces already exist. In `--format json` it is `"durable_objects": [{"class": …, "storage": "sqlite", "reconciled_by": "Cloudflare"}]`. |
 | `deploy\|redeploy <worker>` | The Worker is pushed; `redeploy` when the ledger has pushed it before. |
 
@@ -2525,7 +2526,13 @@ compiler itself is unusable. `--only <capability>` gates on that capability; `--
 fails on any warning.
 
 In a project that declares account resources (KV, R2, D1, queues, Vectorize,
-Hyperdrive or a linked kind), the `deploy` block carries a `cloudflare api` row:
-whether `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set. It never reads
-their values. It is a warning at most, never a failure, so neither `bynk dev` nor
-`--only deploy` stops on it.
+Hyperdrive, an event subscriber or a linked kind), the `deploy` block carries a
+`cloudflare api` row: whether `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+are set. It never reads their values. It is a warning at most, never a failure,
+so neither `bynk dev` nor `--only deploy` stops on it.
+
+A project with an event subscriber (`from Events(…)`) also gets an
+`event delivery` row, a warning that says what Workers Free allows: about 3,300
+deliveries a day under the Queues allowance, and that events may be lost past
+it. `bynk` doesn't read the account's plan, so the row appears for every such
+project, and like the row above it never fails a run.

@@ -474,11 +474,18 @@ fn account_resource_credentials(cx: &AccountCx<'_>) -> Result<(), ExitCode> {
         order: cx.order,
     };
     let orphans = &cx.plan.orphans;
+    // #3898 (3c): an event queue is a queue to the account, and its prune the same call.
+    let queue_orphans: Vec<String> = orphans
+        .queues
+        .iter()
+        .chain(&orphans.event_queues)
+        .cloned()
+        .collect();
     let checked = resource_credentials(
         &project,
         &orphans.kv,
         &orphans.vectorize,
-        &orphans.queues,
+        &queue_orphans,
         cx.opts.prune,
         |purpose| crate::cloudflare::rest::for_kind(purpose).map(drop),
     );

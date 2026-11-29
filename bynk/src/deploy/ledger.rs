@@ -193,6 +193,12 @@ pub(crate) struct Environment {
     /// `default`ed, so an older ledger still reads.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(crate) reused_queues: BTreeSet<String>,
+    /// #3898 (3c): the compiler-owned event queues and event dead-letter queues Bynk provisioned
+    /// in this environment, by `default` name (`bynk-ev-…`, `bynk-dl-…`). Always Bynk's, made or
+    /// adopted, since no one else may use a reserved name; `--prune` may delete one no subscriber
+    /// names any more. Additive and `default`ed, so an older ledger still reads.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) event_queues: BTreeSet<String>,
     /// State-migrations S3 (#2248, #2253 review): per Worker, the agent classes
     /// whose `deleted` tombstone a successful push carried in this
     /// environment. A `removed agent` declaration stays in source (and its
@@ -1181,6 +1187,9 @@ pub(crate) struct Orphans {
     /// Empty in the plan: the plan never calls Cloudflare.
     #[serde(skip)]
     pub(crate) queue_detaching: BTreeMap<String, Vec<String>>,
+    /// #3898 (3c): recorded event queues no subscribing service names any more, by `default` name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) event_queues: Vec<String>,
 }
 
 impl Orphans {
@@ -1237,6 +1246,7 @@ impl Orphans {
                 .map(|(worker, state)| (self.shown_worker(environment, worker), state.clone()))
                 .collect(),
             queues: Vec::new(),
+            event_queues: Vec::new(),
         };
         show_kind_orphans(self, environment, &mut shown);
         shown
@@ -1275,6 +1285,7 @@ pub(crate) fn find_orphans(
         return Orphans::default();
     };
     let mut orphans = Orphans {
+        event_queues: Vec::new(),
         r2: Vec::new(),
         vectorize: Vec::new(),
         d1: Vec::new(),
@@ -1907,6 +1918,7 @@ pub(crate) mod tests {
             environments: BTreeMap::from([(
                 "default".into(),
                 Environment {
+                    event_queues: BTreeSet::new(),
                     retiring_edge_keys: BTreeMap::new(),
                     deleted_classes: BTreeMap::new(),
                     renamed_classes: BTreeMap::new(),
