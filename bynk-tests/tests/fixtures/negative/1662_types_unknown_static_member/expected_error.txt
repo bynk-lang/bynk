@@ -1,2 +1,2 @@
-bynk.resolve.unknown_static_member
+bynk.types.unknown_static_member
 `HttpResult` has no variant named `Nope`

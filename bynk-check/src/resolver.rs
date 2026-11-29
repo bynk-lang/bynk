@@ -1477,6 +1477,14 @@ pub fn resolve_file_record(
             | CommonsItem::Agent(_)
             | CommonsItem::Provider(_)
             | CommonsItem::Actor(_) => {
+                // #4719: the references a body records belong to its service, agent or provider,
+                // as the checker records them (the call graph reads the owner).
+                match item {
+                    CommonsItem::Service(s) => sinks.refs.set_owner(&s.name.name),
+                    CommonsItem::Agent(a) => sinks.refs.set_owner(&a.name.name),
+                    CommonsItem::Provider(p) => sinks.refs.set_owner(&p.provider_name.name),
+                    _ => {}
+                }
                 check_signature_refs(
                     item,
                     &BodyEnv {
@@ -4420,7 +4428,9 @@ fn check_http_result_call(
     if name_in_scope(&id.name, cx.params, &cx.scopes) || id.name != "HttpResult" {
         return false;
     }
-    if http_variant(&method.name).is_none() {
+    // In a handler the checker reports it, as `bynk.types.unknown_static_member` (#4719): the code
+    // and its explanation are about this one `HttpResult` shape, and resolver PR (ii) settles it.
+    if http_variant(&method.name).is_none() && !cx.defer_names {
         cx.errors.push(CompileError::new(
             "bynk.resolve.unknown_static_member",
             method.span,
@@ -4993,7 +5003,8 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                 && !name_in_scope(&id.name, cx.params, &cx.scopes)
                 && id.name == "HttpResult"
             {
-                if http_variant(&field.name).is_none() {
+                // In a handler the checker reports it (see `check_http_result_call`).
+                if http_variant(&field.name).is_none() && !cx.defer_names {
                     cx.errors.push(CompileError::new(
                         "bynk.resolve.unknown_static_member",
                         field.span,
