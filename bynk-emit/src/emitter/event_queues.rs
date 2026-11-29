@@ -54,6 +54,41 @@ pub(crate) fn event_queues(context: &str, table: &UnitTable) -> Vec<EventQueue> 
     out
 }
 
+/// #3898 (slice 4a): the binding a publisher's send reads for one subscriber's event queue. Keyed
+/// by the queue's name, so two subscribers never share a name that means two queues, and a Worker
+/// group's members never collide.
+pub(crate) fn event_producer_binding(queue: &str) -> String {
+    // A queue name is lowercase letters, digits and `-`, so mapping `-` to `_` is one-to-one.
+    format!("__BYNK_EVQ_{}", queue.to_uppercase().replace('-', "_"))
+}
+
+/// The producer binding of every subscribing service of an event `publisher` declares, sorted by
+/// queue name: through it the publisher signs for the subscriber's context and sends to the
+/// subscriber's event queue. Slice 4a declares them (the queue, the edge key and the Worker's
+/// environment); the sends follow in 4b.
+pub(crate) fn event_producer_bindings(
+    publisher: &str,
+    plan: &super::compose::events::EventPlan,
+) -> Vec<WorkerBinding> {
+    let mut out: Vec<WorkerBinding> = plan
+        .published_by(publisher)
+        .flat_map(|(_, subs)| subs.iter())
+        .filter_map(|sub| {
+            let queue = event_queue_name("default", &sub.context, &sub.service)?;
+            Some(WorkerBinding {
+                name: event_producer_binding(&queue),
+                source: bynk_check::worker_bindings::BindingSource::EventQueueProducer {
+                    queue,
+                    signs_to: sub.context.clone(),
+                },
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out.dedup_by(|a, b| a.name == b.name);
+    out
+}
+
 /// Whether `table` declares a subscribing service, and so claims each delivery's `eventId` in
 /// `D1_IDEMPOTENCY` (D11).
 pub(crate) fn subscribes(table: &UnitTable) -> bool {
@@ -126,5 +161,33 @@ mod tests {
         assert!(
             matches!(b.source, BindingSource::QueueDeadLetter { queue } if queue == q.dead_letter)
         );
+    }
+
+    /// #3898 (4a): a publisher holds one producer binding per subscribing service, named by the
+    /// queue, signing for the subscriber's context; a context with no subscriber holds none.
+    #[test]
+    fn a_publisher_binds_each_subscribers_event_queue() {
+        use super::super::compose::events::{EventPlan, EventSubscription};
+        let mut plan = EventPlan::default();
+        plan.subscriptions.insert(
+            ("shop.orders".to_string(), "Placed".to_string()),
+            vec![EventSubscription {
+                context: "shop.ledger".to_string(),
+                service: "OnPlaced".to_string(),
+                wants_envelope: false,
+            }],
+        );
+        let [b] = event_producer_bindings("shop.orders", &plan.clone())
+            .try_into()
+            .unwrap();
+        let queue = event_queue_name("default", "shop.ledger", "OnPlaced").unwrap();
+        assert_eq!(b.name, event_producer_binding(&queue));
+        assert!(b.name.starts_with("__BYNK_EVQ_BYNK_EV_"));
+        assert!(matches!(
+            b.source,
+            BindingSource::EventQueueProducer { queue: q, signs_to }
+                if q == queue && signs_to == "shop.ledger"
+        ));
+        assert!(event_producer_bindings("shop.ledger", &plan).is_empty());
     }
 }

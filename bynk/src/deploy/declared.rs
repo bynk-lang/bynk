@@ -19,6 +19,11 @@ pub(crate) struct DeclaredBindings {
     /// #3899: the Workers of the signed consumers this Worker's queue producers send to: an edge
     /// whose key signs the messages, though no Service Binding joins the two.
     pub(crate) signs_queue_to: Vec<String>,
+    /// #3898 (4a): the Workers of the subscribers this Worker's event queue producers send to.
+    pub(crate) event_subscribers: Vec<String>,
+    /// #3898: whether this Worker still delivers its events through the fan-out Durable Object (the
+    /// legacy path), rather than by sending to the subscribers' queues.
+    pub(crate) fans_out: bool,
     pub(crate) needs_kv: bool,
     pub(crate) kv_instances: Vec<String>,
     pub(crate) r2_buckets: Vec<R2Decl>,
@@ -84,6 +89,13 @@ pub(crate) fn declared_bindings(
                     .extend(signs_to.iter().map(|context| layout.dir(context)));
             }
             BindingSource::QueueDeadLetter { queue } => out.producer_queues.push(queue.clone()),
+            // #3898 (4a): the event queue is created before the push, and the publisher holds an
+            // edge key with the subscriber's Worker, which signs the messages sent to it.
+            BindingSource::EventQueueProducer { queue, signs_to } => {
+                out.producer_queues.push(queue.clone());
+                out.signs_queue_to.push(layout.dir(signs_to));
+                out.event_subscribers.push(layout.dir(signs_to));
+            }
             BindingSource::AnalyticsDataset { .. } => out.analytics_datasets.push(AnalyticsDecl {
                 name: names::analytics_dataset_name(dir, &name),
                 binding: name,
@@ -180,7 +192,8 @@ pub(crate) fn declared_bindings(
             }
             // The events fan-out is a Durable Object the config's `exports` declares, and a
             // singleton is a plain table with nothing to create or link.
-            BindingSource::Singleton { .. } | BindingSource::EventsFanout { .. } => {}
+            BindingSource::EventsFanout { .. } => out.fans_out = true,
+            BindingSource::Singleton { .. } => {}
         }
     }
     // A Worker calling itself is no edge (ADR 0874 D7).
@@ -191,6 +204,8 @@ pub(crate) fn declared_bindings(
     out.producer_queues.dedup();
     out.signs_queue_to.sort();
     out.signs_queue_to.dedup();
+    out.event_subscribers.sort();
+    out.event_subscribers.dedup();
     out.kv_instances.sort();
     out.r2_buckets.sort_by(|a, b| a.binding.cmp(&b.binding));
     out.vectorize_indexes

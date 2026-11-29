@@ -28,8 +28,9 @@ pub(crate) use keys::{
 };
 pub use messages::preflight_failure_message;
 pub(crate) use messages::{
-    absent_dependencies_refusal, deploying_notice, foreign_binding_maybe_set_notice,
-    preflight_refusal, stopped_report, unrecorded_deploy_failure,
+    absent_dependencies_refusal, deploying_notice, event_subscribers_forced_note,
+    event_subscribers_not_ready_refusal, foreign_binding_maybe_set_notice, preflight_refusal,
+    stopped_report, unrecorded_deploy_failure,
 };
 pub(super) use model::print_plan;
 pub(crate) use model::{

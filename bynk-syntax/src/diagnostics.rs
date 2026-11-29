@@ -8841,6 +8841,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "`bynk deploy --env NAME` was given a second, contradictory `--env` or `--environment` after `--`, which would reach `wrangler deploy` as two flags and let wrangler's last-wins parsing pick silently while the ledger recorded the other. Pass one or the other. With `--format json` the plan's `refusals` carries it with the `environment` and the conflicting `flag`.",
     ),
     d(
+        "bynk.deploy.event_subscriber_not_ready",
+        "`bynk deploy --context NAME` selected a publisher that sends its events to its subscribers' queues, but a subscribing Worker has no recorded consumer of its event queue in this environment. An event sent before the consumer exists waits in the queue only as long as its retention (14 days on Workers Paid, 24 hours on Workers Free) and is then deleted without trace, which is the loss durable delivery removes. Deploy the subscribers first, or the whole project, or pass `--force` to send anyway (the plan then names the retention deadline). With `--format json` the plan's `refusals` carries it with the `worker` and its `subscribers`.",
+    ),
+    d(
         "bynk.deploy.foreign_contract_skew",
         "A build breaks the contract a declared foreign caller's client was generated at, as pinned in `bynk.foreign.toml`, so `bynk deploy` refuses to ship it.",
     ),

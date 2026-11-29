@@ -148,6 +148,12 @@ fn context_bindings(
     instances.extend(super::event_queues::event_dead_letter_bindings(
         &event_queues,
     ));
+    // #3898 (4a): a publisher holds a producer binding to each subscriber's event queue, which
+    // gives the pair an edge key and its Worker the environment the queue names are qualified by.
+    instances.extend(super::event_queues::event_producer_bindings(
+        name,
+        &plan.events,
+    ));
     if unit.idempotency || super::event_queues::subscribes(table) {
         instances.push(bynk_check::worker_bindings::idempotency_binding());
     }
@@ -351,7 +357,9 @@ fn rank(source: &BindingSource) -> u8 {
         // P3 (#2342): the rate limiters, after the buckets.
         BindingSource::RateLimitInstance { .. } => 5,
         // P2 (#2578): the queue producers, after the rate limiters.
-        BindingSource::QueueProducer { .. } | BindingSource::QueueDeadLetter { .. } => 6,
+        BindingSource::QueueProducer { .. }
+        | BindingSource::QueueDeadLetter { .. }
+        | BindingSource::EventQueueProducer { .. } => 6,
         // P3b (#2582): the Analytics Engine datasets, after the producers.
         BindingSource::AnalyticsDataset { .. } => 7,
         // P4a (#2602): the D1 databases, after the datasets.

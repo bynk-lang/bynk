@@ -204,6 +204,14 @@ pub(crate) struct Environment {
     /// the account has none, its retention unknown. Additive and `default`ed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) event_queue_retention: BTreeMap<String, u64>,
+    /// #3898 (4a): the Workers whose last successful push consumed an event queue of their own, so
+    /// a message a publisher sends to them is taken. The cut-over's refusal reads it: a
+    /// `--context` deploy of a publisher that sends by queue must not run ahead of a subscriber
+    /// that has no consumer, since a message waits only as long as the queue's retention. A record
+    /// of what was pushed, never a claim about the account. Additive and `default`ed, so an older
+    /// ledger still reads (a Worker it does not list reads as having no consumer).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) event_consumers: BTreeSet<String>,
     /// State-migrations S3 (#2248, #2253 review): per Worker, the agent classes
     /// whose `deleted` tombstone a successful push carried in this
     /// environment. A `removed agent` declaration stays in source (and its
@@ -834,6 +842,32 @@ impl DeployLock {
             .and_then(|env| env.agent_jurisdictions.get(worker))
             .and_then(|classes| classes.get(class))
             .map(String::as_str)
+    }
+
+    /// #3898 (4a): whether `worker`'s last successful push in `environment` consumed an event queue.
+    pub(crate) fn consumes_event_queue(&self, environment: &str, worker: &str) -> bool {
+        self.environments
+            .get(environment)
+            .is_some_and(|env| env.event_consumers.contains(worker))
+    }
+
+    /// #3898 (4a): record whether a successful push of `worker` consumed an event queue, replacing
+    /// what was recorded for it.
+    pub(crate) fn record_event_consumer(
+        &mut self,
+        environment: &str,
+        worker: &str,
+        consumes: bool,
+    ) {
+        let env = self
+            .environments
+            .entry(environment.to_string())
+            .or_default();
+        if consumes {
+            env.event_consumers.insert(worker.to_string());
+        } else {
+            env.event_consumers.remove(worker);
+        }
     }
 
     /// #3819: whether the ledger holds a record of `worker`'s classes at all, which a push after
@@ -1981,6 +2015,7 @@ pub(crate) mod tests {
                 Environment {
                     event_queues: BTreeSet::new(),
                     event_queue_retention: BTreeMap::new(),
+                    event_consumers: BTreeSet::new(),
                     retiring_edge_keys: BTreeMap::new(),
                     deleted_classes: BTreeMap::new(),
                     renamed_classes: BTreeMap::new(),

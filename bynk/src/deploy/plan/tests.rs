@@ -4065,3 +4065,93 @@ fn a_kept_worker_that_stops_consuming_a_queue_is_planned_to_detach_first() {
     let plan = plan_of(&order, &declared, &DeployLock::default());
     assert!(plan.contexts[0].consumer_detaches.is_empty());
 }
+
+// #3898 (4a): the cut-over's refusal. A publisher that sends by queue (no fan-out) must not be
+// deployed on its own while a subscriber has no recorded event consumer.
+fn queue_publisher(subscribers: &[&str]) -> Resources {
+    Resources {
+        event_subscribers: subscribers.iter().map(|s| s.to_string()).collect(),
+        fans_out: false,
+        ..Resources::default()
+    }
+}
+
+#[test]
+fn a_queue_publisher_alone_is_refused_while_a_subscriber_has_no_consumer() {
+    let resources = BTreeMap::from([
+        ("shop".to_string(), queue_publisher(&["ledger"])),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let lock = DeployLock::default();
+    let unready = gates::unready_event_subscribers(
+        "shop",
+        &["shop".to_string()],
+        &resources,
+        &lock,
+        "default",
+    );
+    assert_eq!(unready, ["ledger"]);
+    let text = event_subscribers_not_ready_refusal("default", "shop", &unready);
+    assert!(text.contains("`shop` sends its events to the queues of `ledger`"));
+    assert!(text.contains("24 hours on Workers Free") && text.contains("`--force`"));
+}
+
+#[test]
+fn a_recorded_consumer_a_fan_out_publisher_and_a_whole_deploy_are_not_refused() {
+    let resources = BTreeMap::from([
+        ("shop".to_string(), queue_publisher(&["ledger"])),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let mut lock = DeployLock::default();
+    lock.record_event_consumer("default", "ledger", true);
+    let only_shop = ["shop".to_string()];
+    assert!(
+        gates::unready_event_subscribers("shop", &only_shop, &resources, &lock, "default")
+            .is_empty()
+    );
+    // Another environment has no record.
+    assert_eq!(
+        gates::unready_event_subscribers("shop", &only_shop, &resources, &lock, "staging"),
+        ["ledger"]
+    );
+    // The subscriber in the same run is not "outside" it.
+    let both = ["shop".to_string(), "ledger".to_string()];
+    assert!(
+        gates::unready_event_subscribers(
+            "shop",
+            &both,
+            &resources,
+            &DeployLock::default(),
+            "default"
+        )
+        .is_empty()
+    );
+    // The legacy path (the fan-out) needs no consumer first.
+    let legacy = BTreeMap::from([(
+        "shop".to_string(),
+        Resources {
+            fans_out: true,
+            ..queue_publisher(&["ledger"])
+        },
+    )]);
+    assert!(
+        gates::unready_event_subscribers(
+            "shop",
+            &only_shop,
+            &legacy,
+            &DeployLock::default(),
+            "default"
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn the_event_consumer_record_follows_the_last_push() {
+    let mut lock = DeployLock::default();
+    assert!(!lock.consumes_event_queue("default", "ledger"));
+    lock.record_event_consumer("default", "ledger", true);
+    assert!(lock.consumes_event_queue("default", "ledger"));
+    lock.record_event_consumer("default", "ledger", false);
+    assert!(!lock.consumes_event_queue("default", "ledger"));
+}

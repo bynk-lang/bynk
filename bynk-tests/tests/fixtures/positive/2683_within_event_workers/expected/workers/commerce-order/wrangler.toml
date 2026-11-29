@@ -8,6 +8,14 @@ compatibility_flags = ["global_fetch_strictly_public", "nodejs_als"]
 binding = "COMMERCE_NOTIFICATIONS"
 service = "commerce-notifications"
 
+[[queues.producers]]
+binding = "__BYNK_EVQ_BYNK_EV_COMMERCE_NOTIFICATIONS_ONV1_1196D9BB"
+queue = "bynk-ev-commerce-notifications-onv1-1196d9bb"
+
+[[queues.producers]]
+binding = "__BYNK_EVQ_BYNK_EV_COMMERCE_NOTIFICATIONS_ONV2_56ED1507"
+queue = "bynk-ev-commerce-notifications-onv2-56ed1507"
+
 [[durable_objects.bindings]]
 name = "___EVENTS_FANOUT"
 class_name = "__EventsFanout"

@@ -111,6 +111,13 @@ pub enum BindingSource {
     /// environment-qualifies it). The consumer's own, named after its queue, and never seen by
     /// handlers: only the generated `queue` entry reads it.
     QueueDeadLetter { queue: String },
+    /// #3898 (slice 4a): the `[[queues.producers]]` binding through which a publisher's Worker
+    /// sends to the event queue `queue` of one subscribing service, as written (`bynk deploy`
+    /// environment-qualifies it). `signs_to` is the subscriber's context: the publisher signs its
+    /// messages under the edge key to that context, which `bynk deploy` sets, so the Worker pair
+    /// holds a key though no Service Binding joins them. Never seen by handlers: the generated
+    /// event send reads it.
+    EventQueueProducer { queue: String, signs_to: String },
     /// Standard-library P3b (#2582): the `[[analytics_engine_datasets]]`
     /// binding of an `Analytics` instance (`capability Signups = Analytics`),
     /// one dataset per instance under a derived name. Never seen by handlers:
@@ -281,6 +288,9 @@ impl BindingSource {
             ),
             Self::QueueDeadLetter { queue } => {
                 format!("the dead-letter producer binding of a queue consumer (to queue `{queue}`)")
+            }
+            Self::EventQueueProducer { queue, .. } => {
+                format!("the event producer binding of a publisher (to event queue `{queue}`)")
             }
             Self::AnalyticsDataset { capability } => {
                 format!("the Analytics Engine binding of derived capability `{capability}`")
@@ -832,7 +842,9 @@ fn declared_at(
                 };
                 (d.name.name == *capability && d.derived.is_some()).then_some(d.span)
             }),
-            BindingSource::EventsFanout { .. } | BindingSource::QueueDeadLetter { .. } => None,
+            BindingSource::EventsFanout { .. }
+            | BindingSource::QueueDeadLetter { .. }
+            | BindingSource::EventQueueProducer { .. } => None,
         }?;
         Some((parsed[i].identity_path(), span))
     })

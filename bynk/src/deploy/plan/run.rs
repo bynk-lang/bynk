@@ -217,6 +217,9 @@ pub(crate) fn record_pushed_tombstones(
         worker,
         pushed.renamed_durable_objects.iter().cloned().collect(),
     );
+    // #3898 (4a): whether it consumed an event queue, which a later `--context` push of a
+    // publisher that sends by queue reads.
+    lock.record_event_consumer(environment, worker, pushed.consumes_event_queue);
     // #3819: and the jurisdiction each hosted class's ids were minted under, which the next
     // plan compares against.
     lock.record_agent_jurisdictions(
@@ -416,6 +419,7 @@ fn deploy(
             graph: &graph,
             groups: &groups,
             lock: &lock,
+            resources: &resources,
             runner,
         },
         &selected,
