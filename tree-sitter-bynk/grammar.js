@@ -2555,7 +2555,8 @@ module.exports = grammar({
           token('html"'),
           repeat(
             choice(
-              token.immediate(prec(1, /[^"\\\n]+/)),
+              // Named, so that an editor can inject HTML into the markup between the holes.
+              alias(token.immediate(prec(1, /[^"\\\n]+/)), $.html_text),
               $.escape_sequence,
               $.string_interpolation,
             ),
