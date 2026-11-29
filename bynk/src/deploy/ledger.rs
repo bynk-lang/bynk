@@ -199,6 +199,11 @@ pub(crate) struct Environment {
     /// names any more. Additive and `default`ed, so an older ledger still reads.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(crate) event_queues: BTreeSet<String>,
+    /// #4679: the message retention, in seconds, each event queue this project made was made
+    /// with, by `default` name: 14 days, or the 1 day Workers Free allows. A queue adopted from
+    /// the account has none, its retention unknown. Additive and `default`ed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) event_queue_retention: BTreeMap<String, u64>,
     /// State-migrations S3 (#2248, #2253 review): per Worker, the agent classes
     /// whose `deleted` tombstone a successful push carried in this
     /// environment. A `removed agent` declaration stays in source (and its
@@ -1919,6 +1924,7 @@ pub(crate) mod tests {
                 "default".into(),
                 Environment {
                     event_queues: BTreeSet::new(),
+                    event_queue_retention: BTreeMap::new(),
                     retiring_edge_keys: BTreeMap::new(),
                     deleted_classes: BTreeMap::new(),
                     renamed_classes: BTreeMap::new(),
