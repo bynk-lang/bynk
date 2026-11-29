@@ -18,7 +18,7 @@ use super::edge_slots::record_edge_slots;
 use bynk_emit::emitter::workers_moves::{CANCEL_CONFIG, COMMIT_CONFIG, RECEIVE_CONFIG};
 use bynk_project::worker_moves::{Incoming, MoveVariants, Outgoing};
 
-use super::agent_move::{AGENT_MOVE_REFUSED, MOVE_OPEN, Placed};
+use super::agent_move::{AGENT_MOVE_REFUSED, AgentMove, MOVE_OPEN, Placed, record_fresh_moves};
 use super::facts::{self, Facts, Transfer};
 use super::ledger::{AgentMoveEntry, AgentMoveRecord, DeployLock};
 use super::move_apply::{
@@ -107,6 +107,10 @@ pub(crate) struct LivePusher<'a> {
     pub(crate) outgoing: BTreeMap<String, BTreeMap<String, String>>,
     pub(crate) groups: &'a GroupNames,
     pub(crate) resources: &'a BTreeMap<String, Resources>,
+    /// The run's options and its accepted-fresh moves (`--accept-fresh-agent`), so a set Worker
+    /// that receives one records it on its source as an ordinary push does (`apply_one`).
+    pub(crate) opts: &'a DeployOptions,
+    pub(crate) moves: &'a [AgentMove],
 }
 
 impl LivePusher<'_> {
@@ -203,6 +207,7 @@ impl MovePusher for LivePusher<'_> {
                 match self.resources.get(worker) {
                     Some(declared) if self.prepared.contains_key(worker) => {
                         record_worker(lock, environment, self, worker, declared);
+                        record_fresh_moves(lock, self.opts, worker, self.moves);
                     }
                     // A dissolved source keeps no member: its contexts are the receivers' now.
                     _ => lock.record_members(environment, worker, &[]),
@@ -211,6 +216,9 @@ impl MovePusher for LivePusher<'_> {
             Phase::GoLive => {
                 if let Some(declared) = self.resources.get(worker) {
                     record_worker(lock, environment, self, worker, declared);
+                    // #3565 (slice 6b): a context accepted fresh into this receiver leaves its
+                    // old data on its source, which must not read as an empty orphan.
+                    record_fresh_moves(lock, self.opts, worker, self.moves);
                 }
             }
             // A new receiver is on the account from its phase 1 on: a resume must not take it for
@@ -504,6 +512,8 @@ fn live_pusher<'a>(
         outgoing,
         groups: apply.groups,
         resources: apply.resources,
+        opts: apply.opts,
+        moves: apply.moves,
     }
 }
 
@@ -755,6 +765,8 @@ mod tests {
             outgoing: BTreeMap::new(),
             groups: &groups,
             resources: &resources,
+            opts: &DeployOptions::default(),
+            moves: &[],
         };
         let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
         assert!(!lock.is_deployed("default", "core"));
@@ -821,6 +833,8 @@ mod tests {
             outgoing: BTreeMap::new(),
             groups: &groups,
             resources: &resources,
+            opts: &DeployOptions::default(),
+            moves: &[],
         };
         for (phase, config, live) in [
             (Phase::Receive, "wrangler.receive.toml", false),

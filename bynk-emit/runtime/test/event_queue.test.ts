@@ -5,8 +5,10 @@ import { test } from "node:test";
 import {
   admitEventMessage,
   deliverEventMessage,
+  eventQueueRoute,
   eventRetryDelaySeconds,
   isD1DailyLimit,
+  qualifyEventQueue,
   secondsUntilUtcMidnight,
   type EventQueueMessage,
   type EventQueueRoute,
@@ -353,4 +355,23 @@ test("D2: admitEventMessage admits only the event's owner, under the subscriber'
   assert.ok([...w.db.held.keys()][0]!.includes("shop.ledger.OnPlaced"));
   const admin = await admitEventMessage(await signed(eventBody(), "admin-key", "shop.admin", "evt-2"), "shop.ledger.OnPlaced", QUEUE, "shop.order", w.env);
   assert.deepEqual(admin, { ok: false, reason: "unknown_sender" });
+});
+
+// #3898 (3c), #4662: the entry routes a batch by the queue's own name in the environment
+// `bynk deploy` names in `__BYNK_ENVIRONMENT`, never by a prefix. These are the vectors
+// `bynk_project::environment`'s `the_event_queue_routing_vectors_hold` checks.
+test("#4662 an event queue routes only its own name in the Worker's environment", () => {
+  const q = "bynk-ev-shop-onplaced-0123abcd";
+  const longer = "bynk-ev-shop-onplaced-0123abcd-x-89abcdef";
+  const long = "bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbb-0123abcd";
+  assert.equal(qualifyEventQueue("staging", q), "bynk-ev-shop-onplaced-0123abcd-staging");
+  assert.equal(qualifyEventQueue("staging", long), "bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-0123abcd-staging");
+  const routes = [q, longer];
+  assert.equal(eventQueueRoute(routes, longer, {}), longer);
+  assert.equal(eventQueueRoute(routes, longer, { __BYNK_ENVIRONMENT: "" }), longer);
+  assert.equal(eventQueueRoute(routes, q, undefined), q);
+  assert.equal(qualifyEventQueue("x-89abcdef", q), longer);
+  assert.equal(eventQueueRoute(routes, "bynk-ev-shop-onplaced-0123abcd-prod", { __BYNK_ENVIRONMENT: "prod" }), q);
+  assert.equal(eventQueueRoute(routes, "bynk-ev-shop-onplaced-0123abcd-prod", { __BYNK_ENVIRONMENT: "staging" }), undefined);
+  assert.equal(eventQueueRoute(routes, "bynk-ev-shop-onplaced-0123abcdx", {}), undefined);
 });

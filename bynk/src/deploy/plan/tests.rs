@@ -3942,3 +3942,33 @@ fn a_skipped_kv_drift_check_is_noted_with_both_variables() {
         "a create is the pre-flight's to refuse, not a note"
     );
 }
+
+// ---- #3898 (3c): event delivery's note ----
+
+/// A plan with an event subscriber carries the Workers Free note once; one without does not.
+#[test]
+fn a_plan_with_event_subscribers_notes_what_workers_free_allows() {
+    let order = vec!["ledger".to_string(), "order".to_string()];
+    let subscribed = project(vec![
+        (
+            "ledger",
+            Resources::default().event_queues(&["bynk-ev-shop-ledger-a-0123abcd"]),
+        ),
+        ("order", Resources::default()),
+    ]);
+    let plan =
+        plan_of(&order, &subscribed, &DeployLock::default()).noting_free_plan_event_delivery();
+    let notes = plan.account_notes();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].starts_with("bynk: note: on Workers Free"),
+        "{}",
+        notes[0]
+    );
+    let plain = project(vec![
+        ("ledger", Resources::default()),
+        ("order", Resources::default()),
+    ]);
+    let plan = plan_of(&order, &plain, &DeployLock::default()).noting_free_plan_event_delivery();
+    assert!(plan.account_notes().is_empty());
+}

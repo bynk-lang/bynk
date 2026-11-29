@@ -39,6 +39,7 @@ use bynk_driver::emsg;
 mod ai_search;
 mod container_image;
 mod d1;
+mod event_queue;
 mod hyperdrive;
 mod kv;
 mod mtls_certificate;
@@ -51,6 +52,7 @@ mod vectorize;
 pub(crate) use ai_search::*;
 pub(crate) use container_image::*;
 pub(crate) use d1::*;
+pub(crate) use event_queue::*;
 pub(crate) use hyperdrive::*;
 pub(crate) use kv::*;
 pub(crate) use mtls_certificate::*;
@@ -70,6 +72,7 @@ pub(crate) enum KindId {
     R2,
     D1,
     Queue,
+    EventQueue,
     Vectorize,
     Hyperdrive,
     RateLimit,
@@ -87,6 +90,7 @@ impl KindId {
             KindId::R2 => "R2 buckets",
             KindId::D1 => "D1 databases",
             KindId::Queue => "queues",
+            KindId::EventQueue => "event queues",
             KindId::Vectorize => "Vectorize indexes",
             KindId::Hyperdrive => "Hyperdrive configs",
             KindId::RateLimit => "rate limiters",
@@ -750,6 +754,7 @@ pub(crate) fn for_each_kind(v: &mut impl KindVisitor) {
     v.visit::<RateLimit>();
     v.slot(Slot::WorkerOrphans);
     v.visit::<Queue>();
+    v.visit::<EventQueue>();
     v.slot(Slot::Datasets);
     v.visit::<StoredSecret>();
     v.visit::<AiSearch>();
@@ -769,6 +774,7 @@ pub(crate) struct WorkerSteps<'r> {
     pub(crate) hyperdrive: Vec<HyperdriveStep<'r>>,
     pub(crate) ratelimits: Vec<RateLimitStep<'r>>,
     pub(crate) queues: Vec<QueueStep<'r>>,
+    pub(crate) event_queues: Vec<EventQueueStep<'r>>,
     pub(crate) stored_secrets: Vec<StoredSecretStep<'r>>,
     pub(crate) ai_search: Vec<AiSearchStep<'r>>,
     pub(crate) mtls_certificates: Vec<MtlsCertificateStep<'r>>,
@@ -826,6 +832,7 @@ pub(crate) fn for_each_apply_phase(v: &mut impl ApplyVisitor) {
     v.materialise::<RateLimit>();
     v.materialise::<Kv>();
     v.apply::<Queue>();
+    v.apply::<EventQueue>();
     v.slot(ApplySlot::EnvironmentBlock);
     v.slot(ApplySlot::AdoptedVectorize);
     v.slot(ApplySlot::AdoptedContainers);
@@ -1234,6 +1241,7 @@ mod tests {
                 "RateLimit",
                 "WorkerOrphans",
                 "Queue",
+                "EventQueue",
                 "Datasets",
                 "StoredSecret",
                 "AiSearch",
@@ -1283,6 +1291,7 @@ mod tests {
                 "Materialise(RateLimit)",
                 "Materialise(Kv)",
                 "Queue",
+                "EventQueue",
                 "EnvironmentBlock",
                 "AdoptedVectorize",
                 "AdoptedContainers",
@@ -1318,7 +1327,10 @@ mod tests {
                 "Vectorize",
                 "RateLimit",
                 "Queue",
-                "Queue"
+                "Queue",
+                "EventQueue",
+                "EventQueue",
+                "EventQueue"
             ],
             "{:#?}",
             guards.0

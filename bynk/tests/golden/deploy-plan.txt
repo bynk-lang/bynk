@@ -384,6 +384,124 @@ order commerce-payment-staging → commerce-orders-staging
   ]
 }
 
+# #3898: a subscriber's event queues, first deploy, --env default
+event queue create bynk-dl-shop-ledger-onplaced-e91037e4 (event dead letters)
+event queue create bynk-ev-shop-ledger-onplaced-e91037e4 (event delivery)
+deploy shop-ledger
+deploy shop-order
+order shop-ledger → shop-order
+
+# --format json, the same plan under --env default
+{
+  "environment": "default",
+  "refusals": [],
+  "warnings": [],
+  "orphans": {
+    "kv": [],
+    "workers": [],
+    "queues": []
+  },
+  "order": [
+    "shop-ledger",
+    "shop-order"
+  ],
+  "contexts": [
+    {
+      "worker": "shop-ledger",
+      "kv": [],
+      "queues": [],
+      "event_queues": [
+        {
+          "action": "create",
+          "queue": "bynk-dl-shop-ledger-onplaced-e91037e4",
+          "role": "event dead letters"
+        },
+        {
+          "action": "create",
+          "queue": "bynk-ev-shop-ledger-onplaced-e91037e4",
+          "role": "event delivery"
+        }
+      ],
+      "durable_objects": [],
+      "secrets": [],
+      "secrets_complete": true,
+      "action": "deploy",
+      "binds_to": [],
+      "foreign_services": []
+    },
+    {
+      "worker": "shop-order",
+      "kv": [],
+      "queues": [],
+      "durable_objects": [],
+      "secrets": [],
+      "secrets_complete": true,
+      "action": "deploy",
+      "binds_to": [],
+      "foreign_services": []
+    }
+  ]
+}
+
+# #3898: a subscriber's event queues, first deploy, --env staging
+event queue create bynk-dl-shop-ledger-onplaced-e91037e4-staging (event dead letters)
+event queue create bynk-ev-shop-ledger-onplaced-e91037e4-staging (event delivery)
+deploy shop-ledger-staging
+deploy shop-order-staging
+order shop-ledger-staging → shop-order-staging
+
+# --format json, the same plan under --env staging
+{
+  "environment": "staging",
+  "refusals": [],
+  "warnings": [],
+  "orphans": {
+    "kv": [],
+    "workers": [],
+    "queues": []
+  },
+  "order": [
+    "shop-ledger-staging",
+    "shop-order-staging"
+  ],
+  "contexts": [
+    {
+      "worker": "shop-ledger-staging",
+      "kv": [],
+      "queues": [],
+      "event_queues": [
+        {
+          "action": "create",
+          "queue": "bynk-dl-shop-ledger-onplaced-e91037e4-staging",
+          "role": "event dead letters"
+        },
+        {
+          "action": "create",
+          "queue": "bynk-ev-shop-ledger-onplaced-e91037e4-staging",
+          "role": "event delivery"
+        }
+      ],
+      "durable_objects": [],
+      "secrets": [],
+      "secrets_complete": true,
+      "action": "deploy",
+      "binds_to": [],
+      "foreign_services": []
+    },
+    {
+      "worker": "shop-order-staging",
+      "kv": [],
+      "queues": [],
+      "durable_objects": [],
+      "secrets": [],
+      "secrets_complete": true,
+      "action": "deploy",
+      "binds_to": [],
+      "foreign_services": []
+    }
+  ]
+}
+
 # #2037: the bare namespace, first deploy, --env default
 kv create api
 deploy api

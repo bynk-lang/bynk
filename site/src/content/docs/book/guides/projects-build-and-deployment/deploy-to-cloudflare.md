@@ -187,6 +187,37 @@ bynk: note: Cloudflare showed the queue `jobs` after 3 s
 
 A queue or Worker that was there at once prints nothing.
 
+A Worker that consumes both `jobs` and `jobs-staging` can't be deployed with
+`--env staging`. There, `jobs` is deployed as `jobs-staging`, which is the other
+queue's name, so the plan refuses the environment rather than let one
+consumer's messages reach the other. Rename one of the queues, or deploy to
+another environment.
+
+#### Event queues
+
+Each service that subscribes to an event (`from Events(E)`) has its own queue,
+and a dead-letter queue beside it. `bynk deploy` creates both before the push,
+with a 14-day message retention, and the plan shows them as event delivery's:
+
+```text
+event queue create bynk-dl-shop-ledger-onplaced-e91037e4 (event dead letters)
+event queue create bynk-ev-shop-ledger-onplaced-e91037e4 (event delivery)
+```
+
+You never name these queues: their names are reserved, so one already on the
+account is Bynk's and is adopted. Each environment has its own pair. An
+orphaned event queue is deleted only by `bynk deploy --prune --force`, because
+it may still hold events that haven't been delivered.
+
+On Workers Free, Cloudflare's Queues allowance of 10,000 operations a day caps
+event delivery at about 3,300 deliveries a day. Past it, sends fail and
+deliveries wait for 00:00 UTC, and an event queue's 24-hour retention on Free
+may then drop events. Production event workloads need Workers Paid. The plan
+and `bynk doctor` say so for every project with subscribers, since Bynk doesn't
+read your account's plan. Workers Free may also refuse the 14-day retention an
+event queue is created with, and then the deploy fails with Cloudflare's
+message.
+
 ### Durable Objects
 
 Each agent compiles to a Durable Object class, and so does the events fan-out

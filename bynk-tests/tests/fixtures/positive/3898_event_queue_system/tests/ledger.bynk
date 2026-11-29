@@ -41,6 +41,21 @@ suite shop.ledger as system {
     expect handled == 1
   }
 
+  // #4662: two subscribers whose event queue names are a name and that name plus `-…`: each
+  // delivery reaches its own service, never the one whose name is a prefix of its queue's.
+  case "a queue whose name extends another's routes to its own service" {
+    let _ <- OnPlaced_e91037e4_x.event(Placed { id: "o7", n: 1, rush: false })
+    let twin <- shop.books.count("twin:o7")
+    let plain <- shop.books.count("o7")
+    expect twin == 1
+    expect plain == 0
+    let _ <- OnPlaced.event(Placed { id: "o8", n: 1, rush: false })
+    let twin8 <- shop.books.count("twin:o8")
+    let plain8 <- shop.books.count("o8")
+    expect twin8 == 0
+    expect plain8 == 1
+  }
+
   // D5: a handler that faults is not acknowledged: its claim is released and the message is
   // retried after `retryDelay × attempts`. The case fails naming the retry, as a faulting handler
   // fails a `unit` case (expected_run.txt lists it).

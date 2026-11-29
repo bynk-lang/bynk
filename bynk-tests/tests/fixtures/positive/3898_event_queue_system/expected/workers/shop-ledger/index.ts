@@ -3,7 +3,7 @@
 
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __deserialiseEventEnvelope, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __bynkEventQueueDeliver } from "../../__bynk_runtime/queue_admit.js";
+import { __bynkEventQueueDeliver, __bynkEventQueueRoute } from "../../__bynk_runtime/queue_admit.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -52,6 +52,13 @@ export default {
               await surface.OnPlaced(__r_payload.value, __r_envelope.value);
               return new globalThis.Response(null, { status: 204 });
             }
+            case "OnPlaced_e91037e4_x": {
+              __route = "event OnPlaced_e91037e4_x";
+              const __r_payload = handlers.__deserialise_Placed(payload, "$.payload");
+              if (__r_payload.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_payload.error)), { status: 400, headers: { "content-type": "application/json" } });
+              await surface.OnPlaced_e91037e4_x(__r_payload.value, __r_envelope.value);
+              return new globalThis.Response(null, { status: 204 });
+            }
             case "OnRush": {
               __route = "event OnRush";
               const __r_payload = handlers.__deserialise_Placed(payload, "$.payload");
@@ -77,13 +84,20 @@ export default {
   async queue(batch: { readonly queue: string; readonly messages: ReadonlyArray<{ readonly body: unknown; readonly attempts: number; readonly timestamp: globalThis.Date; ack(): void; retry(): void }> }, env: Env, ctx?: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<void> {
     return __enterTrace(async () => {
       const surface = compose(env);
-      if (batch.queue === "bynk-ev-shop-ledger-onplaced-e91037e4" || batch.queue.startsWith("bynk-ev-shop-ledger-onplaced-e91037e4-")) {
+      const __ev = __bynkEventQueueRoute(["bynk-ev-shop-ledger-onplaced-e91037e4", "bynk-ev-shop-ledger-onplaced-e91037e4-x-5c6ab29c", "bynk-ev-shop-ledger-onrush-dc06ce69"], batch.queue, env as unknown);
+      if (__ev === "bynk-ev-shop-ledger-onplaced-e91037e4") {
         for (const msg of batch.messages) {
           await __bynkEventQueueDeliver(msg, batch.queue, { subscriber: "shop.ledger.OnPlaced", event: "Placed", owner: "shop.order", deadLetter: "__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONPLACED_E91037E4" }, env as unknown, (e: unknown) => __bynkReportFault(ctx, e), (p: __JsonValue) => handlers.__deserialise_Placed(p, "$.payload"), (payload: unknown, envelope: unknown) => surface.OnPlaced(payload, envelope));
         }
         return;
       }
-      if (batch.queue === "bynk-ev-shop-ledger-onrush-dc06ce69" || batch.queue.startsWith("bynk-ev-shop-ledger-onrush-dc06ce69-")) {
+      if (__ev === "bynk-ev-shop-ledger-onplaced-e91037e4-x-5c6ab29c") {
+        for (const msg of batch.messages) {
+          await __bynkEventQueueDeliver(msg, batch.queue, { subscriber: "shop.ledger.OnPlaced_e91037e4_x", event: "Placed", owner: "shop.order", deadLetter: "__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONPLACED_E91037E4_X_5C6AB29C" }, env as unknown, (e: unknown) => __bynkReportFault(ctx, e), (p: __JsonValue) => handlers.__deserialise_Placed(p, "$.payload"), (payload: unknown, envelope: unknown) => surface.OnPlaced_e91037e4_x(payload, envelope));
+        }
+        return;
+      }
+      if (__ev === "bynk-ev-shop-ledger-onrush-dc06ce69") {
         for (const msg of batch.messages) {
           await __bynkEventQueueDeliver(msg, batch.queue, { subscriber: "shop.ledger.OnRush", event: "Placed", owner: "shop.order", deadLetter: "__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONRUSH_DC06CE69" }, env as unknown, (e: unknown) => __bynkReportFault(ctx, e), (p: __JsonValue) => handlers.__deserialise_Placed(p, "$.payload"), (payload: unknown, envelope: unknown) => surface.OnRush(payload, envelope));
         }

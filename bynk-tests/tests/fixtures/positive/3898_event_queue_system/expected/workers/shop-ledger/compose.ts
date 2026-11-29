@@ -8,6 +8,7 @@ import * as handlers from "./handlers.js";
 export interface Env {
   SHOP_BOOKS: __ServiceBinding;
   __BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONPLACED_E91037E4: __QueueProducer;
+  __BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONPLACED_E91037E4_X_5C6AB29C: __QueueProducer;
   __BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONRUSH_DC06CE69: __QueueProducer;
   D1_IDEMPOTENCY: __D1Database;
 }
@@ -17,6 +18,9 @@ export function compose(env: Env) {
   return {
     async OnPlaced(payload: unknown, envelope: unknown) {
       return handlers.OnPlaced.event(payload as any, deps);
+    },
+    async OnPlaced_e91037e4_x(payload: unknown, envelope: unknown) {
+      return handlers.OnPlaced_e91037e4_x.event(payload as any, deps);
     },
     async OnRush(payload: unknown, envelope: unknown) {
       return handlers.OnRush.event(payload as any, deps);

@@ -18,3 +18,13 @@ service OnRush from Events(Placed { rush: true, .. }) {
     let _ <- shop.books.bump("rush:\(e.id)")
   }
 }
+
+// #4662: this service's event queue name starts with `OnPlaced`'s followed by `-`
+// (`bynk-ev-shop-ledger-onplaced-e91037e4-…`, the hash being `OnPlaced`'s), so a prefix match
+// would route its batches to `OnPlaced`. The entry routes each queue's exact name, so each
+// delivery reaches its own service.
+service OnPlaced_e91037e4_x from Events(Placed) {
+  on event(e: Placed) -> Effect[()] {
+    let _ <- shop.books.bump("twin:\(e.id)")
+  }
+}

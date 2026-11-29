@@ -27,6 +27,13 @@ export const OnRush = {
   },
 };
 
+export const OnPlaced_e91037e4_x = {
+  async event(e: Placed, deps: { env: { SHOP_BOOKS: __ServiceBinding } }): globalThis.Promise<void> {
+    const __r0 = await __callService(deps.env.SHOP_BOOKS, "bump", `twin:${String(e.id)}` as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "shop.ledger", "308142bf7f7e6f2e", deps.env, "shop.books");
+    return undefined;
+  },
+};
+
 export function __serialise_Placed(value: shop_order.Placed): __JsonValue {
   return {
     id: value.id as __JsonValue,

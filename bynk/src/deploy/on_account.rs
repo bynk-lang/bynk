@@ -157,7 +157,8 @@ impl Listings for RestListings {
             KindId::Kv => self.paged("/storage/kv/namespaces?per_page=100", "title"),
             KindId::R2 => self.buckets(jurisdiction),
             KindId::D1 => self.paged("/d1/database?per_page=100", "name"),
-            KindId::Queue => self.paged("/queues", "queue_name"),
+            // #3898 (3c): event queues are queues; their kind lists through `Queue`'s listing.
+            KindId::Queue | KindId::EventQueue => self.paged("/queues", "queue_name"),
             KindId::Vectorize => self.paged("/vectorize/v2/indexes", "name"),
             // Neither a Hyperdrive config's name nor a rate limiter's id is checked against the
             // account, nor anything linked or adopted: the plan never asks.
