@@ -14,7 +14,7 @@ summary: How slice 4 of typed HTML answers a page from an `HttpResult`, what it 
 
 **Decision B — parity with `Raw` for caching, no policy of its own.** A page on a `GET` route carries the weak `ETag` a `Raw` body does, within the same size bound, and none on any other method, and a `PageError` carries none. Neither sets `Cache-Control`. A route's `@cache` is the only way a response becomes cacheable, as for every body type, and `scope: public` on a route guarded by a credentialed actor is already `bynk.http.cache_public_authenticated` whatever the body is. A credentialed route's response is `private` by default and an `EdgeCache` context's is `no-store`, from the layers that already do so. A test pins that a page without `@cache` is not shared-cacheable.
 
-**Decision C — its own diagnostic for a status that is not an error.** `PageError(200, …)` and `PageError(Ok, …)` are `bynk.http.page_error_status`, with its own explanation, not a reuse of the `RawError` code, so a message and a fix can name `PageError`. The status resolves at compile time, as `RawError`'s does.
+**Decision C — its own diagnostic for a status that is not an error.** `PageError(200, …)` and `PageError(NoContent, …)` (a name that is not a 4xx or 5xx) are `bynk.http.page_error_status`, with its own explanation, not a reuse of the `RawError` code, so a message and a fix can name `PageError`. The status resolves at compile time, as `RawError`'s does.
 
 **Decision D — a client sees text.** The typed client returns a page's body as text, as for `Raw` (ADR 0850), and the OpenAPI document lists a page as `text/html` with a string schema.
 

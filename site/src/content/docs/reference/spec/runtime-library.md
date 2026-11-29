@@ -71,7 +71,9 @@ codec runs), `RawTagged` (a `Raw` body plus the entity tag sent as its
 `ETag`), and `RawStreamed` (#2623: a `Stream[Bytes]` body written chunk by chunk
 as it is pulled, with no `ETag` whatever `opts.weakEtag` says, since its bytes
 can't be hashed without buffering them). `RawCreated` writes a `Raw` body at `201`, with no `ETag` whatever
-`opts.weakEtag` says, and `RawError` one at an author-chosen 4xx/5xx status. See
+`opts.weakEtag` says, and `RawError` one at an author-chosen 4xx/5xx status. `Page` (#3927,
+experimental) writes an `Html` body at `200` as `text/html; charset=utf-8`, with `Raw`'s weak `ETag` rule,
+and `PageError` one at an author-chosen 4xx/5xx status, with no `ETag`; neither sets a `Cache-Control`. See
 the [HTTP reference](/reference/http/) for the full table.
 The runtime maps each variant to an HTTP response:
 
