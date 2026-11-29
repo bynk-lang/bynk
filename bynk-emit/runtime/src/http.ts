@@ -3225,12 +3225,20 @@ function cookiePrefix(name: string): string {
   return "";
 }
 
-/** #4669: whether an upstream `Set-Cookie` would replace one of the proxy's own cookies, `own`.
- *  Names compare as a browser compares them, exactly, once a `__Host-` or `__Secure-` prefix
- *  (in any case) is set aside, so `__Host-session` and `session` collide with `session`. */
+/** #4669: whether an upstream `Set-Cookie` could replace one of the proxy's own cookies, `own`.
+ *  Names are compared exactly once a `__Host-` or `__Secure-` prefix (in any case) is set aside, so
+ *  `__Host-session` and `session` collide with `session`. A browser keeps those apart, so this
+ *  over-approximates on purpose: it errs towards dropping, and covers a server that reads either
+ *  name. A nameless cookie (`=sid=evil`, or no `=` at all) always collides: RFC 6265bis §5.6
+ *  stores it with an empty name and sends it back as its bare value, so the server reads it as
+ *  whatever name that value starts with, one of `own` included. */
 export function collidesWithOwnCookie(cookie: string, own: readonly string[]): boolean {
   const bare = (name: string) => name.slice(cookiePrefix(name).length);
-  const name = bare(cookie.split(";")[0]!.split("=")[0]!.trim());
+  const pair = cookie.split(";")[0]!;
+  const at = pair.indexOf("=");
+  const raw = at < 0 ? "" : pair.slice(0, at).trim();
+  if (raw === "") return true;
+  const name = bare(raw);
   return own.some((o) => bare(o) === name);
 }
 

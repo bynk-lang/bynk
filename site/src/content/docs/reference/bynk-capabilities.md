@@ -691,11 +691,14 @@ The `Forwarded` that `forward` returns is what the route passes on:
 
   So an upstream can never replace a visitor's session or a cookie the program reads.
 
-  Names compare as a browser compares them, exactly, once a `__Host-` or `__Secure-` prefix (in any case) is set aside, so
-  `session`, `__Host-session` and `__SECURE-session` all collide with `__Host-session`. Every
-  `SignedCookie` actor and `cookies` record in the program counts, since Workers may share a
-  host. A cookie written from a plain `Cookie { name, value }` literal, in no record, isn't
-  known to the compiler, so choose such names so an upstream won't use them.
+  Names are compared exactly once a `__Host-` or `__Secure-` prefix (in any case) is set aside,
+  so `session`, `__Host-session` and `__SECURE-session` all collide with `__Host-session`. A
+  browser keeps those apart; the comparison errs towards dropping on purpose, for a server that
+  reads either name. A nameless cookie (`=session=evil`, or one with no `=`) is always dropped,
+  since a browser sends it back as its bare value, which the server reads as whatever name it
+  starts with. Every `SignedCookie` actor and `cookies` record in the program counts, since
+  Workers may share a host. A cookie written from a plain `Cookie { name, value }` literal, in
+  no record, isn't known to the compiler, so choose such names so an upstream won't use them.
 
 ### Log levels and structured fields
 
