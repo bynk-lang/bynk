@@ -22,9 +22,9 @@ order commerce-payment → commerce-orders
 
 # several contexts, already live — a re-run re-pushes
 kv reuse commerce-payment
-secret set BYNK_CALL_FROM_COMMERCE__ORDERS (managed)
+secret set if absent or re-keyed BYNK_CALL_FROM_COMMERCE__ORDERS (managed)
 redeploy commerce-payment
-secret set BYNK_CALL_TO_COMMERCE__PAYMENT (managed)
+secret set if absent or re-keyed BYNK_CALL_TO_COMMERCE__PAYMENT (managed)
 redeploy commerce-orders
 order commerce-payment → commerce-orders
 
