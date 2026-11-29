@@ -86,3 +86,40 @@ test("a key that cannot be a header value is refused as Invalid without printing
     assert.ok(!JSON.stringify(out).includes("injected") && !JSON.stringify(out).includes("has space"));
   }
 });
+
+test("a header the caller set wins over the key", async () => {
+  const r = recorder();
+  await __call(
+    { baseUrl: "https://api.example.com", fetch: r.fetch, apiKeys: { Client: KEY } },
+    { headers: { authorization: "Bearer user-token" } },
+    defaultForm,
+    build,
+  );
+  assert.equal(r.seen[0].get("authorization"), "Bearer user-token");
+  const n = recorder();
+  await __call({ baseUrl: "https://api.example.com", fetch: n.fetch, headers: { "x-api-key": "mine" }, apiKeys: { Client: KEY } }, undefined, namedForm, build);
+  assert.equal(n.seen[0].get("x-api-key"), "mine");
+});
+
+test("a route with two ApiKey actors sends the first one that has a key, in declared order", async () => {
+  const route = {
+    method: "GET",
+    path: "/things",
+    replies: reply,
+    apiKeys: [{ actor: "Client" }, { actor: "Robot", header: "x-robot-key" }],
+  };
+  const both = recorder();
+  await __call({ baseUrl: "https://api.example.com", fetch: both.fetch, apiKeys: { Robot: "r".repeat(20), Client: KEY } }, undefined, route, build);
+  assert.equal(both.seen[0].get("authorization"), `Bearer ${KEY}`);
+  assert.equal(both.seen[0].get("x-robot-key"), null);
+  const robotOnly = recorder();
+  await __call({ baseUrl: "https://api.example.com", fetch: robotOnly.fetch, apiKeys: { Robot: "r".repeat(20) } }, undefined, route, build);
+  assert.equal(robotOnly.seen[0].get("x-robot-key"), "r".repeat(20));
+  assert.equal(robotOnly.seen[0].get("authorization"), null);
+  const remote = recorder();
+  await assert.rejects(
+    () => __call({ baseUrl: "http://api.example.com", fetch: remote.fetch, apiKeys: { Robot: "r".repeat(20) } }, undefined, route, build),
+    CleartextCredential,
+  );
+  assert.deepEqual(remote.seen, []);
+});

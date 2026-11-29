@@ -1182,7 +1182,8 @@ function __apiKeyHeaders(route: __Route): readonly string[] {
 }
 
 /**
- * Sets the key of the first of the route's `ApiKey` actors that `options.apiKeys` names. A key is visible
+ * Sets the key of the first of the route's `ApiKey` actors that `options.apiKeys` names, unless the caller
+ * already set that header. A key is visible
  * ASCII with no space (every base62 key is); anything else is refused before it reaches `Headers`, whose
  * own error would quote it.
  */
@@ -1190,6 +1191,9 @@ async function __setApiKey(options: ClientOptions, route: __Route, headers: glob
   for (const actor of route.apiKeys ?? []) {
     const source = options.apiKeys?.[actor.actor];
     if (source === undefined) continue;
+    // A header the caller set (options, `init` or a typed record) wins, as any per-call setting does: a
+    // sum route's `Authorization` may be a user's token, which the key must not replace.
+    if ((headers.get(actor.header ?? "authorization") ?? "") !== "") return;
     const key = typeof source === "function" ? await source() : source;
     if (typeof key !== "string" || !/^[\x21-\x7e]+$/.test(key)) throw new __BadApiKey(actor.actor);
     if (actor.header === undefined) headers.set("authorization", `Bearer ${key}`);
