@@ -97,7 +97,7 @@ mod tests {
         let at = src.find("unsafe").unwrap() + 2;
         let h = unsafe_hover_at(src, at).expect("a hover");
         assert!(
-            h.contains("Reason given: *rendered by our own markdown*"),
+            h.contains("Reason given: `rendered by our own markdown`"),
             "{h}"
         );
     }
