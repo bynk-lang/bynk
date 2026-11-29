@@ -488,11 +488,8 @@ pub(crate) fn unlimited_warning(handler: &Handler, table: &UnitTable) -> Option<
     }
     let seam = api_key_seam_for(handler, &table.actors).or_else(|| {
         crate::actors::sum_members_for(handler, &table.actors)?
-            .into_iter()
-            .find_map(|m| match m.seam {
-                crate::actors::SumMemberSeam::ApiKey(s) => Some(s),
-                _ => None,
-            })
+            .iter()
+            .find_map(|m| m.api_key().cloned())
     })?;
     let by = handler.by_clause.as_ref()?;
     let limited = crate::http_rate_limit::route_rate_limit(handler, table)

@@ -371,12 +371,9 @@ fn sum_bearer_arm(
 fn bearer_key_prefixes(members: &[bynk_check::actors::SumMember]) -> Vec<String> {
     members
         .iter()
-        .filter_map(|m| match &m.seam {
-            bynk_check::actors::SumMemberSeam::ApiKey(s) if s.header.is_none() => {
-                Some(format!("Bearer {}_", s.prefix))
-            }
-            _ => None,
-        })
+        .filter_map(|m| m.api_key())
+        .filter(|s| s.header.is_none())
+        .map(|s| ["Bearer ", &s.prefix, "_"].concat())
         .collect()
 }
 

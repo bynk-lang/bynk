@@ -1252,6 +1252,18 @@ pub enum SumMemberSeam {
 }
 
 impl SumMember {
+    /// #3939 (slice 4): the member's `ApiKey` seam, if it is an `ApiKey` member.
+    pub fn api_key(&self) -> Option<&crate::api_key::ApiKeySeam> {
+        match &self.seam {
+            SumMemberSeam::ApiKey(s) => Some(s),
+            SumMemberSeam::None
+            | SumMemberSeam::Bearer { .. }
+            | SumMemberSeam::Signature(_)
+            | SumMemberSeam::Oidc(_)
+            | SumMemberSeam::SignedCookie(_) => None,
+        }
+    }
+
     /// Whether resolving this member needs the raw request body read.
     pub fn needs_body(&self) -> bool {
         matches!(self.seam, SumMemberSeam::Signature(_))

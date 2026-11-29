@@ -234,14 +234,12 @@ pub(super) fn build_cors_services(
             // each `ApiKey` sum member's.
             for r in &routes {
                 let members = bynk_check::actors::sum_members_for(&r.handler, &table.actors);
-                let seams =
-                    r.api_key
-                        .iter()
-                        .cloned()
-                        .chain(members.into_iter().flatten().filter_map(|m| match m.seam {
-                            bynk_check::actors::SumMemberSeam::ApiKey(s) => Some(s),
-                            _ => None,
-                        }));
+                let seams = r.api_key.iter().cloned().chain(
+                    members
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|m| m.api_key().cloned()),
+                );
                 for seam in seams {
                     let header = seam.consumed_header();
                     if !hs.contains(&header) {
