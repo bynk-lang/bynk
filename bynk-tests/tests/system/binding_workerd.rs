@@ -35,6 +35,22 @@ mod wrangler;
 
 use std::fs;
 use std::io::{Read, Write};
+
+/// #4578: a socket `read` may return `ErrorKind::Interrupted` (`EINTR`) when a signal arrives while it
+/// waits, which says nothing about the connection. `read_some` reads again, as `Read::read_to_end` and
+/// `read_exact` do, so a signal under load is not taken for the peer closing or for a failure.
+trait ReadSome: Read {
+    fn read_some(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            match self.read(buf) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                other => return other,
+            }
+        }
+    }
+}
+
+impl<R: Read + ?Sized> ReadSome for R {}
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -1866,7 +1882,7 @@ fn upstream() -> u16 {
             std::thread::spawn(move || {
                 let mut stream = stream;
                 let mut buf = [0u8; 4096];
-                let n = stream.read(&mut buf).unwrap_or(0);
+                let n = stream.read_some(&mut buf).unwrap_or(0);
                 let head = String::from_utf8_lossy(&buf[..n]);
                 let path = head.split_whitespace().nth(1).unwrap_or("/");
                 let reply = match path {
@@ -1976,7 +1992,7 @@ fn bytes_upstream() -> u16 {
                     if let Some(i) = got.windows(4).position(|w| w == b"\r\n\r\n") {
                         break i + 4;
                     }
-                    match stream.read(&mut buf) {
+                    match stream.read_some(&mut buf) {
                         Ok(0) | Err(_) => return,
                         Ok(n) => got.extend_from_slice(&buf[..n]),
                     }
@@ -1992,7 +2008,7 @@ fn bytes_upstream() -> u16 {
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(0);
                 while got.len() < split + length {
-                    match stream.read(&mut buf) {
+                    match stream.read_some(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => got.extend_from_slice(&buf[..n]),
                     }
@@ -2051,7 +2067,7 @@ fn streams_upstream() -> u16 {
                 let mut got = Vec::new();
                 let fill = |got: &mut Vec<u8>, stream: &mut std::net::TcpStream| -> bool {
                     let mut buf = [0u8; 4096];
-                    match stream.read(&mut buf) {
+                    match stream.read_some(&mut buf) {
                         Ok(0) | Err(_) => false,
                         Ok(n) => {
                             got.extend_from_slice(&buf[..n]);
@@ -3179,7 +3195,7 @@ fn get_then_hang_up(port: u16, path: &str, needle: &str) -> Result<(), String> {
     let mut seen = Vec::new();
     let mut buf = [0u8; 512];
     while !String::from_utf8_lossy(&seen).contains(needle) {
-        let n = stream.read(&mut buf).map_err(|e| e.to_string())?;
+        let n = stream.read_some(&mut buf).map_err(|e| e.to_string())?;
         if n == 0 {
             return Err(format!(
                 "closed before {needle:?}: {:?}",

@@ -6,6 +6,22 @@
 //! path the program didn't name. Each check names the decision or §8 row it holds.
 
 use std::io::{Read, Write};
+
+/// #4578: a socket `read` may return `ErrorKind::Interrupted` (`EINTR`) when a signal arrives while it
+/// waits, which says nothing about the connection. `read_some` reads again, as `Read::read_to_end` and
+/// `read_exact` do, so a signal under load is not taken for the peer closing or for a failure.
+trait ReadSome: Read {
+    fn read_some(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            match self.read(buf) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                other => return other,
+            }
+        }
+    }
+}
+
+impl<R: Read + ?Sized> ReadSome for R {}
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -26,7 +42,7 @@ fn read_body(stream: &mut std::net::TcpStream, head: &str, mut rest: Vec<u8>) ->
     let mut buf = [0u8; 4096];
     if let Some(len) = header_of(head, "content-length").and_then(|l| l.parse::<usize>().ok()) {
         while rest.len() < len {
-            match stream.read(&mut buf) {
+            match stream.read_some(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => rest.extend_from_slice(&buf[..n]),
             }
@@ -36,7 +52,7 @@ fn read_body(stream: &mut std::net::TcpStream, head: &str, mut rest: Vec<u8>) ->
     }
     if header_of(head, "transfer-encoding").is_some_and(|t| t.eq_ignore_ascii_case("chunked")) {
         while !rest.windows(5).any(|w| w == b"0\r\n\r\n") {
-            match stream.read(&mut buf) {
+            match stream.read_some(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => rest.extend_from_slice(&buf[..n]),
             }
@@ -69,7 +85,7 @@ fn read_request(stream: &mut std::net::TcpStream) -> Option<(String, Vec<u8>)> {
         if let Some(i) = got.windows(4).position(|w| w == b"\r\n\r\n") {
             break i + 4;
         }
-        match stream.read(&mut buf) {
+        match stream.read_some(&mut buf) {
             Ok(0) | Err(_) => return None,
             Ok(n) => got.extend_from_slice(&buf[..n]),
         }
@@ -138,7 +154,7 @@ fn upstream(seen: Seen) -> u16 {
                     // #4669: a cookie named like the proxy's own session, `__Host-sid`, with its prefix set aside, and one that isn't.
                     "/v1/owned" => (
                         "200 OK",
-                        "content-type: text/plain\r\nset-cookie: sid=evil; Path=/v1\r\nset-cookie: kept=1; Path=/v1\r\n".into(),
+                        "content-type: text/plain\r\nset-cookie: sid=evil; Path=/v1\r\nset-cookie: theme=evil; Path=/v1\r\nset-cookie: kept=1; Path=/v1\r\n".into(),
                         "owned".into(),
                     ),
                     "/v1/loc" => ("302 Found", "location: /v1/y?a=1#f\r\n".into(), String::new()),
@@ -300,6 +316,8 @@ type UserId = String where NonEmpty
 
 actor User {{ auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }}
 
+type Prefs = {{ theme: String = \"light\" }}
+
 actor Member {{ auth = SignedCookie(secret = \"SESSION_KEY\", ttl = 1.hour, cookie = \"__Host-sid\"), identity = UserId }}
 
 capability Pages = Upstream @origin(\"http://127.0.0.1:{upstream}\") @timeout(2.seconds)
@@ -309,6 +327,10 @@ capability Shop = Upstream @origin(\"http://127.0.0.1:{upstream}\") @timeout(2.s
 service proxy from http {{
 \ton GET(\"/ready\") () -> Effect[HttpResult[String]] by Visitor {{
 \t\tOk(\"ready\")
+\t}}
+
+\ton GET(\"/prefs\") (cookies: Prefs) -> Effect[HttpResult[String]] by Visitor {{
+\t\tOk(cookies.theme)
 \t}}
 
 \ton GET(\"/blog\") () -> Effect[HttpResult[String]] by Visitor {{
@@ -411,12 +433,13 @@ fn answers(f: &mut Vec<String>, port: u16, up: u16) {
     );
     check(
         f,
-        "§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session is dropped; another is kept",
+        "§8 Set-Cookie scoping (#4669, #4670): an upstream cookie named like the proxy's own session, or a field of its cookies record, is dropped; another is kept",
         send(port, "GET", "/shop/owned", none, ""),
         &|a| {
             a.status == 200
                 && a.header("set-cookie").as_deref() == Some("kept=1; Path=/shop")
                 && !a.head.contains("sid=")
+                && !a.head.contains("theme=")
         },
     );
     check(

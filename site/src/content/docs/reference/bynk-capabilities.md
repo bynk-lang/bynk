@@ -624,8 +624,15 @@ custom headers) passes as received, with these exceptions, compared case-insensi
 | Added: `x-forwarded-for` | The client's address as the platform reports it (`CF-Connecting-IP` on Workers, which the edge sets). On a platform that reports none, and with `@forwardedFor(false)`, it is left out. |
 | Added: `x-forwarded-proto`, `x-forwarded-host` | The scheme and host the client used. |
 
-On Workers the platform consumes a client's `Connection` header before the Worker runs, so the
-names it lists can't be seen there and pass as end-to-end headers.
+Cloudflare's edge and workerd both consume a client's `Connection` header before the Worker
+runs, so the names it lists can't be seen there and are forwarded as end-to-end headers. Don't
+rely on `Connection` to keep a header from the upstream.
+
+On Workers, two things are the platform's own, which the live checks confirmed:
+- a client's `cf-connecting-ip` is refused by Cloudflare's edge (a `403`, error 1000) before
+  the Worker runs, so `X-Forwarded-For` is always the address the edge saw;
+- `cf-ipcountry` and the other `cf-*` headers an upstream receives are set by the platform on
+  the subrequest, never a client's.
 
 The method passes, `GET` and `HEAD` without a body; any other method's body streams to the
 upstream unread. A redirect is returned, never followed. A response head that doesn't arrive
@@ -683,18 +690,22 @@ The `Forwarded` that `forward` returns is what the route passes on:
   path isn't `/`, which happens under any mount but the root.
 
   A kept cookie lands on the proxy's own host, so it shares a namespace with the proxy's own
-  cookies. An upstream cookie named like one of the program's `SignedCookie` sessions (its
-  `cookie`, `__Host-session` by default) is therefore dropped and logged without its value, so
-  an upstream can never replace a visitor's session or sign them out. Names are compared
-  exactly once a `__Host-` or `__Secure-` prefix (in any case) is set aside, so `session`,
-  `__Host-session` and `__SECURE-session` all collide with `__Host-session`. A browser keeps
-  those apart; the comparison errs towards dropping on purpose, for a server that reads either
-  name. A nameless cookie (`=session=evil`, or one with no `=`) is always dropped, since a
-  browser sends it back as its bare value, which the server reads as whatever name it starts
-  with. Every
-  `SignedCookie` actor in the program counts, since Workers may share a host. A cookie the
-  program writes itself from a record ([typed cookie writes](/reference/http/#typed-cookie-write))
-  isn't protected yet: choose names an upstream won't use.
+  cookies. An upstream cookie is therefore dropped, and logged without its value, when it is
+  named like one the program owns:
+  - a `SignedCookie` session (the actor's `cookie`, `__Host-session` by default);
+  - a field of a handler's [`cookies` record](/reference/http/#typed-cookie-write), under its
+    wire name, which is what a typed cookie write sets and the router reads.
+
+  So an upstream can never replace a visitor's session or a cookie the program reads.
+
+  Names are compared exactly once a `__Host-` or `__Secure-` prefix (in any case) is set aside,
+  so `session`, `__Host-session` and `__SECURE-session` all collide with `__Host-session`. A
+  browser keeps those apart; the comparison errs towards dropping on purpose, for a server that
+  reads either name. A nameless cookie (`=session=evil`, or one with no `=`) is always dropped,
+  since a browser sends it back as its bare value, which the server reads as whatever name it
+  starts with. Every `SignedCookie` actor and `cookies` record in the program counts, since
+  Workers may share a host. A cookie written from a plain `Cookie { name, value }` literal, in
+  no record, isn't known to the compiler, so choose such names so an upstream won't use them.
 
 ### Log levels and structured fields
 

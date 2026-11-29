@@ -2931,8 +2931,9 @@ export interface UpstreamConfig {
   readonly propagateTrace?: boolean;
   /** D14: whether the upstream's `Set-Cookie`s are kept, re-scoped (`@responseCookies`, off by default). */
   readonly responseCookies?: boolean;
-  /** #4669: the cookies the proxy sets itself (its `SignedCookie` actors'), which an upstream's
-   *  `Set-Cookie` never replaces: one of these names is dropped. */
+  /** #4669, #4670: the cookies the proxy owns (its `SignedCookie` actors', and every field of a
+   *  handler's `cookies` record), which an upstream's `Set-Cookie` never replaces: one of these
+   *  names is dropped. */
   readonly ownCookies?: readonly string[];
   /** D14: the request header the platform reports the client's address in, which a client can't
    *  set (`cf-connecting-ip` on Workers). Without one no `X-Forwarded-For` is sent. */

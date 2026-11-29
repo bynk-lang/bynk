@@ -6,6 +6,7 @@ import { __bynkEq } from "../__bynk_runtime/equality.js";
 import { __forwardedOf, __testInboundRequest, __upstreamDouble } from "../__bynk_runtime/http.js";
 import * as __ns_demo from "./../demo.js";
 import * as __ns_bynk from "./../bynk.js";
+import * as __ns_shared from "./../shared.js";
 
 <<bynk-shared: testing/expectation>>
 class __Stub_Pages {
@@ -22,6 +23,8 @@ class __Stub_Pages {
   async exchange(sent: __ns_bynk.UpstreamRequest): globalThis.Promise<Result<__ns_bynk.Forwarded, __ns_bynk.UpstreamError>> {
     const { UserId } = __ns_demo;
     type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
     type ApiKeyId = __ns_bynk.ApiKeyId;
     type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
@@ -197,13 +200,15 @@ class __Stub_Shop {
   }
 
   __applies(op: string): boolean {
-    if (op === "exchange") return this.__case === "D16: a base matches on a segment boundary: /v1/y comes back as /shop/y, /v1beta/x stays the upstream's" || this.__case === "D16: a root mount rewrites with an empty mount, never `//`" || this.__case === "§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session, with or without its __Host- prefix, is dropped, another kept" || this.__case === "§8 Set-Cookie scoping (D14, D16): Domain is removed and Path mapped onto the mount" || this.__case === "§8 Set-Cookie scoping: a Path outside the base is dropped" || this.__case === "§8 Set-Cookie scoping: a __Host- cookie is kept under a root mount and dropped under any other";
+    if (op === "exchange") return this.__case === "D16: a base matches on a segment boundary: /v1/y comes back as /shop/y, /v1beta/x stays the upstream's" || this.__case === "D16: a root mount rewrites with an empty mount, never `//`" || this.__case === "§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session, with or without its __Host- prefix, is dropped, another kept" || this.__case === "§8 Set-Cookie scoping (#4670): an upstream cookie named like a field of the program's cookies record is dropped" || this.__case === "§8 Set-Cookie scoping (D14, D16): Domain is removed and Path mapped onto the mount" || this.__case === "§8 Set-Cookie scoping: a Path outside the base is dropped" || this.__case === "§8 Set-Cookie scoping: a __Host- cookie is kept under a root mount and dropped under any other";
     return true;
   }
 
   async exchange(sent: __ns_bynk.UpstreamRequest): globalThis.Promise<Result<__ns_bynk.Forwarded, __ns_bynk.UpstreamError>> {
     const { UserId } = __ns_demo;
     type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
     type ApiKeyId = __ns_bynk.ApiKeyId;
     type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
@@ -502,6 +507,37 @@ class __Stub_Shop {
         }
       })()));
     }
+    if (this.__case === "§8 Set-Cookie scoping (#4670): an upstream cookie named like a field of the program's cookies record is dropped") {
+      function located(r: PassThrough): Option<string> {
+        switch (r.tag) {
+          case "Forward": {
+            const f = r.response;
+            return f.header("location");
+          }
+          case "Respond": {
+            return None;
+          }
+        }
+        throw new globalThis.Error("non-exhaustive match");
+      }
+      function cookies(r: PassThrough): Option<string> {
+        switch (r.tag) {
+          case "Forward": {
+            const f = r.response;
+            return f.header("set-cookie");
+          }
+          case "Respond": {
+            return None;
+          }
+        }
+        throw new globalThis.Error("non-exhaustive match");
+      }
+      return Ok(__forwardedOf(200, ["set-cookie: theme=evil; Path=/", "set-cookie: basket=9; Path=/", "set-cookie: theirs=1; Path=/"], (async function* () {
+        for (const __e of [new globalThis.TextEncoder().encode("ok")]) {
+          yield __e;
+        }
+      })()));
+    }
     throw new globalThis.Error("bynk: no stub clause matched for Shop.exchange");
   }
 }
@@ -521,15 +557,17 @@ function __bynkTest_Upstream(config: Parameters<typeof __upstreamDouble>[0] = { 
 }
 
 function __makeTestDeps(__case?: string) {
-  return { Pages: __bynkOverlay(__bynkTest_Pages({ origin: "https://upstream.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, responseCookies: false, clientIpHeader: "cf-connecting-ip", ownCookies: ["__Host-sid"] }), new __Stub_Pages(__case), "Pages") as __ns_demo.Pages, Shop: __bynkOverlay(__bynkTest_Shop({ origin: "https://shop.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, responseCookies: true, clientIpHeader: "cf-connecting-ip", ownCookies: ["__Host-sid"] }), new __Stub_Shop(__case), "Shop") as __ns_demo.Shop, Upstream: __bynkTest_Upstream(), __session: { Member: { secret: "Ynluay10ZXN0LXNlc3Npb24ta2V5LTAxMjM0NTY3ODk" } } };
+  return { Pages: __bynkOverlay(__bynkTest_Pages({ origin: "https://upstream.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, responseCookies: false, clientIpHeader: "cf-connecting-ip", ownCookies: ["__Host-basket", "__Host-sid", "theme"] }), new __Stub_Pages(__case), "Pages") as __ns_demo.Pages, Shop: __bynkOverlay(__bynkTest_Shop({ origin: "https://shop.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, responseCookies: true, clientIpHeader: "cf-connecting-ip", ownCookies: ["__Host-basket", "__Host-sid", "theme"] }), new __Stub_Shop(__case), "Shop") as __ns_demo.Shop, Upstream: __bynkTest_Upstream(), __session: { Member: { secret: "Ynluay10ZXN0LXNlc3Npb24ta2V5LTAxMjM0NTY3ODk" } } };
 }
 
 // case tier: unit
 async function test_D16__a_Location_into_the_upstream_is_rewritten_onto_the_mount() {
   try {
     const deps = __makeTestDeps("D16: a Location into the upstream is rewritten onto the mount");
-    const { UserId, proxy, root } = __ns_demo;
+    const { UserId, prefs, proxy, root } = __ns_demo;
     type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
     type ApiKeyId = __ns_bynk.ApiKeyId;
     type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
@@ -607,8 +645,10 @@ async function test_D16__a_Location_into_the_upstream_is_rewritten_onto_the_moun
 async function test__8_open_redirect_via_the_upstream__D16___an_off_origin_Location_passes_unchanged() {
   try {
     const deps = __makeTestDeps("§8 open redirect via the upstream (D16): an off-origin Location passes unchanged");
-    const { UserId, proxy, root } = __ns_demo;
+    const { UserId, prefs, proxy, root } = __ns_demo;
     type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
     type ApiKeyId = __ns_bynk.ApiKeyId;
     type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
@@ -686,8 +726,10 @@ async function test__8_open_redirect_via_the_upstream__D16___an_off_origin_Locat
 async function test__8_open_redirect_through_the_rewrite_itself__a_parameter_in_the_mount_stays_a_path_on_the_proxy() {
   try {
     const deps = __makeTestDeps("§8 open redirect through the rewrite itself: a parameter in the mount stays a path on the proxy");
-    const { UserId, proxy, root } = __ns_demo;
+    const { UserId, prefs, proxy, root } = __ns_demo;
     type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
     type ApiKeyId = __ns_bynk.ApiKeyId;
     type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
@@ -765,8 +807,10 @@ async function test__8_open_redirect_through_the_rewrite_itself__a_parameter_in_
 async function test_D16__a_base_matches_on_a_segment_boundary___v1_y_comes_back_as__shop_y___v1beta_x_stays_the_upstream_s() {
   try {
     const deps = __makeTestDeps("D16: a base matches on a segment boundary: /v1/y comes back as /shop/y, /v1beta/x stays the upstream's");
-    const { UserId, proxy, root } = __ns_demo;
+    const { UserId, prefs, proxy, root } = __ns_demo;
     type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
     type ApiKeyId = __ns_bynk.ApiKeyId;
     type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
@@ -846,8 +890,10 @@ async function test_D16__a_base_matches_on_a_segment_boundary___v1_y_comes_back_
 async function test_D16__a_root_mount_rewrites_with_an_empty_mount__never_____() {
   try {
     const deps = __makeTestDeps("D16: a root mount rewrites with an empty mount, never `//`");
-    const { UserId, proxy, root } = __ns_demo;
+    const { UserId, prefs, proxy, root } = __ns_demo;
     type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
     type ApiKeyId = __ns_bynk.ApiKeyId;
     type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
@@ -925,8 +971,10 @@ async function test_D16__a_root_mount_rewrites_with_an_empty_mount__never_____()
 async function test__8_Set_Cookie_scoping__D14___without__responseCookies_every_Set_Cookie_is_stripped() {
   try {
     const deps = __makeTestDeps("§8 Set-Cookie scoping (D14): without @responseCookies every Set-Cookie is stripped");
-    const { UserId, proxy, root } = __ns_demo;
+    const { UserId, prefs, proxy, root } = __ns_demo;
     type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
     type ApiKeyId = __ns_bynk.ApiKeyId;
     type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
@@ -1004,8 +1052,10 @@ async function test__8_Set_Cookie_scoping__D14___without__responseCookies_every_
 async function test__8_Set_Cookie_scoping__D14__D16___Domain_is_removed_and_Path_mapped_onto_the_mount() {
   try {
     const deps = __makeTestDeps("§8 Set-Cookie scoping (D14, D16): Domain is removed and Path mapped onto the mount");
-    const { UserId, proxy, root } = __ns_demo;
+    const { UserId, prefs, proxy, root } = __ns_demo;
     type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
     type ApiKeyId = __ns_bynk.ApiKeyId;
     type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
@@ -1083,8 +1133,10 @@ async function test__8_Set_Cookie_scoping__D14__D16___Domain_is_removed_and_Path
 async function test__8_Set_Cookie_scoping__a_Path_outside_the_base_is_dropped() {
   try {
     const deps = __makeTestDeps("§8 Set-Cookie scoping: a Path outside the base is dropped");
-    const { UserId, proxy, root } = __ns_demo;
+    const { UserId, prefs, proxy, root } = __ns_demo;
     type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
     type ApiKeyId = __ns_bynk.ApiKeyId;
     type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
@@ -1162,8 +1214,10 @@ async function test__8_Set_Cookie_scoping__a_Path_outside_the_base_is_dropped() 
 async function test__8_Set_Cookie_scoping__a___Host__cookie_is_kept_under_a_root_mount_and_dropped_under_any_other() {
   try {
     const deps = __makeTestDeps("§8 Set-Cookie scoping: a __Host- cookie is kept under a root mount and dropped under any other");
-    const { UserId, proxy, root } = __ns_demo;
+    const { UserId, prefs, proxy, root } = __ns_demo;
     type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
     type ApiKeyId = __ns_bynk.ApiKeyId;
     type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
@@ -1243,8 +1297,10 @@ async function test__8_Set_Cookie_scoping__a___Host__cookie_is_kept_under_a_root
 async function test__8_Set_Cookie_scoping___4669___an_upstream_cookie_named_like_the_proxy_s_own_session__with_or_without_its___Host__prefix__is_dropped__another_kept() {
   try {
     const deps = __makeTestDeps("§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session, with or without its __Host- prefix, is dropped, another kept");
-    const { UserId, proxy, root } = __ns_demo;
+    const { UserId, prefs, proxy, root } = __ns_demo;
     type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
     const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
     type ApiKeyId = __ns_bynk.ApiKeyId;
     type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
@@ -1318,9 +1374,90 @@ async function test__8_Set_Cookie_scoping___4669___an_upstream_cookie_named_like
   }
 }
 
+// case tier: unit
+async function test__8_Set_Cookie_scoping___4670___an_upstream_cookie_named_like_a_field_of_the_program_s_cookies_record_is_dropped() {
+  try {
+    const deps = __makeTestDeps("§8 Set-Cookie scoping (#4670): an upstream cookie named like a field of the program's cookies record is dropped");
+    const { UserId, prefs, proxy, root } = __ns_demo;
+    type UserId = __ns_demo.UserId;
+    const { Prefs } = __ns_shared;
+    type Prefs = __ns_shared.Prefs;
+    const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
+    type ApiKeyId = __ns_bynk.ApiKeyId;
+    type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
+    type ApiKeyLabel = __ns_bynk.ApiKeyLabel;
+    type ApiKeySecret = __ns_bynk.ApiKeySecret;
+    type ApiKeyValue = __ns_bynk.ApiKeyValue;
+    type Authorization = __ns_bynk.Authorization;
+    type BytesResponse = __ns_bynk.BytesResponse;
+    type CallFailure = __ns_bynk.CallFailure;
+    type CallOutcome<R> = __ns_bynk.CallOutcome<R>;
+    type Claim = __ns_bynk.Claim;
+    type CloseInfo = __ns_bynk.CloseInfo;
+    type ContentRange = __ns_bynk.ContentRange;
+    type Cookie = __ns_bynk.Cookie;
+    type CronSchedule = __ns_bynk.CronSchedule;
+    type EventEnvelope = __ns_bynk.EventEnvelope;
+    type FetchError = __ns_bynk.FetchError;
+    type FetchOptions = __ns_bynk.FetchOptions;
+    type File = __ns_bynk.File;
+    type Forwarded = __ns_bynk.Forwarded;
+    type InboundRequest = __ns_bynk.InboundRequest;
+    type LogLevel = __ns_bynk.LogLevel;
+    type Method = __ns_bynk.Method;
+    type ParOptions = __ns_bynk.ParOptions;
+    type PassThrough = __ns_bynk.PassThrough;
+    type Redirect = __ns_bynk.Redirect;
+    type Refusal = __ns_bynk.Refusal;
+    type Request = __ns_bynk.Request;
+    type Response = __ns_bynk.Response;
+    type SameSite = __ns_bynk.SameSite;
+    type Secret = __ns_bynk.Secret;
+    type SseEvent = __ns_bynk.SseEvent;
+    type StreamResponse = __ns_bynk.StreamResponse;
+    type TimedOut = __ns_bynk.TimedOut;
+    type TooManyKeys = __ns_bynk.TooManyKeys;
+    type UpstreamError = __ns_bynk.UpstreamError;
+    type UpstreamRequest = __ns_bynk.UpstreamRequest;
+    type Uuid = __ns_bynk.Uuid;
+    function located(r: PassThrough): Option<string> {
+      switch (r.tag) {
+        case "Forward": {
+          const f = r.response;
+          return f.header("location");
+        }
+        case "Respond": {
+          return None;
+        }
+      }
+      throw new globalThis.Error("non-exhaustive match");
+    }
+    function cookies(r: PassThrough): Option<string> {
+      switch (r.tag) {
+        case "Forward": {
+          const f = r.response;
+          return f.header("set-cookie");
+        }
+        case "Respond": {
+          return None;
+        }
+      }
+      throw new globalThis.Error("non-exhaustive match");
+    }
+    const r = await root.http_ANY_Rest_path("/x", __testInboundRequest("GET", undefined, undefined, undefined, "/*path", { path: "/x" }), deps);
+    if (!(__bynkEq(cookies(r), Some("theirs=1; Path=/")))) { throw __bynkExpectFailure("tests/demo.bynk:94:12", 4928, 4966, "expect cookies(r) == Some(\"theirs=1; Path=/\")\n  expected: cookies(r) == Some(\"theirs=1; Path=/\")\n  actual:   " + __bynkShow((cookies(r))) + " == " + __bynkShow((Some("theirs=1; Path=/")))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["D16: a Location into the upstream is rewritten onto the mount", "§8 open redirect via the upstream (D16): an off-origin Location passes unchanged", "§8 open redirect through the rewrite itself: a parameter in the mount stays a path on the proxy", "D16: a base matches on a segment boundary: /v1/y comes back as /shop/y, /v1beta/x stays the upstream's", "D16: a root mount rewrites with an empty mount, never `//`", "§8 Set-Cookie scoping (D14): without @responseCookies every Set-Cookie is stripped", "§8 Set-Cookie scoping (D14, D16): Domain is removed and Path mapped onto the mount", "§8 Set-Cookie scoping: a Path outside the base is dropped", "§8 Set-Cookie scoping: a __Host- cookie is kept under a root mount and dropped under any other", "§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session, with or without its __Host- prefix, is dropped, another kept"];
+export const __bynkCases: readonly string[] = ["D16: a Location into the upstream is rewritten onto the mount", "§8 open redirect via the upstream (D16): an off-origin Location passes unchanged", "§8 open redirect through the rewrite itself: a parameter in the mount stays a path on the proxy", "D16: a base matches on a segment boundary: /v1/y comes back as /shop/y, /v1beta/x stays the upstream's", "D16: a root mount rewrites with an empty mount, never `//`", "§8 Set-Cookie scoping (D14): without @responseCookies every Set-Cookie is stripped", "§8 Set-Cookie scoping (D14, D16): Domain is removed and Path mapped onto the mount", "§8 Set-Cookie scoping: a Path outside the base is dropped", "§8 Set-Cookie scoping: a __Host- cookie is kept under a root mount and dropped under any other", "§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session, with or without its __Host- prefix, is dropped, another kept", "§8 Set-Cookie scoping (#4670): an upstream cookie named like a field of the program's cookies record is dropped"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -1382,6 +1519,12 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session, with or without its __Host- prefix, is dropped, another kept")) {
     const started = __bynkCaseNow();
     const r = { name: "§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session, with or without its __Host- prefix, is dropped, another kept", ...(await test__8_Set_Cookie_scoping___4669___an_upstream_cookie_named_like_the_proxy_s_own_session__with_or_without_its___Host__prefix__is_dropped__another_kept()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("§8 Set-Cookie scoping (#4670): an upstream cookie named like a field of the program's cookies record is dropped")) {
+    const started = __bynkCaseNow();
+    const r = { name: "§8 Set-Cookie scoping (#4670): an upstream cookie named like a field of the program's cookies record is dropped", ...(await test__8_Set_Cookie_scoping___4670___an_upstream_cookie_named_like_a_field_of_the_program_s_cookies_record_is_dropped()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }
