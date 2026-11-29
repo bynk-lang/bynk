@@ -226,6 +226,7 @@ mod tests {
     /// #4682: a guard taken while another is held (a secrets-file push inside a move) keeps the
     /// signal the outer one recorded, its drop puts back the outer guard's handler rather than the
     /// original disposition, and only the outermost guard clears what was recorded.
+    #[cfg(unix)]
     #[test]
     fn a_nested_guard_keeps_the_outer_signal_and_handler() {
         let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
