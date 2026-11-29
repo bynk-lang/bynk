@@ -41,6 +41,7 @@ mod expect;
 pub(super) mod expect_bindings;
 pub(super) mod expect_narrowing;
 pub(super) mod expect_was;
+mod html_literal;
 mod ident;
 mod is;
 mod literal;
@@ -333,6 +334,8 @@ pub(crate) fn lower_expr(e: &Expr, cx: &mut LowerCtx) -> Lowered {
         // v0.43 (ADR 0075): an interpolated string lowers to a TS template
         // literal — chunks as escaped literal text, holes as `${String(…)}`.
         ExprKind::InterpStr(parts) => pre.finish_with(lower_interp_str(parts, cx)),
+        // #3927: a typed-HTML fragment, each hole written through its context's escape.
+        ExprKind::HtmlLit(parts) => pre.finish_with(html_literal::lower_html_lit(e, parts, cx)),
         // v0.20b: a list literal lowers to a TS array literal; `readonly` is
         // a type-level property and the checker owns the element typing.
         ExprKind::ListLit(elems, ..) => {

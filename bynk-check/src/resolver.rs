@@ -4315,7 +4315,7 @@ fn report_unknown_call(name: &bynk_syntax::ast::Ident, cx: &mut RefCheckCtx) -> 
 fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
     match &expr.kind {
         // v0.43: resolve names referenced inside each interpolation hole.
-        ExprKind::InterpStr(parts) => {
+        ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) => {
             for part in parts {
                 if let InterpPart::Hole(hole) = part {
                     check_expr_references(hole, cx);

@@ -1,0 +1,7 @@
+// #3927 (typed HTML, slice 3): An `html"…"` fragment needs `uses bynk.html`
+commons t.page
+
+fn show() -> Int {
+	let h = html"<p>x</p>"
+	1
+}

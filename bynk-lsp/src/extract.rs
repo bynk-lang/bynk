@@ -724,6 +724,7 @@ fn locate<'a>(
         | ExprKind::DurationLit { .. }
         | ExprKind::StrLit(_)
         | ExprKind::InterpStr(_)
+        | ExprKind::HtmlLit(_)
         | ExprKind::BoolLit(_)
         | ExprKind::Ident(_)
         | ExprKind::Call { .. }
@@ -1040,6 +1041,7 @@ fn find_stmt_run_in_expr(e: &Expr, target: Span) -> Option<StmtRun<'_>> {
         | ExprKind::DurationLit { .. }
         | ExprKind::StrLit(_)
         | ExprKind::InterpStr(_)
+        | ExprKind::HtmlLit(_)
         | ExprKind::BoolLit(_)
         | ExprKind::Ident(_)
         | ExprKind::Call { .. }
@@ -1229,6 +1231,7 @@ fn expr_matches(e: &Expr, pred: &impl Fn(&Statement) -> bool) -> bool {
         | ExprKind::DurationLit { .. }
         | ExprKind::StrLit(_)
         | ExprKind::InterpStr(_)
+        | ExprKind::HtmlLit(_)
         | ExprKind::BoolLit(_)
         | ExprKind::Ident(_)
         | ExprKind::Call { .. }

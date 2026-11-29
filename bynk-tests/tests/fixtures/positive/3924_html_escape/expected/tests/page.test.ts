@@ -6,6 +6,8 @@ import * as __ns_bynk_html from "./../bynk/html.js";
 import * as __ns_bynk_url from "./../bynk/url.js";
 
 <<bynk-shared: testing/expectation>>
+<<bynk-shared: testing/property>>
+
 function __makeTestDeps() {
   return {};
 }
@@ -14,7 +16,7 @@ function __makeTestDeps() {
 async function test_escapeText_escapes_ampersand__less_than_and_greater_than() {
   try {
     const deps = __makeTestDeps();
-    const { image, imageSingle, title } = __ns_page;
+    const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
     const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
@@ -36,7 +38,7 @@ async function test_escapeText_escapes_ampersand__less_than_and_greater_than() {
 async function test_escapeText_escapes_the_ampersand_first__so_an_escape_is_not_escaped_twice() {
   try {
     const deps = __makeTestDeps();
-    const { image, imageSingle, title } = __ns_page;
+    const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
     const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
@@ -58,7 +60,7 @@ async function test_escapeText_escapes_the_ampersand_first__so_an_escape_is_not_
 async function test_escapeText_leaves_quotes_alone__which_text_does_not_need_escaped() {
   try {
     const deps = __makeTestDeps();
-    const { image, imageSingle, title } = __ns_page;
+    const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
     const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
@@ -79,7 +81,7 @@ async function test_escapeText_leaves_quotes_alone__which_text_does_not_need_esc
 async function test_escapeAttr_also_escapes_both_quotes_and_the_backtick() {
   try {
     const deps = __makeTestDeps();
-    const { image, imageSingle, title } = __ns_page;
+    const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
     const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
@@ -103,7 +105,7 @@ async function test_escapeAttr_also_escapes_both_quotes_and_the_backtick() {
 async function test_escaped_output_holds_none_of_the_special_characters() {
   try {
     const deps = __makeTestDeps();
-    const { image, imageSingle, title } = __ns_page;
+    const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
     const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
@@ -133,7 +135,7 @@ async function test_escaped_output_holds_none_of_the_special_characters() {
 async function test_an_empty_string_and_a_plain_one_are_unchanged() {
   try {
     const deps = __makeTestDeps();
-    const { image, imageSingle, title } = __ns_page;
+    const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
     const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
@@ -157,7 +159,7 @@ async function test_an_empty_string_and_a_plain_one_are_unchanged() {
 async function test_a_page_built_from_the_escapes_is_safe_in_either_quote_style() {
   try {
     const deps = __makeTestDeps();
-    const { image, imageSingle, title } = __ns_page;
+    const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
     const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
     type Href = __ns_bynk_html.Href;
     type Html = __ns_bynk_html.Html;
@@ -176,9 +178,79 @@ async function test_a_page_built_from_the_escapes_is_safe_in_either_quote_style(
   }
 }
 
+async function __prop_test_escapeText_holds_no_angle_bracket__and_every_ampersand_starts_an_escape_it_wrote() {
+  const deps = __makeTestDeps();
+  const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
+  const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
+  type Href = __ns_bynk_html.Href;
+  type Html = __ns_bynk_html.Html;
+  const { QueryParam, Url } = __ns_bynk_url;
+  type QueryParam = __ns_bynk_url.QueryParam;
+  type Url = __ns_bynk_url.Url;
+  const __gens = [
+    { name: "s", boundaries: ["", " ", "A", "\n", "é", "😀"], gen: (rng: any) => rng.strWide(0, 64), shrink: (v: any) => __bynkShrinkString(v, 0), show: (v: any) => __bynkShow(v) },
+  ];
+  const __where = null;
+  const __body = async (__vals: any[]) => {
+    const [s] = __vals;
+    const t = escapeText(s);
+    if (!(!t.includes("<"))) { throw __bynkExpectFailure("tests/page.bynk:55:10", 2002, 2018, "expect !t.contains(\"<\")"); }
+    if (!(!t.includes(">"))) { throw __bynkExpectFailure("tests/page.bynk:56:10", 2028, 2044, "expect !t.contains(\">\")"); }
+    if (!(((t.split("&")).slice(globalThis.Math.max(0, 1))).every((__x: string) => ((p: string) => p.startsWith("amp;") || p.startsWith("lt;") || p.startsWith("gt;"))(__x)))) { throw __bynkExpectFailure("tests/page.bynk:57:10", 2054, 2153, "expect t.split(\"&\").skip(1).all((p) => p.startsWith(\"amp;\") || p.startsWith(\"lt;\") || p.startsWith(\"gt;\"))"); }
+  };
+  return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 0), cases: 100, gens: __gens, where: __where, body: __body, name: "escapeText holds no angle bracket, and every ampersand starts an escape it wrote", location: "tests/page.bynk", file: "tests/page.bynk" });
+}
+
+async function __prop_test_escapeAttr_also_holds_no_double_quote__single_quote_or_backtick() {
+  const deps = __makeTestDeps();
+  const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
+  const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
+  type Href = __ns_bynk_html.Href;
+  type Html = __ns_bynk_html.Html;
+  const { QueryParam, Url } = __ns_bynk_url;
+  type QueryParam = __ns_bynk_url.QueryParam;
+  type Url = __ns_bynk_url.Url;
+  const __gens = [
+    { name: "s", boundaries: ["", " ", "A", "\n", "é", "😀"], gen: (rng: any) => rng.strWide(0, 64), shrink: (v: any) => __bynkShrinkString(v, 0), show: (v: any) => __bynkShow(v) },
+  ];
+  const __where = null;
+  const __body = async (__vals: any[]) => {
+    const [s] = __vals;
+    const t = escapeAttr(s);
+    if (!(!t.includes("<"))) { throw __bynkExpectFailure("tests/page.bynk:64:10", 2291, 2307, "expect !t.contains(\"<\")"); }
+    if (!(!t.includes(">"))) { throw __bynkExpectFailure("tests/page.bynk:65:10", 2317, 2333, "expect !t.contains(\">\")"); }
+    if (!(!t.includes("\""))) { throw __bynkExpectFailure("tests/page.bynk:66:10", 2343, 2360, "expect !t.contains(\"\\\"\")"); }
+    if (!(!t.includes("'"))) { throw __bynkExpectFailure("tests/page.bynk:67:10", 2370, 2386, "expect !t.contains(\"'\")"); }
+    if (!(!t.includes("`"))) { throw __bynkExpectFailure("tests/page.bynk:68:10", 2396, 2412, "expect !t.contains(\"`\")"); }
+    if (!(((t.split("&")).slice(globalThis.Math.max(0, 1))).every((__x: string) => ((p: string) => p.startsWith("amp;") || p.startsWith("lt;") || p.startsWith("gt;") || p.startsWith("quot;") || p.startsWith("#39;") || p.startsWith("#96;"))(__x)))) { throw __bynkExpectFailure("tests/page.bynk:69:10", 2422, 2594, "expect t.split(\"&\").skip(1).all((p) => p.startsWith(\"amp;\") || p.startsWith(\"lt;\") || p.startsWith(\"gt;\") || p.startsWith(\"quot;\") || p.startsWith(\"#39;\") || p.startsWith(\"#96;\"))"); }
+  };
+  return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 1), cases: 100, gens: __gens, where: __where, body: __body, name: "escapeAttr also holds no double quote, single quote or backtick", location: "tests/page.bynk", file: "tests/page.bynk" });
+}
+
+async function __prop_test_decoding_the_references_each_escaper_writes_gives_the_string_back() {
+  const deps = __makeTestDeps();
+  const { image, imageSingle, title, unescapeAttr, unescapeText } = __ns_page;
+  const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
+  type Href = __ns_bynk_html.Href;
+  type Html = __ns_bynk_html.Html;
+  const { QueryParam, Url } = __ns_bynk_url;
+  type QueryParam = __ns_bynk_url.QueryParam;
+  type Url = __ns_bynk_url.Url;
+  const __gens = [
+    { name: "s", boundaries: ["", " ", "A", "\n", "é", "😀"], gen: (rng: any) => rng.strWide(0, 64), shrink: (v: any) => __bynkShrinkString(v, 0), show: (v: any) => __bynkShow(v) },
+  ];
+  const __where = null;
+  const __body = async (__vals: any[]) => {
+    const [s] = __vals;
+    if (!(unescapeText(escapeText(s)) === s)) { throw __bynkExpectFailure("tests/page.bynk:75:10", 2710, 2742, "expect unescapeText(escapeText(s)) == s\n  expected: unescapeText(escapeText(s)) == s\n  actual:   " + __bynkShow((unescapeText(escapeText(s)))) + " == " + __bynkShow((s))); }
+    if (!(unescapeAttr(escapeAttr(s)) === s)) { throw __bynkExpectFailure("tests/page.bynk:76:10", 2752, 2784, "expect unescapeAttr(escapeAttr(s)) == s\n  expected: unescapeAttr(escapeAttr(s)) == s\n  actual:   " + __bynkShow((unescapeAttr(escapeAttr(s)))) + " == " + __bynkShow((s))); }
+  };
+  return await __bynkRunProperty({ seed: __bynkMix(__bynkSeed, 2), cases: 100, gens: __gens, where: __where, body: __body, name: "decoding the references each escaper writes gives the string back", location: "tests/page.bynk", file: "tests/page.bynk" });
+}
+
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["escapeText escapes ampersand, less-than and greater-than", "escapeText escapes the ampersand first, so an escape is not escaped twice", "escapeText leaves quotes alone, which text does not need escaped", "escapeAttr also escapes both quotes and the backtick", "escaped output holds none of the special characters", "an empty string and a plain one are unchanged", "a page built from the escapes is safe in either quote style"];
+export const __bynkCases: readonly string[] = ["escapeText escapes ampersand, less-than and greater-than", "escapeText escapes the ampersand first, so an escape is not escaped twice", "escapeText leaves quotes alone, which text does not need escaped", "escapeAttr also escapes both quotes and the backtick", "escaped output holds none of the special characters", "an empty string and a plain one are unchanged", "a page built from the escapes is safe in either quote style", "escapeText holds no angle bracket, and every ampersand starts an escape it wrote", "escapeAttr also holds no double quote, single quote or backtick", "decoding the references each escaper writes gives the string back"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -222,6 +294,24 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("a page built from the escapes is safe in either quote style")) {
     const started = __bynkCaseNow();
     const r = { name: "a page built from the escapes is safe in either quote style", ...(await test_a_page_built_from_the_escapes_is_safe_in_either_quote_style()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("escapeText holds no angle bracket, and every ampersand starts an escape it wrote")) {
+    const started = __bynkCaseNow();
+    const r = { name: "escapeText holds no angle bracket, and every ampersand starts an escape it wrote", ...(await __prop_test_escapeText_holds_no_angle_bracket__and_every_ampersand_starts_an_escape_it_wrote()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("escapeAttr also holds no double quote, single quote or backtick")) {
+    const started = __bynkCaseNow();
+    const r = { name: "escapeAttr also holds no double quote, single quote or backtick", ...(await __prop_test_escapeAttr_also_holds_no_double_quote__single_quote_or_backtick()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("decoding the references each escaper writes gives the string back")) {
+    const started = __bynkCaseNow();
+    const r = { name: "decoding the references each escaper writes gives the string back", ...(await __prop_test_decoding_the_references_each_escaper_writes_gives_the_string_back()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -1,0 +1,7 @@
+# bynk.lock — written by `bynk`; commit it. Do not edit by hand.
+version = 1
+
+[[package]]
+name = "acme/markdown"
+source = "path+pkg/markdown"
+dependencies = []

@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 3): A fragment that ends inside a comment is refused
+commons t.page
+
+uses bynk.html
+
+fn tag() -> Html {
+	html"<!-- x"
+}

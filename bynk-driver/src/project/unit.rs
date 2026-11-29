@@ -797,6 +797,8 @@ pub(super) fn check_unit_files(
                     c if bynk_check::queue_producers::is_queue_send(c) => true,
                     // #4105: a typed Analytics write, for the schema lock's column mappings.
                     bynk_check::checker::Callee::AnalyticsWrite { .. } => true,
+                    // #3927: an `Html.unsafe` call, for `bynk check --unsafe-html`.
+                    bynk_check::checker::Callee::HtmlUnsafe(_) => true,
                     // `Events.emit`: whether the bundle has a composition
                     // root (`project_model::phase_bundle_composition_unprovided`),
                     // which `bynk check` decides as the build does.

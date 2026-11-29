@@ -1,0 +1,2 @@
+# exact
+bynk.types.method_arity `Html.unsafe` takes 2 arguments (the markup

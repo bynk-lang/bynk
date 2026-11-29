@@ -13,6 +13,9 @@ export const Html = {
   __bynkCheck(value: string): Result<Html, ValidationError> { return __CommonsHtml.__bynkCheck(value); },
   of(value: string): Result<Html, ValidationError> { return __CommonsHtml.of(value); },
   unsafe(value: string): Html { return __CommonsHtml.unsafe(value); },
+  empty(): Html { return __CommonsHtml.empty(); },
+  join(xs: readonly Html[]): Html { return __CommonsHtml.join(xs); },
+  text(s: string): Html { return __CommonsHtml.text(s); },
   toString(self: Html): string { return __CommonsHtml.toString(self); },
 };
 

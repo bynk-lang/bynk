@@ -1,0 +1,88 @@
+// #3927 (typed HTML, slice 3): `html"…"` and `html"""…"""` fragments, each hole escaped for the
+// context it sits in, and the `Html` operations that build and join them.
+commons t.page
+
+uses bynk.html
+
+asset app = "assets/app.js"
+
+---
+A list entry: a whole URL (C5) and element text (C1).
+---
+type Item = {
+	name: String,
+	link: Href,
+}
+
+fn row(item: Item) -> Html {
+	html"<li><a href=\"\(item.link)\">\(item.name)</a></li>"
+}
+
+fn list(items: List[Item]) -> Html {
+	if items.isEmpty() {
+		html"<p>Nothing yet.</p>"
+	} else {
+		Html.join([html"<ul>", Html.join(items.map(row)), html"</ul>"])
+	}
+}
+
+fn card(title: String, body: Html) -> Html {
+	html"""
+	<section class="card">
+		<h2>\(title)</h2>
+		\(body)
+	</section>
+	"""
+}
+
+fn greeting(name: String) -> Html {
+	html"<p>Hello, \(name)</p>"
+}
+
+fn titled(text: String) -> Html {
+	html"<title>\(text)</title><textarea>\(text)</textarea>"
+}
+
+fn picture(alt: String) -> Html {
+	html"<img alt=\"\(alt)\"><img alt='\(alt)'>"
+}
+
+fn counts(n: Int, price: Decimal, ok: Bool) -> Html {
+	html"<p>\(n) items at \(price), \(ok)</p>"
+}
+
+fn order(id: String) -> Html {
+	html"<a href=\"/orders/\(id)\">order</a>"
+}
+
+fn script() -> Html {
+	html"<script src=\"\(app)\"></script>"
+}
+
+fn nested(name: String) -> Html {
+	html"<p>\(html"<b>\(name)</b>")</p>"
+}
+
+fn literal_text() -> Html {
+	html"MathJax writes \\(x^2\\), a reference &#92;(name) and a bare \\(raw)."
+}
+
+fn untouched() -> Html {
+	html"<!doctype html><!-- a comment --><br><script>var x = 1 < 2;</script><svg viewBox=\"0 0 1 1\"><path d=\"M0 0\"/></svg>"
+}
+
+fn markdown(rendered: String) -> Html {
+	Html.unsafe(rendered, "markdown the editor wrote, rendered by our own renderer")
+}
+
+fn shout(s: String) -> Html {
+	Html.text(s)
+}
+
+fn nothing() -> Html {
+	Html.empty()
+}
+
+fn render_list(items: List[Item]) -> String {
+	list(items).toString()
+}

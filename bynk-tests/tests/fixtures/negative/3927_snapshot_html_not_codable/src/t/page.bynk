@@ -1,0 +1,9 @@
+// #3927 (typed HTML, slice 3): an `Html` value is not data, so it cannot be snapshotted directly;
+// its `toString()` is the snapshot.
+commons t.page
+
+uses bynk.html
+
+fn home() -> Html {
+	html"<p>Hello</p>"
+}

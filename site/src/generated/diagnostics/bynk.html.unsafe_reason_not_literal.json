@@ -1,0 +1,10 @@
+{
+  "blurb": "`Html.unsafe(markup, reason)` is the one way markup reaches a page unescaped, so the reason it is trusted is written at the call, as a non-empty string literal, where review and `bynk check --unsafe-html` can read it. A `const`, a computed string or an empty one is not a reason anyone can read at the call.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.html.unsafe_reason_not_literal",
+  "constructs": [],
+  "example": "// t/page.bynk\nfn show(rendered: String) -> Html {\n    Html.unsafe(rendered, \"\")   // ✗ no reason\n}\n\nfn show(rendered: String) -> Html {\n    Html.unsafe(rendered, \"markdown the editor wrote, rendered by our own renderer\")   // ✓\n}",
+  "severity": "error",
+  "summary": "`Html.unsafe`'s reason is not a non-empty string literal (#3927)."
+}

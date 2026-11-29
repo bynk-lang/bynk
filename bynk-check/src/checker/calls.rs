@@ -3320,6 +3320,9 @@ pub(crate) fn check_method_call(
     if let Some(r) =
         super::template_calls::check_fill_call(receiver, method, args, span, expr_id, ctx)
             .or_else(|| super::template_calls::refuse_html_of(receiver, method, args, ctx))
+            .or_else(|| {
+                super::fragments::check_html_unsafe(receiver, method, args, span, expr_id, ctx)
+            })
     {
         return r;
     }

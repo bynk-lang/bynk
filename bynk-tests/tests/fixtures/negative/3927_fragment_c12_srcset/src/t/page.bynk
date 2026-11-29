@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 3): C12: a hole in `srcset` is refused (a fragment)
+commons t.page
+
+uses bynk.html
+
+fn tag(s: String) -> Html {
+	html"<img alt=\"\" srcset=\"\(s) 1x\">"
+}
