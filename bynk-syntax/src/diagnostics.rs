@@ -5619,6 +5619,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<title>\\(heading)</title>   // ✗ markup where only text is read\n<h1>\\(heading)</h1>   // ✓",
     },
     Explain {
+        code: "bynk.template.json_not_codable",
+        blurb: "The whole body of a `<script type=\"application/json\">` or `application/ld+json` takes one value as JSON data, written as `Json.encode` writes it, with `<`, `>`, `&` and the line separators U+2028 and U+2029 as `\\u` escapes so no string can end the block. A value is data only if it has a JSON codec, so `Html`, an `Href`, an `Asset` and a function are refused. Pass the data the page needs as a record, a list or a scalar. (A `Secret` is refused in every context, with its own code.)",
+        example: "// t/page.bynk\ntype Card = {\n    heading: Html,\n    data: String,\n}\n\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<script type=\"application/json\">\\(heading)</script>   // ✗ markup is not data\n<script type=\"application/json\">\\(data)</script>   // ✓",
+    },
+    Explain {
         code: "bynk.template.needs_bynk_html",
         blurb: "A template's value is `Html`, which `bynk.html` declares, so a unit with a template uses that commons. Add `uses bynk.html`.",
         example: "// t/page.bynk\ncommons t.page   // ✗ with no `uses bynk.html`\n\nuses bynk.html   // ✓\n\ntemplate footer = \"embeds/page.html\"   // ✗",
@@ -5635,7 +5640,7 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.template.placeholder_in_script",
-        blurb: "A script's text is code, and no escape makes a value safe inside it: a string can be closed, and `</script>` ends the element. So a template refuses a placeholder anywhere in `<script>`. Pass data to a script another way, such as a `data-` attribute it reads, which is escaped for an attribute. A JSON data block is a later increment.",
+        blurb: "A script's text is code, and no escape makes a value safe inside it: a string can be closed, and `</script>` ends the element. So a template refuses a placeholder in `<script>`, with one exception: the whole body of a JSON data block, a `<script type=\"application/json\">` or `application/ld+json` whose body is one placeholder and nothing else, which is data and not code. A script with another type (`module`, `importmap`, `speculationrules`), none, a repeated or longer `type`, or a `src` is not a data block. Pass data to a script as a JSON data block, or in a `data-` attribute it reads, which is escaped for an attribute.",
         example: "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<script>greet(\"\\(name)\")</script>   // ✗ a value here is code\n<div id=\"greeting\" data-name=\"\\(name)\"></div>   // ✓",
     },
     Explain {
@@ -11659,6 +11664,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "An `Html` value fills the text of `<title>` or `<textarea>` (#3927).",
     ),
     d(
+        "bynk.template.json_not_codable",
+        "A JSON data block's value has no JSON codec: it is `Html`, an `Href`, an `Asset`, a function or a stream (#3927).",
+    ),
+    d(
         "bynk.template.needs_bynk_html",
         "A unit declares a `template` without `uses bynk.html` (#3927).",
     ),
@@ -11672,7 +11681,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.template.placeholder_in_script",
-        "A template placeholder is inside `<script>` (#3927).",
+        "A template placeholder is inside `<script>` and is not the whole body of a JSON data block (#3927).",
     ),
     d(
         "bynk.template.placeholder_in_style",

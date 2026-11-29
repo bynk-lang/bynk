@@ -1038,7 +1038,11 @@ pub(crate) fn treatment(context: &Context, kind: &FieldKind) -> Result<Treatment
         (Context::JsonData, FieldKind::Scalar(_) | FieldKind::Data(_)) => Ok(Treatment::Json),
         (Context::JsonData, _) => Err((
             JSON_NOT_CODABLE,
-            format!("`{shown}` has no JSON codec, so a JSON data block cannot take it"),
+            if matches!(kind, FieldKind::Asset) {
+                format!("{shown} has no JSON codec, so a JSON data block cannot take it")
+            } else {
+                format!("`{shown}` has no JSON codec, so a JSON data block cannot take it")
+            },
             "a JSON data block takes a value `Json.encode` accepts: a scalar, a record, a list, an option and so on; `Html`, `Href`, an `Asset` and a function are not data".to_string(),
         )),
         (Context::CodeLoading { .. }, FieldKind::Asset) => Ok(Treatment::Asset),

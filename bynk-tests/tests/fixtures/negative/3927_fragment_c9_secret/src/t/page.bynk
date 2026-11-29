@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 7): a `Secret` is refused in every context, a JSON data block too (a fragment)
+commons t.page
+
+uses bynk.html
+
+consumes bynk { Secret }
+
+fn show(s: Secret) -> Html {
+	html"<script type=\"application/json\">\(s)</script>"
+}

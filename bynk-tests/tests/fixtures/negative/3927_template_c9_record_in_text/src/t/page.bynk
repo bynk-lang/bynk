@@ -1,0 +1,14 @@
+// #3927 (typed HTML, slice 7): a record is data in a JSON data block and still cannot be element text (C9, C1)
+commons t.page
+
+uses bynk.html
+
+type R = {
+	a: String,
+}
+
+type F = {
+	v: R,
+}
+
+template shell: F = "embeds/page.html"

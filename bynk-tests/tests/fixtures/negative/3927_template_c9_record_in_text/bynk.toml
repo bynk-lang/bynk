@@ -1,0 +1,6 @@
+[project]
+name = "3927-template-c9-conflicting-contexts"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.html.typed"]

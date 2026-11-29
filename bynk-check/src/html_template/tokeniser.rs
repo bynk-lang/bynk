@@ -883,11 +883,18 @@ impl<'a> Tok<'a> {
     /// The refusal of a placeholder in `<script>`, with why this script is not a JSON data block (when it
     /// could have been one, or is not one).
     fn refuse_script_hole(&mut self, h: usize, why: &str) {
-        let mut r = Refusal::new(Kind::InScript, At::Hole(h), "a placeholder cannot be inside `<script>`")
-            .note("a script's text is code, and no escape makes a value safe there; only the whole body of a `<script type=\"application/json\">` takes one, as data");
-        if !why.is_empty() {
-            r = r.note(why.to_string());
-        }
+        let general = "a script's text is code, and no escape makes a value safe there; only the whole body of a `<script type=\"application/json\">` takes one, as data";
+        let note = if why.is_empty() {
+            general.to_string()
+        } else {
+            format!("{why}; {general}")
+        };
+        let r = Refusal::new(
+            Kind::InScript,
+            At::Hole(h),
+            "a placeholder cannot be inside `<script>`",
+        )
+        .note(note);
         self.refuse_hole_with(h, r);
     }
 
