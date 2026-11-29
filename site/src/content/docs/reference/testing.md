@@ -910,9 +910,11 @@ method the client sends, then the pattern and its parameters, as any route is:
 `proxy.GET("/blog/*path", "/posts/x")`. Any of the seven methods it forwards works, `HEAD` and
 `OPTIONS` among them, which address only an `ANY` route (`bynk.test.service_bad_address` on
 an ordinary one, where the router answers them itself). The handler's `request` is built from
-the method and, if the case gives one, a trailing [`RequestHeaders`](#request-headers), which
-may hold a `cookie` or `authorization` so a case can show they are never sent on. The result is
-the handler's `PassThrough`.
+the method and what the case gives after the route's own parameters, in any order and each at
+most once: a [`RequestHeaders`](#request-headers), which may hold a `cookie` or `authorization`
+so a case can show they are never sent on, a [`RequestQuery`](#request-query) and a
+`Stream[Bytes]` body (not on `GET` or `HEAD`). The client's address is read from a
+`cf-connecting-ip` header, as on Workers. The result is the handler's `PassThrough`.
 
 An `Upstream` instance in a suite runs the real `forward`, its path and origin checks
 included, and only the network step beneath them is the suite's: the instance's `exchange`.

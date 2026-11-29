@@ -244,6 +244,12 @@ service proxy from http {
   [`RequestHeaders`](#request-headers) view, the consumed credential hidden) and `query()` (the
   raw query string, without `?`). Only an `ANY` route takes one, as `request`
   (`bynk.http.inbound_request_not_pass_through`).
+- **The body** streams to the upstream under the route's `maxBody`: 1 MiB unless `@limit(maxBody:
+  …)` or the service's `limits { }` sets it. A declared `Content-Length` over the cap is
+  answered `413` (`PayloadTooLarge`, rendered by `on rejected`) before anything is sent, and a
+  body that runs past it aborts the exchange and is answered `413` the same way; the handler
+  never sees an `Err` for it. A body within the cap reaches the upstream with its declared
+  length, or chunked when it declared none.
 - **No `@cache`** (`bynk.http.cache_on_pass_through`): the upstream's `Cache-Control` is a
   forwarded answer's freshness. **No `cors { }`** in a service that declares an `ANY` route
   (`bynk.http.cors_with_pass_through`): put the proxy in its own `from http` service.
