@@ -59,7 +59,11 @@ pub(crate) fn event_queues(context: &str, table: &UnitTable) -> Vec<EventQueue> 
 /// group's members never collide.
 pub(crate) fn event_producer_binding(queue: &str) -> String {
     // A queue name is lowercase letters, digits and `-`, so mapping `-` to `_` is one-to-one.
-    format!("__BYNK_EVQ_{}", queue.to_uppercase().replace('-', "_"))
+    format!(
+        "{}{}",
+        bynk_project::env_protocol::EVENT_QUEUE_BINDING_PREFIX,
+        queue.to_uppercase().replace('-', "_")
+    )
 }
 
 /// The producer binding of every subscribing service of an event `publisher` declares, sorted by
@@ -93,7 +97,7 @@ pub(crate) fn event_producer_bindings(
 
 /// The name of the `[vars]` entry that carries a publisher's routing table (the runtime's
 /// `EVENT_ROUTES_VAR`).
-pub(crate) const EVENT_ROUTES_VAR: &str = "__BYNK_EVENT_ROUTES";
+pub(crate) const EVENT_ROUTES_VAR: &str = bynk_project::env_protocol::EVENT_ROUTES;
 
 /// #3898 (4b): the routing table of a Worker's publishers, as the JSON `[vars]` carries it to the
 /// runtime's `sendEvents`: `{ "<publisher>": { "<event>": [{ binding, queue, context }, …] } }`,

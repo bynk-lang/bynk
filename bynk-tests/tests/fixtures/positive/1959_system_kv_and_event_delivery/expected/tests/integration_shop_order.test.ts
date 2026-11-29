@@ -23,8 +23,8 @@ function __buildHarness() {
   env___ns_shop_order.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_shop_order.BYNK_CALL_TO_SHOP__AUDIT = "bynk-local-call-key";
   env___ns_shop_order.BYNK_CALL_TO_SHOP__AUDIT = "bynk-local-call-key";
-  env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_AUDIT_ONPLACED_C9FCFE00 = __makeIntegrationEventQueue("bynk-ev-shop-audit-onplaced-c9fcfe00", (batch: any, exec: any) => (worker___ns_shop_audit as any).queue(batch, env___ns_shop_audit, exec));
-  env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_AUDIT_ONTALLIED_E20D56F3 = __makeIntegrationEventQueue("bynk-ev-shop-audit-ontallied-e20d56f3", (batch: any, exec: any) => (worker___ns_shop_audit as any).queue(batch, env___ns_shop_audit, exec));
+  env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_AUDIT_ONPLACED_C9FCFE00 = __makeIntegrationEventQueue("bynk-ev-shop-audit-onplaced-c9fcfe00", (batch, exec) => globalThis.Reflect.apply(worker___ns_shop_audit.queue, worker___ns_shop_audit, [batch, env___ns_shop_audit, exec]));
+  env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_AUDIT_ONTALLIED_E20D56F3 = __makeIntegrationEventQueue("bynk-ev-shop-audit-ontallied-e20d56f3", (batch, exec) => globalThis.Reflect.apply(worker___ns_shop_audit.queue, worker___ns_shop_audit, [batch, env___ns_shop_audit, exec]));
   env___ns_shop_order.TALLY = __makeIntegrationDoNamespace(__ns_shop_order.Tally, env___ns_shop_order);
   env___ns_shop_ledger.__bynkClock = __bynkClock;
   env___ns_shop_ledger.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";

@@ -4242,6 +4242,13 @@ fn the_context_gate_refuses_an_unready_queue_publisher_and_force_passes_it_on() 
         refused.refusals[0].subject["subscribers"],
         serde_json::json!(["ledger"])
     );
+    // The message names the exact command that makes each subscriber ready.
+    let text = super::messages::event_subscribers_not_ready_refusal(
+        "default",
+        "shop",
+        &["ledger".to_string()],
+    );
+    assert!(text.contains("`bynk deploy --context ledger`"), "{text}");
     // `--force` is not this refusal: the gate goes on to its next checks.
     if let Err(forced) = run_gate(true) {
         assert_ne!(forced.refusals[0].code, code::EVENT_SUBSCRIBER_NOT_READY);
@@ -4354,12 +4361,12 @@ fn retiring_the_stateless_fan_out_needs_no_confirmation() {
     let plan = plan_of(&order, &resources, &lock);
     let text = plan_report(&plan, DeployFormat::Short);
     assert!(
-        text.contains("retire durable object __EventsFanout")
+        text.contains("retire durable object shop.__EventsFanout")
             && text.contains("it stores nothing, so no data is deleted"),
         "{text}"
     );
     assert!(
-        text.contains("delete durable object Wishlist (all stored data; irreversible)"),
+        text.contains("delete durable object shop.Wishlist (all stored data; irreversible)"),
         "{text}"
     );
     // The fan-out is never asked about, and the real deletion still is.

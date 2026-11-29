@@ -1,5 +1,6 @@
 ---
 level: minor
+probes: ts_writes, env_protocol_literals
 changelog: Event delivery on Workers is durable at the hand-off: a publisher sends each event as a signed message to every subscriber's event queue (a subscriber sees a repeat at most as a claimed duplicate, order is best effort, and an event over 127,000 bytes faults its emitting handler with `EventTooLarge`); an agent sends after its commit, still at most once, until its outbox lands
 breaking: Event delivery on Workers changes meaning with no source change. A subscriber can see an event more than once (its handler runs once per `eventId`), events from one publisher are no longer delivered in emission order, a publisher no longer waits for its subscribers, and an event over 127,000 bytes as a queue message faults the emitting handler with `EventTooLarge` before it commits (it was accepted up to 1 MiB; `bynk.event.unbounded_payload` warned a release earlier). An agent's emission is sent after its commit and is still at most once: a failed send is logged, not retried. A `--context` deploy of a publisher is refused (`bynk.deploy.event_subscriber_not_ready`) until each of its subscribers has been deployed once by this release, so deploy the whole project, or each subscriber first.
 ---

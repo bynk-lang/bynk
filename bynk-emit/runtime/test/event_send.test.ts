@@ -169,3 +169,13 @@ test("an event from a publisher the table does not name is sent nowhere, and sig
   await sendEvents(env(q), [proto]);
   assert.equal(q.calls.length, 0);
 });
+
+test("a route can only name an event queue binding, never another binding of the Worker", async () => {
+  const kv = fakeQueue();
+  const sneaky: EventRoute = { binding: "KV", queue: QUEUE, context: "shop.ledger" };
+  await assert.rejects(
+    sendEvents({ ...env(fakeQueue(), {}, { Placed: [sneaky] }), KV: kv }, [event("e-1")]),
+    /is not an event queue binding/,
+  );
+  assert.equal(kv.calls.length, 0);
+});

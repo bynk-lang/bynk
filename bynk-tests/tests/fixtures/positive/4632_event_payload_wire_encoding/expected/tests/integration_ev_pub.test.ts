@@ -27,12 +27,12 @@ function __buildHarness() {
   env___ns_ev_pub.BYNK_CALL_TO_EV__SUB = "bynk-local-call-key";
   env___ns_ev_pub.BYNK_CALL_TO_EV__SUB = "bynk-local-call-key";
   env___ns_ev_pub.BYNK_CALL_TO_EV__SUB = "bynk-local-call-key";
-  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONBYTES_989A6D62 = __makeIntegrationEventQueue("bynk-ev-ev-sub-onbytes-989a6d62", (batch: any, exec: any) => (worker___ns_ev_sub as any).queue(batch, env___ns_ev_sub, exec));
-  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONDECIMAL_169D22DC = __makeIntegrationEventQueue("bynk-ev-ev-sub-ondecimal-169d22dc", (batch: any, exec: any) => (worker___ns_ev_sub as any).queue(batch, env___ns_ev_sub, exec));
-  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONMAP_DA3176C8 = __makeIntegrationEventQueue("bynk-ev-ev-sub-onmap-da3176c8", (batch: any, exec: any) => (worker___ns_ev_sub as any).queue(batch, env___ns_ev_sub, exec));
-  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONOPTION_E7185EBF = __makeIntegrationEventQueue("bynk-ev-ev-sub-onoption-e7185ebf", (batch: any, exec: any) => (worker___ns_ev_sub as any).queue(batch, env___ns_ev_sub, exec));
-  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONPLAIN_8D94D45B = __makeIntegrationEventQueue("bynk-ev-ev-sub-onplain-8d94d45b", (batch: any, exec: any) => (worker___ns_ev_sub as any).queue(batch, env___ns_ev_sub, exec));
-  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONSET_79462526 = __makeIntegrationEventQueue("bynk-ev-ev-sub-onset-79462526", (batch: any, exec: any) => (worker___ns_ev_sub as any).queue(batch, env___ns_ev_sub, exec));
+  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONBYTES_989A6D62 = __makeIntegrationEventQueue("bynk-ev-ev-sub-onbytes-989a6d62", (batch, exec) => globalThis.Reflect.apply(worker___ns_ev_sub.queue, worker___ns_ev_sub, [batch, env___ns_ev_sub, exec]));
+  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONDECIMAL_169D22DC = __makeIntegrationEventQueue("bynk-ev-ev-sub-ondecimal-169d22dc", (batch, exec) => globalThis.Reflect.apply(worker___ns_ev_sub.queue, worker___ns_ev_sub, [batch, env___ns_ev_sub, exec]));
+  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONMAP_DA3176C8 = __makeIntegrationEventQueue("bynk-ev-ev-sub-onmap-da3176c8", (batch, exec) => globalThis.Reflect.apply(worker___ns_ev_sub.queue, worker___ns_ev_sub, [batch, env___ns_ev_sub, exec]));
+  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONOPTION_E7185EBF = __makeIntegrationEventQueue("bynk-ev-ev-sub-onoption-e7185ebf", (batch, exec) => globalThis.Reflect.apply(worker___ns_ev_sub.queue, worker___ns_ev_sub, [batch, env___ns_ev_sub, exec]));
+  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONPLAIN_8D94D45B = __makeIntegrationEventQueue("bynk-ev-ev-sub-onplain-8d94d45b", (batch, exec) => globalThis.Reflect.apply(worker___ns_ev_sub.queue, worker___ns_ev_sub, [batch, env___ns_ev_sub, exec]));
+  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONSET_79462526 = __makeIntegrationEventQueue("bynk-ev-ev-sub-onset-79462526", (batch, exec) => globalThis.Reflect.apply(worker___ns_ev_sub.queue, worker___ns_ev_sub, [batch, env___ns_ev_sub, exec]));
   env___ns_ev_ledger.__bynkClock = __bynkClock;
   env___ns_ev_ledger.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_ev_ledger.BYNK_CALL_FROM_EV__SUB = "bynk-local-call-key";

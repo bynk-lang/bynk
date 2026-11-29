@@ -145,6 +145,7 @@ pub(crate) const RUNTIME_EXPORTS: &[(&str, &str)] = &[
     ("EMAIL_REJECT_UNPARSEABLE", "email"),
     ("EVENT_MESSAGE_BUDGET_BYTES", "queue_signing"),
     ("EVENT_NEAR_LIMIT_BYTES", "queue_signing"),
+    ("EVENT_QUEUE_BINDING_PREFIX", "event_send"),
     ("EVENT_QUEUE_RETRIES", "queue_admit"),
     ("EVENT_QUEUE_RETRY_DELAY_SECONDS", "queue_admit"),
     ("EVENT_ROUTES_VAR", "event_send"),

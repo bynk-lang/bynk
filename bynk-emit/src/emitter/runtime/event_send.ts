@@ -13,6 +13,10 @@ import type { QueueProducer } from "./storage.ts";
 /** The var `bynk deploy` carries in the Worker's config: the routing table, as JSON. */
 export const EVENT_ROUTES_VAR = "__BYNK_EVENT_ROUTES";
 
+/** The prefix of every producer binding to a subscriber's event queue. A route names a binding by
+ * it, so a table cannot point a send at any other binding of the Worker. */
+export const EVENT_QUEUE_BINDING_PREFIX = "__BYNK_EVQ_";
+
 /** One subscriber's event queue, as the publisher's routing table knows it (compile time). */
 export interface EventRoute {
   /** The Worker's producer binding to the queue (`__BYNK_EVQ_…`). */
@@ -127,6 +131,10 @@ export async function sendEvents(
     for (const route of table[event.envelope.publisherId]?.[event.type] ?? []) {
       const queue = qualifyEventQueue(environment, route.queue);
       const key = edgeKeyOf(env, EDGE_TO_PREFIX, route.context);
+      if (!route.binding.startsWith(EVENT_QUEUE_BINDING_PREFIX)) {
+        failures.push(new EventSendFailed([event.type], route.queue, `binding ${route.binding} is not an event queue binding`));
+        continue;
+      }
       if (queue === undefined || key === undefined) {
         failures.push(new EventSendFailed([event.type], route.queue, key === undefined ? `${EDGE_TO_PREFIX} key for ${route.context} is not set` : "the queue name does not fit the environment"));
         continue;

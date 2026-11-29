@@ -38,6 +38,7 @@ function __makeHarness() {
 <<bynk-shared: testing/queue_signer>>
 async function __sysdrive_event_OnPlaced(payload: any, envelope?: any) {
   const __h = __makeHarness();
+  __h.env___ns_shop_ledger.BYNK_CALL_FROM_SHOP__ORDER = "bynk-local-call-key";
   return __bynkDeliverEvent(__h.env___ns_shop_ledger, "shop.order", "bynk-ev-shop-ledger-onplaced-e91037e4", "Placed", 1, __ns_shop_ledger.__serialise_Placed(payload), envelope, (batch, exec) => worker___ns_shop_ledger.queue(batch, __h.env___ns_shop_ledger));
 }
 

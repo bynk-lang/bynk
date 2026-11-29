@@ -444,7 +444,9 @@ pub(super) struct PlanDeletion {
 impl PlanDeletion {
     /// #3898 (4b): the retired events fan-out class, which stored nothing.
     fn is_stateless_fanout(&self) -> bool {
-        self.class == bynk_emit::emitter::wrangler::EVENTS_FANOUT_CLASS_NAME
+        // The plan names a class by its context and its own name (`shop.__EventsFanout`).
+        self.class.rsplit('.').next()
+            == Some(bynk_emit::emitter::wrangler::EVENTS_FANOUT_CLASS_NAME)
     }
 }
 

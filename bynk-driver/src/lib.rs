@@ -2852,9 +2852,10 @@ mod tests {
     }
 
     /// #3565 (review of #4617): a publishing context moving to a Worker of its own. Its receive
-    /// config still binds the events fan-out, so the receive entry re-exports everything the
-    /// ordinary entry does; and its `replaces` tombstone, which names a namespace still on the
-    /// source, stays out of the receive config.
+    /// config still carries the publisher's routing table (#3898), so a moved publisher sends the
+    /// same events; the receive entry re-exports everything the ordinary entry does; and its
+    /// `replaces` tombstone, which names a namespace still on the source, stays out of the receive
+    /// config.
     #[test]
     fn a_publishing_context_received_on_its_own_worker_exports_what_its_config_binds() {
         use bynk_project::worker_moves::{Incoming, MoveVariants};
@@ -2873,7 +2874,8 @@ mod tests {
         .unwrap();
         let plain = built_with(&dir, MoveVariants::default());
         let own = doc(&plain, "workers/shop-orders/wrangler.toml").unwrap();
-        assert!(own.contains("class_name = \"__EventsFanout\""), "{own}");
+        assert!(own.contains("__BYNK_EVENT_ROUTES"), "{own}");
+        assert!(!own.contains("__EventsFanout"), "{own}");
         assert!(own.contains("renamed_to = \"Cart\""), "{own}");
         let moves = MoveVariants {
             receive: [(
@@ -2889,16 +2891,13 @@ mod tests {
         };
         let moved = built_with(&dir, moves);
         let config = doc(&moved, "workers/shop-orders/wrangler.receive.toml").unwrap();
-        assert!(
-            config.contains("class_name = \"__EventsFanout\""),
-            "{config}"
-        );
+        assert!(config.contains("__BYNK_EVENT_ROUTES"), "{config}");
         assert!(!config.contains("class_name = \"Cart\""), "{config}");
         assert!(!config.contains("Trolley"), "{config}");
         let entry = doc(&moved, "workers/shop-orders/index.receive.ts").unwrap();
         assert!(entry.contains("export * from \"./index.js\";"), "{entry}");
         let ordinary = doc(&moved, "workers/shop-orders/index.ts").unwrap();
-        assert!(ordinary.contains("__EventsFanout"), "{ordinary}");
+        assert!(!ordinary.contains("__EventsFanout"), "{ordinary}");
     }
 
     /// #3565: a context leaving a group for a Worker of its own (the receiver is that Worker),
