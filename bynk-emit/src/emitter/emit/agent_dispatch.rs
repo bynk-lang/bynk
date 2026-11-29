@@ -24,6 +24,20 @@ use bynk_model::{
 use bynk_syntax::ast::AgentDecl;
 use std::collections::{HashMap, HashSet};
 
+/// Whether this agent writes its emissions to an outbox (#3898 slice 5b): on Workers, an agent with a
+/// handler that emits directly. Its `commitState` then takes the emissions as an argument, so a commit
+/// that throws leaves nothing behind for the next one.
+pub(super) fn agent_has_outbox(
+    a: &AgentDecl,
+    commons: &TypedCommons,
+    ctx: &EmitProjectCtx,
+) -> bool {
+    ctx.target == BuildTarget::Workers
+        && a.handlers
+            .iter()
+            .any(|h| bynk_model::block_uses_emit(&h.body, &commons.callees))
+}
+
 /// An agent class's handler methods (#3167): one per `on` handler, each lowered
 /// to a class method and written onto `out`, in declaration order.
 pub(super) fn emit_agent_handlers(
@@ -244,7 +258,7 @@ pub(super) fn emit_agent_handlers(
             bynk_model::block_uses_erase(&h.body, &commons.callees),
             history_handler(ctx, &scope_method),
             // #3898 slice 5b: on Workers an agent's emissions go through its outbox.
-            ctx.target == BuildTarget::Workers,
+            agent_has_outbox(a, commons, ctx),
         );
         // #3465: an agent handler that claimed settles its claims after the state
         // commit and the events flush, so a failure of either releases them.
@@ -355,16 +369,20 @@ fn assemble_agent_body(
     body.push(result_closure_item(lowered));
     if writes_state {
         let mut args = vec![bynk_ts::TsExpr::Ident("__state".to_string())];
+        // An agent with an outbox takes the handler's emissions as `commitState`'s second argument
+        // (`undefined` from a handler that emits nothing), so the history handler's name follows it.
+        if outbox {
+            args.push(if body_emits_directly {
+                outbox_stage_expr()
+            } else {
+                bynk_ts::TsExpr::Ident("undefined".to_string())
+            });
+        }
         if let Some(h) = history_handler {
             args.push(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(h.to_string())));
         }
         let commit = bynk_ts::TsStmt::expr_stmt(this_await("commitState", args), None);
-        // The emissions are staged for the commit: its transaction writes their outbox rows.
-        let mut commit_stmts = Vec::new();
-        if body_emits_directly && outbox {
-            commit_stmts.push(outbox_stage_stmt());
-        }
-        commit_stmts.push(commit);
+        let commit_stmts = vec![commit];
         if erases {
             // #3931: an erased instance is deleted, not written (no invariant is checked against
             // the initial state it returns to).
@@ -408,19 +426,12 @@ fn this_storage() -> bynk_ts::TsExpr {
     bynk_ts::TsExpr::Ident("this.state.storage".to_string())
 }
 
-/// `__bynkStageOutbox(this, this.__env, __events);` (#3898 slice 5b): the commit that follows writes
-/// the handler's emissions as outbox rows, in the state's own transaction.
-fn outbox_stage_stmt() -> bynk_ts::TsStmt {
-    bynk_ts::TsStmt::expr_stmt(
-        call(
-            crate::ts_build::ident("__bynkStageOutbox"),
-            vec![
-                bynk_ts::TsExpr::Ident("this".to_string()),
-                this_env(),
-                crate::ts_build::ident("__events"),
-            ],
-        ),
-        None,
+/// `__bynkOutboxStage(this.__env, __events)`: the handler's emissions as `commitState`'s argument
+/// (#3898 slice 5b); the commit's transaction writes their outbox rows.
+fn outbox_stage_expr() -> bynk_ts::TsExpr {
+    call(
+        crate::ts_build::ident("__bynkOutboxStage"),
+        vec![this_env(), crate::ts_build::ident("__events")],
     )
 }
 
@@ -439,7 +450,17 @@ fn await_call_stmt(name: &str, args: Vec<bynk_ts::TsExpr>) -> bynk_ts::TsStmt {
 /// - a store handler that only emits writes no state, so it writes its rows in a transaction of
 ///   its own, then flushes.
 fn outbox_flush_item(writes_state: bool, erases: bool) -> Item {
-    let flush = || await_call_stmt("__bynkFlushOutbox", vec![this_storage(), this_env()]);
+    // Only the rows this handler just committed: an older backlog is left to the alarm.
+    let flush = || {
+        await_call_stmt(
+            "__bynkFlushOutbox",
+            vec![
+                this_storage(),
+                this_env(),
+                crate::ts_build::ident("__events"),
+            ],
+        )
+    };
     let inner = if !writes_state {
         vec![
             await_call_stmt(

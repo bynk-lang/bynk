@@ -241,46 +241,95 @@ async function settleAlarm(storage: OutboxStorage, remaining: number, now: numbe
   await storage.setAlarm(now + delay);
 }
 
-// ---- The agent's side of the outbox: staging a handler's emissions for its commit, and the flush after it.
+// ---- The agent's side of the outbox: a handler's emissions for its commit, and the flush after it.
 
-/** What a handler staged for its commit: the Worker's `env` (the routing table) and the buffered emissions. */
-interface StagedOutbox {
+/** What a handler hands to its commit: the Worker's `env` (the routing table) and the buffered emissions. */
+export interface OutboxStage {
   readonly env: unknown;
   readonly events: readonly SendableEvent[];
 }
 
-const staged = new WeakMap<object, StagedOutbox>();
-
-/** The handler's emissions, to be written in the commit that follows, in its transaction (`commitStored`). */
-export function stageOutbox(self: object, env: unknown, events: readonly SendableEvent[]): void {
-  staged.set(self, { env, events });
+/**
+ * The handler's emissions, passed to `commitState` and from it to `commitStored`, whose transaction
+ * writes their rows. It is an argument, never state kept on the instance, so a commit that throws
+ * before it reaches the write leaves nothing behind for the next commit to write.
+ */
+export function outboxStage(env: unknown, events: readonly SendableEvent[]): OutboxStage {
+  return { env, events };
 }
 
-/** What `commitStored` writes with the state, and forgets: nothing if the handler staged nothing. */
-export function takeStagedOutbox(self: object): ((txn: DurableObjectTransaction) => Promise<void>) | undefined {
-  const s = staged.get(self);
-  if (s === undefined) return undefined;
-  staged.delete(self);
-  const { env, events } = s;
+/** What `commitStored` runs inside its transaction, or nothing for a commit that carries no emissions. */
+export function outboxWriter(stage: OutboxStage | undefined): ((txn: DurableObjectTransaction) => Promise<void>) | undefined {
+  if (stage === undefined) return undefined;
   return async (txn) => {
-    await writeOutbox(txn, env, events);
+    await writeOutbox(txn, stage.env, stage.events);
   };
 }
 
 /**
- * A handler that emits but writes no state (or whose state record commits itself): its rows go in a
- * transaction of their own, before the flush. A crash between an explicit commit and this write loses
- * the emission, as a crash does today; a handler that commits state through `commitStored` has no such
- * window, because its rows are in the state's own transaction.
+ * A handler that emits but writes no state: its rows go in a transaction of their own, before the
+ * flush. There is no earlier commit of its own to be atomic with; a handler that commits state
+ * through `commitStored` has its rows in that transaction instead.
  */
 export async function commitOutbox(storage: DurableObjectStorage, env: unknown, events: readonly SendableEvent[]): Promise<void> {
   if (events.length === 0) return;
   await storage.transaction((txn) => writeOutbox(txn, env, events));
 }
 
-/** The flush an agent's handler runs after its commit, and its `alarm()` runs: the one place either calls. */
-export async function flushAgentOutbox(storage: DurableObjectStorage, env: unknown): Promise<FlushResult> {
-  return flushOutbox(storage as OutboxStorage, env);
+/**
+ * The flush an agent's handler runs after its commit. With `events` it sends only the rows that handler
+ * just committed (the keys are known), so a backlog behind a down queue is not re-sent, and waited
+ * for, by every emitting request: older rows are left to the alarm, which backs off. Without `events`
+ * it is the full sweep the alarm runs.
+ */
+export async function flushAgentOutbox(storage: DurableObjectStorage, env: unknown, events?: readonly SendableEvent[]): Promise<FlushResult> {
+  if (events === undefined) return flushOutbox(storage as OutboxStorage, env);
+  return flushRows(storage as OutboxStorage, env, events);
+}
+
+/** Send the rows of `events` only; the alarm stays while any row is left, and goes when the outbox is empty. */
+async function flushRows(storage: OutboxStorage, env: unknown, events: readonly SendableEvent[]): Promise<FlushResult> {
+  const report = (message: string, detail: unknown): void => {
+    try {
+      globalThis.console.error(message, detail);
+    } catch {
+      // Reporting must not break the promise that a flush never throws.
+    }
+  };
+  let delivered = 0;
+  let remaining = 0;
+  try {
+    const keyed = events.filter((event) => routesOf(env, event).length > 0).map((event) => ({ event, key: outboxKey(event) }));
+    for (let i = 0; i < keyed.length; i += STORAGE_BATCH_LIMIT) {
+      const slice = keyed.slice(i, i + STORAGE_BATCH_LIMIT);
+      const stored = await storage.get<unknown>(slice.map((k) => k.key));
+      const pass: Array<{ key: string; event: SendableEvent; sent: readonly string[] }> = [];
+      for (const { key } of slice) {
+        const row = readOutboxRow(stored.get(key));
+        // A row already gone was delivered by the alarm's flush; one this runtime cannot read stays.
+        if (row !== undefined) pass.push({ key, ...row });
+        else if (stored.has(key)) remaining += 1;
+      }
+      if (pass.length === 0) continue;
+      const sentOf = new Map(pass.map((r) => [r.event, new Set(r.sent)]));
+      const { reached, failures } = await deliverEvents(env, pass.map((r) => r.event), {
+        alreadySent: (event, binding) => sentOf.get(event)?.has(binding) === true,
+      });
+      for (const r of pass) {
+        const sent = new Set([...r.sent, ...(reached.get(r.event) ?? [])]);
+        const complete = routesOf(env, r.event).every((route) => sent.has(route.binding));
+        if ((await settleRow(storage, r.key, complete, [...sent])) && complete) delivered += 1;
+        if (!complete) remaining += 1;
+      }
+      if (failures.length > 0) report("EventSend outbox flush incomplete", { errors: failures.map(String) });
+    }
+    // The alarm the commit set stays for a row left behind (or for older rows); it goes only with the last row.
+    if (remaining === 0 && (await storage.list({ prefix: OUTBOX_PREFIX, limit: 1 })).size === 0) await storage.deleteAlarm();
+  } catch (e) {
+    report("EventSend outbox flush failed", String(e));
+    remaining = Math.max(remaining, 1);
+  }
+  return { skipped: false, delivered, remaining };
 }
 
 /**
@@ -295,4 +344,5 @@ export async function agentAlarm(storage: DurableObjectStorage, env: unknown): P
 }
 
 // #1653: the `__` aliases emitted code imports.
-export { stageOutbox as __bynkStageOutbox, commitOutbox as __bynkCommitOutbox, flushAgentOutbox as __bynkFlushOutbox, agentAlarm as __bynkAgentAlarm };
+export { outboxStage as __bynkOutboxStage, commitOutbox as __bynkCommitOutbox, flushAgentOutbox as __bynkFlushOutbox, agentAlarm as __bynkAgentAlarm };
+export type { OutboxStage as __OutboxStage };

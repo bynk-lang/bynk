@@ -18,7 +18,7 @@ import { makeIntegrationPgliteBinding, makeIntegrationPostgres } from "./testing
 import { admitQueueBody, deliverEventMessage, eventQueueRoute, queueRoute, settleUnrouted } from "./queue_admit.ts";
 import { measureEvent } from "./queue_signing.ts";
 import { sendEvents, sendEventsAfterCommit } from "./event_send.ts";
-import { agentAlarm, commitOutbox, flushAgentOutbox, stageOutbox } from "./outbox.ts";
+import { agentAlarm, commitOutbox, flushAgentOutbox, outboxStage, type OutboxStage } from "./outbox.ts";
 import { dmarcVerdictOf, handleEmail, type InboundMessage, type SenderIdentity } from "./email.ts";
 import { checkUnique, commitStored, committedSize, eraseStored, markErased, newErasure, moveRenamedEntries, noteClock, readStored, readsLazily, storeKey, then } from "./entries.ts";
 import { attachLazy } from "./lazy.ts";
@@ -104,7 +104,7 @@ export {
   measureEvent as __bynkMeasureEvent,
   sendEvents as __bynkSendEvents,
   sendEventsAfterCommit as __bynkSendEventsAfterCommit,
-  stageOutbox as __bynkStageOutbox,
+  outboxStage as __bynkOutboxStage,
   commitOutbox as __bynkCommitOutbox,
   flushAgentOutbox as __bynkFlushOutbox,
   agentAlarm as __bynkAgentAlarm,
@@ -313,6 +313,7 @@ export type {
   AnalyticsDataset as __AnalyticsDataset,
   D1Database as __D1Database,
   DurableObjectState as __DurableObjectState,
+  OutboxStage as __OutboxStage,
   JsonValue as __JsonValue,
   Hyperdrive as __Hyperdrive,
   KVNamespace as __KVNamespace,

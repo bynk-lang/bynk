@@ -199,20 +199,26 @@ fn workers_events_queue_wiring() {
         !order_index.contains("__EventsFanout"),
         "index.ts must not re-export a fan-out class:\n{order_index}"
     );
-    // #3898 slice 5b: the agent's emissions go through its outbox. The commit stages them (its
-    // transaction writes the rows), the flush follows the commit, and the Durable Object's `alarm()`
-    // runs the same flush through the one alarm function.
+    // #3898 slice 5b: the agent's emissions go through its outbox. They are `commitState`'s argument
+    // (never state kept on the instance, so a commit that throws leaves nothing for the next one);
+    // the flush follows the commit and sends only the rows this handler committed; the Durable
+    // Object's `alarm()` runs the full flush through the one alarm function.
     let order_handlers = find("workers/commerce-order/handlers.ts");
-    let stage = order_handlers
-        .find("__bynkStageOutbox(this, this.__env, __events)")
-        .unwrap_or_else(|| panic!("the agent stages its emissions:\n{order_handlers}"));
-    let commit = order_handlers[stage..]
-        .find("await this.commitState(__state)")
-        .expect("the commit follows the staging");
-    let flush = order_handlers[stage + commit..]
-        .find("await __bynkFlushOutbox(this.state.storage, this.__env)")
-        .expect("the flush follows the commit");
-    assert!(flush > 0);
+    let commit = order_handlers
+        .find("await this.commitState(__state, __bynkOutboxStage(this.__env, __events))")
+        .unwrap_or_else(|| {
+            panic!("the agent hands its emissions to the commit:\n{order_handlers}")
+        });
+    assert!(
+        order_handlers[commit..]
+            .contains("await __bynkFlushOutbox(this.state.storage, this.__env, __events)"),
+        "the flush of this handler's rows follows the commit:\n{order_handlers}"
+    );
+    assert!(
+        order_handlers.contains("__outbox?: __OutboxStage")
+            && !order_handlers.contains("__bynkStageOutbox"),
+        "`commitState` takes the emissions as an argument:\n{order_handlers}"
+    );
     assert!(
         order_handlers.contains("async alarm(): globalThis.Promise<void> {\n    await __bynkAgentAlarm(this.state.storage, this.__env);"),
         "an emitting agent's alarm entry flushes its outbox through the one alarm function:\n{order_handlers}"

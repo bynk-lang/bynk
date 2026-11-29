@@ -1,4 +1,4 @@
-import { takeStagedOutbox } from "./outbox.ts";
+import { outboxWriter, type OutboxStage } from "./outbox.ts";
 import type { DurableObjectListOptions, DurableObjectStorage, DurableObjectTransaction } from "./storage.ts";
 import { STORAGE_BATCH_LIMIT, utf8Compare } from "./storage.ts";
 import { invariantViolation } from "./errors.ts";
@@ -916,6 +916,7 @@ async function writeEntries(
   encoded: Readonly<Record<string, unknown>>,
   fields: readonly EntryField[],
   now: number | undefined,
+  outbox: OutboxStage | undefined,
 ): Promise<void> {
   const base = bases.get(self)?.entries ?? new Map<string, unknown>();
   const { record, entries } = planEntries(encoded, fields, base, now);
@@ -923,7 +924,7 @@ async function writeEntries(
   const overlay = new EntryOverlay(storage);
   for (const [k, v] of Object.entries(puts)) overlay.put(k, v);
   for (const k of deletes) overlay.delete(k);
-  await overlay.flush({ state: record }, takeStagedOutbox(self));
+  await overlay.flush({ state: record }, outboxWriter(outbox));
   // The base keeps its own copies: a handler mutates the values it was given in place, and
   // that must show up as a difference from the base, not change it too.
   const next = new Map(base);
@@ -937,11 +938,11 @@ async function writeEntries(
 // one transaction. The collections' own writes are already in the overlay; the encoded record's
 // collection slots are empty placeholders and leave it.
 async function commitLazy(
-  self: object,
   ctx: LazyContext,
   encoded: Readonly<Record<string, unknown>>,
   fields: readonly EntryField[],
   now: number | undefined,
+  outbox: OutboxStage | undefined,
 ): Promise<void> {
   if (now !== undefined) {
     let budget = CACHE_REAP_LIMIT;
@@ -957,7 +958,7 @@ async function commitLazy(
     for (const ix of f.indexes ?? []) delete record[ix.recordField];
   }
   record[LAYOUT_KEY] = LAYOUT_PER_ENTRY;
-  await ctx.overlay.flush({ state: record }, takeStagedOutbox(self));
+  await ctx.overlay.flush({ state: record }, outboxWriter(outbox));
 }
 
 /**
@@ -972,14 +973,15 @@ export async function commitStored(
   encoded: object,
   fields: readonly EntryField[],
   state?: object,
+  outbox?: OutboxStage,
 ): Promise<void> {
   const now = state === undefined ? undefined : clocks.get(state);
   const lazy = lazyContextOf(state, fields);
   if (lazy !== undefined) {
-    await commitLazy(self, lazy, encoded as Readonly<Record<string, unknown>>, fields, now);
+    await commitLazy(lazy, encoded as Readonly<Record<string, unknown>>, fields, now, outbox);
     return;
   }
-  await writeEntries(self, storage, encoded as Readonly<Record<string, unknown>>, fields, now);
+  await writeEntries(self, storage, encoded as Readonly<Record<string, unknown>>, fields, now, outbox);
 }
 
 // Cache reaping (#3189). A `Cache` operation reads the program's injected `Clock`, never the
