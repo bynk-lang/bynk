@@ -28,6 +28,8 @@ fn run(extra: &[&str]) -> (bool, String, String) {
 #[test]
 fn the_listing_groups_calls_by_package_with_the_project_first() {
     let (ok, stdout, stderr) = run(&["--unsafe-html"]);
+    // Paths print as the platform writes them.
+    let stdout = stdout.replace('\\', "/");
     assert!(ok, "the fixture checks clean:\n{stderr}");
     assert!(
         stdout.starts_with("2 `Html.unsafe` calls in this build\n"),
