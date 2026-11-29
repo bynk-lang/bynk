@@ -2839,11 +2839,15 @@ audit/logging belongs *after* resolution.
 ## §5.7b Events (v0.238–v0.244) {#events}
 
 An **event** is a typed fact one context emits and any number of contexts
-receive. Delivery is at most once: an emission is lost if the hand-off or the
-delivery to a subscriber fails, and nothing is retried. An emitter never learns
-whether, or how, a subscriber ran. On Workers the emitting handler waits for
-delivery to finish. A durable replacement is planned
-([#3898](https://github.com/bynk-lang/bynk/issues/3898)).
+receive. On Workers each event is sent as a signed message to every subscriber's
+event queue, and a subscriber's handler runs once per `eventId`. A service's emission is
+delivered at least once from the handler's completion: a send that fails is retried twice,
+then faults the handler with `EventSendFailed`. An agent's emission is sent after its
+commit and is still at most once: a send that fails is logged, not retried
+([#3898](https://github.com/bynk-lang/bynk/issues/3898)). Order across events is best
+effort. An emission whose message is over 127,000 bytes faults the emitting handler with
+`EventTooLarge` before it commits. An emitter never learns whether, or how, a subscriber
+ran, and does not wait for one.
 
 **Declaration.** An `event` ([§4.1.12](/reference/spec/syntactic-grammar/#4112-event_decl))
 MUST be declared in a context (`bynk.event.outside_context`). Its one admitted

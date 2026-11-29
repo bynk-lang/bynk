@@ -695,10 +695,11 @@ request, so every internal request is **signed**, under a key one sender
 shares with one receiver: an **edge**.
 
 An edge is a Service Binding between two of a project's Workers: a caller to a
-context it calls, or a publisher to a subscriber its events fan out to. The
+context it calls. A publisher and a subscriber whose event queue it sends to share a key in
+the same way, without a Service Binding (the key signs the queue message, `queueAdmit`). The
 receiver holds the edge's key as `BYNK_CALL_FROM_<SENDER>` and the sender as
 `BYNK_CALL_TO_<RECEIVER>`, the qualified context name upper-cased with each dot
-written `__`. `callService` and the events fan-out's `deliverEvent` sign each
+written `__`. `callService` signs each
 request with HMAC-SHA256 over the fields the
 [wire format reference](/reference/wire-format/#authentication) lists (the
 sender, the receiver, the method, the path, the contract and wire headers, a

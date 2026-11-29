@@ -165,7 +165,8 @@ pub(crate) struct Environment {
     /// its caller's). An edge key's name is the context's, not the Worker's, so an agent move
     /// leaves the name on both Workers while the key it holds is one the other end no longer
     /// shares; this is what tells a plain deploy the pair changed. Names only, no key
-    /// (ADR 0195 D1). Additive and `default`ed, so an older ledger still reads.
+    /// (ADR 0195 D1). A record outlives the Worker it describes, on purpose (#4713; see
+    /// `edge_keyed::record`). Additive and `default`ed, so an older ledger still reads.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) edge_keyed: BTreeMap<String, BTreeMap<String, String>>,
     /// Slice 2: which Workers this project has ever pushed. Additive and
@@ -885,6 +886,15 @@ impl DeployLock {
         } else {
             env.event_consumers.insert(worker.to_string(), queues);
         }
+    }
+
+    /// #3898 (4b): whether `worker`'s last successful push in `environment` hosted the Durable
+    /// Object class `class` (recorded with each class's jurisdiction).
+    pub(crate) fn hosted_class(&self, environment: &str, worker: &str, class: &str) -> bool {
+        self.environments
+            .get(environment)
+            .and_then(|env| env.agent_jurisdictions.get(worker))
+            .is_some_and(|classes| classes.contains_key(class))
     }
 
     /// #3819: whether the ledger holds a record of `worker`'s classes at all, which a push after

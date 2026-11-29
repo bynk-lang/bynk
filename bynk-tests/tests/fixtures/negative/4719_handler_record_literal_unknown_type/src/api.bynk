@@ -1,0 +1,11 @@
+context api
+
+// #4719: the resolver does not walk a handler body, so the checker used to drop this literal
+// silently and `Json { a: 1 }` compiled to TypeScript that failed `tsc`. A `fn` reports
+// `unknown_type` for it, and so does a handler.
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by v: Visitor {
+    let j = Json { a: 1 }
+    Ok("hi")
+  }
+}

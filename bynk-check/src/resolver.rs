@@ -3425,6 +3425,40 @@ fn gate_suite(g: &mut Gate<'_>, suite: &SuiteDecl) {
     }
 }
 
+/// `bynk.resolve.opaque_record_construction`: an opaque type built with record-literal syntax.
+/// Shared with the checker, which reports it for a handler body the resolver does not walk
+/// (#4719).
+pub(crate) fn opaque_record_construction_error(type_name: &Ident) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.opaque_record_construction",
+        type_name.span,
+        format!(
+            "opaque type `{}` cannot be constructed with record-literal syntax",
+            type_name.name
+        ),
+    )
+    // Finding #46: cross-file table lookup — see resolver.rs:1029.
+    .with_note("type declared here")
+    .with_note(
+        "construct opaque values via `T.of(value)` (validated) or `T.unsafe(value)` (inside the defining commons)",
+    )
+}
+
+/// `bynk.resolve.not_a_record_type`: a record literal of a type that is not a record. Shared
+/// with the checker, as [`opaque_record_construction_error`] is (#4719).
+pub(crate) fn not_a_record_type_error(type_name: &Ident) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.not_a_record_type",
+        type_name.span,
+        format!(
+            "`{}` is not a record type — only record types can be constructed with `{{ ... }}`",
+            type_name.name
+        ),
+    )
+    // Finding #46: cross-file table lookup — see resolver.rs:1029.
+    .with_note("type declared here")
+}
+
 pub(crate) fn unknown_type_error(id: &Ident) -> CompileError {
     let err = CompileError::new(
         "bynk.resolve.unknown_type",
@@ -4691,35 +4725,10 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                             }
                         }
                         TypeBody::Opaque { .. } => {
-                            cx.errors.push(
-                            CompileError::new(
-                                "bynk.resolve.opaque_record_construction",
-                                type_name.span,
-                                format!(
-                                    "opaque type `{}` cannot be constructed with record-literal syntax",
-                                    type_name.name
-                                ),
-                            )
-                            // Finding #46: cross-file table lookup — see resolver.rs:1029.
-                            .with_note("type declared here")
-                            .with_note(
-                                "construct opaque values via `T.of(value)` (validated) or `T.unsafe(value)` (inside the defining commons)",
-                            ),
-                        );
+                            cx.errors.push(opaque_record_construction_error(type_name));
                         }
                         _ => {
-                            cx.errors.push(
-                            CompileError::new(
-                                "bynk.resolve.not_a_record_type",
-                                type_name.span,
-                                format!(
-                                    "`{}` is not a record type — only record types can be constructed with `{{ ... }}`",
-                                    type_name.name
-                                ),
-                            )
-                            // Finding #46: cross-file table lookup — see resolver.rs:1029.
-                            .with_note("type declared here"),
-                        );
+                            cx.errors.push(not_a_record_type_error(type_name));
                         }
                     }
                 }

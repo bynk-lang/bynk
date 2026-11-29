@@ -75,9 +75,6 @@ pub struct GroupEntry<'a> {
     pub forwards: &'a [GroupForward],
     /// The container classes of `containers.ts`, exported once for the Worker.
     pub container_classes: &'a [String],
-    /// Whether any member publishes events: the Worker exports the one events
-    /// fan-out class, from `events_fanout.ts` (#3562, G3-1).
-    pub has_fanout: bool,
     /// Whether any member subscribes to events (answers `/_bynk/event/`).
     pub has_events: bool,
     /// Whether any member hosts a migratable agent (answers `/_bynk/migrate/`).
@@ -862,12 +859,6 @@ fn imports_and_exports(entry: &GroupEntry<'_>, members: &[(usize, &GroupMember)]
             stmts.push(re_export(f.classes.clone(), &f.specifier));
         }
     }
-    if entry.has_fanout {
-        stmts.push(re_export(
-            vec![crate::emitter::wrangler::EVENTS_FANOUT_CLASS_NAME.to_string()],
-            "./events_fanout.js",
-        ));
-    }
     if !entry.container_classes.is_empty() {
         stmts.push(re_export(
             entry.container_classes.to_vec(),
@@ -1165,7 +1156,6 @@ mod tests {
             members,
             forwards: &[],
             container_classes: &[],
-            has_fanout: false,
             has_events: false,
             has_migrate: false,
             has_inspect: false,
@@ -1314,12 +1304,11 @@ mod tests {
             vec![member("app.a"), member("app.b"), member("app.c")],
         ];
         for members in &sets {
-            for bits in 0..16u32 {
+            for bits in 0..8u32 {
                 let mut entry = entry_of(members);
-                entry.has_fanout = bits & 1 != 0;
-                entry.has_events = bits & 2 != 0;
-                entry.has_migrate = bits & 4 != 0;
-                entry.has_inspect = bits & 8 != 0;
+                entry.has_events = bits & 1 != 0;
+                entry.has_migrate = bits & 2 != 0;
+                entry.has_inspect = bits & 4 != 0;
                 let unbound = bynk_ts::unbound_names(&emit_group_entry(&entry));
                 assert!(
                     unbound.is_empty(),

@@ -141,12 +141,12 @@ export function queueReplayKey(consumer: string, queue: string, id: string): str
   return `bynk.queue.${consumer}.${queue}.${id}`;
 }
 
-// Durable event delivery D3 and §8.1 (#3898): an event will travel as one signed queue message,
-// and Cloudflare takes 128 KB per message (1,000 bytes per KB, with about 100 bytes of the
-// platform's metadata), so the budget for the message Bynk writes is 127,000 bytes. Until the
-// cut-over this only warns, so a project finds its large events from its own traffic a release
-// before they fault: `EventNearLimit`, once per event type per isolate, from three quarters of
-// the budget.
+// Durable event delivery D3 and §8.1 (#3898): an event travels as one signed queue message, and
+// Cloudflare takes 128 KB per message (1,000 bytes per KB, with about 100 bytes of the platform's
+// metadata), so the budget for the message Bynk writes is 127,000 bytes. `Events.emit` measures the
+// message the publisher will send and faults the emitting handler with `EventTooLarge` over the
+// budget, BEFORE the commit, so nothing is persisted and nothing is lost. Within a quarter of the
+// budget it warns, `EventNearLimit`, once per event type per isolate.
 export const EVENT_MESSAGE_BUDGET_BYTES = 127_000;
 export const EVENT_NEAR_LIMIT_BYTES = 96_000;
 
@@ -192,37 +192,38 @@ export function eventMessageBytes(event: EmittedEvent): number {
 const warnedEventTypes = new Set<string>();
 
 /**
- * Per event type, how many emissions have measured under half the threshold in a row. Once a
- * type has done so `SAMPLE_AFTER` times, only one emission in `SAMPLE_EVERY` is measured, so a
- * high-rate small event does not pay a second serialisation on every emission.
+ * The fault of an emission whose message is over the budget (D3). It names the event type and the
+ * size, and is thrown from the emit call, before the handler commits anything.
  */
-const smallRuns = new Map<string, number>();
-const SAMPLE_AFTER = 100;
-const SAMPLE_EVERY = 100;
+export class EventTooLarge extends Error {
+  readonly eventType: string;
+  readonly size: number;
+  constructor(eventType: string, size: number) {
+    super(`EventTooLarge: event ${eventType} is ${size} bytes as a queue message, over the ${EVENT_MESSAGE_BUDGET_BYTES} byte budget`);
+    this.name = "EventTooLarge";
+    this.eventType = eventType;
+    this.size = size;
+  }
+}
 
 /**
- * `Events.emit`'s measurement: logs `EventNearLimit` the first time in this isolate an emission
- * of the event's type comes within a quarter of the budget, or over it, and returns the event.
- * It only warns, so it never faults the emitting handler: a value it cannot measure is skipped.
+ * `Events.emit`'s measurement: faults with `EventTooLarge` when the signed message the event will
+ * be sent as is over the budget, logs `EventNearLimit` the first time in this isolate an emission of
+ * the event's type comes within a quarter of it, and returns the event. Every emission is measured:
+ * sampling would let a large one through. A value that cannot be measured (it does not encode) is
+ * the publisher's defect, named when it is sent, not here.
  */
 export function measureEvent<E extends EmittedEvent>(event: E): E {
-  if (warnedEventTypes.has(event.type)) return event;
-  const run = smallRuns.get(event.type) ?? 0;
-  if (run >= SAMPLE_AFTER && run % SAMPLE_EVERY !== 0) {
-    smallRuns.set(event.type, run + 1);
-    return event;
-  }
   let size: number;
   try {
     size = eventMessageBytes(event);
   } catch {
     return event;
   }
-  if (size >= EVENT_NEAR_LIMIT_BYTES) {
+  if (size > EVENT_MESSAGE_BUDGET_BYTES) throw new EventTooLarge(event.type, size);
+  if (size >= EVENT_NEAR_LIMIT_BYTES && !warnedEventTypes.has(event.type)) {
     warnedEventTypes.add(event.type);
     console.warn("EventNearLimit", { event: event.type, size, budget: EVENT_MESSAGE_BUDGET_BYTES });
-  } else {
-    smallRuns.set(event.type, size < EVENT_NEAR_LIMIT_BYTES / 2 ? run + 1 : 0);
   }
   return event;
 }

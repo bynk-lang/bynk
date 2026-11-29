@@ -4066,7 +4066,7 @@ fn a_kept_worker_that_stops_consuming_a_queue_is_planned_to_detach_first() {
     assert!(plan.contexts[0].consumer_detaches.is_empty());
 }
 
-// #3898 (4a): the cut-over's refusal. A publisher that sends by queue (no fan-out) must not be
+// #3898 (4a): the cut-over's refusal. A publisher must not be
 // deployed on its own while a subscriber has no recorded consumer for the queue it sends to.
 fn queue_publisher(sends: &[(&str, &str)]) -> Resources {
     Resources {
@@ -4077,7 +4077,6 @@ fn queue_publisher(sends: &[(&str, &str)]) -> Resources {
                 queue: queue.to_string(),
             })
             .collect(),
-        fans_out: false,
         ..Resources::default()
     }
 }
@@ -4109,7 +4108,7 @@ fn a_queue_publisher_alone_is_refused_while_a_subscriber_has_no_consumer() {
 }
 
 #[test]
-fn a_recorded_consumer_a_fan_out_publisher_and_a_whole_deploy_are_not_refused() {
+fn a_recorded_consumer_and_a_whole_deploy_are_not_refused() {
     let resources = BTreeMap::from([
         (
             "shop".to_string(),
@@ -4136,24 +4135,6 @@ fn a_recorded_consumer_a_fan_out_publisher_and_a_whole_deploy_are_not_refused() 
             "shop",
             &both,
             &resources,
-            &DeployLock::default(),
-            "default"
-        )
-        .is_empty()
-    );
-    // The legacy path (the fan-out) needs no consumer first.
-    let legacy = BTreeMap::from([(
-        "shop".to_string(),
-        Resources {
-            fans_out: true,
-            ..queue_publisher(&[("ledger", "bynk-ev-a")])
-        },
-    )]);
-    assert!(
-        gates::unready_event_subscribers(
-            "shop",
-            &only_shop,
-            &legacy,
             &DeployLock::default(),
             "default"
         )
@@ -4261,6 +4242,13 @@ fn the_context_gate_refuses_an_unready_queue_publisher_and_force_passes_it_on() 
         refused.refusals[0].subject["subscribers"],
         serde_json::json!(["ledger"])
     );
+    // The message names the exact command that makes each subscriber ready.
+    let text = super::messages::event_subscribers_not_ready_refusal(
+        "default",
+        "shop",
+        &["ledger".to_string()],
+    );
+    assert!(text.contains("`bynk deploy --context ledger`"), "{text}");
     // `--force` is not this refusal: the gate goes on to its next checks.
     if let Err(forced) = run_gate(true) {
         assert_ne!(forced.refusals[0].code, code::EVENT_SUBSCRIBER_NOT_READY);
@@ -4357,4 +4345,43 @@ fn a_run_that_cannot_rekey_a_moved_edge_warns_in_the_plan() {
     // The whole project re-keys it, so there is nothing to warn of.
     let both = names(&["payment", "orders"]);
     assert!(plan_of(&both, &declared, &lock).account_notes().is_empty());
+}
+
+// #3898 (4b): the retired events fan-out class stored nothing, so retiring it is planned in its own
+// words and asks for no confirmation, while another class's deletion still does.
+#[test]
+fn retiring_the_stateless_fan_out_needs_no_confirmation() {
+    let order = names(&["shop"]);
+    let declared = Resources {
+        deleted_durable_objects: vec!["__EventsFanout".to_string(), "Wishlist".to_string()],
+        ..Resources::default()
+    };
+    let resources = project(vec![("shop", declared)]);
+    let lock = DeployLock::default();
+    let plan = plan_of(&order, &resources, &lock);
+    let text = plan_report(&plan, DeployFormat::Short);
+    assert!(
+        text.contains("retire durable object shop.__EventsFanout")
+            && text.contains("it stores nothing, so no data is deleted"),
+        "{text}"
+    );
+    assert!(
+        text.contains("delete durable object shop.Wishlist (all stored data; irreversible)"),
+        "{text}"
+    );
+    // The fan-out is never asked about, and the real deletion still is.
+    assert!(!confirm_deletions(&plan, &[], &lock));
+    assert!(confirm_deletions(&plan, &names(&["shop.Wishlist"]), &lock));
+    let only_fanout = project(vec![(
+        "shop",
+        Resources {
+            deleted_durable_objects: vec!["__EventsFanout".to_string()],
+            ..Resources::default()
+        },
+    )]);
+    assert!(confirm_deletions(
+        &plan_of(&order, &only_fanout, &lock),
+        &[],
+        &lock
+    ));
 }

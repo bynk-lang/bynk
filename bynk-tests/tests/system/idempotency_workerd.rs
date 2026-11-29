@@ -13,7 +13,7 @@
 //!    and started again on the same persisted state, the key is still claimed.
 //!
 //! The same toolchain skip and `BYNK_REQUIRE_WORKERD` gate as the other workerd
-//! smokes; see `events_ordering_workerd.rs`.
+//! smokes; see `wrangler/mod.rs`.
 
 #[path = "../require/mod.rs"]
 mod require;

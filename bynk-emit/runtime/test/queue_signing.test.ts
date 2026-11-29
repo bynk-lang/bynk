@@ -6,6 +6,7 @@ import {
   EVENT_NEAR_LIMIT_BYTES,
   eventMessageBytes,
   measureEvent,
+  EventTooLarge,
   queueReplayKey,
   signQueueMessage,
   verifyQueueMessage,
@@ -99,7 +100,7 @@ test("a replay key is per consumer, source queue and message id", () => {
   assert.notEqual(queueReplayKey("shop.fulfil", "orders", "m-1"), queueReplayKey("shop.audit", "orders", "m-1"));
 });
 
-// Durable event delivery §8.1 (#3898), D3: the size measurement `Events.emit` runs, warning only.
+// Durable event delivery §8.1 (#3898), D3: the size measurement `Events.emit` runs.
 test("an event's message size is measured as its signed queue message (D3)", () => {
   const event = {
     type: "Paid",
@@ -150,7 +151,7 @@ test("an event is measured as the wire carries it: Bytes as base64, Map and Set 
   assert.ok(size({ v: new Set(["a", "b"]) }) > base);
 });
 
-test("a value JSON.stringify refuses never faults the emission (D3, warn only)", () => {
+test("a value that cannot be measured is not an EventTooLarge (D3): the send names it", () => {
   const envelope = { eventId: "e1", publisherId: "shop", emittedAt: 0, schemaVersion: 1 };
   // A Decimal's coefficient is a bigint, which `JSON.stringify` alone refuses.
   const decimal = { type: "Priced", payload: { price: { coefficient: 120n, scale: 2 } }, envelope };
@@ -161,21 +162,24 @@ test("a value JSON.stringify refuses never faults the emission (D3, warn only)",
   assert.equal(measureEvent(odd), odd);
 });
 
-test("a type that stays small is sampled after 100 emissions, and a near one still warns", () => {
-  const warnings: unknown[][] = [];
-  const original = console.warn;
-  console.warn = (...args: unknown[]) => void warnings.push(args);
-  try {
-    const envelope = { eventId: "e1", publisherId: "shop", emittedAt: 0, schemaVersion: 1 };
-    let measured = 0;
-    const counting = { type: "Sampled", envelope, get payload() { measured++; return { s: "x" }; } };
-    for (let i = 0; i < 300; i++) measureEvent(counting);
-    assert.ok(measured >= 100 && measured < 110, `measured ${measured} of 300`);
-    // A near-limit emission on a sampled emission still warns.
-    const near = { type: "Sampled", payload: { s: "x".repeat(EVENT_NEAR_LIMIT_BYTES) }, envelope };
-    for (let i = 0; i < 200 && warnings.length === 0; i++) measureEvent(near);
-    assert.equal(warnings.length, 1);
-  } finally {
-    console.warn = original;
-  }
+test("an emission over the budget faults with EventTooLarge, naming the type and size (D3)", () => {
+  const envelope = { eventId: "e1", publisherId: "shop", emittedAt: 0, schemaVersion: 1 };
+  const huge = { type: "Huge", payload: { s: "x".repeat(EVENT_MESSAGE_BUDGET_BYTES) }, envelope };
+  assert.throws(
+    () => measureEvent(huge),
+    (e: unknown) => e instanceof EventTooLarge && e.eventType === "Huge" && e.size > EVENT_MESSAGE_BUDGET_BYTES && /EventTooLarge/.test(e.message),
+  );
+  // Exactly at the budget is allowed: the budget is the largest message that sends.
+  const overhead = eventMessageBytes({ type: "Edge", payload: { s: "" }, envelope });
+  const fits = { type: "Edge", payload: { s: "x".repeat(EVENT_MESSAGE_BUDGET_BYTES - overhead) }, envelope };
+  assert.equal(eventMessageBytes(fits), EVENT_MESSAGE_BUDGET_BYTES);
+  assert.equal(measureEvent(fits), fits);
+});
+
+test("every emission is measured, however many small ones came before it (no sampling)", () => {
+  const envelope = { eventId: "e1", publisherId: "shop", emittedAt: 0, schemaVersion: 1 };
+  const small = { type: "Steady", payload: { s: "x" }, envelope };
+  for (let i = 0; i < 500; i++) measureEvent(small);
+  const huge = { type: "Steady", payload: { s: "x".repeat(EVENT_MESSAGE_BUDGET_BYTES) }, envelope };
+  assert.throws(() => measureEvent(huge), EventTooLarge);
 });

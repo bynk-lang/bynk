@@ -19,12 +19,12 @@ use crate::emitter::compose::{ComposePlan, empty_deps};
 
 use crate::emit_model::{ImportExt, LocaleNegotiationArgs};
 use crate::emitter::RuntimeUse;
-use crate::emitter::bindings::{BindingSource, WorkerBinding, events_fanout_binding};
+use crate::emitter::bindings::{BindingSource, WorkerBinding};
 use crate::emitter::workers::*;
 use crate::emitter::workers_sum::emit_http_sum_wrapper;
 use crate::emitter::workers_ws_auth::WsCredential;
 use crate::emitter::wrangler::binding_ts_type;
-use crate::ts_build::{as_expr, call, const_, ident, member, method_call, return_, str_lit};
+use crate::ts_build::{call, const_, ident, member, return_};
 use bynk_check::symbols::MessageBundleInfo;
 use bynk_check::symbols::UnitTable;
 use bynk_ts::{
@@ -40,44 +40,13 @@ use bynk_ts::{
 /// the other per-Worker modules assume.
 const COMPOSE_RUNTIME_SPECIFIER: &str = "../../runtime.js";
 
-/// The events a publishing handler hands its fan-out. A group's one fan-out
-/// serves every publishing member, so a member names itself on each event
-/// (`publisher`), as two members may declare an event of one name (#3562, G3-1).
-/// A context on a Worker of its own sends them as they are.
-fn fanout_events(context: &str, layout: &bynk_project::worker_layout::WorkerLayout) -> TsExpr {
-    if !layout.is_member(context) {
-        return ident("events");
-    }
-    let tagged = TsExpr::Arrow {
-        params: vec![TsParam::new("e".to_string(), None)],
-        is_async: false,
-        generics: Vec::new(),
-        return_type: None,
-        // Parenthesised, or the braces read as the arrow's body.
-        body: Box::new(TsArrowBody::Expr(Box::new(TsExpr::Paren(Box::new(
-            as_expr(
-                TsExpr::object_entries(vec![
-                    TsObjectEntry::Spread(ident("e")),
-                    TsObjectEntry::prop("publisher".to_string(), str_lit(context.to_string())),
-                ]),
-                TsType::named(crate::emitter::EVENTS_WIRE_EVENT_TS_TYPE),
-            ),
-        ))))),
-    };
-    method_call(ident("events"), "map", vec![tagged])
-}
-
-/// Events track, slice 0 (spine #936, ADR 0284): a publishing handler's
-/// release-at-commit event batch is handed to this context's own fan-out DO
-/// (`env.<bind>` is typed by the `Env` interface, one instance per publishing
-/// context), as `deps.__eventsDispatch`.
-/// Divergence 7 of #3928, delivery: through the fan-out Durable Object (the
-/// Bundle dispatches in-process).
-fn events_dispatch_entry(
-    context: &str,
-    layout: &bynk_project::worker_layout::WorkerLayout,
-) -> TsObjectEntry {
-    let bind = events_fanout_binding().name;
+/// A publishing handler's release-at-commit event batch is sent to each subscriber's event queue
+/// (durable event delivery, #3898 slice 4b), as `deps.__eventsDispatch`: signed, one message per
+/// subscriber, through the Worker's own producer bindings and routing table (`env`). A service's
+/// send retries briefly and then faults the handler; an agent's runs after its commit (it rebuilds
+/// this callback in its Durable Object, `emit::websocket::events_deps_const_stmt`).
+/// Divergence 7 of #3928, delivery: through the queues (the Bundle dispatches in-process).
+fn events_dispatch_entry() -> TsObjectEntry {
     let arrow = TsExpr::Arrow {
         params: vec![TsParam::new(
             "events".to_string(),
@@ -90,8 +59,8 @@ fn events_dispatch_entry(
         generics: Vec::new(),
         return_type: None,
         body: Box::new(TsArrowBody::Expr(Box::new(call(
-            ident("__dispatchToEventsFanout"),
-            vec![member(ident("env"), bind), fanout_events(context, layout)],
+            ident("__bynkSendEvents"),
+            vec![ident("env"), ident("events")],
         )))),
     };
     TsObjectEntry::prop("__eventsDispatch".to_string(), arrow)
@@ -482,7 +451,7 @@ pub fn emit_worker_compose(
         deps_entries.push(TsObjectEntry::prop("__exec".to_string(), ident("exec")));
     }
     if unit.publishes {
-        deps_entries.push(events_dispatch_entry(context, layout));
+        deps_entries.push(events_dispatch_entry());
     }
     // `{  }` for no entries: see `compose::empty_deps`.
     let deps_init = if deps_entries.is_empty() {
@@ -743,9 +712,7 @@ pub fn emit_worker_compose(
     if binds(|s| {
         matches!(
             s,
-            BindingSource::Agent { .. }
-                | BindingSource::EventsFanout { .. }
-                | BindingSource::ContainerInstance { .. }
+            BindingSource::Agent { .. } | BindingSource::ContainerInstance { .. }
         )
     }) {
         // P7.2: deferred, not narrowed — this settling attempt broke real

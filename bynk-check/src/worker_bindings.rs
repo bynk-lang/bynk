@@ -117,7 +117,15 @@ pub enum BindingSource {
     /// messages under the edge key to that context, which `bynk deploy` sets, so the Worker pair
     /// holds a key though no Service Binding joins them. Never seen by handlers: the generated
     /// event send reads it.
-    EventQueueProducer { queue: String, signs_to: String },
+    EventQueueProducer {
+        queue: String,
+        signs_to: String,
+        /// The publishing context (qualified), whose events the send routes: a Worker group holds
+        /// several publishers, and two may declare an event of one name.
+        publisher: String,
+        /// The event (by name) the subscribing service takes from this queue.
+        event: String,
+    },
     /// Standard-library P3b (#2582): the `[[analytics_engine_datasets]]`
     /// binding of an `Analytics` instance (`capability Signups = Analytics`),
     /// one dataset per instance under a derived name. Never seen by handlers:
@@ -235,10 +243,6 @@ pub enum BindingSource {
         class_name: String,
         jurisdiction: Option<String>,
     },
-    /// The `[[durable_objects.bindings]]` entry for the events fan-out class
-    /// of a context whose handlers emit. Never seen by handlers: they reach it
-    /// through `deps.__eventsDispatch`.
-    EventsFanout { class_name: String },
 }
 
 /// W30 (#2840): the `capability` of the `D1Database` source of a Worker's
@@ -341,9 +345,6 @@ impl BindingSource {
             ),
             Self::Agent { class_name, .. } => {
                 format!("the Durable Object binding of agent `{class_name}`")
-            }
-            Self::EventsFanout { .. } => {
-                "the Durable Object binding of the events fan-out".to_string()
             }
         }
     }
@@ -842,9 +843,9 @@ fn declared_at(
                 };
                 (d.name.name == *capability && d.derived.is_some()).then_some(d.span)
             }),
-            BindingSource::EventsFanout { .. }
-            | BindingSource::QueueDeadLetter { .. }
-            | BindingSource::EventQueueProducer { .. } => None,
+            BindingSource::QueueDeadLetter { .. } | BindingSource::EventQueueProducer { .. } => {
+                None
+            }
         }?;
         Some((parsed[i].identity_path(), span))
     })

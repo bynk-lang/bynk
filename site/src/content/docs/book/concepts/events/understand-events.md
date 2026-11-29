@@ -19,7 +19,7 @@ For the track's remaining scope (replay), see
 
 ```mermaid
 flowchart LR
-  A["commerce.order<br/>event PaymentConfirmed"] -->|"Events.emit[E]"| B["fan-out"]
+  A["commerce.order<br/>event PaymentConfirmed"] -->|"Events.emit[E]"| B["queue per subscriber"]
   B -->|"delivered"| C["commerce.notifications<br/>from Events(E)<br/>on event(e: E)"]
 ```
 
@@ -102,8 +102,8 @@ payload is rejected — matching only the tag while ignoring a payload would
 silently admit emissions the pattern looks like it should exclude. Multiple
 listed fields compose with AND. There is no nested-field sub-pattern yet.
 
-**Deliver-and-filter, not narrower routing.** Every emission of `E` still
-reaches the fan-out mechanism; each subscriber's own generated handler
+**Deliver-and-filter, not narrower routing.** Every emission of `E` is still
+sent to every subscriber of `E`; each subscriber's own generated handler
 evaluates the pattern as a guard and no-ops if it doesn't match. This is why
 `e`'s type is unaffected — the filter is a runtime check at the top of the
 handler body, not a language-level type refinement. A future increment may
@@ -145,14 +145,12 @@ for it:
   `publisherId` is the emitting context's qualified name (e.g.
   `"commerce.order"`) every time.
 
-**The idempotency idiom.** Delivery is **at most once** today (see "Delivery,
-concretely, per platform", below): nothing redelivers an emission, so a
-subscriber that fails does not run again. Claiming `env.eventId` is still the
-right habit for an effectful subscriber that must not double-apply an
-emission, because it will matter once delivery is durable (the
-[durable event delivery](https://github.com/bynk-lang/bynk/issues/3898) track is the planned change), and it already
-protects against a duplicate you cause yourself, such as a caller that emits
-the same fact twice. Use the already-documented
+**The idempotency idiom.** On Workers a subscriber's handler runs once per
+`eventId`: the subscriber's Worker claims each id before it runs the handler and
+skips a repeat (see "Delivery, concretely, per platform", below), so a redelivered
+message does not double-apply. Claiming `env.eventId` yourself is still the right
+habit for an effectful subscriber on the Bundle target, and for a duplicate you
+cause yourself, such as a caller that emits the same fact twice. Use the already-documented
 [`Idempotency`](/reference/bynk-capabilities/) capability, exactly as
 shown above. `claim` is atomic and is released if the handler fails, so a
 second delivery after a failure would run the work again, and one after success
@@ -392,9 +390,8 @@ whether or not your handler's own parameter list mentions it. Declare `env`
 anyway if your handler body also needs another envelope field (`eventId`,
 `publisherId`, `emittedAt`).
 
-**Delivery is still deliver-and-filter, unchanged.** The fan-out mechanism
-delivers every emission to every subscriber of the event type regardless of
-its `via` clause; each subscriber's own generated handler evaluates the
+**Delivery is still deliver-and-filter, unchanged.** Every emission is sent
+to every subscriber of the event type regardless of its `via` clause; each subscriber's own generated handler evaluates the
 version guard independently, exactly like the payload pattern does. This
 means **sibling subscribers with the same or overlapping version coverage
 are not flagged as ambiguous** — `via schema(1)` on two different services
@@ -543,48 +540,39 @@ event Uploaded = {
 
 ## Delivery, concretely, per platform
 
-The fan-out substrate differs by target, but the emit/subscribe surface above
+The delivery substrate differs by target, but the emit/subscribe surface above
 does not — the same source compiles and runs the same way on every platform.
 A subscription pattern's guard runs as the first line of the generated
 handler on every target too — deliver-and-filter, not a routing difference:
 
 | Target | Mechanism |
 |---|---|
-| **Cloudflare Workers** | Each publishing context gets its own compiler-synthesised fan-out Durable Object. One subscriber's delivery failure is caught and logged without blocking delivery to its siblings. Ordering is preserved *within* one emission (everything a single handler invocation emits) and *across* successive, non-overlapping calls to one agent — but **not** across concurrent invocations of the same agent, since the Durable Object delivers by making an outbound call per subscriber and does not serialise two overlapping deliveries against each other. |
-| **Delivery guarantee (Workers)** | **At most once.** An emission is lost if the hand-off to the fan-out Durable Object fails, or if delivery to a subscriber fails (its handler faults, or the call fails). Nothing is stored or retried; a failed hand-off is logged as `EventsFanout dispatch failed` and a subscriber failure as `EventsFanout delivery failed`, and both are dropped. |
-| **Publisher wait (Workers)** | The emitting handler waits, after it commits, for every subscriber to finish, one after another, so its response time includes each subscriber's run time. Every subscriber, matching or not, is invoked and filters itself. |
-| **Bundle** (node, browser) | Dispatch is in-process — no Durable Object, no wire. The composed program calls directly into each subscriber's handler. |
+| **Cloudflare Workers** | Each `from Events(E)` service has its own compiler-owned event queue, and its Worker consumes it. The emitting handler sends each event to every subscriber's queue as a signed message (one per event and subscriber); the subscriber's Worker verifies the signature, claims the `eventId`, runs the handler, and retries a handler that faults, then dead-letters it. One subscriber's failure does not affect its siblings, which have queues of their own. |
+| **Delivery guarantee (Workers), service emitters** | **At least once, from completion.** A service handler that completes has sent every emission to every subscriber's queue; a handler that faults sends nothing. A send that fails is retried twice (after 100 ms and 400 ms) and then faults the handler with `EventSendFailed`. A subscriber's handler runs once per `eventId`: a repeat delivery is skipped. |
+| **Delivery guarantee (Workers), agent emitters** | **Still at most once**, until the agent's outbox lands. An agent sends after its state commits; a send that fails after the commit is logged (`EventSend failed after commit`) and not retried, so the emission is lost. |
+| **Order (Workers)** | **Best effort.** Each event is its own message, and the queue does not promise order across messages, so a subscriber that needs a total order carries its own sequence number in the payload. |
+| **Publisher wait (Workers)** | The emitting handler waits only for the hand-off to the queues, never for a subscriber to run. Code that relied on a subscriber's side effects being visible when the publisher returned no longer can. |
+| **Size (Workers, Bundle)** | An event over about 127 KB as a queue message (127,000 bytes of the signed message) faults the emitting handler with `EventTooLarge` **before** it commits, on every target. Within a quarter of the limit, `EventNearLimit` is logged once per event type. |
+| **Bundle** (node, browser) | Dispatch is in-process — no queue, no wire. The composed program calls directly into each subscriber's handler. |
 
-On Workers, delivery travels over a Service Binding from the publisher to each
-subscriber. A subscriber that `consumes` its publisher only to name the event
-calls nothing, so it has no binding back, and `bynk deploy` uploads the
-subscriber first and the publisher second. A subscriber that also **calls** a
-service of its publisher, directly or through other contexts, makes the two
-Workers bind each other. Cloudflare rejects an upload whose binding target
-doesn't exist yet, so neither Worker can go first, and `bynk deploy` refuses
-that project and names the publisher. `bynk dev` serves it fine. To deploy it,
-move the services the subscriber calls out of the publishing context.
+On Workers a publisher binds no subscriber: it sends to the subscriber's queue,
+so a subscriber that also **calls** a service of its publisher is an ordinary
+call, and `bynk deploy` uploads the publisher first and the subscriber second. A
+`--context` deploy of a publisher is refused (`bynk.deploy.event_subscriber_not_ready`)
+until each subscriber has been deployed once by this release, because a message
+waits in a queue only as long as its retention (14 days on Workers Paid, 24 hours
+on Free) and is then deleted; deploy the subscribers first, or the whole project.
 
-Delivery is at most once today. The [durable event delivery](https://github.com/bynk-lang/bynk/issues/3898) track plans a durable
-replacement. What events do **not** give you yet: a delivery retry, a durable log to
-replay from, or ordering across *concurrent* invocations of the same
-publishing agent — measured, not assumed, and found not to hold. A subscriber
-that needs a total order across concurrent publishes must carry its own
-sequence number in the event payload. A subscriber that must not double-apply
-an emission claims `env.eventId` via `Idempotency` (see "The
-envelope, and idempotent handling", above), which is the habit that carries over
-once delivery is durable; on Cloudflare the claim is durable and shared, so a
-duplicate delivered to another isolate, or after a restart, is still skipped.
+What events do **not** give you: a durable log to replay from, a guarantee that
+an agent's emission survives a failed send (until the outbox), or ordering
+across messages. A subscriber that needs a total order must carry its own
+sequence number in the event payload.
 
-Each subscriber's Worker already accepts the durable path. On Workers, every
-`from Events(E)` service has its own compiler-owned event queue, and its Worker
-consumes it. It verifies that each message was signed by the context that
-declares `E`, skips an `eventId` it has already handled, and retries a handler
-that faults, then dead-letters it. Nothing sends to those queues yet, so nothing
-changes for a running project: publishers still deliver through the fan-out
-above. The cut-over to the queues comes in a later release. Two things show the
-new path now. A subscriber Worker declares the `D1_IDEMPOTENCY` database it claims
-`eventId`s in. And a `system` test case delivers `svc.event(e)` through the queue
+Each subscriber's Worker also still serves the older `/_bynk/event/` route for
+one more release, so a publisher deployed before this release can still deliver
+to it; a deployed publisher no longer calls it. A subscriber Worker declares the
+`D1_IDEMPOTENCY` database it claims `eventId`s in, and a `system` test case
+delivers `svc.event(e)` through the queue
 ([Delivering an event](/reference/testing/#event-address)). The queue consumer is
 described in [Emission](/reference/tooling/emission/#the-event-queue-consumer).
 
