@@ -1,0 +1,2 @@
+bynk.template.url_prefix `//` is not a safe prefix for a placeholder in `href` when the placeholders before it are empty
+# exact

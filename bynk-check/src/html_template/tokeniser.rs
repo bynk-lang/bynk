@@ -54,6 +54,13 @@ pub enum Kind {
     /// An `<svg>` or `<math>` left open, closed without an opener, or holding an
     /// integration point or an HTML element.
     ForeignUnbalanced,
+    /// A partial URL whose literal prefix is not a safe one, or text after an
+    /// `Href` that is not a query or fragment (§5.4).
+    UrlPrefix,
+    /// C12: a hole in `srcset` or `imagesrcset`.
+    Srcset,
+    /// C7: a code-loading attribute filled with anything but a whole asset.
+    CodeLoadingNotAsset,
 }
 
 /// Where a refusal points: a byte offset in the input, or a hole.
@@ -73,7 +80,7 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    fn new(code: Kind, at: At, message: impl Into<String>) -> Self {
+    pub(super) fn new(code: Kind, at: At, message: impl Into<String>) -> Self {
         Self {
             code,
             at,
@@ -82,7 +89,7 @@ impl Refusal {
         }
     }
 
-    fn note(mut self, note: impl Into<String>) -> Self {
+    pub(super) fn note(mut self, note: impl Into<String>) -> Self {
         self.note = Some(note.into());
         self
     }
@@ -103,6 +110,16 @@ pub enum Context {
     /// C3: a quoted value of an ordinary attribute. A scalar only, escaped for an
     /// attribute.
     Attr { element: String, attr: String },
+    /// C5 (`whole`): a quoted URL attribute whose value starts with the hole, which
+    /// takes an `Href`. C6: a hole after a safe literal prefix (§5.4), which takes
+    /// a scalar, percent-encoded and then escaped for an attribute.
+    Url {
+        element: String,
+        attr: String,
+        whole: bool,
+    },
+    /// C7: the whole value of a code-loading attribute, which only an asset fills.
+    CodeLoading { element: String, attr: String },
 }
 
 /// A token, for the conformance test against the `html5lib-tests` corpus.
@@ -207,6 +224,8 @@ enum Ns {
 struct AttrHole {
     hole: usize,
     attr: usize,
+    /// Where in the attribute's literal value the hole sits, in bytes.
+    at: usize,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1085,7 +1104,8 @@ impl<'a> Tok<'a> {
                     );
                 } else {
                     let attr = self.tag.attrs.len().saturating_sub(1);
-                    self.tag.holes.push(AttrHole { hole: h, attr });
+                    let at = self.tag.attrs.last().map_or(0, |a| a.1.len());
+                    self.tag.holes.push(AttrHole { hole: h, attr, at });
                 }
             }
             _ => unreachable!("tag_hole is only called in a tag state"),
@@ -1123,12 +1143,18 @@ impl<'a> Tok<'a> {
     fn judge_attr_holes(&mut self, tag: &Tag) {
         for ah in &tag.holes {
             let (attr, _) = &tag.attrs[ah.attr];
-            let outcome = self.attr_context(tag, attr, ah.hole);
+            let outcome = self.attr_context(tag, attr, ah.attr, ah.hole);
             self.judge(ah.hole, outcome);
         }
     }
 
-    fn attr_context(&self, tag: &Tag, attr: &str, h: usize) -> Result<Context, Refusal> {
+    fn attr_context(
+        &self,
+        tag: &Tag,
+        attr: &str,
+        index: usize,
+        h: usize,
+    ) -> Result<Context, Refusal> {
         let element = tag.name.as_str();
         let at = At::Hole(h);
         if self.tree && (!self.foreign.is_empty() || matches!(element, "svg" | "math")) {
@@ -1165,9 +1191,18 @@ impl<'a> Tok<'a> {
             return Err(Refusal::new(Kind::InCodeAttribute, at, format!("a placeholder cannot be in `<{element} {attr}>`"))
                 .note(format!("`{attr}` decides how the rest of `<{element}>` is read, so it must be written literally")));
         }
-        if is_srcset_attribute(attr) || is_url_attribute(attr) || element == "base" {
-            return Err(Refusal::new(Kind::Unsupported, at, format!("a placeholder in the URL attribute `{attr}` is not supported yet"))
-                .note("a URL attribute takes a checked URL, not text; until templates support one, write the URL literally"));
+        let holes: Vec<(usize, usize, usize)> = tag
+            .holes
+            .iter()
+            .map(|ah| (ah.attr, ah.at, ah.hole))
+            .collect();
+        let view = super::urls::TagView {
+            element,
+            attrs: &tag.attrs,
+            holes: &holes,
+        };
+        if let Some(outcome) = super::urls::classify(&view, index, h) {
+            return outcome;
         }
         Ok(Context::Attr {
             element: element.to_string(),

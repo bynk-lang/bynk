@@ -1,0 +1,7 @@
+commons t.page
+
+type Slug = String where Matches(r"[a-z]+")
+
+fn Slug.of(s: String) -> Option[Slug] {
+	None
+}

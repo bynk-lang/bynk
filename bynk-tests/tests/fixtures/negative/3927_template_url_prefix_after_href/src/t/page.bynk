@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 2): only `?` or `#` may follow an `Href` that starts a URL (C5)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: Href,
+}
+
+template shell: F = "embeds/page.html"

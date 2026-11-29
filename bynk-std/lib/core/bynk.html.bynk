@@ -1,4 +1,6 @@
 commons bynk.html {
+	uses bynk.url
+
 	---
 	Markup: HTML a page includes as is. An `Html` is not a `String`, so text reaches markup only
 	through the escape its context needs. A template's `fill` makes one, escaping each placeholder
@@ -15,6 +17,69 @@ commons bynk.html {
 	body that is not a page.
 	---
 	fn Html.toString(self) -> String {
+		self.raw
+	}
+
+	---
+	A URL a page may link to or load: the whole value of `href`, `src` and the other URL
+	attributes in a template (`<a href="\(next)">`). An `Href` is checked once, where it is
+	made, so `javascript:` and every scheme but `http`, `https`, `mailto` and `tel` never reach
+	a page. Make one with `Href.of(s)`, `Href.asset(a)`, `Href.fromUrl(u)` or `Href.root()`;
+	`toString()` gives the URL back. An `Href` is not data: it is not `Codable`, so it is
+	never decoded, stored or taken as a request parameter (`bynk.html.at_boundary`); store
+	the `String` and call `Href.of` on it when it is read back. Experimental, behind
+	`bynk.html.typed` in `[unstable] allow`.
+	---
+	type Href = opaque String
+
+	---
+	`s` as a URL a page may use, or `None`. It checks the string the browser will see, and
+	neither decodes nor re-encodes it:
+
+	- any ASCII control character, space or backslash refuses it, since a browser strips
+	  tabs and newlines (`java\tscript:` runs) and reads `\` as `/` (`/\evil.example`);
+	- a string with a scheme (a letter, then letters, digits, `+`, `-` or `.`, then `:`
+	  before any `/`, `?` or `#`) is accepted only for `http`, `https`, `mailto` and `tel`,
+	  in any case, so `javascript:`, `data:` and `vbscript:` are refused;
+	- any other string is a relative reference, accepted unless it starts with `//`, which
+	  would choose the host.
+
+	A percent-encoded scheme is no scheme: `javascript%3Aalert(1)` is a path on the same
+	origin, as the browser reads it.
+	---
+	fn Href.of(s: String) -> Option[Href] {
+		if s.containsRegex(r"[\x00-\x20\x7F\\]") {
+			None
+		} else if s.matchesRegex(r"(?s)[A-Za-z][A-Za-z0-9+.\-]*:.*") {
+			if s.matchesRegex(r"(?is)(https?|mailto|tel):.*") { Some(Href.unsafe(s)) } else { None }
+		} else if s.startsWith("//") { None } else { Some(Href.unsafe(s)) }
+	}
+
+	---
+	The URL of asset `a`, which the service ships and serves itself.
+	---
+	fn Href.asset(a: Asset) -> Href {
+		Href.unsafe(a.url)
+	}
+
+	---
+	`bynk.url`'s `Url`, formatted, then checked as `Href.of` checks it.
+	---
+	fn Href.fromUrl(u: Url) -> Option[Href] {
+		Href.of(format(u))
+	}
+
+	---
+	The site's root, `/`.
+	---
+	fn Href.root() -> Href {
+		Href.unsafe("/")
+	}
+
+	---
+	The URL, as text: for a test, a log line or a field of another kind of body.
+	---
+	fn Href.toString(self) -> String {
 		self.raw
 	}
 

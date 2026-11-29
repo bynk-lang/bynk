@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 2): a placeholder in `sandbox` is refused (C11)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: String,
+}
+
+template shell: F = "embeds/page.html"

@@ -1,0 +1,2 @@
+# exact
+bynk.template.srcset	embeds/page.html:1:21

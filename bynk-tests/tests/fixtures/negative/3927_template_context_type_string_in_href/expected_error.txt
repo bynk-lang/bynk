@@ -1,0 +1,2 @@
+bynk.template.context_type `String` cannot be the whole value of `href`
+# exact

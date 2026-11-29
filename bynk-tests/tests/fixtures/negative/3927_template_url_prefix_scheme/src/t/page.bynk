@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 2): a partial URL whose literal prefix leaves the host open is refused (C6)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: String,
+}
+
+template shell: F = "embeds/page.html"

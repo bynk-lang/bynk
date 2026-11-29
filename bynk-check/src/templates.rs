@@ -32,6 +32,8 @@ pub const GATE: &str = "bynk.html.typed";
 pub const TEMPLATE_ITEM: &str = "bynk.html.typed.template";
 /// `bynk.html`'s `Html`, as an item path.
 pub const HTML_ITEM: &str = "bynk.html.Html";
+/// `bynk.html`'s `Href`, as an item path.
+pub const HREF_ITEM: &str = "bynk.html.Href";
 
 pub const AT_BOUNDARY: &str = "bynk.html.at_boundary";
 pub const NO_CONSTRUCTOR: &str = "bynk.html.no_constructor";
@@ -44,6 +46,8 @@ pub const SECRET_PLACEHOLDER: &str = "bynk.template.secret_placeholder";
 pub const FIELDS_NOT_RECORD: &str = "bynk.template.fields_not_record";
 pub const NEEDS_BYNK_HTML: &str = "bynk.template.needs_bynk_html";
 pub const PLACEHOLDER_WITHOUT_FIELDS: &str = "bynk.template.placeholder_without_fields";
+pub const CONFLICTING_CONTEXTS: &str = "bynk.template.conflicting_contexts";
+pub const CODE_LOADING_NOT_ASSET: &str = "bynk.template.code_loading_not_asset";
 
 /// Whether `decl` is `bynk.html`'s `Html`, found by where it is declared (as
 /// [`crate::context_checks::secret_kind`] finds a secret), so a project's own
@@ -61,6 +65,16 @@ pub fn is_html_type(name: &str, types: &HashMap<String, Arc<TypeDecl>>) -> bool 
     types.get(name).is_some_and(|d| is_html_decl(d))
 }
 
+/// Whether `decl` is `bynk.html`'s `Href`, found by where it is declared, as
+/// [`is_html_decl`] finds `Html`.
+pub fn is_href_decl(decl: &TypeDecl) -> bool {
+    if !matches!(decl.body, TypeBody::Opaque { .. }) || decl.name.name != "Href" {
+        return false;
+    }
+    crate::firstparty::unit(bynk_std::HTML_UNIT)
+        .is_some_and(|unit| decl.span.file == crate::project_model::firstparty_file_id(unit))
+}
+
 /// Whether `name` in `types` is `Html`, or holds one at any depth in a record
 /// field or a variant's payload: a type that is not data at a boundary
 /// (`bynk.html.at_boundary`).
@@ -73,7 +87,7 @@ pub fn type_carries_html(name: &str, types: &HashMap<String, Arc<TypeDecl>>) -> 
         let Some(decl) = types.get(name) else {
             return false;
         };
-        if is_html_decl(decl) {
+        if is_html_decl(decl) || is_href_decl(decl) {
             return true;
         }
         if !seen.insert(name.to_string()) {
@@ -105,9 +119,9 @@ pub fn html_at_boundary(id: &Ident, what: &str) -> CompileError {
     CompileError::new(
         AT_BOUNDARY,
         id.span,
-        format!("`{}` cannot appear in {what}: `Html` is not data at a boundary", id.name),
+        format!("`{}` cannot appear in {what}: `Html` and `Href` are not data at a boundary", id.name),
     )
-    .with_note("markup from outside would skip the compiler's escaping, so `Html` is never decoded, stored, received or sent; send its `toString()`, or keep the text and build the markup where it is shown")
+    .with_note("markup or a URL from outside would skip the compiler's checks, so `Html` and `Href` are never decoded, stored, received or sent; send its `toString()`, or keep the text and build the markup, or call `Href.of`, where it is used")
 }
 
 /// `bynk.html.at_boundary` for a `Json`, `Yaml` or `Form` codec over `t`, when it
@@ -123,9 +137,9 @@ pub fn html_codec_error(
         CompileError::new(
             AT_BOUNDARY,
             span,
-            format!("`{}` is or holds `Html`, which no codec encodes or decodes", t.display(tys)),
+            format!("`{}` is or holds `Html` or `Href`, which no codec encodes or decodes", t.display(tys)),
         )
-        .with_note("markup from outside would skip the compiler's escaping, so `Html` is never decoded, stored, received or sent; encode its `toString()` instead"),
+        .with_note("markup or a URL from outside would skip the compiler's checks, so `Html` and `Href` are never decoded, stored, received or sent; encode its `toString()` instead, and call `Href.of` on a URL read back"),
     )
 }
 
@@ -158,6 +172,7 @@ enum FieldKind {
     /// A scalar, or a refinement of one: the base type decides its text.
     Scalar(BaseType),
     Html,
+    Href,
     Secret,
     /// Anything else, by its written name.
     Other(String),
@@ -181,6 +196,7 @@ fn field_kind(r: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> FieldKind 
         TypeRef::Base(b, _) if is_scalar(*b) => FieldKind::Scalar(*b),
         TypeRef::Named(id) => match types.get(&id.name) {
             Some(d) if is_html_decl(d) => FieldKind::Html,
+            Some(d) if is_href_decl(d) => FieldKind::Href,
             Some(d) if crate::context_checks::secret_kind(d).is_some() => FieldKind::Secret,
             Some(d) => match &d.body {
                 TypeBody::Refined { base, .. } if is_scalar(*base) => FieldKind::Scalar(*base),
@@ -206,6 +222,14 @@ pub enum Treatment {
     Attr(BaseType),
     /// An `Html` value, inserted as is (C1).
     Html,
+    /// An `Href`, the whole value of a URL attribute, escaped for an attribute (C5).
+    Href,
+    /// A scalar after a safe URL prefix: its text percent-encoded, then escaped for
+    /// an attribute (C6).
+    UrlPart(BaseType),
+    /// An asset, the whole value of a code-loading attribute: its URL (C7). The
+    /// hole's `field` is the asset's name.
+    Asset,
 }
 
 /// One placeholder of a checked template: the field it reads and its treatment.
@@ -318,6 +342,9 @@ pub fn refusal_code(kind: html_template::tokeniser::Kind) -> &'static str {
         Kind::Position => "bynk.template.placeholder_position",
         Kind::InRawText => "bynk.template.placeholder_in_raw_text",
         Kind::ForeignUnbalanced => "bynk.template.foreign_unbalanced",
+        Kind::UrlPrefix => "bynk.template.url_prefix",
+        Kind::Srcset => "bynk.template.srcset",
+        Kind::CodeLoadingNotAsset => CODE_LOADING_NOT_ASSET,
     }
 }
 
@@ -386,98 +413,7 @@ pub fn check_template(
             refusal_error(r, at).with_label(e.path_span, "in this template"),
         ));
     }
-    let refused: BTreeMap<usize, _> = analysed.analysis.refused_holes().collect();
-    let mut used: BTreeSet<String> = BTreeSet::new();
-    let mut holes = Vec::new();
-    for (n, p) in analysed.split.placeholders.iter().enumerate() {
-        let span = Span::new(p.start, p.end);
-        let field = fields.iter().find(|(f, _, _)| *f == p.name);
-        let asset = scope.assets.contains(&p.name);
-        if field.is_some() {
-            used.insert(p.name.clone());
-        }
-        if head.fields.is_none() {
-            out.push(Located::Template(
-                CompileError::new(
-                    PLACEHOLDER_WITHOUT_FIELDS,
-                    span,
-                    format!("template `{}` has no fields, so `\\({})` fills nothing", e.name.name, p.name),
-                )
-                .with_label(e.name.span, "declared without a fields type")
-                .with_note(format!("declare the fields, `template {}: Fields = \"…\"`, or write `&#92;({})` for the text itself", e.name.name, p.name)),
-            ));
-            continue;
-        }
-        if field.is_some() && asset {
-            out.push(Located::Template(
-                CompileError::new(
-                    AMBIGUOUS_PLACEHOLDER,
-                    span,
-                    format!("`\\({})` names both a field and an asset in scope", p.name),
-                )
-                .with_label(e.name.span, "in this template")
-                .with_note(
-                    "rename the field or the asset, so the placeholder can only mean one of them",
-                ),
-            ));
-            continue;
-        }
-        let Some((_, ty, field_span)) = field else {
-            let mut err = CompileError::new(
-                UNKNOWN_PLACEHOLDER,
-                span,
-                format!(
-                    "`\\({})` names no field of template `{}`",
-                    p.name, e.name.name
-                ),
-            )
-            .with_label(e.name.span, "in this template");
-            if asset {
-                err = err.with_note(format!("`{}` is an asset; an asset fills only a code-loading attribute, such as `<script src>`", p.name));
-            } else if let Some(near) = nearest(&p.name, fields.iter().map(|(f, _, _)| f.as_str())) {
-                err = err.with_note(format!("did you mean `{near}`?"));
-            }
-            out.push(Located::Template(err));
-            continue;
-        };
-        // A context is good only in accepted markup; a refusal always is.
-        let judged = match analysed.analysis.holes() {
-            Ok(holes) => holes.get(n).cloned().flatten(),
-            Err(_) => refused.get(&n).map(|r| Err((*r).clone())),
-        };
-        let context = match judged {
-            Some(Ok(c)) => c,
-            Some(Err(r)) => {
-                let mut err = refusal_error(&r, span).with_label(e.name.span, "in this template");
-                if matches!(
-                    r.code,
-                    html_template::tokeniser::Kind::InScript
-                        | html_template::tokeniser::Kind::InStyle
-                        | html_template::tokeniser::Kind::InRawText
-                ) {
-                    err = err.with_note(format!(
-                        "if `\\({})` here is text, not a placeholder, rewrite it so it is not a backslash, `(`, a name and `)`",
-                        p.name
-                    ));
-                }
-                out.push(Located::Template(err));
-                continue;
-            }
-            // Not judged: the markup was refused before it.
-            None => continue,
-        };
-        match treatment(&context, &field_kind(ty, scope.types)) {
-            Ok(t) => holes.push(PlanHole {
-                field: p.name.clone(),
-                treatment: t,
-            }),
-            Err((code, message, note)) => out.push(Located::Template(
-                CompileError::new(code, span, message)
-                    .with_note(note)
-                    .with_label(*field_span, "the field is declared here"),
-            )),
-        }
-    }
+    let (holes, used) = judge_placeholders(e, &fields, &analysed, scope, &mut out);
     for (name, _, span) in &fields {
         if !used.contains(name) {
             out.push(Located::Declaration(
@@ -504,6 +440,241 @@ pub fn check_template(
     (Some(Plan { pieces, holes }), out)
 }
 
+/// Whether `context` is one a whole-URL `Href` fills (C5), for
+/// `bynk.template.conflicting_contexts`: no type fills both it and another context.
+fn takes_href(context: &Context) -> bool {
+    matches!(context, Context::Url { whole: true, .. })
+}
+
+/// Each placeholder's judgement: its context, or the refusal to report.
+fn contexts_of(
+    analysed: &html_template::TemplateAnalysis,
+) -> Vec<Option<Result<Context, html_template::Refusal>>> {
+    let refused: BTreeMap<usize, _> = analysed.analysis.refused_holes().collect();
+    (0..analysed.split.placeholders.len())
+        .map(|n| match analysed.analysis.holes() {
+            // A context is good only in accepted markup; a refusal always is.
+            Ok(holes) => holes.get(n).cloned().flatten(),
+            Err(_) => refused.get(&n).map(|r| Err((*r).clone())),
+        })
+        .collect()
+}
+
+/// `bynk.template.conflicting_contexts` for each field one placeholder uses as a
+/// whole URL and another elsewhere, at the first of each; the names reported.
+fn conflicts(
+    e: &EmbedDecl,
+    analysed: &html_template::TemplateAnalysis,
+    contexts: &[Option<Result<Context, html_template::Refusal>>],
+    out: &mut Vec<Located>,
+) -> BTreeSet<String> {
+    let mut href: BTreeMap<&str, Span> = BTreeMap::new();
+    let mut other: BTreeMap<&str, Span> = BTreeMap::new();
+    for (p, c) in analysed.split.placeholders.iter().zip(contexts) {
+        let Some(Ok(c)) = c else { continue };
+        if matches!(c, Context::CodeLoading { .. }) {
+            continue;
+        }
+        let side = if takes_href(c) { &mut href } else { &mut other };
+        side.entry(p.name.as_str())
+            .or_insert(Span::new(p.start, p.end));
+    }
+    let mut named = BTreeSet::new();
+    for (name, at) in &href {
+        let Some(elsewhere) = other.get(name) else {
+            continue;
+        };
+        named.insert(name.to_string());
+        out.push(Located::Template(
+            CompileError::new(
+                CONFLICTING_CONTEXTS,
+                *at,
+                format!("`\\({name})` is a whole URL here and text or an attribute value elsewhere, and no type is both"),
+            )
+            .with_label(*elsewhere, "used here as text or an attribute value")
+            .with_label(e.name.span, "in this template")
+            .with_note(format!("a whole URL takes an `Href` and text takes a scalar; use two fields, or a scalar `{name}` here after a literal prefix such as `/`")),
+        ));
+    }
+    named
+}
+
+/// Judge every placeholder of a template against its fields and the assets in
+/// scope: each one's plan hole, the fields used, and a diagnostic in `out` for
+/// each that is refused.
+fn judge_placeholders(
+    e: &EmbedDecl,
+    fields: &[(String, TypeRef, Span)],
+    analysed: &html_template::TemplateAnalysis,
+    scope: &Scope<'_>,
+    out: &mut Vec<Located>,
+) -> (Vec<PlanHole>, BTreeSet<String>) {
+    let contexts = contexts_of(analysed);
+    let conflicting = conflicts(e, analysed, &contexts, out);
+    let without_fields = e.template.as_ref().is_some_and(|h| h.fields.is_none());
+    let mut used: BTreeSet<String> = BTreeSet::new();
+    let mut holes = Vec::new();
+    for (p, judged) in analysed.split.placeholders.iter().zip(contexts) {
+        let span = Span::new(p.start, p.end);
+        let field = fields.iter().find(|(f, _, _)| *f == p.name);
+        let asset = scope.assets.contains(&p.name);
+        if field.is_some() {
+            used.insert(p.name.clone());
+        }
+        // An asset fills a code-loading attribute, a field never does; a name that is both is
+        // reported as ambiguous below.
+        if let Some(Ok(Context::CodeLoading { element, attr })) = &judged
+            && !(asset && field.is_some())
+        {
+            if asset {
+                holes.push(PlanHole {
+                    field: p.name.clone(),
+                    treatment: Treatment::Asset,
+                });
+            } else {
+                out.push(Located::Template(code_loading_refusal(
+                    e,
+                    span,
+                    &p.name,
+                    element,
+                    attr,
+                    field.is_some(),
+                )));
+            }
+            continue;
+        }
+        if without_fields {
+            out.push(Located::Template(
+                CompileError::new(
+                    PLACEHOLDER_WITHOUT_FIELDS,
+                    span,
+                    format!("template `{}` has no fields, so `\\({})` fills nothing", e.name.name, p.name),
+                )
+                .with_label(e.name.span, "declared without a fields type")
+                .with_note(format!("declare the fields, `template {}: Fields = \"…\"`, or write `&#92;({})` for the text itself", e.name.name, p.name)),
+            ));
+            continue;
+        }
+        if field.is_some() && asset {
+            out.push(Located::Template(
+                CompileError::new(
+                    AMBIGUOUS_PLACEHOLDER,
+                    span,
+                    format!("`\\({})` names both a field and an asset in scope", p.name),
+                )
+                .with_label(e.name.span, "in this template")
+                .with_note(
+                    "rename the field or the asset, so the placeholder can only mean one of them",
+                ),
+            ));
+            continue;
+        }
+        let Some((_, ty, field_span)) = field else {
+            out.push(Located::Template(unknown_placeholder(
+                e, span, &p.name, asset, fields,
+            )));
+            continue;
+        };
+        let context = match judged {
+            Some(Ok(c)) => c,
+            Some(Err(r)) => {
+                out.push(Located::Template(placeholder_refusal(e, &r, span, &p.name)));
+                continue;
+            }
+            // Not judged: the markup was refused before it.
+            None => continue,
+        };
+        if conflicting.contains(&p.name) {
+            continue;
+        }
+        match treatment(&context, &field_kind(ty, scope.types)) {
+            Ok(t) => holes.push(PlanHole {
+                field: p.name.clone(),
+                treatment: t,
+            }),
+            Err((code, message, note)) => out.push(Located::Template(
+                CompileError::new(code, span, message)
+                    .with_note(note)
+                    .with_label(*field_span, "the field is declared here"),
+            )),
+        }
+    }
+    (holes, used)
+}
+
+/// A refused placeholder's diagnostic, with a hint when it sits in code.
+fn placeholder_refusal(
+    e: &EmbedDecl,
+    r: &html_template::Refusal,
+    span: Span,
+    name: &str,
+) -> CompileError {
+    let mut err = refusal_error(r, span).with_label(e.name.span, "in this template");
+    if matches!(
+        r.code,
+        html_template::tokeniser::Kind::InScript
+            | html_template::tokeniser::Kind::InStyle
+            | html_template::tokeniser::Kind::InRawText
+    ) {
+        err = err.with_note(format!(
+            "if `\\({name})` here is text, not a placeholder, rewrite it so it is not a backslash, `(`, a name and `)`"
+        ));
+    }
+    err
+}
+
+/// `bynk.template.code_loading_not_asset` for a placeholder in a code-loading
+/// attribute that names a field, or `unknown_placeholder` for one that names nothing.
+fn code_loading_refusal(
+    e: &EmbedDecl,
+    span: Span,
+    name: &str,
+    element: &str,
+    attr: &str,
+    is_field: bool,
+) -> CompileError {
+    if is_field {
+        return CompileError::new(
+            CODE_LOADING_NOT_ASSET,
+            span,
+            format!("`<{element} {attr}>` takes an asset, and `\\({name})` is a field"),
+        )
+        .with_label(e.name.span, "in this template")
+        .with_note(format!("`{attr}` decides what code the page runs, so only an asset the service ships fills it: declare `asset {name} = \"…\"` and drop the field, or write the URL literally"));
+    }
+    CompileError::new(
+        UNKNOWN_PLACEHOLDER,
+        span,
+        format!("`\\({name})` names no asset in scope"),
+    )
+    .with_label(e.name.span, "in this template")
+    .with_note(format!(
+        "`<{element} {attr}>` takes an asset by its name, as `asset {name} = \"…\"` declares one"
+    ))
+}
+
+/// `bynk.template.unknown_placeholder`, with an asset's note or the nearest field.
+fn unknown_placeholder(
+    e: &EmbedDecl,
+    span: Span,
+    name: &str,
+    asset: bool,
+    fields: &[(String, TypeRef, Span)],
+) -> CompileError {
+    let mut err = CompileError::new(
+        UNKNOWN_PLACEHOLDER,
+        span,
+        format!("`\\({name})` names no field of template `{}`", e.name.name),
+    )
+    .with_label(e.name.span, "in this template");
+    if asset {
+        err = err.with_note(format!("`{name}` is an asset; an asset fills only a code-loading attribute, such as `<script src>`"));
+    } else if let Some(near) = nearest(name, fields.iter().map(|(f, _, _)| f.as_str())) {
+        err = err.with_note(format!("did you mean `{near}`?"));
+    }
+    err
+}
+
 type Mismatch = (&'static str, String, String);
 
 /// The treatment a field of `kind` gets in `context`, or why it is refused.
@@ -511,6 +682,7 @@ fn treatment(context: &Context, kind: &FieldKind) -> Result<Treatment, Mismatch>
     let shown = match kind {
         FieldKind::Scalar(b) => b.name().to_string(),
         FieldKind::Html => "Html".to_string(),
+        FieldKind::Href => "Href".to_string(),
         FieldKind::Secret => "a secret".to_string(),
         FieldKind::Other(n) => n.clone(),
     };
@@ -528,6 +700,28 @@ fn treatment(context: &Context, kind: &FieldKind) -> Result<Treatment, Mismatch>
         (Context::Rcdata { .. }, FieldKind::Scalar(b)) => Ok(Treatment::Text(*b)),
         (Context::Attr { .. }, FieldKind::Scalar(b)) => Ok(Treatment::Attr(*b)),
         (Context::Text, FieldKind::Html) => Ok(Treatment::Html),
+        (Context::Url { whole: true, .. }, FieldKind::Href) => Ok(Treatment::Href),
+        (Context::Url { whole: false, .. }, FieldKind::Scalar(b)) => Ok(Treatment::UrlPart(*b)),
+        (Context::Url { whole: true, attr, .. }, _) => Err((
+            CONTEXT_TYPE,
+            format!("`{shown}` cannot be the whole value of `{attr}`"),
+            format!("a whole URL takes an `Href`, made with `Href.of(s)`, which refuses `javascript:` and every scheme but `http`, `https`, `mailto` and `tel`; or write a literal prefix, such as `{attr}=\"/orders/\\(id)\"`, before a scalar"),
+        )),
+        (Context::Url { attr, .. }, _) => Err((
+            CONTEXT_TYPE,
+            format!("`{shown}` cannot follow a URL prefix in `{attr}`"),
+            format!("after a literal prefix, `{attr}` takes a scalar ({SCALARS}), percent-encoded; an `Href` is a whole URL, so make it the whole value"),
+        )),
+        (Context::CodeLoading { element, attr }, _) => Err((
+            CODE_LOADING_NOT_ASSET,
+            format!("`<{element} {attr}>` takes an asset, not a field"),
+            format!("`{attr}` decides what code the page runs, so only an asset the service ships fills it"),
+        )),
+        (_, FieldKind::Href) => Err((
+            CONTEXT_TYPE,
+            "an `Href` can only be the whole value of a URL attribute".to_string(),
+            "an `Href` fills `href`, `src` and the other URL attributes; to show the URL as text, pass `h.toString()` in a `String` field".to_string(),
+        )),
         (Context::Rcdata { element }, FieldKind::Html) => Err((
             HTML_IN_RCDATA,
             format!("an `Html` value cannot be the text of `<{element}>`"),
@@ -554,6 +748,28 @@ fn treatment(context: &Context, kind: &FieldKind) -> Result<Treatment, Mismatch>
             format!("it takes {SCALARS}, escaped for where it sits"),
         )),
     }
+}
+
+/// The names template `e` may read as assets once it has passed its check, for its
+/// emission, which has no unit tables: every placeholder that names no field.
+pub fn checked_asset_names(
+    e: &EmbedDecl,
+    text: &str,
+    types: &HashMap<String, Arc<TypeDecl>>,
+) -> BTreeSet<String> {
+    let fields: BTreeSet<String> = e
+        .template
+        .as_ref()
+        .and_then(|h| h.fields.as_ref())
+        .and_then(|f| fields_record(e, f, types).ok())
+        .map(|r| record_fields(r).into_iter().map(|(n, _, _)| n).collect())
+        .unwrap_or_default();
+    html_template::placeholders::split(text)
+        .placeholders
+        .into_iter()
+        .map(|p| p.name)
+        .filter(|n| !fields.contains(n))
+        .collect()
 }
 
 /// The asset names visible in `unit`: its own and those of the commons it
@@ -706,8 +922,15 @@ pub fn hidden_or_gated_types(
     let gated: BTreeMap<String, String> = resolved
         .types
         .iter()
-        .filter(|(_, d)| is_html_decl(d))
-        .map(|(name, _)| (name.clone(), HTML_ITEM.to_string()))
+        .filter_map(|(name, d)| {
+            if is_html_decl(d) {
+                Some((name.clone(), HTML_ITEM.to_string()))
+            } else if is_href_decl(d) {
+                Some((name.clone(), HREF_ITEM.to_string()))
+            } else {
+                None
+            }
+        })
         .filter(|(_, path)| policy.blocks(path))
         .collect();
     if !gated.is_empty() {
