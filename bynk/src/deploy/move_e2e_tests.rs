@@ -97,7 +97,8 @@ impl Fixture {
 state='{state}'
 case "$1" in
   whoami) exit 0 ;;
-  secret) echo '[]'; exit 0 ;;
+  # `secret put` reads the value from stdin: drain it, or bynk's write can find the pipe closed.
+  secret) if [ "$2" = put ]; then cat > /dev/null; fi; echo '[]'; exit 0 ;;
   deploy)
     {{ echo "@@ $PWD"; for a in "$@"; do echo "$a"; done; }} >> "$state/pushes"
     case "$*" in *wrangler.commit.toml*)
