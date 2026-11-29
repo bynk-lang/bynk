@@ -440,7 +440,20 @@ pub fn assemble_index(
     let mut edges = refs.edges;
     edges.extend(unit_edges);
     let mut index = builder.build(edges);
-    index.template_scopes = refs.template_scopes.into_iter().collect();
+    // A template file two declarations name (from different units) offers both their names.
+    for (path, scope) in refs.template_scopes {
+        let merged = index.template_scopes.entry(path).or_default();
+        for field in scope.fields {
+            if !merged.fields.iter().any(|f| f.name == field.name) {
+                merged.fields.push(field);
+            }
+        }
+        for asset in scope.assets {
+            if !merged.assets.contains(&asset) {
+                merged.assets.push(asset);
+            }
+        }
+    }
     index.hole_notes = refs.hole_notes;
     index
 }

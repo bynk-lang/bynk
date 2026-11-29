@@ -3176,6 +3176,22 @@ impl Backend {
         )))
     }
 
+    /// #3927: the fields (or assets) a placeholder just after `\(` in a template file takes.
+    async fn template_completions(
+        &self,
+        uri: &Url,
+        text: &str,
+        offset: usize,
+    ) -> Option<CompletionResponse> {
+        let a = self.project_analysis_for(uri).await?;
+        let rel = Self::uri_to_rel(&a, uri)?;
+        let scope = a.index.template_scopes.get(&rel)?;
+        let items = bynk_ide::template_hover::placeholder_completions(text, offset, scope)?;
+        Some(CompletionResponse::Array(
+            items.into_iter().map(to_completion_item).collect(),
+        ))
+    }
+
     /// #2458: the doc-link completion items for `ctx`, in resolution order
     /// (`index_queries::doc_link_suggestions`). Each inserts `Name]`, omitting the
     /// `]` when one already follows the cursor. Empty for a suite or a file with
@@ -4125,6 +4141,11 @@ impl LanguageServer for Backend {
         // Derived from the converted offset (always a char boundary), not by
         // slicing the line at `pos.character` bytes.
         let line_prefix = text[..offset].rsplit('\n').next().unwrap_or("").to_string();
+        // #3927: an `.html` file is not Bynk, so none of the Bynk completions below apply: only the
+        // name just after `\(` in a template is completed.
+        if uri.path().ends_with(".html") {
+            return Ok(self.template_completions(&uri, &text, offset).await);
+        }
         // #2458: inside a doc comment, `[` (and typing after it) offers the names
         // a doc link would resolve. The `[` trigger character is server-wide, so a
         // `[` anywhere else (a list literal) must offer nothing: the cheap
@@ -4153,17 +4174,6 @@ impl LanguageServer for Backend {
                 .into_iter()
                 .map(to_completion_item)
                 .collect();
-            return Ok(Some(CompletionResponse::Array(items)));
-        }
-        // #3927: just after `\(` in a template file, the fields (or assets) the placeholder takes.
-        if uri.path().ends_with(".html")
-            && let Some(a) = self.project_analysis_for(&uri).await
-            && let Some(rel) = Self::uri_to_rel(&a, &uri)
-            && let Some(scope) = a.index.template_scopes.get(&rel)
-            && let Some(items) =
-                bynk_ide::template_hover::placeholder_completions(&text, offset, scope)
-        {
-            let items = items.into_iter().map(to_completion_item).collect();
             return Ok(Some(CompletionResponse::Array(items)));
         }
         let files = self.project_content(&uri).await;

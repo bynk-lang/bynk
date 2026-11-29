@@ -112,3 +112,96 @@ fn hover_on_a_fragment_hole_says_where_it_sits() {
         "{kept}"
     );
 }
+
+fn scope() -> bynk_check::index::TemplateScope {
+    use bynk_check::index::{TemplateField, TemplateScope};
+    use bynk_check::templates::FieldKind;
+    use bynk_syntax::ast::BaseType;
+    TemplateScope {
+        fields: vec![
+            TemplateField {
+                name: "title".into(),
+                ty: "String".into(),
+                kind: FieldKind::Scalar(BaseType::String),
+            },
+            TemplateField {
+                name: "body".into(),
+                ty: "Html".into(),
+                kind: FieldKind::Html,
+            },
+        ],
+        assets: vec!["app".into()],
+    }
+}
+
+#[test]
+fn a_refused_place_offers_every_field() {
+    // `\(` in an event-handler attribute and in a `<script>` body is refused by the checker, so
+    // nothing narrows the names: the author sees what the template declares, and no asset.
+    for (text, at) in [
+        ("<button onclick=\"go(\\(x))\">x</button>", 22),
+        ("<script>var a = \\(x);</script>", 18),
+    ] {
+        let names: Vec<String> =
+            bynk_ide::template_hover::placeholder_completions(text, at, &scope())
+                .unwrap_or_else(|| panic!("a placeholder in {text}"))
+                .into_iter()
+                .map(|c| c.label)
+                .collect();
+        assert_eq!(names, ["title", "body"], "{text}");
+    }
+}
+
+#[test]
+fn a_refused_fragment_hole_says_why() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../bynk-tests/tests/fixtures/negative/3927_fragment_c11_event_handler");
+    let sources =
+        bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::SingleTree(root.clone()));
+    let r = bynk_ide::diagnose_project(&root, &sources);
+    let file = r
+        .files
+        .iter()
+        .find(|f| f.source_path.ends_with("page.bynk"))
+        .expect("the fragment's file");
+    let offset = file.text.find("\\(s)").unwrap() + 3;
+    let note = bynk_ide::template_hover::with_hole_note(None, &r.index, &file.source_path, offset)
+        .expect("a note on the refused hole");
+    assert!(note.starts_with("Refused here: "), "{note}");
+}
+
+#[test]
+fn a_nested_fragment_hovers_with_the_inner_note() {
+    // The outer hole's span holds the inner fragment's; the cursor in the inner hole gets the
+    // inner note whatever order the checker recorded them in.
+    let dir = std::env::temp_dir().join(format!("bynk-nested-hole-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src/t")).unwrap();
+    std::fs::write(
+        dir.join("bynk.toml"),
+        "[project]\nname = \"nested\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.html.typed\"]\n",
+    )
+    .unwrap();
+    let src = "commons t.page\n\nuses bynk.html\n\nfn list(xs: List[String]) -> Html {\n\thtml\"<ul>\\(Html.join(xs.map((x) => html\"<li class=\\\"\\(x)\\\">\\(x)</li>\")))</ul>\"\n}\n";
+    std::fs::write(dir.join("src/t/page.bynk"), src).unwrap();
+    let root = dir.canonicalize().unwrap();
+    let sources =
+        bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::SingleTree(root.clone()));
+    let r = bynk_ide::diagnose_project(&root, &sources);
+    let file = r
+        .files
+        .iter()
+        .find(|f| f.source_path.ends_with("page.bynk"))
+        .expect("the file");
+    let note_at = |needle: &str| {
+        let offset =
+            file.text.find(needle).expect("needle present") + needle.find("\\(").unwrap() + 3;
+        bynk_ide::template_hover::with_hole_note(None, &r.index, &file.source_path, offset)
+            .unwrap_or_else(|| panic!("a note at {needle}: {:?}", r.index.hole_notes))
+    };
+    // The inner hole in an attribute, the inner hole in text, and the outer hole in text.
+    assert!(note_at("class=\\\"\\(x)").contains("Attribute `class` of `<li>`"));
+    assert!(note_at("\">\\(x)</li>").contains("Element text"));
+    assert!(note_at("<ul>\\(Html.join").contains("Element text"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

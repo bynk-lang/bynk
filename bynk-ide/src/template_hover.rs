@@ -23,10 +23,13 @@ pub fn with_hole_note(
     rel: &Path,
     offset: usize,
 ) -> Option<String> {
+    // The innermost hole: a fragment inside a hole's expression has holes of its own, whose spans
+    // lie inside the outer hole's, and the smallest span is the one the cursor is in.
     let Some((_, _, note)) = index
         .hole_notes
         .iter()
-        .find(|(p, span, _)| p == rel && span.range().contains(&offset))
+        .filter(|(p, span, _)| p == rel && span.range().contains(&offset))
+        .min_by_key(|(_, span, _)| span.range().len())
     else {
         return content;
     };
