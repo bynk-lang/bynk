@@ -1098,3 +1098,110 @@ fn a_second_round_trip_inside_the_window_still_leaves_one_key() {
         "{to:?} against {held:?}"
     );
 }
+
+/// The manifest with no `[deploy.workers]`: every context on its own Worker.
+fn standalone_manifest(fx: &Fixture) {
+    std::fs::write(
+        fx.proj.join("bynk.toml"),
+        "[project]\nname = \"moving\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n",
+    )
+    .unwrap();
+}
+
+/// The manifest with `shop.orders` in group `core`, as the fixture starts.
+fn grouped_manifest(fx: &Fixture) {
+    std::fs::write(
+        fx.proj.join("bynk.toml"),
+        "[project]\nname = \"moving\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n\n[deploy.workers.core]\ncontexts = [\"shop.orders\"]\n",
+    )
+    .unwrap();
+}
+
+/// #4671: a move stopped at its receive, then `bynk.toml` reverted so it no longer asks for the move:
+/// `--cancel-move` still cancels, from the record, and closes it. The manifest on disk is not touched.
+#[test]
+fn a_cancel_works_from_the_record_when_the_manifest_no_longer_asks_for_the_move() {
+    let fx = Fixture::new("cancel-reverted");
+    fx.ctrl_c_during("other");
+    assert_ne!(fx.deploy(true), ExitCode::SUCCESS);
+    assert_eq!(open_step(&fx.lock()), Some(MoveStep::Receiving));
+    standalone_manifest(&fx);
+    let manifest = std::fs::read_to_string(fx.proj.join("bynk.toml")).unwrap();
+    let pushed = fx.pushes().len();
+    // A plain deploy is still refused: the manifest no longer asks for the move.
+    assert_ne!(fx.deploy(false), ExitCode::SUCCESS);
+    assert_eq!(fx.pushes().len(), pushed);
+    // A dry run says what it would cancel and pushes nothing.
+    let dry = fx.run(|o| {
+        o.cancel_move = Some("shop.orders".into());
+        o.dry_run = true;
+    });
+    assert_eq!(dry, ExitCode::SUCCESS);
+    assert_eq!(fx.pushes().len(), pushed);
+    let id = fx.lock().open_moves("default")[0].move_id.clone();
+    let cancel = fx.run(|o| o.cancel_move = Some("shop.orders".into()));
+    assert_eq!(cancel, ExitCode::SUCCESS);
+    assert_eq!(fx.pushes()[pushed..], ["core wrangler.cancel.toml"]);
+    let lock = fx.lock();
+    assert_eq!(open_step(&lock), None);
+    assert!(lock.environments["default"].closed_moves.contains(&id));
+    assert!(fx.lock_text().starts_with("version = 1\n"));
+    assert_eq!(
+        std::fs::read_to_string(fx.proj.join("bynk.toml")).unwrap(),
+        manifest
+    );
+    // The data never left the source.
+    assert_eq!(
+        account(&fx.state).namespaces,
+        [("ns-counter".into(), "shop-orders".into(), "Counter".into())]
+    );
+}
+
+/// #4671: the other direction: a move out of a group stopped at its receive, the manifest put back
+/// to the group, and the cancel built from the record still cancels the standalone receiver.
+#[test]
+fn a_cancel_works_from_the_record_for_a_move_out_of_a_group() {
+    let fx = Fixture::new("cancel-reverted-out");
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    let first = fx.pushes().len();
+    standalone_manifest(&fx);
+    fx.ctrl_c_during("other");
+    assert_ne!(fx.deploy(true), ExitCode::SUCCESS);
+    assert_eq!(open_step(&fx.lock()), Some(MoveStep::Receiving));
+    // The manifest goes back to the group: it no longer asks for the move.
+    grouped_manifest(&fx);
+    let pushed = fx.pushes().len();
+    assert_eq!(
+        fx.run(|o| o.cancel_move = Some("shop.orders".into())),
+        ExitCode::SUCCESS
+    );
+    assert_eq!(fx.pushes()[pushed..], ["shop-orders wrangler.cancel.toml"]);
+    assert_eq!(open_step(&fx.lock()), None);
+    assert!(fx.pushes().len() > first);
+    assert_eq!(
+        account(&fx.state).namespaces,
+        [("ns-counter".into(), "core".into(), "Counter".into())]
+    );
+}
+
+/// #4671: a source whose agents changed since the move was recorded is refused, not cancelled with a
+/// variant that does not match the move.
+#[test]
+fn a_cancel_from_the_record_is_refused_when_the_agents_changed() {
+    let fx = Fixture::new("cancel-changed");
+    fx.ctrl_c_during("other");
+    assert_ne!(fx.deploy(true), ExitCode::SUCCESS);
+    standalone_manifest(&fx);
+    std::fs::write(
+        fx.proj.join("src/shop/orders.bynk"),
+        format!("{ORDERS}\nagent Extra {{\n\tkey id: String\n\n\tstore n: Cell[Int]\n\n\ton call get() -> Effect[Int] {{\n\t\tn\n\t}}\n}}\n"),
+    )
+    .unwrap();
+    let pushed = fx.pushes().len();
+    assert_ne!(
+        fx.run(|o| o.cancel_move = Some("shop.orders".into())),
+        ExitCode::SUCCESS
+    );
+    assert_eq!(fx.pushes().len(), pushed);
+    assert_eq!(open_step(&fx.lock()), Some(MoveStep::Receiving));
+}

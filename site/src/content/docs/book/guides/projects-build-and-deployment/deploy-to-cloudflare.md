@@ -1542,7 +1542,7 @@ the record reached, without `--move-agent`, and **repeats** any push not recorde
 never skips one. While a move is under way, never push or roll back one of its Workers by hand
 (`wrangler deploy`, `wrangler rollback`). The one exception is the recovery from
 `bynk.deploy.move_interleaved` below, a rollback to the exact deployment the error names as
-recorded. Keep `bynk.toml` asking for the move until it finishes or is cancelled. The record lives in `bynk.deploy.lock`, so commit it, and pull it
+recorded. Keep `bynk.toml` asking for the move until it finishes (a cancel does not need it to). The record lives in `bynk.deploy.lock`, so commit it, and pull it
 before you run from another checkout.
 
 | What the run printed | Where the move is | What to do |
@@ -1557,8 +1557,12 @@ before you run from another checkout.
 **Cancelling.** Until a commit can have landed, `bynk deploy --cancel-move <context>` cancels
 the move set that moves the context: each receiver is pushed forwarding as before, with nothing
 expected, and the record is closed. Once a commit can have landed, the only way out is forward:
-finish the move. A cancel needs `bynk.toml` to still ask for the move
-([#4671](https://github.com/bynk-lang/bynk/issues/4671) would lift that). With no move under way
+finish the move. A cancel does not need `bynk.toml` to still ask for the move: if it no longer
+puts the context on the receiver (you reverted it while the move was open), the cancel is built
+from the record in `bynk.deploy.lock`, as if the manifest still did, and says so; `bynk.toml`
+itself is not changed. It is refused when the context's agents have changed since the move was
+recorded, since a cancel variant must match the move it cancels: put the manifest back, or
+restore the agents. With no move under way
 for the context, `--cancel-move` is refused as `bynk.deploy.cancel_move_unused` whatever
 `bynk.toml` says: put the context's placement back as the live layout has it. Each receiver's
 cancel push is a new version of it. When a caller of a moving context was not yet rebound, a
