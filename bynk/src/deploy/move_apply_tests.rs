@@ -532,7 +532,46 @@ fn a_worker_live_at_another_moves_phase_1_says_to_pull_the_ledger() {
     let mut ledger = Ledger::new();
     let stop = open(&mut ledger, &fake, one_move()).unwrap_err();
     assert_eq!(codes(&stop), [MOVE_INTERLEAVED]);
-    assert!(stop.refusals[0].message.contains("another move (`other`)"));
+    // #4681: a move this ledger neither has under way nor remembers closing.
+    let message = &stop.refusals[0].message;
+    assert!(
+        message.contains("phase 1 of the agent move `other`")
+            && message.contains("under way in another checkout")
+            && message.contains("pull its `bynk.deploy.lock`"),
+        "{message}"
+    );
+}
+
+/// #4681: a Worker live on a receive or commit version of a move this ledger closed (a finished
+/// move's source is not pushed again) does not stop a new move.
+#[test]
+fn a_worker_live_at_a_closed_moves_phase_1_or_2_does_not_stop_a_new_move() {
+    for phase in [1, 2] {
+        let fake = fake(&one_move());
+        let facts = Facts {
+            v: 1,
+            transfer: Some(Transfer {
+                move_id: "other".into(),
+                phase,
+                ..Transfer::default()
+            }),
+            ..Facts::default()
+        };
+        fake.world()
+            .deploy("core", Some(serde_json::to_string(&facts).unwrap()));
+        let mut ledger = Ledger::new();
+        ledger
+            .lock
+            .environments
+            .entry("default".into())
+            .or_default()
+            .closed_moves
+            .push("other".into());
+        assert!(
+            open(&mut ledger, &fake, one_move()).is_ok(),
+            "phase {phase}"
+        );
+    }
 }
 
 #[test]
