@@ -85,6 +85,18 @@ content inserted before the extension, for example
 the platform caches every asset for a year (`Cache-Control: public,
 max-age=31536000, immutable`) and a page always links the current version.
 
+## In a page
+
+An asset is how a page names its own scripts and stylesheets. A placeholder in an attribute
+that loads code, such as `<script src="\(app)">` or `<link rel="stylesheet" href="\(site)">`
+in a [`template`](/reference/embeds/#templates), names an asset in scope, and the compiler
+fills in its content-hashed URL. Only an asset may fill such an attribute: a field there is
+`bynk.template.code_loading_not_asset`, because the attribute decides what code the page runs,
+so only code the service ships may fill it. In an
+[`html"…"` fragment](/reference/bynk-capabilities/#html-fragments) the same hole takes an
+`Asset` expression. To link to an asset as a navigation target instead, `Href.asset(a)` is a
+checked `Href` for it. Typed HTML is experimental, behind `bynk.html.typed`.
+
 ## What ships where
 
 On the Workers target, each context's Worker serves the content-hashed files
