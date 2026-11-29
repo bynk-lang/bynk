@@ -57,6 +57,27 @@ fn type_aliases_of(
         .collect()
 }
 
+/// Record what each template file may fill. A file two declarations name (from different units)
+/// offers both their names.
+fn merge_template_scopes(
+    index: &mut ProjectIndex,
+    scopes: Vec<(std::path::PathBuf, crate::index::TemplateScope)>,
+) {
+    for (path, scope) in scopes {
+        let merged = index.template_scopes.entry(path).or_default();
+        for field in scope.fields {
+            if !merged.fields.iter().any(|f| f.name == field.name) {
+                merged.fields.push(field);
+            }
+        }
+        for asset in scope.assets {
+            if !merged.assets.contains(&asset) {
+                merged.assets.push(asset);
+            }
+        }
+    }
+}
+
 /// v0.25 (ADR 0053): walk every parsed file's top-level declarations into
 /// the def table (synthetic first-party units and test files excluded —
 /// neither declares user-editable symbols), then qualify and attach the
@@ -440,20 +461,7 @@ pub fn assemble_index(
     let mut edges = refs.edges;
     edges.extend(unit_edges);
     let mut index = builder.build(edges);
-    // A template file two declarations name (from different units) offers both their names.
-    for (path, scope) in refs.template_scopes {
-        let merged = index.template_scopes.entry(path).or_default();
-        for field in scope.fields {
-            if !merged.fields.iter().any(|f| f.name == field.name) {
-                merged.fields.push(field);
-            }
-        }
-        for asset in scope.assets {
-            if !merged.assets.contains(&asset) {
-                merged.assets.push(asset);
-            }
-        }
-    }
+    merge_template_scopes(&mut index, refs.template_scopes);
     index.hole_notes = refs.hole_notes;
     index
 }
