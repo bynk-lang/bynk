@@ -864,6 +864,7 @@ mod tests {
     /// engine sends back to phase 1; any other failed commit is a failure.
     #[test]
     fn a_commit_refused_for_no_pending_transfer_is_a_lost_transfer() {
+        let _quiet = crate::stop::quiet();
         let dir = scratch("lost");
         for (said, lost) in [
             ("X [code: 10081] transferred_pending_not_found", true),
@@ -887,6 +888,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_phase_push_uses_its_config_and_says_its_move_in_its_facts() {
+        let _quiet = crate::stop::quiet();
         let dir = scratch("args");
         let api = Account::new(Wrangler::scripted(r#"printf '%s\n' "$@" > args.txt"#, &dir));
         let groups = GroupNames::of(&dir);
