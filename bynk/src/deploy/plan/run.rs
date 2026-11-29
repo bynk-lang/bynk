@@ -345,25 +345,9 @@ fn deploy(
     let Some((build_dir, _scratch)) = build_dir_for(project_root, opts.dry_run) else {
         return Err(ExitCode::FAILURE.into());
     };
-    // #4671: a cancel the manifest no longer asks for is built from the move's record.
-    let rebuilt = cancel_manifest::reconstruct(
-        project_root,
-        &read_lock(&project_root.join(LOCK_FILE)).unwrap_or_default(),
-        opts,
-    );
+    let rebuilt = rebuilt_cancel(project_root, opts);
     let manifest = rebuilt.as_ref().map(|r| r.text.as_str());
-    if let Some(rebuilt) = &rebuilt {
-        colour::eprint(&rebuilt.note);
-    }
-    let Some(model) = workers::compile_built(
-        project_root,
-        &build_dir,
-        workers::Build::new(true, opts.dry_run)
-            .no_install(opts.no_install)
-            .environment(&opts.environment)
-            .manifest(manifest.map(str::to_string)),
-        bynk_driver::progress::terminal_sink(),
-    ) else {
+    let Some(model) = compile_deploy_build(project_root, &build_dir, opts, manifest) else {
         return Err(ExitCode::FAILURE.into());
     };
     // Slice 2: every context, ordered — not the one context slice 0 demanded.
@@ -389,17 +373,9 @@ fn deploy(
             &e,
         )));
     }
-    if let Some(rebuilt) = &rebuilt {
-        let refused = cancel_manifest::mismatched(&rebuilt.moves, &resources);
-        if let Some(entry) = refused.into_iter().next() {
-            emsg!("bynk: error: {}", entry.line());
-            return Err(Stop::refused(entry));
-        }
-    }
-    let (graph, groups) = (
-        service_graph(&resources),
-        GroupNames::of_manifest(project_root, manifest),
-    );
+    changed_agents_refusal(rebuilt.as_ref(), &resources)?;
+    let graph = service_graph(&resources);
+    let groups = GroupNames::of_manifest(project_root, manifest);
     // Read before the plan: a malformed `--secrets-file` is the user's typo, and
     // it should surface as one now rather than as a missing-secret failure
     // partway through a run that has already pushed a Worker.
@@ -553,12 +529,7 @@ fn deploy(
     if opts.dry_run {
         return Ok(());
     }
-    build_move_variants(
-        (project_root, &build_dir, manifest),
-        opts,
-        &placed,
-        (&lock, &resources),
-    )?;
+    build_move_variants(project_root, &build_dir, opts, &placed, &lock, &resources)?;
     if let Some(refusal) = recreate {
         emsg!("bynk: error: {refusal}");
         return Err(ExitCode::FAILURE.into());
@@ -771,13 +742,12 @@ fn note_cancel(
 /// #3565 (slice 4b): a run that moves agents builds their phase variants beside each Worker's own
 /// files, which stay byte-identical to the plan's build.
 fn build_move_variants(
-    (project_root, build_dir, manifest): (&Path, &Path, Option<&str>),
+    project_root: &Path,
+    build_dir: &Path,
     opts: &DeployOptions,
     placed: &Option<crate::deploy::agent_move::Placed>,
-    (lock, resources): (
-        &crate::deploy::ledger::DeployLock,
-        &BTreeMap<String, Resources>,
-    ),
+    lock: &crate::deploy::ledger::DeployLock,
+    resources: &BTreeMap<String, Resources>,
 ) -> Result<(), Stop> {
     let Some(placed) = placed else {
         return Ok(());
@@ -794,7 +764,8 @@ fn build_move_variants(
         workers::Build::new(true, false)
             .no_install(opts.no_install)
             .environment(&opts.environment)
-            .manifest(manifest.map(str::to_string))
+            // #4671: a cancel rebuilt from the record builds its variants with that manifest too.
+            .manifest(cancel_manifest::reconstruct(project_root, lock, opts).map(|r| r.text))
             .moves(variants),
         bynk_driver::progress::terminal_sink(),
     )
@@ -839,6 +810,57 @@ fn move_account<'a>(
             emsg!("bynk: error: {e}");
             ExitCode::FAILURE.into()
         })
+}
+
+/// #4671: the manifest a cancel the manifest on disk no longer asks for is built with, from the
+/// move's record, and the note saying so.
+fn rebuilt_cancel(
+    project_root: &Path,
+    opts: &DeployOptions,
+) -> Option<cancel_manifest::Reconstructed> {
+    let lock = read_lock(&project_root.join(LOCK_FILE)).unwrap_or_default();
+    let rebuilt = cancel_manifest::reconstruct(project_root, &lock, opts)?;
+    colour::eprint(&rebuilt.note);
+    Some(rebuilt)
+}
+
+/// The build the deploy's plan is read from, with `manifest` as `bynk.toml` when a cancel is rebuilt
+/// from the move's record (#4671).
+fn compile_deploy_build(
+    project_root: &Path,
+    build_dir: &Path,
+    opts: &DeployOptions,
+    manifest: Option<&str>,
+) -> Option<bynk_emit::emit_model::WorkersBuild> {
+    workers::compile_built(
+        project_root,
+        build_dir,
+        workers::Build::new(true, opts.dry_run)
+            .no_install(opts.no_install)
+            .environment(&opts.environment)
+            .manifest(manifest.map(str::to_string)),
+        bynk_driver::progress::terminal_sink(),
+    )
+}
+
+/// #4671: a cancel rebuilt from the record is refused when the context's agents have changed since.
+fn changed_agents_refusal(
+    rebuilt: Option<&cancel_manifest::Reconstructed>,
+    resources: &BTreeMap<String, Resources>,
+) -> Result<(), Stop> {
+    let Some(rebuilt) = rebuilt else {
+        return Ok(());
+    };
+    match cancel_manifest::mismatched(&rebuilt.moves, resources)
+        .into_iter()
+        .next()
+    {
+        Some(entry) => {
+            emsg!("bynk: error: {}", entry.line());
+            Err(Stop::refused(entry))
+        }
+        None => Ok(()),
+    }
 }
 
 /// #3565 (D12): each `[deploy.workers.<key>]` Worker that declares `routes` or `custom_domains`,
