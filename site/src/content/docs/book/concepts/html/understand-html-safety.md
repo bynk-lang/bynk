@@ -42,7 +42,7 @@ state, together with the element and attribute names around it, is the placehold
 
 Everywhere else the compiler refuses rather than guesses: an unquoted attribute value, a
 `<script>` or `<style>` body, a `style` or `on*` attribute, a comment, a tag or attribute
-name, `srcdoc`, and the raw-text elements whose reading depends on a browser setting. A
+name, `srcdoc`, `<noscript>`, whose reading depends on a browser setting, and the other raw-text elements. A
 placeholder in one of those is a compile error that names the rule. The complete list of
 contexts, with the code each refusal carries, is in
 [the reference](/reference/spec/static-semantics/#templates).
@@ -57,7 +57,7 @@ context, so a token cannot be rendered into a page by accident.
 Three things have to hold, and each has its own tests:
 
 1. The compiler's tokeniser agrees with browsers about the state at every placeholder. It is
-   checked against the HTML specification's own conformance tests, against a real HTML parser
+   checked against the html5lib tokeniser conformance tests, against a real HTML parser
    on generated markup, and by a fuzz target.
 2. Each escape is complete for its context. The escapes are property-tested, and so is the
    scheme check in `Href.of`.
