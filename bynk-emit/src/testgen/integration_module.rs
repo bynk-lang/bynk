@@ -306,19 +306,6 @@ pub(super) fn emit_integration_module(
             TsDecl::import_default(worker_binding_name(&ns), worker_specifier(&dir, "index")),
             None,
         ));
-        if bindings_of(p)
-            .iter()
-            .any(|b| matches!(b.source, BindingSource::EventsFanout { .. }))
-        {
-            stmts.push(TsStmt::decl(
-                TsDecl::ImportNamespace {
-                    type_only: false,
-                    alias: fanout_alias(&ns),
-                    from: worker_specifier(&dir, "events_fanout"),
-                },
-                None,
-            ));
-        }
     }
 
     // `uses` commons (for constructing arguments).

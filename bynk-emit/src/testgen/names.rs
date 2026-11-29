@@ -17,12 +17,6 @@ pub(super) fn env_binding(ns: &str) -> String {
     format!("env_{ns}")
 }
 
-/// #1959: the harness's import alias for participant `ns`'s events fan-out
-/// module, shared by the import and the binding that constructs from it.
-pub(super) fn fanout_alias(ns: &str) -> String {
-    format!("fanout_{ns}")
-}
-
 /// The qualifier a participant's types carry in a test module: `<ns>.`.
 pub(super) fn ns_qualifier(ns: &str) -> String {
     format!("{ns}.")
@@ -82,12 +76,11 @@ mod tests {
     #[test]
     fn each_name_has_its_historic_spelling() {
         assert_eq!(env_binding("shop"), "env_shop");
-        assert_eq!(fanout_alias("shop"), "fanout_shop");
         assert_eq!(ns_qualifier("shop"), "shop.");
         assert_eq!(worker_binding_name("shop"), "worker_shop");
         assert_eq!(
-            worker_specifier("shop", "events_fanout"),
-            "../workers/shop/events_fanout.js"
+            worker_specifier("shop", "handlers"),
+            "../workers/shop/handlers.js"
         );
         assert_eq!(sibling_specifier("a/b", "ts"), "./a/b.ts");
         assert_eq!(parent_specifier("m", "js"), "../m.js");

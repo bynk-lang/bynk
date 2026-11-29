@@ -101,7 +101,9 @@ pub(crate) fn declared_bindings(
             BindingSource::QueueDeadLetter { queue } => out.producer_queues.push(queue.clone()),
             // #3898 (4a): the event queue is created before the push, and the publisher holds an
             // edge key with the subscriber's Worker, which signs the messages sent to it.
-            BindingSource::EventQueueProducer { queue, signs_to } => {
+            BindingSource::EventQueueProducer {
+                queue, signs_to, ..
+            } => {
                 out.producer_queues.push(queue.clone());
                 out.signs_queue_to.push(layout.dir(signs_to));
                 out.event_sends.push(EventSend {
@@ -707,6 +709,8 @@ mod tests {
             BindingSource::EventQueueProducer {
                 queue: "bynk-ev-x".into(),
                 signs_to: "ledger".into(),
+                publisher: "shop".into(),
+                event: "Placed".into(),
             },
         );
         let by_queue = declared("shop", std::slice::from_ref(&producer));

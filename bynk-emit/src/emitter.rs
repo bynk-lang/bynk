@@ -77,7 +77,6 @@ pub(crate) mod compose;
 pub mod containers;
 pub mod contracts;
 pub(crate) mod event_queues;
-pub(crate) mod events_fanout;
 pub(crate) mod harness_names;
 pub mod http_client;
 mod observability;
@@ -103,7 +102,6 @@ pub use compose::{
     EventSubscription, ExecNeeds,
 };
 pub use containers::{container_class_names, emit_containers_ts};
-pub use events_fanout::{emit_events_fanout_do, emit_group_events_fanout_do};
 pub use observability::{observability_block, tuning_blocks};
 pub use secrets::emit_secrets_manifest;
 pub use toml_doc::print_toml_document;
