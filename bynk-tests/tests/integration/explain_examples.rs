@@ -204,6 +204,38 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
         "a build refusal that depends on where the build is written (`[build] out` or `--out`), shown as a manifest entry; there is no Bynk program to compile",
     ),
     (
+        "bynk.deploy.agent_move_refused",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.agent_move_window",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_agent_unused",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.cancel_move_unused",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_commit_unconfirmed",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_interleaved",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_open",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_transfer_lost",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
         "bynk.revert.facts_missing",
         "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
     ),

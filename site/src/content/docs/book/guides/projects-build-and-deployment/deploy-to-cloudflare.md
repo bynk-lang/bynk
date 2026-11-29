@@ -1399,6 +1399,115 @@ A half-deployed project is a real state, not a corrupt one, and the next plan
 describes it honestly — contexts already live read `redeploy` rather than
 `deploy`.
 
+### Moving a context that hosts agents
+
+An agent's state belongs to the Worker script that runs it. When `bynk.toml` puts a context
+that hosts agents on a different script, by moving it into or out of a
+[`[deploy.workers.<key>]`](/reference/tooling/manifest/#worker-groups) group or between
+groups, `bynk deploy` refuses until you say what happens to that state
+(`bynk.deploy.agent_move_refused`). There are two answers:
+
+- `--move-agent <context>` moves the context **with** its state. The new script takes over the
+  agents' Durable Object namespaces, ids and data included.
+- `--accept-fresh-agent <context>` starts the context with fresh state on the new script and
+  leaves the old data in the old one. Use it only when you mean to.
+
+Change `bynk.toml` first, then read the plan before anything is pushed:
+
+```sh
+bynk deploy --move-agent shop.orders --dry-run
+```
+
+```
+bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of about one push (about 4 seconds measured).
+orphan worker shop-orders (contexts shop.orders)
+durable object Counter (sqlite; advisory — Cloudflare reconciles it)
+deploy core
+move set 1: `shop.orders` (Counter) from `shop-orders` to `core`
+  1 receive: core (forwarding the moving contexts)
+  2 commit: shop-orders
+  3 go live: core
+```
+
+The plan groups the contexts that move together into a **move set**: every context that leaves
+or joins the same scripts in this run. Check that the set holds what you expect, then run it
+without `--dry-run`. `--move-agent` is never a blanket: name each context, and a name that
+matches no move is refused (`bynk.deploy.move_agent_unused`). With `--format json` the plan
+carries each set in a `moves` array (`moves`, `receive`, `rebind`, `commit`, `go_live`) and the
+window as a `bynk.deploy.agent_move_window` entry of `warnings`.
+
+**The phases.** A move set is pushed in three phases, each as one or more
+`wrangler deploy` pushes:
+
+1. **Receive.** Each receiving script is pushed expecting the classes. It does not run the
+   moving contexts yet: it forwards their calls to the old script, which still serves them
+   with their data. Then the callers of the moving contexts are rebound to the receiver.
+2. **Commit.** Each source is pushed giving the classes up. Cloudflare reassigns their
+   namespaces to the receiver, with the same ids and the data in them. `bynk deploy` then
+   reads the account's namespace listing and goes on only once it shows each class on its
+   receiver with the id it had before the move.
+3. **Go live.** Each receiver is pushed with the moving contexts as members, serving their
+   agents from the moved data.
+
+The record of the move is kept in `bynk.deploy.lock` while it is under way (the file is
+`version = 2` until the move finishes), so a run that stops part-way can finish it.
+
+#### The error window
+
+From the first commit push to the last go-live push, calls to the moving contexts fail. The
+window is about one push long, whatever the size of the set, because every push of a phase
+runs at once: about 4 seconds was measured. A call in the window gets the answer of the code
+it reaches, an error from the forwarding or a missing binding, not Cloudflare's `1101`. In the
+window, too, a cron of a moving context can miss a tick, its queue messages wait (they are
+delivered once the receiver consumes them, not lost), and mail to its addresses is refused.
+
+- **Retry.** Make the clients of a moving context retry with backoff on `5xx` responses and
+  connection errors, and make the calls they retry idempotent.
+- **Read the plan first.** Run `--dry-run` and read the move set before you move.
+- **One window per set.** Two move sets in one deploy are two windows, one after the other.
+  Keep sets small, and do not batch unrelated moves into one run to save a deploy.
+- **Pick a quiet time.** Bynk does not drain or queue calls during the window.
+
+#### What to do when a move stops
+
+A move that stops part-way is safe to finish: run `bynk deploy` again. It resumes from the step
+the record reached, without `--move-agent`, and **repeats** any push not recorded as landed,
+never skips one. While a move is under way, never push or roll back one of its Workers by hand
+(`wrangler deploy`, `wrangler rollback`). The one exception is the recovery from
+`bynk.deploy.move_interleaved` below, a rollback to the exact deployment the error names as
+recorded. Keep `bynk.toml` asking for the move until it finishes or is cancelled. The record lives in `bynk.deploy.lock`, so commit it, and pull it
+before you run from another checkout.
+
+| What the run printed | Where the move is | What to do |
+|---|---|---|
+| *bynk: the move … stopped at step …; run `bynk deploy` to resume it*, with exit status `130` after a Ctrl-C, or another non-zero status | Recorded at that step | Run `bynk deploy`. The line offers `--cancel-move` only while no commit can have landed. |
+| `bynk.deploy.move_commit_unconfirmed` | The commit is pushed, but the namespace listing does not show it on the receiver yet | Run `bynk deploy` again: it pushes the commit again and goes live once the listing shows it. The receiver is never pushed live before that. |
+| `bynk.deploy.move_transfer_lost` | The receiver no longer expects the class, so the commit was refused; the data is still on the source | Run `bynk deploy` again: it pushes the receiver's receive phase for the lost classes, then their commit. |
+| `bynk.deploy.move_interleaved` | Something else deployed a Worker of the move since it recorded it | Make the deployment the error names as recorded live on that Worker again, with `wrangler rollback` to that deployment, then run `bynk deploy`. This rollback is safe: the record moves forward as each push of the move lands, so it never names a source's version from before its commit. Or deploy from the checkout whose `bynk.deploy.lock` holds the move. Before any commit can have landed you can cancel instead. |
+| `bynk.deploy.move_open` | A move is under way and this run cannot finish it (the manifest changed, or a new move shares a script with it) | Put `bynk.toml` back as it was for the move, and run `bynk deploy` to finish it first. |
+| A failed push (`bynk: error: …`) | The pushes recorded as landed stay landed | Fix the cause, then run `bynk deploy`. |
+
+**Cancelling.** Until a commit can have landed, `bynk deploy --cancel-move <context>` cancels
+the move set that moves the context: each receiver is pushed forwarding as before, with nothing
+expected, and the record is closed. Once a commit can have landed, the only way out is forward:
+finish the move. A cancel needs `bynk.toml` to still ask for the move
+([#4671](https://github.com/bynk-lang/bynk/issues/4671) would lift that).
+
+**Undoing a move** is a move back, `--move-agent` the other way, which takes the data with it.
+Never undo one with a rollback: see
+[Roll back a deployment](/book/guides/projects-build-and-deployment/roll-back-a-deployment/).
+
+**What is refused.** A named move is refused, with its `reason`, when Bynk cannot move it safely
+(`bynk explain bynk.deploy.agent_move_refused`). The reasons are:
+
+- from the plan: `chained`, `partial_selection`, `order`, `routes`, `tombstones`,
+  `renamed_in_place`, `named_environment_stub` and `both`;
+- once the account is read: `receiver_has_class`, `no_namespace`, `repeated_class` and
+  `secrets_file`.
+
+`bynk revert` refuses across a move, and a Worker that sets a secret during a move is refused
+until the move is done (`bynk.deploy.move_open`).
+
 ## Environments
 
 By default `bynk deploy` ships to a single, unqualified environment. Pass
