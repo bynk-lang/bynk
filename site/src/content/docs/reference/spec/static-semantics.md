@@ -4066,7 +4066,7 @@ item `bynk.html.typed.template`, and `bynk.html.Html` for the type).
     `escapeAttr`, and MAY be followed only by literal text that starts with `?` or `#`, with
     no other placeholder (`bynk.template.url_prefix`). A placeholder after literal text in a
     URL attribute (C6) takes a scalar, percent-encoded and then escaped with `escapeAttr`; the
-    text before it, with character references decoded, tab, LF and CR removed and leading C0
+    text before it, with every earlier placeholder in the value taken as empty, character references decoded, tab, LF and CR removed and leading C0
     controls and spaces stripped, MUST start with `/` but not `//` or `/\`, `./`, `?`, `#`,
     or `http://` or `https://` followed by a non-empty host and `/`, `?` or `#`
     (`bynk.template.url_prefix`). An `Href` in any other context is

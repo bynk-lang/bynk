@@ -5,7 +5,9 @@
 //! (`fuzz/fuzz_targets/template.rs`), so both hold the same property: for a template the tokeniser
 //! accepts, each placeholder lands where its context says (element text of an ordinary element, the
 //! text of the `<title>` or `<textarea>` named, the attribute named), and filled with adversarial
-//! values, every value is exactly one text or attribute value and adds no element or attribute.
+//! values, every value is exactly one text or attribute value and adds no element or attribute;
+//! and a value after a URL prefix chooses neither the scheme nor the host, even when every other
+//! value is empty.
 
 use bynk_check::html_template::{Context, analyse_template};
 use html5ever::tendril::TendrilSink;
@@ -114,6 +116,65 @@ fn find(handle: &Handle, needle: &str, parent: Option<(&str, bool)>, out: &mut V
     }
 }
 
+/// Every attribute value in the tree that holds `needle`.
+fn attr_values(handle: &Handle, needle: &str, out: &mut Vec<String>) {
+    if let NodeData::Element {
+        attrs,
+        template_contents,
+        ..
+    } = &handle.data
+    {
+        for a in attrs.borrow().iter() {
+            if a.value.contains(needle) {
+                out.push(a.value.to_string());
+            }
+        }
+        if let Some(t) = template_contents.borrow().as_ref() {
+            attr_values(t, needle, out);
+        }
+    }
+    for c in handle.children.borrow().iter() {
+        attr_values(c, needle, out);
+    }
+}
+
+/// The host a placeholder after a URL prefix tries to choose.
+const HOST: &str = "zqhost.example";
+
+/// For each placeholder after a URL prefix, filled with [`HOST`] while every other placeholder
+/// is empty (the worst case, since a value may be empty): the URL the browser resolves, against
+/// a page on `https://site.example`, has neither [`HOST`] in its host nor a scheme but `http` or
+/// `https`.
+fn host_is_fixed(text: &str, contexts: &[Context]) -> Result<(), String> {
+    let base = url::Url::parse("https://site.example/dir/page").expect("a base URL");
+    for (n, context) in contexts.iter().enumerate() {
+        if !matches!(context, Context::Url { whole: false, .. }) {
+            continue;
+        }
+        let value = |k: usize| {
+            if k == n {
+                HOST.to_string()
+            } else {
+                String::new()
+            }
+        };
+        let (filled, _) = fill(text, &value).expect("accepted once, accepted again");
+        let mut values = Vec::new();
+        attr_values(&parse(&filled).document, HOST, &mut values);
+        for v in values {
+            let Ok(u) = base.join(&v) else { continue };
+            if u.host_str().is_some_and(|h| h.contains(HOST))
+                || !matches!(u.scheme(), "http" | "https")
+            {
+                return Err(format!(
+                    "with the other values empty, placeholder {n} ({context:?}) makes the URL {u}\n--- input ---\n{text}\n--- filled ---\n{filled}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Every element and attribute in the tree, as a count, to compare two fills' structure.
 fn shape(handle: &Handle, out: &mut (usize, usize)) {
     if let NodeData::Element {
@@ -166,11 +227,11 @@ fn expected_place(found: &Found, context: &Context) -> bool {
 }
 
 /// The start tags the tree builder can ignore, with their attributes, where they cannot go:
-/// table parts outside a table, a nested `<form>`, a `<select>` in a `<select>`, and a second
+/// table parts outside a table, a `<table>` in a `<template>`'s table body, a nested `<form>`, a `<select>` in a `<select>`, and a second
 /// `<html>` or `<body>`, whose attributes merge only where the first lacks them.
 const IGNORABLE: &[&str] = &[
     "tr", "td", "th", "tbody", "thead", "tfoot", "caption", "col", "colgroup", "form", "select",
-    "html", "body", "head", "frame",
+    "html", "body", "head", "frame", "table",
 ];
 
 /// Whether `found` is an acceptable outcome for a placeholder in `context`: every place it is
@@ -236,6 +297,7 @@ pub fn check(text: &str) -> Result<bool, String> {
             ));
         }
     }
+    host_is_fixed(text, &contexts)?;
     let mut want = (0, 0);
     shape(&dom.document, &mut want);
     for bad in ADVERSARIAL {

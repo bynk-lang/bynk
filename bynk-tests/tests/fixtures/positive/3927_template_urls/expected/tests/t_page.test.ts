@@ -103,6 +103,28 @@ async function test_C6__a_scalar_after_a_prefix_is_percent_encoded() {
 }
 
 // case tier: unit
+async function test_C6__a_later_placeholder_keeps_the_host_even_when_the_one_before_it_is_empty() {
+  try {
+    const deps = {};
+    const { LinkFields, accepts, app, links, render, site } = __ns_t_page;
+    type LinkFields = __ns_t_page.LinkFields;
+    const { Href, Html, escapeAttr, escapeText } = __ns_bynk_html;
+    type Href = __ns_bynk_html.Href;
+    type Html = __ns_bynk_html.Html;
+    const { QueryParam, Url } = __ns_bynk_url;
+    type QueryParam = __ns_bynk_url.QueryParam;
+    type Url = __ns_bynk_url.Url;
+    if (!(render("/n", "").includes("<a href=\"/orders//pages/2\">order page</a>"))) { throw __bynkExpectFailure("tests/t/page.bynk:35:12", 1732, 1804, "expect render(\"/n\", \"\").contains(\"<a href=\\\"/orders//pages/2\\\">order page</a>\")"); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+// case tier: unit
 async function test_C6__a_dot_segment_is_the_known_limit_of_percent_encoding() {
   try {
     const deps = {};
@@ -114,7 +136,7 @@ async function test_C6__a_dot_segment_is_the_known_limit_of_percent_encoding() {
     const { QueryParam, Url } = __ns_bynk_url;
     type QueryParam = __ns_bynk_url.QueryParam;
     type Url = __ns_bynk_url.Url;
-    if (!(render("/n", "..").includes("<a href=\"/orders/..\">order</a>"))) { throw __bynkExpectFailure("tests/t/page.bynk:35:12", 1713, 1776, "expect render(\"/n\", \"..\").contains(\"<a href=\\\"/orders/..\\\">order</a>\")"); }
+    if (!(render("/n", "..").includes("<a href=\"/orders/..\">order</a>"))) { throw __bynkExpectFailure("tests/t/page.bynk:38:12", 1888, 1951, "expect render(\"/n\", \"..\").contains(\"<a href=\\\"/orders/..\\\">order</a>\")"); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -137,9 +159,9 @@ async function test_C7__a_code_loading_attribute_takes_an_asset_s_URL() {
     type QueryParam = __ns_bynk_url.QueryParam;
     type Url = __ns_bynk_url.Url;
     const page = render("/n", "7");
-    if (!(page.includes("<script src=\"/_assets/app."))) { throw __bynkExpectFailure("tests/t/page.bynk:39:12", 1886, 1930, "expect page.contains(\"<script src=\\\"/_assets/app.\")"); }
-    if (!(page.includes("<link rel=\"stylesheet\" href=\"/_assets/site."))) { throw __bynkExpectFailure("tests/t/page.bynk:40:12", 1942, 2005, "expect page.contains(\"<link rel=\\\"stylesheet\\\" href=\\\"/_assets/site.\")"); }
-    if (!(page.includes("<iframe src=\"/_assets/app."))) { throw __bynkExpectFailure("tests/t/page.bynk:41:12", 2017, 2061, "expect page.contains(\"<iframe src=\\\"/_assets/app.\")"); }
+    if (!(page.includes("<script src=\"/_assets/app."))) { throw __bynkExpectFailure("tests/t/page.bynk:42:12", 2061, 2105, "expect page.contains(\"<script src=\\\"/_assets/app.\")"); }
+    if (!(page.includes("<link rel=\"stylesheet\" href=\"/_assets/site."))) { throw __bynkExpectFailure("tests/t/page.bynk:43:12", 2117, 2180, "expect page.contains(\"<link rel=\\\"stylesheet\\\" href=\\\"/_assets/site.\")"); }
+    if (!(page.includes("<iframe src=\"/_assets/app."))) { throw __bynkExpectFailure("tests/t/page.bynk:44:12", 2192, 2236, "expect page.contains(\"<iframe src=\\\"/_assets/app.\")"); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -162,8 +184,8 @@ async function test_C5_in_a_form__a_button_and_an_isolating_iframe() {
     type QueryParam = __ns_bynk_url.QueryParam;
     type Url = __ns_bynk_url.Url;
     const page = render("/n", "7");
-    if (!(page.includes("<form action=\"/n\"><button formaction=\"/n\">go</button></form>"))) { throw __bynkExpectFailure("tests/t/page.bynk:45:12", 2168, 2249, "expect page.contains(\"<form action=\\\"/n\\\"><button formaction=\\\"/n\\\">go</button></form>\")"); }
-    if (!(page.includes("<iframe src=\"/n\" sandbox=\"allow-forms\"></iframe>"))) { throw __bynkExpectFailure("tests/t/page.bynk:46:12", 2261, 2330, "expect page.contains(\"<iframe src=\\\"/n\\\" sandbox=\\\"allow-forms\\\"></iframe>\")"); }
+    if (!(page.includes("<form action=\"/n\"><button formaction=\"/n\">go</button></form>"))) { throw __bynkExpectFailure("tests/t/page.bynk:48:12", 2343, 2424, "expect page.contains(\"<form action=\\\"/n\\\"><button formaction=\\\"/n\\\">go</button></form>\")"); }
+    if (!(page.includes("<iframe src=\"/n\" sandbox=\"allow-forms\"></iframe>"))) { throw __bynkExpectFailure("tests/t/page.bynk:49:12", 2436, 2505, "expect page.contains(\"<iframe src=\\\"/n\\\" sandbox=\\\"allow-forms\\\"></iframe>\")"); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -175,7 +197,7 @@ async function test_C5_in_a_form__a_button_and_an_isolating_iframe() {
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["C5: an Href is the whole value, escaped for an attribute", "C5: Href.of refuses javascript: and the other schemes", "C6: a scalar after a prefix is percent-encoded", "C6: a dot segment is the known limit of percent-encoding", "C7: a code-loading attribute takes an asset's URL", "C5 in a form, a button and an isolating iframe"];
+export const __bynkCases: readonly string[] = ["C5: an Href is the whole value, escaped for an attribute", "C5: Href.of refuses javascript: and the other schemes", "C6: a scalar after a prefix is percent-encoded", "C6: a later placeholder keeps the host even when the one before it is empty", "C6: a dot segment is the known limit of percent-encoding", "C7: a code-loading attribute takes an asset's URL", "C5 in a form, a button and an isolating iframe"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -195,6 +217,12 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("C6: a scalar after a prefix is percent-encoded")) {
     const started = __bynkCaseNow();
     const r = { name: "C6: a scalar after a prefix is percent-encoded", ...(await test_C6__a_scalar_after_a_prefix_is_percent_encoded()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("C6: a later placeholder keeps the host even when the one before it is empty")) {
+    const started = __bynkCaseNow();
+    const r = { name: "C6: a later placeholder keeps the host even when the one before it is empty", ...(await test_C6__a_later_placeholder_keeps_the_host_even_when_the_one_before_it_is_empty()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

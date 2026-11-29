@@ -228,6 +228,27 @@ fn c6_partial_url() {
         judge("<a href=\"/u/\\(a)/\\(b)/edit\">").0,
         vec![Ok(url("a", "href", false)), Ok(url("a", "href", false))]
     );
+    // A later placeholder is judged with the ones before it empty: `/\(a)/\(b)`
+    // with `a` empty is `//b`, so `b` would choose the host.
+    for t in [
+        "<a href=\"/\\(a)/\\(b)\">",
+        "<a href=\"/\\(a)&bsol;\\(b)\">",
+        "<a href=\"/\\(a)&sol;\\(b)\">",
+        "<a href=\"/\\(a)&#47;\\(b)\">",
+        "<a href=\"/\\(a)\\(b)/\\(c)\">",
+    ] {
+        let (got, _) = judge(t);
+        assert_eq!(got[0], Ok(url("a", "href", false)), "{t:?}");
+        assert!(got[1..].contains(&Err(Kind::UrlPrefix)), "{t:?}: {got:?}");
+    }
+    assert_eq!(
+        judge("<a href=\"/x/\\(a)/\\(b)\">").0,
+        vec![Ok(url("a", "href", false)), Ok(url("a", "href", false))]
+    );
+    assert_eq!(
+        judge("<a href=\"?q=\\(a)//\\(b)\">").0,
+        vec![Ok(url("a", "href", false)), Ok(url("a", "href", false))]
+    );
     for t in [
         "<a href=\"https://\\(x)\">",
         "<a href=\"https://example.com\\(x)\">",

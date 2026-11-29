@@ -234,11 +234,29 @@ fn the_property_checks_every_accepted_context() {
         "<a href=\"\\(a)\">x</a>",
         "<a href=\"\\(a)#top\">x</a>",
         "<a href=\"/orders/\\(a)/\\(b)\">x</a>",
+        "<a href=\"/x/\\(a)/\\(b)\">x</a>",
+        "<a href=\"?q=\\(a)//\\(b)\">x</a>",
+        "<form action=\"/\\(a)/login\"></form>",
         "<a href=\"https://example.com/?q=\\(a)\">x</a>",
         "<link rel=\"stylesheet\" href=\"\\(a)\">",
         "<iframe src=\"\\(a)\" sandbox=\"allow-forms\"></iframe>",
     ] {
         assert_eq!(html_oracle::check(text), Ok(true), "{text}");
+    }
+}
+
+/// A later placeholder after a URL prefix is judged with the ones before it empty, so a template
+/// where an empty value would let the next one choose the host is refused, and the property
+/// would catch one the tokeniser accepted.
+#[test]
+fn an_empty_value_cannot_hand_the_host_to_the_next() {
+    for text in [
+        "<a href=\"/\\(a)/\\(b)\">x</a>",
+        "<a href=\"/\\(a)&bsol;\\(b)\">x</a>",
+        "<a href=\"/\\(a)&sol;\\(b)\">x</a>",
+        "<form action=\"/\\(a)/\\(b)/login\"></form>",
+    ] {
+        assert_eq!(html_oracle::check(text), Ok(false), "{text}");
     }
 }
 

@@ -289,6 +289,23 @@ pub(super) fn classify(
     let prefix = url_text(&value[..first_at]);
     let prefix = strip_leading(&prefix);
     if !prefix.is_empty() {
+        // Every placeholder is judged on the literal text before it with the
+        // placeholders before it empty, the worst case: a value may be empty,
+        // so `/\(a)/\(b)` with `a` empty is `//b`, which makes `b` the host.
+        let own_at = here
+            .iter()
+            .find(|(_, h)| *h == hole)
+            .map_or(first_at, |(a, _)| *a);
+        let own = url_text(&value[..own_at]);
+        let own = strip_leading(&own);
+        if own_at != first_at && !safe_prefix(own) {
+            return Some(Err(Refusal::new(
+                Kind::UrlPrefix,
+                at,
+                format!("`{own}` is not a safe prefix for a placeholder in `{attr}` when the placeholders before it are empty"),
+            )
+            .note("a placeholder's value may be empty, so the text before each placeholder is judged with the ones before it removed; there it must still be a path from `/` (not `//` or `/\\`), `./`, `?` or `#`, or `http://` or `https://`, a host and then `/`, `?` or `#`, so no value can choose the host")));
+        }
         return Some(if safe_prefix(prefix) {
             Ok(Context::Url {
                 element: element.to_string(),

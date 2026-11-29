@@ -144,7 +144,9 @@ fn render(title: String) -> Html {
   | Inside `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`, `<noscript>`, or after `<plaintext>` | nothing | `bynk.template.placeholder_in_raw_text` |
 
   A URL is checked once, where it is made, as an `Href` (below). A partial
-  URL's literal prefix is read as a browser reads it, with character
+  URL's literal prefix, before each placeholder and with the placeholders
+  before it taken as empty (so `/\(a)/\(b)` is refused: with `a` empty, `b`
+  would be the host), is read as a browser reads it, with character
   references decoded and tabs and newlines removed, and must fix the scheme
   and the host: `/` (not `//` or `/\`), `./`, `?`, `#`, or `http://` or
   `https://` with a host and then `/`, `?` or `#`

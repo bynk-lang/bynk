@@ -1,0 +1,6 @@
+[project]
+name = "url-prefix-empty-before-bsol"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.html.typed"]

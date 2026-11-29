@@ -25,6 +25,7 @@ bynk-emit = { path = "../bynk-emit" }
 bynk-check = { path = "../bynk-check" }
 html5ever = "0.40"
 markup5ever_rcdom = "0.40"
+url = "2"
 
 [[bin]]
 name = "parse"

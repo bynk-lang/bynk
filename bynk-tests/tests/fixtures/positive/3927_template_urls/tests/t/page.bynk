@@ -31,6 +31,9 @@ suite t.page {
     expect page.contains("<a href=\"/search?q=a&amp;page=2\">page</a>")
     expect page.contains("<a href=\"https://example.com/users/a%2F..%2Fb%3Fx%23y\">profile</a>")
   }
+  case "C6: a later placeholder keeps the host even when the one before it is empty" {
+    expect render("/n", "").contains("<a href=\"/orders//pages/2\">order page</a>")
+  }
   case "C6: a dot segment is the known limit of percent-encoding" {
     expect render("/n", "..").contains("<a href=\"/orders/..\">order</a>")
   }
