@@ -1,0 +1,24 @@
+context demo
+
+consumes bynk { Upstream, InboundRequest, PassThrough, UpstreamError }
+
+type UserId = String where NonEmpty && MaxLength(64)
+
+actor User { auth = SignedCookie(secret = "SESSION_KEY", ttl = 12.hours), identity = UserId }
+actor ApiClient {
+  auth = Oidc(issuer = "https://id.example", audience = "api", jwks = "https://id.example/jwks"),
+  identity = UserId
+}
+
+capability Pages = Upstream @origin("https://upstream.example") @forwardHeaders(["authorization", "cookie"])
+
+service proxy from http {
+  // The cookie arm consumes only its session cookie; the token arm consumes `authorization`.
+  on ANY("/blog/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by who: User | ApiClient given Pages {
+    let got <- Pages.forward(request, path)
+    match got {
+      Ok(response) => Forward(response)
+      Err(_) => Respond(BadGateway("the upstream is unreachable"))
+    }
+  }
+}

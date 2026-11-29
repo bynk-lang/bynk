@@ -1,0 +1,10 @@
+{
+  "blurb": "An enum has a built-in `wireName()` method and `fromWireName(text)` static, which read the wire names the codecs read (`@name` included), so they always agree with the codecs. A type that declares its own `wireName` method or `fromWireName` static keeps it: the built-in answers only where the type declares none, so no program that compiled before changes meaning. This is a warning, not an error, because the declaration is legal, but the one the type declares answers whatever its body says, which can drift from the codec the way a hand-written `match` does. Keep it if that is what you want, or rename it to get the built-in.",
+  "category": "Type checking",
+  "categoryAnchor": "type-checking",
+  "code": "bynk.types.wire_name_shadowed",
+  "constructs": [],
+  "example": "type Status = enum { @name(\"open\") Open, Closed }\n\nfn Status.wireName(self) -> String {   // ⚠ hides the built-in `wireName`\n    match self {\n        Open => \"Open\"           // the codec says \"open\"\n        Closed => \"Closed\"\n    }\n}",
+  "severity": "warning",
+  "summary": "An enum declares its own `wireName` method or `fromWireName` static, which hides the built-in that reads the codecs' wire names (warning, #4560)."
+}

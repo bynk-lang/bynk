@@ -155,7 +155,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     },
     Explain {
         code: "bynk.actor.api_key_unlimited",
-        blurb: "A well-formed key is cheap to fabricate (its checksum is public), and each one the seam parses costs a key-store request. A route guarded by an `ApiKey` actor should therefore limit requests by client address before it authenticates, with `@rateLimit(Limiter, key: clientIp)`. This is a warning, not an error, so a service rate-limited at its edge still builds. A `key: identity` limit does not help here, because a fabricated key never verifies and so never reaches it.",
+        blurb: "A well-formed key is cheap to fabricate (its checksum is public), and each one the seam parses costs a key-store request. A route guarded by an `ApiKey` actor should therefore limit requests by client address before it authenticates, with `@rateLimit(Limiter, key: clientIp)`. This is a warning, not an error, so a service rate-limited at its edge still builds. A `key: identity` limit alone does not help here, because a fabricated key never verifies and so never reaches it; it can sit beside the `clientIp` limit on the same route, which is then asked first.",
         example: "on GET(\"/orders\") () -> Effect[HttpResult[List[Order]]] by c: Client { … }   // ⚠ no limit before authentication\n\n@rateLimit(PerIp, key: clientIp)\non GET(\"/orders\") () -> Effect[HttpResult[List[Order]]] by c: Client { … }   // ✓",
     },
     Explain {
@@ -2887,6 +2887,11 @@ agent Cart {
         example: "type Signup = { email: String }\n\n@form(contentType: \"application/x-www-form-urlencoded\")    // ✗ `@form` takes no argument\non POST(\"/signup\") (body: Signup) -> Effect[HttpResult[()]] by v: Visitor { … }\n\n@form    // ✓\non POST(\"/signup\") (body: Signup) -> Effect[HttpResult[()]] by v: Visitor { … }",
     },
     Explain {
+        code: "bynk.http.forward_consumed_credential",
+        blurb: "A route's actor consumes its credential at the seam: the router verifies a `Bearer`, `Oidc` or `ApiKey` actor's `authorization` and hides it from the handler, and so from `Upstream.forward`, which forwards only what the handler sees. An instance that names that header in `@forwardHeaders` would never forward it, and the route would behave as if it didn't ask. An actor sum consumes what any of its members reads. Forward through an instance that doesn't name the header, or guard the route with an actor that reads another.",
+        example: "capability Pages = Upstream @origin(\"https://upstream.example\") @forwardHeaders([\"authorization\"])\non ANY(\"/blog/*path\") (path: String, request: InboundRequest) -> Effect[PassThrough] by u: User given Pages {   // ✗ `User` consumes `authorization`\n\ncapability Pages = Upstream @origin(\"https://upstream.example\")   // ✓",
+    },
+    Explain {
         code: "bynk.http.handler_name_collision",
         blurb: "Each HTTP handler becomes a method on its service, named from its method and route: `http_GET`, then one part per segment, `Param_id` for `:id` and `Rest_key` for `*key`, with every character outside `A-Z`, `a-z` and `0-9` written `_`. That spelling is not one-to-one, so two routes can share a name (`/a-b`, `/a_b` and `/a/b` all give `http_GET_a_b`), and one handler would then answer both paths. Every service of a context is composed into one object, so the names are the context's, and the second such route in a context is refused, whichever services the two are in. Spell one route differently.",
         example: "on GET(\"/a-b\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/a_b\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✗ both are `http_GET_a_b`\n\non GET(\"/a-b\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/ab\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
@@ -3038,7 +3043,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.http.rate_limit_duplicate",
-        blurb: "A route carries at most one `@rateLimit`, because the router asks one limiter, by one key, before it reads the body. Two annotations would leave it two answers, and neither could be said to win. Keep one. A limiter shared by several routes counts across all of them by key, so to limit two routes together, name the same limiter on each.",
+        blurb: "A route carries at most one `@rateLimit` of each key: one counted by address (`key: clientIp`, asked before the route's actor is verified) and one counted by verified caller (`key: identity`, asked after). Two of the same key would leave the router two answers to one question, and neither could be said to win. Keep one of each. A limiter shared by several routes counts across all of them by key, so to limit two routes together, name the same limiter on each.",
         example: "@rateLimit(SignupLimit, key: clientIp)\n@rateLimit(SignupLimit, key: clientIp)   // ✗ already set above\non POST(\"/signup\") (body: String) -> Effect[HttpResult[String]] by v: Visitor { … }\n\n@rateLimit(SignupLimit, key: clientIp)     // ✓ one limiter, one key",
     },
     Explain {
@@ -7269,6 +7274,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "type Shape =\n  | Circle(radius: Int)\n  | Dot\n\nfn make() -> Shape {\n    Circle(\"big\")    // ✗ `radius` is an `Int`\n}\n\nfn make() -> Shape {\n    Circle(10)    // ✓\n}",
     },
     Explain {
+        code: "bynk.types.wire_name_shadowed",
+        blurb: "An enum has a built-in `wireName()` method and `fromWireName(text)` static, which read the wire names the codecs read (`@name` included), so they always agree with the codecs. A type that declares its own `wireName` method or `fromWireName` static keeps it: the built-in answers only where the type declares none, so no program that compiled before changes meaning. This is a warning, not an error, because the declaration is legal, but the one the type declares answers whatever its body says, which can drift from the codec the way a hand-written `match` does. Keep it if that is what you want, or rename it to get the built-in.",
+        example: "type Status = enum { @name(\"open\") Open, Closed }\n\nfn Status.wireName(self) -> String {   // ⚠ hides the built-in `wireName`\n    match self {\n        Open => \"Open\"           // the codec says \"open\"\n        Closed => \"Closed\"\n    }\n}",
+    },
+    Explain {
         code: "bynk.uses.ambiguous_name",
         blurb: "A unit that `uses` a commons gets what it declares (types, functions, constants, assets \
                 and embeds) in scope under their own names. Two commons it uses may declare the same \
@@ -9741,6 +9751,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.http.form_unknown_arg",
         "A `@form` annotation is given an argument; it takes none.",
     ),
+    d(
+        "bynk.http.forward_consumed_credential",
+        "A pass-through route is given an `Upstream` instance whose `@forwardHeaders` names a credential header the route's actor consumes (`authorization` for a `Bearer`, `Oidc` or `ApiKey` actor, in a lone actor or any member of a sum); the router hides it, so it is never forwarded.",
+    ),
     dg(
         "bynk.http.handler_name_collision",
         "Two HTTP handlers of a context would be emitted under one method name (`/a-b` and `/a_b` are both `http_GET_a_b`).",
@@ -9883,7 +9897,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.http.rate_limit_duplicate",
-        "A route carries more than one `@rateLimit`.",
+        "A route carries more than one `@rateLimit` of the same key.",
     ),
     d(
         "bynk.http.rate_limit_key_unavailable",
@@ -12551,6 +12565,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.types.variant_payload_mismatch",
         "A variant payload has the wrong type.",
     ),
+    warn(d(
+        "bynk.types.wire_name_shadowed",
+        "An enum declares its own `wireName` method or `fromWireName` static, which hides the built-in that reads the codecs' wire names (warning, #4560).",
+    )),
     dg(
         "bynk.uses.ambiguous_name",
         "A bare name is declared by more than one commons a unit `uses` (type, function, constant, asset or embed); the qualified spellings are listed, and an alias or a braced list picks one.",

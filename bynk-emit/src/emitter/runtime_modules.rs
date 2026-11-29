@@ -1065,6 +1065,7 @@ pub(crate) const RUNTIME_EXPORTS: &[(&str, &str)] = &[
     ("upstreamDouble", "http"),
     ("upstreamForward", "http"),
     ("upstreamPathProblem", "http"),
+    ("upstreamRequestHeaders", "http"),
     ("upstreamUrl", "http"),
     ("utcDateTimeText", "mysql"),
     ("utf8Compare", "storage"),

@@ -578,6 +578,17 @@ capability Pages = Upstream @origin(BlogOrigin) @timeout(30.seconds)
   `bynk.capability.invalid_option`.
 - **`@timeout`** bounds the wait for the upstream's response head, a positive whole number
   of seconds (default 30). The body streams after it.
+- **`@forwardHeaders([…])`** names the credential headers the instance forwards, from
+  `"authorization"` and `"cookie"`; both are stripped otherwise. Any other name is
+  `bynk.capability.invalid_option`: every other end-to-end header is forwarded already, and the
+  rest never may be. A header the route's actor consumes (`authorization` for a `Bearer`,
+  `Oidc` or `ApiKey` actor, alone or in an actor sum) is hidden from the handler, so it is never
+  forwarded; naming it on an instance such a route is given is
+  `bynk.http.forward_consumed_credential`. A `SignedCookie` route's session cookie stays
+  hidden even when `cookie` is forwarded.
+- **`@forwardedFor(false)`** stops `X-Forwarded-For`, the visitor's address, being sent: for
+  a third party, it is personal data leaving the service. It is on by default.
+- **`@propagateTrace(true)`** sends the current trace as a [`traceparent`](/reference/wire-format/) with a new span id, for an upstream the author runs. It is off by default.
 
 `forward(request: InboundRequest, path: String) -> Effect[Result[Forwarded, UpstreamError]]`
 sends the route's request to the origin with `path` and the request's raw query. The URL is
@@ -593,6 +604,25 @@ of decoding, since a cache or framework in front of an upstream may decode a pat
 decoding upstream write a header or a log line) at any round is refused, and so is a segment
 still encoded after the third. An encoded slash with no dot component (`a%2Fb`, an R2 key)
 is sent as received.
+
+**What `forward` sends.** Every end-to-end header the handler sees (`accept*`, `if-*`,
+`range`, `content-type`, `user-agent`, `origin`, `referer`, `sec-fetch-*`, client hints,
+custom headers) passes as received, with these exceptions, compared case-insensitively:
+
+| Header | Policy |
+|---|---|
+| Hop-by-hop (`connection`, `keep-alive`, `proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade`) and every name `Connection` lists | Always stripped. |
+| `host`, `content-length`, `expect` | Never copied: the platform sets `Host` to the upstream's and frames the body. |
+| `proxy-authorization`, `cf-*` (`cf-access-*` among them) | Always stripped. |
+| `x-forwarded-*`, `forwarded`, `x-real-ip` | Always stripped, and replaced: a client's value never reaches the upstream. |
+| Other client-address headers an upstream may trust: `true-client-ip`, `x-client-ip`, `x-cluster-client-ip`, `client-ip`, `fastly-client-ip`, `x-originating-ip`, `x-remote-ip`, `x-remote-addr` | Always stripped: a visitor can set any of them. |
+| `traceparent`, `tracestate` | Always stripped: a client's trace is never believed. `@propagateTrace(true)` sends ours. |
+| `authorization`, `cookie` | Stripped unless the instance names them in `@forwardHeaders`. |
+| Added: `x-forwarded-for` | The client's address as the platform reports it (`CF-Connecting-IP` on Workers, which the edge sets). On a platform that reports none, and with `@forwardedFor(false)`, it is left out. |
+| Added: `x-forwarded-proto`, `x-forwarded-host` | The scheme and host the client used. |
+
+On Workers the platform consumes a client's `Connection` header before the Worker runs, so the
+names it lists can't be seen there and pass as end-to-end headers.
 
 The method passes, `GET` and `HEAD` without a body; any other method's body streams to the
 upstream unread. A redirect is returned, never followed. A response head that doesn't arrive

@@ -244,6 +244,12 @@ service proxy from http {
   [`RequestHeaders`](#request-headers) view, the consumed credential hidden) and `query()` (the
   raw query string, without `?`). Only an `ANY` route takes one, as `request`
   (`bynk.http.inbound_request_not_pass_through`).
+- **The body** streams to the upstream under the route's `maxBody`: 1 MiB unless `@limit(maxBody:
+  …)` or the service's `limits { }` sets it. A declared `Content-Length` over the cap is
+  answered `413` (`PayloadTooLarge`, rendered by `on rejected`) before anything is sent, and a
+  body that runs past it aborts the exchange and is answered `413` the same way; the handler
+  never sees an `Err` for it. A body within the cap reaches the upstream with its declared
+  length, or chunked when it declared none.
 - **No `@cache`** (`bynk.http.cache_on_pass_through`): the upstream's `Cache-Control` is a
   forwarded answer's freshness. **No `cors { }`** in a service that declares an `ANY` route
   (`bynk.http.cors_with_pass_through`): put the proxy in its own `from http` service.
@@ -2503,12 +2509,22 @@ unchanged; adding or removing `@rateLimit` moves the route's hash.
   sender or an actor sum it is `bynk.http.rate_limit_key_unavailable`; use `clientIp`, or call the
   limiter's `allow(key)` in the handler for a key only the handler knows. The verification runs once:
   the handler receives the principal it produced. On an `ApiKey` route it bounds a verified key
-  holder, not a guessing attacker, whose fabricated keys never verify, so such a route still warns
-  `bynk.actor.api_key_unlimited`; a route carries one `@rateLimit`, so a `clientIp` limit for it
-  belongs at the edge.
+  holder, not a guessing attacker, whose fabricated keys never verify, so such a route wants a
+  `clientIp` limit beside it (below) and warns `bynk.actor.api_key_unlimited` without one.
+- A route may carry two limits, one counted before authentication and one after it: a `clientIp` and an
+  `identity` `@rateLimit`, each naming its own limiter. They run in a fixed order, whatever order the
+  annotations are written in: the `clientIp` limiter is asked first of all, the route's actor is
+  verified, then the `identity` limiter is asked, then the body is read. So a request from an address
+  over its limit gets `429` before its credential is looked at, a bad credential from an address within
+  it gets `401` or `403` and spends no caller's budget (ADR 1023 D), and a verified caller over their own
+  limit gets `429` before any `415`, `413` or body work. Each refusal is the same `RateLimited` rejection,
+  with the `Retry-After` of the limiter that refused it. The route's contract lists one `429`.
+  `@rateLimit(PerIp, key: clientIp)` beside `@rateLimit(PerClient, key: identity)` is the usual shape for
+  an `ApiKey` route: the address limit bounds what a flood of bad keys costs, the caller limit bounds each
+  client's use, and the route does not warn `bynk.actor.api_key_unlimited`.
 - The limiter is a named instance the route's context declares; the route needs no `given`.
-  A route carries at most one `@rateLimit` (`bynk.http.rate_limit_duplicate`), and a limiter named
-  by several routes counts across all of them, by key. An unknown limiter is
+  A route carries at most one `@rateLimit` of each key (`bynk.http.rate_limit_duplicate`: a second
+  `clientIp` or a second `identity`), and a limiter named by several routes counts across all of them, by key. An unknown limiter is
   `bynk.http.rate_limit_unknown_limiter`, a malformed annotation `bynk.http.rate_limit_bad_args`,
   and one on a handler that is not `on http` `bynk.http.rate_limit_not_http`.
 - `RateLimit` is experimental: it needs `bynk.cloudflare.RateLimit` in `bynk.toml`'s
