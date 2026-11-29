@@ -47,7 +47,7 @@ pub fn schema_of(t: &TypeRef, root: &str, types: &Types) -> Result<String, Schem
 /// `t`'s schema as JSON text, and as the `Value` it is written from. Refused when `t` has none or
 /// the text is past [`MAX_SCHEMA_BYTES`].
 fn derive(t: &TypeRef, root: &str, types: &Types) -> Result<(String, Value), SchemaError> {
-    check(t, root, types, &mut Vec::new())?;
+    check(t, root, types, &mut Walk::default())?;
     let model = crate::json_schema::model_schema(t, types);
     let mut value = model.root;
     if !model.defs.is_empty()
@@ -133,20 +133,23 @@ fn fail<T>(path: &str, reason: impl Into<String>) -> Result<T, SchemaError> {
     })
 }
 
+/// The walk's state: the types being walked, to catch a cycle, and the types already walked
+/// and found sound, so a type shared by many others is walked once, not once per use.
+#[derive(Default)]
+struct Walk {
+    stack: Vec<String>,
+    done: std::collections::HashSet<String>,
+}
+
 /// Whether `t` has a schema: the walk down it that names the field with none. A type with no
 /// schema is a recursive one, a generic one and a `Map` that is not keyed by a `String`, `()`, and
 /// a type this unit cannot see.
-fn check(
-    t: &TypeRef,
-    path: &str,
-    types: &Types,
-    stack: &mut Vec<String>,
-) -> Result<(), SchemaError> {
+fn check(t: &TypeRef, path: &str, types: &Types, walk: &mut Walk) -> Result<(), SchemaError> {
     match t {
         TypeRef::Base(..) => Ok(()),
-        TypeRef::Option(inner, _) => check(inner, path, types, stack),
+        TypeRef::Option(inner, _) => check(inner, path, types, walk),
         TypeRef::List(inner, _) | TypeRef::Set(inner, _) => {
-            check(inner, &format!("{path}[]"), types, stack)
+            check(inner, &format!("{path}[]"), types, walk)
         }
         TypeRef::Map(key, value, _) => {
             if !is_string_key(key, types) {
@@ -155,13 +158,13 @@ fn check(
                     "a `Map` is an object in JSON only when its key is a `String`",
                 );
             }
-            check(value, &format!("{path}{{}}"), types, stack)
+            check(value, &format!("{path}{{}}"), types, walk)
         }
         TypeRef::Result(ok, err, _) => {
-            check(ok, path, types, stack)?;
-            check(err, path, types, stack)
+            check(ok, path, types, walk)?;
+            check(err, path, types, walk)
         }
-        TypeRef::Named(id) => check_named(&id.name, path, types, stack),
+        TypeRef::Named(id) => check_named(&id.name, path, types, walk),
         TypeRef::Unit(_) => fail(path, "`()` has no value to ask for"),
         TypeRef::App { .. } => fail(
             path,
@@ -190,16 +193,14 @@ fn is_string_key(key: &TypeRef, types: &Types) -> bool {
     }
 }
 
-fn check_named(
-    name: &str,
-    path: &str,
-    types: &Types,
-    stack: &mut Vec<String>,
-) -> Result<(), SchemaError> {
+fn check_named(name: &str, path: &str, types: &Types, walk: &mut Walk) -> Result<(), SchemaError> {
     let Some(decl) = types.get(name) else {
         return fail(path, format!("`{name}` is not a type this unit can see"));
     };
-    if stack.iter().any(|n| n == name) {
+    if walk.done.contains(name) {
+        return Ok(());
+    }
+    if walk.stack.iter().any(|n| n == name) {
         return fail(
             path,
             format!("`{name}` contains itself, and a schema cannot say so"),
@@ -211,29 +212,28 @@ fn check_named(
             format!("`{name}` is generic, and a generic type has no schema"),
         );
     }
-    stack.push(name.to_string());
+    walk.stack.push(name.to_string());
     let out = match &decl.body {
-        TypeBody::Record(record) => record.fields.iter().try_for_each(|f| {
-            check(
-                &f.type_ref,
-                &format!("{name}.{}", f.name.name),
-                types,
-                stack,
-            )
-        }),
+        TypeBody::Record(record) => record
+            .fields
+            .iter()
+            .try_for_each(|f| check(&f.type_ref, &format!("{name}.{}", f.name.name), types, walk)),
         TypeBody::Sum(sum) => sum.variants.iter().try_for_each(|v| {
             v.payload.iter().try_for_each(|p| {
                 check(
                     &p.type_ref,
                     &format!("{name}.{}.{}", v.name.name, p.name.name),
                     types,
-                    stack,
+                    walk,
                 )
             })
         }),
         _ => Ok(()),
     };
-    stack.pop();
+    walk.stack.pop();
+    if out.is_ok() {
+        walk.done.insert(name.to_string());
+    }
     out
 }
 
@@ -402,6 +402,41 @@ mod tests {
         assert_eq!(v["properties"]["x"], json!({"$ref": "#/$defs/L13"}));
         assert_eq!(defs["L1"]["properties"]["x"], json!({"$ref": "#/$defs/L0"}));
         assert!(schema(&src, "L14").unwrap().len() < MAX_SCHEMA_BYTES / 4);
+    }
+
+    /// The check walks a shared type once: a graph that doubles at every level is a few steps to
+    /// check, not 2^depth of them.
+    #[test]
+    fn a_deep_shared_graph_is_checked_in_linear_time() {
+        let mut src = String::from("type L0 = { a: String, b: String }\n");
+        for i in 1..=40 {
+            src.push_str(&format!("type L{i} = {{ x: L{}, y: L{} }}\n", i - 1, i - 1));
+        }
+        let v = parsed(&src, "L40");
+        assert_eq!(v["$defs"].as_object().expect("definitions").len(), 40);
+    }
+
+    /// A sum is asked for under the names the decoder reads: its `@discriminator` and each
+    /// variant's `@name`, and an enum under its variants' `@name`s (#4538).
+    #[test]
+    fn a_sum_and_an_enum_are_asked_for_under_their_wire_names() {
+        let v = parsed(
+            "@discriminator(\"type\")\ntype Event =\n  | @name(\"charge.succeeded\") Charged(amount: Int)\n  | Ping",
+            "Event",
+        );
+        let variants = v["oneOf"].as_array().expect("a oneOf");
+        assert_eq!(
+            variants[0]["properties"]["type"],
+            json!({"const": "charge.succeeded"})
+        );
+        assert!(variants[0]["properties"].get("kind").is_none(), "{v}");
+        assert_eq!(variants[0]["required"], json!(["amount", "type"]));
+        assert_eq!(variants[1]["properties"]["type"], json!({"const": "Ping"}));
+        let e = parsed(
+            "type Status = enum { @name(\"open\") Open, @name(\"shipped-out\") Shipped, Delivered }",
+            "Status",
+        );
+        assert_eq!(e["enum"], json!(["open", "shipped-out", "Delivered"]));
     }
 
     /// A type used once is written in place, not defined.

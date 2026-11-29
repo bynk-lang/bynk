@@ -710,6 +710,10 @@ fn inline_ref(v: &mut Value, name: &str, def: &Value) {
 
 /// A published schema as a model is asked for it: `model_pass`, for a caller that holds a
 /// document and wants to know what the model's schema of the same type is.
+///
+/// This is the structural half of [`Flavour::Model`]. The other half, a `Matches`, `IsoDate` or
+/// `Cron` refinement's bounds, is left out by the derivation itself and cannot be taken out of a
+/// finished schema, so the two agree only for a type with none of those.
 pub fn model_flavour(v: &mut Value) {
     model_pass(v);
 }
