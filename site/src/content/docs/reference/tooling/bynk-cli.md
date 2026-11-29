@@ -2001,6 +2001,7 @@ when `ok` is `false`. `lock_changes` says whether the revert changes the Worker'
 | `facts` | The deploy facts recorded on the live version and the target. | [`bynk.revert.facts_missing`](/reference/diagnostics/bynk.revert.facts_missing/) |
 | `history` | Placing the live version and the target in the Worker's deployment history. | [`bynk.revert.history_unplaceable`](/reference/diagnostics/bynk.revert.history_unplaceable/) |
 | `members` | A `[deploy.workers.<key>]` group holding the same contexts in both versions. | [`bynk.revert.membership_changed`](/reference/diagnostics/bynk.revert.membership_changed/) |
+| `move` | An agent move: the Worker being a source or receiver of one under way, and the live version or the target being from the middle of one (a receive, commit or cancel phase). No `--accept-*` flag clears it. | [`bynk.revert.move_open`](/reference/diagnostics/bynk.revert.move_open/), [`bynk.revert.move_version`](/reference/diagnostics/bynk.revert.move_version/) |
 | `contracts` | Contract hashes against the other live Workers, as if every selected Worker were reverted. | [`bynk.revert.contract_skew`](/reference/diagnostics/bynk.revert.contract_skew/) |
 | `ids` | Each bound resource being the one `bynk.deploy.lock` records. | [`bynk.revert.id_unrecorded`](/reference/diagnostics/bynk.revert.id_unrecorded/) |
 | `secrets` | A secret changed since the target was live. | [`bynk.revert.secret_changed`](/reference/diagnostics/bynk.revert.secret_changed/) |

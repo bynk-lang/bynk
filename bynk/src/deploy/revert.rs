@@ -165,6 +165,83 @@ mod code {
     pub(super) const SECRET_CHANGED: &str = "bynk.revert.secret_changed";
     pub(super) const HISTORY_UNPLACEABLE: &str = "bynk.revert.history_unplaceable";
     pub(super) const MEMBERSHIP_CHANGED: &str = "bynk.revert.membership_changed";
+    pub(super) const MOVE_OPEN: &str = "bynk.revert.move_open";
+    pub(super) const MOVE_VERSION: &str = "bynk.revert.move_version";
+}
+
+/// #3565 (track §6): the move under way in `environment` that `worker` is a source or receiver
+/// of. Its versions are the move's phases, so it is refused before the account is read.
+fn move_open_finding(lock: &DeployLock, environment: &str, worker: &str) -> Option<Finding> {
+    let record = lock.open_moves(environment).iter().find(|r| {
+        r.moves
+            .iter()
+            .any(|m| m.from_worker == worker || m.to_worker == worker)
+    })?;
+    let contexts: Vec<&str> = record.moves.iter().map(|m| m.context.as_str()).collect();
+    let step = serde_json::to_value(record.step)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default();
+    Some(Finding::refused(
+        "move",
+        code::MOVE_OPEN,
+        worker,
+        format!(
+            "agent move `{}` ({}) is under way at step `{step}`; Cloudflare cannot roll a class back across a transfer. Finish the move with `bynk deploy`, or cancel it with `--cancel-move` while no commit may have landed",
+            record.move_id,
+            contexts.join(", ")
+        ),
+    ))
+}
+
+/// The phases of a move that are not a state to roll back to: a receiver expecting the
+/// transfer (1), a source's commit (2) and a cancelled receiver (4). A go-live version (3) is
+/// the receiver after the move, judged as any other.
+fn mid_move_phase(facts: &Facts) -> Option<(&str, &'static str)> {
+    let t = facts.transfer.as_ref()?;
+    let name = match t.phase {
+        1 => "phase 1 (receive)",
+        2 => "phase 2 (commit)",
+        4 => "cancel",
+        _ => return None,
+    };
+    Some((t.move_id.as_str(), name))
+}
+
+/// #3565 (track §6, D10): a target from the middle of a move, or a live version from the middle
+/// of one the ledger has no record of (an abandoned move, or another checkout's). No `--accept-*`
+/// flag reaches this: rolling a source back across its commit would point its old code at the
+/// receiver's data and leave an empty namespace behind (S8).
+fn move_version_findings(c: &Case<'_>) -> Vec<Finding> {
+    let mut out = Vec::new();
+    if let Some((id, phase)) = mid_move_phase(c.target) {
+        out.push(Finding::refused(
+            "move",
+            code::MOVE_VERSION,
+            c.worker,
+            format!(
+                "the target is the {phase} version of agent move `{id}`, not a state to roll back to. To undo a finished move, move the context back with `--move-agent`"
+            ),
+        ));
+    }
+    if let Some((id, phase)) = mid_move_phase(c.live) {
+        let recorded = c
+            .lock
+            .open_moves(c.environment)
+            .iter()
+            .any(|r| r.move_id == id);
+        if !recorded {
+            out.push(Finding::refused(
+                "move",
+                code::MOVE_VERSION,
+                c.worker,
+                format!(
+                    "the live version is the {phase} version of agent move `{id}`, and bynk.deploy.lock has no move under way: finish it with `bynk deploy` from the checkout whose bynk.deploy.lock records it"
+                ),
+            ));
+        }
+    }
+    out
 }
 
 /// A group is one script, so a rollback must go to a version holding the same members.
@@ -390,6 +467,8 @@ pub(crate) fn evaluate(c: &Case<'_>) -> Vec<Finding> {
     // the group since, or a version from before groups) would take a context's code
     // out from under its traffic.
     out.extend(membership_finding(c));
+
+    out.extend(move_version_findings(c));
 
     d1_findings(c, &mut out);
 
@@ -813,6 +892,11 @@ pub(crate) fn plan(
     let mut target_facts = BTreeMap::new();
     let mut early: BTreeMap<String, Vec<Finding>> = BTreeMap::new();
     for worker in workers {
+        // #3565: a Worker of a move under way is refused without reading the account.
+        if let Some(finding) = move_open_finding(lock, environment, worker) {
+            early.insert(worker.clone(), vec![finding]);
+            continue;
+        }
         let script = deployed_worker_name(environment, &lock.script_of(environment, worker));
         // Anything that cannot be read or placed for one Worker is that
         // Worker's refusal, not the run's error.
@@ -1550,6 +1634,9 @@ mod tests {
             code::ID_UNRECORDED,
             code::SECRET_CHANGED,
             code::HISTORY_UNPLACEABLE,
+            code::MEMBERSHIP_CHANGED,
+            code::MOVE_OPEN,
+            code::MOVE_VERSION,
         ] {
             assert!(
                 bynk_syntax::diagnostics::REGISTRY
@@ -2451,5 +2538,187 @@ mod tests {
             assert!(finding.detail.contains("shop.b"), "{}", finding.detail);
             assert!(api.rolled.borrow().is_empty());
         }
+    }
+
+    // #3565 (track §6): revert across an agent move.
+
+    fn transfer(phase: u8) -> crate::deploy::facts::Transfer {
+        crate::deploy::facts::Transfer {
+            move_id: "3f9c2a71".into(),
+            phase,
+            ..Default::default()
+        }
+    }
+
+    fn counter(phase: Option<u8>) -> Facts {
+        facts(|f| {
+            f.classes = vec!["Counter".into()];
+            f.transfer = phase.map(transfer);
+        })
+    }
+
+    fn open_move(step: crate::deploy::ledger::MoveStep) -> crate::deploy::ledger::AgentMoveRecord {
+        crate::deploy::ledger::AgentMoveRecord {
+            move_id: "3f9c2a71".into(),
+            step,
+            started: "2026-11-27T10:15:02Z".into(),
+            bynk: "0.0.0".into(),
+            done: Vec::new(),
+            moves: vec![crate::deploy::ledger::AgentMoveEntry {
+                context: "shop.orders".into(),
+                classes: vec!["Counter".into()],
+                from_worker: "shop".into(),
+                from_script: "shop".into(),
+                to_worker: "core".into(),
+                to_script: "core".into(),
+            }],
+            deployments: BTreeMap::new(),
+            namespaces: BTreeMap::new(),
+            committed: Vec::new(),
+        }
+    }
+
+    fn move_codes(findings: &[Finding]) -> Vec<&'static str> {
+        findings
+            .iter()
+            .filter(|f| f.check == "move")
+            .filter_map(|f| f.code)
+            .collect()
+    }
+
+    /// Row 1: a move under way (any step) refuses its source and its receiver before the account
+    /// is read; a Worker outside the move is judged as usual.
+    #[test]
+    fn a_move_under_way_refuses_its_workers_unread_and_judges_the_others() {
+        use crate::deploy::ledger::MoveStep;
+        for step in [
+            MoveStep::Receiving,
+            MoveStep::Received,
+            MoveStep::Committing,
+            MoveStep::Committed,
+            MoveStep::GoingLive,
+        ] {
+            let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+            for w in ["shop", "core", "web"] {
+                lock.record_deployed("default", w, Some(BTreeMap::new()));
+            }
+            lock.open_move("default", open_move(step));
+            // The account knows `web` alone: a read of `shop` or `core` would be a history
+            // refusal, not the move's.
+            let live = facts(|_| {});
+            let api = group_account(&live, &live, "web");
+            let workers = ["shop", "core", "web"].map(String::from);
+            let Planned { plan, .. } =
+                plan(&api, &lock, &BTreeMap::new(), &workers, &opts(), long_ago()).unwrap();
+            assert!(!plan.ok);
+            for w in &plan.workers {
+                if w.worker == "web" {
+                    assert!(w.ok, "{:?}", w.checks);
+                } else {
+                    assert_eq!(w.checks.len(), 1, "{:?}", w.checks);
+                    let f = &w.checks[0];
+                    assert_eq!((f.check, f.code), ("move", Some("bynk.revert.move_open")));
+                    assert!(
+                        f.detail.contains("`3f9c2a71` (shop.orders)")
+                            && f.detail.contains("bynk deploy"),
+                        "{}",
+                        f.detail
+                    );
+                }
+            }
+            assert_eq!(*api.reads.borrow(), 1, "only `web`'s deployments are read");
+            assert!(api.rolled.borrow().is_empty());
+        }
+    }
+
+    /// Row 2: a target from before the move is refused by the class set (and, for a group, the
+    /// membership) as before; it is not a mid-move version.
+    #[test]
+    fn a_target_from_before_the_move_is_refused_by_its_classes() {
+        let fx = Fx::new(counter(Some(3)), facts(|_| {}));
+        let findings = fx.run();
+        let codes: Vec<_> = refusals(&findings).iter().filter_map(|f| f.code).collect();
+        assert_eq!(codes, ["bynk.revert.class_changed"]);
+    }
+
+    /// Row 3: a target from the middle of a move (receive, commit or cancel) is refused as what it
+    /// is, and no `--accept-*` flag clears it.
+    #[test]
+    fn a_mid_move_target_is_refused_whatever_is_accepted() {
+        for (phase, name) in [
+            (1, "phase 1 (receive)"),
+            (2, "phase 2 (commit)"),
+            (4, "cancel"),
+        ] {
+            let mut fx = Fx::new(counter(None), counter(Some(phase)));
+            fx.secrets_ok = true;
+            fx.schema_ok = BTreeSet::from(["DB".to_string()]);
+            let findings = fx.run();
+            assert_eq!(move_codes(&findings), ["bynk.revert.move_version"]);
+            let f = findings.iter().find(|f| f.check == "move").unwrap();
+            assert!(
+                f.detail.contains(&format!(
+                    "the target is the {name} version of agent move `3f9c2a71`"
+                )),
+                "{}",
+                f.detail
+            );
+        }
+    }
+
+    /// Row 4: a go-live version is the receiver after the move, judged as usual.
+    #[test]
+    fn a_go_live_target_is_judged_as_usual() {
+        let findings = Fx::new(counter(None), counter(Some(3))).run();
+        assert!(refusals(&findings).is_empty(), "{findings:?}");
+        let findings = Fx::new(counter(Some(3)), counter(None)).run();
+        assert!(refusals(&findings).is_empty(), "{findings:?}");
+    }
+
+    /// A live version from the middle of a move the ledger has no record of (abandoned, or
+    /// another checkout's) is refused; one the ledger records is the move under way's, refused
+    /// before `evaluate` by `move_open`.
+    #[test]
+    fn a_mid_move_live_version_is_refused_unless_the_ledger_records_the_move() {
+        for phase in [1, 2, 4] {
+            let findings = Fx::new(counter(Some(phase)), counter(None)).run();
+            assert_eq!(move_codes(&findings), ["bynk.revert.move_version"]);
+            let f = findings.iter().find(|f| f.check == "move").unwrap();
+            assert!(
+                f.detail.contains("bynk.deploy.lock has no move under way"),
+                "{}",
+                f.detail
+            );
+            let mut fx = Fx::new(counter(Some(phase)), counter(None));
+            fx.lock.open_move(
+                "default",
+                open_move(crate::deploy::ledger::MoveStep::Receiving),
+            );
+            assert!(move_codes(&fx.run()).is_empty());
+        }
+    }
+
+    /// The JSON plan names the move's refusal by its check and its code.
+    #[test]
+    fn the_json_plan_carries_the_move_refusal() {
+        let mut lock = lock_with_shop();
+        lock.open_move(
+            "default",
+            open_move(crate::deploy::ledger::MoveStep::Committing),
+        );
+        let api = Fake::default();
+        let Planned { plan, .. } = plan_at(&api, &lock, long_ago());
+        let json = serde_json::to_value(&plan).unwrap();
+        assert_eq!(json["ok"], false);
+        assert_eq!(
+            json["workers"][0]["checks"][0],
+            serde_json::json!({
+                "check": "move",
+                "code": "bynk.revert.move_open",
+                "subject": "shop",
+                "verdict": "refused",
+                "detail": "agent move `3f9c2a71` (shop.orders) is under way at step `committing`; Cloudflare cannot roll a class back across a transfer. Finish the move with `bynk deploy`, or cancel it with `--cancel-move` while no commit may have landed",
+            })
+        );
     }
 }

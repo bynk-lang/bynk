@@ -1,0 +1,10 @@
+{
+  "blurb": "An agent move is under way in this environment, and this Worker is one of its sources or receivers. Its live version is a phase of the move, and Cloudflare cannot roll a Durable Object class back across a transfer, so `bynk revert` refuses it before reading the account. Other Workers of the project are judged as usual. Finish the move with `bynk deploy`, or cancel it with `--cancel-move <context>` while no commit may have landed; to undo a move that has finished, move the context back with `--move-agent`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.revert.move_open",
+  "constructs": [],
+  "example": "bynk revert --dry-run\n  move      core  refused: agent move `3f9c2a71` (shop.orders) is under way at step `committing`\n\nbynk deploy   # finish the move first",
+  "severity": "error",
+  "summary": "`bynk revert` refused because the Worker is a source or receiver of an agent move under way in this environment; finish the move with `bynk deploy`, or cancel it with `--cancel-move` before any commit may have landed."
+}
