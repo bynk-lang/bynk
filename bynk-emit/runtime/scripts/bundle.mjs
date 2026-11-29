@@ -43,6 +43,7 @@ const MODULES = [
   "keys",
   "compare",
   "text",
+  "html",
   "int",
   "errors",
   "storage",
