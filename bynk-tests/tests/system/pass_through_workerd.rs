@@ -123,6 +123,20 @@ fn upstream(seen: Seen) -> u16 {
                         String::new(),
                     ),
                     "/status/308" => ("308 Permanent Redirect", "location: /posts/x/\r\n".into(), String::new()),
+                    // Slice 4b (D9): a shared-cache policy, which a credentialed route makes `private`.
+                    "/cached" => (
+                        "200 OK",
+                        "content-type: text/plain\r\ncache-control: public, max-age=60\r\n".into(),
+                        "cached".into(),
+                    ),
+                    // Slice 4b (D14, D16): the `/v1` upstream behind `/shop`, which keeps its cookies.
+                    "/v1/cookie" => (
+                        "200 OK",
+                        "content-type: text/plain\r\ncache-control: public, max-age=60\r\nset-cookie: cart=1; Path=/v1; Domain=example.org; HttpOnly\r\nset-cookie: __Host-s=1; Path=/; Secure\r\n".into(),
+                        "cookie".into(),
+                    ),
+                    "/v1/loc" => ("302 Found", "location: /v1/y?a=1#f\r\n".into(), String::new()),
+                    "/v1/prefix" => ("302 Found", "location: /v1beta/x\r\n".into(), String::new()),
                     "/echo" => (
                         "200 OK",
                         "content-type: text/plain\r\n".into(),
@@ -276,7 +290,13 @@ fn source(upstream: u16) -> String {
 
 consumes bynk {{ Upstream, InboundRequest, PassThrough, UpstreamError }}
 
+type UserId = String where NonEmpty
+
+actor User {{ auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }}
+
 capability Pages = Upstream @origin(\"http://127.0.0.1:{upstream}\") @timeout(2.seconds)
+
+capability Shop = Upstream @origin(\"http://127.0.0.1:{upstream}\") @timeout(2.seconds) @responseCookies(true)
 
 service proxy from http {{
 \ton GET(\"/ready\") () -> Effect[HttpResult[String]] by Visitor {{
@@ -297,7 +317,24 @@ service proxy from http {{
 \t\t\tErr(_) => Respond(BadGateway(\"the upstream is unreachable\"))
 \t\t}}
 \t}}
+
+\ton ANY(\"/shop/*path\") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Shop {{
+\t\tlet got <- Shop.forward(request, \"/v1\".concat(path))
+\t\tmatch got {{
+\t\t\tOk(response) => Forward(response)
+\t\t\tErr(_) => Respond(BadGateway(\"the upstream is unreachable\"))
+\t\t}}
+\t}}
+
+\ton ANY(\"/account/*path\") (path: String, request: InboundRequest) -> Effect[PassThrough] by User given Pages {{
+\t\tlet got <- Pages.forward(request, path)
+\t\tmatch got {{
+\t\t\tOk(response) => Forward(response)
+\t\t\tErr(_) => Respond(BadGateway(\"the upstream is unreachable\"))
+\t\t}}
+\t}}
 }}
+
 "
     )
 }
@@ -316,6 +353,87 @@ fn check(
     }
 }
 
+/// The `User` actor's signing secret, for this case's Worker only.
+const SECRET: &str = "pass-through-test-secret";
+
+/// An HS256 bearer token for `sub`, signed with [`SECRET`] by Node's `crypto`.
+fn bearer(sub: &str) -> Result<String, String> {
+    let script = "const c=require('crypto');const b=(o)=>Buffer.from(JSON.stringify(o)).toString('base64url');\
+const h=b({alg:'HS256',typ:'JWT'}),p=b({sub:process.argv[1],exp:Math.floor(Date.now()/1000)+3600});\
+process.stdout.write(h+'.'+p+'.'+c.createHmac('sha256',process.argv[2]).update(h+'.'+p).digest('base64url'))";
+    let out = std::process::Command::new("node")
+        .args(["-e", script, sub, SECRET])
+        .output()
+        .map_err(|e| format!("run node: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+/// Slice 4b: the response side (D9, D14, D16), and what a root `ANY("/*path")` never owns (§10.2).
+fn answers(f: &mut Vec<String>, port: u16, up: u16) {
+    let none: &[(&str, &str)] = &[];
+    check(
+        f,
+        "D16: a Location into the mapped base is rewritten onto the mount, its query and fragment kept",
+        send(port, "GET", "/shop/loc", none, ""),
+        &|a| a.status == 302 && a.header("location").as_deref() == Some("/shop/y?a=1#f"),
+    );
+    check(
+        f,
+        "D16: a base matches on a segment boundary: /v1beta/x is the upstream's own, made absolute",
+        send(port, "GET", "/shop/prefix", none, ""),
+        &|a| {
+            a.status == 302
+                && a.header("location").as_deref()
+                    == Some(format!("http://127.0.0.1:{up}/v1beta/x").as_str())
+        },
+    );
+    check(
+        f,
+        "§8 Set-Cookie scoping (D14, D16): @responseCookies keeps a cookie with its Domain removed and Path mapped; a __Host- cookie under a non-root mount is dropped",
+        send(port, "GET", "/shop/cookie", none, ""),
+        &|a| {
+            a.status == 200
+                && a.header("set-cookie").as_deref() == Some("cart=1; HttpOnly; Path=/shop")
+                && !a.head.contains("__Host-")
+                && !a.head.to_ascii_lowercase().contains("domain=")
+        },
+    );
+    check(
+        f,
+        "D9: a surviving Set-Cookie makes the answer private",
+        send(port, "GET", "/shop/cookie", none, ""),
+        &|a| a.header("cache-control").as_deref() == Some("private, max-age=60"),
+    );
+    check(
+        f,
+        "D9: an anonymous route keeps the upstream's shared-cache policy",
+        send(port, "GET", "/blog/cached", none, ""),
+        &|a| a.status == 200 && a.header("cache-control").as_deref() == Some("public, max-age=60"),
+    );
+    match bearer("ada") {
+        Ok(token) => check(
+            f,
+            "D9: a credentialed route's answer is private, whatever the upstream said",
+            send(
+                port,
+                "GET",
+                "/account/cached",
+                &[("authorization", &format!("Bearer {token}"))],
+                "",
+            ),
+            &|a| {
+                a.status == 200
+                    && a.body == "cached"
+                    && a.header("cache-control").as_deref() == Some("private, max-age=60")
+            },
+        ),
+        Err(e) => f.push(format!("could not sign a bearer token: {e}")),
+    }
+}
+
 #[test]
 fn a_pass_through_route_forwards_to_a_loopback_upstream_on_workerd() {
     let seen: Seen = Arc::default();
@@ -326,7 +444,11 @@ fn a_pass_through_route_forwards_to_a_loopback_upstream_on_workerd() {
         "p",
         &src,
         &[("bynk.toml", MANIFEST)],
-        &|_| None,
+        &|dir| {
+            std::fs::write(dir.join(".dev.vars"), format!("AUTH_SECRET={SECRET}\n"))
+                .err()
+                .map(|e| format!("write .dev.vars: {e}"))
+        },
         "/ready",
         &[],
         &|port| {
@@ -383,9 +505,9 @@ fn a_pass_through_route_forwards_to_a_loopback_upstream_on_workerd() {
             );
             check(
                 &mut f,
-                "D9: an upstream 308 passes",
+                "D9, D16: an upstream 308 passes, its Location rewritten onto the mount",
                 send(port, "GET", "/blog/status/308", none, ""),
-                &|a| a.status == 308 && a.header("location").as_deref() == Some("/posts/x/"),
+                &|a| a.status == 308 && a.header("location").as_deref() == Some("/blog/posts/x/"),
             );
             check(
                 &mut f,
@@ -585,6 +707,7 @@ fn a_pass_through_route_forwards_to_a_loopback_upstream_on_workerd() {
                         && echoed(&a.body, "body=payload")
                 },
             );
+            answers(&mut f, port, up);
             let seen = seen.lock().unwrap().clone();
             let host = format!("host=127.0.0.1:{up}");
             if seen.iter().any(|s| !s.ends_with(&host)) {
@@ -619,6 +742,122 @@ fn a_pass_through_route_forwards_to_a_loopback_upstream_on_workerd() {
     assert!(
         failures.is_empty(),
         "a pass-through route on workerd disagrees with D5–D15:\n{}\n--- wrangler log ---\n{log}",
+        failures.join("\n")
+    );
+}
+
+/// A root `ANY("/*path")` beside a CORS service (§10.2), in a Worker of its own: under a root
+/// catch-all a path the parser normalises (`/blog/%2E%2e/admin` is `/admin`) is forwarded, so the
+/// SSRF checks above keep a Worker without one.
+fn root_source(upstream: u16) -> String {
+    format!(
+        "context q.smoke
+
+consumes bynk {{ Upstream, InboundRequest, PassThrough, UpstreamError }}
+
+capability Pages = Upstream @origin(\"http://127.0.0.1:{upstream}\") @timeout(2.seconds)
+
+service api from http {{
+\tcors {{ origins: [\"https://app.example.com\"] }}
+
+\ton GET(\"/api/items\") () -> Effect[HttpResult[String]] by Visitor {{
+\t\tOk(\"items\")
+\t}}
+}}
+
+service site from http {{
+\ton ANY(\"/*path\") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Pages {{
+\t\tlet got <- Pages.forward(request, if path == \"\" {{ \"/\" }} else {{ path }})
+\t\tmatch got {{
+\t\t\tOk(response) => Forward(response)
+\t\t\tErr(_) => Respond(BadGateway(\"the upstream is unreachable\"))
+\t\t}}
+\t}}
+}}
+"
+    )
+}
+
+#[test]
+fn a_root_pass_through_route_leaves_a_cors_service_and_bynk_paths_alone_on_workerd() {
+    let seen: Seen = Arc::default();
+    let up = upstream(seen.clone());
+    let src = root_source(up);
+    let Some((failures, log)) = super::binding_workerd::run_smoke_with(
+        "q-smoke",
+        "q",
+        &src,
+        &[("bynk.toml", &MANIFEST.replace("p-smoke", "q-smoke"))],
+        &|_| None,
+        "/api/items",
+        &[],
+        &|port| {
+            let mut f = Vec::new();
+            let none: &[(&str, &str)] = &[];
+            check(
+                &mut f,
+                "§10.2: a root ANY(\"/*path\") forwards a path no other route owns",
+                send(port, "GET", "/status/200", none, ""),
+                &|a| a.status == 200 && a.body == "hello",
+            );
+            check(
+                &mut f,
+                "§10.2: a CORS service's preflight is its own beside a root ANY",
+                send(
+                    port,
+                    "OPTIONS",
+                    "/api/items",
+                    &[
+                        ("origin", "https://app.example.com"),
+                        ("access-control-request-method", "GET"),
+                    ],
+                    "",
+                ),
+                &|a| {
+                    a.header("access-control-allow-origin").as_deref()
+                        == Some("https://app.example.com")
+                },
+            );
+            check(
+                &mut f,
+                "§10.2: a CORS service keeps its 405 with Allow beside a root ANY",
+                send(port, "POST", "/api/items", none, ""),
+                &|a| a.status == 405 && a.header("allow").is_some_and(|v| v.contains("GET")),
+            );
+            check(
+                &mut f,
+                "§10.2: a CORS service keeps its HEAD beside a root ANY",
+                send(port, "HEAD", "/api/items", none, ""),
+                &|a| a.status == 200 && a.body.is_empty(),
+            );
+            check(
+                &mut f,
+                "§10.2: /_bynk/ never reaches a root ANY",
+                send(port, "GET", "/_bynk/inspect/agents", none, ""),
+                &|a| !a.body.contains("no such page"),
+            );
+            let seen = seen.lock().unwrap().clone();
+            if seen
+                .iter()
+                .any(|s| s.contains("_bynk") || s.contains("/api/"))
+            {
+                f.push(format!(
+                    "§10.2: a CORS service's or /_bynk/ request reached the upstream: {seen:?}"
+                ));
+            }
+            if !seen.iter().any(|s| s.starts_with("GET /status/200 ")) {
+                f.push(format!(
+                    "§10.2: the root ANY forwarded nothing, got {seen:?}"
+                ));
+            }
+            f
+        },
+    ) else {
+        return;
+    };
+    assert!(
+        failures.is_empty(),
+        "a root pass-through route on workerd disagrees with §10.2:\n{}\n--- wrangler log ---\n{log}",
         failures.join("\n")
     );
 }

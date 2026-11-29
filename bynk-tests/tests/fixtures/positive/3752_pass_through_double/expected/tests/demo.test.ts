@@ -179,7 +179,7 @@ function __bynkTest_Upstream(config: Parameters<typeof __upstreamDouble>[0] = { 
 }
 
 function __makeTestDeps(__case?: string) {
-  return { Pages: __bynkOverlay(__bynkTest_Pages({ origin: "https://upstream.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, clientIpHeader: "cf-connecting-ip" }), new __Stub_Pages(__case), "Pages") as __ns_demo.Pages, Upstream: __bynkTest_Upstream() };
+  return { Pages: __bynkOverlay(__bynkTest_Pages({ origin: "https://upstream.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, responseCookies: false, clientIpHeader: "cf-connecting-ip" }), new __Stub_Pages(__case), "Pages") as __ns_demo.Pages, Upstream: __bynkTest_Upstream() };
 }
 
 // case tier: unit
@@ -226,7 +226,7 @@ async function test_D20__the_method__the_URL_and_no_body_reach_the_exchange() {
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/posts/x", __testInboundRequest("GET", undefined, undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/posts/x", __testInboundRequest("GET", undefined, undefined, undefined, "/blog/*path", { path: "/posts/x" }), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Forward"))) { throw __bynkExpectFailure("tests/demo.bynk:11:12", 680, 695, "expect r is Forward(_)", "r", () => __bynkShow(r)); }
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
@@ -285,7 +285,7 @@ async function test__8_credential_leakage_to_the_upstream__no_inbound_cookie_or_
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/comments", __testInboundRequest("POST", __requestHeaders(["cookie: session=s1", "authorization: Bearer t"]), undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/comments", __testInboundRequest("POST", __requestHeaders(["cookie: session=s1", "authorization: Bearer t"]), undefined, undefined, "/blog/*path", { path: "/comments" }), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Forward"))) { throw __bynkExpectFailure("tests/demo.bynk:18:12", 1166, 1181, "expect r is Forward(_)", "r", () => __bynkShow(r)); }
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
@@ -343,7 +343,7 @@ async function test__8_credential_leakage_from_the_upstream__Set_Cookie__proxy_a
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/old", __testInboundRequest("GET", undefined, undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/old", __testInboundRequest("GET", undefined, undefined, undefined, "/blog/*path", { path: "/old" }), deps);
     const passed = ((__d) => {
       switch (__d.tag) {
         case "Forward": {
@@ -410,7 +410,7 @@ async function test__8_SSRF_into_the_upstream_s_own_private_paths_via_____a_doub
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/a/%252e%252e%252fadmin", __testInboundRequest("GET", undefined, undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/a/%252e%252e%252fadmin", __testInboundRequest("GET", undefined, undefined, undefined, "/blog/*path", { path: "/a/%252e%252e%252fadmin" }), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Respond" && r.result.tag === "BadRequest"))) { throw __bynkExpectFailure("tests/demo.bynk:35:12", 2413, 2440, "expect r is Respond(BadRequest(_))", "r", () => __bynkShow(r)); }
     if (!(((__obs.log["Pages.exchange"] ?? []).length === (0)))) { throw __bynkExpectFailure("tests/demo.bynk:36:12", 2452, 2481, "expect Pages.exchange called 0 times"); }
     return { pass: true };
@@ -466,7 +466,7 @@ async function test__8_SSRF_into_the_upstream_s_own_private_paths__a_decoded_CR_
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/a%0d%0aX-Injected:%201", __testInboundRequest("GET", undefined, undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/a%0d%0aX-Injected:%201", __testInboundRequest("GET", undefined, undefined, undefined, "/blog/*path", { path: "/a%0d%0aX-Injected:%201" }), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Respond" && r.result.tag === "BadRequest"))) { throw __bynkExpectFailure("tests/demo.bynk:42:12", 2803, 2830, "expect r is Respond(BadRequest(_))", "r", () => __bynkShow(r)); }
     if (!(((__obs.log["Pages.exchange"] ?? []).length === (0)))) { throw __bynkExpectFailure("tests/demo.bynk:43:12", 2842, 2871, "expect Pages.exchange called 0 times"); }
     return { pass: true };
@@ -522,7 +522,7 @@ async function test__8_SSRF__protocol_relative___a_path_never_changes_the_host()
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("//other.example/x", __testInboundRequest("GET", undefined, undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("//other.example/x", __testInboundRequest("GET", undefined, undefined, undefined, "/blog/*path", { path: "//other.example/x" }), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Forward"))) { throw __bynkExpectFailure("tests/demo.bynk:49:12", 3124, 3139, "expect r is Forward(_)", "r", () => __bynkShow(r)); }
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
@@ -581,8 +581,8 @@ async function test_D20__HEAD_and_OPTIONS_are_addressed_on_an_ANY_route_and_forw
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const h = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("HEAD", undefined, undefined, undefined), deps);
-    const o = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("OPTIONS", undefined, undefined, undefined), deps);
+    const h = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("HEAD", undefined, undefined, undefined, "/blog/*path", { path: "/x" }), deps);
+    const o = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("OPTIONS", undefined, undefined, undefined, "/blog/*path", { path: "/x" }), deps);
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (sent.method === "HEAD");
@@ -643,7 +643,7 @@ async function test_D19__a_stubbed_timeout_is_the_handler_s_504() {
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/slow", __testInboundRequest("GET", undefined, undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/slow", __testInboundRequest("GET", undefined, undefined, undefined, "/blog/*path", { path: "/slow" }), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Respond" && r.result.tag === "GatewayTimeout"))) { throw __bynkExpectFailure("tests/demo.bynk:64:12", 3849, 3880, "expect r is Respond(GatewayTimeout(_))", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
@@ -698,7 +698,7 @@ async function test_D20__stubbing_forward_replaces_the_policy__and_nothing_is_ex
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", undefined, undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", undefined, undefined, undefined, "/blog/*path", { path: "/x" }), deps);
     if (!(((__c: boolean) => __c)(r.tag === "Respond" && r.result.tag === "BadGateway"))) { throw __bynkExpectFailure("tests/demo.bynk:70:12", 4085, 4112, "expect r is Respond(BadGateway(_))", "r", () => __bynkShow(r)); }
     if (!(((__obs.log["Pages.exchange"] ?? []).length === (0)))) { throw __bynkExpectFailure("tests/demo.bynk:71:12", 4124, 4153, "expect Pages.exchange called 0 times"); }
     return { pass: true };

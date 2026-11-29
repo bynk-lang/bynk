@@ -1,0 +1,84 @@
+// #3752 (slice 4b, D14, D16): the response side of the forwarding policy at the unit tier.
+// `forward` runs the shipped policy around a stubbed `exchange`; each case reads the `Forwarded`
+// the handler got. Each case names the row of the track's §8, or the decision, it holds.
+suite demo {
+  consumes bynk { Forwarded, PassThrough }
+
+  fn located(r: PassThrough) -> Option[String] {
+    match r {
+      Forward(f) => f.header("location")
+      Respond(_) => None
+    }
+  }
+
+  fn cookies(r: PassThrough) -> Option[String] {
+    match r {
+      Forward(f) => f.header("set-cookie")
+      Respond(_) => None
+    }
+  }
+
+  case "D16: a Location into the upstream is rewritten onto the mount" {
+    stub Pages.exchange(_) returns Ok(Forwarded.of(308, ["location: /posts/x/"], Stream.of([Bytes.fromUtf8("")])))
+    let r <- proxy.GET("/blog/*path", "/posts/x") by Visitor
+    expect located(r) == Some("/blog/posts/x/")
+  }
+
+  case "§8 open redirect via the upstream (D16): an off-origin Location passes unchanged" {
+    stub Pages.exchange(_) returns Ok(Forwarded.of(302, ["location: https://elsewhere.example/landing"], Stream.of([Bytes.fromUtf8("")])))
+    let r <- proxy.GET("/blog/*path", "/login") by Visitor
+    expect located(r) == Some("https://elsewhere.example/landing")
+  }
+
+  case "§8 open redirect through the rewrite itself: a parameter in the mount stays a path on the proxy" {
+    stub Pages.exchange(_) returns Ok(Forwarded.of(302, ["location: /x/"], Stream.of([Bytes.fromUtf8("")])))
+    let r <- proxy.GET("/t/:tenant/*path", "evil.example", "/x") by Visitor
+    expect located(r) == Some("/t/evil.example/x/")
+  }
+
+  case "D16: a base matches on a segment boundary: /v1/y comes back as /shop/y, /v1beta/x stays the upstream's" {
+    stub Shop.exchange(_) returns each [
+      Ok(Forwarded.of(302, ["location: /v1/y"], Stream.of([Bytes.fromUtf8("")]))),
+      Ok(Forwarded.of(302, ["location: /v1beta/x"], Stream.of([Bytes.fromUtf8("")]))),
+    ]
+    let inside <- proxy.GET("/shop/*path", "/x") by Visitor
+    let prefix <- proxy.GET("/shop/*path", "/x") by Visitor
+    expect located(inside) == Some("/shop/y")
+    expect located(prefix) == Some("https://shop.example/v1beta/x")
+  }
+
+  case "D16: a root mount rewrites with an empty mount, never `//`" {
+    stub Shop.exchange(_) returns Ok(Forwarded.of(302, ["location: /posts/x/"], Stream.of([Bytes.fromUtf8("")])))
+    let r <- root.GET("/*path", "/posts/x") by Visitor
+    expect located(r) == Some("/posts/x/")
+  }
+
+  case "§8 Set-Cookie scoping (D14): without @responseCookies every Set-Cookie is stripped" {
+    stub Pages.exchange(_) returns Ok(Forwarded.of(200, ["set-cookie: s=1; Path=/; Domain=bynk-lang.org"], Stream.of([Bytes.fromUtf8("ok")])))
+    let r <- proxy.GET("/blog/*path", "/x") by Visitor
+    expect cookies(r) == None
+  }
+
+  case "§8 Set-Cookie scoping (D14, D16): Domain is removed and Path mapped onto the mount" {
+    stub Shop.exchange(_) returns Ok(Forwarded.of(200, ["set-cookie: cart=1; Path=/v1/x; Domain=bynk-lang.org; HttpOnly"], Stream.of([Bytes.fromUtf8("ok")])))
+    let r <- proxy.GET("/shop/*path", "/x") by Visitor
+    expect cookies(r) == Some("cart=1; HttpOnly; Path=/shop/x")
+  }
+
+  case "§8 Set-Cookie scoping: a Path outside the base is dropped" {
+    stub Shop.exchange(_) returns Ok(Forwarded.of(200, ["set-cookie: other=1; Path=/other"], Stream.of([Bytes.fromUtf8("ok")])))
+    let r <- proxy.GET("/shop/*path", "/x") by Visitor
+    expect cookies(r) == None
+  }
+
+  case "§8 Set-Cookie scoping: a __Host- cookie is kept under a root mount and dropped under any other" {
+    stub Shop.exchange(_) returns each [
+      Ok(Forwarded.of(200, ["set-cookie: __Host-s=1; Path=/; Secure"], Stream.of([Bytes.fromUtf8("ok")]))),
+      Ok(Forwarded.of(200, ["set-cookie: __Host-s=1; Path=/v1; Secure"], Stream.of([Bytes.fromUtf8("ok")]))),
+    ]
+    let atRoot <- root.GET("/*path", "/x") by Visitor
+    let underMount <- proxy.GET("/shop/*path", "/x") by Visitor
+    expect cookies(atRoot) == Some("__Host-s=1; Secure; Path=/")
+    expect cookies(underMount) == None
+  }
+}

@@ -81,7 +81,7 @@ function __bynkTest_Upstream(config: Parameters<typeof __upstreamDouble>[0] = { 
 }
 
 function __makeTestDeps(__case?: string) {
-  return { Pages: __bynkOverlay(__bynkTest_Pages({ origin: "https://upstream.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, clientIpHeader: "cf-connecting-ip" }), new __Stub_Pages(__case), "Pages") as __ns_demo.Pages, Upstream: __bynkTest_Upstream() };
+  return { Pages: __bynkOverlay(__bynkTest_Pages({ origin: "https://upstream.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, responseCookies: false, clientIpHeader: "cf-connecting-ip" }), new __Stub_Pages(__case), "Pages") as __ns_demo.Pages, Upstream: __bynkTest_Upstream() };
 }
 
 // case tier: unit
@@ -180,7 +180,7 @@ async function test_D20__a_redirect_with_an_empty_body_forwards() {
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/posts/x", __testInboundRequest("GET", undefined, undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/posts/x", __testInboundRequest("GET", undefined, undefined, undefined, "/blog/*path", { path: "/posts/x" }), deps);
     const passed = ((__d) => {
       switch (__d.tag) {
         case "Forward": {

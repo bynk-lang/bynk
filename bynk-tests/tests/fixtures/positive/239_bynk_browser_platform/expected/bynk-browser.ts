@@ -244,6 +244,7 @@ type UpstreamConfig = {
   readonly forwardHeaders?: readonly string[];
   readonly forwardedFor?: boolean;
   readonly propagateTrace?: boolean;
+  readonly responseCookies?: boolean;
   readonly clientIpHeader?: string;
 };
 type UpstreamExchange = (

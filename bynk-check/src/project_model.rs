@@ -1323,7 +1323,8 @@ fn option_sample(option: &str) -> &'static str {
         firstparty::CONTAINER_INSTANCES_OPTION => "by: TenantId",
         firstparty::UPSTREAM_FORWARD_HEADERS_OPTION => "[\"cookie\"]",
         firstparty::UPSTREAM_FORWARDED_FOR_OPTION => "false",
-        firstparty::UPSTREAM_PROPAGATE_TRACE_OPTION => "true",
+        firstparty::UPSTREAM_PROPAGATE_TRACE_OPTION
+        | firstparty::UPSTREAM_RESPONSE_COOKIES_OPTION => "true",
         _ => "\"legacy-billing\"",
     }
 }
