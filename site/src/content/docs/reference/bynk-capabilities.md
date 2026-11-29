@@ -589,6 +589,9 @@ capability Pages = Upstream @origin(BlogOrigin) @timeout(30.seconds)
 - **`@forwardedFor(false)`** stops `X-Forwarded-For`, the visitor's address, being sent: for
   a third party, it is personal data leaving the service. It is on by default.
 - **`@propagateTrace(true)`** sends the current trace as a [`traceparent`](/reference/wire-format/) with a new span id, for an upstream the author runs. It is off by default.
+- **`@responseCookies(true)`** keeps the upstream's `Set-Cookie`, re-scoped to the proxy (see
+  [What comes back](#upstream-answers)), for an upstream whose sessions the proxy's visitors
+  use. It is off by default, and every `Set-Cookie` is stripped.
 
 `forward(request: InboundRequest, path: String) -> Effect[Result[Forwarded, UpstreamError]]`
 sends the route's request to the origin with `path` and the request's raw query. The URL is
@@ -628,9 +631,7 @@ The method passes, `GET` and `HEAD` without a body; any other method's body stre
 upstream unread. A redirect is returned, never followed. A response head that doesn't arrive
 within `@timeout` is `Err(Timeout)`, and an upstream that can't be reached is
 `Err(Unreachable)`. A request is forwarded at most once: a second `forward` of it faults.
-The `Forwarded` it returns already lacks the headers a pass-through answer never passes on:
-hop-by-hop ones and the names listed in `Connection`, `proxy-authenticate`, `set-cookie` and
-the upstream's own `strict-transport-security`.
+
 `UpstreamError` is `Timeout`, `Unreachable` or `InvalidPath`, and may gain variants, so a
 `match` on it needs a wildcard.
 
@@ -652,6 +653,31 @@ else).
 All of it is experimental: it needs `bynk.Upstream`, `bynk.InboundRequest`,
 `bynk.Forwarded`, `bynk.PassThrough`, `bynk.UpstreamError` and `bynk.UpstreamRequest` in
 `[unstable] allow` (`bynk.http.ANY` and `bynk.http.rest` for the route).
+
+#### What comes back {#upstream-answers}
+
+The `Forwarded` that `forward` returns is what the route passes on:
+
+- It lacks the headers a pass-through answer never passes on: hop-by-hop ones and the names
+  `Connection` lists, `proxy-authenticate`, and the upstream's own `strict-transport-security`.
+- Its `set-cookie` is stripped, unless the instance has `@responseCookies(true)`.
+- **`Location`** is rewritten when it points into what the route forwarded. Take a route
+  mounted at `M` that sent the request as `B` + the rest: `/blog/*path` forwarding `path` has
+  `M` = `/blog` and `B` = `""`, and `/shop/*path` forwarding `"/v1".concat(path)` has `M` =
+  `/shop` and `B` = `/v1`. A `Location` on the upstream's origin whose path is `B`, or
+  starts with `B/`, comes back as `M` + the rest, its query and fragment kept: `/v1/y?a=1`
+  is `/shop/y?a=1`. The match is on a segment boundary, so `/v1beta/x` is not under `/v1`.
+  Any other `Location` on the upstream's origin is made absolute, since it names a page the
+  proxy doesn't serve. One on another origin passes unchanged. The redirect is never
+  followed. `M` is the path the visitor used, so a parameter in the mount (`/t/:tenant/*path`)
+  stays as they sent it, and a root mount's `M` is `""`. A rewritten value that wouldn't be
+  a path on the proxy (`//host`, `/\host`) is made absolute too, so a rewrite never makes an
+  open redirect.
+- **`Set-Cookie`**, with `@responseCookies(true)`, loses its `Domain`, so the cookie belongs
+  to the proxy's host. Its `Path` (or the default path, the request path up to its last `/`)
+  is mapped onto the mount the way `Location` is. A cookie whose path isn't under `B` is
+  dropped, and a warning is logged without its value. So is a `__Host-` cookie whose mapped
+  path isn't `/`, which happens under any mount but the root.
 
 ### Log levels and structured fields
 

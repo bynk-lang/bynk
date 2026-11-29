@@ -89,11 +89,38 @@ pub(super) fn refusal(refused: TsExpr) -> TsStmt {
 
 /// D11: the `request: InboundRequest` argument, over the route's own headers view
 /// (`headers`, its consumed credential hidden). D15: `cap`, the route's effective `maxBody`,
-/// bounds the body `forward` streams.
-pub(super) fn inbound_request_arg(headers: TsExpr, cap: Option<i64>) -> TsExpr {
-    let mut args = vec![ident("request"), headers];
-    args.extend(cap.map(|c| crate::ts_build::num_lit(c.to_string())));
-    call(ident("__inboundRequest"), args)
+/// bounds the body `forward` streams. D16: the place the route matched the request at
+/// (`__passThroughPlace(pattern, path)`), so `forward` can reverse its mapping.
+pub(super) fn inbound_request_arg(route: &HttpRoute, headers: TsExpr, cap: Option<i64>) -> TsExpr {
+    let cap = cap.map_or_else(
+        || ident("undefined"),
+        |c| crate::ts_build::num_lit(c.to_string()),
+    );
+    let place = call(
+        ident("__passThroughPlace"),
+        vec![str_lit(route.path.clone()), ident("path")],
+    );
+    call(
+        ident("__inboundRequest"),
+        vec![ident("request"), headers, cap, place],
+    )
+}
+
+/// D9: the options of a pass-through answer: the route's error format, whether its actor carries
+/// a credential (its answer is then `private`), and whether the Worker answers through the edge
+/// cache (an answer varying on more than `Accept-Encoding` is then `no-store`).
+pub(super) fn response_opts(route: &HttpRoute) -> TsExpr {
+    let mut opts = Vec::new();
+    for (name, on) in [
+        ("problem", route.error_problem),
+        ("credentialed", route.credentialed),
+        ("edgeCache", route.edge_cache),
+    ] {
+        if on {
+            opts.push((name.to_string(), bool_lit(true)));
+        }
+    }
+    TsExpr::object(opts)
 }
 
 /// D9: the response a handler's `PassThrough` (`result`) becomes.

@@ -82,7 +82,14 @@ pub(super) fn check_any_address(
             address: HandlerAddress::Http {
                 verb: HttpMethod::Any,
                 path: Some(path.clone()),
-                request: handler.params.iter().position(|p| p.name.name == "request"),
+                request: handler
+                    .params
+                    .iter()
+                    .position(|p| p.name.name == "request")
+                    .map(|at| super::PassThroughRequest {
+                        at,
+                        params: params.iter().map(|p| p.name.name.clone()).collect(),
+                    }),
             },
             extra_headers,
         },

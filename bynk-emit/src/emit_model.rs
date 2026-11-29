@@ -569,7 +569,7 @@ fn upstream_provider_args(
 
 /// #3752: an `Upstream` instance's runtime config. `origin` and `timeoutSecs` (D13, the head
 /// timeout defaulting to 30 seconds); `forwardHeaders`, the credential headers it forwards, and
-/// `forwardedFor` (D14); `propagateTrace` (D18). `clientIpHeader` is where the platform reports
+/// `forwardedFor` (D14); `propagateTrace` (D18); `responseCookies` (D14, D16). `clientIpHeader` is where the platform reports
 /// the client's address, `cf-connecting-ip` on Workers, which the edge sets and a client can't;
 /// elsewhere there is none, and no `X-Forwarded-For` is sent.
 pub(crate) fn upstream_config(
@@ -606,6 +606,13 @@ pub(crate) fn upstream_config(
             "propagateTrace".to_string(),
             bool_(
                 inst.flag(fp::UPSTREAM_PROPAGATE_TRACE_OPTION)
+                    .unwrap_or(false),
+            ),
+        ),
+        (
+            "responseCookies".to_string(),
+            bool_(
+                inst.flag(fp::UPSTREAM_RESPONSE_COOKIES_OPTION)
                     .unwrap_or(false),
             ),
         ),

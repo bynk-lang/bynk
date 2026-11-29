@@ -966,6 +966,10 @@ pub const UPSTREAM_FORWARDABLE_HEADERS: &[&str] = &["authorization", "cookie"];
 /// turns it off; it is on by default).
 pub const UPSTREAM_FORWARDED_FOR_OPTION: &str = "forwardedFor";
 
+/// #3752 (D14, D16): whether an `Upstream` instance keeps the upstream's `Set-Cookie`s, re-scoped
+/// onto the proxy (`@responseCookies(true)`; off by default, when they are stripped).
+pub const UPSTREAM_RESPONSE_COOKIES_OPTION: &str = "responseCookies";
+
 /// #3752 (D18): whether an `Upstream` instance sends the current trace (`@propagateTrace(true)`;
 /// off by default).
 pub const UPSTREAM_PROPAGATE_TRACE_OPTION: &str = "propagateTrace";
@@ -1050,6 +1054,7 @@ pub const UNITS: &[Unit] = &[
                 (UPSTREAM_FORWARD_HEADERS_OPTION, OptionKind::StrList),
                 (UPSTREAM_FORWARDED_FOR_OPTION, OptionKind::Bool),
                 (UPSTREAM_PROPAGATE_TRACE_OPTION, OptionKind::Bool),
+                (UPSTREAM_RESPONSE_COOKIES_OPTION, OptionKind::Bool),
             ],
             required: &[UPSTREAM_ORIGIN_OPTION],
             bare: false,

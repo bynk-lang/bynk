@@ -785,6 +785,7 @@ pub(super) fn emit_http_route_dispatch(
         // #3752 (D11): a pass-through route's `request`.
         if super::pass_through::is_any(route) && pname == "request" {
             call_args.push(super::pass_through::inbound_request_arg(
+                route,
                 request_headers_arg(route),
                 route.max_body,
             ));
@@ -1262,7 +1263,7 @@ pub(super) fn emit_http_route_dispatch(
             vec![cached, ident("request")],
         )
     } else if super::pass_through::is_any(route) {
-        super::pass_through::response(response_opts(route))
+        super::pass_through::response(super::pass_through::response_opts(route))
     } else {
         no_stored(route, plain_response(route, ser_fn))
     };

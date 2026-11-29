@@ -910,7 +910,7 @@ pub(in crate::emitter) fn lower_test_service_call(
     {
         let key = crate::emitter::http_handler_method_name_ir(IrHttpMethod::from(*verb), path);
         let rest = match request {
-            Some(at) => pass_through_args(e, method, &args[1..], *at, cx, pre),
+            Some(slot) => pass_through_args(e, method, (path, slot), &args[1..], cx, pre),
             None => lower_args(&args[1..], cx, pre),
         };
         return settle(address_call(&svc.name, &key, rest, deps));
@@ -1005,8 +1005,8 @@ pub(in crate::emitter) fn lower_test_service_call(
 fn pass_through_args(
     e: &Expr,
     method: &Ident,
+    (pattern, slot): (&str, &bynk_check::checker::PassThroughRequest),
     args: &[Expr],
-    at: usize,
     cx: &mut LowerCtx,
     pre: &mut Pre,
 ) -> Vec<bynk_ts::TsExpr> {
@@ -1027,15 +1027,25 @@ fn pass_through_args(
         own = rest;
     }
     let mut lowered = lower_args(own, cx, pre);
+    // D16: the pattern and its parameters, from which the request's path (and so the route's
+    // mount and rest) is built.
+    let values = TsExpr::object(
+        slot.params
+            .iter()
+            .cloned()
+            .zip(lowered.iter().cloned())
+            .collect(),
+    );
     let mut built = vec![str_lit(method.name.clone())];
-    for slot in slots {
-        built.push(match slot {
+    for part in slots {
+        built.push(match part {
             Some(a) => pre.lower_node(a, cx),
             None => undefined_node(),
         });
     }
+    built.extend([str_lit(pattern.to_string()), values]);
     lowered.insert(
-        at.min(lowered.len()),
+        slot.at.min(lowered.len()),
         call(ident("__testInboundRequest"), built),
     );
     lowered
