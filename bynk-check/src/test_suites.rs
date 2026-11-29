@@ -6347,7 +6347,7 @@ fn unalias_own_declarations(
 pub fn integration_view(
     uses_targets: &[String],
     participants: &[String],
-    suite_consumes: &[(String, Option<Vec<String>>)],
+    suite_consumes: &[SuiteConsume],
     unit_tables: &HashMap<String, UnitTable>,
     unit_uses: &HashMap<String, Vec<String>>,
 ) -> SuiteView {
@@ -6452,9 +6452,19 @@ pub fn integration_view(
         let Some(t) = unit_tables.get(unit) else {
             continue;
         };
+        // #4659: a selected type is filed under the name the suite gives it, its alias if any.
         for (n, decl) in &t.types {
-            if names.as_ref().is_none_or(|names| names.contains(n)) {
-                view.types.entry(n.clone()).or_insert_with(|| decl.clone());
+            match names {
+                None => {
+                    view.types.entry(n.clone()).or_insert_with(|| decl.clone());
+                }
+                Some(names) => {
+                    for (_, local) in names.iter().filter(|(exported, _)| exported == n) {
+                        view.types
+                            .entry(local.clone())
+                            .or_insert_with(|| decl.clone());
+                    }
+                }
             }
         }
     }
@@ -6497,13 +6507,14 @@ pub fn suite_view(
     )
 }
 
+/// A `system` suite's `consumes` of a first-party unit: the unit, and for a braced selection each
+/// item as (exported name, name in the suite); `None` for the whole-unit form.
+pub type SuiteConsume = (String, Option<Vec<(String, String)>>);
+
 /// #4644: the first-party units the suite files `indices` consume, each with the names its braces
 /// list (`None` for the whole-unit form), for [`integration_view`].
-pub fn suite_first_party_consumes(
-    indices: &[usize],
-    parsed: &[ParsedFile],
-) -> Vec<(String, Option<Vec<String>>)> {
-    let mut out: Vec<(String, Option<Vec<String>>)> = Vec::new();
+pub fn suite_first_party_consumes(indices: &[usize], parsed: &[ParsedFile]) -> Vec<SuiteConsume> {
+    let mut out: Vec<SuiteConsume> = Vec::new();
     for &i in indices {
         let Some(d) = parsed[i].integration() else {
             continue;
@@ -6513,10 +6524,15 @@ pub fn suite_first_party_consumes(
             if !crate::symbols::is_first_party_name(&unit) {
                 continue;
             }
-            let names = c
-                .selected
-                .as_ref()
-                .map(|items| items.iter().map(|i| i.name.name.clone()).collect());
+            let names = c.selected.as_ref().map(|items| {
+                items
+                    .iter()
+                    .map(|i| {
+                        let local = i.alias.as_ref().unwrap_or(&i.name);
+                        (i.name.name.clone(), local.name.clone())
+                    })
+                    .collect()
+            });
             out.push((unit, names));
         }
     }
