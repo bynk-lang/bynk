@@ -11,7 +11,7 @@
 import { deserialiseEventEnvelope, edgeVerifyKeysOf, type JsonValue } from "./boundary.ts";
 import { QUEUE_DEDUP_WINDOW_SECONDS, queueReplayKey, verifyQueueMessage, type QueueRefusal } from "./queue_signing.ts";
 import type { Option, Result } from "./result.ts";
-import { runInTrace } from "./traceparent.ts";
+import { isTraceId, runInTrace } from "./traceparent.ts";
 
 /** How long a claim is held while the handler runs, in seconds: a Worker's longest run is 15 minutes. */
 export const QUEUE_CLAIM_LEASE_SECONDS = 15 * 60;
@@ -419,6 +419,17 @@ export function decodeEventBody(
   return { tag: "Ok", value: { payload: decoded.value, envelope: env.value } };
 }
 
+/**
+ * The emission's trace id as the signed envelope carries it (`body.envelope.trace` of the signed message), for the
+ * `EventDelivery` log lines of a message whose signature has held (#4714). Only a 32-hex trace id is
+ * read, so what a log line shows is never free text from the message.
+ */
+export function wireTrace(signed: unknown): string | undefined {
+  const body = (signed as { body?: { envelope?: { trace?: unknown } } } | null)?.body;
+  const trace = body?.envelope?.trace;
+  return isTraceId(trace) ? trace : undefined;
+}
+
 function faultText(e: unknown): unknown {
   return e instanceof Error ? (e.stack || String(e)) : e;
 }
@@ -452,7 +463,7 @@ export async function deliverEventMessage(
 ): Promise<void> {
   const retries = route.retries ?? EVENT_QUEUE_RETRIES;
   const delay = route.retryDelaySeconds ?? EVENT_QUEUE_RETRY_DELAY_SECONDS;
-  const fields = { event: route.event, subscriber: route.subscriber };
+  let fields: Record<string, unknown> = { event: route.event, subscriber: route.subscriber };
   const faulted = (e: unknown, eventId: string | undefined): void => {
     console.error("EventDelivery faulted", { ...fields, eventId, attempts: msg.attempts }, faultText(e));
     report(e);
@@ -477,6 +488,14 @@ export async function deliverEventMessage(
     }
     faulted(e, undefined);
     return;
+  }
+  // #4714: once the signature has held, every line of this delivery names the emission's trace, on
+  // every attempt and on a redrive: it is how the lines are followed back to the emitting request.
+  // A message refused for any other reason did not verify, so its line never carries one; `stale` is
+  // refused only after its signature held, and its line is the only record of a dropped event.
+  if (admission.ok || admission.reason === "in_flight" || admission.reason === "replayed" || admission.reason === "stale") {
+    const trace = wireTrace(msg.body);
+    if (trace !== undefined) fields = { ...fields, trace };
   }
   if (!admission.ok) {
     if (admission.reason === "in_flight") {

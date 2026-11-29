@@ -205,8 +205,8 @@ console.error = (...args) => {
   // In process there is no binding to attribute a callee's own log to: its lines
   // begin with the callee's context name (`app.b call boom faulted ...`).
   const named = Object.entries(CALLEE_LOGS).find(([prefix]) => raw.startsWith(prefix))?.[1];
-  // An event's id is fresh per emission, so a line that names it is compared without it.
-  const text = raw.split("\n    at ")[0].replace(/"eventId":"[0-9a-f-]{36}"/g, '"eventId":"<id>"');
+  // An event's id and its trace are fresh per emission, so a line that names them is compared without them.
+  const text = raw.split("\n    at ")[0].replace(/"eventId":"[0-9a-f-]{36}"/g, '"eventId":"<id>"').replace(/"trace":"[0-9a-f]{32}"/g, '"trace":"<trace>"');
   logs.push({ owner: owner.getStore() ?? named ?? "client", text, raw });
 };
 console.log = () => {};

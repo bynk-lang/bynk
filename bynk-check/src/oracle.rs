@@ -59,6 +59,8 @@ pub fn canonical_report(analysis: &ProjectAnalysis) -> String {
         calls,
         impls,
         refinements,
+        template_scopes: _,
+        hole_notes: _,
     } = index;
 
     section(&mut out, "snapshots", {

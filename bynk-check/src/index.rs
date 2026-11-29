@@ -157,6 +157,10 @@ pub struct RefSink {
     /// Synthetic namespaces (integration-test harness roots) → their `uses`
     /// resolution order, merged with the project's `uses` table at assembly.
     pub extra_uses: HashMap<String, Vec<String>>,
+    /// #3927: what each template file may fill, for completion inside its placeholders.
+    pub template_scopes: Vec<(PathBuf, TemplateScope)>,
+    /// #3927: where each hole of an `html"…"` fragment sits, in words, for hover on the hole.
+    pub hole_notes: Vec<(PathBuf, Span, String)>,
     file: Option<PathBuf>,
     namespace: Option<String>,
     owner: Option<String>,
@@ -181,6 +185,8 @@ impl RefSink {
     pub fn absorb(&mut self, other: RefSink) {
         self.edges.extend(other.edges);
         self.extra_uses.extend(other.extra_uses);
+        self.template_scopes.extend(other.template_scopes);
+        self.hole_notes.extend(other.hole_notes);
     }
 
     /// Enter a per-file recording context. `namespace` is the unit whose
@@ -191,6 +197,21 @@ impl RefSink {
         self.namespace = Some(namespace.to_string());
         self.owner = None;
         self.muted = muted;
+    }
+
+    /// Record what the template file `path` may fill (not edges: no file context needed).
+    pub fn record_template_scope(&mut self, path: &Path, scope: TemplateScope) {
+        self.template_scopes.push((path.to_path_buf(), scope));
+    }
+
+    /// Record a hover note on a span of the current file (a hole of an `html"…"` fragment).
+    pub fn record_hole_note(&mut self, span: Span, note: String) {
+        if self.muted {
+            return;
+        }
+        if let Some(file) = &self.file {
+            self.hole_notes.push((file.clone(), span, note));
+        }
     }
 
     /// Set the enclosing top-level declaration for subsequent edges.
@@ -373,6 +394,27 @@ pub struct ProjectIndex {
     /// v0.129 (#259): refined/opaque-type → builtin-base edges, sorted by
     /// (base name, type key). The refinement-family graph (see [`RefineEdge`]).
     pub refinements: Vec<RefineEdge>,
+    /// #3927: what each template file (project-relative path) may fill.
+    pub template_scopes: HashMap<PathBuf, TemplateScope>,
+    /// #3927: hover notes on the holes of `html"…"` fragments, by file and span.
+    pub hole_notes: Vec<(PathBuf, Span, String)>,
+}
+
+/// What a template file may fill: the fields of its fields record, and the assets in scope
+/// where it is declared. Read by the editor's completion inside a placeholder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TemplateScope {
+    pub fields: Vec<TemplateField>,
+    pub assets: Vec<String>,
+}
+
+/// One field of a template's fields record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateField {
+    pub name: String,
+    /// The type as written, for the completion's detail.
+    pub ty: String,
+    pub kind: crate::templates::FieldKind,
 }
 
 impl ProjectIndex {
