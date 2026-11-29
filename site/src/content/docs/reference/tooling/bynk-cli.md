@@ -654,6 +654,8 @@ run it inside a member. Each member keeps its own deploy state.
 | `--force` | off | Overwrite a secret that is already set. The default sets only the missing ones, so a re-deploy does not cut a fresh Cloudflare secret version for every secret every time. |
 | `--accept-compatible-skew` | off | With `--context`: deploy a callee ahead of live callers still on an older contract, when every such change is compatible for them. The older contracts are recorded in `bynk.contracts.lock` (commit it) and the callee is rebuilt to answer them. A breaking change, and a caller ahead of its live callee, are refused as before. See [Contract skew](/book/guides/projects-build-and-deployment/contract-skew/#deploying-a-callee-ahead-of-its-callers). |
 | `--accept-fresh-agent CONTEXT` | none | Let a context that hosts agents start with fresh state on a different Worker script than it was last deployed to: into or out of a [`[deploy.workers.<key>]`](/reference/tooling/manifest/#worker-groups) group, between groups, or after a group is renamed or re-keyed. An agent's state belongs to its script, so without this such a move is refused (`bynk.deploy.agent_move_refused`) before anything is pushed. With it the old state stays in the old script, the run warns and names that script, and the plan then reports it as holding agent data so no one deletes it as empty. Repeatable; each context is named, never a blanket. A move out of a group that stays, and a group renamed in place (`name =` changed, key kept), cannot be accepted. |
+| `--move-agent CONTEXT` | none | Move a context that hosts agents to the Worker script `bynk.toml` now puts it on, **with** its agents' state: the new script takes over their Durable Object namespaces. The plan lists each move set with its phases (receive, commit, go live), and the run pushes them in order, confirming the commit on the account before the receiver goes live. Calls to the moving contexts fail for about one push. A run that stops part-way exits non-zero (`130` after a Ctrl-C) and the next `bynk deploy` resumes it. Repeatable; each context is named, and a name that matches no move is refused (`bynk.deploy.move_agent_unused`). See [Moving a context that hosts agents](/book/guides/projects-build-and-deployment/deploy-to-cloudflare/#moving-a-context-that-hosts-agents). |
+| `--cancel-move CONTEXT` | none | Cancel the agent move under way that moves this context, with its whole set, while no commit can have landed: each receiver is pushed forwarding with nothing expected, and the move's record is closed. Refused once a commit can have landed; a name that matches no move under way is `bynk.deploy.cancel_move_unused`. Needs `bynk.toml` to still ask for the move. Conflicts with `--move-agent`. |
 | `-- <wrangler args>` | — | Everything after `--` is forwarded to `wrangler deploy` verbatim, for every context deployed. |
 
 **Behaviour** — the command pre-flights Node and Wrangler, compiles into
@@ -696,7 +698,11 @@ refusal or warning, never as a pass.
 
 | Code | In | Subject fields |
 |---|---|---|
-| `bynk.deploy.agent_move_refused` | `refusals` | `reason` (`not_accepted`, `renamed_in_place` or `old_script_stays`), `context`, `agents`, `from` and `to` (the scripts). `override` is `--accept-fresh-agent <context>` for `not_accepted`; the other two cannot be accepted. |
+| `bynk.deploy.agent_move_refused` | `refusals` | `reason`, `context`, `agents`, `from` and `to` (the scripts). For a move no flag names, `reason` is `not_accepted` and `override` is `--move-agent <context>` (or `--accept-fresh-agent <context>` to start it fresh); `renamed_in_place` and `old_script_stays` cannot be accepted. For a move `--move-agent` names, `reason` says why it cannot move with its state: `chained`, `partial_selection`, `order`, `routes`, `tombstones`, `renamed_in_place`, `named_environment_stub` or `both` from the plan, and `receiver_has_class`, `no_namespace`, `repeated_class` or `secrets_file` once the account is read. |
+| `bynk.deploy.move_agent_unused` | `refusals` | `name`: a `--move-agent` name that matches no move with agent state in this run. |
+| `bynk.deploy.cancel_move_unused` | `refusals` | `name`: a `--cancel-move` name that matches no context of an agent move under way. |
+| `bynk.deploy.move_open` | `refusals` | `move`, `step`, `context`, `from`, `to`: an agent move under way in this environment that this run cannot finish (the manifest no longer puts `context` on its receiver, or a new `--move-agent` move shares one of its scripts). |
+| `bynk.deploy.agent_move_window` | `warnings` | `contexts`: the contexts of a move set, whose calls fail from the commit until the receiver goes live (about one push); `commit` and `go_live`: the Workers pushed at those steps. The plan's `moves` array lists each set: `moves` (each `context`, `agents`, `from`, `to`), and the Workers pushed at each step, `receive`, `rebind`, `commit` and `go_live`. |
 | `bynk.deploy.accept_fresh_agent_unused` | `refusals` | `name`: an `--accept-fresh-agent` name that matches no move of this run. |
 | `bynk.deploy.agent_starts_fresh` | `warnings` | `context`, `agents`, `from`, `to`: an accepted move, whose old script keeps the data. |
 | `bynk.deploy.env_passthrough_conflict` | `refusals` | `environment`, `flag`: a second `--env` or `--environment` after `--`. |
@@ -765,6 +771,7 @@ Per context, the plan carries one line per resource it declares:
 | `kv create\|reuse <namespace>` | A KV namespace is created, or its recorded id reused. A derived instance's line ends with its binding (`kv create shop-cart-sessions (KV_SESSIONS)`). In `--format json` the context's `"kv"` is a list of `{"binding", "action", "namespace"}`, empty for a context with no KV. |
 | `orphan kv <worker> [<binding>]` | A recorded KV namespace the build no longer declares: a removed context's, or a derived instance its context dropped or renamed. Deleted only by `--prune`, behind its own confirmation. In `--format json`, `"orphans": {"kv": [{"worker", "binding"?}]}`, with no `binding` for the bare namespace. |
 | `queue create\|reuse <name>` | A queue is provisioned before the push, which `wrangler deploy` will not do for you. `reuse` forecasts that it already exists; existence is checked against Cloudflare at provision time regardless, so a queue deleted out-of-band is restored. |
+| `event queue create\|reuse <name> (event delivery\|event dead letters)` | A subscribing service's compiler-owned event queue (`bynk-ev-…`) or its dead-letter queue (`bynk-dl-…`), made before the push with a 14-day message retention if the account lacks it. These are always Bynk's: one already on the account is adopted. In a named environment the name keeps its hash and cuts its slug to fit, so it is not always the default name with `-<environment>` added. In `--format json`, `"event_queues": [{"action", "queue", "role"}]`, present only for a context with subscribers. An orphaned one (`orphan event queue <name>`, `"orphans": {"event_queues": […]}`) is deleted only by `--prune --force`, since it may still hold undelivered events. |
 | `durable object <Class> (<storage>; advisory — Cloudflare reconciles it)` | One line per Durable Object class (each agent, and a context's events fan-out) the push declares in the config's `exports` map. **Advisory**: Cloudflare compares the declared classes with the Worker's namespaces on every deploy and creates what's missing, and `bynk` keeps no record of them, so this states what the push will declare, never which namespaces already exist. In `--format json` it is `"durable_objects": [{"class": …, "storage": "sqlite", "reconciled_by": "Cloudflare"}]`. |
 | `deploy\|redeploy <worker>` | The Worker is pushed; `redeploy` when the ledger has pushed it before. |
 
@@ -1628,8 +1635,8 @@ harness, and each response is decoded exactly as in process.
   process.
 - **What a real runtime can't honour is refused.** A deployment answers only on
   its public `http` routes, so a `system` case that moves the clock
-  (`advance Clock`), addresses an `on call` service, delivers a queue message,
-  runs a cron handler, or fetches an asset is refused with a
+  (`advance Clock`), addresses an `on call` service, delivers a queue message
+  or an event, runs a cron handler, or fetches an asset is refused with a
   `bynk.test.remote_unsupported_*` diagnostic. `--skip-unsupported` skips such
   cases instead, naming each one and why; under `--format json` each is an
   `outcome: "skipped"` case, counted in `skipped`. Without it, a suite can't
@@ -2001,6 +2008,7 @@ when `ok` is `false`. `lock_changes` says whether the revert changes the Worker'
 | `facts` | The deploy facts recorded on the live version and the target. | [`bynk.revert.facts_missing`](/reference/diagnostics/bynk.revert.facts_missing/) |
 | `history` | Placing the live version and the target in the Worker's deployment history. | [`bynk.revert.history_unplaceable`](/reference/diagnostics/bynk.revert.history_unplaceable/) |
 | `members` | A `[deploy.workers.<key>]` group holding the same contexts in both versions. | [`bynk.revert.membership_changed`](/reference/diagnostics/bynk.revert.membership_changed/) |
+| `move` | An agent move: the Worker being a source or receiver of one under way, and the live version or the target being from the middle of one (a receive, commit or cancel phase). No `--accept-*` flag clears it. | [`bynk.revert.move_open`](/reference/diagnostics/bynk.revert.move_open/), [`bynk.revert.move_version`](/reference/diagnostics/bynk.revert.move_version/) |
 | `contracts` | Contract hashes against the other live Workers, as if every selected Worker were reverted. | [`bynk.revert.contract_skew`](/reference/diagnostics/bynk.revert.contract_skew/) |
 | `ids` | Each bound resource being the one `bynk.deploy.lock` records. | [`bynk.revert.id_unrecorded`](/reference/diagnostics/bynk.revert.id_unrecorded/) |
 | `secrets` | A secret changed since the target was live. | [`bynk.revert.secret_changed`](/reference/diagnostics/bynk.revert.secret_changed/) |
@@ -2524,7 +2532,13 @@ compiler itself is unusable. `--only <capability>` gates on that capability; `--
 fails on any warning.
 
 In a project that declares account resources (KV, R2, D1, queues, Vectorize,
-Hyperdrive or a linked kind), the `deploy` block carries a `cloudflare api` row:
-whether `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set. It never reads
-their values. It is a warning at most, never a failure, so neither `bynk dev` nor
-`--only deploy` stops on it.
+Hyperdrive, an event subscriber or a linked kind), the `deploy` block carries a
+`cloudflare api` row: whether `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+are set. It never reads their values. It is a warning at most, never a failure,
+so neither `bynk dev` nor `--only deploy` stops on it.
+
+A project with an event subscriber (`from Events(…)`) also gets an
+`event delivery` row, a warning that says what Workers Free allows: about 3,300
+deliveries a day under the Queues allowance, and that events may be lost past
+it. `bynk` doesn't read the account's plan, so the row appears for every such
+project, and like the row above it never fails a run.

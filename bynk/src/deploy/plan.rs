@@ -33,7 +33,8 @@ pub(crate) use messages::{
 };
 pub(super) use model::print_plan;
 pub(crate) use model::{
-    ContextPlan, GroupNames, Plan, requires_interactive_confirmation, unrecordable_in_ci,
+    ContextPlan, FREE_PLAN_EVENT_LIMIT, GroupNames, Plan, requires_interactive_confirmation,
+    unrecordable_in_ci,
 };
 pub(crate) use report::{Entry, Stop, code, refused_report};
 // What `deploy`'s own tests and the sibling test modules reach through `use plan::*`.

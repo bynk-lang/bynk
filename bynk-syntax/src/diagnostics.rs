@@ -155,7 +155,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     },
     Explain {
         code: "bynk.actor.api_key_unlimited",
-        blurb: "A well-formed key is cheap to fabricate (its checksum is public), and each one the seam parses costs a key-store request. A route guarded by an `ApiKey` actor should therefore limit requests by client address before it authenticates, with `@rateLimit(Limiter, key: clientIp)`. This is a warning, not an error, so a service rate-limited at its edge still builds. A `key: identity` limit does not help here, because a fabricated key never verifies and so never reaches it.",
+        blurb: "A well-formed key is cheap to fabricate (its checksum is public), and each one the seam parses costs a key-store request. A route guarded by an `ApiKey` actor should therefore limit requests by client address before it authenticates, with `@rateLimit(Limiter, key: clientIp)`. This is a warning, not an error, so a service rate-limited at its edge still builds. A `key: identity` limit alone does not help here, because a fabricated key never verifies and so never reaches it; it can sit beside the `clientIp` limit on the same route, which is then asked first.",
         example: "on GET(\"/orders\") () -> Effect[HttpResult[List[Order]]] by c: Client { … }   // ⚠ no limit before authentication\n\n@rateLimit(PerIp, key: clientIp)\non GET(\"/orders\") () -> Effect[HttpResult[List[Order]]] by c: Client { … }   // ✓",
     },
     Explain {
@@ -1705,6 +1705,20 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "# lib/bynk.toml, a dependency of the project\n[dependencies]\ncore = { package = \"acme/core\", path = \"../../outside\" }   // ✗ outside the workspace\n\ncore = { package = \"acme/core\", path = \"../core\" }         // ✓ a workspace member",
     },
     Explain {
+        code: "bynk.deploy.agent_move_refused",
+        blurb: "An agent's state belongs to the Worker script that runs it. When `bynk.toml` puts a context that hosts agents on another script (into or out of a `[deploy.workers.<key>]` group, between groups, or after a group is renamed or re-keyed), `bynk deploy` stops until the run says what happens to that state: `--move-agent <context>` moves it with its state, and `--accept-fresh-agent <context>` starts it fresh and leaves the old data behind. A move `--move-agent` names is still refused when it cannot be moved safely, and the `reason` says why. From the plan: `chained`, `partial_selection`, `order`, `routes`, `tombstones`, `renamed_in_place`, `named_environment_stub` or `both`. Once the account is read: `receiver_has_class`, `no_namespace`, `repeated_class` or `secrets_file`.",
+        example: "bynk deploy --dry-run\n\
+bynk: error: context `shop.orders` hosts agent `Counter` and would move from Worker script `shop-orders` to `core`; …\n\
+\n\
+bynk deploy --move-agent shop.orders --dry-run   # move it with its state",
+    },
+    Explain {
+        code: "bynk.deploy.agent_move_window",
+        blurb: "A move with `--move-agent` keeps its agents' state, but from the commit (the source's push) until the receiver goes live, calls to the moving contexts fail: a window of about one push, measured at about 4 seconds, whatever the size of the move set. Every move set is its own window. Make the callers retry with backoff on `5xx` responses and connection errors, with idempotent calls, and move at a quiet time. A warning, not a refusal.",
+        example: "bynk deploy --move-agent shop.orders --dry-run\n\
+bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of about one push (about 4 seconds measured).",
+    },
+    Explain {
         code: "bynk.deploy.asset_path_conflict",
         blurb: "A `[deploy.workers.<key>]` group folds its members into one Worker, and a Worker has one assets directory. So a fixed asset path (`at \"/…\"`) names one file across the whole group: two members serving different files at one path would leave the Worker unable to say which to send. A path that would be a folder of another member's file is refused for the same reason. Give one of the assets another path, or put the contexts in different groups.",
         example: "// bynk.toml\n[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.billing\"]\n\n// shop/orders.bynk\nasset terms = \"assets/orders-terms.txt\" at \"/terms.txt\"\n\n// shop/billing.bynk\nasset terms = \"assets/billing-terms.txt\" at \"/terms.txt\"           // ✗ `shop.orders` serves `/terms.txt`\nasset terms = \"assets/billing-terms.txt\" at \"/billing/terms.txt\"   // ✓",
@@ -1713,6 +1727,13 @@ pub const EXPLANATIONS: &[Explain] = &[
         code: "bynk.deploy.binding_collision",
         blurb: "A `[deploy.workers.<key>]` group folds its members into one Worker, and a Worker has one `wrangler.toml`, so its members share one set of binding names. Two members that declare a binding the same way share it. Two that declare different bindings under one name are refused, because one name cannot bind two things. An agent is the usual case: each agent class is a Durable Object binding named after the class, and a class belongs to the context that declares it, so two members cannot each declare an agent of the same name. Rename one, or put the contexts in different groups.",
         example: "// bynk.toml\n[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.billing\"]\n\n// shop/orders.bynk\nagent Cart { … }\n\n// shop/billing.bynk\nagent Cart { … }     // ✗ `shop.orders` already binds `Cart`\nagent Ledger { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.deploy.cancel_move_unused",
+        blurb: "`--cancel-move <context>` cancels the agent move under way that moves the context. A name that matches no context of a move under way in this environment (a typo, a move already finished or cancelled, or a deploy lock that does not record it) stops the run without pushing anything. Name a moving context, or pull the deploy lock from the checkout that started the move.",
+        example: "bynk deploy --cancel-move shop.ordrs    # ✗ no move under way moves it\n\
+\n\
+bynk deploy --cancel-move shop.orders   # ✓",
     },
     Explain {
         code: "bynk.deploy.context_in_two_groups",
@@ -1733,6 +1754,44 @@ pub const EXPLANATIONS: &[Explain] = &[
         code: "bynk.deploy.group_name_conflict",
         blurb: "Each Worker on Cloudflare is one script with one name. A group's Worker is named by its `name`, or by its key when it has none, and a context in no group is a Worker of its own, named after the context with each `.` as `-` (`shop.billing` is `shop-billing`). Two Workers with one name would overwrite each other on deploy. So a group's key or `name` may not be another group's Worker name, nor the Worker of a context in no group. Choose another key or `name`, or put that context in the group.",
         example: "[deploy.workers.core]\ncontexts = [\"shop.orders\"]\n\n[deploy.workers.edge]\ncontexts = [\"shop.billing\"]\nname = \"core\"         // ✗ `core` is already a Worker's name\n\nname = \"shop-edge\"    // ✓",
+    },
+    Explain {
+        code: "bynk.deploy.move_agent_unused",
+        blurb: "`--move-agent` is never a blanket: each name must be a context that moves with agent state in this run. A name that matches none (a typo, or a move already done) stops the run before anything is pushed, so it cannot silently move nothing. Correct the name, or drop the flag.",
+        example: "bynk deploy --move-agent shop.ordrs    # ✗ no such move\n\
+\n\
+bynk deploy --move-agent shop.orders   # ✓",
+    },
+    Explain {
+        code: "bynk.deploy.move_commit_unconfirmed",
+        blurb: "After a move's sources push their commit, `bynk deploy` reads the account's Durable Object namespace listing, and it pushes the receivers live only once the listing shows each moved class's namespace on its receiver, with the id it had before the move. A receiver that served a class before its commit would start it empty and drop the transfer. Nothing is lost when this stops a run: the move's record stays at `committing`, and the next `bynk deploy` pushes the commit again and goes on once the listing confirms it.",
+        example: "bynk deploy --move-agent shop.orders\n\
+bynk: error: bynk.deploy.move_commit_unconfirmed: the agent move `7d33bae7` is not confirmed as committed: …\n\
+\n\
+bynk deploy   # pushes the commit again, then goes live",
+    },
+    Explain {
+        code: "bynk.deploy.move_interleaved",
+        blurb: "An agent move records each of its Workers' deployments before it starts, and checks them before every push. Something else deployed one of them since (another checkout, a hand `wrangler deploy`), or a move is under way for a checkout whose deploy lock does not record it, so the run stopped rather than push over that deployment. Restore the recorded deployment and run `bynk deploy` again, or run it from the checkout whose deploy lock holds the move. Before any commit can have landed, `--cancel-move` is also open to you.",
+        example: "wrangler deploy   # ✗ a hand push of a Worker of the move\n\
+\n\
+bynk deploy       # ✓ from the checkout that holds the move's record",
+    },
+    Explain {
+        code: "bynk.deploy.move_open",
+        blurb: "An agent move is under way in this environment, and this run cannot finish it: `bynk.toml` no longer puts a moving context on its receiver, a new `--move-agent` move shares a Worker script with it, or a Worker of the move would set a secret, a deployment the move could not tell from someone else's. A move under way resumes on a plain `bynk deploy` with the manifest it started with. Put `bynk.toml` back, finish the move, then make the change.",
+        example: "bynk deploy   # with `shop.orders` no longer in `core`\n\
+bynk: error: bynk.deploy.move_open: …\n\
+\n\
+bynk deploy   # with the manifest the move started with",
+    },
+    Explain {
+        code: "bynk.deploy.move_transfer_lost",
+        blurb: "A move's commit was refused because the receiver no longer expects the class (`transferred_pending_not_found`): its pending transfer was cancelled, or the receiver was pushed with the class live. Nothing of the lost classes has committed, and their data is safe on the source. The next `bynk deploy` pushes the receiver's receive phase again for the lost classes only, then their commit. A class of the set already committed stays committed.",
+        example: "bynk deploy --move-agent shop.orders\n\
+bynk: error: bynk.deploy.move_transfer_lost: …\n\
+\n\
+bynk deploy   # receives the lost classes again, then commits them",
     },
     Explain {
         code: "bynk.deploy.multiple_websocket_members",
@@ -2887,6 +2946,11 @@ agent Cart {
         example: "type Signup = { email: String }\n\n@form(contentType: \"application/x-www-form-urlencoded\")    // ✗ `@form` takes no argument\non POST(\"/signup\") (body: Signup) -> Effect[HttpResult[()]] by v: Visitor { … }\n\n@form    // ✓\non POST(\"/signup\") (body: Signup) -> Effect[HttpResult[()]] by v: Visitor { … }",
     },
     Explain {
+        code: "bynk.http.forward_consumed_credential",
+        blurb: "A route's actor consumes its credential at the seam: the router verifies a `Bearer`, `Oidc` or `ApiKey` actor's `authorization` and hides it from the handler, and so from `Upstream.forward`, which forwards only what the handler sees. An instance that names that header in `@forwardHeaders` would never forward it, and the route would behave as if it didn't ask. An actor sum consumes what any of its members reads. Forward through an instance that doesn't name the header, or guard the route with an actor that reads another.",
+        example: "capability Pages = Upstream @origin(\"https://upstream.example\") @forwardHeaders([\"authorization\"])\non ANY(\"/blog/*path\") (path: String, request: InboundRequest) -> Effect[PassThrough] by u: User given Pages {   // ✗ `User` consumes `authorization`\n\ncapability Pages = Upstream @origin(\"https://upstream.example\")   // ✓",
+    },
+    Explain {
         code: "bynk.http.handler_name_collision",
         blurb: "Each HTTP handler becomes a method on its service, named from its method and route: `http_GET`, then one part per segment, `Param_id` for `:id` and `Rest_key` for `*key`, with every character outside `A-Z`, `a-z` and `0-9` written `_`. That spelling is not one-to-one, so two routes can share a name (`/a-b`, `/a_b` and `/a/b` all give `http_GET_a_b`), and one handler would then answer both paths. Every service of a context is composed into one object, so the names are the context's, and the second such route in a context is refused, whichever services the two are in. Spell one route differently.",
         example: "on GET(\"/a-b\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/a_b\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✗ both are `http_GET_a_b`\n\non GET(\"/a-b\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/ab\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
@@ -3038,7 +3102,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.http.rate_limit_duplicate",
-        blurb: "A route carries at most one `@rateLimit`, because the router asks one limiter, by one key, before it reads the body. Two annotations would leave it two answers, and neither could be said to win. Keep one. A limiter shared by several routes counts across all of them by key, so to limit two routes together, name the same limiter on each.",
+        blurb: "A route carries at most one `@rateLimit` of each key: one counted by address (`key: clientIp`, asked before the route's actor is verified) and one counted by verified caller (`key: identity`, asked after). Two of the same key would leave the router two answers to one question, and neither could be said to win. Keep one of each. A limiter shared by several routes counts across all of them by key, so to limit two routes together, name the same limiter on each.",
         example: "@rateLimit(SignupLimit, key: clientIp)\n@rateLimit(SignupLimit, key: clientIp)   // ✗ already set above\non POST(\"/signup\") (body: String) -> Effect[HttpResult[String]] by v: Visitor { … }\n\n@rateLimit(SignupLimit, key: clientIp)     // ✓ one limiter, one key",
     },
     Explain {
@@ -5104,6 +5168,22 @@ bynk deploy   # fix forward",
 bynk deploy   # redeploy forward",
     },
     Explain {
+        code: "bynk.revert.move_open",
+        blurb: "An agent move is under way in this environment, and this Worker is one of its sources or receivers. Its live version is a phase of the move, and Cloudflare cannot roll a Durable Object class back across a transfer, so `bynk revert` refuses it before reading the account. Other Workers of the project are judged as usual. Finish the move with `bynk deploy`, or cancel it with `--cancel-move <context>` while no commit may have landed; to undo a move that has finished, move the context back with `--move-agent`.",
+        example: "bynk revert --dry-run\n\
+\x20\x20move      core  refused: agent move `3f9c2a71` (shop.orders) is under way at step `committing`\n\
+\n\
+bynk deploy   # finish the move first",
+    },
+    Explain {
+        code: "bynk.revert.move_version",
+        blurb: "A version from the middle of an agent move, a receiver expecting a transfer, a source's commit or a cancelled receiver, is not a state to roll back to or from. Its deploy facts carry the move's `transfer`. Rolling a source back across its commit would point its old code at the receiver's data and leave an empty namespace behind, so no `--accept-*` flag overrides this refusal. A live version is one after a move finishes (its source is not pushed after the commit) or is cancelled, as well as when it was abandoned: deploy forward, or, if the move is under way in another checkout, finish it there. A receiver's go-live version is after the move and is judged as usual. To undo a finished move, move the context back with `--move-agent`.",
+        example: "bynk revert --dry-run --worker core\n\
+\x20\x20move      core  refused: the target is the phase 1 (receive) version of agent move `3f9c2a71`\n\
+\n\
+bynk deploy --move-agent shop.orders   # undo a move by moving back",
+    },
+    Explain {
         code: "bynk.revert.secret_changed",
         blurb: "A rollback can restore the old value of a secret that was rotated after the target was live, and its peers no longer accept that value. `bynk revert` counts the secret changes between the target and now and refuses if there are any. After a `bynk migrate sweep`, whose two changes touch only its own temporary key, pass `--accept-secret-changes`. A secret rotated before the release you are leaving is kept and does not count.",
         example: "bynk revert --dry-run\n\
@@ -5684,30 +5764,13 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
                 it has no public route, and a `system` case can only send requests \
                 through the Worker's front door. So `svc.call(…)` is refused in \
                 one. Call it at `unit` or `integration`, or drive an http route \
-                that reaches it. For the event equivalent, see \
-                `bynk.test.event_needs_in_process`.",
+                that reaches it.",
         example: "// demo/api.bynk\n\
                   service save { … }\n\n\
                   // tests/api.test.bynk\n\
                   case \"a key is measured\" as system {   // ✗ `save` has no public route\n\
                   case \"a key is measured\" {             // ✓\n\
                   \x20\x20\x20\x20let n <- save.call(\"abc\")\n\
-                  }",
-    },
-    Explain {
-        code: "bynk.test.event_needs_in_process",
-        blurb: "`svc.event(e)` hands an event straight to a subscriber. At \
-                `system`, an event reaches a subscriber only through its \
-                publisher's fan-out across the deployed Workers, so there is no \
-                direct delivery to make. Drive the handler that publishes the \
-                event, or deliver the event at `unit` or `integration`. For the \
-                `on call` equivalent, see `bynk.test.call_needs_in_process`.",
-        example: "// shop/ledger.bynk\n\
-                  service OnPlaced from Events(Placed) { … }\n\n\
-                  // tests/ledger.test.bynk\n\
-                  case \"a placed order is booked\" as system {   // ✗ no direct delivery at `system`\n\
-                  case \"a placed order is booked\" {             // ✓\n\
-                  \x20\x20\x20\x20let _ <- OnPlaced.event(Placed { id: \"o1\" })\n\
                   }",
     },
     Explain {
@@ -7306,6 +7369,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "type Shape =\n  | Circle(radius: Int)\n  | Dot\n\nfn make() -> Shape {\n    Circle(\"big\")    // ✗ `radius` is an `Int`\n}\n\nfn make() -> Shape {\n    Circle(10)    // ✓\n}",
     },
     Explain {
+        code: "bynk.types.wire_name_shadowed",
+        blurb: "An enum has a built-in `wireName()` method and `fromWireName(text)` static, which read the wire names the codecs read (`@name` included), so they always agree with the codecs. A type that declares its own `wireName` method or `fromWireName` static keeps it: the built-in answers only where the type declares none, so no program that compiled before changes meaning. This is a warning, not an error, because the declaration is legal, but the one the type declares answers whatever its body says, which can drift from the codec the way a hand-written `match` does. Keep it if that is what you want, or rename it to get the built-in.",
+        example: "type Status = enum { @name(\"open\") Open, Closed }\n\nfn Status.wireName(self) -> String {   // ⚠ hides the built-in `wireName`\n    match self {\n        Open => \"Open\"           // the codec says \"open\"\n        Closed => \"Closed\"\n    }\n}",
+    },
+    Explain {
         code: "bynk.uses.ambiguous_name",
         blurb: "A unit that `uses` a commons gets what it declares (types, functions, constants, assets \
                 and embeds) in scope under their own names. Two commons it uses may declare the same \
@@ -7724,6 +7792,14 @@ pub const RETIRED: &[Retired] = &[
         why: "Every body-taking route now has a default 1 MiB body cap (#3921), so a multipart body can no longer be unbounded.",
         replacement: Some(
             "the default body cap (#3921), reported as `bynk.http.body_cap_defaulted`",
+        ),
+    },
+    Retired {
+        code: "bynk.test.event_needs_in_process",
+        last_release: "0.661.1",
+        why: "A `system` case may now deliver an event with `svc.event(e)` (#3898): it is sent, signed as the event's owner, through the subscriber Worker's event queue entry.",
+        replacement: Some(
+            "`svc.event(e)` in a `system` case, which drives the subscriber's `queue` entry",
         ),
     },
     Retired {
@@ -8692,7 +8768,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.deploy.agent_move_refused",
-        "`bynk deploy` refused to put a context that hosts agents on a different Worker script than it was last deployed to (into or out of a `[deploy.workers.<key>]` group, between groups, or after a group is renamed or re-keyed): an agent's state belongs to its script, so it would start empty and the old data would stay behind. Move it with its state with `--move-agent <context>` (planned with `--dry-run` in this release), or start it fresh deliberately with `--accept-fresh-agent <context>`, which a move out of a group that stays cannot use. A `reason` says why a named move is refused: `chained`, `partial_selection`, `order`, `routes`, `tombstones`, `renamed_in_place`, `both`, or `apply_not_yet` outside `--dry-run`.",
+        "`bynk deploy` refused to put a context that hosts agents on a different Worker script than it was last deployed to (into or out of a `[deploy.workers.<key>]` group, between groups, or after a group is renamed or re-keyed): an agent's state belongs to its script, so it would start empty and the old data would stay behind. Move it with its state with `--move-agent <context>`, or start it fresh deliberately with `--accept-fresh-agent <context>`, which a move out of a group that stays cannot use. A `reason` says why a named move is refused: `chained`, `partial_selection`, `order`, `routes`, `tombstones`, `renamed_in_place`, `named_environment_stub` or `both` from the plan, and `receiver_has_class`, `no_namespace`, `repeated_class` or `secrets_file` once the account is read.",
     ),
     warn(d(
         "bynk.deploy.agent_move_window",
@@ -8709,6 +8785,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.deploy.binding_collision",
         "Two members of one `[deploy.workers.<key>]` group declare different bindings under the same name; members share one `wrangler.toml`, so identical declarations share a binding and differing ones are refused.",
+    ),
+    d(
+        "bynk.deploy.cancel_move_unused",
+        "A `--cancel-move <context>` name matched no context of an agent move under way in this environment (a typo, a move already finished or cancelled, or a ledger that does not record the move), so `bynk deploy` stopped without pushing anything. With `--format json` the plan's `refusals` carries it with the `name`.",
     ),
     d(
         "bynk.deploy.context_in_two_groups",
@@ -9766,6 +9846,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.http.form_unknown_arg",
         "A `@form` annotation is given an argument; it takes none.",
     ),
+    d(
+        "bynk.http.forward_consumed_credential",
+        "A pass-through route is given an `Upstream` instance whose `@forwardHeaders` names a credential header the route's actor consumes (`authorization` for a `Bearer`, `Oidc` or `ApiKey` actor, in a lone actor or any member of a sum); the router hides it, so it is never forwarded.",
+    ),
     dg(
         "bynk.http.handler_name_collision",
         "Two HTTP handlers of a context would be emitted under one method name (`/a-b` and `/a_b` are both `http_GET_a_b`).",
@@ -9908,7 +9992,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.http.rate_limit_duplicate",
-        "A route carries more than one `@rateLimit`.",
+        "A route carries more than one `@rateLimit` of the same key.",
     ),
     d(
         "bynk.http.rate_limit_key_unavailable",
@@ -11240,6 +11324,14 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "`bynk revert` refused because a `[deploy.workers.<key>]` group's target version held other contexts than the live one (a context moved into or out of the group since, or the version predates groups), so a rollback would take a member's code out of the Worker.",
     ),
     d(
+        "bynk.revert.move_open",
+        "`bynk revert` refused because the Worker is a source or receiver of an agent move under way in this environment; finish the move with `bynk deploy`, or cancel it with `--cancel-move` before any commit may have landed.",
+    ),
+    d(
+        "bynk.revert.move_version",
+        "`bynk revert` refused because the target, or the live version with no move under way in `bynk.deploy.lock`, is a version from the middle of an agent move (a receive, commit or cancel phase), as a source is after its move finishes; deploy forward. No `--accept-*` flag overrides it.",
+    ),
+    d(
         "bynk.revert.secret_changed",
         "`bynk revert` refused because a secret changed after the target was live, so the rollback could restore an old secret value that its peers no longer accept.",
     ),
@@ -11622,11 +11714,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["case"],
     ),
     dg(
-        "bynk.test.event_needs_in_process",
-        "A `system`-tier case delivers an event with `svc.event(e)`; at `system` an event reaches a subscriber only through its publisher's fan-out, so the case drives the emitting handler instead, or delivers the event at `unit` or `integration`.",
-        &["case"],
-    ),
-    dg(
         "bynk.test.event_not_subscribed",
         "A test body's `svc.event(e)` delivers an event the `from Events(E)` service does not subscribe to.",
         &["case"],
@@ -11773,7 +11860,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.test.remote_unsupported_queue",
-        "A `system` case delivers a queue message with `q.message(m)`, which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a queue consumer.",
+        "A `system` case delivers a queue message with `q.message(m)`, or an event with `svc.event(e)` (which travels through the subscriber's event queue), which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a queue consumer.",
         &["case"],
     ),
     dg(
@@ -12597,6 +12684,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.types.variant_payload_mismatch",
         "A variant payload has the wrong type.",
     ),
+    warn(d(
+        "bynk.types.wire_name_shadowed",
+        "An enum declares its own `wireName` method or `fromWireName` static, which hides the built-in that reads the codecs' wire names (warning, #4560).",
+    )),
     dg(
         "bynk.uses.ambiguous_name",
         "A bare name is declared by more than one commons a unit `uses` (type, function, constant, asset or embed); the qualified spellings are listed, and an alias or a braced list picks one.",

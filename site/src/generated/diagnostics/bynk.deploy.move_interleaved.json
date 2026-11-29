@@ -1,10 +1,10 @@
 {
-  "blurb": null,
+  "blurb": "An agent move records each of its Workers' deployments before it starts, and checks them before every push. Something else deployed one of them since (another checkout, a hand `wrangler deploy`), or a move is under way for a checkout whose deploy lock does not record it, so the run stopped rather than push over that deployment. Restore the recorded deployment and run `bynk deploy` again, or run it from the checkout whose deploy lock holds the move. Before any commit can have landed, `--cancel-move` is also open to you.",
   "category": "Deployment",
   "categoryAnchor": "deployment",
   "code": "bynk.deploy.move_interleaved",
   "constructs": [],
-  "example": null,
+  "example": "wrangler deploy   # ✗ a hand push of a Worker of the move\n\nbynk deploy       # ✓ from the checkout that holds the move's record",
   "severity": "error",
   "summary": "A Worker of an agent move was deployed by something other than the move since the move recorded it (another checkout, a hand `wrangler deploy`), or a move is already under way or done for a checkout whose `bynk.deploy.lock` does not record it, so `bynk deploy` stopped rather than push over that deployment. Pull `bynk.deploy.lock`, and deploy from the checkout that holds the move's record."
 }

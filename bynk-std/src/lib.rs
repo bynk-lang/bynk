@@ -682,6 +682,8 @@ pub enum OptionKind {
     StrList,
     /// A type's name, written `by: Name`: `@instances(by: TenantId)` (#4112).
     Type,
+    /// A `Bool` literal: `@forwardedFor(false)` (#3752).
+    Bool,
 }
 
 /// The Worker binding prefix of a `Service` instance (interop I5, #1972):
@@ -952,6 +954,26 @@ pub const UPSTREAM_ORIGIN_OPTION: &str = "origin";
 /// How long an `Upstream` instance waits for a response head (`@timeout(30.seconds)`).
 pub const UPSTREAM_TIMEOUT_OPTION: &str = "timeout";
 
+/// #3752 (D14): the credential headers an `Upstream` instance forwards, which it strips
+/// otherwise (`@forwardHeaders(["authorization", "cookie"])`).
+pub const UPSTREAM_FORWARD_HEADERS_OPTION: &str = "forwardHeaders";
+
+/// #3752 (D14): the headers `@forwardHeaders` may name; every other one is already forwarded
+/// or never may be.
+pub const UPSTREAM_FORWARDABLE_HEADERS: &[&str] = &["authorization", "cookie"];
+
+/// #3752 (D14): whether an `Upstream` instance sends `X-Forwarded-For` (`@forwardedFor(false)`
+/// turns it off; it is on by default).
+pub const UPSTREAM_FORWARDED_FOR_OPTION: &str = "forwardedFor";
+
+/// #3752 (D14, D16): whether an `Upstream` instance keeps the upstream's `Set-Cookie`s, re-scoped
+/// onto the proxy (`@responseCookies(true)`; off by default, when they are stripped).
+pub const UPSTREAM_RESPONSE_COOKIES_OPTION: &str = "responseCookies";
+
+/// #3752 (D18): whether an `Upstream` instance sends the current trace (`@propagateTrace(true)`;
+/// off by default).
+pub const UPSTREAM_PROPAGATE_TRACE_OPTION: &str = "propagateTrace";
+
 /// Whether a first-party item is under the 1.0 promise (track D2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stability {
@@ -1029,6 +1051,10 @@ pub const UNITS: &[Unit] = &[
             options: &[
                 (UPSTREAM_ORIGIN_OPTION, OptionKind::Str),
                 (UPSTREAM_TIMEOUT_OPTION, OptionKind::Duration),
+                (UPSTREAM_FORWARD_HEADERS_OPTION, OptionKind::StrList),
+                (UPSTREAM_FORWARDED_FOR_OPTION, OptionKind::Bool),
+                (UPSTREAM_PROPAGATE_TRACE_OPTION, OptionKind::Bool),
+                (UPSTREAM_RESPONSE_COOKIES_OPTION, OptionKind::Bool),
             ],
             required: &[UPSTREAM_ORIGIN_OPTION],
             bare: false,

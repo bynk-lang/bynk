@@ -1,0 +1,5 @@
+# #4560: the enum declares its own `wireName` method and `fromWireName` static, which hide the
+# built-ins that read the codecs' wire names. Each line is matched against the rendered warnings, so
+# each pins its own declaration (the message names the member).
+bynk.types.wire_name_shadowed the method `Status.wireName` hides the built-in `wireName` of an enum
+bynk.types.wire_name_shadowed the static `Status.fromWireName` hides the built-in `fromWireName` of an enum

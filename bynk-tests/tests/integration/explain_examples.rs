@@ -95,6 +95,10 @@ const WARNING_ONLY: &[(&str, &str)] = &[
         "a warning; `positive/3939_api_key_unlimited` holds it with `expected_warnings.txt`",
     ),
     (
+        "bynk.types.wire_name_shadowed",
+        "a warning; `positive/4560_enum_wire_name_user_method` holds it with `expected_warnings.txt`",
+    ),
+    (
         "bynk.actor.signed_cookie_issue_on_safe_method",
         "a warning; `positive/3825_issue_on_safe_method` holds it with `expected_warnings.txt`",
     ),
@@ -200,6 +204,38 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
         "a build refusal that depends on where the build is written (`[build] out` or `--out`), shown as a manifest entry; there is no Bynk program to compile",
     ),
     (
+        "bynk.deploy.agent_move_refused",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.agent_move_window",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_agent_unused",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.cancel_move_unused",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_commit_unconfirmed",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_interleaved",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_open",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_transfer_lost",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
         "bynk.revert.facts_missing",
         "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
     ),
@@ -237,6 +273,14 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
     ),
     (
         "bynk.revert.membership_changed",
+        "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.revert.move_open",
+        "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.revert.move_version",
         "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
     ),
     (

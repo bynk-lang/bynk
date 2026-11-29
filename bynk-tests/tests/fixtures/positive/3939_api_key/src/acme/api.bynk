@@ -24,12 +24,22 @@ service api from http {
 		Ok(c.identity)
 	}
 
-	// #3939 (slice 2, track §12): `key: identity` counts a verified key holder, after the seam; a key
-	// that fails verification never reaches this limiter, so this route still warns
-	// `bynk.actor.api_key_unlimited`: nothing bounds the unverified requests a guessing attacker sends.
+	// #3939 (slice 2, track §12): `key: identity` counts a verified key holder, after the seam. A key
+	// that fails verification never reaches that limiter, so the `clientIp` limit beside it (#4614) is
+	// what bounds the requests a guessing attacker sends: the route does not warn
+	// `bynk.actor.api_key_unlimited`.
+	@rateLimit(PerIp, key: clientIp)
 	@rateLimit(PerClient, key: identity)
 	on GET("/usage") () -> Effect[HttpResult[String]] by c: Client {
 		Ok("usage for \(c.identity)")
+	}
+
+	// #4614: a `key: identity` limit alone does not bound a guessing attacker (a fabricated key never
+	// verifies, so never reaches it), so this route still warns `bynk.actor.api_key_unlimited`; the
+	// pair on `/usage` above is what answers the warning.
+	@rateLimit(PerClient, key: identity)
+	on GET("/quota") () -> Effect[HttpResult[String]] by c: Client {
+		Ok("quota for \(c.identity)")
 	}
 
 	// The handler's `headers` view hides the key's header (ADR 0899).

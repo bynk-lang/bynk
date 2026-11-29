@@ -318,6 +318,12 @@ pub(crate) struct Resources {
     /// to a missing queue fails the deploy too), but recorded in the ledger
     /// only when Bynk created it.
     pub(crate) producer_queues: Vec<String>,
+    /// #3898 (3c): the compiler-owned event queues and event dead-letter queues of this
+    /// context's subscribing services, by their `default` names, in name order: the reserved
+    /// names (`bynk-ev-…`, `bynk-dl-…`), taken out of [`Resources::queues`] and
+    /// [`Resources::producer_queues`] for the `EventQueue` kind, which provisions and prunes
+    /// them by its own rules.
+    pub(crate) event_queues: Vec<String>,
     /// #3899: the Workers of the signed queue consumers this context's producers send to, by
     /// directory. Each is an edge key's other end ([`secrets::project_edges`]), though no Service
     /// Binding joins them, so it never orders the deploy.
@@ -498,6 +504,7 @@ impl Default for Resources {
             foreign_services: Vec::new(),
             queues: Vec::new(),
             producer_queues: Vec::new(),
+            event_queues: Vec::new(),
             signs_queue_to: Vec::new(),
             durable_objects: Vec::new(),
             renamed_durable_objects: Vec::new(),
@@ -615,6 +622,23 @@ pub(super) fn migration_files(dir: &Path) -> Result<Vec<String>, String> {
     Ok(files)
 }
 
+/// #3898 (3c): take the reserved event queue names out of a Worker's consumed and produced
+/// queues, as one sorted list: the `EventQueue` kind's, not the `Queue` kind's.
+fn take_event_queues(queues: &mut Vec<String>, producer_queues: &mut Vec<String>) -> Vec<String> {
+    let reserved = |name: &String| bynk_project::environment::reserved_queue_prefix(name).is_some();
+    let mut out: Vec<String> = queues
+        .iter()
+        .chain(producer_queues.iter())
+        .filter(|name| reserved(name))
+        .cloned()
+        .collect();
+    queues.retain(|name| !reserved(name));
+    producer_queues.retain(|name| !reserved(name));
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// Read everything `deploy` acts on for one Worker: its settings out of the
 /// generated `config`, its secrets from the manifest beside it, and its
 /// bindings from `declared`, which the build's model gave.
@@ -651,6 +675,7 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
     // rather than an emitter detail deploy happens to inherit.
     queues.sort();
     queues.dedup();
+    let event_queues = take_event_queues(&mut queues, &mut producer_queues);
     // A `BTreeMap`, so already in class-name order. A live class always has
     // a backend: Wrangler's schema requires `storage` unless `state` is a
     // tombstone. One without is refused, not skipped (review of #1803):
@@ -698,6 +723,7 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
         foreign_services: declared.foreign_services,
         queues,
         producer_queues,
+        event_queues,
         signs_queue_to: declared.signs_queue_to,
         durable_objects,
         renamed_durable_objects,
@@ -1138,6 +1164,11 @@ pub(crate) mod tests {
         }
         pub(crate) fn consumes(mut self, queues: &[&str]) -> Self {
             self.queues = names(queues);
+            self
+        }
+        /// #3898 (3c): its subscribing services' event queues and event dead-letter queues.
+        pub(crate) fn event_queues(mut self, queues: &[&str]) -> Self {
+            self.event_queues = names(queues);
             self
         }
         /// P2 (#2578): the queues its `Queue` instances send to.
@@ -2204,6 +2235,47 @@ dead_letter_queue = "outbound-email-dlq"
             declared.all_queues(),
             names(&["outbound-email", "outbound-email-dlq"])
         );
+    }
+
+    /// #3898 (3c): a subscriber's event queue and event dead-letter queue are the `EventQueue`
+    /// kind's, not the queues the project consumes or sends to; and the environment block names
+    /// them as the deploy and the Worker's entry do, hash kept and slug cut to fit.
+    #[test]
+    fn a_subscribers_event_queues_are_taken_out_of_its_queues() {
+        let ev =
+            bynk_project::environment::event_queue_name("default", "shop", "OnPlaced").unwrap();
+        let dl =
+            bynk_project::environment::event_dead_letter_queue_name("default", "shop", "OnPlaced")
+                .unwrap();
+        let config = format!(
+            "name = \"shop\"\nmain = \"index.ts\"\n\n[[queues.consumers]]\nqueue = \"jobs\"\n\n[[queues.consumers]]\nqueue = \"{ev}\"\nmax_retries = 3\ndead_letter_queue = \"{dl}\"\n"
+        );
+        let declared = parse_with("event-queues", &config, "shop", &[]);
+        assert_eq!(declared.queues, names(&["jobs"]));
+        assert!(declared.producer_queues.is_empty());
+        let mut both = vec![ev.clone(), dl.clone()];
+        both.sort();
+        assert_eq!(declared.event_queues, both);
+        let out = environment_block(&config, "staging", &kv_ids(&[]), &BTreeSet::new()).unwrap();
+        let doc: toml::Table = out.parse().unwrap();
+        let consumer = &doc["env"]["staging"]["queues"]["consumers"][1];
+        assert_eq!(
+            consumer["queue"].as_str(),
+            bynk_project::environment::qualify_event_queue("staging", &ev).as_deref()
+        );
+        assert_eq!(
+            consumer["dead_letter_queue"].as_str(),
+            bynk_project::environment::qualify_event_queue("staging", &dl).as_deref()
+        );
+        // The Worker is told its environment, so its entry routes the queue's exact name there.
+        assert_eq!(
+            doc["env"]["staging"]["vars"]["__BYNK_ENVIRONMENT"].as_str(),
+            Some("staging")
+        );
+        // A Worker with no event queue is told nothing.
+        let plain = "name = \"shop\"\n\n[[queues.consumers]]\nqueue = \"jobs\"\n";
+        let out = environment_block(plain, "staging", &kv_ids(&[]), &BTreeSet::new()).unwrap();
+        assert!(!out.contains("__BYNK_ENVIRONMENT"), "{out}");
     }
 
     #[test]

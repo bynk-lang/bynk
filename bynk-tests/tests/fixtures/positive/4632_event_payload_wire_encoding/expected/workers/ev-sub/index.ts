@@ -3,6 +3,7 @@
 
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __deserialiseEventEnvelope, __wireRefusal } from "../../__bynk_runtime/boundary.js";
+import { __bynkEventQueueDeliver, __bynkEventQueueRoute } from "../../__bynk_runtime/queue_admit.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -98,6 +99,48 @@ export default {
         globalThis.console.error(__withTrace(`ev.sub ${__route} faulted`), e instanceof globalThis.Error ? (e.stack || globalThis.String(e)) : e);
         __bynkReportFault(ctx, e);
         return __faultResponse("ev.sub", __route);
+      }
+    });
+  },
+  async queue(batch: { readonly queue: string; readonly messages: ReadonlyArray<{ readonly body: unknown; readonly attempts: number; readonly timestamp: globalThis.Date; ack(): void; retry(): void }> }, env: Env, ctx?: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<void> {
+    return __enterTrace(async () => {
+      const surface = compose(env);
+      const __ev = __bynkEventQueueRoute(["bynk-ev-ev-sub-onbytes-989a6d62", "bynk-ev-ev-sub-ondecimal-169d22dc", "bynk-ev-ev-sub-onmap-da3176c8", "bynk-ev-ev-sub-onoption-e7185ebf", "bynk-ev-ev-sub-onplain-8d94d45b", "bynk-ev-ev-sub-onset-79462526"], batch.queue, env as unknown);
+      if (__ev === "bynk-ev-ev-sub-onbytes-989a6d62") {
+        for (const msg of batch.messages) {
+          await __bynkEventQueueDeliver(msg, batch.queue, { subscriber: "ev.sub.OnBytes", event: "WithBytes", owner: "ev.pub", deadLetter: "__BYNK_DLQ_BYNK_EV_EV_SUB_ONBYTES_989A6D62" }, env as unknown, (e: unknown) => __bynkReportFault(ctx, e), (p: __JsonValue) => handlers.__deserialise_WithBytes(p, "$.payload"), (payload: unknown, envelope: unknown) => surface.OnBytes(payload, envelope));
+        }
+        return;
+      }
+      if (__ev === "bynk-ev-ev-sub-ondecimal-169d22dc") {
+        for (const msg of batch.messages) {
+          await __bynkEventQueueDeliver(msg, batch.queue, { subscriber: "ev.sub.OnDecimal", event: "WithDecimal", owner: "ev.pub", deadLetter: "__BYNK_DLQ_BYNK_EV_EV_SUB_ONDECIMAL_169D22DC" }, env as unknown, (e: unknown) => __bynkReportFault(ctx, e), (p: __JsonValue) => handlers.__deserialise_WithDecimal(p, "$.payload"), (payload: unknown, envelope: unknown) => surface.OnDecimal(payload, envelope));
+        }
+        return;
+      }
+      if (__ev === "bynk-ev-ev-sub-onmap-da3176c8") {
+        for (const msg of batch.messages) {
+          await __bynkEventQueueDeliver(msg, batch.queue, { subscriber: "ev.sub.OnMap", event: "WithMap", owner: "ev.pub", deadLetter: "__BYNK_DLQ_BYNK_EV_EV_SUB_ONMAP_DA3176C8" }, env as unknown, (e: unknown) => __bynkReportFault(ctx, e), (p: __JsonValue) => handlers.__deserialise_WithMap(p, "$.payload"), (payload: unknown, envelope: unknown) => surface.OnMap(payload, envelope));
+        }
+        return;
+      }
+      if (__ev === "bynk-ev-ev-sub-onoption-e7185ebf") {
+        for (const msg of batch.messages) {
+          await __bynkEventQueueDeliver(msg, batch.queue, { subscriber: "ev.sub.OnOption", event: "WithOption", owner: "ev.pub", deadLetter: "__BYNK_DLQ_BYNK_EV_EV_SUB_ONOPTION_E7185EBF" }, env as unknown, (e: unknown) => __bynkReportFault(ctx, e), (p: __JsonValue) => handlers.__deserialise_WithOption(p, "$.payload"), (payload: unknown, envelope: unknown) => surface.OnOption(payload, envelope));
+        }
+        return;
+      }
+      if (__ev === "bynk-ev-ev-sub-onplain-8d94d45b") {
+        for (const msg of batch.messages) {
+          await __bynkEventQueueDeliver(msg, batch.queue, { subscriber: "ev.sub.OnPlain", event: "Plain", owner: "ev.pub", deadLetter: "__BYNK_DLQ_BYNK_EV_EV_SUB_ONPLAIN_8D94D45B" }, env as unknown, (e: unknown) => __bynkReportFault(ctx, e), (p: __JsonValue) => handlers.__deserialise_Plain(p, "$.payload"), (payload: unknown, envelope: unknown) => surface.OnPlain(payload, envelope));
+        }
+        return;
+      }
+      if (__ev === "bynk-ev-ev-sub-onset-79462526") {
+        for (const msg of batch.messages) {
+          await __bynkEventQueueDeliver(msg, batch.queue, { subscriber: "ev.sub.OnSet", event: "WithSet", owner: "ev.pub", deadLetter: "__BYNK_DLQ_BYNK_EV_EV_SUB_ONSET_79462526" }, env as unknown, (e: unknown) => __bynkReportFault(ctx, e), (p: __JsonValue) => handlers.__deserialise_WithSet(p, "$.payload"), (payload: unknown, envelope: unknown) => surface.OnSet(payload, envelope));
+        }
+        return;
       }
     });
   },

@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use bynk_syntax::ast::{BaseType, Expr, Ident, TypeBody, TypeDecl};
+use bynk_syntax::ast::{BaseType, Expr, FnDecl, FnName, Ident, TypeBody, TypeDecl};
 use bynk_syntax::error::CompileError;
 use bynk_syntax::span::Span;
 
@@ -129,4 +129,42 @@ pub(crate) fn check_from_wire_name(
     );
     let me = super::named_ty(decl, ctx.tys);
     Some(Some(ctx.tys.intern(Ty::Option(me))))
+}
+
+/// #4627 review: `bynk.types.wire_name_shadowed`, a warning on a method or static an enum declares
+/// under a built-in's name. The type's own wins (so no program that compiled before changes
+/// meaning), but it then no longer agrees with the codecs by construction, which is the point of
+/// the built-in, so say so where the shadowing is declared.
+pub(crate) fn shadow_warning(
+    f: &FnDecl,
+    types: &std::collections::HashMap<String, Arc<TypeDecl>>,
+) -> Option<CompileError> {
+    let FnName::Method {
+        type_name,
+        method_name,
+    } = &f.name
+    else {
+        return None;
+    };
+    let (built_in, what) = if f.has_self {
+        ("wireName", "method")
+    } else {
+        (FROM_WIRE_NAME, "static")
+    };
+    if method_name.name != built_in || !types.get(&type_name.name).is_some_and(|d| is_enum(d)) {
+        return None;
+    }
+    Some(
+        CompileError::new(
+            "bynk.types.wire_name_shadowed",
+            method_name.span,
+            format!(
+                "the {what} `{}.{built_in}` hides the built-in `{built_in}` of an enum",
+                type_name.name
+            ),
+        )
+        .with_note(
+            "the built-in reads the wire name the codecs use, `@name` included, so it always agrees with them; this one answers whatever its body says, which can drift from the codec. Keep it only if that is what you want, or rename it",
+        ),
+    )
 }

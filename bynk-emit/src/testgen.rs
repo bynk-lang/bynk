@@ -549,8 +549,13 @@ pub fn process_integration_tests(
             }
         }
         // #1814: the harness view the cases were checked in.
-        let view =
-            test_suites::integration_view(&uses_targets, &participants, unit_tables, unit_uses);
+        let view = test_suites::suite_view(
+            indices,
+            parsed,
+            (&uses_targets, &participants),
+            unit_tables,
+            unit_uses,
+        );
         let runtime_use = RuntimeUse::default();
         let emitted = emit_integration_module(
             &suite_name,

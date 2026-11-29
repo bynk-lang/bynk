@@ -39,6 +39,7 @@ use bynk_driver::emsg;
 mod ai_search;
 mod container_image;
 mod d1;
+mod event_queue;
 mod hyperdrive;
 mod kv;
 mod mtls_certificate;
@@ -51,6 +52,7 @@ mod vectorize;
 pub(crate) use ai_search::*;
 pub(crate) use container_image::*;
 pub(crate) use d1::*;
+pub(crate) use event_queue::*;
 pub(crate) use hyperdrive::*;
 pub(crate) use kv::*;
 pub(crate) use mtls_certificate::*;
@@ -70,6 +72,7 @@ pub(crate) enum KindId {
     R2,
     D1,
     Queue,
+    EventQueue,
     Vectorize,
     Hyperdrive,
     RateLimit,
@@ -87,6 +90,7 @@ impl KindId {
             KindId::R2 => "R2 buckets",
             KindId::D1 => "D1 databases",
             KindId::Queue => "queues",
+            KindId::EventQueue => "event queues",
             KindId::Vectorize => "Vectorize indexes",
             KindId::Hyperdrive => "Hyperdrive configs",
             KindId::RateLimit => "rate limiters",
@@ -230,12 +234,27 @@ pub(crate) struct OrphanCx<'l> {
 }
 
 /// The tools a kind's account calls go through: the account operations ([`CloudflareApi`], 1D.3)
-/// and the project root.
+/// the project root, and how long to wait for what the run creates to be visible.
 #[derive(Clone, Copy)]
 pub(crate) struct Tools<'a> {
     /// The account operations (1D.3, #4043): every call the apply makes to Cloudflare.
     pub(crate) api: &'a dyn CloudflareApi,
     pub(crate) project_root: &'a Path,
+    /// #4098: how a created queue, and a new Worker whose upload was forgiven, are waited for:
+    /// [`crate::deploy::visible::VISIBILITY_PACING`] in a real run, and no wait at all in a test
+    /// that reaches the give-up path ([`crate::deploy::visible::NO_WAIT`]).
+    pub(crate) visibility: crate::deploy::vectorize::Pacing,
+}
+
+impl<'a> Tools<'a> {
+    /// The tools of a real run: `api`, `project_root`, and the real visibility wait.
+    pub(crate) fn new(api: &'a dyn CloudflareApi, project_root: &'a Path) -> Self {
+        Tools {
+            api,
+            project_root,
+            visibility: crate::deploy::visible::VISIBILITY_PACING,
+        }
+    }
 }
 
 /// What a kind's provisioning and pruning act in: one Worker of one environment, the ledger as it
@@ -735,6 +754,7 @@ pub(crate) fn for_each_kind(v: &mut impl KindVisitor) {
     v.visit::<RateLimit>();
     v.slot(Slot::WorkerOrphans);
     v.visit::<Queue>();
+    v.visit::<EventQueue>();
     v.slot(Slot::Datasets);
     v.visit::<StoredSecret>();
     v.visit::<AiSearch>();
@@ -754,6 +774,7 @@ pub(crate) struct WorkerSteps<'r> {
     pub(crate) hyperdrive: Vec<HyperdriveStep<'r>>,
     pub(crate) ratelimits: Vec<RateLimitStep<'r>>,
     pub(crate) queues: Vec<QueueStep<'r>>,
+    pub(crate) event_queues: Vec<EventQueueStep<'r>>,
     pub(crate) stored_secrets: Vec<StoredSecretStep<'r>>,
     pub(crate) ai_search: Vec<AiSearchStep<'r>>,
     pub(crate) mtls_certificates: Vec<MtlsCertificateStep<'r>>,
@@ -811,6 +832,7 @@ pub(crate) fn for_each_apply_phase(v: &mut impl ApplyVisitor) {
     v.materialise::<RateLimit>();
     v.materialise::<Kv>();
     v.apply::<Queue>();
+    v.apply::<EventQueue>();
     v.slot(ApplySlot::EnvironmentBlock);
     v.slot(ApplySlot::AdoptedVectorize);
     v.slot(ApplySlot::AdoptedContainers);
@@ -1219,6 +1241,7 @@ mod tests {
                 "RateLimit",
                 "WorkerOrphans",
                 "Queue",
+                "EventQueue",
                 "Datasets",
                 "StoredSecret",
                 "AiSearch",
@@ -1268,6 +1291,7 @@ mod tests {
                 "Materialise(RateLimit)",
                 "Materialise(Kv)",
                 "Queue",
+                "EventQueue",
                 "EnvironmentBlock",
                 "AdoptedVectorize",
                 "AdoptedContainers",
@@ -1303,7 +1327,10 @@ mod tests {
                 "Vectorize",
                 "RateLimit",
                 "Queue",
-                "Queue"
+                "Queue",
+                "EventQueue",
+                "EventQueue",
+                "EventQueue"
             ],
             "{:#?}",
             guards.0

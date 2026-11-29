@@ -4,7 +4,7 @@
 import { Ok, Some, type Result } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
 import { __callService, type __JsonValue, type __BoundaryError, type __ServiceBinding } from "../__bynk_runtime/boundary.js";
-import { __makeIntegrationKv, __makeIntegrationDoNamespace } from "../__bynk_runtime/testing/bindings.js";
+import { __makeIntegrationD1, __makeIntegrationKv, __makeIntegrationDoNamespace, __makeIntegrationQueue } from "../__bynk_runtime/testing/bindings.js";
 import * as __ns_ev_pub from "../workers/ev-pub/handlers.js";
 import worker___ns_ev_pub from "../workers/ev-pub/index.js";
 import * as fanout___ns_ev_pub from "../workers/ev-pub/events_fanout.js";
@@ -33,6 +33,13 @@ function __buildHarness() {
   env___ns_ev_sub.BYNK_CALL_FROM_EV__PUB = "bynk-local-call-key";
   env___ns_ev_sub.BYNK_CALL_TO_EV__LEDGER = "bynk-local-call-key";
   env___ns_ev_sub.EV_LEDGER = { fetch: (req: globalThis.Request) => worker___ns_ev_ledger.fetch(req, env___ns_ev_ledger) } as __ServiceBinding;
+  env___ns_ev_sub.__BYNK_DLQ_BYNK_EV_EV_SUB_ONBYTES_989A6D62 = __makeIntegrationQueue();
+  env___ns_ev_sub.__BYNK_DLQ_BYNK_EV_EV_SUB_ONDECIMAL_169D22DC = __makeIntegrationQueue();
+  env___ns_ev_sub.__BYNK_DLQ_BYNK_EV_EV_SUB_ONMAP_DA3176C8 = __makeIntegrationQueue();
+  env___ns_ev_sub.__BYNK_DLQ_BYNK_EV_EV_SUB_ONOPTION_E7185EBF = __makeIntegrationQueue();
+  env___ns_ev_sub.__BYNK_DLQ_BYNK_EV_EV_SUB_ONPLAIN_8D94D45B = __makeIntegrationQueue();
+  env___ns_ev_sub.__BYNK_DLQ_BYNK_EV_EV_SUB_ONSET_79462526 = __makeIntegrationQueue();
+  env___ns_ev_sub.D1_IDEMPOTENCY = __makeIntegrationD1([["0001_idempotency_claims.sql", "CREATE TABLE idempotency_claims (\n  key TEXT PRIMARY KEY NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nCREATE INDEX idempotency_claims_expires_at ON idempotency_claims (expires_at);\n"], ["0002_idempotency_values.sql", "CREATE TABLE idempotency_values (\n  key TEXT PRIMARY KEY NOT NULL,\n  value TEXT NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nCREATE INDEX idempotency_values_expires_at ON idempotency_values (expires_at);\n"]]);
   const rootEnv: any = {};
   rootEnv.BYNK_CALL_TO_EV__PUB = "bynk-local-call-key";
   rootEnv.BYNK_CALL_TO_EV__LEDGER = "bynk-local-call-key";

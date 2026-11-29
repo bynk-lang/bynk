@@ -298,10 +298,6 @@
       "summary": "A case drives `by Nobody` (the no-credential principal, which tests the auth seam's 401) outside a `system`-tier case, where there is no real seam to reject it."
     },
     {
-      "code": "bynk.test.event_needs_in_process",
-      "summary": "A `system`-tier case delivers an event with `svc.event(e)`; at `system` an event reaches a subscriber only through its publisher's fan-out, so the case drives the emitting handler instead, or delivers the event at `unit` or `integration`."
-    },
-    {
       "code": "bynk.test.event_not_subscribed",
       "summary": "A test body's `svc.event(e)` delivers an event the `from Events(E)` service does not subscribe to."
     },
@@ -403,7 +399,7 @@
     },
     {
       "code": "bynk.test.remote_unsupported_queue",
-      "summary": "A `system` case delivers a queue message with `q.message(m)`, which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a queue consumer."
+      "summary": "A `system` case delivers a queue message with `q.message(m)`, or an event with `svc.event(e)` (which travels through the subscriber's event queue), which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a queue consumer."
     },
     {
       "code": "bynk.test.remote_unsupported_schedule",

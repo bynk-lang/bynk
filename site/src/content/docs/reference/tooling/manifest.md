@@ -849,8 +849,10 @@ member serves the whole group that holds it.
 
 A context that hosts agents keeps its agents' state with its Worker's script, so
 moving it into or out of a group, between groups, or renaming or re-keying its group
-is refused by `bynk deploy` (`bynk.deploy.agent_move_refused`); `--accept-fresh-agent
-<context>` starts it fresh and leaves the old state in the old script.
+is refused by `bynk deploy` (`bynk.deploy.agent_move_refused`) until the run says what
+happens to that state. `--move-agent <context>` moves it with its state (see
+[Moving a context that hosts agents](/book/guides/projects-build-and-deployment/deploy-to-cloudflare/#moving-a-context-that-hosts-agents));
+`--accept-fresh-agent <context>` starts it fresh and leaves the old state in the old script.
 
 ### Acknowledging a remote-only binding
 

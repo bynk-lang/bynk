@@ -222,6 +222,9 @@ impl ResourceKind for Queue {
             .iter()
             .filter(|queue| !live_queues.contains(queue.as_str()))
             .filter(|queue| !cx.env.reused_queues.contains(queue.as_str()))
+            // #3898 (3c): a reserved name an older ledger recorded here is an event queue's,
+            // pruned only as one ([`EventQueue`]), with `--force`.
+            .filter(|queue| bynk_project::environment::reserved_queue_prefix(queue).is_none())
             .cloned()
             .collect()
     }
@@ -323,6 +326,9 @@ pub(crate) fn queue_name_problem(
     environment: &str,
 ) -> Option<String> {
     for (worker, declared) in resources {
+        if let Some(problem) = consumed_queue_collision(worker, declared, environment) {
+            return Some(problem);
+        }
         for queue in declared.all_queues() {
             let physical = env_qualify(environment, &queue);
             if physical.len() > 63 {
@@ -336,6 +342,30 @@ pub(crate) fn queue_name_problem(
     None
 }
 
+/// #4661: a Worker that consumes queues `A` and `A-<environment>` cannot be deployed to
+/// `environment`. A Worker is built once for every environment, so its queue entry routes a
+/// batch by its exact declared name first: there `A`'s queue is named `A-<environment>`, which
+/// is `B`'s declared name, and `A`'s messages would reach `B`'s consumer. The Worker's resources
+/// span every context of a group, so a group's contexts are checked together.
+fn consumed_queue_collision(
+    worker: &str,
+    declared: &Resources,
+    environment: &str,
+) -> Option<String> {
+    if environment == "default" {
+        return None;
+    }
+    let consumed: BTreeSet<&str> = declared.queues.iter().map(String::as_str).collect();
+    consumed.iter().find_map(|queue| {
+        let deployed = env_qualify(environment, queue);
+        consumed.contains(deployed.as_str()).then(|| {
+            format!(
+                "`{worker}` consumes queues `{queue}` and `{deployed}`, which cannot be told apart in environment `{environment}`: there `{queue}` is deployed as `{deployed}`, the other queue's name, so its messages would reach the other consumer; rename one of the two queues, or deploy to another environment"
+            )
+        })
+    })
+}
+
 /// #4056 Decision E: whether the run's queue steps call the account's REST API. Every queue a
 /// Worker declares is looked up on each deploy, recorded or not, so any declared queue does; so
 /// does a `--prune` with a queue orphan to delete.
@@ -344,10 +374,11 @@ pub(crate) fn queues_calls_the_account(
     orphans: &[String],
     prune: bool,
 ) -> bool {
-    cx.order
-        .iter()
-        .any(|worker| !cx.resources[worker].all_queues().is_empty())
-        || (prune && !orphans.is_empty())
+    // #3898 (3c): a subscriber's event queues are looked up and made the same way.
+    cx.order.iter().any(|worker| {
+        let r = &cx.resources[worker];
+        !r.all_queues().is_empty() || !r.event_queues.is_empty()
+    }) || (prune && !orphans.is_empty())
 }
 
 /// A Worker's queues' step (1D.2b): every queue it consumes or sends to, read from its
@@ -380,7 +411,11 @@ fn apply_queues(
             Ok(QueueAttempt::AlreadyThere) => {}
             // #3999: the queues this step made before the failure are on the account, so they
             // are recorded as Bynk's before the failure is returned, and `--prune` can delete them.
-            Err(failure) => {
+            // #4098: so is one this attempt made before the wait for it gave up.
+            Err(AttemptFailed { made, failure }) => {
+                if made {
+                    created.insert(queue);
+                }
                 let made = created.iter().map(|queue| record(cx, queue, true));
                 let applied = made.fold(Applied::nothing(), Applied::with);
                 return Ok(noting_adopted(cx, applied, &adopted).stopping(failure));
@@ -422,20 +457,66 @@ enum QueueAttempt {
     AdoptedAfterRefusal,
 }
 
+/// An attempt that failed: its failure, and whether the queue was made before it. #4098: a queue
+/// this run created that the account then never listed is still Bynk's, so it is recorded.
+struct AttemptFailed {
+    made: bool,
+    failure: DeployFailure,
+}
+
 /// Make `queue` unless the account has it. Whether this call made it (a race-loser that finds it
 /// made in between did not, and says it adopted it).
-fn attempt_create(cx: &StepCx<'_, '_, Queue>, queue: &str) -> Result<QueueAttempt, DeployFailure> {
+fn attempt_create(cx: &StepCx<'_, '_, Queue>, queue: &str) -> Result<QueueAttempt, AttemptFailed> {
     let physical = env_qualify(cx.environment, queue);
     if queue_exists(cx.tools.api, &physical) {
         return Ok(QueueAttempt::AlreadyThere);
     }
-    let made = create_queue(cx.tools.api, &physical).map_err(|e| {
-        DeployFailure::driver(format!("could not create the queue `{physical}`: {e}"))
+    let made = create_queue(cx.tools.api, &physical).map_err(|e| AttemptFailed {
+        made: false,
+        failure: DeployFailure::driver(format!("could not create the queue `{physical}`: {e}")),
     })?;
+    if made {
+        // #4098: wrangler's own provisioning looks the queue up and creates it again when the
+        // listing lags behind this create, and that second create is refused.
+        let slept = wait_for_queue(
+            cx.tools.api,
+            &physical,
+            cx.tools.visibility,
+            &mut std::thread::sleep,
+        )
+        .map_err(|e| AttemptFailed {
+            made: true,
+            failure: DeployFailure::driver(e.replace("{rerun}", &deploy_command(cx.environment))),
+        })?;
+        if let Some(note) = crate::deploy::visible::shown(&format!("the queue `{physical}`"), slept)
+        {
+            bynk_driver::emsg!("{note}");
+        }
+    }
     Ok(if made {
         QueueAttempt::Created
     } else {
         QueueAttempt::AdoptedAfterRefusal
+    })
+}
+
+/// #4098: wait until the account lists `physical`, which this run just created: how long was
+/// slept first. The failure is a lookup's, or the lag message with `{rerun}` for the command to
+/// run again.
+pub(crate) fn wait_for_queue(
+    api: &dyn CloudflareApi,
+    physical: &str,
+    pacing: crate::deploy::vectorize::Pacing,
+    sleep: &mut dyn FnMut(std::time::Duration),
+) -> Result<std::time::Duration, String> {
+    let seen = crate::deploy::visible::wait_until(
+        || api.queue_find(physical).map(|id| id.is_some()),
+        pacing,
+        sleep,
+    )
+    .map_err(|e| format!("created the queue `{physical}`, but could not look it up: {e}"))?;
+    seen.ok_or_else(|| {
+        crate::deploy::visible::lagging(&format!("the queue `{physical}`"), pacing, "{rerun}")
     })
 }
 
@@ -488,7 +569,7 @@ pub(crate) struct PlanQueue {
 
 /// #4601: the script of every Worker the ledger records for `environment`: the project's own,
 /// the only queue consumers `--prune` detaches.
-fn own_workers(lock: &DeployLock, environment: &str) -> BTreeSet<String> {
+pub(crate) fn own_workers(lock: &DeployLock, environment: &str) -> BTreeSet<String> {
     lock.environments
         .get(environment)
         .map(|env| env.worker_scripts(environment))
@@ -512,32 +593,49 @@ pub(crate) fn vet_orphan_queues(
     let mut detaching_of = BTreeMap::new();
     vetted.queues.retain(|queue| {
         let physical = env_qualify(environment, queue);
-        match api.queue_consumers(&physical) {
+        match consumers_to_detach(api, &own, &physical) {
             Ok(None) => true,
-            Ok(Some(consumers)) => {
-                let foreign: Vec<_> = consumers.iter().filter(|c| !c.is_own(&own)).collect();
-                if foreign.is_empty() {
-                    let detaching = consumers.iter().filter_map(|c| c.script.clone()).collect();
-                    detaching_of.insert(queue.clone(), detaching);
-                    true
-                } else {
-                    refused.push(crate::cloudflare::rest::queues::foreign_consumers(
-                        &physical, &foreign,
-                    ));
-                    false
-                }
+            Ok(Some(detaching)) => {
+                detaching_of.insert(queue.clone(), detaching);
+                true
             }
-            Err(e) => {
-                refused.push(format!(
-                    "the consumers of the queue `{physical}` could not be read, so nothing was \
-                     deleted for it: {e}"
-                ));
+            Err(why) => {
+                refused.push(why);
                 false
             }
         }
     });
     vetted.queue_detaching = detaching_of;
     (vetted, refused)
+}
+
+/// #4601: whether `physical` may be pruned. `Ok(None)` when it has no consumers, `Ok(Some(..))`
+/// with the scripts of the project's own Workers that consume it (detached first), and why not
+/// when a foreign Worker or an HTTP pull consumer reads it or its consumers cannot be read.
+pub(crate) fn consumers_to_detach<T: FromIterator<String>>(
+    api: &dyn CloudflareApi,
+    own: &BTreeSet<String>,
+    physical: &str,
+) -> Result<Option<T>, String> {
+    match api.queue_consumers(physical) {
+        Ok(None) => Ok(None),
+        Ok(Some(consumers)) => {
+            let foreign: Vec<_> = consumers.iter().filter(|c| !c.is_own(own)).collect();
+            if foreign.is_empty() {
+                Ok(Some(
+                    consumers.iter().filter_map(|c| c.script.clone()).collect(),
+                ))
+            } else {
+                Err(crate::cloudflare::rest::queues::foreign_consumers(
+                    physical, &foreign,
+                ))
+            }
+        }
+        Err(e) => Err(format!(
+            "the consumers of the queue `{physical}` could not be read, so nothing was \
+             deleted for it: {e}"
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -548,6 +646,29 @@ mod tests {
     use crate::cloudflare::Op;
     use crate::cloudflare::fake::Recording;
     use crate::deploy::config::tests::project;
+
+    /// #4661: queues `jobs` and `jobs-staging` in one Worker (one context, or two contexts of a
+    /// group) are refused under `--env staging`, and deploy anywhere else.
+    #[test]
+    fn a_worker_consuming_a_and_a_dash_environment_is_refused_there() {
+        for worker in ["jobs-runner", "group-of-two"] {
+            let resources = project(vec![(
+                worker,
+                Resources::default().consumes(&["jobs", "jobs-staging"]),
+            )]);
+            let problem = queue_name_problem(&resources, "staging").expect("refused");
+            assert!(problem.contains("`jobs` and `jobs-staging`"), "{problem}");
+            assert!(problem.contains("environment `staging`"), "{problem}");
+            assert_eq!(queue_name_problem(&resources, "default"), None);
+            assert_eq!(queue_name_problem(&resources, "production"), None);
+        }
+        // Across Workers the names do not meet: each Worker routes only its own queues.
+        let apart = project(vec![
+            ("a", Resources::default().consumes(&["jobs"])),
+            ("b", Resources::default().consumes(&["jobs-staging"])),
+        ]);
+        assert_eq!(queue_name_problem(&apart, "staging"), None);
+    }
 
     /// #4602: a create refused because the name was taken in the meantime, with the queue listed
     /// now, is adopted, and the run says so; a queue made cleanly or already listed says nothing.
@@ -561,8 +682,9 @@ mod tests {
             let api = Recording::new(move |op: &Op<'_>| match op {
                 Op::QueueInfo { .. } => {
                     lookups.set(lookups.get() + 1);
-                    // The first lookup is the "is it there" check; a later one follows a refusal.
-                    let there = listed_first || (taken_in_race && lookups.get() > 1);
+                    // The first lookup is the "is it there" check; a later one follows a refusal,
+                    // or is #4098's wait for a queue made cleanly, and either way finds it.
+                    let there = listed_first || lookups.get() > 1;
                     Ok::<_, CloudflareError>(if there { "" } else { "absent" }.to_string())
                 }
                 Op::QueueCreate { .. } if taken_in_race => {
@@ -579,6 +701,8 @@ mod tests {
             let tools = Tools {
                 api: &api,
                 project_root: std::path::Path::new("/nonexistent"),
+                // A queue made cleanly is listed at the wait's first look, so none is needed.
+                visibility: crate::deploy::visible::NO_WAIT,
             };
             let resources = project(vec![("shop", Resources::default().consumes(&["jobs"]))]);
             let lock = DeployLock::default();
@@ -597,6 +721,7 @@ mod tests {
                 &step,
             )
             .expect("the queue is provisioned");
+            assert!(done.stopped.is_none(), "{:?}", done.stopped);
             (done.notes, api.calls())
         };
         let (notes, calls) = run(true, false);
@@ -646,6 +771,7 @@ mod tests {
                 tools: Tools {
                     api: &api,
                     project_root: Path::new("/nonexistent"),
+                    visibility: crate::deploy::visible::VISIBILITY_PACING,
                 },
                 environment: "default",
                 worker: "shop",
@@ -775,6 +901,7 @@ mod tests {
                     Path::new("/nonexistent"),
                 )),
                 project_root: Path::new("/nonexistent"),
+                visibility: crate::deploy::visible::VISIBILITY_PACING,
             },
             environment: "default",
             worker: "shop",
@@ -978,11 +1105,18 @@ mod tests {
     fn the_queues_made_before_a_failed_create_are_recorded_as_created() {
         use crate::cloudflare::{CloudflareError, Op, fake::Recording};
         let declared = Resources::default().consumes(&["a-jobs", "b-jobs", "c-jobs"]);
-        let api = Recording::new(|op: &Op<'_>| match op {
+        // The account lists what it was made to create (#4098 waits for that).
+        let made = std::cell::RefCell::new(BTreeSet::<String>::new());
+        let api = Recording::new(move |op: &Op<'_>| match op {
+            Op::QueueInfo { name } if made.borrow().contains(*name) => Ok(String::new()),
             Op::QueueInfo { .. } => Ok("absent".to_string()),
             Op::QueueCreate { name: "b-jobs" } => Err(CloudflareError::from(
                 crate::cloudflare::rest::RestError::answered("POST", "/queues", 500, "[]"),
             )),
+            Op::QueueCreate { name } => {
+                made.borrow_mut().insert(name.to_string());
+                Ok(String::new())
+            }
             _ => Ok(String::new()),
         });
         let project = BTreeMap::new();
@@ -994,6 +1128,7 @@ mod tests {
             tools: Tools {
                 api: &api,
                 project_root: Path::new("/nonexistent"),
+                visibility: crate::deploy::visible::VISIBILITY_PACING,
             },
             environment: "default",
             worker: "shop",
@@ -1019,6 +1154,7 @@ mod tests {
             [
                 "queues info a-jobs",
                 "queues create a-jobs",
+                "queues info a-jobs",
                 "queues info b-jobs",
                 "queues create b-jobs"
             ],
@@ -1040,11 +1176,18 @@ mod tests {
     fn a_stopped_step_whose_record_fails_reports_both_failures() {
         use crate::cloudflare::{CloudflareError, Op, fake::Recording};
         let declared = Resources::default().consumes(&["a-jobs", "b-jobs"]);
-        let api = Recording::new(|op: &Op<'_>| match op {
+        // The account lists what it was made to create (#4098 waits for that).
+        let made = std::cell::RefCell::new(BTreeSet::<String>::new());
+        let api = Recording::new(move |op: &Op<'_>| match op {
+            Op::QueueInfo { name } if made.borrow().contains(*name) => Ok(String::new()),
             Op::QueueInfo { .. } => Ok("absent".to_string()),
             Op::QueueCreate { name: "b-jobs" } => Err(CloudflareError::from(
                 crate::cloudflare::rest::RestError::answered("POST", "/queues", 500, "[]"),
             )),
+            Op::QueueCreate { name } => {
+                made.borrow_mut().insert(name.to_string());
+                Ok(String::new())
+            }
             _ => Ok(String::new()),
         });
         let project = BTreeMap::new();
@@ -1057,6 +1200,7 @@ mod tests {
             tools: Tools {
                 api: &api,
                 project_root: Path::new("/nonexistent"),
+                visibility: crate::deploy::visible::VISIBILITY_PACING,
             },
             environment: "default",
             worker: "shop",
@@ -1083,5 +1227,120 @@ mod tests {
             "the create's failure first: {}",
             failed.message
         );
+    }
+
+    /// #4098 review: a queue this run created that the account never lists is still recorded as
+    /// Bynk's when the wait gives up, so the re-run the lag message asks for finds it in the ledger
+    /// as created, not reused, and `--prune` can delete it. A lookup that fails during the wait
+    /// records it the same way.
+    #[test]
+    fn a_created_queue_the_wait_gives_up_on_is_recorded_as_created() {
+        use crate::cloudflare::{CloudflareError, Op, fake::Recording};
+        for denied in [false, true] {
+            let declared = Resources::default().consumes(&["a-jobs", "b-jobs"]);
+            let created = std::cell::Cell::new(false);
+            // `b-jobs` is made, then the listing never shows it (or refuses to be read).
+            let api = Recording::new(move |op: &Op<'_>| match op {
+                Op::QueueInfo { name: "a-jobs" } => Ok(String::new()),
+                Op::QueueInfo { .. } if created.get() && denied => Err(CloudflareError::from(
+                    crate::cloudflare::rest::RestError::answered("GET", "/queues", 403, "[]"),
+                )),
+                Op::QueueInfo { .. } => Ok("absent".to_string()),
+                Op::QueueCreate { .. } => {
+                    created.set(true);
+                    Ok(String::new())
+                }
+                _ => Ok(String::new()),
+            });
+            let project = BTreeMap::new();
+            let dir = std::env::temp_dir()
+                .join(format!("bynk-queue-4098-{denied}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join(LOCK_FILE);
+            let site = Site {
+                tools: Tools {
+                    api: &api,
+                    project_root: Path::new("/nonexistent"),
+                    visibility: crate::deploy::visible::NO_WAIT,
+                },
+                environment: "default",
+                worker: "shop",
+                project: &project,
+            };
+            let mut lock = DeployLock::default();
+            let failed = provision_kind::<Queue>(
+                site,
+                &declared,
+                &mut LedgerWriter::new(&mut lock, &path),
+                Lives::default(),
+            )
+            .unwrap_err();
+            let expected = if denied {
+                "created the queue `b-jobs`, but could not look it up"
+            } else {
+                "Cloudflare has not shown the queue `b-jobs`"
+            };
+            assert!(failed.message.contains(expected), "{}", failed.message);
+            assert_eq!(
+                api.calls(),
+                [
+                    "queues info a-jobs",
+                    "queues info b-jobs",
+                    "queues create b-jobs",
+                    "queues info b-jobs"
+                ],
+                "one look and no more with no wait, and nothing after the failure"
+            );
+            let env = &lock.environments["default"];
+            assert!(env.queues.contains("b-jobs"), "{:?}", env.queues);
+            assert!(
+                !env.reused_queues.contains("b-jobs"),
+                "{:?}",
+                env.reused_queues
+            );
+            let on_disk = std::fs::read_to_string(&path).unwrap();
+            assert!(on_disk.contains("b-jobs"), "{on_disk}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// #4098: a queue this run created is waited for until the listing shows it, a lookup that
+    /// fails fails at once, and one never listed says the platform is lagging.
+    #[test]
+    fn a_created_queue_is_waited_for_until_the_listing_shows_it() {
+        use crate::cloudflare::{CloudflareError, Op, fake::Recording};
+        let refused = |status: u16| -> CloudflareError {
+            crate::cloudflare::rest::RestError::answered("GET", "/queues", status, "[]").into()
+        };
+        let pacing = crate::deploy::visible::VISIBILITY_PACING;
+        let answers = std::cell::RefCell::new(vec!["absent", "absent"]);
+        let lagging = Recording::new(move |_: &Op<'_>| {
+            Ok::<_, CloudflareError>(answers.borrow_mut().pop().unwrap_or("").to_string())
+        });
+        let mut slept = Vec::new();
+        assert_eq!(
+            wait_for_queue(&lagging, "jobs", pacing, &mut |d| slept.push(d.as_secs())),
+            Ok(std::time::Duration::from_secs(3))
+        );
+        assert_eq!(slept, [1, 2]);
+        assert_eq!(lagging.calls().len(), 3);
+
+        let never = Recording::new(|_: &Op<'_>| Ok::<_, CloudflareError>("absent".to_string()));
+        let said = wait_for_queue(&never, "jobs", pacing, &mut |_| {}).unwrap_err();
+        assert!(
+            said.starts_with("Cloudflare has not shown the queue `jobs` 30 s after it was created"),
+            "{said}"
+        );
+        assert!(said.contains("Run `{rerun}` again"), "{said}");
+
+        let denied = Recording::new(move |_: &Op<'_>| Err(refused(403)));
+        let mut polls = 0;
+        let said = wait_for_queue(&denied, "jobs", pacing, &mut |_| polls += 1).unwrap_err();
+        assert!(
+            said.starts_with("created the queue `jobs`, but could not look it up"),
+            "{said}"
+        );
+        assert_eq!(polls, 0);
     }
 }
