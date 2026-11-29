@@ -27,6 +27,11 @@ export interface DurableObjectTransaction {
   delete(keys: readonly string[]): Promise<number>;
   list<T>(options?: DurableObjectListOptions): Promise<Map<string, T>>;
   rollback(): void;
+  // The object's alarm, read and written as part of the transaction: committed with its writes,
+  // discarded with a rollback (#3898 slice 5a: the outbox's alarm is set with its rows).
+  getAlarm(): Promise<number | null>;
+  setAlarm(scheduledTime: number): Promise<void>;
+  deleteAlarm(): Promise<void>;
 }
 
 export interface DurableObjectStorage {
@@ -219,6 +224,7 @@ export class InMemoryStorage implements DurableObjectStorage {
     this.stats.transactions += 1;
     const staged = new Map<string, unknown>(); // a value, or `undefined` for a delete
     let rolledBack = false;
+    let stagedAlarm: number | null | undefined; // `undefined`: the transaction has not touched it
     const view = (): Map<string, unknown> => {
       const v = new Map(this.data);
       for (const [k, x] of staged) {
@@ -267,6 +273,13 @@ export class InMemoryStorage implements DurableObjectStorage {
       rollback: () => {
         rolledBack = true;
       },
+      getAlarm: async () => (stagedAlarm === undefined ? this.alarm : stagedAlarm),
+      setAlarm: async (scheduledTime: number) => {
+        stagedAlarm = scheduledTime;
+      },
+      deleteAlarm: async () => {
+        stagedAlarm = null;
+      },
     };
     try {
       const result = await closure(txn);
@@ -279,6 +292,7 @@ export class InMemoryStorage implements DurableObjectStorage {
         }
         this.stats.writes += 1;
         this.stats.keysWritten += written;
+        if (stagedAlarm !== undefined) this.alarm = stagedAlarm;
       }
       return result;
     } finally {

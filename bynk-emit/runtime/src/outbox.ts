@@ -75,12 +75,12 @@ export function readOutboxRow(raw: unknown): { readonly event: SendableEvent; re
 /**
  * Write the rows of `events`, inside the commit's transaction: only an emission with at least one
  * subscriber queue in `env`'s routing table has one (an event nobody subscribes to has nothing to
- * deliver). When there are rows and no alarm is set, sets the alarm in the same closure, so a crash
- * between the commit and the flush leaves a row and an alarm, never a row alone.
+ * deliver). When there are rows and no alarm is set, sets the alarm through the same transaction, so a
+ * crash between the commit and the flush leaves a row and an alarm, never a row alone, and a rolled-back
+ * commit leaves neither.
  */
 export async function writeOutbox(
   txn: DurableObjectTransaction,
-  storage: OutboxStorage,
   env: unknown,
   events: readonly SendableEvent[],
   now: () => number = Date.now,
@@ -94,7 +94,7 @@ export async function writeOutbox(
     for (const key of keys.slice(i, i + STORAGE_BATCH_LIMIT)) batch[key] = rows[key];
     await txn.put(batch);
   }
-  if ((await storage.getAlarm()) === null) await storage.setAlarm(now() + OUTBOX_ALARM_DELAY_MS);
+  if ((await txn.getAlarm()) === null) await txn.setAlarm(now() + OUTBOX_ALARM_DELAY_MS);
   return keys.length;
 }
 
@@ -114,57 +114,50 @@ export interface FlushOptions extends SendOptions {
   readonly report?: (message: string, detail: unknown) => void;
 }
 
-const flushing = new WeakSet<object>();
+/** Per instance: a flush is running, and whether a caller was turned away while it ran. */
+const flushing = new WeakMap<object, { rerun: boolean }>();
 
 /**
  * Flush the outbox: send each row to the subscriber queues it has not reached, delete a row once every
- * queue has it, and loop until a listing finds no sendable row (so a row committed while it ran is taken). At most one flush runs per instance: a
- * caller that finds one running leaves the new rows to its next pass (the alarm a commit set covers
- * the rest). Never throws: a failure keeps the row and sets the alarm to try again, later and later.
+ * queue has it. A flush is a sweep of the outbox page by page, from a cursor, so a row that fails (one
+ * queue down, a key missing) or that this runtime cannot read does not hold up the rows behind it; it
+ * ends when a page comes back short. A sweep that failed nothing runs again, so a row committed while
+ * it ran is taken; one that failed something stops, and the alarm tries again, later and later.
+ *
+ * At most one flush runs per instance. A caller that finds one running leaves a mark, and the running
+ * flush goes round again before it settles the alarm, so a row committed between its last listing and
+ * its alarm delete is not left without either. Never throws.
  */
 export async function flushOutbox(storage: OutboxStorage, env: unknown, options: FlushOptions = {}): Promise<FlushResult> {
   const guard = options.guard ?? storage;
-  if (flushing.has(guard)) return { skipped: true, delivered: 0, remaining: 0 };
-  flushing.add(guard);
-  const report = options.report ?? ((message: string, detail: unknown) => globalThis.console.error(message, detail));
+  const running = flushing.get(guard);
+  if (running !== undefined) {
+    running.rerun = true;
+    return { skipped: true, delivered: 0, remaining: 0 };
+  }
+  const state = { rerun: false };
+  flushing.set(guard, state);
+  const report = (message: string, detail: unknown): void => {
+    try {
+      (options.report ?? ((m: string, d: unknown) => globalThis.console.error(m, d)))(message, detail);
+    } catch {
+      // A reporter that throws must not break the promise that a flush never does.
+    }
+  };
   const now = options.now ?? Date.now;
   let delivered = 0;
   let remaining = 0;
   try {
-    for (;;) {
-      const listed = await storage.list<unknown>({ prefix: OUTBOX_PREFIX, limit: OUTBOX_PASS_LIMIT });
-      const pass: Array<{ key: string; event: SendableEvent; sent: readonly string[] }> = [];
-      let unreadable = 0;
-      for (const [key, raw] of listed) {
-        const row = readOutboxRow(raw);
-        if (row === undefined) unreadable += 1;
-        else pass.push({ key, ...row });
+    do {
+      state.rerun = false;
+      for (;;) {
+        const sweep = await sweepOutbox(storage, env, options, report);
+        delivered += sweep.delivered;
+        remaining = sweep.remaining;
+        if (remaining > 0 || sweep.delivered === 0) break;
       }
-      if (pass.length === 0) {
-        remaining = unreadable;
-        break;
-      }
-      const sentOf = new Map(pass.map((r) => [r.event, new Set(r.sent)]));
-      const { reached, failures } = await deliverEvents(env, pass.map((r) => r.event), {
-        now: options.now,
-        sleep: options.sleep,
-        alreadySent: (event, binding) => sentOf.get(event)?.has(binding) === true,
-      });
-      let failed = 0;
-      for (const r of pass) {
-        const now_ = reached.get(r.event) ?? [];
-        const sent = new Set([...r.sent, ...now_]);
-        const complete = routesOf(env, r.event).every((route) => sent.has(route.binding));
-        if (await settleRow(storage, r.key, complete, [...sent])) delivered += complete ? 1 : 0;
-        if (!complete) failed += 1;
-      }
-      if (failed > 0 || failures.length > 0) {
-        remaining = failed + unreadable;
-        report("EventSend outbox flush incomplete", { failed, errors: failures.map(String) });
-        break;
-      }
-    }
-    await settleAlarm(storage, remaining, now());
+      await settleAlarm(storage, remaining, now());
+    } while (state.rerun);
   } catch (e) {
     // A flush that threw (a storage fault) leaves its rows and its alarm: the next alarm tries again.
     report("EventSend outbox flush failed", String(e));
@@ -178,6 +171,46 @@ export async function flushOutbox(storage: OutboxStorage, env: unknown, options:
     flushing.delete(guard);
   }
   return { skipped: false, delivered, remaining };
+}
+
+/** One sweep of every page of the outbox, in key order, from a cursor: what it delivered and what it left. */
+async function sweepOutbox(
+  storage: OutboxStorage,
+  env: unknown,
+  options: FlushOptions,
+  report: (message: string, detail: unknown) => void,
+): Promise<{ delivered: number; remaining: number }> {
+  let delivered = 0;
+  let remaining = 0;
+  let after: string | undefined;
+  for (;;) {
+    const listed = await storage.list<unknown>({ prefix: OUTBOX_PREFIX, limit: OUTBOX_PASS_LIMIT, ...(after === undefined ? {} : { startAfter: after }) });
+    const pass: Array<{ key: string; event: SendableEvent; sent: readonly string[] }> = [];
+    for (const [key, raw] of listed) {
+      after = key;
+      const row = readOutboxRow(raw);
+      if (row === undefined) remaining += 1;
+      else pass.push({ key, ...row });
+    }
+    if (pass.length > 0) {
+      const sentOf = new Map(pass.map((r) => [r.event, new Set(r.sent)]));
+      const { reached, failures } = await deliverEvents(env, pass.map((r) => r.event), {
+        now: options.now,
+        sleep: options.sleep,
+        alreadySent: (event, binding) => sentOf.get(event)?.has(binding) === true,
+      });
+      let failed = 0;
+      for (const r of pass) {
+        const sent = new Set([...r.sent, ...(reached.get(r.event) ?? [])]);
+        const complete = routesOf(env, r.event).every((route) => sent.has(route.binding));
+        if (await settleRow(storage, r.key, complete, [...sent]) && complete) delivered += 1;
+        if (!complete) failed += 1;
+      }
+      remaining += failed;
+      if (failures.length > 0) report("EventSend outbox flush incomplete", { failed, errors: failures.map(String) });
+    }
+    if (listed.size < OUTBOX_PASS_LIMIT) return { delivered, remaining };
+  }
 }
 
 /**

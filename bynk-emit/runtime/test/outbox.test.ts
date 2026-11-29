@@ -67,7 +67,7 @@ const noSleep = async () => undefined;
 const opts = { now: () => NOW, sleep: noSleep, report: () => undefined };
 
 async function commit(storage: InMemoryStorage, env: unknown, events: SendableEvent[], now = () => NOW) {
-  return storage.transaction((txn) => writeOutbox(txn, storage as OutboxStorage, env, events, now));
+  return storage.transaction((txn) => writeOutbox(txn, env, events, now));
 }
 
 const rows = async (storage: InMemoryStorage) => [...(await storage.list<{ sent: string[] }>({ prefix: OUTBOX_PREFIX })).entries()];
@@ -95,11 +95,12 @@ test("a rolled-back commit leaves no row", async () => {
   const { env, storage } = world();
   await assert.rejects(
     storage.transaction(async (txn) => {
-      await writeOutbox(txn, storage as OutboxStorage, env, [event("e-1")], () => NOW);
+      await writeOutbox(txn, env, [event("e-1")], () => NOW);
       throw new Error("invariant violated");
     }),
   );
   assert.equal((await rows(storage)).length, 0);
+  assert.equal(await storage.getAlarm(), null, "and no alarm: the alarm is part of the transaction");
 });
 
 test("a crash after the commit and before the send: the alarm's flush delivers every row to every queue and clears the alarm", async () => {
@@ -275,4 +276,64 @@ test("a row stores the event, not a signed message: a resend is signed afresh wi
   assert.equal(verified.id, "e-1");
   assert.equal(verified.ts, Math.floor((NOW + 60_000) / 1000), "signed when it is sent, not when it was emitted");
   assert.deepEqual(verified.body, event("e-1"), "the event is exactly what the commit stored");
+});
+
+test("a queue that is down does not hold up the rows past the first page: every row reaches the healthy queue", async () => {
+  const { env, storage, qa, qb } = world();
+  const many = Array.from({ length: 230 }, (_, i) => event(`e-${i}`, 1_700_000_000_000 + i));
+  await commit(storage, env, many);
+  qb.state.fail = true;
+  const result = await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.deepEqual(result, { skipped: false, delivered: 0, remaining: 230 });
+  assert.equal(qa.sent.length, 230, "rows 101 and on reached the healthy queue too");
+  assert.ok((await rows(storage)).every(([, row]) => row.sent.length === 1 && row.sent[0] === "__BYNK_EVQ_A"));
+  qb.state.fail = false;
+  const again = await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.deepEqual(again, { skipped: false, delivered: 230, remaining: 0 });
+  assert.equal(qa.sent.length, 230, "the healthy queue is not sent to again");
+  assert.equal(qb.sent.length, 230);
+});
+
+test("a page of unreadable rows at the head does not strand the readable rows behind it", async () => {
+  const { env, storage, qa, qb } = world();
+  const future = outboxRow(event("x"));
+  for (let i = 0; i < 105; i++) await storage.put(`${OUTBOX_PREFIX}000000000000${String(i).padStart(4, "0")}-future-${i}`, { ...future, v: OUTBOX_ROW_VERSION + 1 });
+  await commit(storage, env, [event("e-1", 1_700_000_000_000)]);
+  const result = await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.deepEqual(result, { skipped: false, delivered: 1, remaining: 105 });
+  assert.deepEqual(qa.sent, ["e-1"]);
+  assert.deepEqual(qb.sent, ["e-1"]);
+});
+
+test("a row committed between a flush's last listing and its alarm delete is not left without a flush or an alarm", async () => {
+  const { env, storage, qa } = world();
+  await commit(storage, env, [event("e-1")]);
+  const guard = {};
+  let inner: unknown;
+  let done = false;
+  const wrapped = Object.create(storage) as InMemoryStorage;
+  wrapped.deleteAlarm = async () => {
+    if (!done) {
+      done = true;
+      // A handler commits (the alarm still exists, so it sets none) and its own flush finds this one running.
+      await commit(storage, env, [event("e-2", 1_700_000_000_001)]);
+      inner = await flushOutbox(storage as OutboxStorage, env, { ...opts, guard });
+    }
+    await storage.deleteAlarm();
+  };
+  const result = await flushOutbox(wrapped as OutboxStorage, env, { ...opts, guard });
+  assert.deepEqual(inner, { skipped: true, delivered: 0, remaining: 0 });
+  assert.deepEqual(result, { skipped: false, delivered: 2, remaining: 0 });
+  assert.deepEqual([...qa.sent].sort(), ["e-1", "e-2"]);
+  assert.equal((await rows(storage)).length, 0);
+  assert.equal(await storage.getAlarm(), null);
+});
+
+test("a reporter that throws does not make a flush throw", async () => {
+  const { env, storage, qa } = world();
+  await commit(storage, env, [event("e-1")]);
+  qa.state.fail = true;
+  const result = await flushOutbox(storage as OutboxStorage, env, { ...opts, report: () => { throw new Error("reporter down"); } });
+  assert.equal(result.remaining, 1);
+  assert.ok((await storage.getAlarm()) !== null);
 });
