@@ -506,12 +506,23 @@ pub(crate) fn prune_plan(
             writer,
             &opts.environment,
             &plan.orphans,
-            opts.yes,
-            opts.force,
+            PruneAsk {
+                yes: opts.yes,
+                force: opts.force,
+                backlog: opts.prune_backlog,
+            },
             lives,
         )?;
     }
     Ok(())
+}
+
+/// What the run's flags say about a prune: `--yes`, `--force` and `--prune-backlog` (#4680).
+#[derive(Clone, Copy)]
+pub(crate) struct PruneAsk {
+    pub(crate) yes: bool,
+    pub(crate) force: bool,
+    pub(crate) backlog: bool,
 }
 
 /// #4601: read each orphaned queue's consumers before asking. A queue someone else reads is
@@ -522,10 +533,14 @@ pub(crate) fn prune_vetted(
     writer: &mut LedgerWriter<'_>,
     environment: &str,
     orphans: &Orphans,
-    yes: bool,
-    force: bool,
+    ask: PruneAsk,
     lives: Lives<'_>,
 ) -> Result<(), ExitCode> {
+    let PruneAsk {
+        yes,
+        force,
+        backlog: prune_backlog,
+    } = ask;
     // #3898 (3c): an orphaned event queue is kept unless `--force` asks for it, with why.
     let (orphans, kept) = super::kind::vet_orphan_event_queues(orphans, environment, force);
     for why in &kept {
@@ -536,6 +551,13 @@ pub(crate) fn prune_vetted(
     let (orphans, refused_events) =
         super::kind::vet_event_queue_consumers(tools.api, writer.lock(), environment, &orphans);
     refused.extend(refused_events);
+    // #4680: an event queue holding (or maybe holding) events is kept unless `--prune-backlog`.
+    let (orphans, refused_backlog, backlog_notes) =
+        super::kind::vet_event_queue_backlog(tools.api, environment, &orphans, prune_backlog);
+    refused.extend(refused_backlog);
+    for note in &backlog_notes {
+        emsg!("bynk: {note}");
+    }
     for why in &refused {
         emsg!("bynk: error: not pruned: {why}");
     }
@@ -1247,8 +1269,11 @@ mod tests {
             &mut LedgerWriter::new(&mut lock, &path),
             "default",
             &orphans,
-            true,
-            false,
+            PruneAsk {
+                yes: true,
+                force: false,
+                backlog: false,
+            },
             Lives::default(),
         );
         assert!(result.is_err(), "a refused queue fails the run");

@@ -115,6 +115,25 @@ impl CloudflareApi for Recording {
         ))
     }
 
+    /// The reply `"absent"` finds no queue; otherwise `messages bytes` (an empty reply: nothing
+    /// waited).
+    fn queue_backlog(
+        &self,
+        name: &str,
+    ) -> Result<Option<crate::cloudflare::rest::queues::Backlog>, CloudflareError> {
+        let reply = self.rest(Op::QueueBacklog { name })?;
+        if reply.trim() == "absent" {
+            return Ok(None);
+        }
+        let mut numbers = reply
+            .split_whitespace()
+            .map(|w| w.parse::<f64>().unwrap_or(0.0));
+        Ok(Some(crate::cloudflare::rest::queues::Backlog {
+            messages: numbers.next().unwrap_or(0.0),
+            bytes: numbers.next().unwrap_or(0.0),
+        }))
+    }
+
     /// A reply of `Ok` deletes; the reply `"absent"` finds no queue to delete. `detach` is the
     /// real account's to check ([`super::Account`]); the fake logs only the delete.
     fn queue_delete(

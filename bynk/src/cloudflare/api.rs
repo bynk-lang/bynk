@@ -30,6 +30,14 @@ pub(crate) trait CloudflareApi {
         &self,
         name: &str,
     ) -> Result<Option<Vec<super::rest::queues::Consumer>>, CloudflareError>;
+    /// #4680: the most the queue `name` averaged waiting in any minute of the last
+    /// [`super::rest::queues::BACKLOG_WINDOW_MINUTES`] (GraphQL `queueBacklogAdaptiveGroups`):
+    /// `None` when the account has no queue of that name. Approximate, and it lags, so it is a
+    /// guard and not a count. Any failure to read it is an error, never "nothing waiting".
+    fn queue_backlog(
+        &self,
+        name: &str,
+    ) -> Result<Option<super::rest::queues::Backlog>, CloudflareError>;
     /// Delete the queue `name`, found by name and deleted by id (REST, `DELETE /queues/{id}`):
     /// `false` when the account has no queue of that name, so nothing was deleted. Its consumers
     /// are removed first (Cloudflare refuses to delete a consumed queue, `11005`), but only when
@@ -219,6 +227,10 @@ pub(crate) enum Op<'a> {
         name: &'a str,
     },
     #[cfg(test)]
+    QueueBacklog {
+        name: &'a str,
+    },
+    #[cfg(test)]
     QueueDelete {
         name: &'a str,
     },
@@ -327,6 +339,8 @@ impl Op<'_> {
             Op::QueueDelete { name } => words(&["queues", "delete", name]),
             #[cfg(test)]
             Op::QueueConsumers { name } => words(&["queues", "consumers", name]),
+            #[cfg(test)]
+            Op::QueueBacklog { name } => words(&["queues", "backlog", name]),
             // KV's lines are the wrangler calls it made before 1D.4a, kept for the fake's log.
             #[cfg(test)]
             Op::KvCreate { title } => words(&["kv", "namespace", "create", title]),
@@ -479,6 +493,7 @@ impl Op<'_> {
             | Op::EventQueueCreate { .. }
             | Op::QueueInfo { .. }
             | Op::QueueConsumers { .. }
+            | Op::QueueBacklog { .. }
             | Op::QueueDelete { .. } => {
                 return None;
             }

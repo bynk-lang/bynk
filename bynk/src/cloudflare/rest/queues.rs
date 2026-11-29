@@ -107,6 +107,69 @@ pub(crate) fn create_event_queue(name: &str) -> Request {
     }
 }
 
+/// #4680: how far back an orphaned event queue's backlog is read, in minutes. The dataset is a
+/// per-minute average that lags (live check L6.3), so the window is wide and the answer is
+/// approximate: a guard, not a count.
+pub(crate) const BACKLOG_WINDOW_MINUTES: u32 = 30;
+
+/// The most messages and bytes any minute of the window averaged waiting in a queue.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Backlog {
+    pub(crate) messages: f64,
+    pub(crate) bytes: f64,
+}
+
+impl Backlog {
+    /// Whether anything waited: any average above zero counts, however small.
+    pub(crate) fn any(self) -> bool {
+        self.messages > 0.0 || self.bytes > 0.0
+    }
+
+    /// `~3 messages, 21 bytes`, rounded up so a fraction never reads as nothing.
+    pub(crate) fn shown(self) -> String {
+        let n = self.messages.ceil() as u64;
+        format!(
+            "~{n} message{}, {} byte{}",
+            if n == 1 { "" } else { "s" },
+            self.bytes.ceil() as u64,
+            if self.bytes.ceil() as u64 == 1 {
+                ""
+            } else {
+                "s"
+            },
+        )
+    }
+}
+
+/// The GraphQL query for a queue's backlog, one row per minute of `[since, until]` (RFC 3339).
+pub(crate) const BACKLOG_QUERY: &str = "query($account: String!, $queue: String!, $since: Time!, $until: Time!) { viewer { accounts(filter: {accountTag: $account}) { queueBacklogAdaptiveGroups(limit: 100, filter: {queueId: $queue, datetimeMinute_geq: $since, datetimeMinute_leq: $until}, orderBy: [datetimeMinute_DESC]) { dimensions { datetimeMinute } avg { messages bytes } } } } }";
+
+/// The query's variables.
+pub(crate) fn backlog_variables(
+    account: &str,
+    queue_id: &str,
+    since: &str,
+    until: &str,
+) -> serde_json::Value {
+    serde_json::json!({ "account": account, "queue": queue_id, "since": since, "until": until })
+}
+
+/// The window's backlog from the answer; `None` when the answer does not have the shape asked
+/// for (no `viewer.accounts[0]`, or a row without numbers), which the caller fails closed on. No
+/// rows is `Some` of nothing waiting: a queue that is idle has no row.
+pub(crate) fn backlog(body: &serde_json::Value) -> Option<Backlog> {
+    let rows = body["data"]["viewer"]["accounts"][0]["queueBacklogAdaptiveGroups"].as_array()?;
+    let mut worst = Backlog {
+        messages: 0.0,
+        bytes: 0.0,
+    };
+    for row in rows {
+        worst.messages = worst.messages.max(row["avg"]["messages"].as_f64()?);
+        worst.bytes = worst.bytes.max(row["avg"]["bytes"].as_f64()?);
+    }
+    Some(worst)
+}
+
 /// `GET /queues/{queue_id}/consumers`: the queue's consumers, for an id that [`is_queue_id`].
 ///
 /// #4601: a queue a Worker consumes cannot be deleted (400 `11005`), and the Worker cannot be
@@ -287,6 +350,40 @@ mod tests {
         assert_eq!(found(&page, "jobs"), Some((Some("q2".to_string()), 2)));
         assert_eq!(found(&page, "job"), Some((None, 2)));
         assert_eq!(found(&serde_json::json!({"result": null}), "jobs"), None);
+    }
+
+    /// #4680: the window's worst minute, over the shape L6.3 recorded; no rows is nothing
+    /// waiting, and an answer without the shape is `None` (the caller fails closed).
+    #[test]
+    fn the_backlog_is_the_worst_minute_of_the_window() {
+        let rows = |groups: serde_json::Value| {
+            serde_json::json!({"data": {"viewer": {"accounts": [
+                {"queueBacklogAdaptiveGroups": groups}
+            ]}}})
+        };
+        let body = rows(serde_json::json!([
+            {"dimensions": {"datetimeMinute": "t1"}, "avg": {"messages": 0.5, "bytes": 3.0}},
+            {"dimensions": {"datetimeMinute": "t2"}, "avg": {"messages": 3.0, "bytes": 21.0}},
+        ]));
+        let backlog = backlog(&body).unwrap();
+        assert_eq!((backlog.messages, backlog.bytes), (3.0, 21.0));
+        assert_eq!(backlog.shown(), "~3 messages, 21 bytes");
+        assert!(backlog.any());
+        let idle = super::backlog(&rows(serde_json::json!([]))).unwrap();
+        assert!(!idle.any());
+        let fraction = super::backlog(&rows(serde_json::json!([
+            {"avg": {"messages": 0.25, "bytes": 2.0}}
+        ])))
+        .unwrap();
+        assert!(fraction.any(), "a fraction is still a backlog");
+        assert_eq!(fraction.shown(), "~1 message, 2 bytes");
+        for bad in [
+            serde_json::json!({}),
+            serde_json::json!({"data": {"viewer": {"accounts": []}}}),
+            rows(serde_json::json!([{"avg": {"messages": "x"}}])),
+        ] {
+            assert!(super::backlog(&bad).is_none(), "{bad}");
+        }
     }
 
     #[test]

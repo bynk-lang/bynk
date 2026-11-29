@@ -257,6 +257,34 @@ impl CloudflareApi for Account<'_> {
         }
     }
 
+    fn queue_backlog(&self, name: &str) -> Result<Option<rest::queues::Backlog>, CloudflareError> {
+        let Some(id) = self.queue_id(name)? else {
+            return Ok(None);
+        };
+        let rest = self.rest(Purpose::Analytics)?;
+        let until = time::OffsetDateTime::now_utc();
+        let since =
+            until - time::Duration::minutes(i64::from(rest::queues::BACKLOG_WINDOW_MINUTES));
+        let stamp = |t: time::OffsetDateTime| {
+            format!(
+                "{:04}-{:02}-{:02}T{:02}:{:02}:00Z",
+                t.year(),
+                u8::from(t.month()),
+                t.day(),
+                t.hour(),
+                t.minute()
+            )
+        };
+        let variables =
+            rest::queues::backlog_variables(rest.account(), &id, &stamp(since), &stamp(until));
+        let body = rest.graphql(rest::queues::BACKLOG_QUERY, &variables)?;
+        rest::queues::backlog(&body).map(Some).ok_or_else(|| {
+            CloudflareError::Other(format!(
+                "the backlog of the queue `{name}` was not in the answer to the analytics query"
+            ))
+        })
+    }
+
     fn queue_delete(&self, name: &str, detach: &BTreeSet<String>) -> Result<bool, CloudflareError> {
         let Some(id) = self.queue_id(name)? else {
             return Ok(false);
