@@ -2,7 +2,7 @@
 // commons t.page
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
-import { __bynkJsonForHtml } from "../__bynk_runtime/text.js";
+import { __bynkJsonForHtml } from "../__bynk_runtime/html.js";
 import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js";
 
 import { Html, escapeText } from "../bynk/html.js";
