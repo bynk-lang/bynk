@@ -62,8 +62,9 @@ fn written_html_form(e: &Expr, parts: &[InterpPart]) -> Option<String> {
 }
 
 /// `text` (the source of a fragment starting at byte `origin` of `source`) with the expression of
-/// each hole replaced by its formatted form. A hole whose formatted form spans lines, or whose
-/// place in the source cannot be found exactly, is left as written, so this can only ever tidy.
+/// each hole replaced by its formatted form. If any hole is written over several lines (where a
+/// comment could sit that the expression does not keep), formats to several lines, or cannot be
+/// found exactly in the source, the whole fragment is left as written, so this can only ever tidy.
 fn with_formatted_holes(source: &str, origin: usize, text: &str, parts: &[InterpPart]) -> String {
     let mut out = String::new();
     let mut at = 0;
@@ -87,7 +88,11 @@ fn with_formatted_holes(source: &str, origin: usize, text: &str, parts: &[Interp
             return text.to_string();
         }
         let formatted = expr_with_prec(hole, 0);
-        if formatted.contains('\n') || source.get(hole.span.range()).is_none() {
+        if formatted.contains('\n')
+            || source
+                .get(hole.span.range())
+                .is_none_or(|w| w.contains('\n'))
+        {
             return text.to_string();
         }
         out.push_str(&text[at..before.len()]);
