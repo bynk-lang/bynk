@@ -104,8 +104,9 @@ pub(super) struct HttpRoute {
     /// #3916: the route answers its errors as RFC 9457 problem details — its
     /// `@errors(format:)`, else the service's `errors { }`.
     pub(super) error_problem: bool,
-    /// #3926: the route's `@rateLimit`, asked of the limiter before anything else.
-    pub(super) rate_limit: Option<bynk_check::http_rate_limit::RateLimitRoute>,
+    /// #3926: the route's `@rateLimit`s, asked of the limiter before anything else is read; #4614: one
+    /// counted by address and one counted by verified caller.
+    pub(super) rate_limits: bynk_check::http_rate_limit::RouteRateLimits,
     /// #2854: the fields of the handler's typed `query` record, as the runtime's
     /// `queryObject` reads them off the query string: `(name, wire kind, list)`.
     /// `None` when the route has no typed `query` (a raw `RequestQuery` is not
@@ -1338,41 +1339,51 @@ pub(super) fn emit_http_route_dispatch(
 fn rate_limit_guards(
     route: &HttpRoute,
     method_key: &str,
-    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
+    sites: (Option<&str>, Option<&str>, Rejection),
 ) -> (Vec<TsStmt>, Option<usize>) {
-    use bynk_check::http_rate_limit::RateLimitKey;
-    let Some(limit) = route.rate_limit.as_ref() else {
-        return (Vec::new(), None);
-    };
     let mut out: Vec<TsStmt> = Vec::new();
-    let mut refusal_at = None;
-    let allowed = match limit.key {
-        RateLimitKey::ClientIp => call(
+    // #4614: the limit counted by address is asked first of all, before the actor is verified, so
+    // a flood of bad credentials costs a counter and a `429`; the limit counted by caller follows
+    // the verification. Each refuses with its own limiter's `Retry-After`.
+    if let Some(limit) = route.rate_limits.client_ip.as_ref() {
+        let allowed = call(
             ident("__rateLimitAllows"),
             vec![
                 member(ident("env"), limit.binding.clone()),
                 ident("request"),
             ],
-        ),
-        RateLimitKey::Identity => {
-            out.push(const_(
-                "__v",
-                await_expr(call(
-                    member(ident("surface"), format!("{method_key}__verify")),
-                    vec![ident("request")],
-                )),
-            ));
-            refusal_at = Some(out.len());
-            call(
-                ident("__rateLimitAllowsKey"),
-                vec![
-                    member(ident("env"), limit.binding.clone()),
-                    member(member(ident("__v"), "value"), "key"),
-                ],
-            )
-        }
+        );
+        out.push(rate_limit_refusal(allowed, limit.period_secs, sites));
+    }
+    let Some(limit) = route.rate_limits.identity.as_ref() else {
+        return (out, None);
     };
-    out.push(if_(
+    out.push(const_(
+        "__v",
+        await_expr(call(
+            member(ident("surface"), format!("{method_key}__verify")),
+            vec![ident("request")],
+        )),
+    ));
+    let refusal_at = Some(out.len());
+    let allowed = call(
+        ident("__rateLimitAllowsKey"),
+        vec![
+            member(ident("env"), limit.binding.clone()),
+            member(member(ident("__v"), "value"), "key"),
+        ],
+    );
+    out.push(rate_limit_refusal(allowed, limit.period_secs, sites));
+    (out, refusal_at)
+}
+
+/// `if (!(await allowed)) return <429>`, stamped as the route's other synthesised rejections are.
+fn rate_limit_refusal(
+    allowed: TsExpr,
+    period_secs: i64,
+    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
+) -> TsStmt {
+    if_(
         TsExpr::Unary {
             op: bynk_ts::TsUnaryOp::Not,
             expr: Box::new(await_expr(allowed)),
@@ -1380,14 +1391,13 @@ fn rate_limit_guards(
         block(vec![return_(Some(stamp_rejection(
             call(
                 ident("__rateLimitedResponse"),
-                vec![num_lit(limit.period_secs.to_string())],
+                vec![num_lit(period_secs.to_string())],
             ),
             cors_const,
             security_const,
             rejected,
         )))]),
-    ));
-    (out, refusal_at)
+    )
 }
 
 /// The statements that return a route's finished response: on a `GET` route a `HEAD` answers the
@@ -1863,7 +1873,7 @@ pub(super) fn collect_http_routes(
                     signature: bynk_check::actors::signature_seam_for(h, &table.actors),
                     path_kinds,
                     challenges: route_challenges(h, table, context),
-                    rate_limit: bynk_check::http_rate_limit::route_rate_limit(h, table),
+                    rate_limits: bynk_check::http_rate_limit::route_rate_limits(h, table),
                     // v0.52: a multi-actor sum handler's wrapper owns the whole
                     // boundary (raw read, first-wins resolution, body parse), so
                     // the entry just passes `request` and skips the body parse.

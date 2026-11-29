@@ -754,9 +754,13 @@ fn inject_firstparty(parsed: &mut Vec<ParsedFile>, errors: &mut ErrorSink) -> In
     static CACHES: [OnceLock<Result<ParsedFile, Vec<CompileError>>>; N] =
         [const { OnceLock::new() }; N];
     let reaches = |pf: &ParsedFile, unit: &firstparty::Unit| match unit.kind {
-        firstparty::UnitKind::Adapter => {
-            pf.consumes().iter().any(|c| c.target.joined() == unit.name)
-        }
+        // #4644: a suite file's own `consumes` reaches a unit too (a `system` suite that builds an
+        // `EventEnvelope` consumes `bynk` without the context under test doing so).
+        firstparty::UnitKind::Adapter => pf
+            .consumes()
+            .iter()
+            .chain(pf.test().iter().flat_map(|t| t.consumes.iter()))
+            .any(|c| c.target.joined() == unit.name),
         firstparty::UnitKind::Commons => pf.uses().iter().any(|u| u.target.joined() == unit.name),
     };
     let mut reached: Vec<Option<Option<ParsedFile>>> = vec![None; N];

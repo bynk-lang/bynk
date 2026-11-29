@@ -1,0 +1,100 @@
+// #4614: the order of the two limits, through the real Worker. The address limit (4 every 10 seconds,
+// every request here counts as one address) is asked first of all, then the key is verified, then the
+// caller limit (2 a minute per key holder, a different window, so each
+// `429` says which limiter refused it by the `Retry-After` it reports) is asked. A `Malformed` key is refused before any lookup,
+// so a `429` for one can only come from the address limit asking first.
+suite shop.api as system {
+	case "a good key under both limits is admitted" {
+		let a <- api.POST("/usage", Wire("\"x\"")) by Client("acct-1")
+		expect a is Handled(Ok("usage for acct-1"))
+	}
+
+	case "a bad key under the address limit is refused 401, and spends no caller budget" {
+		let f1 <- api.POST("/usage", Wire("\"x\"")) by Forged
+		let f2 <- api.POST("/usage", Wire("\"x\"")) by Forged
+		expect f1 is Rejected(Unauthorized)
+		expect f2 is Rejected(Unauthorized)
+		let a <- api.POST("/usage", Wire("\"x\"")) by Client("acct-2")
+		let b <- api.POST("/usage", Wire("\"x\"")) by Client("acct-2")
+		expect a is Handled(Ok("usage for acct-2"))
+		expect b is Handled(Ok("usage for acct-2"))
+	}
+
+	case "a bad key over the address limit is refused 429, not 401: the limit is asked before the key is verified" {
+		let f1 <- api.POST("/usage", Wire("\"x\"")) by Malformed
+		let f2 <- api.POST("/usage", Wire("\"x\"")) by Malformed
+		let f3 <- api.POST("/usage", Wire("\"x\"")) by Malformed
+		let f4 <- api.POST("/usage", Wire("\"x\"")) by Malformed
+		let f5 <- api.POST("/usage", Wire("\"x\"")) by Malformed
+		expect f4 is Rejected(Unauthorized)
+		expect f5 is Rejected(RateLimited("too many requests: try again in 10 seconds"))
+	}
+
+	case "a good key over the caller limit is refused 429 while the address limit holds" {
+		let a <- api.POST("/usage", Wire("\"x\"")) by Client("acct-3")
+		let b <- api.POST("/usage", Wire("\"x\"")) by Client("acct-3")
+		let c <- api.POST("/usage", Wire("\"x\"")) by Client("acct-3")
+		expect b is Handled(Ok("usage for acct-3"))
+		expect c is Rejected(RateLimited("too many requests: try again in 60 seconds"))
+	}
+
+	case "a good key over the address limit is refused 429 too, whoever holds it" {
+		let a <- api.POST("/usage", Wire("\"x\"")) by Client("acct-4")
+		let b <- api.POST("/usage", Wire("\"x\"")) by Client("acct-5")
+		let c <- api.POST("/usage", Wire("\"x\"")) by Client("acct-6")
+		let d <- api.POST("/usage", Wire("\"x\"")) by Client("acct-7")
+		let e <- api.POST("/usage", Wire("\"x\"")) by Client("acct-8")
+		expect d is Handled(Ok("usage for acct-7"))
+		expect e is Rejected(RateLimited("too many requests: try again in 10 seconds"))
+	}
+
+	case "two key holders count separately by caller" {
+		let a <- api.POST("/usage", Wire("\"x\"")) by Client("acct-9")
+		let b <- api.POST("/usage", Wire("\"x\"")) by Client("acct-9")
+		let other <- api.POST("/usage", Wire("\"x\"")) by Client("acct-10")
+		expect other is Handled(Ok("usage for acct-10"))
+	}
+
+	case "the order of the annotations does not change the order they run in" {
+		let f1 <- api.POST("/reports", Wire("\"x\"")) by Malformed
+		let f2 <- api.POST("/reports", Wire("\"x\"")) by Malformed
+		let f3 <- api.POST("/reports", Wire("\"x\"")) by Malformed
+		let f4 <- api.POST("/reports", Wire("\"x\"")) by Malformed
+		let f5 <- api.POST("/reports", Wire("\"x\"")) by Malformed
+		expect f1 is Rejected(Unauthorized)
+		expect f5 is Rejected(RateLimited("too many requests: try again in 10 seconds"))
+		advance Clock by 10.seconds
+		let a <- api.POST("/reports", Wire("\"x\"")) by Client("acct-12")
+		let b <- api.POST("/reports", Wire("\"x\"")) by Client("acct-12")
+		let c <- api.POST("/reports", Wire("\"x\"")) by Client("acct-12")
+		expect b is Handled(Ok("report for acct-12"))
+		expect c is Rejected(RateLimited("too many requests: try again in 60 seconds"))
+	}
+
+	case "each limiter keeps its own window" {
+		let a <- api.POST("/usage", Wire("\"x\"")) by Client("acct-13")
+		let b <- api.POST("/usage", Wire("\"x\"")) by Client("acct-13")
+		let c <- api.POST("/usage", Wire("\"x\"")) by Client("acct-13")
+		expect c is Rejected(RateLimited("too many requests: try again in 60 seconds"))
+		advance Clock by 10.seconds
+		let other <- api.POST("/usage", Wire("\"x\"")) by Client("acct-14")
+		let same <- api.POST("/usage", Wire("\"x\"")) by Client("acct-13")
+		expect other is Handled(Ok("usage for acct-14"))
+		expect same is Rejected(RateLimited("too many requests: try again in 60 seconds"))
+		advance Clock by 50.seconds
+		let again <- api.POST("/usage", Wire("\"x\"")) by Client("acct-13")
+		expect again is Handled(Ok("usage for acct-13"))
+	}
+
+	case "the address window recovers on its own" {
+		let f1 <- api.POST("/usage", Wire("\"x\"")) by Malformed
+		let f2 <- api.POST("/usage", Wire("\"x\"")) by Malformed
+		let f3 <- api.POST("/usage", Wire("\"x\"")) by Malformed
+		let f4 <- api.POST("/usage", Wire("\"x\"")) by Malformed
+		let f5 <- api.POST("/usage", Wire("\"x\"")) by Malformed
+		expect f5 is Rejected(RateLimited("too many requests: try again in 10 seconds"))
+		advance Clock by 10.seconds
+		let again <- api.POST("/usage", Wire("\"x\"")) by Malformed
+		expect again is Rejected(Unauthorized)
+	}
+}

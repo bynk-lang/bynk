@@ -432,7 +432,7 @@ fn check_rich(out: &str, base: &str) {
     // refused as a value, and nothing is sent.
     assert_eq!(
         line(out, "dots"),
-        r#"[{"kind":"Invalid","error":{"kind":"StructuralMismatch","path":"path.id","expected":"a path segment","actual":".."}},{"kind":"Invalid","error":{"kind":"StructuralMismatch","path":"path.id","expected":"a path segment","actual":"."}}]"#
+        r#"[{"kind":"Invalid","error":{"kind":"StructuralMismatch","path":"path.id","expected":"a path segment","actual":"an invalid path segment"}},{"kind":"Invalid","error":{"kind":"StructuralMismatch","path":"path.id","expected":"a path segment","actual":"an invalid path segment"}}]"#
     );
     // The boundary's own `400`, which the client did not foresee, is typed.
     let server_400 = line(out, "server-400");

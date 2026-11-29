@@ -3665,7 +3665,7 @@ fn check_method_call_inner(
         if let Some(op) = StaticOp::resolve(IntrinsicNs::Stream, &method.name) {
             ctx.callees.insert(expr_id, Callee::intrinsic(op));
         }
-        return check_stream_static(method, args, span, ctx);
+        return check_stream_static(method, args, span, expected, ctx);
     }
     // v0.20b: `insert`/`prepend` return their receiver's collection type —
     // propagate an expected collection type down the chain so

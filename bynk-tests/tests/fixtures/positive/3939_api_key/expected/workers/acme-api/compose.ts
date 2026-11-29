@@ -51,6 +51,21 @@ export function compose(env: Env) {
     async http_GET_usage(principal: any) {
       return handlers.api.http_GET_usage({ ...deps, ...principal });
     },
+    async http_GET_quota__verify(request: globalThis.Request): globalThis.Promise<{ tag: "Err"; error: any } | { tag: "Ok"; value: { key: string; principal: any } }> {
+      const __rawKey = __apiKeyCredentialOf(request, null);
+      if (__rawKey === null) return { tag: "Err", error: HttpResult.Unauthorized };
+      const __key = __parseApiKey(__rawKey, "acme");
+      if (__key === null) return { tag: "Err", error: HttpResult.Unauthorized };
+      const __digests = await __apiKeyDigests(await __loadApiKeyPeppers({ secret: (env as unknown as globalThis.Record<string, unknown>)["CLIENT_KEY_PEPPER"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["CLIENT_KEY_PEPPER"] }, { secret: "CLIENT_KEY_PEPPER" }), __key.secret);
+      const __owner = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyDummyDigest(), deps);
+      if (__owner.tag !== "Some") return { tag: "Err", error: HttpResult.Unauthorized };
+      const __id = handlers.AccountId.of(String(__owner.value));
+      if (__id.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
+      return { tag: "Ok", value: { key: "identity:Client:".concat(globalThis.String(String(__id.value))), principal: { identity: __id.value } } };
+    },
+    async http_GET_quota(principal: any) {
+      return handlers.api.http_GET_quota({ ...deps, ...principal });
+    },
     async http_GET_auth_header(request: globalThis.Request, headers: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> }) {
       const __rawKey = __apiKeyCredentialOf(request, null);
       if (__rawKey === null) return HttpResult.Unauthorized;

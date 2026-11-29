@@ -180,7 +180,7 @@ manual redirect.
 
 | `kind` | When |
 |---|---|
-| `Invalid` | A value failed a refinement or did not fit its type, and **nothing was sent**. `error` is a `BoundaryError`, the one the server's `400` would carry. |
+| `Invalid` | A value failed a refinement or did not fit its type, and **nothing was sent**. `error` is a `BoundaryError`, the one the server's `400` would carry. Where the client refuses a header, a cookie or a path segment itself (a control character, a `;` in a cookie, a `..`), the error's `actual` names what was wrong (`an invalid header value`, `an invalid cookie value`, `an invalid path segment`) and never the value, which may be a token or a session, so the refusal is safe to log. |
 | `Transport` | `fetch` rejected: a network failure or an abort. `cause` is what it threw. |
 | `Unexpected` | The status is not one the route answers, or the body no longer decodes. The mark of a stale client. `status` and `text` are the response's; `error` says why a body did not decode. |
 
