@@ -382,6 +382,18 @@ pub(crate) struct Keys {
     pub(crate) foreign_keys: BTreeMap<(String, String), ForeignKey>,
 }
 
+/// #4697: the Workers a `--cancel-move` run pushes: the receivers of the move under way that moves
+/// the context it names. `None` for any other run.
+fn cancel_receivers(lock: &DeployLock, opts: &DeployOptions) -> Option<Vec<String>> {
+    let name = opts.cancel_move.as_ref()?;
+    let record = lock.open_moves(&opts.environment).iter().find(|r| {
+        r.moves
+            .iter()
+            .any(|m| crate::deploy::agent_move::is_named(&m.context, std::slice::from_ref(name)))
+    })?;
+    Some(record.moves.iter().map(|m| m.to_worker.clone()).collect())
+}
+
 /// I2 (#1971): each edge's key is decided over both its ends at once, so
 /// each Worker's `secret list` is asked here, before anything is pushed,
 /// and the per-context step reuses the answer. That covers every Worker
@@ -420,7 +432,14 @@ pub(crate) fn decide_keys(cx: &KeysCx<'_>, secret_source: &SecretSource) -> Resu
     let EdgeDecisions {
         keys: edge_keys,
         expired,
-    } = decide_edge_keys(&edges, &in_run, &listed, lock, opts, now_secs())?;
+    } = decide_edge_keys(
+        &edges,
+        &in_run,
+        &listed,
+        lock,
+        (opts, now_secs()),
+        cancel_receivers(lock, opts).as_deref(),
+    )?;
     // I3 (#1971): each foreign caller's secret, and (#3386) each `SignedCookie` actor's signing
     // key, on the context in the run that holds it. Only that end is ours, so a `--context` run
     // decides them too.
