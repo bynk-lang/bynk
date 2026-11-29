@@ -70,7 +70,7 @@ pub struct Deriver<'a> {
 
 impl Deriver<'_> {
     /// A reference to the definition of the named type.
-    pub fn component_ref(&self, name: &str) -> Value {
+    fn component_ref(&self, name: &str) -> Value {
         json!({ "$ref": format!("{}{}", self.ref_prefix, self.names.of(name)) })
     }
 
@@ -177,7 +177,7 @@ impl Deriver<'_> {
         Value::Object(s)
     }
 
-    pub fn inst_schema(&self, defs: &mut dyn Defs, key: &str) -> Value {
+    fn inst_schema(&self, defs: &mut dyn Defs, key: &str) -> Value {
         let Some(inst) = self
             .model
             .instantiations
@@ -292,7 +292,7 @@ impl Deriver<'_> {
 
 /// One sum variant: an object whose `kind` is the variant's name and whose
 /// payload fields sit beside it.
-pub fn variant_schema(discriminant: &str, name: &str, fields: Vec<(String, Value, bool)>) -> Value {
+fn variant_schema(discriminant: &str, name: &str, fields: Vec<(String, Value, bool)>) -> Value {
     let mut props = Map::new();
     props.insert(discriminant.to_string(), json!({ "const": name }));
     let mut required = vec![json!(discriminant)];
@@ -305,7 +305,7 @@ pub fn variant_schema(discriminant: &str, name: &str, fields: Vec<(String, Value
     json!({ "type": "object", "properties": props, "required": required })
 }
 
-pub fn base_schema(b: BaseType) -> Map<String, Value> {
+fn base_schema(b: BaseType) -> Map<String, Value> {
     let v = match b {
         BaseType::Int => json!({ "type": "integer" }),
         BaseType::Float => json!({ "type": "number" }),
@@ -330,7 +330,7 @@ pub fn base_schema(b: BaseType) -> Map<String, Value> {
 
 /// Apply `preds` to a schema (Decision A): the JSON Schema equivalent of each,
 /// the predicates as written in `x-bynk-refinements`, and a description.
-pub fn refine(s: &mut Map<String, Value>, preds: &[PredKind], flavour: Flavour) {
+fn refine(s: &mut Map<String, Value>, preds: &[PredKind], flavour: Flavour) {
     if preds.is_empty() {
         return;
     }
@@ -547,7 +547,7 @@ pub(crate) fn json_schema_pattern(literal: &str) -> Result<String, &'static str>
 }
 
 /// The predicate as written: `InRange(1, 100)`.
-pub fn render_pred(p: &PredKind) -> String {
+fn render_pred(p: &PredKind) -> String {
     match p {
         PredKind::Matches(re) => format!("Matches({re:?})"),
         PredKind::InRange(a, b) => format!("InRange({}, {})", a.value, b.value),
@@ -570,7 +570,7 @@ pub fn render_pred(p: &PredKind) -> String {
 /// The codec's own wording for the predicate's failure
 /// (`pred_condition_and_message`), so the prose matches what a rejected
 /// request says.
-pub fn pred_prose(p: &PredKind) -> String {
+fn pred_prose(p: &PredKind) -> String {
     match p {
         PredKind::Matches(re) => format!("must match `{re}`"),
         PredKind::InRange(a, b) => format!("must be in range [{}, {}]", a.value, b.value),
