@@ -16,6 +16,7 @@
 //! proposal lists as gated probes (response shapes, what a rollback restores).
 
 use super::facts::{FACTS_VAR, Facts};
+use super::move_apply::{commit_may_have_landed, step_name};
 use super::*;
 use crate::cloudflare::{CloudflareError, Rest};
 use crate::migrate::sweep::{Cloudflare as DoApi, SETTLING_MARGIN};
@@ -178,18 +179,20 @@ fn move_open_finding(lock: &DeployLock, environment: &str, worker: &str) -> Opti
             .any(|m| m.from_worker == worker || m.to_worker == worker)
     })?;
     let contexts: Vec<&str> = record.moves.iter().map(|m| m.context.as_str()).collect();
-    let step = serde_json::to_value(record.step)
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_string))
-        .unwrap_or_default();
+    let cancel = if commit_may_have_landed(record) {
+        ""
+    } else {
+        ", or cancel it with `--cancel-move`"
+    };
     Some(Finding::refused(
         "move",
         code::MOVE_OPEN,
         worker,
         format!(
-            "agent move `{}` ({}) is under way at step `{step}`; Cloudflare cannot roll a class back across a transfer. Finish the move with `bynk deploy`, or cancel it with `--cancel-move` while no commit may have landed",
+            "agent move `{}` ({}) is under way at step `{}`; Cloudflare cannot roll a class back across a transfer. Finish the move with `bynk deploy`{cancel}",
             record.move_id,
-            contexts.join(", ")
+            contexts.join(", "),
+            step_name(record.step)
         ),
     ))
 }
@@ -209,7 +212,9 @@ fn mid_move_phase(facts: &Facts) -> Option<(&str, &'static str)> {
 }
 
 /// #3565 (track §6, D10): a target from the middle of a move, or a live version from the middle
-/// of one the ledger has no record of (an abandoned move, or another checkout's). No `--accept-*`
+/// of one the ledger has no move under way for. That is the normal state of a source after its
+/// move finished (it is not pushed after its commit) and of a receiver after a cancel, as well as
+/// of an abandoned move or another checkout's: the refusal says so, and points forward. No `--accept-*`
 /// flag reaches this: rolling a source back across its commit would point its old code at the
 /// receiver's data and leave an empty namespace behind (S8).
 fn move_version_findings(c: &Case<'_>) -> Vec<Finding> {
@@ -236,7 +241,7 @@ fn move_version_findings(c: &Case<'_>) -> Vec<Finding> {
                 code::MOVE_VERSION,
                 c.worker,
                 format!(
-                    "the live version is the {phase} version of agent move `{id}`, and bynk.deploy.lock has no move under way: finish it with `bynk deploy` from the checkout whose bynk.deploy.lock records it"
+                    "the live version is the {phase} version of agent move `{id}`, and bynk.deploy.lock has no move under way: the move finished or was cancelled, or another checkout's bynk.deploy.lock records it. Rolling back from it could cross the move's transfer, and a source's old code would read the receiver's data; deploy forward instead, or move the context back with `--move-agent` (if the move is under way in another checkout, finish it there with `bynk deploy`)"
                 ),
             ));
         }
@@ -2685,7 +2690,9 @@ mod tests {
             assert_eq!(move_codes(&findings), ["bynk.revert.move_version"]);
             let f = findings.iter().find(|f| f.check == "move").unwrap();
             assert!(
-                f.detail.contains("bynk.deploy.lock has no move under way"),
+                f.detail.contains(
+                    "bynk.deploy.lock has no move under way: the move finished or was cancelled"
+                ) && f.detail.contains("deploy forward instead"),
                 "{}",
                 f.detail
             );
@@ -2695,6 +2702,47 @@ mod tests {
                 open_move(crate::deploy::ledger::MoveStep::Receiving),
             );
             assert!(move_codes(&fx.run()).is_empty());
+        }
+    }
+
+    /// After a move finishes, its source is not pushed again: its live version is still the
+    /// commit, with no move under way. Rolling it back to its version from before the move would
+    /// cross the commit (S8), so it is refused by the class set and as a mid-move version, and
+    /// the detail points forward, not at a move to finish.
+    #[test]
+    fn a_source_after_its_move_finished_is_refused_and_pointed_forward() {
+        let source_after = facts(|f| f.transfer = Some(transfer(2)));
+        let before = counter(None);
+        let findings = Fx::new(source_after, before).run();
+        let codes: Vec<_> = refusals(&findings).iter().filter_map(|f| f.code).collect();
+        assert!(codes.contains(&"bynk.revert.class_changed"), "{codes:?}");
+        assert_eq!(move_codes(&findings), ["bynk.revert.move_version"]);
+        let f = findings.iter().find(|f| f.check == "move").unwrap();
+        assert!(
+            f.detail.contains("the move finished or was cancelled")
+                && f.detail
+                    .contains("move the context back with `--move-agent`")
+                && !f.detail.starts_with("finish"),
+            "{}",
+            f.detail
+        );
+    }
+
+    /// Once a commit may have landed, the `move_open` refusal no longer offers a cancel, which
+    /// would be refused.
+    #[test]
+    fn the_move_open_refusal_offers_a_cancel_only_before_a_commit() {
+        use crate::deploy::ledger::MoveStep;
+        for (step, offered) in [
+            (MoveStep::Receiving, true),
+            (MoveStep::Received, true),
+            (MoveStep::Committing, false),
+            (MoveStep::GoingLive, false),
+        ] {
+            let mut lock = lock_with_shop();
+            lock.open_move("default", open_move(step));
+            let f = move_open_finding(&lock, "default", "shop").unwrap();
+            assert_eq!(f.detail.contains("--cancel-move"), offered, "{}", f.detail);
         }
     }
 
@@ -2717,7 +2765,7 @@ mod tests {
                 "code": "bynk.revert.move_open",
                 "subject": "shop",
                 "verdict": "refused",
-                "detail": "agent move `3f9c2a71` (shop.orders) is under way at step `committing`; Cloudflare cannot roll a class back across a transfer. Finish the move with `bynk deploy`, or cancel it with `--cancel-move` while no commit may have landed",
+                "detail": "agent move `3f9c2a71` (shop.orders) is under way at step `committing`; Cloudflare cannot roll a class back across a transfer. Finish the move with `bynk deploy`",
             })
         );
     }

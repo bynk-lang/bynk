@@ -5113,7 +5113,7 @@ bynk deploy   # finish the move first",
     },
     Explain {
         code: "bynk.revert.move_version",
-        blurb: "A version from the middle of an agent move, a receiver expecting a transfer, a source's commit or a cancelled receiver, is not a state to roll back to or from. Its deploy facts carry the move's `transfer`. Rolling a source back across its commit would point its old code at the receiver's data and leave an empty namespace behind, so no `--accept-*` flag overrides this refusal. When the live version is one, finish the move from the checkout whose deploy lock records it. A receiver's go-live version is after the move and is judged as usual. To undo a finished move, move the context back with `--move-agent`.",
+        blurb: "A version from the middle of an agent move, a receiver expecting a transfer, a source's commit or a cancelled receiver, is not a state to roll back to or from. Its deploy facts carry the move's `transfer`. Rolling a source back across its commit would point its old code at the receiver's data and leave an empty namespace behind, so no `--accept-*` flag overrides this refusal. A live version is one after a move finishes (its source is not pushed after the commit) or is cancelled, as well as when it was abandoned: deploy forward, or, if the move is under way in another checkout, finish it there. A receiver's go-live version is after the move and is judged as usual. To undo a finished move, move the context back with `--move-agent`.",
         example: "bynk revert --dry-run --worker core\n\
 \x20\x20move      core  refused: the target is the phase 1 (receive) version of agent move `3f9c2a71`\n\
 \n\
@@ -11245,7 +11245,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.revert.move_version",
-        "`bynk revert` refused because the target, or the live version with no move under way in `bynk.deploy.lock`, is a version from the middle of an agent move (a receive, commit or cancel phase); no `--accept-*` flag overrides it.",
+        "`bynk revert` refused because the target, or the live version with no move under way in `bynk.deploy.lock`, is a version from the middle of an agent move (a receive, commit or cancel phase), as a source is after its move finishes; deploy forward. No `--accept-*` flag overrides it.",
     ),
     d(
         "bynk.revert.secret_changed",

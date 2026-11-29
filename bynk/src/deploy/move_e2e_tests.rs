@@ -552,7 +552,7 @@ fn a_stopped_move_says_how_to_resume_it() {
     assert_eq!(
         lines[0],
         format!(
-            "bynk: the move `{id}` stopped at step `committing`; run `bynk deploy` to resume it (or `bynk deploy --cancel-move shop.orders` while no commit can have landed)"
+            "bynk: the move `{id}` stopped at step `committing`; run `bynk deploy` to resume it"
         )
     );
     assert_eq!(fx.deploy(false), ExitCode::SUCCESS);

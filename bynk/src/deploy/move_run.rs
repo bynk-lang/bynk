@@ -22,7 +22,8 @@ use super::agent_move::{AGENT_MOVE_REFUSED, MOVE_OPEN, Placed};
 use super::facts::{self, Facts, Transfer};
 use super::ledger::{AgentMoveEntry, AgentMoveRecord, DeployLock};
 use super::move_apply::{
-    MovePusher, MoveRun, MoveStop, Phase, PhasePush, fresh_move_id, now_rfc3339,
+    MovePusher, MoveRun, MoveStop, Phase, PhasePush, commit_may_have_landed, fresh_move_id,
+    now_rfc3339, step_name,
 };
 use super::move_sets::{MoveSet, Step};
 use super::*;
@@ -312,14 +313,17 @@ pub(crate) fn paused_lines(lock: &DeployLock, environment: &str) -> Vec<String> 
     lock.open_moves(environment)
         .iter()
         .map(|r| {
-            let step = serde_json::to_value(r.step)
-                .ok()
-                .and_then(|v| v.as_str().map(str::to_string))
-                .unwrap_or_default();
-            let context = r.moves.first().map_or("<context>", |m| m.context.as_str());
+            let cancel = match r.moves.first() {
+                Some(m) if !commit_may_have_landed(r) => format!(
+                    " (or `bynk deploy --cancel-move {}` to cancel it)",
+                    m.context
+                ),
+                _ => String::new(),
+            };
             format!(
-                "bynk: the move `{}` stopped at step `{step}`; run `bynk deploy` to resume it (or `bynk deploy --cancel-move {context}` while no commit can have landed)",
-                r.move_id
+                "bynk: the move `{}` stopped at step `{}`; run `bynk deploy` to resume it{cancel}",
+                r.move_id,
+                step_name(r.step)
             )
         })
         .collect()
