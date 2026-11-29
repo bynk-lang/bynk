@@ -41,6 +41,21 @@ fn written_string_form(e: &Expr, value: Option<&str>) -> Option<String> {
     written_literal(e.span, value)
 }
 
+/// The source text of the `html"…"` literal `e`, verbatim, with a multi-line one dedented as
+/// [`written_literal`] dedents any other. `None` when the source is not at hand.
+fn written_html_form(e: &Expr) -> Option<String> {
+    WRITTEN_SOURCE.with(|cell| {
+        let source = cell.borrow();
+        let text = source.as_deref()?.get(e.span.range())?;
+        let body = text.strip_prefix("html")?;
+        Some(if body.starts_with("\"\"\"") {
+            format!("html{}", dedent_multiline(body))
+        } else {
+            text.to_string()
+        })
+    })
+}
+
 /// [`written_string_form`] for a literal at `span` anywhere (an expression, a
 /// `Matches` argument, a message template).
 fn written_literal(span: Span, value: Option<&str>) -> Option<String> {
@@ -297,6 +312,29 @@ pub fn binop_prec(op: BinOp) -> u8 {
     }
 }
 
+/// An interpolated string, or with `html` (#3927, typed HTML) an `html"…"` fragment, as written: a
+/// fragment's markup is never reflowed, so the literal is as the author wrote it (a multi-line one
+/// dedented, as any other), and only a synthetic expression is rebuilt from its parts.
+fn interp_to_string(e: &Expr, parts: &[InterpPart], html: bool) -> String {
+    let written = if html {
+        written_html_form(e)
+    } else {
+        written_string_form(e, None)
+    };
+    if let Some(written) = written {
+        return written;
+    }
+    let mut out = String::from(if html { "html\"" } else { "\"" });
+    for part in parts {
+        match part {
+            InterpPart::Chunk(text) => out.push_str(&escape_string(text)),
+            InterpPart::Hole(hole) => out.push_str(&format!("\\({})", expr_with_prec(hole, 0))),
+        }
+    }
+    out.push('"');
+    out
+}
+
 pub fn expr_with_prec(e: &Expr, parent_prec: u8) -> String {
     match &e.kind {
         // v0.142 (ADR 0166): the stored lexeme verbatim — formatting must not
@@ -313,22 +351,9 @@ pub fn expr_with_prec(e: &Expr, parent_prec: u8) -> String {
         // v0.43: re-emit the interpolated string — chunks re-escaped, each
         // hole as `\(expr)`. Re-escaping a chunk's literal `\` to `\\` keeps a
         // source `\\(` (an escaped `\(`) round-tripping as text, not a hole.
-        ExprKind::InterpStr(parts) => {
-            if let Some(written) = written_string_form(e, None) {
-                return written;
-            }
-            let mut out = String::from("\"");
-            for part in parts {
-                match part {
-                    InterpPart::Chunk(text) => out.push_str(&escape_string(text)),
-                    InterpPart::Hole(hole) => {
-                        out.push_str(&format!("\\({})", expr_with_prec(hole, 0)));
-                    }
-                }
-            }
-            out.push('"');
-            out
-        }
+        ExprKind::InterpStr(parts) => interp_to_string(e, parts, false),
+        // #3927: an `html"…"` fragment's markup is never reflowed.
+        ExprKind::HtmlLit(parts) => interp_to_string(e, parts, true),
         ExprKind::BoolLit(b) => b.to_string(),
         ExprKind::UnitLit => "()".to_string(),
         ExprKind::Ident(id) => id.name.clone(),

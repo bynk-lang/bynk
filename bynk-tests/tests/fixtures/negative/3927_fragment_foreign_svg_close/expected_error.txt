@@ -1,0 +1,2 @@
+# exact
+bynk.template.foreign_unbalanced `</svg>` closes a `<svg>` this template

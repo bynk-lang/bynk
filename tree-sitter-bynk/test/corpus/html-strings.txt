@@ -1,0 +1,149 @@
+==========================
+an html fragment, with a hole and an escaped quote (#3927, slice 3)
+==========================
+
+commons app.page
+
+fn row(name: String, link: Href) -> Html {
+  html"<li><a href=\"\(link)\">\(name)</a></li>"
+}
+
+--------------------------
+
+(source_file
+  (commons_decl
+    (qualified_name
+      (identifier)
+      (identifier))
+    (fn_decl
+      (identifier)
+      (param
+        (identifier)
+        (base_type))
+      (param
+        (identifier)
+        (identifier))
+      (identifier)
+      (block
+        (html_string
+          (escape_sequence)
+          (string_interpolation
+            (identifier))
+          (escape_sequence)
+          (string_interpolation
+            (identifier)))))))
+
+==========================
+a multi-line html fragment
+==========================
+
+commons app.page
+
+fn card(title: String, body: Html) -> Html {
+  html"""
+  <section class="card">
+    <h2>\(title)</h2>
+    \(body)
+  </section>
+  """
+}
+
+--------------------------
+
+(source_file
+  (commons_decl
+    (qualified_name
+      (identifier)
+      (identifier))
+    (fn_decl
+      (identifier)
+      (param
+        (identifier)
+        (base_type))
+      (param
+        (identifier)
+        (identifier))
+      (identifier)
+      (block
+        (html_string
+          (string_body
+            (string_interpolation
+              (identifier))
+            (string_interpolation
+              (identifier))))))))
+
+==========================
+html is an identifier unless directly against its quote
+==========================
+
+commons app.page
+
+fn f(html: String) -> String {
+  html
+}
+
+fn g(html: String) -> Html {
+  Html.unsafe(html, "why")
+}
+
+--------------------------
+
+(source_file
+  (commons_decl
+    (qualified_name
+      (identifier)
+      (identifier))
+    (fn_decl
+      (identifier)
+      (param
+        (identifier)
+        (base_type))
+      (base_type)
+      (block
+        (identifier)))
+    (fn_decl
+      (identifier)
+      (param
+        (identifier)
+        (base_type))
+      (identifier)
+      (block
+        (method_call
+          (identifier)
+          (identifier)
+          (identifier)
+          (string_literal))))))
+
+==========================
+a fragment with no hole, and the html language tag on a plain string
+==========================
+
+commons app.page
+
+fn f() -> Html { html"<hr>" }
+
+fn g() -> String {
+  """html
+  <hr>
+  """
+}
+
+--------------------------
+
+(source_file
+  (commons_decl
+    (qualified_name
+      (identifier)
+      (identifier))
+    (fn_decl
+      (identifier)
+      (identifier)
+      (block
+        (html_string)))
+    (fn_decl
+      (identifier)
+      (base_type)
+      (block
+        (string_literal
+          (string_tag)
+          (string_body))))))

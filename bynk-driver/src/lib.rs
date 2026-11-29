@@ -46,6 +46,7 @@ pub mod test_runner;
 pub mod test_stream;
 pub mod tools;
 pub mod tsc_report;
+pub mod unsafe_html_cmd;
 
 pub use compile_cmd::{
     BuildArgs, CliPlatform, CliProfile, CliTarget, CompileArgs, EmitFormat, profile_contracts,

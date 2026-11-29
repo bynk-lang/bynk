@@ -2308,6 +2308,34 @@ mod tests {
     }
 
     #[test]
+    fn html_fragment_parses_into_parts() {
+        // #3927 (typed HTML, slice 3): `html"…"` splits into chunk / hole / chunk as a string
+        // does, but is an `HtmlLit`, even with no hole at all.
+        let c = parse_str(
+            "commons x\n\nfn f(name: String) -> Html {\n  html\"<b>\\(name)</b>\"\n}\n\nfn g() -> Html {\n  html\"<hr>\"\n}\n",
+        )
+        .unwrap();
+        let CommonsItem::Fn(f) = &c.items[0] else {
+            panic!("expected fn")
+        };
+        let ExprKind::HtmlLit(parts) = &f.body.tail.kind else {
+            panic!("expected HtmlLit, got {:?}", f.body.tail.kind)
+        };
+        assert_eq!(parts.len(), 3);
+        assert!(matches!(&parts[0], InterpPart::Chunk(s) if s == "<b>"));
+        assert!(
+            matches!(&parts[1], InterpPart::Hole(h) if matches!(&h.kind, ExprKind::Ident(id) if id.name == "name"))
+        );
+        assert!(matches!(&parts[2], InterpPart::Chunk(s) if s == "</b>"));
+        let CommonsItem::Fn(g) = &c.items[1] else {
+            panic!("expected fn")
+        };
+        assert!(
+            matches!(&g.body.tail.kind, ExprKind::HtmlLit(p) if matches!(p.as_slice(), [InterpPart::Chunk(s)] if s == "<hr>"))
+        );
+    }
+
+    #[test]
     fn interpolated_hole_parses_a_full_expression() {
         // A hole holds an arbitrary expression, not just an identifier.
         let c =

@@ -1,0 +1,2 @@
+# exact
+bynk.test.snapshot_not_codable	tests/t/page.bynk:3:12

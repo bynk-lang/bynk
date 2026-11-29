@@ -522,6 +522,7 @@ fn lower_tail_expr(e: &Expr, cx: &mut LowerCtx, async_tail: bool) -> Lowered {
         | ExprKind::DurationLit { .. }
         | ExprKind::StrLit(..)
         | ExprKind::InterpStr(..)
+        | ExprKind::HtmlLit(..)
         | ExprKind::BoolLit(..)
         | ExprKind::Ident(..)
         | ExprKind::Call { .. }

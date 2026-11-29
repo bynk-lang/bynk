@@ -1,0 +1,13 @@
+// #3927 (typed HTML, slice 3): `Html.unsafe` with a literal is a hint to write `html"…"`, with a
+// machine-applicable fix when the literal is a valid fragment, and none when it is not.
+commons t.page
+
+uses bynk.html
+
+fn saved() -> Html {
+	Html.unsafe("<p class=\"ok\">Saved</p>", "static markup")
+}
+
+fn open() -> Html {
+	Html.unsafe("<a href=\"/x\"", "a tag the next fragment closes")
+}

@@ -13,7 +13,11 @@ import { Url, format } from "./url.js";
  * `shell.fill(fields)`), and a template with no fields is one. `toString()` gives the markup
  * back, for a test or another kind of body. An `Html` is not data: it is not `Codable`, so it is
  * never decoded, stored or taken as a request parameter (`bynk.html.at_boundary`).
- * Experimental, behind `bynk.html.typed` in `[unstable] allow`.
+ * Make one with a `template`'s `fill`, an `html"…"` fragment (checked at compile time, each hole
+ * escaped for where it sits), `Html.text(s)`, `Html.join(xs)` or `Html.empty()`. Markup that is
+ * only known at run time goes in with `Html.unsafe(markup, "why it is trusted")`, which takes a
+ * literal reason and is the one escape hatch: `bynk check --unsafe-html` lists every use, in
+ * dependencies too. Experimental, behind `bynk.html.typed` in `[unstable] allow`.
  */
 export type Html = string & { readonly __brand: "Html" };
 
@@ -33,6 +37,26 @@ export const Html = {
    */
   toString(self: Html): string {
     return (self as string);
+  },
+  /**
+   * No markup at all: the `else` of an `if` that shows nothing, and the start of a fold.
+   */
+  empty(): Html {
+    return Html.unsafe("");
+  },
+  /**
+   * `s` as element text: `<`, `>` and `&` are escaped, so the markup it makes is only the text,
+   * whatever `s` holds. `Html.text("<b>")` shows the characters `<b>`.
+   */
+  text(s: string): Html {
+    return Html.unsafe(escapeText(s));
+  },
+  /**
+   * The markup of each of `xs`, one after the other: `Html.join(items.map(row))`. Each element
+   * is already `Html`, and a fragment ends in element text, so the join is as safe as its parts.
+   */
+  join(xs: readonly Html[]): Html {
+    return Html.unsafe(((xs).map((__x: Html) => ((h: Html) => (h as string))(__x))).join(""));
   },
 };
 

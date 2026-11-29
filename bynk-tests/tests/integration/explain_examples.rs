@@ -83,6 +83,10 @@ const WARNING_ONLY: &[(&str, &str)] = &[
         "a warning; `positive/4112_container_unbounded_instances` holds it with `expected_warnings.txt`, and `positive/4112_container_bounded_instances` holds the good cases",
     ),
     (
+        "bynk.html.unsafe_literal",
+        "a hint, which the positive-fixture gate leaves out; `tests/system/unsafe_html_listing.rs` holds it, with its fix",
+    ),
+    (
         "bynk.http.body_cap_defaulted",
         "a hint, which the positive-fixture gate leaves out; `tests/system/body_cap_hint.rs` holds it",
     ),

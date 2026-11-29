@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 3): `Html.unsafe`'s reason must be a literal, not a `const`
+commons t.page
+
+uses bynk.html
+
+const WHY: String = "trusted"
+
+fn show(s: String) -> Html {
+	Html.unsafe(s, WHY)
+}

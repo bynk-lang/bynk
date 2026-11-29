@@ -61,6 +61,9 @@ pub enum Kind {
     Srcset,
     /// C7: a code-loading attribute filled with anything but a whole asset.
     CodeLoadingNotAsset,
+    /// An `html"…"` fragment that ends outside the data state: inside a tag, an attribute, a
+    /// comment, or raw or RCDATA text, or after `<plaintext>` (§5.3).
+    FragmentUnclosed,
 }
 
 /// Where a refusal points: a byte offset in the input, or a hole.
@@ -350,6 +353,8 @@ struct Tok<'a> {
     state: State,
     tree: bool,
     tag: Tag,
+    /// An `html"…"` fragment, which must end in the data state (§5.3).
+    fragment: bool,
     /// The element whose end tag ends the current RCDATA, RAWTEXT or script data.
     raw: String,
     raw_at: usize,
@@ -392,6 +397,16 @@ impl<'a> Tok<'a> {
     fn refuse(&mut self, r: Refusal) {
         self.out.markup.push(r);
         self.failed = true;
+    }
+
+    /// The refusal kind of markup that ends before it is closed: in a fragment, it ends the
+    /// fragment outside the data state (§5.3), so what follows could continue it.
+    fn unterminated(&self) -> Kind {
+        if self.fragment {
+            Kind::FragmentUnclosed
+        } else {
+            Kind::Unsupported
+        }
     }
 
     fn refuse_at(&mut self, k: usize, code: Kind, message: impl Into<String>) {
@@ -539,6 +554,11 @@ impl<'a> Tok<'a> {
                     self.text.push_str("</");
                     self.i += 3;
                 }
+                None if self.fragment => self.refuse_at(
+                    start,
+                    Kind::FragmentUnclosed,
+                    "the fragment ends in `</`, which the text after it could turn into an end tag",
+                ),
                 None => {
                     self.text.push_str("</");
                     self.i += 2;
@@ -574,6 +594,11 @@ impl<'a> Tok<'a> {
                 self.text.push('<');
                 self.i += 2;
             }
+            None if self.fragment => self.refuse_at(
+                start,
+                Kind::FragmentUnclosed,
+                "the fragment ends in `<`, which the text after it could turn into a tag",
+            ),
             _ => {
                 self.charref = false;
                 self.text.push('<');
@@ -675,7 +700,7 @@ impl<'a> Tok<'a> {
                 } else {
                     self.refuse_at(
                         start,
-                        Kind::Unsupported,
+                        self.unterminated(),
                         "this comment is never closed with `-->`",
                     );
                 }
@@ -688,7 +713,7 @@ impl<'a> Tok<'a> {
         let Some(next) = self.scan_to(k, ">", "in a doctype", &mut data) else {
             self.refuse_at(
                 start,
-                Kind::Unsupported,
+                self.unterminated(),
                 "this doctype is never closed with `>`",
             );
             return;
@@ -719,7 +744,7 @@ impl<'a> Tok<'a> {
             }
             None => self.refuse_at(
                 k,
-                Kind::Unsupported,
+                self.unterminated(),
                 "this CDATA section is never closed with `]]>`",
             ),
         }
@@ -833,7 +858,7 @@ impl<'a> Tok<'a> {
                 Kind::Unsupported,
                 format!("`</{name}/` is not supported; write `</{name}>`"),
             ),
-            None => self.refuse_at(start, Kind::Unsupported, format!("the end tag `</{name}` is never closed")),
+            None => self.refuse_at(start, self.unterminated(), format!("the end tag `</{name}` is never closed")),
             Some(Unit::Char(c, _)) if c.is_ascii_alphanumeric() => self.refuse_at(
                 start,
                 Kind::Unsupported,
@@ -1229,6 +1254,14 @@ impl<'a> Tok<'a> {
                 self.open_raw(name, at, State::Rawtext)
             }
             "script" => self.open_raw(name, at, State::ScriptData),
+            "plaintext" if self.fragment => self.refuse(
+                Refusal::new(
+                    Kind::FragmentUnclosed,
+                    At::Offset(at),
+                    "`<plaintext>` never ends, so a fragment cannot contain it",
+                )
+                .note("everything after `<plaintext>` is text, to the end of the page; an `Html` value that opened it would swallow the page it is placed in"),
+            ),
             "plaintext" => {
                 self.flush_text();
                 self.state = State::Plaintext;
@@ -1347,6 +1380,13 @@ impl<'a> Tok<'a> {
                 if name == "noscript" {
                     self.refuse(Refusal::new(Kind::InRawText, At::Offset(self.raw_at), "this `<noscript>` is never closed")
                         .note("`<noscript>` is read differently with scripting on and off, so it must close in the same template or fragment"));
+                } else if self.fragment {
+                    self.refuse(unclosed(
+                        self.raw_at,
+                        &format!(
+                            "this `<{name}>` is never closed, so the fragment ends in its text"
+                        ),
+                    ));
                 } else {
                     self.refuse(Refusal::new(
                         Kind::Unsupported,
@@ -1354,6 +1394,10 @@ impl<'a> Tok<'a> {
                         format!("this `<{name}>` is never closed"),
                     ));
                 }
+                return;
+            }
+            _ if self.fragment => {
+                self.refuse(unclosed(end, "the fragment ends inside a tag, an attribute, a comment or a character reference"));
                 return;
             }
             _ => {
@@ -1389,18 +1433,32 @@ impl<'a> Tok<'a> {
 }
 
 /// Tokenise `units` from the data state with the tree builder's effects
-/// modelled: a template or a fragment.
+/// modelled: a template.
 pub fn analyse(units: &[Unit]) -> Analysis {
-    run(units, Initial::Data, true)
+    run(units, Initial::Data, true, false)
+}
+
+/// [`analyse`] for an `html"…"` fragment, which starts in element text and must end there, so
+/// an `Html` value can never leave the page it is placed in inside a tag, an attribute, a
+/// comment or raw text (§5.3).
+pub fn analyse_fragment(units: &[Unit]) -> Analysis {
+    run(units, Initial::Data, true, true)
+}
+
+/// A fragment that ends outside the data state.
+fn unclosed(at: usize, message: &str) -> Refusal {
+    Refusal::new(Kind::FragmentUnclosed, At::Offset(at), message).note(
+        "a fragment starts in element text and ends there, so that wherever it is placed it cannot change how the markup around it is read",
+    )
 }
 
 /// Tokenise `units` from `initial` with no tree builder, as the conformance
 /// corpus tests the tokeniser on its own.
 pub fn tokenise(units: &[Unit], initial: Initial) -> Analysis {
-    run(units, initial, false)
+    run(units, initial, false, false)
 }
 
-fn run(units: &[Unit], initial: Initial, tree: bool) -> Analysis {
+fn run(units: &[Unit], initial: Initial, tree: bool, fragment: bool) -> Analysis {
     let (state, raw) = match initial {
         Initial::Data => (State::Data, String::new()),
         Initial::Rcdata(n) => (State::Rcdata, n),
@@ -1413,6 +1471,7 @@ fn run(units: &[Unit], initial: Initial, tree: bool) -> Analysis {
         i: 0,
         state,
         tree,
+        fragment,
         tag: Tag::default(),
         raw,
         raw_at: 0,

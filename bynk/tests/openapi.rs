@@ -1159,6 +1159,59 @@ service api from http {
     );
 }
 
+/// #3939 (slice 5, track §11): a route guarded by one `ApiKey` actor documents the key as an `http`
+/// `bearer` scheme whose `bearerFormat` names the prefix (the default `Authorization` form), or as an
+/// `apiKey` in the named header, and lists the `401`. Pinned as a golden.
+#[test]
+fn an_api_key_route_documents_the_default_and_the_named_header_forms() {
+    let dir = scratch("single-api-key");
+    write(
+        &dir.join("bynk.toml"),
+        "[project]\nname = \"p\"\n\n[unstable]\nallow = [\"bynk.actor.ApiKey\", \"bynk.cloudflare.RateLimit\"]\n",
+    );
+    write(
+        &dir.join("src/p.bynk"),
+        r#"context p
+
+consumes bynk.cloudflare { RateLimit }
+
+type UserId = String where NonEmpty
+
+actor Client { auth = ApiKey(secret = "CLIENT_KEY_PEPPER", prefix = "acme"), identity = UserId }
+actor Robot { auth = ApiKey(secret = "ROBOT_KEY_PEPPER", prefix = "beta", header = "X-Api-Key"), identity = UserId }
+
+capability PerIp = RateLimit @limit(1000) @period(60.seconds)
+
+service api from http {
+  @rateLimit(PerIp, key: clientIp)
+  on GET("/me") () -> Effect[HttpResult[String]] by Client {
+    Ok("ok")
+  }
+
+  @rateLimit(PerIp, key: clientIp)
+  on GET("/robot") () -> Effect[HttpResult[String]] by Robot {
+    Ok("ok")
+  }
+}
+"#,
+    );
+    let d = doc(&dir, &[]);
+    assert_valid(&d);
+    let me = &d["paths"]["/me"]["get"];
+    assert_eq!(me["security"], serde_json::json!([{ "Client": [] }]));
+    assert!(me["responses"]["401"].is_object());
+    let robot = &d["paths"]["/robot"]["get"];
+    assert_eq!(robot["security"], serde_json::json!([{ "Robot": [] }]));
+    assert!(robot["responses"]["401"].is_object());
+    let schemes = &d["components"]["securitySchemes"];
+    assert_eq!(schemes["Client"]["type"], "http");
+    assert_eq!(schemes["Client"]["scheme"], "bearer");
+    assert_eq!(schemes["Robot"]["type"], "apiKey");
+    assert_eq!(schemes["Robot"]["in"], "header");
+    assert_eq!(schemes["Robot"]["name"], "X-Api-Key");
+    golden("openapi-api-key.json", &pretty(&d));
+}
+
 /// #3936: a sum with an open member (`Visitor`) never refuses, so it documents neither the `401`
 /// nor the cookie arm's `403`.
 #[test]

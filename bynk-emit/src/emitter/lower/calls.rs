@@ -117,6 +117,16 @@ pub(super) fn lower_method_call(e: &Expr, cx: &mut LowerCtx) -> Lowered {
     if let Some(built) = lower_d1_peek_call(e, cx) {
         return pre.finish(built);
     }
+    // #3927: `Html.unsafe(markup, reason)` is its markup; the reason is for review.
+    if let Some(Callee::HtmlUnsafe(_)) = cx.commons().callees.get(&e.id)
+        && let [markup, _reason] = args.as_slice()
+    {
+        let markup = pre.lower_node(markup, cx);
+        return pre.finish(bynk_ts::TsExpr::As {
+            expr: Box::new(markup),
+            ty: bynk_ts::TsType::named("Html"),
+        });
+    }
     // #3927: `shell.fill(fields)` calls the template's function.
     if let Some(Callee::TemplateFill { template }) = cx.commons().callees.get(&e.id).cloned()
         && let [fields] = args.as_slice()

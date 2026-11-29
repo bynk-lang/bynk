@@ -834,3 +834,100 @@ fn route_path(function: &str) -> String {
         other => other.to_string(),
     }
 }
+
+/// #3939 (slice 5): a route guarded by an `ApiKey` actor carries the actor in its descriptor, so the
+/// client sends the key where the seam reads it: `Authorization: Bearer` by default, or the named header.
+/// Pinned as a golden, with the descriptors checked by name.
+#[test]
+fn an_api_key_route_names_its_actor_and_header_in_the_client() {
+    let dir = scratch("api-key");
+    std::fs::write(
+        dir.join("bynk.toml"),
+        "[project]\nname = \"p\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.actor.ApiKey\", \"bynk.cloudflare.RateLimit\"]\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/p.bynk"),
+        r#"context p
+
+consumes bynk.cloudflare { RateLimit }
+
+type UserId = String where NonEmpty
+
+actor Client { auth = ApiKey(secret = "CLIENT_KEY_PEPPER", prefix = "acme"), identity = UserId }
+actor Robot { auth = ApiKey(secret = "ROBOT_KEY_PEPPER", prefix = "beta", header = "X-Api-Key"), identity = UserId }
+
+capability PerIp = RateLimit @limit(1000) @period(60.seconds)
+
+service api from http {
+  @rateLimit(PerIp, key: clientIp)
+  on GET("/me") () -> Effect[HttpResult[String]] by Client {
+    Ok("ok")
+  }
+
+  @rateLimit(PerIp, key: clientIp)
+  on GET("/robot") () -> Effect[HttpResult[String]] by Robot {
+    Ok("ok")
+  }
+}
+"#,
+    )
+    .unwrap();
+    let text = module(&dir, &[]);
+    assert!(text.contains("apiKeys: [{ actor: \"Client\" }]"), "{text}");
+    assert!(
+        text.contains("apiKeys: [{ actor: \"Robot\", header: \"X-Api-Key\" }]"),
+        "{text}"
+    );
+    golden("client-api-key.ts", &text);
+}
+
+/// #3939 (slice 5): a route guarded by a sum lists only its `ApiKey` members in `apiKeys`, in declared
+/// order, with each one's header; a `Bearer` member is not one.
+#[test]
+fn a_sum_route_lists_only_its_api_key_members_in_declared_order() {
+    let dir = scratch("api-key-sum");
+    std::fs::write(
+        dir.join("bynk.toml"),
+        "[project]\nname = \"p\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.actor.ApiKey\", \"bynk.cloudflare.RateLimit\"]\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/p.bynk"),
+        r#"context p
+
+consumes bynk.cloudflare { RateLimit }
+
+type UserId = String where NonEmpty
+
+actor Account { auth = Bearer(secret = "ACCOUNT_JWT"), identity = UserId }
+actor Client { auth = ApiKey(secret = "CLIENT_KEY_PEPPER", prefix = "acme"), identity = UserId }
+actor Robot { auth = ApiKey(secret = "ROBOT_KEY_PEPPER", prefix = "beta", header = "X-Api-Key"), identity = UserId }
+
+capability PerIp = RateLimit @limit(1000) @period(60.seconds)
+
+service api from http {
+  @rateLimit(PerIp, key: clientIp)
+  on GET("/whoami") () -> Effect[HttpResult[String]] by who: Account | Robot | Client {
+    match who {
+      Account(a) => Ok(a)
+      Robot(r) => Ok(r)
+      Client(c) => Ok(c)
+    }
+  }
+}
+"#,
+    )
+    .unwrap();
+    let text = module(&dir, &[]);
+    let robot = text
+        .find("apiKeys: [{ actor: \"Robot\", header: \"X-Api-Key\" }, { actor: \"Client\" }]")
+        .unwrap_or_else(|| panic!("the sum's ApiKey members, in order: {text}"));
+    assert!(!text[robot..].starts_with("apiKeys: [{ actor: \"Account\""));
+    assert!(
+        !text.contains("actor: \"Account\""),
+        "a Bearer member is not an ApiKey"
+    );
+}

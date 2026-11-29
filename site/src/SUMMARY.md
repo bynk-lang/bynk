@@ -102,6 +102,7 @@
     - [Serve public and authenticated routes](guides/actors/public-and-authenticated.md)
     - [Authenticate with OIDC / JWKS](guides/actors/authenticate-with-oidc.md)
     - [Authenticate a browser with a signed cookie](guides/actors/authenticate-with-a-signed-cookie.md)
+    - [Issue API keys to your customers](guides/actors/issue-api-keys-to-your-customers.md)
     - [Verify an inbound webhook](guides/actors/verify-webhooks.md)
     - [Serve several kinds of caller from one route](guides/actors/multiple-callers.md)
     - [Add an authorisation invariant](guides/actors/authorisation.md)

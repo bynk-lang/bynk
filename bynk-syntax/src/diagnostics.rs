@@ -2680,6 +2680,16 @@ agent Cart {
         example: "// t/page.bynk\nfn quote(text: String) -> Option[Html] {   // ✗\n    match Html.of(text) {   // ✗ any string, unchecked\n        Ok(h) => Some(h),\n        Err(_) => None,\n    }\n}\n\nfn quote(text: String) -> Html {   // ✓\n    card.fill(Card { title: text })   // ✓ escaped for its place\n}",
     },
     Explain {
+        code: "bynk.html.unsafe_literal",
+        blurb: "`Html.unsafe` is for markup the compiler cannot see: rendered Markdown, a CMS field. Markup that is a literal can be checked, so write it as `html\"…\"`, which tokenises it at compile time and escapes each `\\(hole)` for the place it sits. This is a hint, not an error; the editor offers the rewrite as a quick fix, and `bynk check --fix` applies it when the literal is a valid fragment.",
+        example: "// t/page.bynk\nfn note() -> Html {\n    Html.unsafe(\"<p>Saved</p>\", \"static\")   // hint: it is a literal\n}\n\nfn note() -> Html {\n    html\"<p>Saved</p>\"   // ✓ checked\n}",
+    },
+    Explain {
+        code: "bynk.html.unsafe_reason_not_literal",
+        blurb: "`Html.unsafe(markup, reason)` is the one way markup reaches a page unescaped, so the reason it is trusted is written at the call, as a non-empty string literal, where review and `bynk check --unsafe-html` can read it. A `const`, a computed string or an empty one is not a reason anyone can read at the call.",
+        example: "// t/page.bynk\nfn show(rendered: String) -> Html {\n    Html.unsafe(rendered, \"\")   // ✗ no reason\n}\n\nfn show(rendered: String) -> Html {\n    Html.unsafe(rendered, \"markdown the editor wrote, rendered by our own renderer\")   // ✓\n}",
+    },
+    Explain {
         code: "bynk.http.body_cap_defaulted",
         blurb: "Every body-taking HTTP route has a request-body cap, 1 MiB (1,048,576 bytes) unless the route's `@limit(maxBody: …)` or the service's `limits { maxBody: … }` says otherwise. This hint lists, once per service, the routes that take the default, so a service that used to accept larger bodies finds out at build and not in production: a larger body is answered `413`, and its `details` say that `@limit(maxBody: …)` raises the cap. It is a hint, not an error: if 1 MiB is what you want, leave it, or state it with `limits { maxBody: 1_048_576 }` to silence the hint. A `@raw` route has no default and must declare its cap (`bynk.http.raw_body_unbounded`).",
         example: "type Import = { rows: List[String] }\n\nservice api from http {\n    on POST(\"/imports\") (body: Import) -> Effect[HttpResult[String]] by v: Visitor { … }   // hint: takes the default 1 MiB cap\n}\n\nservice api from http {\n    @limit(maxBody: 26_214_400)   // ✓ the cap is stated\n    on POST(\"/imports\") (body: Import) -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
@@ -5592,6 +5602,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         code: "bynk.template.foreign_unbalanced",
         blurb: "Inside `<svg>` and `<math>` a browser tokenises by different rules: `<script>` and `<style>` do not switch it to raw text, and SVG's `<script href>` loads code. A template checked on its own cannot see an `<svg>` another piece of markup opened, so every `<svg>` and `<math>` must open and close in the same template, and may not hold `<foreignObject>`, MathML's text points or an HTML element that makes the browser leave it. Close the element in the template that opens it.",
         example: "// embeds/page.html\n<svg viewBox=\"0 0 10 10\">   // ✗ never closed here\n<svg viewBox=\"0 0 10 10\"></svg>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.fragment_unclosed_state",
+        blurb: "An `html\"…\"` fragment starts in element text and must end there. A fragment that ends inside a tag, an attribute value, a comment, or the text of `<script>`, `<style>` or `<title>` (or after `<plaintext>`, which never ends) would change how the markup it is placed in is read, and `Html` values are placed anywhere. Close the tag, the comment or the element in the same fragment. A fragment may leave an element open, such as `<ul>`, as that does not change how the text after it is read.",
+        example: "// t/page.bynk\nfn open() -> Html {\n    html\"<a href=\\\"/x\\\"\"   // ✗ ends inside a tag\n}\n\nfn open() -> Html {\n    html\"<a href=\\\"/x\\\">\"   // ✓ ends in text\n}",
     },
     Explain {
         code: "bynk.template.html_in_rcdata",
@@ -9615,6 +9630,14 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "`Html.of(s)` is called outside `bynk.html` (#3927).",
     ),
     hint(d(
+        "bynk.html.unsafe_literal",
+        "`Html.unsafe`'s markup is a literal, which `html\"…\"` would check (#3927, hint).",
+    )),
+    d(
+        "bynk.html.unsafe_reason_not_literal",
+        "`Html.unsafe`'s reason is not a non-empty string literal (#3927).",
+    ),
+    hint(d(
         "bynk.http.body_cap_defaulted",
         "A service's body-taking routes rely on the default 1 MiB request-body cap (hint).",
     )),
@@ -11617,6 +11640,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.template.foreign_unbalanced",
         "A template opens an `<svg>` or `<math>` it does not close, closes one it did not open, or holds an integration point or an HTML element inside one (#3927).",
+    ),
+    d(
+        "bynk.template.fragment_unclosed_state",
+        "An `html\"…\"` fragment ends inside a tag, an attribute, a comment, or raw or RCDATA text, or contains `<plaintext>` (#3927).",
     ),
     d(
         "bynk.template.html_in_rcdata",

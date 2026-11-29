@@ -160,6 +160,14 @@ pub(crate) struct Environment {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) retiring_edge_keys:
         BTreeMap<String, BTreeMap<String, crate::deploy::edge_slots::Retiring>>,
+    /// #4700: per Worker, the Worker each of its edge keys was last keyed against, by key name
+    /// (`BYNK_CALL_TO_<S>` on a caller holds its callee's Worker, `BYNK_CALL_FROM_<S>` on a callee
+    /// its caller's). An edge key's name is the context's, not the Worker's, so an agent move
+    /// leaves the name on both Workers while the key it holds is one the other end no longer
+    /// shares; this is what tells a plain deploy the pair changed. Names only, no key
+    /// (ADR 0195 D1). Additive and `default`ed, so an older ledger still reads.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) edge_keyed: BTreeMap<String, BTreeMap<String, String>>,
     /// Slice 2: which Workers this project has ever pushed. Additive and
     /// `default`ed, so a slice-0 ledger still reads.
     ///
@@ -2026,6 +2034,7 @@ pub(crate) mod tests {
                     event_queue_retention: BTreeMap::new(),
                     event_consumers: BTreeMap::new(),
                     retiring_edge_keys: BTreeMap::new(),
+                    edge_keyed: BTreeMap::new(),
                     deleted_classes: BTreeMap::new(),
                     renamed_classes: BTreeMap::new(),
                     agent_jurisdictions: BTreeMap::new(),

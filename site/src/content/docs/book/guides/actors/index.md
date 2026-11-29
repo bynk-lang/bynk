@@ -57,6 +57,7 @@ things about a party:
 - [Serve public and authenticated routes](/book/guides/actors/public-and-authenticated/) — `Visitor` and `Bearer`.
 - [Authenticate with OIDC / JWKS](/book/guides/actors/authenticate-with-oidc/) — `Oidc`, no shared secret.
 - [Authenticate a browser with a signed cookie](/book/guides/actors/authenticate-with-a-signed-cookie/) — `SignedCookie`, a session Bynk issues and verifies.
+- [Issue API keys to your customers](/book/guides/actors/issue-api-keys-to-your-customers/) — `ApiKey`, keys a customer mints, uses and revokes.
 - [Verify an inbound webhook](/book/guides/actors/verify-webhooks/) — `Signature`, with a replay window.
 - [Serve several kinds of caller from one route](/book/guides/actors/multiple-callers/) — a multi-actor sum.
 - [Add an authorisation invariant](/book/guides/actors/authorisation/) — refinement actors and the `401`/`403` split.

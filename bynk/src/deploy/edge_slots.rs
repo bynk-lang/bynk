@@ -526,25 +526,38 @@ pub(crate) fn decide_edge_keys(
             .collect();
         let repair = states.iter().any(|(_, state)| state.needs_repair());
         let mode = if revoke { Mode::Revoke } else { Mode::Grace };
-        let rotation = Rotation {
-            callee_slots: &states,
-            mode,
-            now,
-            environment: &opts.environment,
+        // #4700: an edge whose Workers changed under a move needs a new key as well.
+        let moved = super::edge_keyed::rekey_wanted(lock, &opts.environment, edge);
+        let decide = |mode: Mode| {
+            let rotation = Rotation {
+                callee_slots: &states,
+                mode,
+                now,
+                environment: &opts.environment,
+            };
+            decide_edge_key(
+                edge,
+                caller,
+                callee,
+                both_in_run,
+                opts.force || revoke || repair || moved,
+                &mut mint_edge_key,
+                &rotation,
+            )
+            .map_err(|e| {
+                emsg!("bynk: error: {e}");
+                ExitCode::FAILURE
+            })
         };
-        let decision = decide_edge_key(
-            edge,
-            caller,
-            callee,
-            both_in_run,
-            opts.force || revoke || repair,
-            &mut mint_edge_key,
-            &rotation,
-        )
-        .map_err(|e| {
-            emsg!("bynk: error: {e}");
-            ExitCode::FAILURE
-        })?;
+        let mut mode = mode;
+        let mut decision = decide(mode)?;
+        // #4700: the callee's slots may still hold a rotation's window (two moves within 15 days),
+        // which refuses a grace rotation. Leaving the edge alone would keep it refusing every call,
+        // since neither slot holds the caller's key: write the key the way a revoke does.
+        if moved && matches!(decision, EdgeKey::Refused(_)) {
+            mode = Mode::Revoke;
+            decision = decide(mode)?;
+        }
         match &decision {
             EdgeKey::Set {
                 rotating: true,
@@ -696,6 +709,7 @@ pub(crate) fn record_edge_slots(
     worker: &str,
     decisions: (&BTreeMap<Edge, EdgeKey>, &BTreeSet<(String, String)>),
 ) {
+    super::edge_keyed::record(lock, environment, worker, decisions.0);
     for (edge, decision) in decisions.0 {
         let EdgeKey::Set { callee, .. } = decision else {
             continue;

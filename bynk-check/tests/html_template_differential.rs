@@ -30,7 +30,42 @@ enum Piece {
     Comment(Vec<Option<String>>),
     /// A raw-text element, its contents, and how its end tag is written.
     Raw(String, Vec<Option<String>>, &'static str),
+    /// Markup left unfinished, which what follows could finish: a template may end in one (a
+    /// browser reads it as text or recovers), and a fragment may not.
+    Dangling(&'static str),
 }
+
+/// The ways markup is left open or pending.
+const DANGLING: &[&str] = &[
+    "<",
+    "</",
+    "<a",
+    "<a b",
+    "<a b=\"x",
+    "<a b='x",
+    "<a b=x",
+    "</a",
+    "<!",
+    "<!-",
+    "<!--",
+    "<!-- x -",
+    "<![CDATA[",
+    "<!doctype",
+    "<script>",
+    "<script>x<!--",
+    "<style>x",
+    "<title>",
+    "<textarea>x",
+    "<noscript>",
+    "<plaintext>",
+    "<svg>",
+    "<math>",
+    "<select>",
+    "<xmp>",
+    "&am",
+    "&#x3",
+    "&",
+];
 
 /// How a tag name is written: HTML tag names are case-insensitive.
 #[derive(Debug, Clone, Copy)]
@@ -141,6 +176,7 @@ fn piece() -> impl Strategy<Value = Piece> {
         1 => value_parts().prop_map(Piece::Comment),
         2 => (prop::sample::select(RAW), value_parts(), prop::sample::select(RAW_END))
             .prop_map(|(e, v, end)| Piece::Raw(e.to_string(), v, end)),
+        1 => prop::sample::select(DANGLING).prop_map(Piece::Dangling),
     ]
 }
 
@@ -190,6 +226,7 @@ fn render(pieces: &[Piece]) -> String {
                 parts(&mut out, v, &mut hole);
                 out.push_str("-->");
             }
+            Piece::Dangling(d) => out.push_str(d),
             Piece::Raw(e, v, end) => {
                 out.push('<');
                 out.push_str(e);
@@ -215,6 +252,75 @@ proptest! {
         if let Err(why) = html_oracle::check(&text) {
             prop_assert!(false, "{}", why);
         }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 2000, ..ProptestConfig::default() })]
+
+    /// The same property for the body of an `html"…"` fragment, which must also end in the data
+    /// state with nothing pending, so that text placed after it, however it was filled, is text.
+    #[test]
+    fn a_fragment_agrees_with_a_browser(pieces in prop::collection::vec(piece(), 0..12)) {
+        let text = render(&pieces);
+        if let Err(why) = html_oracle::check_fragment(&text) {
+            prop_assert!(false, "{}", why);
+        }
+    }
+}
+
+/// A fragment that ends where a following fragment could finish what it began is refused, and
+/// the ones that end in text are accepted.
+#[test]
+fn a_fragment_ends_in_the_data_state() {
+    for text in [
+        "<a href=\"/x\"",
+        "<a title=\"x",
+        "<a b=x",
+        "<a",
+        "<",
+        "</",
+        "</a",
+        "a <",
+        "<!-- x",
+        "<!--",
+        "<!",
+        "<!-",
+        "<script>x",
+        "<script>x<!--",
+        "<style>x",
+        "<title>x",
+        "<textarea>x",
+        "<noscript>",
+        "<plaintext>",
+        "<svg>",
+        "<select>",
+        "<xmp>x",
+        "<!doctype html",
+    ] {
+        assert_eq!(html_oracle::check_fragment(text), Ok(false), "{text}");
+        let a = bynk_check::html_template::analyse_fragment(text);
+        assert!(a.analysis.holes().is_err(), "{text} is refused");
+    }
+    for text in [
+        "",
+        "a",
+        "a &am",
+        "&",
+        "<ul>",
+        "<p>x",
+        "<b><i>x",
+        "<p>\\(a)",
+        "<a href=\"\\(a)\">x</a>",
+        "<table><tr>",
+        "<script>x</script>",
+        "<!-- x -->",
+        "<svg></svg>",
+        "<noscript></noscript>",
+        "x</p>",
+        "a > b",
+    ] {
+        assert_eq!(html_oracle::check_fragment(text), Ok(true), "{text}");
     }
 }
 

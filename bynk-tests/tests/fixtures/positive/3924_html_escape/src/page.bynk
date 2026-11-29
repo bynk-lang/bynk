@@ -18,3 +18,14 @@ fn image(src: String, alt: String) -> String {
 fn imageSingle(src: String, alt: String) -> String {
 	"<img src='\(src)' alt='\(escapeAttr(alt))'>"
 }
+
+// #3927 (typed HTML, slice 3): the references each escaper writes, read back. Ampersand last, as
+// the escapers write it first.
+
+fn unescapeText(t: String) -> String {
+	t.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
+fn unescapeAttr(t: String) -> String {
+	unescapeText(t.replace("&quot;", "\"").replace("&#39;", "'").replace("&#96;", "`"))
+}

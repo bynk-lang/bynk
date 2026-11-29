@@ -2270,6 +2270,7 @@ module.exports = grammar({
         $.float_literal,
         $.decimal_literal,
         $.string_literal,
+        $.html_string,
         $.boolean_literal,
         $.unit_literal,
         $.self_expr,
@@ -2544,6 +2545,24 @@ module.exports = grammar({
         // #2619: a raw string (`r"…"`, `r#"…"#`, `r"""…"""`): no escapes, no
         // interpolation.
         $.raw_string,
+      ),
+    // #3927 (typed HTML, slice 3): an `html"…"` or `html"""…"""` fragment. The prefix is part of
+    // the opening token, so `html "x"` (an identifier and a string) is unchanged, and
+    // `"""html` stays a language tag. The body is a string's: escapes and `\(expr)` holes.
+    html_string: ($) =>
+      choice(
+        seq(
+          token('html"'),
+          repeat(
+            choice(
+              token.immediate(prec(1, /[^"\\\n]+/)),
+              $.escape_sequence,
+              $.string_interpolation,
+            ),
+          ),
+          '"',
+        ),
+        seq(token('html"""'), $._multiline_opener_rest, optional($.string_body), '"""'),
       ),
     // #2958: the rest of a multi-line string's opening line: a newline, or a
     // language tag, optional spaces or tabs, and a newline. No space may come

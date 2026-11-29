@@ -48,6 +48,7 @@ pub const NEEDS_BYNK_HTML: &str = "bynk.template.needs_bynk_html";
 pub const PLACEHOLDER_WITHOUT_FIELDS: &str = "bynk.template.placeholder_without_fields";
 pub const CONFLICTING_CONTEXTS: &str = "bynk.template.conflicting_contexts";
 pub const CODE_LOADING_NOT_ASSET: &str = "bynk.template.code_loading_not_asset";
+pub const FRAGMENT_UNCLOSED_STATE: &str = "bynk.template.fragment_unclosed_state";
 
 /// Whether `decl` is `bynk.html`'s `Html`, found by where it is declared (as
 /// [`crate::context_checks::secret_kind`] finds a secret), so a project's own
@@ -143,6 +144,22 @@ pub fn html_codec_error(
     )
 }
 
+/// `bynk.test.snapshot_not_codable` on a type that is or holds `Html` or `Href`: `err`, with a note
+/// that a page is snapshotted as its text.
+pub fn with_html_snapshot_note(
+    err: CompileError,
+    t: crate::checker::TyId,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    tys: &crate::checker::Types,
+) -> CompileError {
+    if carried_html_name(t, types, tys).is_none() {
+        return err;
+    }
+    err.with_note(
+        "`Html` and `Href` are never encoded; snapshot the markup as text: `expect page.toString() matches snapshot \"home\"`",
+    )
+}
+
 /// The named type in `t` that is or holds `Html`, if any.
 fn carried_html_name(
     t: crate::checker::TyId,
@@ -168,17 +185,20 @@ fn carried_html_name(
 
 /// How a field's type meets a context.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum FieldKind {
+pub(crate) enum FieldKind {
     /// A scalar, or a refinement of one: the base type decides its text.
     Scalar(BaseType),
     Html,
     Href,
     Secret,
+    /// An `Asset`: the value of a hole in a fragment's code-loading attribute (C7). A template
+    /// names an asset by its own name instead, so no template field is one.
+    Asset,
     /// Anything else, by its written name.
     Other(String),
 }
 
-fn is_scalar(b: BaseType) -> bool {
+pub(crate) fn is_scalar(b: BaseType) -> bool {
     matches!(
         b,
         BaseType::String
@@ -230,6 +250,14 @@ pub enum Treatment {
     /// An asset, the whole value of a code-loading attribute: its URL (C7). The
     /// hole's `field` is the asset's name.
     Asset,
+}
+
+/// One `Html.unsafe` call: where it is, and the reason it gives, for `bynk check --unsafe-html`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsafeSite {
+    /// The whole call.
+    pub span: Span,
+    pub reason: String,
 }
 
 /// One placeholder of a checked template: the field it reads and its treatment.
@@ -345,6 +373,7 @@ pub fn refusal_code(kind: html_template::tokeniser::Kind) -> &'static str {
         Kind::UrlPrefix => "bynk.template.url_prefix",
         Kind::Srcset => "bynk.template.srcset",
         Kind::CodeLoadingNotAsset => CODE_LOADING_NOT_ASSET,
+        Kind::FragmentUnclosed => FRAGMENT_UNCLOSED_STATE,
     }
 }
 
@@ -675,15 +704,16 @@ fn unknown_placeholder(
     err
 }
 
-type Mismatch = (&'static str, String, String);
+pub(crate) type Mismatch = (&'static str, String, String);
 
 /// The treatment a field of `kind` gets in `context`, or why it is refused.
-fn treatment(context: &Context, kind: &FieldKind) -> Result<Treatment, Mismatch> {
+pub(crate) fn treatment(context: &Context, kind: &FieldKind) -> Result<Treatment, Mismatch> {
     let shown = match kind {
         FieldKind::Scalar(b) => b.name().to_string(),
         FieldKind::Html => "Html".to_string(),
         FieldKind::Href => "Href".to_string(),
         FieldKind::Secret => "a secret".to_string(),
+        FieldKind::Asset => "an `Asset`".to_string(),
         FieldKind::Other(n) => n.clone(),
     };
     const SCALARS: &str =
@@ -712,10 +742,16 @@ fn treatment(context: &Context, kind: &FieldKind) -> Result<Treatment, Mismatch>
             format!("`{shown}` cannot follow a URL prefix in `{attr}`"),
             format!("after a literal prefix, `{attr}` takes a scalar ({SCALARS}), percent-encoded; an `Href` is a whole URL, so make it the whole value"),
         )),
+        (Context::CodeLoading { .. }, FieldKind::Asset) => Ok(Treatment::Asset),
         (Context::CodeLoading { element, attr }, _) => Err((
             CODE_LOADING_NOT_ASSET,
             format!("`<{element} {attr}>` takes an asset, not a field"),
             format!("`{attr}` decides what code the page runs, so only an asset the service ships fills it"),
+        )),
+        (_, FieldKind::Asset) => Err((
+            CONTEXT_TYPE,
+            "an `Asset` can only be the whole value of a code-loading attribute".to_string(),
+            "an asset fills `<script src>` and the other attributes that load code; for a link, use `Href.asset(a)`".to_string(),
         )),
         (_, FieldKind::Href) => Err((
             CONTEXT_TYPE,

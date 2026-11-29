@@ -42,6 +42,7 @@
 /book/guides/actors/authenticate-with-oidc/
 /book/guides/actors/authorisation/
 /book/guides/actors/cross-context-callers/
+/book/guides/actors/issue-api-keys-to-your-customers/
 /book/guides/actors/multiple-callers/
 /book/guides/actors/public-and-authenticated/
 /book/guides/actors/verify-webhooks/
@@ -1773,6 +1774,8 @@
 /reference/diagnostics/bynk.history.restates_invariant/
 /reference/diagnostics/bynk.html.at_boundary/
 /reference/diagnostics/bynk.html.no_constructor/
+/reference/diagnostics/bynk.html.unsafe_literal/
+/reference/diagnostics/bynk.html.unsafe_reason_not_literal/
 /reference/diagnostics/bynk.http.body_cap_defaulted/
 /reference/diagnostics/bynk.http.body_kind_conflict/
 /reference/diagnostics/bynk.http.body_on_get_or_delete/
@@ -2230,6 +2233,7 @@
 /reference/diagnostics/bynk.template.fields_not_record/
 /reference/diagnostics/bynk.template.fill_required/
 /reference/diagnostics/bynk.template.foreign_unbalanced/
+/reference/diagnostics/bynk.template.fragment_unclosed_state/
 /reference/diagnostics/bynk.template.html_in_rcdata/
 /reference/diagnostics/bynk.template.needs_bynk_html/
 /reference/diagnostics/bynk.template.placeholder_in_code_attribute/

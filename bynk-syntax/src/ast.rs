@@ -5037,6 +5037,7 @@ impl ExprKind {
             | ExprKind::DurationLit { .. }
             | ExprKind::StrLit(..)
             | ExprKind::InterpStr(..)
+            | ExprKind::HtmlLit(..)
             | ExprKind::BoolLit(..)
             | ExprKind::Call { .. }
             | ExprKind::Lambda(..)
@@ -5086,6 +5087,7 @@ impl ExprKind {
                 Some(RefinableLiteral::Duration { millis: *millis })
             }
             ExprKind::InterpStr(..)
+            | ExprKind::HtmlLit(..)
             | ExprKind::BoolLit(..)
             | ExprKind::Ident(..)
             | ExprKind::Call { .. }
@@ -5133,6 +5135,7 @@ impl ExprKind {
             ExprKind::DurationLit { .. }
             | ExprKind::StrLit(..)
             | ExprKind::InterpStr(..)
+            | ExprKind::HtmlLit(..)
             | ExprKind::BoolLit(..)
             | ExprKind::Ident(..)
             | ExprKind::Call { .. }
@@ -5186,6 +5189,7 @@ impl ExprKind {
             | ExprKind::DurationLit { .. }
             | ExprKind::StrLit(..)
             | ExprKind::InterpStr(..)
+            | ExprKind::HtmlLit(..)
             | ExprKind::BoolLit(..)
             | ExprKind::Ident(..)
             | ExprKind::Call { .. }
@@ -5312,6 +5316,10 @@ pub enum ExprKind {
     /// holes alternate. A plain `"…"` with no holes stays [`ExprKind::StrLit`],
     /// so existing code and the emitter/formatter fast-path are untouched.
     InterpStr(Vec<InterpPart>),
+    /// A typed-HTML fragment `html"…"` or `html"""…"""` (typed-HTML track, spine #3927).
+    /// Its chunks are the markup, escapes resolved, and each hole is an expression the checker
+    /// types by the context the tokeniser finds it in. Its value is `Html`.
+    HtmlLit(Vec<InterpPart>),
     BoolLit(bool),
     Ident(Ident),
     Call {
@@ -5501,7 +5509,7 @@ pub fn expr_children(e: &Expr) -> Vec<&Expr> {
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::Trace { .. } => {}
-        ExprKind::InterpStr(parts) => {
+        ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) => {
             for p in parts {
                 if let InterpPart::Hole(h) = p {
                     out.push(h.as_ref());
@@ -6413,7 +6421,7 @@ fn f(x: Int) -> Int {
             | ExprKind::None
             | ExprKind::UnitLit
             | ExprKind::Trace { cap: _, op: _ } => {}
-            ExprKind::InterpStr(parts) => {
+            ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) => {
                 for p in parts {
                     match p {
                         InterpPart::Chunk(_) => {}
