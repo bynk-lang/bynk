@@ -1705,6 +1705,20 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "# lib/bynk.toml, a dependency of the project\n[dependencies]\ncore = { package = \"acme/core\", path = \"../../outside\" }   // ✗ outside the workspace\n\ncore = { package = \"acme/core\", path = \"../core\" }         // ✓ a workspace member",
     },
     Explain {
+        code: "bynk.deploy.agent_move_refused",
+        blurb: "An agent's state belongs to the Worker script that runs it. When `bynk.toml` puts a context that hosts agents on another script (into or out of a `[deploy.workers.<key>]` group, between groups, or after a group is renamed or re-keyed), `bynk deploy` stops until the run says what happens to that state: `--move-agent <context>` moves it with its state, and `--accept-fresh-agent <context>` starts it fresh and leaves the old data behind. A move `--move-agent` names is still refused when it cannot be moved safely, and the `reason` says why. From the plan: `chained`, `partial_selection`, `order`, `routes`, `tombstones`, `renamed_in_place`, `named_environment_stub` or `both`. Once the account is read: `receiver_has_class`, `no_namespace`, `repeated_class` or `secrets_file`.",
+        example: "bynk deploy --dry-run\n\
+bynk: error: context `shop.orders` hosts agent `Counter` and would move from Worker script `shop-orders` to `core`; …\n\
+\n\
+bynk deploy --move-agent shop.orders --dry-run   # move it with its state",
+    },
+    Explain {
+        code: "bynk.deploy.agent_move_window",
+        blurb: "A move with `--move-agent` keeps its agents' state, but from the commit (the source's push) until the receiver goes live, calls to the moving contexts fail: a window of about one push, measured at about 4 seconds, whatever the size of the move set. Every move set is its own window. Make the callers retry with backoff on `5xx` responses and connection errors, with idempotent calls, and move at a quiet time. A warning, not a refusal.",
+        example: "bynk deploy --move-agent shop.orders --dry-run\n\
+bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of about one push (about 4 seconds measured).",
+    },
+    Explain {
         code: "bynk.deploy.asset_path_conflict",
         blurb: "A `[deploy.workers.<key>]` group folds its members into one Worker, and a Worker has one assets directory. So a fixed asset path (`at \"/…\"`) names one file across the whole group: two members serving different files at one path would leave the Worker unable to say which to send. A path that would be a folder of another member's file is refused for the same reason. Give one of the assets another path, or put the contexts in different groups.",
         example: "// bynk.toml\n[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.billing\"]\n\n// shop/orders.bynk\nasset terms = \"assets/orders-terms.txt\" at \"/terms.txt\"\n\n// shop/billing.bynk\nasset terms = \"assets/billing-terms.txt\" at \"/terms.txt\"           // ✗ `shop.orders` serves `/terms.txt`\nasset terms = \"assets/billing-terms.txt\" at \"/billing/terms.txt\"   // ✓",
@@ -1713,6 +1727,13 @@ pub const EXPLANATIONS: &[Explain] = &[
         code: "bynk.deploy.binding_collision",
         blurb: "A `[deploy.workers.<key>]` group folds its members into one Worker, and a Worker has one `wrangler.toml`, so its members share one set of binding names. Two members that declare a binding the same way share it. Two that declare different bindings under one name are refused, because one name cannot bind two things. An agent is the usual case: each agent class is a Durable Object binding named after the class, and a class belongs to the context that declares it, so two members cannot each declare an agent of the same name. Rename one, or put the contexts in different groups.",
         example: "// bynk.toml\n[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.billing\"]\n\n// shop/orders.bynk\nagent Cart { … }\n\n// shop/billing.bynk\nagent Cart { … }     // ✗ `shop.orders` already binds `Cart`\nagent Ledger { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.deploy.cancel_move_unused",
+        blurb: "`--cancel-move <context>` cancels the agent move under way that moves the context. A name that matches no context of a move under way in this environment (a typo, a move already finished or cancelled, or a deploy lock that does not record it) stops the run without pushing anything. Name a moving context, or pull the deploy lock from the checkout that started the move.",
+        example: "bynk deploy --cancel-move shop.ordrs    # ✗ no move under way moves it\n\
+\n\
+bynk deploy --cancel-move shop.orders   # ✓",
     },
     Explain {
         code: "bynk.deploy.context_in_two_groups",
@@ -1733,6 +1754,44 @@ pub const EXPLANATIONS: &[Explain] = &[
         code: "bynk.deploy.group_name_conflict",
         blurb: "Each Worker on Cloudflare is one script with one name. A group's Worker is named by its `name`, or by its key when it has none, and a context in no group is a Worker of its own, named after the context with each `.` as `-` (`shop.billing` is `shop-billing`). Two Workers with one name would overwrite each other on deploy. So a group's key or `name` may not be another group's Worker name, nor the Worker of a context in no group. Choose another key or `name`, or put that context in the group.",
         example: "[deploy.workers.core]\ncontexts = [\"shop.orders\"]\n\n[deploy.workers.edge]\ncontexts = [\"shop.billing\"]\nname = \"core\"         // ✗ `core` is already a Worker's name\n\nname = \"shop-edge\"    // ✓",
+    },
+    Explain {
+        code: "bynk.deploy.move_agent_unused",
+        blurb: "`--move-agent` is never a blanket: each name must be a context that moves with agent state in this run. A name that matches none (a typo, or a move already done) stops the run before anything is pushed, so it cannot silently move nothing. Correct the name, or drop the flag.",
+        example: "bynk deploy --move-agent shop.ordrs    # ✗ no such move\n\
+\n\
+bynk deploy --move-agent shop.orders   # ✓",
+    },
+    Explain {
+        code: "bynk.deploy.move_commit_unconfirmed",
+        blurb: "After a move's sources push their commit, `bynk deploy` reads the account's Durable Object namespace listing, and it pushes the receivers live only once the listing shows each moved class's namespace on its receiver, with the id it had before the move. A receiver that served a class before its commit would start it empty and drop the transfer. Nothing is lost when this stops a run: the move's record stays at `committing`, and the next `bynk deploy` pushes the commit again and goes on once the listing confirms it.",
+        example: "bynk deploy --move-agent shop.orders\n\
+bynk: error: bynk.deploy.move_commit_unconfirmed: the agent move `7d33bae7` is not confirmed as committed: …\n\
+\n\
+bynk deploy   # pushes the commit again, then goes live",
+    },
+    Explain {
+        code: "bynk.deploy.move_interleaved",
+        blurb: "An agent move records each of its Workers' deployments before it starts, and checks them before every push. Something else deployed one of them since (another checkout, a hand `wrangler deploy`), or a move is under way for a checkout whose deploy lock does not record it, so the run stopped rather than push over that deployment. Restore the recorded deployment and run `bynk deploy` again, or run it from the checkout whose deploy lock holds the move. Before any commit can have landed, `--cancel-move` is also open to you.",
+        example: "wrangler deploy   # ✗ a hand push of a Worker of the move\n\
+\n\
+bynk deploy       # ✓ from the checkout that holds the move's record",
+    },
+    Explain {
+        code: "bynk.deploy.move_open",
+        blurb: "An agent move is under way in this environment, and this run cannot finish it: `bynk.toml` no longer puts a moving context on its receiver, a new `--move-agent` move shares a Worker script with it, or a Worker of the move would set a secret, a deployment the move could not tell from someone else's. A move under way resumes on a plain `bynk deploy` with the manifest it started with. Put `bynk.toml` back, finish the move, then make the change.",
+        example: "bynk deploy   # with `shop.orders` no longer in `core`\n\
+bynk: error: bynk.deploy.move_open: …\n\
+\n\
+bynk deploy   # with the manifest the move started with",
+    },
+    Explain {
+        code: "bynk.deploy.move_transfer_lost",
+        blurb: "A move's commit was refused because the receiver no longer expects the class (`transferred_pending_not_found`): its pending transfer was cancelled, or the receiver was pushed with the class live. Nothing of the lost classes has committed, and their data is safe on the source. The next `bynk deploy` pushes the receiver's receive phase again for the lost classes only, then their commit. A class of the set already committed stays committed.",
+        example: "bynk deploy --move-agent shop.orders\n\
+bynk: error: bynk.deploy.move_transfer_lost: …\n\
+\n\
+bynk deploy   # receives the lost classes again, then commits them",
     },
     Explain {
         code: "bynk.deploy.multiple_websocket_members",

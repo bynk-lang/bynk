@@ -636,16 +636,21 @@ pub(crate) fn upstream_config(
     TsExpr::object(entries)
 }
 
-/// #4669: the cookies the program's Workers set themselves, every `SignedCookie` actor's (a sum's
-/// cookie arm among them, since a sum's members are actors of their own), sorted and without
-/// repeats. An upstream's `Set-Cookie` of one of these names is dropped, so it never replaces a
-/// visitor's session. The whole program's are taken, not one Worker's: Workers may share a host.
+/// #4669: the cookies the program's Workers own, sorted and without repeats: every `SignedCookie`
+/// actor's (a sum's cookie arm among them, since a sum's members are actors of their own) and, #4670,
+/// the wire name of every field of a handler's `cookies` record, which are the names a typed cookie
+/// write (`Prefs.theme.cookie(…)`) sets and the router reads. An upstream's `Set-Cookie` of one of
+/// these names is dropped, so it never replaces a visitor's session or a cookie the program reads.
+/// The whole program's are taken, not one Worker's: Workers may share a host.
 pub(crate) fn owned_cookie_names(unit_tables: &HashMap<String, UnitTable>) -> Vec<String> {
-    let names: BTreeSet<String> = unit_tables
+    let mut names: BTreeSet<String> = unit_tables
         .values()
         .flat_map(|t| t.actors.values())
         .filter_map(|a| bynk_check::actors::signed_cookie_seam_of(a, None).map(|s| s.cookie))
         .collect();
+    names.extend(crate::emitter::workers_entry::cookies_record_names(
+        unit_tables,
+    ));
     names.into_iter().collect()
 }
 

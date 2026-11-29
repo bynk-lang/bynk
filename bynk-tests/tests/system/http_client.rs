@@ -1827,11 +1827,10 @@ fn a_browser_connects_a_cookie_service_with_the_session_it_signed_in_with() {
         return;
     }
     // The page's origin, which the service lists exactly: a port chosen now.
-    let page_port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    // #4578: the page's port is bound by the browser driver, seconds later, so it comes from the
+    // allocator's band below the ephemeral range, not from `bind(":0")` and a dropped listener (the
+    // OS hands that port back, and a wrangler's workerd or a polling connection can take it first).
+    let page_port = wrangler::ports::free_port();
     let dir = scratch("ws-browser");
     let proj = dir.join("project");
     copy_project(&fixture("ws"), &proj);
@@ -1954,11 +1953,10 @@ fn a_browser_connects_a_bearer_service_and_the_response_selects_only_the_marker(
     if !tools::tool_exists("npx") && skip_workerd("`npx` is not on PATH") {
         return;
     }
-    let page_port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    // #4578: the page's port is bound by the browser driver, seconds later, so it comes from the
+    // allocator's band below the ephemeral range, not from `bind(":0")` and a dropped listener (the
+    // OS hands that port back, and a wrangler's workerd or a polling connection can take it first).
+    let page_port = wrangler::ports::free_port();
     let dir = scratch("ws-bearer-browser");
     let proj = dir.join("project");
     copy_project(&fixture("ws"), &proj);
