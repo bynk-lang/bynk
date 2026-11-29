@@ -6,6 +6,22 @@
 //! path the program didn't name. Each check names the decision or §8 row it holds.
 
 use std::io::{Read, Write};
+
+/// #4578: a socket `read` may return `ErrorKind::Interrupted` (`EINTR`) when a signal arrives while it
+/// waits, which says nothing about the connection. `read_some` reads again, as `Read::read_to_end` and
+/// `read_exact` do, so a signal under load is not taken for the peer closing or for a failure.
+trait ReadSome: Read {
+    fn read_some(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            match self.read(buf) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                other => return other,
+            }
+        }
+    }
+}
+
+impl<R: Read + ?Sized> ReadSome for R {}
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -26,7 +42,7 @@ fn read_body(stream: &mut std::net::TcpStream, head: &str, mut rest: Vec<u8>) ->
     let mut buf = [0u8; 4096];
     if let Some(len) = header_of(head, "content-length").and_then(|l| l.parse::<usize>().ok()) {
         while rest.len() < len {
-            match stream.read(&mut buf) {
+            match stream.read_some(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => rest.extend_from_slice(&buf[..n]),
             }
@@ -36,7 +52,7 @@ fn read_body(stream: &mut std::net::TcpStream, head: &str, mut rest: Vec<u8>) ->
     }
     if header_of(head, "transfer-encoding").is_some_and(|t| t.eq_ignore_ascii_case("chunked")) {
         while !rest.windows(5).any(|w| w == b"0\r\n\r\n") {
-            match stream.read(&mut buf) {
+            match stream.read_some(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => rest.extend_from_slice(&buf[..n]),
             }
@@ -69,7 +85,7 @@ fn read_request(stream: &mut std::net::TcpStream) -> Option<(String, Vec<u8>)> {
         if let Some(i) = got.windows(4).position(|w| w == b"\r\n\r\n") {
             break i + 4;
         }
-        match stream.read(&mut buf) {
+        match stream.read_some(&mut buf) {
             Ok(0) | Err(_) => return None,
             Ok(n) => got.extend_from_slice(&buf[..n]),
         }
