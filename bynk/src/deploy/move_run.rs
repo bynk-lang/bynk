@@ -320,8 +320,17 @@ pub(crate) fn report(stop: &MoveStop, lock: &DeployLock, environment: &str) -> E
     match stop.failures.first() {
         Some(f) => ExitCode::from(f.code),
         None if !stop.refusals.is_empty() => ExitCode::FAILURE,
-        None if stop.interrupted => ExitCode::from(INTERRUPTED_EXIT),
+        None if stop.interrupted => ExitCode::from(interrupted_exit()),
         None => ExitCode::FAILURE,
+    }
+}
+
+/// #4682: the exit byte of an interrupted move, from the signal the run held: `130` for a Ctrl-C
+/// (or when wrangler alone was signalled), `128 + sig` for any other, the shell's convention.
+fn interrupted_exit() -> u8 {
+    match crate::stop::received().map(crate::stop::exit_byte) {
+        Some(byte) if byte != 0 => byte,
+        _ => INTERRUPTED_EXIT,
     }
 }
 
@@ -532,6 +541,8 @@ pub(crate) fn cancel_set(
         .expect("a cancelled set is under way")
         .move_id
         .clone();
+    // #4682: a Ctrl-C anywhere in the cancel stops it at a push boundary, with its stop line.
+    let _held = crate::stop::defer();
     let receivers = set.receivers();
     let mut resolved = BTreeMap::new();
     let prepared = prepare_set(
@@ -566,8 +577,23 @@ pub(crate) fn apply_placed(
     let account = apply
         .move_account
         .expect("a run that moves agents reads the account");
+    // #4682: SIGINT and SIGTERM are held for the whole run, not only for a secrets-file push, so
+    // a Ctrl-C at any point of a move (a push to an existing Worker, or between pushes) stops it at
+    // the next push boundary, says where the move stopped, and exits non-zero. A Ctrl-C still
+    // reaches wrangler from the terminal, which ends the push it was running.
+    let _held = crate::stop::defer();
+    let interrupted = |writer: &LedgerWriter<'_>| {
+        let stop = MoveStop {
+            interrupted: true,
+            ..MoveStop::default()
+        };
+        report(&stop, writer.lock(), environment)
+    };
     let mut pushers: BTreeMap<usize, (String, LivePusher<'_>)> = BTreeMap::new();
     for step in &placed.steps {
+        if crate::stop::received().is_some() {
+            return Err(interrupted(writer));
+        }
         match step {
             Step::Worker(w) => {
                 let i = apply
@@ -575,7 +601,16 @@ pub(crate) fn apply_placed(
                     .iter()
                     .position(|o| o == w)
                     .expect("a placed Worker is in the order");
-                apply_one(apply, writer, i, resolved)?;
+                // An ordinary push cut short reads as a clean stop to `apply_one` (it returns
+                // success); mid-move it is a paused move, which must say so and never exit 0. Any
+                // other code is a real failure, which keeps its own code and message.
+                apply_one(apply, writer, i, resolved).map_err(|code| {
+                    if code == ExitCode::SUCCESS {
+                        interrupted(writer)
+                    } else {
+                        code
+                    }
+                })?;
             }
             Step::Receive(n) => {
                 let set = &placed.sets[*n];

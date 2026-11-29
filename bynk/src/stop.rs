@@ -20,10 +20,13 @@
 //! [`install`] does nothing.
 
 use bynk_driver::emsg;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 
 /// The signal received since [`install`], or 0 for none.
 static RECEIVED: AtomicI32 = AtomicI32::new(0);
+
+/// How many [`defer`] guards are alive: only the outermost clears [`RECEIVED`] (#4682).
+static HELD: AtomicUsize = AtomicUsize::new(0);
 
 /// Record SIGINT and SIGTERM instead of dying of them, for [`received`] to
 /// report. Children spawned afterwards are unaffected: `exec` resets a caught
@@ -73,11 +76,20 @@ pub fn received() -> Option<i32> {
 /// Ctrl-C must not end `bynk` with the file on disk either. Only SIGKILL can,
 /// and the next deploy's sweep removes what that leaves.
 ///
-/// Clears any earlier recorded signal, so [`received`] reports only what
-/// arrived under this guard. On Windows it changes nothing.
+/// #4682: `bynk deploy` also holds one for the whole of a run that moves
+/// agents or cancels a move, so a Ctrl-C between or during its pushes stops it
+/// at the next push boundary with the move's stop line, rather than ending it
+/// silently.
+///
+/// The outermost guard clears any earlier recorded signal, so [`received`]
+/// reports only what arrived under it; a guard taken while another is held
+/// (a secrets-file push inside a move) keeps what the outer one recorded. On
+/// Windows it changes nothing.
 #[must_use = "the signals are restored when the guard drops"]
 pub(crate) fn defer() -> Deferred {
-    RECEIVED.store(0, Ordering::SeqCst);
+    if HELD.fetch_add(1, Ordering::SeqCst) == 0 {
+        RECEIVED.store(0, Ordering::SeqCst);
+    }
     #[cfg(unix)]
     {
         let mut previous: [Option<libc::sigaction>; 2] = [None, None];
@@ -111,6 +123,7 @@ pub(crate) struct Deferred {
 
 impl Drop for Deferred {
     fn drop(&mut self) {
+        HELD.fetch_sub(1, Ordering::SeqCst);
         #[cfg(unix)]
         for (old, sig) in self.previous.iter().zip([libc::SIGINT, libc::SIGTERM]) {
             if let Some(old) = old {
@@ -129,7 +142,10 @@ impl Drop for Deferred {
 pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Undo [`install`] and forget any recorded signal, so a test that installs
-/// the handler leaves nothing behind in the shared test process.
+/// the handler leaves nothing behind in the shared test process. It leaves the
+/// count of live [`defer`] guards alone: a guard is a value that is dropped
+/// when its scope ends, a panicking test's included (it unwinds), so the count
+/// is back to zero whenever no guard is in scope.
 #[cfg(test)]
 pub(crate) fn reset() {
     #[cfg(unix)]
@@ -205,6 +221,50 @@ mod tests {
             "the dispositions in force before are restored"
         );
         RECEIVED.store(0, Ordering::SeqCst);
+    }
+
+    /// #4682: a guard taken while another is held (a secrets-file push inside a move) keeps the
+    /// signal the outer one recorded, its drop puts back the outer guard's handler rather than the
+    /// original disposition, and only the outermost guard clears what was recorded.
+    #[cfg(unix)]
+    #[test]
+    fn a_nested_guard_keeps_the_outer_signal_and_handler() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let before = [disposition(libc::SIGINT), disposition(libc::SIGTERM)];
+        {
+            let _outer = defer();
+            let held = [disposition(libc::SIGINT), disposition(libc::SIGTERM)];
+            assert_ne!(held, before, "the outer guard records instead");
+            // SAFETY: signalling this process, whose handler only records.
+            unsafe {
+                libc::raise(libc::SIGINT);
+            }
+            {
+                let _inner = defer();
+                assert_eq!(received(), Some(libc::SIGINT), "the inner guard keeps it");
+            }
+            assert_eq!(received(), Some(libc::SIGINT), "and so does its drop");
+            assert_eq!(
+                [disposition(libc::SIGINT), disposition(libc::SIGTERM)],
+                held,
+                "the inner drop puts back the outer guard's handler"
+            );
+            // SAFETY: as above: still the recording handler, so this does not end the binary.
+            unsafe {
+                libc::raise(libc::SIGTERM);
+            }
+        }
+        assert_eq!(
+            [disposition(libc::SIGINT), disposition(libc::SIGTERM)],
+            before,
+            "the outermost drop restores the dispositions in force before"
+        );
+        let _fresh = defer();
+        assert_eq!(
+            received(),
+            None,
+            "a new outermost guard clears what was recorded"
+        );
     }
 
     #[test]
