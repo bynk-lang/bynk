@@ -195,8 +195,8 @@ bound to `Sf` when phase 2 lands, and the window is phase 2 to phase 3 for every
 **Within a phase, a set's pushes run concurrently.** Every phase 2 push of a set starts at once,
 and each records `done` as it lands, through the one `LedgerWriter`, one write at a time.
 Phase 3 waits until every phase 2 push has settled and the commit is confirmed (§3.4); then
-every phase 3 push starts at once. So the window is about one push long whatever the set's
-size: run one after another, S13's fan-in took 10.3 s and S14's fan-out 3.8 s and 7.7 s for its
+every phase 3 push starts at once. So the window does not grow with the set's size (§7.3 gives
+its length): run one after another, S13's fan-in took 10.3 s and S14's fan-out 3.8 s and 7.7 s for its
 two receivers.
 
 ### 3.3 What is recorded, before and after each phase
@@ -411,7 +411,7 @@ landing and the last phase 3 push landing, a request for `c` fails:
 | S14, fan-out, two receivers pushed one after the other | 3.8 s and 7.7 s |
 
 A phase 2 or phase 3 push takes about 3.4–4.0 s. With a set's phase 2 pushes run concurrently
-and then its phase 3 pushes (§3.2), the window is about one push long whatever the set's size.
+and then its phase 3 pushes (§3.2), the window does not grow with the set's size.
 
 **The error a caller sees is Bynk's, not the platform's** (S1, S12, §2 item 1): no request in
 the window met a `1101`.
@@ -425,8 +425,18 @@ the window met a `1101`.
 | Anything that does not touch `c` | unaffected | — |
 
 Every caller is rebound before phase 2, so no caller is in the window for longer than phase 2
-to phase 3. The plan lists them. The plan's warning and the guide quote the measured window
-(about 4 s, and about one push long for a larger set).
+to phase 3. The plan lists them. The plan's warning and the guide quote the measured window:
+about 15–20 s under load, the same for a larger set.
+
+**The window `bynk deploy` gives is longer than the hand-run checks (#3565's end-to-end run).**
+On the scratch account, under a load of four requests a second, `bynk deploy --move-agent`'s
+window was 17.07 s (47 of 139 requests answered `500`), against the 3.4–4.0 s of a push measured
+by hand above. Between the commit's version going live and the receiver's, the run does more
+than one push: the rest of the commit's `wrangler deploy` after its version activates, the
+namespace listing that confirms the commit (read at the end of `committing` and again as the
+hard gate before phase 3, S6), the deployments and facts read of the interleaving check (§7.2),
+and the whole of the go-live `wrangler deploy`, its build and upload before its version
+activates, then the propagation of that version. Shortening it is a follow-up.
 
 **Where the docs say it:**
 
@@ -555,8 +565,8 @@ confirmation, nowhere a refusal).
 **[DECISION]** Recommend §3.2. Phase 1 pushes each receiver with the moved contexts as
 forwarded members. Then every caller of a moved context is pushed, rebound to the receiver.
 Then phases 2 and 3 run back to back: a set's phase 2 pushes concurrently, then (after the
-commit is confirmed, D7) its phase 3 pushes concurrently, so the window stays about one push
-long (S13, S14). So the only window is phase 2 to phase 3, for every caller, as the ruling
+commit is confirmed, D7) its phase 3 pushes concurrently, so the window does not grow with the
+set (S13, S14). So the only window is phase 2 to phase 3, for every caller, as the ruling
 accepted.
 *Rejected:* phase 1 pushing the receiver's plain new build (the receiver's own members, and
 any caller rebound to it, would call `c` there without its binding from phase 1 onward,
