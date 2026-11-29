@@ -253,16 +253,16 @@ struct Account {
 }
 
 fn account(state: &Path) -> Account {
+    // The script `Counter` starts on: `shop-orders`, unless the fixture names another.
+    let source = std::fs::read_to_string(state.join("source"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|_| "shop-orders".to_string());
     let mut deployments = std::collections::BTreeMap::new();
     deployments.insert(
-        "shop-orders".to_string(),
+        source.clone(),
         vec![("d0".to_string(), "v0".to_string(), None)],
     );
-    let mut namespaces = vec![(
-        "ns-counter".to_string(),
-        "shop-orders".to_string(),
-        "Counter".to_string(),
-    )];
+    let mut namespaces = vec![("ns-counter".to_string(), source, "Counter".to_string())];
     for (n, push) in pushes(state).into_iter().enumerate() {
         let (id, version) = (format!("d{}", n + 1), format!("v{}", n + 1));
         deployments
@@ -590,6 +590,51 @@ fn a_fresh_context_received_by_a_move_set_worker_is_recorded_on_its_source() {
 
     assert_eq!(fx.deploy_with(true, &["shop.cart"]), ExitCode::SUCCESS);
     assert_eq!(open_step(&fx.lock()), None);
+    let text = fx.lock_text();
+    assert!(
+        text.contains(
+            "[environments.default.workers.shop-cart.fresh_agents]\n\"shop.cart\" = [\"Basket\"]\n"
+        ),
+        "{text}"
+    );
+}
+
+/// #3565 (slice 6b, review): a source that stays in the build is pushed at its commit and never
+/// at go-live. When it also takes in a context accepted fresh, its commit push records that
+/// context's old data on that context's own script.
+#[test]
+fn a_staying_source_that_takes_in_a_fresh_context_records_it_at_its_commit() {
+    let fx = Fixture::new("fresh-source");
+    std::fs::write(fx.state.join("source"), "legacy").unwrap();
+    std::fs::write(
+        fx.proj.join("src/shop/web.bynk"),
+        "context shop.web\n\nservice ping {\n\ton call(x: Int) -> Effect[Int] by Caller {\n\t\tEffect.pure(x)\n\t}\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        fx.proj.join("src/shop/cart.bynk"),
+        "context shop.cart\n\nagent Basket {\n\tkey id: String\n\n\tstore n: Cell[Int]\n\n\ton call current() -> Effect[Int] {\n\t\tn\n\t}\n}\n",
+    )
+    .unwrap();
+    let manifest = std::fs::read_to_string(fx.proj.join("bynk.toml")).unwrap()
+        + "\n[deploy.workers.legacy]\ncontexts = [\"shop.web\", \"shop.cart\"]\n";
+    std::fs::write(fx.proj.join("bynk.toml"), manifest).unwrap();
+    std::fs::write(
+        fx.proj.join("bynk.deploy.lock"),
+        "version = 1\n\n[environments.default.workers.legacy]\ndeployed = true\ncontexts = [\"shop.orders\", \"shop.web\"]\nscript = \"legacy\"\n\n[environments.default.workers.shop-cart]\ndeployed = true\ncontexts = [\"shop.cart\"]\nscript = \"shop-cart\"\n",
+    )
+    .unwrap();
+
+    assert_eq!(fx.deploy_with(true, &["shop.cart"]), ExitCode::SUCCESS);
+    assert_eq!(
+        fx.pushes(),
+        [
+            "core wrangler.receive.toml",
+            "legacy wrangler.commit.toml",
+            "core wrangler.toml",
+        ],
+        "`legacy` is pushed at its commit only"
+    );
     let text = fx.lock_text();
     assert!(
         text.contains(
