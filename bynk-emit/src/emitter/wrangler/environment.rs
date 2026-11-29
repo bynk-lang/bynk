@@ -68,9 +68,12 @@ pub fn render(config_text: &str, environment: &str, resolved: &Resolved) -> Resu
 /// by reading an environment off the queue's name (#4662). Only the deploy writes it; a Worker
 /// without it (`default`, `bynk dev`, the `system` tier) routes as `default`.
 fn tell_event_queue_environment(doc: &toml::Table, environment: &str, block: &mut toml::Table) {
+    // `queues.consumers`, spelled by the vocabulary.
+    let consumers = WranglerKey::QueueConsumers.header();
+    let (table, field) = consumers.split_once('.').unwrap_or((consumers, ""));
     let consumes_event_queue = doc
-        .get("queues")
-        .and_then(|q| q.get("consumers"))
+        .get(table)
+        .and_then(|q| q.get(field))
         .and_then(toml::Value::as_array)
         .is_some_and(|consumers| {
             consumers.iter().any(|c| {
@@ -83,7 +86,7 @@ fn tell_event_queue_environment(doc: &toml::Table, environment: &str, block: &mu
         return;
     }
     let vars = block
-        .entry("vars".to_string())
+        .entry(WranglerKey::Vars.top_key().to_string())
         .or_insert_with(|| toml::Value::Table(toml::Table::new()));
     if let toml::Value::Table(vars) = vars {
         vars.insert(

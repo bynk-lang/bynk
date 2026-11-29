@@ -1,6 +1,6 @@
 ---
 level: minor
-probes: PLACEHOLDER
+probes: ts_writes
 changelog: Ahead of durable event delivery, `bynk deploy` provisions each subscribing service's compiler-owned event queue and dead-letter queue before the push (plan lines `event queue create|reuse …`, 14-day message retention, adopted if already on the account, pruned only with `--prune --force`), a Worker routes each event-queue batch by the queue's own deployed name in any environment, `bynk doctor` and the plan say what event delivery allows on Workers Free, and a Worker consuming queues `A` and `A-<env>` is refused under `--env <env>` (#4661) (durable event delivery track, slice 3c)
 breaking: A Worker that consumes two queues named `A` and `A-<environment>` can no longer be deployed with `--env <environment>`, since there one queue's messages would reach the other's consumer; rename one of the two queues, or deploy to another environment
 ---
