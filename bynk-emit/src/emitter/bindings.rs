@@ -148,12 +148,16 @@ fn context_bindings(
     instances.extend(super::event_queues::event_dead_letter_bindings(
         &event_queues,
     ));
-    // #3898 (4a): a publisher holds a producer binding to each subscriber's event queue, which
-    // gives the pair an edge key and its Worker the environment the queue names are qualified by.
-    instances.extend(super::event_queues::event_producer_bindings(
-        name,
-        &plan.events,
-    ));
+    // #3898 (4a): a publisher that emits holds a producer binding to each subscriber's event queue,
+    // which gives the pair an edge key and its Worker the environment the queue names are
+    // qualified by. A context that declares an event but never emits it sends nothing, so binds
+    // nothing.
+    if unit.publishes {
+        instances.extend(super::event_queues::event_producer_bindings(
+            name,
+            &plan.events,
+        ));
+    }
     if unit.idempotency || super::event_queues::subscribes(table) {
         instances.push(bynk_check::worker_bindings::idempotency_binding());
     }
@@ -897,9 +901,42 @@ mod tests {
         ]
         .into();
         let model = WorkerBindings::derive(&plan, &tables, &WorkerLayout::identity());
-        assert_eq!(names(model.of("shop")), ["AUDIT", fanout().as_str()]);
+        // #3898 (4a): and the publisher holds a producer binding to the subscriber's event queue.
+        let queue =
+            bynk_project::environment::event_queue_name("default", &cap("audit"), "Audit").unwrap();
+        let producer = super::super::event_queues::event_producer_binding(&queue);
+        assert_eq!(
+            names(model.of("shop")),
+            ["AUDIT", producer.as_str(), fanout().as_str()]
+        );
         // The reverse direction is not bound: a cycle no upload order satisfies.
         assert!(model.of("audit").is_empty());
+    }
+
+    /// #3898 (4a): a context that declares an event others subscribe to, but never emits it, sends
+    /// nothing, so it holds no producer binding (and no fan-out).
+    #[test]
+    fn a_context_that_never_emits_its_event_binds_no_event_queue() {
+        let mut plan = plan_with(vec![("shop", context(|_| {})), ("audit", context(|_| {}))]);
+        plan.events.subscriptions.insert(
+            (cap("shop"), cap("OrderPlaced")),
+            vec![super::super::compose::EventSubscription {
+                context: cap("audit"),
+                service: cap("Audit"),
+                wants_envelope: false,
+            }],
+        );
+        let tables: HashMap<String, UnitTable> = [
+            (cap("shop"), UnitTable::default()),
+            (cap("audit"), UnitTable::default()),
+        ]
+        .into();
+        let model = WorkerBindings::derive(&plan, &tables, &WorkerLayout::identity());
+        assert!(
+            !names(model.of("shop"))
+                .iter()
+                .any(|n| n.starts_with("__BYNK_EVQ_"))
+        );
     }
 
     #[test]

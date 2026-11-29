@@ -79,7 +79,7 @@ pub(crate) struct ContextGate<'a> {
 }
 
 /// #3898 (4a): the subscribers `worker` sends its events to by queue, outside this run, whose last
-/// push the ledger does not record as consuming an event queue. Empty for a publisher that still
+/// push the ledger does not record as consuming the very queue sent to. Empty for a publisher that still
 /// delivers through the fan-out (the legacy path needs no consumer) or sends nothing.
 pub(crate) fn unready_event_subscribers(
     worker: &str,
@@ -94,12 +94,16 @@ pub(crate) fn unready_event_subscribers(
     if r.fans_out {
         return Vec::new();
     }
-    r.event_subscribers
+    let mut unready: Vec<String> = r
+        .event_sends
         .iter()
-        .filter(|s| s.as_str() != worker && !selected.contains(s))
-        .filter(|s| !lock.consumes_event_queue(environment, s))
-        .cloned()
-        .collect()
+        .filter(|send| send.subscriber != worker && !selected.contains(&send.subscriber))
+        .filter(|send| !lock.consumes_event_queue(environment, &send.subscriber, &send.queue))
+        .map(|send| send.subscriber.clone())
+        .collect();
+    unready.sort();
+    unready.dedup();
+    unready
 }
 
 /// (D4) `--context` does not deploy a dependency closure. A binding to a

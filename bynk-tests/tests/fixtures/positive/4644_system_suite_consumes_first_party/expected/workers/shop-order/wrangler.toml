@@ -8,10 +8,6 @@ compatibility_flags = ["global_fetch_strictly_public", "nodejs_als"]
 binding = "SHOP_LEDGER"
 service = "shop-ledger"
 
-[[queues.producers]]
-binding = "__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONPLACED_E91037E4"
-queue = "bynk-ev-shop-ledger-onplaced-e91037e4"
-
 [observability]
 enabled = true
 head_sampling_rate = 1.0

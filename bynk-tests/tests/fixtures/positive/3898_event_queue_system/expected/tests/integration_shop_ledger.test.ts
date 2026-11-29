@@ -32,9 +32,6 @@ function __buildHarness() {
   env___ns_shop_order.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_shop_order.BYNK_CALL_TO_SHOP__LEDGER = "bynk-local-call-key";
   env___ns_shop_order.SHOP_LEDGER = { fetch: (req: globalThis.Request) => worker___ns_shop_ledger.fetch(req, env___ns_shop_ledger) } as __ServiceBinding;
-  env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONPLACED_E91037E4 = __makeIntegrationQueue();
-  env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONPLACED_E91037E4_X_5C6AB29C = __makeIntegrationQueue();
-  env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONRUSH_DC06CE69 = __makeIntegrationQueue();
   env___ns_shop_books.__bynkClock = __bynkClock;
   env___ns_shop_books.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_shop_books.BYNK_CALL_FROM_SHOP__LEDGER = "bynk-local-call-key";
