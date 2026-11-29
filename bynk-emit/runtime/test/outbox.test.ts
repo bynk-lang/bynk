@@ -1,0 +1,240 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { EventRoute, SendableEvent } from "../src/event_send.ts";
+import {
+  OUTBOX_ALARM_DELAY_MS,
+  OUTBOX_ALARM_MAX_DELAY_MS,
+  OUTBOX_PREFIX,
+  OUTBOX_ROW_VERSION,
+  flushOutbox,
+  outboxKey,
+  outboxRow,
+  readOutboxRow,
+  writeOutbox,
+  type OutboxStorage,
+} from "../src/outbox.ts";
+import { InMemoryStorage } from "../src/storage.ts";
+
+const A: EventRoute = { binding: "__BYNK_EVQ_A", queue: "bynk-ev-shop-ledger-onplaced-aaaaaaaa", context: "shop.ledger" };
+const B: EventRoute = { binding: "__BYNK_EVQ_B", queue: "bynk-ev-shop-audit-onplaced-bbbbbbbb", context: "shop.audit" };
+const NOW = 1_700_000_100_000;
+
+function event(id: string, at = 1_700_000_000_000, type = "Placed"): SendableEvent {
+  return { type, payload: { n: 1 }, envelope: { eventId: id, publisherId: "shop.orders", emittedAt: at, schemaVersion: 1 } };
+}
+
+/** A producer that can be made to fail and to wait, recording the event ids it was sent. */
+function producer() {
+  const sent: string[] = [];
+  const state = { fail: false, gate: undefined as Promise<void> | undefined, calls: 0 };
+  return {
+    sent,
+    state,
+    async sendBatch(messages: Iterable<{ body: unknown }>) {
+      state.calls += 1;
+      if (state.gate !== undefined) await state.gate;
+      if (state.fail) throw new Error("queue unavailable");
+      for (const m of messages) sent.push((m.body as { bynk: { id: string } }).bynk.id);
+    },
+    send() {
+      return Promise.resolve();
+    },
+  };
+}
+
+function world(routes: readonly EventRoute[] = [A, B]) {
+  const qa = producer();
+  const qb = producer();
+  const env = {
+    BYNK_CALL_TO_SHOP__LEDGER: "key-ledger",
+    BYNK_CALL_TO_SHOP__AUDIT: "key-audit",
+    __BYNK_EVQ_A: qa,
+    __BYNK_EVQ_B: qb,
+    __BYNK_EVENT_ROUTES: JSON.stringify({ "shop.orders": { Placed: routes } }),
+  };
+  const storage = new InMemoryStorage();
+  return { qa, qb, env, storage };
+}
+
+const noSleep = async () => undefined;
+const opts = { now: () => NOW, sleep: noSleep, report: () => undefined };
+
+async function commit(storage: InMemoryStorage, env: unknown, events: SendableEvent[], now = () => NOW) {
+  return storage.transaction((txn) => writeOutbox(txn, storage as OutboxStorage, env, events, now));
+}
+
+const rows = async (storage: InMemoryStorage) => [...(await storage.list<{ sent: string[] }>({ prefix: OUTBOX_PREFIX })).entries()];
+
+test("a commit writes one row per emission with a subscriber, and sets the alarm with them", async () => {
+  const { env, storage } = world();
+  const n = await commit(storage, env, [event("e-1"), event("e-2"), event("e-3", 1, "Unsubscribed")]);
+  assert.equal(n, 2, "an event nobody subscribes to has no row");
+  const all = await rows(storage);
+  assert.deepEqual(all.map(([k]) => k), [outboxKey(event("e-1")), outboxKey(event("e-2"))]);
+  assert.deepEqual(all[0][1], outboxRow(event("e-1")));
+  assert.equal(await storage.getAlarm(), NOW + OUTBOX_ALARM_DELAY_MS);
+});
+
+test("a commit that emits nothing writes no row and no alarm; a later commit does not move an alarm already set", async () => {
+  const { env, storage } = world();
+  assert.equal(await commit(storage, env, []), 0);
+  assert.equal(await storage.getAlarm(), null);
+  await commit(storage, env, [event("e-1")], () => NOW);
+  await commit(storage, env, [event("e-2")], () => NOW + 5_000);
+  assert.equal(await storage.getAlarm(), NOW + OUTBOX_ALARM_DELAY_MS, "the first alarm stays");
+});
+
+test("a rolled-back commit leaves no row", async () => {
+  const { env, storage } = world();
+  await assert.rejects(
+    storage.transaction(async (txn) => {
+      await writeOutbox(txn, storage as OutboxStorage, env, [event("e-1")], () => NOW);
+      throw new Error("invariant violated");
+    }),
+  );
+  assert.equal((await rows(storage)).length, 0);
+});
+
+test("a crash after the commit and before the send: the alarm's flush delivers every row to every queue and clears the alarm", async () => {
+  const { env, storage, qa, qb } = world();
+  await commit(storage, env, [event("e-1"), event("e-2")]);
+  // The isolate died here: nothing was sent. Only the stored rows and the alarm remain.
+  assert.equal(qa.sent.length + qb.sent.length, 0);
+  const result = await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.deepEqual(result, { skipped: false, delivered: 2, remaining: 0 });
+  assert.deepEqual(qa.sent, ["e-1", "e-2"]);
+  assert.deepEqual(qb.sent, ["e-1", "e-2"]);
+  assert.equal((await rows(storage)).length, 0);
+  assert.equal(await storage.getAlarm(), null, "an emptying flush deletes the alarm");
+});
+
+test("a partial flush resends only the queues a row has not reached", async () => {
+  const { env, storage, qa, qb } = world();
+  await commit(storage, env, [event("e-1")]);
+  qb.state.fail = true;
+  const first = await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.deepEqual(first, { skipped: false, delivered: 0, remaining: 1 });
+  assert.deepEqual(qa.sent, ["e-1"]);
+  assert.deepEqual((await rows(storage))[0][1].sent, ["__BYNK_EVQ_A"], "the row remembers the queue it reached");
+  assert.ok((await storage.getAlarm()) !== null, "a failed flush leaves the alarm to try again");
+  qb.state.fail = false;
+  const second = await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.deepEqual(second, { skipped: false, delivered: 1, remaining: 0 });
+  assert.deepEqual(qa.sent, ["e-1"], "the first queue is not sent to again");
+  assert.deepEqual(qb.sent, ["e-1"]);
+  assert.equal((await rows(storage)).length, 0);
+  assert.equal(await storage.getAlarm(), null);
+});
+
+test("a failing flush backs the alarm off with the age of its oldest row, up to an hour", async () => {
+  const { env, storage, qa, qb } = world();
+  await commit(storage, env, [event("e-1", NOW - 10 * 60_000)]);
+  qa.state.fail = true;
+  qb.state.fail = true;
+  await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.equal(await storage.getAlarm(), NOW + 5 * 60_000, "half the row's age");
+  const later = { ...opts, now: () => NOW + 24 * 60 * 60_000 };
+  await flushOutbox(storage as OutboxStorage, env, later);
+  assert.equal(await storage.getAlarm(), NOW + 24 * 60 * 60_000 + OUTBOX_ALARM_MAX_DELAY_MS);
+  const fresh = world();
+  await commit(fresh.storage, fresh.env, [event("e-9", NOW)]);
+  fresh.qa.state.fail = true;
+  await flushOutbox(fresh.storage as OutboxStorage, fresh.env, opts);
+  assert.equal(await fresh.storage.getAlarm(), NOW + OUTBOX_ALARM_DELAY_MS, "never sooner than the first delay");
+});
+
+test("two overlapping flushes of one instance: the second does nothing, and the first takes a row committed meanwhile", async () => {
+  const { env, storage, qa, qb } = world();
+  await commit(storage, env, [event("e-1")]);
+  let release!: () => void;
+  qa.state.gate = new Promise<void>((resolve) => (release = resolve));
+  const running = flushOutbox(storage as OutboxStorage, env, opts);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const overlapping = await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.deepEqual(overlapping, { skipped: true, delivered: 0, remaining: 0 });
+  await commit(storage, env, [event("e-2", 1_700_000_000_001)]);
+  qa.state.gate = undefined;
+  release();
+  const result = await running;
+  assert.deepEqual(result, { skipped: false, delivered: 2, remaining: 0 }, "the running flush loops to the row committed meanwhile");
+  assert.deepEqual([...qa.sent].sort(), ["e-1", "e-2"]);
+  assert.deepEqual([...qb.sent].sort(), ["e-1", "e-2"]);
+  assert.equal((await rows(storage)).length, 0);
+});
+
+test("two isolates flushing the same rows: a row the other deleted is not brought back, and a row it updated keeps its sent", async () => {
+  const { env, storage, qa, qb } = world();
+  await commit(storage, env, [event("e-1")]);
+  // Isolate 1 starts, reads the row, and waits at its send to the first queue.
+  let release!: () => void;
+  qa.state.gate = new Promise<void>((resolve) => (release = resolve));
+  qb.state.fail = true; // isolate 1 will reach only the first queue, and want to write `sent` back
+  const one = flushOutbox(storage as OutboxStorage, env, { ...opts, guard: {} });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  // Isolate 2 (another guard, the same storage) completes the whole delivery and deletes the row.
+  qa.state.gate = undefined;
+  qb.state.fail = false;
+  const two = await flushOutbox(storage as OutboxStorage, env, { ...opts, guard: {} });
+  assert.equal(two.delivered, 1);
+  assert.equal((await rows(storage)).length, 0);
+  release();
+  await one;
+  assert.equal((await rows(storage)).length, 0, "isolate 1's bookkeeping found the row gone and wrote nothing");
+});
+
+test("a row an earlier runtime wrote (no `sent`) reads as nothing sent; a row of a newer version stays, unread", async () => {
+  const { env, storage, qa, qb } = world();
+  const old = outboxRow(event("e-old"));
+  const { sent: _sent, ...withoutSent } = old;
+  await storage.put(outboxKey(event("e-old")), withoutSent);
+  await storage.put(`${OUTBOX_PREFIX}9999999999999999-future`, { ...old, v: OUTBOX_ROW_VERSION + 1 });
+  assert.deepEqual(readOutboxRow(withoutSent)?.sent, []);
+  assert.equal(readOutboxRow({ ...old, v: OUTBOX_ROW_VERSION + 1 }), undefined);
+  assert.equal(readOutboxRow({ v: 0 }), undefined);
+  const result = await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.deepEqual(result, { skipped: false, delivered: 1, remaining: 1 });
+  assert.deepEqual(qa.sent, ["e-old"]);
+  assert.deepEqual(qb.sent, ["e-old"]);
+  assert.deepEqual((await rows(storage)).map(([k]) => k), [`${OUTBOX_PREFIX}9999999999999999-future`], "the newer row is left for a runtime that reads it");
+  assert.ok((await storage.getAlarm()) !== null, "and the alarm stays for it");
+});
+
+test("a row whose routes are gone (a redeploy removed every subscriber) is dropped, not kept for ever", async () => {
+  const { env, storage } = world();
+  await commit(storage, env, [event("e-1")]);
+  const none = { ...env, __BYNK_EVENT_ROUTES: JSON.stringify({ "shop.orders": { Placed: [] } }) };
+  assert.deepEqual(await flushOutbox(storage as OutboxStorage, none, opts), { skipped: false, delivered: 1, remaining: 0 });
+  assert.equal((await rows(storage)).length, 0);
+});
+
+test("a flush past one listing's limit loops until the outbox is empty", async () => {
+  const { env, storage, qa } = world([A]);
+  const many = Array.from({ length: 130 }, (_, i) => event(`e-${i}`, 1_700_000_000_000 + i));
+  await commit(storage, env, many);
+  const result = await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.deepEqual(result, { skipped: false, delivered: 130, remaining: 0 });
+  assert.equal(qa.sent.length, 130);
+});
+
+test("a storage fault during a flush is reported, not thrown, and leaves the rows and an alarm", async () => {
+  const { env, storage } = world();
+  await commit(storage, env, [event("e-1")]);
+  const broken = Object.create(storage) as InMemoryStorage;
+  broken.list = async () => {
+    throw new Error("storage unavailable");
+  };
+  const reports: unknown[] = [];
+  const result = await flushOutbox(broken as OutboxStorage, env, { ...opts, report: (m, d) => void reports.push([m, d]) });
+  assert.equal(result.remaining, 1);
+  assert.equal(reports.length, 1);
+  assert.equal((await rows(storage)).length, 1);
+  assert.ok((await storage.getAlarm()) !== null);
+});
+
+test("deleteAll deletes the alarm, as on the compatibility date Bynk emits", async () => {
+  const storage = new InMemoryStorage();
+  await storage.setAlarm(5);
+  await storage.deleteAll();
+  assert.equal(await storage.getAlarm(), null);
+});

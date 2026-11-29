@@ -182,6 +182,23 @@ export class InMemoryStorage implements DurableObjectStorage {
     this.stats.writes += 1;
     this.stats.keysWritten += this.data.size;
     this.data.clear();
+    // On the compatibility date Bynk emits (2026-02-24 or later), `deleteAll` also deletes the alarm.
+    this.alarm = null;
+  }
+
+  // The Durable Object alarm: one per object, as a time in milliseconds (#3898 slice 5's outbox).
+  private alarm: number | null = null;
+
+  async getAlarm(): Promise<number | null> {
+    return this.alarm;
+  }
+
+  async setAlarm(scheduledTime: number): Promise<void> {
+    this.alarm = scheduledTime;
+  }
+
+  async deleteAlarm(): Promise<void> {
+    this.alarm = null;
   }
 
   async list<T>(options?: DurableObjectListOptions): Promise<Map<string, T>> {
