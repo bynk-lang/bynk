@@ -62,7 +62,7 @@ export const triage = {
         const __be = __r.error;
         return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
       };
-      const __r = await (deps.Ai as unknown as { generateJson(model: unknown, request: unknown, schema: string): globalThis.Promise<Result<string, unknown>> }).generateJson("@cf/meta/llama-3.3-70b-instruct-fp8-fast", ask, "{\"type\":\"object\",\"properties\":{\"severity\":{\"type\":\"string\",\"enum\":[\"Low\",\"Medium\",\"High\"]},\"summary\":{\"type\":\"string\",\"maxLength\":20},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"owner\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]}},\"required\":[\"severity\",\"summary\",\"tags\",\"owner\"],\"additionalProperties\":false}");
+      const __r = await (deps.Ai as unknown as { generateJson(model: unknown, request: unknown, schema: string): globalThis.Promise<Result<string, unknown>> }).generateJson("@cf/meta/llama-3.3-70b-instruct-fp8-fast", ask, "{\"additionalProperties\":false,\"properties\":{\"owner\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]},\"severity\":{\"enum\":[\"Low\",\"Medium\",\"High\"],\"type\":\"string\"},\"summary\":{\"maxLength\":20,\"type\":\"string\"},\"tags\":{\"items\":{\"type\":\"string\"},\"type\":\"array\"}},\"required\":[\"owner\",\"severity\",\"summary\",\"tags\"],\"type\":\"object\"}");
       if (__r.tag === "Err") return Err(__r.error as never);
       const __d = __decode(__r.value);
       return __d.tag === "Ok" ? Ok(__d.value) : Err({ tag: "BadReply" as const, message: `the reply is not a Triage (${__d.error.kind.tag} at ${__d.error.path})` });
@@ -95,7 +95,7 @@ export const triage = {
         const __be = __r.error;
         return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
       };
-      const __r = await (deps.Ai as unknown as { generateJson(model: unknown, request: unknown, schema: string): globalThis.Promise<Result<string, unknown>> }).generateJson("@cf/meta/llama-3.3-70b-instruct-fp8-fast", ask, "{\"type\":\"object\",\"properties\":{\"value\":{\"type\":\"string\",\"enum\":[\"Low\",\"Medium\",\"High\"]}},\"required\":[\"value\"],\"additionalProperties\":false}");
+      const __r = await (deps.Ai as unknown as { generateJson(model: unknown, request: unknown, schema: string): globalThis.Promise<Result<string, unknown>> }).generateJson("@cf/meta/llama-3.3-70b-instruct-fp8-fast", ask, "{\"additionalProperties\":false,\"properties\":{\"value\":{\"enum\":[\"Low\",\"Medium\",\"High\"],\"type\":\"string\"}},\"required\":[\"value\"],\"type\":\"object\"}");
       if (__r.tag === "Err") return Err(__r.error as never);
       let __t: string = __r.value;
       try {
@@ -137,7 +137,7 @@ export const triage = {
         const __be = __r.error;
         return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
       };
-      const __r = await (deps.Ai as unknown as { generateJson(model: unknown, request: unknown, schema: string): globalThis.Promise<Result<string, unknown>> }).generateJson("@cf/meta/llama-3.3-70b-instruct-fp8-fast", ask, "{\"type\":\"object\",\"properties\":{\"value\":{\"anyOf\":[{\"type\":\"string\",\"enum\":[\"Low\",\"Medium\",\"High\"]},{\"type\":\"null\"}]}},\"required\":[\"value\"],\"additionalProperties\":false}");
+      const __r = await (deps.Ai as unknown as { generateJson(model: unknown, request: unknown, schema: string): globalThis.Promise<Result<string, unknown>> }).generateJson("@cf/meta/llama-3.3-70b-instruct-fp8-fast", ask, "{\"additionalProperties\":false,\"properties\":{\"value\":{\"anyOf\":[{\"enum\":[\"Low\",\"Medium\",\"High\"],\"type\":\"string\"},{\"type\":\"null\"}]}},\"required\":[\"value\"],\"type\":\"object\"}");
       if (__r.tag === "Err") return Err(__r.error as never);
       let __t: string = __r.value;
       try {
