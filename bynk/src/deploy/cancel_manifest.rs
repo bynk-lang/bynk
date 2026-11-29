@@ -107,9 +107,15 @@ fn place(doc: &mut toml::Table, m: &AgentMoveEntry) {
     let Some(group) = group.as_table_mut() else {
         return;
     };
+    // The receiver's script is the move's, whatever the manifest named the group since.
     if m.to_script != m.to_worker {
         group.insert("name".into(), toml::Value::String(m.to_script.clone()));
+    } else {
+        group.remove("name");
     }
+    // Appended: the record does not say where in the group the context stood, so the cancel
+    // version may list the members in another order than the version the move pushed. Order only
+    // matters to the group's entry point, which the cancel pushes forwarding as before.
     let members = group
         .entry("contexts")
         .or_insert_with(|| toml::Value::Array(Vec::new()));
@@ -163,5 +169,69 @@ fn list(classes: &[String]) -> String {
             .map(|c| format!("`{c}`"))
             .collect::<Vec<_>>()
             .join(", ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(to_worker: &str, to_script: &str) -> AgentMoveEntry {
+        AgentMoveEntry {
+            context: "shop.orders".into(),
+            classes: vec!["Counter".into()],
+            from_worker: "shop-orders".into(),
+            from_script: "shop-orders".into(),
+            to_worker: to_worker.into(),
+            to_script: to_script.into(),
+        }
+    }
+
+    fn placed(manifest: &str, m: &AgentMoveEntry) -> toml::Table {
+        let mut doc: toml::Table = manifest.parse().unwrap();
+        place(&mut doc, m);
+        doc
+    }
+
+    fn group<'a>(doc: &'a toml::Table, key: &str) -> &'a toml::Table {
+        doc["deploy"]["workers"][key].as_table().unwrap()
+    }
+
+    /// A receiver group the manifest no longer has comes back, with its recorded script as `name`
+    /// when that is not its key.
+    #[test]
+    fn a_dissolved_named_receiver_group_is_restored_with_its_script() {
+        let doc = placed("[project]\nname = \"p\"\n", &entry("core", "acme-core"));
+        let core = group(&doc, "core");
+        assert_eq!(core["name"].as_str(), Some("acme-core"));
+        assert_eq!(core["contexts"][0].as_str(), Some("shop.orders"));
+    }
+
+    /// A group renamed since the move is built onto the script the move was sent to.
+    #[test]
+    fn a_renamed_receiver_group_is_built_onto_the_recorded_script() {
+        let renamed = "[deploy.workers.core]\nname = \"renamed\"\ncontexts = [\"shop.billing\"]\n";
+        let doc = placed(renamed, &entry("core", "acme-core"));
+        assert_eq!(group(&doc, "core")["name"].as_str(), Some("acme-core"));
+    }
+
+    /// A group given a `name` since the move, whose recorded script was its key, loses it.
+    #[test]
+    fn a_name_added_since_the_move_is_cleared_when_the_script_was_the_key() {
+        let named = "[deploy.workers.core]\nname = \"acme-core\"\ncontexts = [\"shop.billing\"]\n";
+        let doc = placed(named, &entry("core", "core"));
+        let core = group(&doc, "core");
+        assert!(core.get("name").is_none(), "{core:?}");
+        assert_eq!(core["contexts"].as_array().unwrap().len(), 2);
+    }
+
+    /// A receiver that is the context's own Worker leaves it in no group.
+    #[test]
+    fn a_standalone_receiver_leaves_the_context_in_no_group() {
+        let grouped = "[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.billing\"]\n";
+        let doc = placed(grouped, &entry("shop-orders", "shop-orders"));
+        let members = group(&doc, "core")["contexts"].as_array().unwrap();
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].as_str(), Some("shop.billing"));
     }
 }
