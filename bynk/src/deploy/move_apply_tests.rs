@@ -30,6 +30,8 @@ enum Act {
     LandWithoutCommit,
     /// A lost transfer, after which the namespace listing cannot be read.
     LoseUnlisted,
+    /// It lands, and the listing cannot be read afterwards, so the run stops before it confirms.
+    LandThenUnlist,
 }
 
 #[derive(Default)]
@@ -181,6 +183,7 @@ impl MovePusher for Fake {
                 world.unlisted = true;
                 return PhasePush::TransferLost(failure());
             }
+            Act::LandThenUnlist => world.unlisted = true,
             Act::Land | Act::LandThenInterrupt | Act::LandWithoutCommit => {}
         }
         let facts = Facts {
@@ -1323,4 +1326,28 @@ fn a_resumed_run_still_gates_the_go_live_on_a_fresh_listing_and_a_fresh_read_of_
     let reads = &log[first + 1..second];
     assert!(reads.contains(&"read:namespaces".to_string()), "{reads:?}");
     assert!(reads.contains(&"read:deployments".to_string()), "{reads:?}");
+}
+
+/// #4696 review: a run that resumes at `committing` with every commit already pushed (the run stopped
+/// before the confirmation) pushed nothing and checked nothing, so it must not skip the go-live's
+/// interleaving check: a receiver deployed from outside meanwhile is refused.
+#[test]
+fn a_resume_at_committing_with_every_commit_pushed_still_checks_interleaving_before_go_live() {
+    let (fake, mut ledger) = (fake(&one_move()), Ledger::new());
+    fake.act("shop-orders", 2, &[Act::LandThenUnlist]);
+    open(&mut ledger, &fake, one_move()).unwrap();
+    nodes(&mut ledger, &fake).unwrap_err();
+    let record = ledger.record().unwrap();
+    assert_eq!(record.step, MoveStep::Committing);
+    assert_eq!(record.done, ["shop-orders".to_string()]);
+    // The listing can be read again, and the receiver is deployed from outside.
+    fake.world().unlisted = false;
+    fake.foreign_deploy("core");
+    let stop = nodes(&mut ledger, &fake).unwrap_err();
+    assert_eq!(codes(&stop), [MOVE_INTERLEAVED]);
+    assert!(
+        !fake.pushes().contains(&"core:3".to_string()),
+        "{:?}",
+        fake.pushes()
+    );
 }

@@ -403,9 +403,10 @@ impl MoveRun<'_> {
         writer: &mut LedgerWriter<'_>,
         move_id: &str,
     ) -> Result<(), MoveStop> {
-        // #4696: whether this run has just read the listing and confirmed the commit. A go-live
-        // that follows it in the same run does not read it, and the Workers, again; a run that
-        // resumes at `committed` or `going_live` has not, and does.
+        // #4696: whether this run has just checked interleaving, pushed the commit and confirmed it
+        // from the listing. A go-live that follows in the same run does not read the listing and
+        // the Workers again. A run that resumes at `committed` or `going_live`, or at `committing`
+        // with every commit already pushed (so that this run checked nothing), does.
         let mut confirmed_here = false;
         loop {
             let record = Self::record(writer, self.environment, move_id);
@@ -425,6 +426,7 @@ impl MoveRun<'_> {
                 }
                 MoveStep::Committing => {
                     let sources = sources(&record);
+                    let mut pushed_here = false;
                     if !sources.iter().all(|s| record.done.contains(s)) {
                         self.check_interleaved(&record)?;
                         let outcome = self.push_all(writer, &record, Phase::Commit, &sources);
@@ -434,13 +436,14 @@ impl MoveRun<'_> {
                         if !outcome.stop.is_empty() {
                             return Err(outcome.stop);
                         }
+                        pushed_here = true;
                     }
                     let record = Self::record(writer, self.environment, move_id);
                     let unconfirmed = self.unconfirmed(&record)?;
                     if !unconfirmed.is_empty() {
                         return Err(self.commit_unconfirmed(writer, &record, &unconfirmed));
                     }
-                    confirmed_here = true;
+                    confirmed_here = pushed_here;
                     self.write(writer, move_id, |r| {
                         r.step = MoveStep::Committed;
                         r.done.clear();
@@ -452,9 +455,11 @@ impl MoveRun<'_> {
                 })?,
                 MoveStep::GoingLive => {
                     // S6: the hard gate, immediately before the phase 3 pushes, with the
-                    // interleaving check. Read again unless this run confirmed the commit moments
-                    // ago (#4696): they sit inside the error window, and nothing but this run's
-                    // own commit has been pushed since.
+                    // interleaving check. Skipped when this run checked interleaving, pushed the
+                    // commit and confirmed it moments ago (#4696): these reads sit inside the error
+                    // window. The trade-off: a receiver deployed from outside during the commit
+                    // push (or the seconds after it) is no longer caught here. Every run that did
+                    // not push the commit itself reads both.
                     if !confirmed_here {
                         self.check_interleaved(&record)?;
                         let unconfirmed = self.unconfirmed(&record)?;
