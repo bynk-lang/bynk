@@ -30,6 +30,8 @@ enum Act {
     LandWithoutCommit,
     /// A lost transfer, after which the namespace listing cannot be read.
     LoseUnlisted,
+    /// It lands, and the listing cannot be read afterwards, so the run stops before it confirms.
+    LandThenUnlist,
 }
 
 #[derive(Default)]
@@ -46,6 +48,9 @@ struct World {
     acts: BTreeMap<(String, u8), VecDeque<Act>>,
     /// The namespace listing fails.
     unlisted: bool,
+    /// Each account read (`read:namespaces`, `read:deployments`) and push (`push:worker:phase`), in
+    /// order, for a test that pins where the reads sit between pushes (#4696).
+    log: Vec<String>,
 }
 
 impl World {
@@ -124,7 +129,8 @@ impl Fake {
 
 impl MoveAccount for Fake {
     fn namespaces(&self) -> Result<Vec<Namespace>, CloudflareError> {
-        let world = self.world();
+        let mut world = self.world();
+        world.log.push("read:namespaces".into());
         if world.unlisted {
             return Err("the listing failed".into());
         }
@@ -132,6 +138,7 @@ impl MoveAccount for Fake {
     }
 
     fn deployments(&self, script: &str) -> Result<Vec<Deployment>, CloudflareError> {
+        self.world().log.push("read:deployments".into());
         Ok(self
             .world()
             .deployments
@@ -158,6 +165,7 @@ impl MovePusher for Fake {
         let script = self.script(worker);
         let mut world = self.world();
         world.pushes.push(format!("{worker}:{}", phase.number()));
+        world.log.push(format!("push:{worker}:{}", phase.number()));
         let act = world
             .acts
             .get_mut(&(worker.to_string(), phase.number()))
@@ -175,6 +183,7 @@ impl MovePusher for Fake {
                 world.unlisted = true;
                 return PhasePush::TransferLost(failure());
             }
+            Act::LandThenUnlist => world.unlisted = true,
             Act::Land | Act::LandThenInterrupt | Act::LandWithoutCommit => {}
         }
         let facts = Facts {
@@ -1278,4 +1287,72 @@ fn a_lost_transfer_with_an_unreadable_listing_keeps_the_record() {
     assert_eq!(record.step, MoveStep::Committing);
     assert_eq!(record.committed, ["Earlier"]);
     assert_eq!(record.done, ["shop-orders"]);
+}
+
+/// The reads between the commit push and the go-live push, from the log of a run.
+fn reads_between(fake: &Fake, from: &str, to: &str) -> Vec<String> {
+    let log = fake.world().log.clone();
+    let start = log.iter().rposition(|e| e == from).expect(from);
+    let end = log.iter().rposition(|e| e == to).expect(to);
+    log[start + 1..end].to_vec()
+}
+
+/// #4696: a run that confirms the commit and goes live straight after reads the listing once
+/// between the two pushes (the confirmation), not again as the go-live gate, and does not read the
+/// Workers again: those reads sit inside the window in which calls to the moving contexts fail.
+#[test]
+fn a_run_that_just_confirmed_the_commit_goes_live_without_reading_again() {
+    let (fake, mut ledger) = (fake(&one_move()), Ledger::new());
+    open(&mut ledger, &fake, one_move()).unwrap();
+    nodes(&mut ledger, &fake).unwrap();
+    // The commit's own landing read (which records its deployment) and the one confirmation.
+    assert_eq!(
+        reads_between(&fake, "push:shop-orders:2", "push:core:3"),
+        ["read:deployments", "read:namespaces"]
+    );
+    assert!(!ledger.lock.has_open_move());
+}
+
+/// #4696: a run that resumes at the go-live step has confirmed nothing, so it reads the listing
+/// (S6) and the Workers (the interleaving check) before the go-live push, as before.
+#[test]
+fn a_resumed_run_still_gates_the_go_live_on_a_fresh_listing_and_a_fresh_read_of_the_workers() {
+    let (fake, mut ledger) = (fake(&one_move()), Ledger::new());
+    fake.act("core", 3, &[Act::Interrupt]);
+    open(&mut ledger, &fake, one_move()).unwrap();
+    let stop = nodes(&mut ledger, &fake).unwrap_err();
+    assert!(stop.interrupted, "{stop:?}");
+    assert_eq!(ledger.record().unwrap().step, MoveStep::GoingLive);
+    nodes(&mut ledger, &fake).unwrap();
+    let log = fake.world().log.clone();
+    let first = log.iter().position(|e| e == "push:core:3").unwrap();
+    let second = log.iter().rposition(|e| e == "push:core:3").unwrap();
+    assert_ne!(first, second);
+    let reads = &log[first + 1..second];
+    assert!(reads.contains(&"read:namespaces".to_string()), "{reads:?}");
+    assert!(reads.contains(&"read:deployments".to_string()), "{reads:?}");
+}
+
+/// #4696 review: a run that resumes at `committing` with every commit already pushed (the run stopped
+/// before the confirmation) pushed nothing and checked nothing, so it must not skip the go-live's
+/// interleaving check: a receiver deployed from outside meanwhile is refused.
+#[test]
+fn a_resume_at_committing_with_every_commit_pushed_still_checks_interleaving_before_go_live() {
+    let (fake, mut ledger) = (fake(&one_move()), Ledger::new());
+    fake.act("shop-orders", 2, &[Act::LandThenUnlist]);
+    open(&mut ledger, &fake, one_move()).unwrap();
+    nodes(&mut ledger, &fake).unwrap_err();
+    let record = ledger.record().unwrap();
+    assert_eq!(record.step, MoveStep::Committing);
+    assert_eq!(record.done, ["shop-orders".to_string()]);
+    // The listing can be read again, and the receiver is deployed from outside.
+    fake.world().unlisted = false;
+    fake.foreign_deploy("core");
+    let stop = nodes(&mut ledger, &fake).unwrap_err();
+    assert_eq!(codes(&stop), [MOVE_INTERLEAVED]);
+    assert!(
+        !fake.pushes().contains(&"core:3".to_string()),
+        "{:?}",
+        fake.pushes()
+    );
 }

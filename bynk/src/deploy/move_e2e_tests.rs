@@ -1238,3 +1238,18 @@ fn a_cancel_leaves_the_keys_of_an_edge_it_abandons() {
             .is_some()
     );
 }
+
+/// #4696: a whole move reads the namespace listing at the start (the baselines), once to confirm the
+/// commit and not again as the go-live gate, since the run has just confirmed it. (A run that resumes
+/// at the go-live gate reads it again; the move_apply tests pin that.)
+#[test]
+fn a_whole_move_reads_the_namespace_listing_once_for_the_commit_and_the_go_live() {
+    let fx = Fixture::new("reads");
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    let (_, requests) = fx.requests_since(0);
+    let listings = requests
+        .iter()
+        .filter(|p| p.contains("/workers/durable_objects/namespaces"))
+        .count();
+    assert_eq!(listings, 2, "{requests:?}");
+}
