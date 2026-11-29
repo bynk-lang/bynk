@@ -126,8 +126,13 @@ fn hover_on_a_placeholder_shows_its_field_and_where_it_sits() {
         let offset =
             text.find(needle).expect("placeholder present") + needle.find("\\(").unwrap() + 3;
         let indexed = hover_at(&r, path, &text, offset);
-        bynk_ide::template_hover::with_placeholder_note(indexed, Some(path), Some((&text, offset)))
-            .expect("a hover")
+        bynk_ide::template_hover::with_placeholder_note(
+            indexed,
+            Some(path),
+            Some((&text, offset)),
+            true,
+        )
+        .expect("a hover")
     };
     // In element text: the field, and what element text takes.
     let h = note("<h1>\\(title)");
@@ -177,5 +182,49 @@ fn an_asset_placeholder_is_a_reference_to_its_asset_and_tokens_colour_only_place
         tokens.len() <= placeholders,
         "{} tokens for {placeholders} `\\(`",
         tokens.len()
+    );
+}
+
+#[test]
+fn a_refused_placeholder_is_not_a_reference() {
+    // `3927_template_c7_code_loading_field`: a field named in a code-loading attribute.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../bynk-tests/tests/fixtures/negative/3927_template_c7_code_loading_field");
+    let sources =
+        bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::SingleTree(root.clone()));
+    let r = bynk_ide::diagnose_project(&root, &sources);
+    let path = Path::new("embeds/page.html");
+    let text = &r
+        .files
+        .iter()
+        .find(|f| f.source_path == path)
+        .expect("analysed")
+        .text;
+    let at = text.find("\\(").expect("a placeholder") + 3;
+    assert!(
+        r.index.symbol_at(path, at).is_none(),
+        "the checker refuses it (code_loading_not_asset), so it binds nothing"
+    );
+}
+
+#[test]
+fn an_asset_name_in_text_is_not_a_reference() {
+    // `3927_template_unknown_placeholder_asset`: an asset's name in an ordinary context.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../bynk-tests/tests/fixtures/negative/3927_template_unknown_placeholder_asset");
+    let sources =
+        bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::SingleTree(root.clone()));
+    let r = bynk_ide::diagnose_project(&root, &sources);
+    let path = Path::new("embeds/page.html");
+    let text = &r
+        .files
+        .iter()
+        .find(|f| f.source_path == path)
+        .expect("analysed")
+        .text;
+    let at = text.find("\\(").expect("a placeholder") + 3;
+    assert!(
+        r.index.symbol_at(path, at).is_none(),
+        "the checker reports it as unknown, so renaming the asset must not reach it"
     );
 }

@@ -3534,10 +3534,14 @@ impl LanguageServer for Backend {
                 files.as_deref(),
             )
         });
+        let is_template = positioned
+            .as_ref()
+            .is_some_and(|(a, rel, offset)| a.index.symbol_at(rel, *offset).is_some());
         let content = bynk_ide::template_hover::with_placeholder_note(
             content,
             uri.to_file_path().ok().as_deref(),
             doc,
+            is_template,
         );
         // #2470: a refined type's hover gains its predicates in words and,
         // for a client that runs the command, a "Try values…" link.
