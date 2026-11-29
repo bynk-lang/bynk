@@ -42,13 +42,40 @@ pub enum RateLimitKey {
     Identity,
 }
 
-/// The route's valid `@rateLimit`, if it carries one. The checker has reported
-/// anything invalid, so a route that does not read here is left unlimited.
-pub fn route_rate_limit(handler: &Handler, table: &UnitTable) -> Option<RateLimitRoute> {
-    let ann = handler
+/// A route's valid `@rateLimit`s: at most one counted before authentication (`clientIp`) and one
+/// after it (`identity`), #4614. The checker has reported anything invalid, so what does not read
+/// here is left unlimited.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RouteRateLimits {
+    /// The limit counted by address, asked before anything else.
+    pub client_ip: Option<RateLimitRoute>,
+    /// The limit counted by verified caller, asked after the actor is verified.
+    pub identity: Option<RateLimitRoute>,
+}
+
+/// The route's valid `@rateLimit`s, one per key kind. A second of a kind is
+/// `bynk.http.rate_limit_duplicate` and is not read: the first is the route's.
+pub fn route_rate_limits(handler: &Handler, table: &UnitTable) -> RouteRateLimits {
+    let mut out = RouteRateLimits::default();
+    for ann in handler
         .annotations
         .iter()
-        .find(|a| a.name.name == "rateLimit")?;
+        .filter(|a| a.name.name == "rateLimit")
+    {
+        let Some(limit) = read_limit(ann, table) else {
+            continue;
+        };
+        let slot = match limit.key {
+            RateLimitKey::ClientIp => &mut out.client_ip,
+            RateLimitKey::Identity => &mut out.identity,
+        };
+        slot.get_or_insert(limit);
+    }
+    out
+}
+
+/// One valid `@rateLimit` annotation, or `None` if it is malformed or names no limiter.
+fn read_limit(ann: &Annotation, table: &UnitTable) -> Option<RateLimitRoute> {
     let (limiter, key) = parse_args(ann).ok()?;
     let instance = limiter_instance(table, &limiter)?;
     Some(RateLimitRoute {
@@ -112,20 +139,37 @@ pub(crate) fn validate_rate_limits(table: &UnitTable, errors: &mut Vec<CompileEr
 }
 
 fn validate_handler(handler: &Handler, table: &UnitTable, errors: &mut Vec<CompileError>) {
-    let mut found = handler
+    // #4614: a route carries one limit counted before authentication (`clientIp`) and one counted
+    // after it (`identity`); a second of either kind is a duplicate, and is not read further.
+    let mut seen: Vec<String> = Vec::new();
+    for ann in handler
         .annotations
         .iter()
-        .filter(|a| a.name.name == "rateLimit");
-    let Some(ann) = found.next() else {
-        return;
-    };
-    for extra in found {
-        errors.push(CompileError::new(
-            "bynk.http.rate_limit_duplicate",
-            extra.span,
-            "a route carries at most one `@rateLimit`",
-        ).with_note("a shared limiter counts across every route that names it, by key; name a second limiter on another route instead"));
+        .filter(|a| a.name.name == "rateLimit")
+    {
+        if let Ok((_, key)) = parse_args(ann) {
+            if matches!(key.as_str(), "clientIp" | "identity") && seen.contains(&key) {
+                errors.push(CompileError::new(
+                    "bynk.http.rate_limit_duplicate",
+                    ann.span,
+                    format!("a route carries at most one `@rateLimit` with `key: {key}`"),
+                ).with_note("a route may carry two, one counted before authentication (`key: clientIp`) and one after it (`key: identity`); a shared limiter counts across every route that names it, by key, so name a different limiter on another route instead"));
+                continue;
+            }
+            seen.push(key);
+        }
+        validate_annotation(ann, handler, table, errors);
     }
+}
+
+/// The checks of one `@rateLimit`: that it is on an `on http` route, its shape, the limiter it
+/// names, and its key.
+fn validate_annotation(
+    ann: &Annotation,
+    handler: &Handler,
+    table: &UnitTable,
+    errors: &mut Vec<CompileError>,
+) {
     if !matches!(handler.kind, HandlerKind::Http { .. }) {
         errors.push(
             CompileError::new(

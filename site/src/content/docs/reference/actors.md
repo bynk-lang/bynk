@@ -429,8 +429,9 @@ key rather than sharing one at a high rate.
 public), and each one costs a key-store request. A route an `ApiKey` actor guards should carry
 `@rateLimit(Limiter, key: clientIp)`, which is asked before authentication; one that does not is
 the warning `bynk.actor.api_key_unlimited`. A service rate-limited at its edge can leave the
-warning. A `key: identity` limit counts a verified key holder, but does not help here, because a
-fabricated key never verifies, so it never reaches the limiter.
+warning. A `key: identity` limit alone does not help, because a fabricated key never verifies, but
+the two can sit on one route: the address limit is asked first, then the key is verified, then the
+caller's limit, so one route bounds both a flood of bad keys and each client's use.
 
 An `ApiKey` actor is HTTP only: on a WebSocket `on open` it is `bynk.actor.scheme_not_admissible`,
 because the upgrade does not ask the key store, so a removed key would keep its socket. It is not
