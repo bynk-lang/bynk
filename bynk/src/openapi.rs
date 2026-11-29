@@ -44,18 +44,17 @@ use bynk_ide::wire_contract::{
 use bynk_ide::{AnalysisRoots, ContextBoundaryInfo, ProjectDiagnostics, SchemaLock};
 use bynk_model::{IrHandlerKind, lower_handler_kind_ir};
 use bynk_syntax::ast::{
-    BaseType, ErrorFormat, Handler, HttpVariantPayload, JsonOptions, PredBound, PredKind,
-    ServiceDecl, ServiceProtocol, TypeDecl, TypeRef, effective_error_format,
-    effective_json_options, http_variant,
+    ErrorFormat, Handler, HttpVariantPayload, JsonOptions, ServiceDecl, ServiceProtocol, TypeDecl,
+    TypeRef, effective_error_format, effective_json_options, http_variant,
 };
 use bynk_syntax::error::Severity;
 use serde_json::{Map, Value, json};
 
 pub(crate) mod left_out;
 mod partial;
-mod plain;
 mod security;
-mod wire_names;
+
+use bynk_check::json_schema::{self, Defs, Deriver, wire_names};
 
 use crate::cli::OpenapiFormatArg;
 
@@ -1236,9 +1235,40 @@ struct Renderer<'a> {
     problem: bool,
 }
 
+impl json_schema::Names for Renderer<'_> {
+    fn of(&self, wire_name: &str) -> String {
+        self.names.of(self.unit, wire_name, self.plain)
+    }
+}
+
+impl Defs for Components {
+    fn contains(&self, name: &str) -> bool {
+        self.schemas.contains_key(name)
+    }
+
+    fn set(&mut self, name: String, schema: Value) {
+        self.schemas.insert(name, schema);
+    }
+}
+
 impl Renderer<'_> {
-    fn component_ref(&self, name: &str) -> Value {
-        json!({ "$ref": format!("#/components/schemas/{}", self.names.of(self.unit, name, self.plain)) })
+    /// The shared derivation, publishing under `#/components/schemas/`.
+    fn deriver(&self) -> Deriver<'_> {
+        Deriver {
+            types: self.types,
+            model: self.model,
+            names: self,
+            ref_prefix: "#/components/schemas/",
+            plain: self.plain,
+        }
+    }
+
+    fn ref_schema(&self, components: &mut Components, r: &WireRef) -> Value {
+        self.deriver().ref_schema(components, r)
+    }
+
+    fn type_schema(&self, components: &mut Components, t: &WireType) -> Value {
+        self.deriver().type_schema(components, t)
     }
 
     /// A path parameter's schema. A refined scalar is inlined so the
@@ -1255,518 +1285,6 @@ impl Renderer<'_> {
             return self.type_schema(components, t);
         }
         self.ref_schema(components, &shape)
-    }
-
-    /// The schema for one occurrence of a type.
-    fn ref_schema(&self, components: &mut Components, r: &WireRef) -> Value {
-        match r {
-            // #3974: a plain route writes an `Instant` as an RFC 3339 string.
-            WireRef::Base {
-                base: BaseType::Instant,
-                ..
-            } if self.plain => plain::instant_schema(),
-            WireRef::Base { base, .. } => Value::Object(base_schema(*base)),
-            WireRef::Bytes => Value::Object(base_schema(BaseType::Bytes)),
-            WireRef::Decimal => Value::Object(base_schema(BaseType::Decimal)),
-            WireRef::Named { name } => {
-                if let Some(t) = self.model.types.iter().find(|t| &t.name == name) {
-                    let n = self.names.of(self.unit, name, self.plain);
-                    // Reserve before rendering so a self-referential type ends.
-                    if !components.schemas.contains_key(&n) {
-                        components.schemas.insert(n.clone(), Value::Null);
-                        let v = self.type_schema(components, t);
-                        components.schemas.insert(n, v);
-                    }
-                }
-                self.component_ref(name)
-            }
-            WireRef::Inst { key } => self.inst_schema(components, key),
-            WireRef::Unit => json!({ "type": "null" }),
-            WireRef::Unchecked { .. } => json!({}),
-        }
-    }
-
-    fn type_schema(&self, components: &mut Components, t: &WireType) -> Value {
-        let doc = self
-            .types
-            .get(&t.name)
-            .and_then(|d| d.documentation.as_ref())
-            .map(|d| d.text.trim().to_string());
-        let mut s = match &t.body {
-            WireBody::Scalar(sc) => {
-                let mut s = base_schema(sc.base);
-                if sc.opaque {
-                    s.insert("x-bynk-opaque".into(), json!(true));
-                }
-                refine(&mut s, &sc.predicates);
-                s
-            }
-            WireBody::Record { fields } => {
-                let mut props = Map::new();
-                let mut required = Vec::new();
-                for f in fields {
-                    let mut fs = match self.ref_schema(components, &f.shape) {
-                        Value::Object(m) => m,
-                        other => Map::from_iter([("allOf".to_string(), json!([other]))]),
-                    };
-                    refine(&mut fs, &f.predicates);
-                    props.insert(f.key.clone(), Value::Object(fs));
-                    if f.default.is_none() {
-                        required.push(json!(f.key));
-                    }
-                }
-                let mut s = Map::new();
-                s.insert("type".into(), json!("object"));
-                s.insert("properties".into(), Value::Object(props));
-                s.insert("required".into(), Value::Array(required));
-                s
-            }
-            // #3974: a plain route writes a payload-less sum as its variant's name.
-            WireBody::Sum(sum) if self.plain && plain::enum_schema(sum).is_some() => {
-                plain::enum_schema(sum).unwrap_or_default()
-            }
-            WireBody::Sum(sum) => {
-                let variants: Vec<Value> = sum
-                    .variants
-                    .iter()
-                    .map(|v| {
-                        let fields: Vec<(String, Value, bool)> = v
-                            .payload
-                            .iter()
-                            .map(|f| {
-                                let mut fs = match self.ref_schema(components, &f.shape) {
-                                    Value::Object(m) => m,
-                                    other => {
-                                        Map::from_iter([("allOf".to_string(), json!([other]))])
-                                    }
-                                };
-                                refine(&mut fs, &f.predicates);
-                                (f.key.clone(), Value::Object(fs), f.default.is_none())
-                            })
-                            .collect();
-                        variant_schema(&sum.wire_discriminant, &v.wire_name, fields)
-                    })
-                    .collect();
-                Map::from_iter([("oneOf".to_string(), Value::Array(variants))])
-            }
-        };
-        if let Some(doc) = doc {
-            let d = match s.remove("description") {
-                Some(Value::String(r)) => format!("{doc}\n\n{r}"),
-                _ => doc,
-            };
-            s.insert("description".into(), json!(d));
-        }
-        Value::Object(s)
-    }
-
-    fn inst_schema(&self, components: &mut Components, key: &str) -> Value {
-        let Some(inst) = self
-            .model
-            .instantiations
-            .iter()
-            .find(|i| i.ts_name() == key)
-        else {
-            return json!({});
-        };
-        let shape = |t: &TypeRef| wire::wire_ref(t, self.types);
-        match inst {
-            WireInst::ListInst { elem } => {
-                json!({ "type": "array", "items": self.ref_schema(components, &shape(elem)) })
-            }
-            // K6a (#2596): a JSON array, insertion-ordered, without duplicates.
-            WireInst::SetInst { elem } => json!({
-                "type": "array",
-                "items": self.ref_schema(components, &shape(elem)),
-                "uniqueItems": true,
-            }),
-            // #3974: a plain route writes a `String`-keyed map as a JSON object.
-            WireInst::MapInst { key, val }
-                if self.plain && plain::is_string_key(self.types, key) =>
-            {
-                json!({
-                    "type": "object",
-                    "additionalProperties": self.ref_schema(components, &shape(val)),
-                })
-            }
-            // Entries array, insertion-ordered: `[[k, v], …]`.
-            WireInst::MapInst { key, val } => json!({
-                "type": "array",
-                "items": {
-                    "type": "array",
-                    "prefixItems": [
-                        self.ref_schema(components, &shape(key)),
-                        self.ref_schema(components, &shape(val)),
-                    ],
-                    "minItems": 2,
-                    "maxItems": 2,
-                },
-            }),
-            WireInst::OptionInst { inner } => {
-                let v = self.ref_schema(components, &shape(inner));
-                // #2858: a plain route writes `Some(u)` as `u` and `None` as `null`.
-                if self.plain {
-                    return json!({ "anyOf": [v, { "type": "null" }] });
-                }
-                json!({ "oneOf": [
-                    variant_schema(wire::WIRE_DISCRIMINANT, "Some", vec![("value".into(), v, true)]),
-                    variant_schema(wire::WIRE_DISCRIMINANT, "None", vec![]),
-                ]})
-            }
-            WireInst::ResultInst { ok, err } => {
-                let o = self.ref_schema(components, &shape(ok));
-                let e = self.ref_schema(components, &shape(err));
-                json!({ "oneOf": [
-                    variant_schema(wire::WIRE_DISCRIMINANT, "Ok", vec![("value".into(), o, true)]),
-                    variant_schema(wire::WIRE_DISCRIMINANT, "Err", vec![("error".into(), e, true)]),
-                ]})
-            }
-            WireInst::RecordInst { name, args } => {
-                let n = self.names.of(self.unit, key, self.plain);
-                if let Some(fields) = wire::record_inst_fields(name, args, self.types) {
-                    // #2607 (Decision I): a defaulted field of a generic record
-                    // is optional at every instantiation, as in a plain one.
-                    let defaulted: std::collections::HashSet<&str> =
-                        match self.types.get(name.as_str()).map(|d| &d.body) {
-                            Some(bynk_syntax::ast::TypeBody::Record(r)) => r
-                                .fields
-                                .iter()
-                                .filter(|f| f.init.is_some())
-                                .map(|f| f.name.name.as_str())
-                                .collect(),
-                            _ => std::collections::HashSet::new(),
-                        };
-                    let mut props = Map::new();
-                    let mut required = Vec::new();
-                    for (fname, ty) in &fields {
-                        let key = wire_names::record_field_key(self.types, name, fname);
-                        props.insert(key.clone(), self.ref_schema(components, &shape(ty)));
-                        if !defaulted.contains(fname.as_str()) {
-                            required.push(json!(key));
-                        }
-                    }
-                    components.put(
-                        n.clone(),
-                        || json!({ "type": "object", "properties": props, "required": required }),
-                    );
-                }
-                json!({ "$ref": format!("#/components/schemas/{n}") })
-            }
-            WireInst::SumInst { name, args } => {
-                let n = self.names.of(self.unit, key, self.plain);
-                if let Some(variants) = wire::sum_inst_variants(name, args, self.types) {
-                    let names = wire_names::SumNames::of(self.types, name);
-                    let vs: Vec<Value> = variants
-                        .iter()
-                        .map(|(vname, fields)| {
-                            let fields = names
-                                .payload(vname, fields, |t| self.ref_schema(components, &shape(t)));
-                            variant_schema(&names.discriminator, &names.variant_name(vname), fields)
-                        })
-                        .collect();
-                    components.put(n.clone(), || json!({ "oneOf": vs }));
-                }
-                json!({ "$ref": format!("#/components/schemas/{n}") })
-            }
-        }
-    }
-}
-
-/// One sum variant: an object whose `kind` is the variant's name and whose
-/// payload fields sit beside it.
-fn variant_schema(discriminant: &str, name: &str, fields: Vec<(String, Value, bool)>) -> Value {
-    let mut props = Map::new();
-    props.insert(discriminant.to_string(), json!({ "const": name }));
-    let mut required = vec![json!(discriminant)];
-    for (f, schema, req) in fields {
-        props.insert(f.clone(), schema);
-        if req {
-            required.push(json!(f));
-        }
-    }
-    json!({ "type": "object", "properties": props, "required": required })
-}
-
-fn base_schema(b: BaseType) -> Map<String, Value> {
-    let v = match b {
-        BaseType::Int => json!({ "type": "integer" }),
-        BaseType::Float => json!({ "type": "number" }),
-        BaseType::Bool => json!({ "type": "boolean" }),
-        BaseType::String => json!({ "type": "string" }),
-        BaseType::Bytes => json!({ "type": "string", "contentEncoding": "base64" }),
-        BaseType::Instant => json!({ "type": "integer", "x-bynk-base": "Instant" }),
-        // #2622: a `Decimal` is a plain decimal string (`"1.20"`) - no
-        // exponent, no leading `+`.
-        BaseType::Decimal => json!({
-            "type": "string",
-            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
-            "x-bynk-base": "Decimal",
-        }),
-        BaseType::Duration => json!({ "type": "number", "x-bynk-base": "Duration" }),
-    };
-    match v {
-        Value::Object(m) => m,
-        _ => unreachable!(),
-    }
-}
-
-/// Apply `preds` to a schema (Decision A): the JSON Schema equivalent of each,
-/// the predicates as written in `x-bynk-refinements`, and a description.
-fn refine(s: &mut Map<String, Value>, preds: &[PredKind]) {
-    if preds.is_empty() {
-        return;
-    }
-    let mut patterns: Vec<String> = Vec::new();
-    let mut omitted: Vec<String> = Vec::new();
-    // #2622: a `Decimal` schema is a string, so its numeric predicates have no
-    // `minimum`/`maximum` form; they stay in `x-bynk-refinements` and the prose.
-    let decimal = s.get("x-bynk-base").and_then(Value::as_str) == Some("Decimal");
-    for p in preds {
-        match p {
-            PredKind::Positive | PredKind::NonNegative | PredKind::InRange(..) if decimal => {}
-            PredKind::InRangeD(..) => {}
-            // #3948: a `Decimal` schema is a string, as above.
-            PredKind::AtLeast(PredBound::Decimal(_)) | PredKind::AtMost(PredBound::Decimal(_)) => {}
-            PredKind::AtLeast(b) => tighten_min(s, "minimum", bound_number(b)),
-            PredKind::AtMost(b) => tighten_max(s, "maximum", bound_number(b)),
-            // A `Duration` is a number of milliseconds on the wire.
-            PredKind::InRangeDur(a, b) => {
-                tighten_min(s, "minimum", a.millis as f64);
-                tighten_max(s, "maximum", b.millis as f64);
-            }
-            PredKind::NonEmpty => tighten_min(s, "minLength", 1.0),
-            // #2867: JSON Schema's `date` is RFC 3339 `full-date`, the rule
-            // `IsoDate` enforces; validators that ignore `format` still see
-            // the ten-character bound.
-            PredKind::IsoDate => {
-                s.insert("format".into(), Value::String("date".into()));
-                tighten_min(s, "minLength", 10.0);
-                tighten_max(s, "maxLength", 10.0);
-            }
-            // #3873: JSON Schema has no `format` for cron; `x-bynk-format` names it.
-            // `* * * * *` is the shortest valid schedule, nine characters.
-            PredKind::Cron => {
-                s.insert("x-bynk-format".into(), Value::String("cron".into()));
-                tighten_min(s, "minLength", 9.0);
-            }
-            PredKind::MinLength(n) => tighten_min(s, "minLength", *n as f64),
-            PredKind::MaxLength(n) => tighten_max(s, "maxLength", *n as f64),
-            PredKind::Length(n) => {
-                tighten_min(s, "minLength", *n as f64);
-                tighten_max(s, "maxLength", *n as f64);
-            }
-            PredKind::Positive => tighten_min(s, "exclusiveMinimum", 0.0),
-            PredKind::NonNegative => tighten_min(s, "minimum", 0.0),
-            PredKind::InRange(a, b) => {
-                tighten_min(s, "minimum", a.value as f64);
-                tighten_max(s, "maximum", b.value as f64);
-            }
-            PredKind::InRangeF(a, b) => {
-                tighten_min(s, "minimum", a.value);
-                tighten_max(s, "maximum", b.value);
-            }
-            // The codec anchors the whole value; JSON Schema's `pattern` searches.
-            // #3950: JSON Schema's `pattern` has no flags, so a `(?i)`/`(?s)`
-            // pattern is rewritten to say the same thing without them, or left
-            // out (and said so below) when it cannot be: never published wrong.
-            PredKind::Matches(p) => match json_schema_pattern(p) {
-                Ok(pattern) => patterns.push(pattern),
-                Err(why) => {
-                    omitted.push(format!("the pattern `{p}` is not published, because {why}"))
-                }
-            },
-        }
-    }
-    let mut it = patterns.into_iter();
-    if let Some(first) = it.next() {
-        s.insert("pattern".into(), json!(first));
-    }
-    let more: Vec<Value> = it.map(|p| json!({ "pattern": p })).collect();
-    if !more.is_empty() {
-        s.insert("allOf".into(), Value::Array(more));
-    }
-
-    let written: Vec<String> = preds.iter().map(render_pred).collect();
-    let prose: Vec<String> = preds.iter().map(pred_prose).collect();
-    s.insert("x-bynk-refinements".into(), json!(written));
-    let mut note = format!("Re-validated at the boundary: {}.", prose.join("; "));
-    for why in &omitted {
-        note.push_str(&format!(" Note: {why}."));
-    }
-    let d = match s.remove("description") {
-        Some(Value::String(d)) => format!("{d}\n\n{note}"),
-        _ => note,
-    };
-    s.insert("description".into(), json!(d));
-}
-
-fn num(n: f64) -> Value {
-    if n.fract() == 0.0 && n.abs() < 9.0e15 {
-        json!(n as i64)
-    } else {
-        json!(n)
-    }
-}
-
-fn tighten_min(s: &mut Map<String, Value>, key: &str, n: f64) {
-    let cur = s.get(key).and_then(Value::as_f64);
-    if cur.is_none_or(|c| n > c) {
-        s.insert(key.into(), num(n));
-    }
-}
-
-fn tighten_max(s: &mut Map<String, Value>, key: &str, n: f64) {
-    let cur = s.get(key).and_then(Value::as_f64);
-    if cur.is_none_or(|c| n < c) {
-        s.insert(key.into(), num(n));
-    }
-}
-
-/// A one-sided bound as a JSON number: a `Duration` in milliseconds, its wire
-/// form. (A `Decimal` bound is handled before this.)
-fn bound_number(b: &PredBound) -> f64 {
-    match b {
-        PredBound::Int(a) => a.value as f64,
-        PredBound::Float(a) => a.value,
-        PredBound::Duration(a) => a.millis as f64,
-        PredBound::Decimal(_) => 0.0,
-    }
-}
-
-/// #3950: a `Matches` argument as a JSON Schema `pattern`. The schema language
-/// has no flags, so a leading `(?i)` is written out (each ASCII letter becomes a
-/// class, `a` as `[aA]`, a class gains the other case of its letters and ranges)
-/// and `(?s)` turns each `.` into `[\s\S]`. `Err` carries why it cannot be
-/// (a property or code-point escape, a non-ASCII letter, or a range across
-/// cases), and the pattern is then left out.
-fn json_schema_pattern(literal: &str) -> Result<String, &'static str> {
-    let (pat, flags) = bynk_syntax::ast::leading_regex_flag_group(literal).unwrap_or((literal, ""));
-    let (fold, dot_all) = (flags.contains('i'), flags.contains('s'));
-    if !fold && !dot_all {
-        return Ok(format!("^(?:{pat})$"));
-    }
-    let other_case = |c: char| {
-        if c.is_ascii_lowercase() {
-            c.to_ascii_uppercase()
-        } else {
-            c.to_ascii_lowercase()
-        }
-    };
-    let chars: Vec<char> = pat.chars().collect();
-    let mut out = String::new();
-    let mut in_class = false;
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        match c {
-            '\\' => {
-                let next = chars.get(i + 1).copied().ok_or("it ends in a backslash")?;
-                if fold && matches!(next, 'p' | 'P' | 'u' | 'x' | 'c' | 'k') {
-                    return Err(
-                        "it is case-insensitive and uses an escape with no case-insensitive form",
-                    );
-                }
-                out.push('\\');
-                out.push(next);
-                i += 2;
-                continue;
-            }
-            '[' if !in_class => {
-                in_class = true;
-                out.push('[');
-                if chars.get(i + 1) == Some(&'^') {
-                    out.push('^');
-                    i += 1;
-                }
-            }
-            ']' if in_class => {
-                in_class = false;
-                out.push(']');
-            }
-            '(' if !in_class
-                && chars.get(i + 1) == Some(&'?')
-                && chars.get(i + 2) == Some(&'<')
-                && !matches!(chars.get(i + 3), Some('=') | Some('!')) =>
-            {
-                // A group's name is not text to fold.
-                while i < chars.len() && chars[i] != '>' {
-                    out.push(chars[i]);
-                    i += 1;
-                }
-                out.push('>');
-            }
-            '.' if !in_class && dot_all => out.push_str("[\\s\\S]"),
-            c if fold && c.is_alphabetic() => {
-                if !c.is_ascii() {
-                    return Err("it is case-insensitive and holds a non-ASCII letter");
-                }
-                let is_range = in_class
-                    && chars.get(i + 1) == Some(&'-')
-                    && chars.get(i + 2).is_some_and(|h| h.is_ascii_alphabetic());
-                if is_range {
-                    let hi = chars[i + 2];
-                    if c.is_ascii_lowercase() != hi.is_ascii_lowercase() {
-                        return Err("it is case-insensitive and holds a range across cases");
-                    }
-                    out.push_str(&format!("{c}-{hi}{}-{}", other_case(c), other_case(hi)));
-                    i += 3;
-                    continue;
-                }
-                if in_class {
-                    out.push(c);
-                    out.push(other_case(c));
-                } else {
-                    out.push_str(&format!("[{c}{}]", other_case(c)));
-                }
-            }
-            c => out.push(c),
-        }
-        i += 1;
-    }
-    Ok(format!("^(?:{out})$"))
-}
-
-/// The predicate as written: `InRange(1, 100)`.
-fn render_pred(p: &PredKind) -> String {
-    match p {
-        PredKind::Matches(re) => format!("Matches({re:?})"),
-        PredKind::InRange(a, b) => format!("InRange({}, {})", a.value, b.value),
-        PredKind::InRangeF(a, b) => format!("InRange({}, {})", a.lexeme, b.lexeme),
-        PredKind::InRangeD(a, b) => format!("InRange({}, {})", a.lexeme, b.lexeme),
-        PredKind::InRangeDur(a, b) => format!("InRange({}, {})", a.lexeme, b.lexeme),
-        PredKind::AtLeast(b) => format!("AtLeast({})", b.lexeme()),
-        PredKind::AtMost(b) => format!("AtMost({})", b.lexeme()),
-        PredKind::MinLength(n) => format!("MinLength({n})"),
-        PredKind::MaxLength(n) => format!("MaxLength({n})"),
-        PredKind::Length(n) => format!("Length({n})"),
-        PredKind::NonNegative => "NonNegative".into(),
-        PredKind::Positive => "Positive".into(),
-        PredKind::NonEmpty => "NonEmpty".into(),
-        PredKind::IsoDate => "IsoDate".into(),
-        PredKind::Cron => "Cron".into(),
-    }
-}
-
-/// The codec's own wording for the predicate's failure
-/// (`pred_condition_and_message`), so the prose matches what a rejected
-/// request says.
-fn pred_prose(p: &PredKind) -> String {
-    match p {
-        PredKind::Matches(re) => format!("must match `{re}`"),
-        PredKind::InRange(a, b) => format!("must be in range [{}, {}]", a.value, b.value),
-        PredKind::InRangeF(a, b) => format!("must be in range [{}, {}]", a.lexeme, b.lexeme),
-        PredKind::InRangeD(a, b) => format!("must be in range [{}, {}]", a.lexeme, b.lexeme),
-        PredKind::InRangeDur(a, b) => format!("must be in range [{}, {}]", a.lexeme, b.lexeme),
-        PredKind::AtLeast(b) => format!("must be at least {}", b.lexeme()),
-        PredKind::AtMost(b) => format!("must be at most {}", b.lexeme()),
-        PredKind::MinLength(n) => format!("length must be at least {n}"),
-        PredKind::MaxLength(n) => format!("length must be at most {n}"),
-        PredKind::Length(n) => format!("length must be exactly {n}"),
-        PredKind::NonNegative => "must be non-negative".into(),
-        PredKind::Positive => "must be positive".into(),
-        PredKind::NonEmpty => "must be non-empty".into(),
-        PredKind::IsoDate => "must be a calendar date (YYYY-MM-DD)".into(),
-        PredKind::Cron => "must be a valid cron schedule".into(),
     }
 }
 
@@ -1871,39 +1389,5 @@ fn yaml_value(v: &Value, indent: usize, out: &mut String) {
         out.push(' ');
         out.push_str(&yaml_scalar(v));
         out.push('\n');
-    }
-}
-
-#[cfg(test)]
-mod pattern_tests {
-    use super::json_schema_pattern;
-
-    #[test]
-    fn a_plain_pattern_is_anchored_as_written() {
-        assert_eq!(json_schema_pattern("[a-z]+").unwrap(), "^(?:[a-z]+)$");
-        // A property escape is published as is: no flag to lose.
-        assert_eq!(json_schema_pattern(r"[\p{L}]+").unwrap(), r"^(?:[\p{L}]+)$");
-    }
-
-    #[test]
-    fn a_case_insensitive_group_is_written_out() {
-        assert_eq!(
-            json_schema_pattern(r"(?i)[a-c]{3}-\d").unwrap(),
-            r"^(?:[a-cA-C]{3}-\d)$"
-        );
-        assert_eq!(json_schema_pattern("(?i)ab").unwrap(), "^(?:[aA][bB])$");
-        assert_eq!(json_schema_pattern("(?i)[xyz]").unwrap(), "^(?:[xXyYzZ])$");
-    }
-
-    #[test]
-    fn a_dot_all_group_widens_the_dot() {
-        assert_eq!(json_schema_pattern("(?s)a.b").unwrap(), r"^(?:a[\s\S]b)$");
-    }
-
-    #[test]
-    fn a_pattern_that_cannot_be_folded_is_left_out() {
-        assert!(json_schema_pattern(r"(?i)\p{L}+").is_err());
-        assert!(json_schema_pattern("(?i)é").is_err());
-        assert!(json_schema_pattern("(?i)[a-Z]").is_err());
     }
 }
