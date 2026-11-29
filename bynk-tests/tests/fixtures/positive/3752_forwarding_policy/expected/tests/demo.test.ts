@@ -263,7 +263,7 @@ function __bynkTest_Upstream(config: Parameters<typeof __upstreamDouble>[0] = { 
 }
 
 function __makeTestDeps(__case?: string) {
-  return { Own: __bynkOverlay(__bynkTest_Own({ origin: "https://own.example", timeoutSecs: 30, forwardHeaders: ["cookie"], forwardedFor: true, propagateTrace: true, clientIpHeader: "cf-connecting-ip" }), new __Stub_Own(__case), "Own") as __ns_demo.Own, Pages: __bynkOverlay(__bynkTest_Pages({ origin: "https://upstream.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, clientIpHeader: "cf-connecting-ip" }), new __Stub_Pages(__case), "Pages") as __ns_demo.Pages, Third: __bynkOverlay(__bynkTest_Third({ origin: "https://third.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: false, propagateTrace: false, clientIpHeader: "cf-connecting-ip" }), new __Stub_Third(__case), "Third") as __ns_demo.Third, Upstream: __bynkTest_Upstream() };
+  return { Own: __bynkOverlay(__bynkTest_Own({ origin: "https://own.example", timeoutSecs: 30, forwardHeaders: ["cookie"], forwardedFor: true, propagateTrace: true, responseCookies: false, clientIpHeader: "cf-connecting-ip" }), new __Stub_Own(__case), "Own") as __ns_demo.Own, Pages: __bynkOverlay(__bynkTest_Pages({ origin: "https://upstream.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, responseCookies: false, clientIpHeader: "cf-connecting-ip" }), new __Stub_Pages(__case), "Pages") as __ns_demo.Pages, Third: __bynkOverlay(__bynkTest_Third({ origin: "https://third.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: false, propagateTrace: false, responseCookies: false, clientIpHeader: "cf-connecting-ip" }), new __Stub_Third(__case), "Third") as __ns_demo.Third, Upstream: __bynkTest_Upstream() };
 }
 
 // case tier: unit
@@ -310,7 +310,7 @@ async function test__8_poisoning_through_forwarding_headers__a_client_s_x_forwar
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["x-forwarded-for: 6.6.6.6", "cf-connecting-ip: 203.0.113.7"]), undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["x-forwarded-for: 6.6.6.6", "cf-connecting-ip: 203.0.113.7"]), undefined, undefined, "/blog/*path", { path: "/x" }), deps);
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-forwarded-for"), Some("203.0.113.7")));
@@ -368,7 +368,7 @@ async function test__8_poisoning_through_forwarding_headers__x_forwarded_host_an
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["x-forwarded-host: evil.example", "x-forwarded-proto: http", "forwarded: for=6.6.6.6", "x-real-ip: 6.6.6.6"]), undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["x-forwarded-host: evil.example", "x-forwarded-proto: http", "forwarded: for=6.6.6.6", "x-real-ip: 6.6.6.6"]), undefined, undefined, "/blog/*path", { path: "/x" }), deps);
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-forwarded-host"), Some("test.invalid")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-forwarded-proto"), Some("https")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "forwarded"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-real-ip"), None));
@@ -426,7 +426,7 @@ async function test__8_poisoning_through_forwarding_headers__the_other_client_ad
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["True-Client-IP: 6.6.6.6", "x-client-ip: 6.6.6.6", "x-cluster-client-ip: 6.6.6.6", "client-ip: 6.6.6.6", "fastly-client-ip: 6.6.6.6", "x-originating-ip: 6.6.6.6", "x-remote-ip: 6.6.6.6", "x-remote-addr: 6.6.6.6"]), undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["True-Client-IP: 6.6.6.6", "x-client-ip: 6.6.6.6", "x-cluster-client-ip: 6.6.6.6", "client-ip: 6.6.6.6", "fastly-client-ip: 6.6.6.6", "x-originating-ip: 6.6.6.6", "x-remote-ip: 6.6.6.6", "x-remote-addr: 6.6.6.6"]), undefined, undefined, "/blog/*path", { path: "/x" }), deps);
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "true-client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-cluster-client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "fastly-client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-originating-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-remote-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-remote-addr"), None));
@@ -484,7 +484,7 @@ async function test__8_visitor_IP_leaked_to_a_third_party___forwardedFor_false__
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_third_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["cf-connecting-ip: 203.0.113.7", "x-forwarded-for: 6.6.6.6"]), undefined, undefined), deps);
+    const r = await proxy.http_ANY_third_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["cf-connecting-ip: 203.0.113.7", "x-forwarded-for: 6.6.6.6"]), undefined, undefined, "/third/*path", { path: "/x" }), deps);
     if (!((((__obs.log["Third.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Third_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-forwarded-for"), None));
@@ -542,7 +542,7 @@ async function test__8_credential_leakage_to_the_upstream__authorization__cookie
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["authorization: Bearer t", "cookie: session=s1", "proxy-authorization: Basic x", "cf-access-jwt-assertion: jwt"]), undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["authorization: Bearer t", "cookie: session=s1", "proxy-authorization: Basic x", "cf-access-jwt-assertion: jwt"]), undefined, undefined, "/blog/*path", { path: "/x" }), deps);
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "authorization"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "cookie"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "proxy-authorization"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "cf-access-jwt-assertion"), None));
@@ -600,7 +600,7 @@ async function test_D14___forwardHeaders___cookie____forwards_the_cookie__and_st
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_own_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["authorization: Bearer t", "cookie: session=s1"]), undefined, undefined), deps);
+    const r = await proxy.http_ANY_own_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["authorization: Bearer t", "cookie: session=s1"]), undefined, undefined, "/own/*path", { path: "/x" }), deps);
     if (!((((__obs.log["Own.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Own_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "cookie"), Some("session=s1")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "authorization"), None));
@@ -658,7 +658,7 @@ async function test__8_request_smuggling__hop_by_hop_and_Connection_listed_names
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["Connection: X-Hop ,  x-OTHER", "x-hop: 1", "X-Other: 2", "Keep-Alive: timeout=5", "Expect: 100-continue", "x-kept: 3", "accept: text/html"]), undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["Connection: X-Hop ,  x-OTHER", "x-hop: 1", "X-Other: 2", "Keep-Alive: timeout=5", "Expect: 100-continue", "x-kept: 3", "accept: text/html"]), undefined, undefined, "/blog/*path", { path: "/x" }), deps);
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-hop"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-other"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "keep-alive"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "expect"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-kept"), Some("3")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "accept"), Some("text/html")));
@@ -716,7 +716,7 @@ async function test_D18__a_client_s_traceparent_is_never_forwarded() {
     type UpstreamError = __ns_bynk.UpstreamError;
     type UpstreamRequest = __ns_bynk.UpstreamRequest;
     type Uuid = __ns_bynk.Uuid;
-    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["traceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", "tracestate: k=v"]), undefined, undefined), deps);
+    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["traceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", "tracestate: k=v"]), undefined, undefined, "/blog/*path", { path: "/x" }), deps);
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (!__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "traceparent"), Some("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "tracestate"), None));
@@ -778,7 +778,7 @@ async function test_D13__D15__the_query_and_the_streamed_body_reach_the_upstream
       for (const __e of [new globalThis.TextEncoder().encode("hello")]) {
         yield __e;
       }
-    })()), deps);
+    })(), "/blog/*path", { path: "/comments" }), deps);
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (sent.url === "https://upstream.example/comments?page=2" && sent.hasBody && sent.method === "POST");

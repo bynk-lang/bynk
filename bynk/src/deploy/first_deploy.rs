@@ -169,7 +169,7 @@ impl Watch {
         &self,
         pacing: super::vectorize::Pacing,
         sleep: &mut dyn FnMut(std::time::Duration),
-    ) -> Result<(), String> {
+    ) -> Result<std::time::Duration, String> {
         let seen = super::visible::wait_until(|| self.scripts.visible(&self.script), pacing, sleep)
             .map_err(|e| {
                 format!(
@@ -177,15 +177,13 @@ impl Watch {
                     self.script
                 )
             })?;
-        if seen {
-            Ok(())
-        } else {
-            Err(super::visible::lagging(
+        seen.ok_or_else(|| {
+            super::visible::lagging(
                 &format!("the new Worker `{}`", self.script),
                 pacing,
                 "{rerun}",
-            ))
-        }
+            )
+        })
     }
 }
 
@@ -399,7 +397,7 @@ mod tests {
         let pacing = super::super::visible::VISIBILITY_PACING;
         assert_eq!(
             watch.wait_until_visible(pacing, &mut |d| slept.push(d.as_secs())),
-            Ok(())
+            Ok(std::time::Duration::from_secs(3))
         );
         assert_eq!(slept, [1, 2]);
 

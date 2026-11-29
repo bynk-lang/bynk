@@ -13,6 +13,7 @@ import {
   passThroughRefuses,
   passThroughResponse,
   passThroughYields,
+  passThroughPlace,
   requestHeaders,
   upstreamDouble,
   upstreamForward,
@@ -458,4 +459,164 @@ test("D15: a body within the cap is sent whole", async () => {
   const request = new Request("https://proxy.example/", { method: "POST", body: "hello" });
   await upstreamForward(config, inboundRequest(request, requestHeaders(request), 10), "/", fetcher);
   assert.equal(await new Response(sent[0]!.init.body as ReadableStream).text(), "hello");
+});
+
+// Slice 4b (D9, D14, D16): the response side of the forwarding policy.
+
+/** `upstreamForward` for a request to `requestPath` matched by `pattern`, forwarding `sentPath`,
+ *  to an upstream that answers `answer`, under `extra` config. */
+async function answered(pattern: string, requestPath: string, sentPath: string, answer: Response, extra: Record<string, unknown> = {}, init?: RequestInit) {
+  const request = new Request(`https://proxy.example${requestPath}`, init);
+  const v = inboundRequest(request, requestHeaders(request), 1048576, passThroughPlace(pattern, new URL(request.url).pathname));
+  const got = await upstreamForward({ ...config, ...extra }, v, sentPath, async () => answer);
+  assert.equal(got.tag, "Ok");
+  return got.tag === "Ok" ? got.value : (undefined as never);
+}
+
+const redirect = (location: string, more: Record<string, string> = {}) => new Response(null, { status: 302, headers: { location, ...more } });
+const location = (f: { header(n: string): { tag: string; value?: string } }) => f.header("location").value;
+
+test("D16: a place is rebuilt from the matched segments, never sliced from the raw path; a root mount is empty", () => {
+  assert.deepEqual(passThroughPlace("/blog/*path", "/blog/posts/x"), { mount: "/blog", rest: "/posts/x" });
+  assert.deepEqual(passThroughPlace("/blog/*path", "//blog/posts/x"), { mount: "/blog", rest: "/posts/x" });
+  assert.deepEqual(passThroughPlace("/:tenant/*path", "//evil.example/x"), { mount: "/evil.example", rest: "/x" });
+  assert.deepEqual(passThroughPlace("/*path", "/posts/x"), { mount: "", rest: "/posts/x" });
+});
+
+test("D16: a Location into the upstream is rewritten onto the proxy by reversing the mapping", async () => {
+  const f = await answered("/blog/*path", "/blog/posts/x", "/posts/x", redirect("/posts/x/"));
+  assert.equal(location(f), "/blog/posts/x/");
+  const abs = await answered("/blog/*path", "/blog/posts/x", "/posts/x", redirect(`${ORIGIN}/posts/x/?a=1#t`));
+  assert.equal(location(abs), "/blog/posts/x/?a=1#t", "an absolute URL on the upstream, with its query and fragment");
+  const relative = await answered("/blog/*path", "/blog/posts/x", "/posts/x", redirect("y"));
+  assert.equal(location(relative), "/blog/posts/y", "resolved against the URL that was sent");
+});
+
+test("§8 open redirect through the rewrite itself: extra leading slashes in the request never make a protocol-relative Location", async () => {
+  const f = await answered("/blog/*path", "//blog/posts/x", "/posts/x", redirect("/posts/x/"));
+  assert.equal(location(f), "/blog/posts/x/");
+});
+
+test("§8 open redirect through the rewrite itself: a parameter in the mount stays a path on the proxy", async () => {
+  const f = await answered("/:tenant/*path", "//evil.example/x", "/x", redirect("/x/"));
+  assert.equal(location(f), "/evil.example/x/");
+});
+
+test("D16: a root mount (ANY(\"/*path\")) rewrites with an empty mount, never `//`", async () => {
+  const f = await answered("/*path", "/posts/x", "/posts/x", redirect("/posts/x/"));
+  assert.equal(location(f), "/posts/x/");
+  const top = await answered("/*path", "/x", "/x", redirect("/"));
+  assert.equal(location(top), "/");
+});
+
+test("D16: a base matches on a segment boundary: /v1 holds /v1/x but not /v1beta/x", async () => {
+  const inside = await answered("/blog/*path", "/blog/x", "/v1/x", redirect("/v1/y"));
+  assert.equal(location(inside), "/blog/y");
+  const prefix = await answered("/blog/*path", "/blog/x", "/v1/x", redirect("/v1beta/x"));
+  assert.equal(location(prefix), `${ORIGIN}/v1beta/x`, "outside the base: the resolved absolute URL, still the upstream");
+});
+
+test("D16: the last check: a rewrite that wouldn't start with exactly one `/` sends the resolved absolute Location", async () => {
+  const f = await answered("/*path", "/x", "/v1/x", redirect("/v1"));
+  assert.equal(location(f), `${ORIGIN}/v1`);
+  const doubled = await answered("/*path", "/x", "/v1/x", redirect("/v1//evil.example/x"));
+  assert.equal(location(doubled), `${ORIGIN}/v1//evil.example/x`, "never a protocol-relative //evil.example");
+});
+
+test("D16: when the mapping can't be reversed, the resolved absolute Location passes; it still names the upstream", async () => {
+  const f = await answered("/blog/*path", "/blog/a", "/elsewhere", redirect("/elsewhere/next"));
+  assert.equal(location(f), `${ORIGIN}/elsewhere/next`);
+});
+
+test("§8 open redirect via the upstream (D16): an off-origin Location passes unchanged", async () => {
+  const f = await answered("/blog/*path", "/blog/x", "/x", redirect("https://elsewhere.example/landing"));
+  assert.equal(location(f), "https://elsewhere.example/landing");
+});
+
+/** The `Set-Cookie`s `forward` passes on for `cookies`, under `@responseCookies(true)`. */
+async function cookiesPassed(pattern: string, requestPath: string, sentPath: string, cookies: string[]) {
+  const headers = new Headers();
+  for (const c of cookies) headers.append("set-cookie", c);
+  const f = await answered(pattern, requestPath, sentPath, new Response("ok", { headers }), { responseCookies: true });
+  return passThroughResponse({ tag: "Forward", response: f }, new Request("https://proxy.example/"), {}).headers.getSetCookie();
+}
+
+test("§8 Set-Cookie scoping (D14, D16): without @responseCookies every Set-Cookie is stripped", async () => {
+  const f = await answered("/blog/*path", "/blog/x", "/x", new Response("ok", { headers: { "set-cookie": "s=1; Path=/" } }));
+  assert.deepEqual(passThroughResponse({ tag: "Forward", response: f }, new Request("https://proxy.example/"), {}).headers.getSetCookie(), []);
+});
+
+test("§8 Set-Cookie scoping: Domain is removed and Path mapped onto the mount; a path outside the base is dropped", async () => {
+  const got = await cookiesPassed("/blog/*path", "/blog/x", "/v1/x", [
+    "a=1; Path=/v1/x; Domain=bynk-lang.org; Secure; HttpOnly",
+    "b=2; Path=/v1",
+    "c=3; Path=/other",
+  ]);
+  assert.deepEqual(got, ["a=1; Secure; HttpOnly; Path=/blog/x", "b=2; Path=/blog"]);
+});
+
+test("§8 Set-Cookie scoping: with an empty base, `/` maps to the mount and `/x` under it", async () => {
+  assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/x", "/x", ["a=1; Path=/", "b=2; Path=/x"]), ["a=1; Path=/blog/", "b=2; Path=/blog/x"]);
+});
+
+test("§8 Set-Cookie scoping: a __Host- cookie is kept under a root mount and dropped under any other", async () => {
+  assert.deepEqual(await cookiesPassed("/*path", "/x", "/x", ["__Host-s=1; Path=/; Secure"]), ["__Host-s=1; Secure; Path=/"]);
+  assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/x", "/x", ["__Host-s=1; Path=/; Secure"]), []);
+});
+
+test("§8 open redirect through the rewrite itself: a cookie Path that would map to `//` is dropped", async () => {
+  assert.deepEqual(await cookiesPassed("/*path", "/x", "/v1/x", ["s=1; Path=/v1//evil.example/x"]), []);
+});
+
+test("§8 Set-Cookie scoping: a cookie without a usable Path takes RFC 6265's default path, then is mapped", async () => {
+  assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/x", "/v1/x", ["a=1", "b=2; Path=", "c=3; Path=rel"]), [
+    "a=1; Path=/blog",
+    "b=2; Path=/blog",
+    "c=3; Path=/blog",
+  ]);
+  assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/a/b", "/v1/a/b", ["d=4"]), ["d=4; Path=/blog/a"], "the sent path up to its last `/`");
+  assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/a", "/elsewhere", ["e=5"]), [], "a default path the mapping can't reverse is dropped");
+});
+
+test("§8 Set-Cookie scoping: a cookie is dropped when the mapping can't be reversed, and the log names no value", async () => {
+  const warned: string[] = [];
+  const original = console.warn;
+  console.warn = (m: string) => warned.push(m);
+  try {
+    assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/a", "/elsewhere", ["secret=s3cr3t; Path=/"]), []);
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(warned.length, 1);
+  assert.ok(!warned[0]!.includes("s3cr3t") && !warned[0]!.includes("secret"), warned[0]);
+});
+
+/** The `Cache-Control` the router sends for an upstream answer with `cacheControl`. */
+async function cacheControl(cacheControlValue: string | null, extra: Record<string, unknown> = {}, opts: Record<string, unknown> = {}, headers?: Record<string, string>, answerHeaders: Record<string, string> = {}) {
+  const h = new Headers(answerHeaders);
+  if (cacheControlValue !== null) h.set("cache-control", cacheControlValue);
+  const f = await answered("/blog/*path", "/blog/x", "/x", new Response("ok", { headers: h }), extra, { headers });
+  return passThroughResponse({ tag: "Forward", response: f }, new Request("https://proxy.example/blog/x"), opts).headers.get("cache-control");
+}
+
+test("§8 one user's answer in a shared cache (D9): a credentialed route's answer is forced private, no-store kept", async () => {
+  assert.equal(await cacheControl("public, max-age=60, s-maxage=600", {}, { credentialed: true }), "private, max-age=60");
+  assert.equal(await cacheControl(null, {}, { credentialed: true }), "private");
+  assert.equal(await cacheControl("no-store", {}, { credentialed: true }), "no-store");
+  assert.equal(await cacheControl("public, max-age=60"), "public, max-age=60", "an uncredentialed answer passes");
+});
+
+test("§8 one user's answer in a shared cache (D9): forwarding Authorization or Cookie forces private", async () => {
+  assert.equal(await cacheControl("public, max-age=60", { forwardHeaders: ["cookie"] }, {}, { cookie: "s=1" }), "private, max-age=60");
+  assert.equal(await cacheControl("public, max-age=60", { forwardHeaders: ["cookie"] }, {}, {}), "public, max-age=60", "nothing was forwarded");
+});
+
+test("§8 one user's answer in a shared cache (D9): a surviving Set-Cookie forces private", async () => {
+  assert.equal(await cacheControl("public, max-age=60", { responseCookies: true }, {}, undefined, { "set-cookie": "a=1; Path=/" }), "private, max-age=60");
+});
+
+test("§8 cache poisoning (D9): under EdgeCache an answer that varies on anything but Accept-Encoding is no-store", async () => {
+  assert.equal(await cacheControl("public, max-age=60", {}, { edgeCache: true }, undefined, { vary: "Accept-Language" }), "no-store");
+  assert.equal(await cacheControl("public, max-age=60", {}, { edgeCache: true }, undefined, { vary: "accept-encoding" }), "public, max-age=60");
+  assert.equal(await cacheControl("public, max-age=60", {}, {}, undefined, { vary: "Accept-Language" }), "public, max-age=60", "Vary passes for browsers and other caches");
 });

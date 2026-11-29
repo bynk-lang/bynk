@@ -36,28 +36,39 @@ pub(crate) const NO_WAIT: Pacing = Pacing {
 };
 
 /// Ask `seen` until it answers `true`, sleeping between asks with `sleep` as `pacing` says:
-/// `Ok(true)` once seen, `Ok(false)` when `pacing.timeout` of sleeping has passed without it, and
-/// the first error `seen` returns. The time counted is the time slept, so a test's `sleep`
-/// need not sleep.
+/// `Ok(Some(slept))` once seen, with how long was slept first (zero when seen at once),
+/// `Ok(None)` when `pacing.timeout` of sleeping has passed without it, and the first error `seen`
+/// returns. The time counted is the time slept, so a test's `sleep` need not sleep.
 pub(crate) fn wait_until<E>(
     mut seen: impl FnMut() -> Result<bool, E>,
     pacing: Pacing,
     sleep: &mut dyn FnMut(Duration),
-) -> Result<bool, E> {
+) -> Result<Option<Duration>, E> {
     let mut slept = Duration::ZERO;
     let mut delay = pacing.first;
     loop {
         if seen()? {
-            return Ok(true);
+            return Ok(Some(slept));
         }
         if slept >= pacing.timeout {
-            return Ok(false);
+            return Ok(None);
         }
         let step = delay.min(pacing.timeout - slept);
         sleep(step);
         slept += step;
         delay = (delay * 2).min(pacing.longest);
     }
+}
+
+/// The note a wait that slept leaves, so a run's output shows how long the platform lagged: `None`
+/// when `what` was visible at once, which is the common case and says nothing.
+pub(crate) fn shown(what: &str, slept: Duration) -> Option<String> {
+    (!slept.is_zero()).then(|| {
+        format!(
+            "bynk: note: Cloudflare showed {what} after {} s",
+            slept.as_secs()
+        )
+    })
 }
 
 /// What the deploy says when the wait runs out: the platform's lag, and that a re-run finishes.
@@ -72,7 +83,9 @@ pub(crate) fn lagging(what: &str, pacing: Pacing, rerun: &str) -> String {
 mod tests {
     use super::*;
 
-    fn run(answers: &[Result<bool, &'static str>]) -> (Result<bool, &'static str>, Vec<u64>) {
+    type Waited = Result<Option<Duration>, &'static str>;
+
+    fn run(answers: &[Result<bool, &'static str>]) -> (Waited, Vec<u64>) {
         let mut answers = answers.iter().copied();
         let mut slept = Vec::new();
         let result = wait_until(
@@ -85,21 +98,21 @@ mod tests {
 
     #[test]
     fn what_is_visible_at_once_is_not_waited_for() {
-        assert_eq!(run(&[Ok(true)]), (Ok(true), vec![]));
+        assert_eq!(run(&[Ok(true)]), (Ok(Some(Duration::ZERO)), vec![]));
     }
 
     #[test]
     fn a_lagging_create_is_waited_for_with_backoff() {
         assert_eq!(
             run(&[Ok(false), Ok(false), Ok(false), Ok(true)]),
-            (Ok(true), vec![1, 2, 4])
+            (Ok(Some(Duration::from_secs(7))), vec![1, 2, 4])
         );
     }
 
     #[test]
     fn the_wait_gives_up_at_the_cap() {
         let (result, slept) = run(&[]);
-        assert_eq!(result, Ok(false));
+        assert_eq!(result, Ok(None));
         assert_eq!(slept, [1, 2, 4, 8, 8, 7]);
         assert_eq!(slept.iter().sum::<u64>(), 30);
     }
@@ -107,6 +120,17 @@ mod tests {
     #[test]
     fn a_failed_poll_fails_at_once() {
         assert_eq!(run(&[Ok(false), Err("denied")]), (Err("denied"), vec![1]));
+    }
+
+    /// Approved after #4657: a wait that slept says how long, for the live check's timings; one
+    /// that did not sleep says nothing.
+    #[test]
+    fn a_wait_that_slept_says_how_long() {
+        assert_eq!(
+            shown("the queue `jobs`", Duration::from_secs(7)).as_deref(),
+            Some("bynk: note: Cloudflare showed the queue `jobs` after 7 s")
+        );
+        assert_eq!(shown("the queue `jobs`", Duration::ZERO), None);
     }
 
     #[test]

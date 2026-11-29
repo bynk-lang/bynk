@@ -478,7 +478,7 @@ fn attempt_create(cx: &StepCx<'_, '_, Queue>, queue: &str) -> Result<QueueAttemp
     if made {
         // #4098: wrangler's own provisioning looks the queue up and creates it again when the
         // listing lags behind this create, and that second create is refused.
-        wait_for_queue(
+        let slept = wait_for_queue(
             cx.tools.api,
             &physical,
             cx.tools.visibility,
@@ -488,6 +488,10 @@ fn attempt_create(cx: &StepCx<'_, '_, Queue>, queue: &str) -> Result<QueueAttemp
             made: true,
             failure: DeployFailure::driver(e.replace("{rerun}", &deploy_command(cx.environment))),
         })?;
+        if let Some(note) = crate::deploy::visible::shown(&format!("the queue `{physical}`"), slept)
+        {
+            bynk_driver::emsg!("{note}");
+        }
     }
     Ok(if made {
         QueueAttempt::Created
@@ -496,29 +500,24 @@ fn attempt_create(cx: &StepCx<'_, '_, Queue>, queue: &str) -> Result<QueueAttemp
     })
 }
 
-/// #4098: wait until the account lists `physical`, which this run just created. The failure is
-/// a lookup's, or the lag message with `{rerun}` for the command to run again.
+/// #4098: wait until the account lists `physical`, which this run just created: how long was
+/// slept first. The failure is a lookup's, or the lag message with `{rerun}` for the command to
+/// run again.
 pub(crate) fn wait_for_queue(
     api: &dyn CloudflareApi,
     physical: &str,
     pacing: crate::deploy::vectorize::Pacing,
     sleep: &mut dyn FnMut(std::time::Duration),
-) -> Result<(), String> {
+) -> Result<std::time::Duration, String> {
     let seen = crate::deploy::visible::wait_until(
         || api.queue_find(physical).map(|id| id.is_some()),
         pacing,
         sleep,
     )
     .map_err(|e| format!("created the queue `{physical}`, but could not look it up: {e}"))?;
-    if seen {
-        Ok(())
-    } else {
-        Err(crate::deploy::visible::lagging(
-            &format!("the queue `{physical}`"),
-            pacing,
-            "{rerun}",
-        ))
-    }
+    seen.ok_or_else(|| {
+        crate::deploy::visible::lagging(&format!("the queue `{physical}`"), pacing, "{rerun}")
+    })
 }
 
 /// Record `queue`, as Bynk's when this run `created` it and as reused otherwise: written when that
@@ -1322,7 +1321,7 @@ mod tests {
         let mut slept = Vec::new();
         assert_eq!(
             wait_for_queue(&lagging, "jobs", pacing, &mut |d| slept.push(d.as_secs())),
-            Ok(())
+            Ok(std::time::Duration::from_secs(3))
         );
         assert_eq!(slept, [1, 2]);
         assert_eq!(lagging.calls().len(), 3);

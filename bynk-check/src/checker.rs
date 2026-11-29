@@ -1124,13 +1124,13 @@ pub enum HandlerAddress {
     /// `svc.call(…)`: the `on call` handler.
     Call,
     /// `svc.<VERB>(path, …)`: an `on http` handler, matched by its route once `path` is known.
-    /// #3752 (D20): `request` is, for an `ANY` route, the position among the handler's
-    /// parameters of its `InboundRequest`, which the address builds from the method sent
-    /// and the inbound headers (not from an argument).
+    /// #3752 (D20): `request` is, for an `ANY` route, where its `InboundRequest` goes,
+    /// which the address builds from the method sent and the inbound headers (not from an
+    /// argument).
     Http {
         verb: bynk_syntax::ast::HttpMethod,
         path: Option<String>,
-        request: Option<usize>,
+        request: Option<PassThroughRequest>,
     },
     /// `svc.schedule(expr, …)`: a cron handler, matched by its schedule once `expr` is known.
     /// #3874: `param` is the position among the handler's parameters of its
@@ -1227,6 +1227,15 @@ impl HandlerAddress {
             HandlerAddress::Ws(WsAddress::Close { .. }) => "ws close".to_string(),
         }
     }
+}
+
+/// #3752 (D20, D16): an `ANY` route's address: `at`, the position among the handler's
+/// parameters of its `request`, and `params`, the names of the others in order (a path parameter
+/// or rest of the route's pattern each), so the address builds the request's path from the pattern.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassThroughRequest {
+    pub at: usize,
+    pub params: Vec<String>,
 }
 
 /// The WebSocket lifecycle step of a [`HandlerAddress::Ws`]. `Message` and `Close`

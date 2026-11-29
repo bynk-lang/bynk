@@ -279,20 +279,20 @@ nothing of its own:
 | Status | **Any** the upstream sends. A `101` is answered `502`. |
 | Methods | `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` are forwarded. Any other method, and any `Upgrade` request, is answered `501` before the handler runs. |
 | Hop-by-hop headers, `proxy-authenticate` | **Stripped** from the answer. |
-| `Set-Cookie` | **Stripped**: an upstream's cookie never lands on the proxy's origin. |
+| `Set-Cookie` | **Stripped**: an upstream's cookie never lands on the proxy's origin. An `Upstream` with `@responseCookies(true)` keeps it, [re-scoped](/reference/bynk-capabilities/#upstream-answers) to the mount, its `Domain` removed. |
+| `Location` | **Rewritten** onto the mount when it points into what the route forwarded; made absolute when it names another page on the upstream; passed unchanged when it names another origin ([D16](/reference/bynk-capabilities/#upstream-answers)). |
 | `Strict-Transport-Security` | **Always removed** from the upstream's answer, then the service's own `security { }` policy is stamped, if it declares `hsts`. |
 | `X-Content-Type-Options: nosniff` | **Kept**, from the service's `security { }`. |
 | `Content-Security-Policy`, `Referrer-Policy` | **Filled, not overwritten**: stamped on a `text/html` answer only where the upstream sent none. |
-| `Cache-Control`, `Vary`, `Expires`, `Age` | **Passed through.** |
+| `Cache-Control`, `Vary`, `Expires`, `Age` | **Passed through**, with two exceptions. An answer that may belong to one visitor is made `private`: `public`, `s-maxage` and `proxy-revalidate` are removed and `private` added, the upstream's other directives kept (`no-store` stays as sent). That is an answer to a credentialed route (an actor that authenticates, alone or in a sum), to a request that forwarded `authorization` or `cookie`, or one that keeps a `Set-Cookie`. And in a context with an [`EdgeCache`](/reference/bynk-capabilities/#edge-caching-edgecache), a `GET` or `HEAD` answer whose `Vary` names anything but `Accept-Encoding` is sent `no-store`, since the edge cache would serve it to every visitor alike. |
 | Error shapes, `on rejected` | **Not applied** to the upstream's body: its `404` page is the page. The router's own refusals (`400 MalformedPath`, an actor's `401` or `403`, `429`, `501`) and every `Respond(…)` are shaped as on an ordinary route. |
 
 A `Respond(result)` is an ordinary `HttpResult[()]` answer, without CORS; to a `HEAD` it
 has no body.
 
 The request reaches the upstream with its method, the path given to `forward` and its raw
-query. The body streams through unread. This release forwards **no** header the client
-sent; the forwarding policy, which passes the end-to-end headers and replaces the
-`X-Forwarded-*` ones, is the next increment's.
+query, and the headers [the forwarding policy](/reference/bynk-capabilities/#upstream) passes.
+The body streams through unread.
 
 ## Request headers
 
