@@ -1483,7 +1483,8 @@ pub fn resolve_file_record(
                     CommonsItem::Service(s) => sinks.refs.set_owner(&s.name.name),
                     CommonsItem::Agent(a) => sinks.refs.set_owner(&a.name.name),
                     CommonsItem::Provider(p) => sinks.refs.set_owner(&p.provider_name.name),
-                    _ => {}
+                    // A capability or actor must not inherit the owner of the item before it.
+                    _ => sinks.refs.clear_owner(),
                 }
                 check_signature_refs(
                     item,
@@ -1697,6 +1698,12 @@ struct BodyEnv<'a> {
 /// capability the unit declares counts as a receiver here: the checker reports one the clause does not list
 /// (`bynk.given.undeclared_capability`) with the handler's own note and the quick fix that adds it to the
 /// clause, which the resolver has no spans for.
+///
+/// `unknown_name` and `unknown_function` are NOT reported here (`RefCheckCtx::defer_names`): the checker
+/// reports them for a handler, where a name may be an agent, an actor, a consumed context or a queue
+/// result that only its tables hold, and a false positive on real code is worse than one code being found
+/// later. Resolver PR (ii) of #4719 must not move them. A record shorthand's `unknown_name` is the
+/// exception, since it reads a value binding that this scope holds.
 fn check_body_refs<'c>(
     body: &Block,
     names: &[&str],
@@ -1795,8 +1802,9 @@ fn check_signature_refs(item: &CommonsItem, env: &BodyEnv, sinks: &mut Sinks) {
                 {
                     names.push("connection");
                 }
-                let given = h.given.iter().chain(&s.default_given);
-                check_body_refs(&h.body, &names, false, given, &h.given, env, sinks);
+                // The clause the handler gets: its own `given` and the service's default.
+                let clause: Vec<CapRef> = h.given.iter().chain(&s.default_given).cloned().collect();
+                check_body_refs(&h.body, &names, false, clause.iter(), &clause, env, sinks);
             }
         }
         CommonsItem::Provider(p) => {
@@ -4977,6 +4985,9 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                                 fields,
                                 r,
                                 expr.span,
+                                // A shorthand reads a value binding, so a handler's scope (its
+                                // parameters, `by` binder, store cells) is the checker's too: a miss
+                                // is reported here as in a `fn` (#711), not deferred (#4719).
                                 |n| name_in_scope(n, cx.params, &cx.scopes),
                                 cx.errors.errs,
                             );
@@ -5634,7 +5645,7 @@ mod own_of_tests {
 mod handler_body_walk_tests {
     use crate::testkit::analyse;
 
-    const DECLS: &str = "type S = | A | B\n\ntype Tok = opaque String\n\n";
+    const DECLS: &str = "type S = | A | B\n\ntype Tok = opaque String\n\ntype Cnt = { n: Int }\n\n";
 
     /// The error codes of `body` as the right-hand side of a `let` in a `fn`, a service handler, an
     /// agent handler and a provider operation. The agent is left out when `agent` is false: `self`
@@ -5680,6 +5691,8 @@ mod handler_body_walk_tests {
             ("S.C", true, vec!["bynk.resolve.unknown_static_member"]),
             // (b) `self` outside a method.
             ("self", false, vec!["bynk.resolve.self_outside_method"]),
+            // A record shorthand with no binding of that name in scope.
+            ("Cnt { n }", true, vec!["bynk.resolve.unknown_name"]),
             // (c) a record literal of a type that is unknown, not a record, or opaque.
             ("Json { a: 1 }", true, vec!["bynk.resolve.unknown_type"]),
             ("S { a: 1 }", true, vec!["bynk.resolve.not_a_record_type"]),
@@ -5703,7 +5716,8 @@ mod handler_body_walk_tests {
             type Msg = { text: String }\n\n\
             actor Who { auth = Bearer(secret = \"S\"), identity = String }\n\n\
             service web from http {\n  on GET(\"/x\") (q: String) -> Effect[HttpResult[String]] by w: Who {\n    let a = q\n    let b = w.identity\n    Ok(a)\n  }\n}\n\n\
-            agent room {\n  key id: String\n\n  store hits: Cell[Int]\n\n  on call go(n: Int) -> Effect[Int] {\n    let a = self.id\n    let b = hits\n    Effect.pure(n)\n  }\n}\n";
+            type Count = { hits: Int }\n\n\
+            agent room {\n  key id: String\n\n  store hits: Cell[Int]\n\n  on call go(n: Int) -> Effect[Int] {\n    let a = self.id\n    let b = hits\n    let c = Count { hits }\n    Effect.pure(n)\n  }\n}\n";
         let r = analyse(&[("app/main.bynk", src)]);
         let errors = r.error_categories();
         assert!(
