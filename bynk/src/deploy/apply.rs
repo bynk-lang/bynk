@@ -531,8 +531,11 @@ pub(crate) fn prune_vetted(
     for why in &kept {
         emsg!("bynk: warning: not pruned: {why}");
     }
-    let (orphans, refused) =
+    let (orphans, mut refused) =
         super::kind::vet_orphan_queues(tools.api, writer.lock(), environment, &orphans);
+    let (orphans, refused_events) =
+        super::kind::vet_event_queue_consumers(tools.api, writer.lock(), environment, &orphans);
+    refused.extend(refused_events);
     for why in &refused {
         emsg!("bynk: error: not pruned: {why}");
     }

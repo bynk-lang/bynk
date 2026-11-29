@@ -63,7 +63,7 @@ pub(crate) fn event_delivery_row() -> Row {
     Row {
         label: "event delivery".into(),
         level: Level::Warn,
-        detail: "on Workers Free, event delivery is capped by the Queues allowance (10,000 operations a day) at about 3,300 deliveries a day; past it, sends fail and deliveries wait for 00:00 UTC, and an event queue's 24-hour retention on Free may then drop events".into(),
+        detail: crate::deploy::FREE_PLAN_EVENT_LIMIT.into(),
         remedy: Some("use Workers Paid for production event workloads; Bynk does not read the account's plan, so this is said for every project with event subscribers".into()),
     }
 }

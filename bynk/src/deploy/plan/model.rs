@@ -959,7 +959,7 @@ impl<'a> Plan<'a> {
     /// note is stated for any such project, worded for Workers Free.
     pub(crate) fn noting_free_plan_event_delivery(mut self) -> Self {
         if self.contexts.iter().any(|c| !c.event_queues.is_empty()) {
-            self.account_notes.push(FREE_PLAN_EVENT_NOTE.to_string());
+            self.account_notes.push(free_plan_event_note());
         }
         self
     }
@@ -1330,6 +1330,15 @@ pub(crate) fn kv_unchecked_note(why: &crate::cloudflare::CloudflareError) -> Str
     }
 }
 
-/// #3898 (D9, D13): what the deploy plan and `bynk doctor` say of event delivery on Workers Free.
-/// Until live check L11 settles retention on Free, the loss warning stays.
-pub(crate) const FREE_PLAN_EVENT_NOTE: &str = "bynk: note: on Workers Free, event delivery is capped by the Queues allowance (10,000 operations a day) at about 3,300 deliveries a day; past it, sends fail and deliveries wait for 00:00 UTC, and an event queue's 24-hour retention on Free may then drop events, so production event workloads need Workers Paid; the deploy also creates every event queue with a 14-day message retention, which Workers Free may refuse, failing the deploy (live check L6 decides it)";
+/// #3898 (D9, D13): what the deploy plan and `bynk doctor` both say of event delivery's limits on
+/// Workers Free. The loss warning stays until live check L11 settles an event queue's retention
+/// on Free.
+pub(crate) const FREE_PLAN_EVENT_LIMIT: &str = "on Workers Free, event delivery is capped by the Queues allowance (10,000 operations a day) at about 3,300 deliveries a day; past it, sends fail and deliveries wait for 00:00 UTC, and an event queue's 24-hour retention on Free may then drop events";
+
+/// #3898: the deploy plan's note, [`FREE_PLAN_EVENT_LIMIT`] and what the deploy itself risks
+/// there: live check L6 decides whether Workers Free refuses the 14-day retention it asks for.
+pub(crate) fn free_plan_event_note() -> String {
+    format!(
+        "bynk: note: {FREE_PLAN_EVENT_LIMIT}, so production event workloads need Workers Paid; the deploy also creates every event queue with a 14-day message retention, which Workers Free may refuse, failing the deploy (live check L6 decides it)"
+    )
+}

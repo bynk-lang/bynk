@@ -16,7 +16,7 @@
 //!   for in so many words.
 
 use super::*;
-use bynk_project::environment::{EVENT_QUEUE_PREFIX, qualify_event_queue};
+use bynk_project::environment::{EVENT_QUEUE_PREFIX, qualify_event_queue, reserved_queue_prefix};
 
 /// The event queue kind.
 pub(crate) struct EventQueue;
@@ -58,22 +58,33 @@ pub(crate) enum EventQueueChange {
 }
 
 impl LedgerChange for EventQueueChange {
+    /// Either change also drops the name from the user-queue sets, where a ledger written before
+    /// 3c recorded a subscriber's event queues, so it is never pruned as a user queue.
     fn apply(self, lock: &mut DeployLock, environment: &str) -> bool {
         match self {
-            EventQueueChange::Provisioned(queue) => lock
-                .environments
-                .entry(environment.to_string())
-                .or_default()
-                .event_queues
-                .insert(queue),
+            EventQueueChange::Provisioned(queue) => {
+                let env = lock
+                    .environments
+                    .entry(environment.to_string())
+                    .or_default();
+                let moved = forget_as_user_queue(env, &queue);
+                env.event_queues.insert(queue) || moved
+            }
             EventQueueChange::Forget(queue) => {
                 if let Some(env) = lock.environments.get_mut(environment) {
+                    forget_as_user_queue(env, &queue);
                     env.event_queues.remove(&queue);
                 }
                 true
             }
         }
     }
+}
+
+/// Drop `queue` from `env`'s user-queue sets: whether it was in either.
+fn forget_as_user_queue(env: &mut Environment, queue: &str) -> bool {
+    let queued = env.queues.remove(queue);
+    env.reused_queues.remove(queue) || queued
 }
 
 /// One event queue a context's subscriber consumes, or its dead-letter queue.
@@ -201,9 +212,16 @@ impl ResourceKind for EventQueue {
             .values()
             .flat_map(|r| r.event_queues.iter().map(String::as_str))
             .collect();
-        cx.env
-            .event_queues
+        // A ledger written before 3c recorded a subscriber's event queues as user queues.
+        let legacy = cx
+            .env
+            .queues
             .iter()
+            .chain(&cx.env.reused_queues)
+            .filter(|queue| reserved_queue_prefix(queue).is_some());
+        let recorded: BTreeSet<&String> = cx.env.event_queues.iter().chain(legacy).collect();
+        recorded
+            .into_iter()
             .filter(|queue| !live.contains(queue.as_str()))
             .cloned()
             .collect()
@@ -270,7 +288,8 @@ impl ResourceKind for EventQueue {
     }
 
     /// Each of the Worker's event queues is made if the account lacks it, then recorded, each with
-    /// its own write. Those made before a failure are recorded before it is returned.
+    /// its own write. Those made before a failure are recorded before it is returned, a queue
+    /// made whose listing never caught up among them (#4098).
     fn apply(
         cx: &StepCx<'_, '_, EventQueue>,
         step: &EventQueueStep<'_>,
@@ -278,13 +297,28 @@ impl ResourceKind for EventQueue {
         let mut applied = Applied::nothing();
         for queue in &step.declared.event_queues {
             let name = physical(cx.environment, queue);
-            if let Err(failure) = provision_event_queue(cx.tools.api, &name) {
-                return Ok(applied.stopping(failure));
+            let attempt = provision_event_queue(cx.tools.api, &name, cx.tools.visibility);
+            let record = || {
+                Commit::recorded(
+                    EventQueueChange::Provisioned(queue.clone()),
+                    &format!("provisioned the event queue `{name}`"),
+                )
+            };
+            match attempt {
+                Ok(()) => applied = applied.with(record()),
+                Err(EventQueueFailed { made, failure }) => {
+                    if made {
+                        applied = applied.with(record());
+                    }
+                    let failure = DeployFailure {
+                        message: failure
+                            .message
+                            .replace("{rerun}", &deploy_command(cx.environment)),
+                        ..failure
+                    };
+                    return Ok(applied.stopping(failure));
+                }
             }
-            applied = applied.with(Commit::recorded(
-                EventQueueChange::Provisioned(queue.clone()),
-                &format!("provisioned the event queue `{name}`"),
-            ));
         }
         Ok(applied)
     }
@@ -296,19 +330,41 @@ pub(crate) struct EventQueueStep<'r> {
     pub(crate) declared: &'r Resources,
 }
 
+/// An event queue that could not be provisioned: why, and whether this run made it first (a
+/// queue made whose listing lags is still Bynk's, and recorded, #4098).
+#[derive(Debug)]
+struct EventQueueFailed {
+    made: bool,
+    failure: DeployFailure,
+}
+
 /// Make the event queue `name` unless the account has it: an existing one is adopted, since a
 /// reserved name is Bynk's alone. A refused create of a queue the account then lists was a race
-/// and is adopted too; any other refusal is the deploy's failure, in Cloudflare's words.
-fn provision_event_queue(api: &dyn CloudflareApi, name: &str) -> Result<(), DeployFailure> {
+/// and is adopted too; any other refusal is the deploy's failure, in Cloudflare's words. A queue
+/// this call made is waited for until the account lists it, as a user queue is (#4098); the
+/// lag message keeps `{rerun}` for the caller to fill in.
+fn provision_event_queue(
+    api: &dyn CloudflareApi,
+    name: &str,
+    visibility: crate::deploy::vectorize::Pacing,
+) -> Result<(), EventQueueFailed> {
     if queue_exists(api, name) {
         return Ok(());
     }
     match api.event_queue_create(name) {
-        Ok(()) => Ok(()),
+        Ok(()) => wait_for_queue(api, name, visibility, &mut std::thread::sleep).map_err(|e| {
+            EventQueueFailed {
+                made: true,
+                failure: DeployFailure::driver(e),
+            }
+        }),
         Err(e) if e.is_refusal() && matches!(api.queue_find(name), Ok(Some(_))) => Ok(()),
-        Err(e) => Err(DeployFailure::driver(format!(
-            "could not create the event queue `{name}` with a 14-day message retention: {e}"
-        ))),
+        Err(e) => Err(EventQueueFailed {
+            made: false,
+            failure: DeployFailure::driver(format!(
+                "could not create the event queue `{name}` with a 14-day message retention: {e}"
+            )),
+        }),
     }
 }
 
@@ -358,12 +414,38 @@ pub(crate) fn vet_orphan_event_queues(
     (vetted, kept)
 }
 
+/// #4601 for event queues: an orphaned event queue that a foreign Worker or an HTTP pull consumer
+/// reads, or whose consumers cannot be read, is refused under `--force` as a user queue is, with
+/// why; the project's own subscribers are detached by the delete.
+pub(crate) fn vet_event_queue_consumers(
+    api: &dyn CloudflareApi,
+    lock: &DeployLock,
+    environment: &str,
+    orphans: &Orphans,
+) -> (Orphans, Vec<String>) {
+    let own = super::queue::own_workers(lock, environment);
+    let mut vetted = orphans.clone();
+    let mut refused = Vec::new();
+    vetted.event_queues.retain(|queue| {
+        let name = physical(environment, queue);
+        match super::queue::consumers_to_detach::<Vec<String>>(api, &own, &name) {
+            Ok(_) => true,
+            Err(why) => {
+                refused.push(why);
+                false
+            }
+        }
+    });
+    (vetted, refused)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cloudflare::fake::Recording;
     use crate::cloudflare::{CloudflareError, Op};
     use crate::deploy::config::tests::project;
+    use crate::deploy::visible::NO_WAIT;
 
     fn names(queues: &[&str]) -> Vec<String> {
         queues.iter().map(|q| q.to_string()).collect()
@@ -373,26 +455,115 @@ mod tests {
     /// account already has is adopted without a create.
     #[test]
     fn an_event_queue_is_made_with_fourteen_days_of_retention_or_adopted() {
-        let absent = Recording::new(|op: &Op<'_>| {
+        let mut made = false;
+        let absent = Recording::new(move |op: &Op<'_>| {
             Ok::<_, CloudflareError>(match op {
-                Op::QueueInfo { .. } => "absent".to_string(),
+                Op::QueueInfo { .. } if !made => "absent".to_string(),
+                Op::EventQueueCreate { .. } => {
+                    made = true;
+                    String::new()
+                }
                 _ => String::new(),
             })
         });
-        provision_event_queue(&absent, "bynk-ev-shop-onplaced-0123abcd").unwrap();
+        provision_event_queue(&absent, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap();
         assert_eq!(
             absent.calls(),
             [
                 "queues info bynk-ev-shop-onplaced-0123abcd",
                 "queues create bynk-ev-shop-onplaced-0123abcd --message-retention-period-secs 1209600",
+                "queues info bynk-ev-shop-onplaced-0123abcd",
             ]
         );
         let present = Recording::new(|_: &Op<'_>| Ok::<_, CloudflareError>(String::new()));
-        provision_event_queue(&present, "bynk-ev-shop-onplaced-0123abcd").unwrap();
+        provision_event_queue(&present, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap();
         assert_eq!(
             present.calls(),
             ["queues info bynk-ev-shop-onplaced-0123abcd"]
         );
+    }
+
+    /// #4098 for event queues (bynk-bot's review of #4674): a queue this run made is waited for
+    /// until the account lists it, and one whose listing never catches up fails the step as made,
+    /// so it is still recorded as Bynk's; the message keeps `{rerun}` for the step to fill in.
+    #[test]
+    fn a_made_event_queue_the_listing_never_shows_fails_as_made() {
+        let api = Recording::new(|op: &Op<'_>| {
+            Ok::<_, CloudflareError>(match op {
+                Op::QueueInfo { .. } => "absent".to_string(),
+                _ => String::new(),
+            })
+        });
+        let failed =
+            provision_event_queue(&api, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap_err();
+        assert!(failed.made);
+        assert!(
+            failed.failure.message.contains("{rerun}"),
+            "{}",
+            failed.failure.message
+        );
+    }
+
+    /// bynk-bot's review of #4674 (blocking): a ledger written before 3c records a subscriber's
+    /// `bynk-ev-…` and `bynk-dl-…` under `queues` (or `reused_queues`). A plain `--prune` must
+    /// not delete them as user queues: they are event queues' orphans, kept without `--force`,
+    /// and provisioning one moves its record out of the user-queue sets.
+    #[test]
+    fn an_older_ledgers_event_queues_are_never_pruned_as_user_queues() {
+        let ev = "bynk-ev-shop-onplaced-0123abcd".to_string();
+        let dl = "bynk-dl-shop-onplaced-0123abcd".to_string();
+        let mut env = Environment::default();
+        env.queues = BTreeSet::from([ev.clone(), "jobs".to_string()]);
+        env.reused_queues = BTreeSet::from([dl.clone()]);
+        let resources = BTreeMap::new();
+        let cx = OrphanCx {
+            env: &env,
+            resources: &resources,
+        };
+        assert_eq!(super::super::Queue::orphans(&cx), ["jobs"]);
+        assert_eq!(EventQueue::orphans(&cx), [dl.clone(), ev.clone()]);
+        let live = project(vec![(
+            "shop",
+            Resources::default().event_queues(&[&ev, &dl]),
+        )]);
+        let still = OrphanCx {
+            env: &env,
+            resources: &live,
+        };
+        assert!(EventQueue::orphans(&still).is_empty());
+
+        let mut lock = DeployLock::default();
+        lock.environments.insert("default".to_string(), env);
+        assert!(EventQueueChange::Provisioned(ev.clone()).apply(&mut lock, "default"));
+        assert!(EventQueueChange::Provisioned(dl.clone()).apply(&mut lock, "default"));
+        let moved = &lock.environments["default"];
+        assert_eq!(moved.queues, BTreeSet::from(["jobs".to_string()]));
+        assert!(moved.reused_queues.is_empty());
+        assert_eq!(moved.event_queues, BTreeSet::from([dl, ev]));
+    }
+
+    /// bynk-bot's review of #4674: under `--force`, an orphaned event queue a foreign Worker
+    /// consumes is refused as a user queue is (#4601), and one only the project's own Worker
+    /// consumes is kept for the prune.
+    #[test]
+    fn a_forced_prune_refuses_an_event_queue_a_foreign_worker_consumes() {
+        let api = Recording::new(|op: &Op<'_>| match op {
+            Op::QueueConsumers { name } if name.contains("-ours-") => {
+                Ok::<_, CloudflareError>("c1=shop-jobs-staging".to_string())
+            }
+            Op::QueueConsumers { .. } => Ok("c2=billing".to_string()),
+            other => panic!("vetting only reads consumers, not {other:?}"),
+        });
+        let mut lock = DeployLock::default();
+        lock.record_deployed("staging", "shop-jobs", None);
+        let orphans = Orphans {
+            event_queues: names(&["bynk-ev-shop-ours-0123abcd", "bynk-ev-shop-theirs-0123abcd"]),
+            ..Orphans::default()
+        };
+        let (vetted, refused) = vet_event_queue_consumers(&api, &lock, "staging", &orphans);
+        assert_eq!(vetted.event_queues, ["bynk-ev-shop-ours-0123abcd"]);
+        assert_eq!(refused.len(), 1);
+        assert!(refused[0].contains("`billing`"), "{}", refused[0]);
     }
 
     /// The coordinator's ruling for §7: a create Cloudflare refuses (the Free plan's fixed
@@ -410,7 +581,10 @@ mod tests {
             .into()),
             _ => Ok::<_, CloudflareError>("absent".to_string()),
         });
-        let failure = provision_event_queue(&api, "bynk-ev-shop-onplaced-0123abcd").unwrap_err();
+        let failed =
+            provision_event_queue(&api, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap_err();
+        assert!(!failed.made);
+        let failure = failed.failure;
         assert!(
             failure
                 .message

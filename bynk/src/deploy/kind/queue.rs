@@ -222,6 +222,9 @@ impl ResourceKind for Queue {
             .iter()
             .filter(|queue| !live_queues.contains(queue.as_str()))
             .filter(|queue| !cx.env.reused_queues.contains(queue.as_str()))
+            // #3898 (3c): a reserved name an older ledger recorded here is an event queue's,
+            // pruned only as one ([`EventQueue`]), with `--force`.
+            .filter(|queue| bynk_project::environment::reserved_queue_prefix(queue).is_none())
             .cloned()
             .collect()
     }
@@ -567,7 +570,7 @@ pub(crate) struct PlanQueue {
 
 /// #4601: the script of every Worker the ledger records for `environment`: the project's own,
 /// the only queue consumers `--prune` detaches.
-fn own_workers(lock: &DeployLock, environment: &str) -> BTreeSet<String> {
+pub(crate) fn own_workers(lock: &DeployLock, environment: &str) -> BTreeSet<String> {
     lock.environments
         .get(environment)
         .map(|env| env.worker_scripts(environment))
@@ -591,32 +594,49 @@ pub(crate) fn vet_orphan_queues(
     let mut detaching_of = BTreeMap::new();
     vetted.queues.retain(|queue| {
         let physical = env_qualify(environment, queue);
-        match api.queue_consumers(&physical) {
+        match consumers_to_detach(api, &own, &physical) {
             Ok(None) => true,
-            Ok(Some(consumers)) => {
-                let foreign: Vec<_> = consumers.iter().filter(|c| !c.is_own(&own)).collect();
-                if foreign.is_empty() {
-                    let detaching = consumers.iter().filter_map(|c| c.script.clone()).collect();
-                    detaching_of.insert(queue.clone(), detaching);
-                    true
-                } else {
-                    refused.push(crate::cloudflare::rest::queues::foreign_consumers(
-                        &physical, &foreign,
-                    ));
-                    false
-                }
+            Ok(Some(detaching)) => {
+                detaching_of.insert(queue.clone(), detaching);
+                true
             }
-            Err(e) => {
-                refused.push(format!(
-                    "the consumers of the queue `{physical}` could not be read, so nothing was \
-                     deleted for it: {e}"
-                ));
+            Err(why) => {
+                refused.push(why);
                 false
             }
         }
     });
     vetted.queue_detaching = detaching_of;
     (vetted, refused)
+}
+
+/// #4601: whether `physical` may be pruned. `Ok(None)` when it has no consumers, `Ok(Some(..))`
+/// with the scripts of the project's own Workers that consume it (detached first), and why not
+/// when a foreign Worker or an HTTP pull consumer reads it or its consumers cannot be read.
+pub(crate) fn consumers_to_detach<T: FromIterator<String>>(
+    api: &dyn CloudflareApi,
+    own: &BTreeSet<String>,
+    physical: &str,
+) -> Result<Option<T>, String> {
+    match api.queue_consumers(physical) {
+        Ok(None) => Ok(None),
+        Ok(Some(consumers)) => {
+            let foreign: Vec<_> = consumers.iter().filter(|c| !c.is_own(own)).collect();
+            if foreign.is_empty() {
+                Ok(Some(
+                    consumers.iter().filter_map(|c| c.script.clone()).collect(),
+                ))
+            } else {
+                Err(crate::cloudflare::rest::queues::foreign_consumers(
+                    physical, &foreign,
+                ))
+            }
+        }
+        Err(e) => Err(format!(
+            "the consumers of the queue `{physical}` could not be read, so nothing was \
+             deleted for it: {e}"
+        )),
+    }
 }
 
 #[cfg(test)]
