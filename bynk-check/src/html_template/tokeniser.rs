@@ -123,6 +123,9 @@ pub enum Context {
     },
     /// C7: the whole value of a code-loading attribute, which only an asset fills.
     CodeLoading { element: String, attr: String },
+    /// C9: the whole body of a `<script type="application/json">` or `application/ld+json`,
+    /// which is data and not code, and takes one `Codable` value written as JSON.
+    JsonData,
 }
 
 /// A token, for the conformance test against the `html5lib-tests` corpus.
@@ -239,6 +242,50 @@ struct Tag {
     start: usize,
     attrs: Vec<(String, String)>,
     holes: Vec<AttrHole>,
+}
+
+/// Whether `<script …>` is a JSON data block (C9): one literal `type` of exactly `application/json` or
+/// `application/ld+json` (ASCII case aside, trimmed), and no `src`. The `Err` says why it is not, for the
+/// note on a placeholder in its body. `importmap` and `speculationrules` are JSON a browser acts on, so
+/// they are code here.
+fn json_data_block(tag: &Tag) -> Result<(), String> {
+    let mut types = tag
+        .attrs
+        .iter()
+        .enumerate()
+        .filter(|(_, (n, _))| n == "type");
+    let Some((at, (_, value))) = types.next() else {
+        return Err(
+            "this `<script>` has no `type`, so a browser runs it as JavaScript".to_string(),
+        );
+    };
+    if types.next().is_some() {
+        return Err(
+            "this `<script>` has more than one `type`, and a browser reads only the first"
+                .to_string(),
+        );
+    }
+    if tag.holes.iter().any(|ah| ah.attr == at) {
+        return Err(
+            "this `<script>`'s `type` has a placeholder, so what it is cannot be known".to_string(),
+        );
+    }
+    if tag.attrs.iter().any(|(n, _)| n == "src") {
+        return Err(
+            "this `<script>` has a `src`, so it loads a resource and its body is not a data block"
+                .to_string(),
+        );
+    }
+    let trimmed = value.trim_matches(is_ws);
+    if trimmed.eq_ignore_ascii_case("application/json")
+        || trimmed.eq_ignore_ascii_case("application/ld+json")
+    {
+        Ok(())
+    } else {
+        Err(format!(
+            "`type=\"{value}\"` is not `application/json` or `application/ld+json`, the only types that are data blocks here"
+        ))
+    }
 }
 
 fn is_ws(c: char) -> bool {
@@ -358,6 +405,10 @@ struct Tok<'a> {
     /// The element whose end tag ends the current RCDATA, RAWTEXT or script data.
     raw: String,
     raw_at: usize,
+    /// Whether the `<script>` being read is a JSON data block (C9), or why it is not.
+    script_body: Result<(), String>,
+    /// A placeholder has already been taken as the body of the JSON data block being read.
+    json_hole_seen: bool,
     foreign: Vec<(String, Ns)>,
     foreign_at: usize,
     select_at: Option<usize>,
@@ -779,11 +830,7 @@ impl<'a> Tok<'a> {
                 "a placeholder cannot continue a character reference",
             ),
             State::Rcdata => self.judge(h, Ok(Context::Rcdata { element })),
-            State::ScriptData => self.refuse_hole_with(
-                h,
-                Refusal::new(Kind::InScript, At::Hole(h), "a placeholder cannot be inside `<script>`")
-                    .note("a script's text is code, and no escape makes a value safe there; pass data through a data attribute instead"),
-            ),
+            State::ScriptData => self.script_hole(h),
             _ if element == "style" => self.refuse_hole_with(
                 h,
                 Refusal::new(Kind::InStyle, At::Hole(h), "a placeholder cannot be inside `<style>`")
@@ -795,6 +842,53 @@ impl<'a> Tok<'a> {
                     .note(format!("the text of `<{element}>` is not parsed as markup, so it takes no placeholder")),
             ),
         }
+    }
+
+    /// A placeholder in a `<script>` (C8, C9): refused, unless the script is a JSON data block and the
+    /// placeholder is its whole body.
+    fn script_hole(&mut self, h: usize) {
+        let whole = match &self.script_body {
+            Err(why) => Err(why.clone()),
+            Ok(()) if self.json_hole_seen => {
+                Err("a JSON data block takes one placeholder, as its whole body".to_string())
+            }
+            Ok(()) if !self.text.chars().all(is_ws) => Err(
+                "a JSON data block's whole body is one placeholder, with nothing but white space around it"
+                    .to_string(),
+            ),
+            Ok(()) if !self.json_body_ends_after(self.i) => Err(
+                "a JSON data block's whole body is one placeholder, with nothing but white space around it"
+                    .to_string(),
+            ),
+            Ok(()) => Ok(()),
+        };
+        match whole {
+            Ok(()) => {
+                self.json_hole_seen = true;
+                self.judge(h, Ok(Context::JsonData));
+            }
+            Err(why) => self.refuse_script_hole(h, &why),
+        }
+    }
+
+    /// Whether only white space separates the unit after `hole_at` from the `</script` that ends the block.
+    fn json_body_ends_after(&self, hole_at: usize) -> bool {
+        let mut k = hole_at + 1;
+        while self.char_at(k).is_some_and(is_ws) {
+            k += 1;
+        }
+        self.spells(k, "</script")
+    }
+
+    /// The refusal of a placeholder in `<script>`, with why this script is not a JSON data block (when it
+    /// could have been one, or is not one).
+    fn refuse_script_hole(&mut self, h: usize, why: &str) {
+        let mut r = Refusal::new(Kind::InScript, At::Hole(h), "a placeholder cannot be inside `<script>`")
+            .note("a script's text is code, and no escape makes a value safe there; only the whole body of a `<script type=\"application/json\">` takes one, as data");
+        if !why.is_empty() {
+            r = r.note(why.to_string());
+        }
+        self.refuse_hole_with(h, r);
     }
 
     /// At a `<` in RCDATA, RAWTEXT or script data.
@@ -883,6 +977,8 @@ impl<'a> Tok<'a> {
                 Kind::Unsupported,
                 "a placeholder cannot follow `<` or `</` here, where it could complete an end tag",
             );
+        } else if self.state == State::ScriptData {
+            self.refuse_script_hole(h, "a placeholder cannot follow `<` or `</` in a script");
         } else {
             self.raw_hole(h);
         }
@@ -1253,7 +1349,11 @@ impl<'a> Tok<'a> {
             "style" | "xmp" | "iframe" | "noembed" | "noframes" | "noscript" => {
                 self.open_raw(name, at, State::Rawtext)
             }
-            "script" => self.open_raw(name, at, State::ScriptData),
+            "script" => {
+                self.script_body = json_data_block(tag);
+                self.json_hole_seen = false;
+                self.open_raw(name, at, State::ScriptData);
+            }
             "plaintext" if self.fragment => self.refuse(
                 Refusal::new(
                     Kind::FragmentUnclosed,
@@ -1475,6 +1575,8 @@ fn run(units: &[Unit], initial: Initial, tree: bool, fragment: bool) -> Analysis
         tag: Tag::default(),
         raw,
         raw_at: 0,
+        script_body: Err(String::new()),
+        json_hole_seen: false,
         foreign: Vec::new(),
         foreign_at: 0,
         select_at: None,

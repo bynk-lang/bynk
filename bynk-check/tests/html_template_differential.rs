@@ -33,7 +33,42 @@ enum Piece {
     /// Markup left unfinished, which what follows could finish: a template may end in one (a
     /// browser reads it as text or recovers), and a fragment may not.
     Dangling(&'static str),
+    /// A `<script>` that may be a JSON data block (C9): its open tag, the white space before the body, the body
+    /// (mostly the one placeholder that is a block's whole body), the white space after it, and its end tag.
+    Script(
+        &'static str,
+        &'static str,
+        Vec<Option<String>>,
+        &'static str,
+        &'static str,
+    ),
 }
+
+/// The open tags of a script that is, or nearly is, a JSON data block.
+const SCRIPT_OPEN: &[&str] = &[
+    "<script type=\"application/json\">",
+    "<script type=\"application/json\">",
+    "<SCRIPT TYPE='Application/LD+JSON'>",
+    "<script id=\"d\" type=application/json>",
+    "<script type=\" application/ld+json \">",
+    "<script type=\"application/json\" type=\"x\">",
+    "<script type=\"application/json x\">",
+    "<script type=\"module\">",
+    "<script type=\"importmap\">",
+    "<script type=\"speculationrules\">",
+    "<script>",
+    "<script type=\"application/json\" src=\"a.js\">",
+    "<script type=\"application&#47;json\">",
+];
+
+/// The end tags of such a script.
+const SCRIPT_END: &[&str] = &[
+    "</script>",
+    "</SCRIPT >",
+    "</script\t>",
+    "</scripts>",
+    "</script x>",
+];
 
 /// The ways markup is left open or pending.
 const DANGLING: &[&str] = &[
@@ -177,6 +212,14 @@ fn piece() -> impl Strategy<Value = Piece> {
         2 => (prop::sample::select(RAW), value_parts(), prop::sample::select(RAW_END))
             .prop_map(|(e, v, end)| Piece::Raw(e.to_string(), v, end)),
         1 => prop::sample::select(DANGLING).prop_map(Piece::Dangling),
+        1 => (
+            prop::sample::select(SCRIPT_OPEN),
+            prop::sample::select(WS),
+            prop_oneof![4 => Just(vec![None]), 1 => value_parts()],
+            prop::sample::select(WS),
+            prop::sample::select(SCRIPT_END),
+        )
+            .prop_map(|(o, w1, b, w2, e)| Piece::Script(o, w1, b, w2, e)),
     ]
 }
 
@@ -227,6 +270,13 @@ fn render(pieces: &[Piece]) -> String {
                 out.push_str("-->");
             }
             Piece::Dangling(d) => out.push_str(d),
+            Piece::Script(open, w1, body, w2, end) => {
+                out.push_str(open);
+                out.push_str(w1);
+                parts(&mut out, body, &mut hole);
+                out.push_str(w2);
+                out.push_str(end);
+            }
             Piece::Raw(e, v, end) => {
                 out.push('<');
                 out.push_str(e);
@@ -346,6 +396,10 @@ fn the_property_checks_every_accepted_context() {
         "<a href=\"https://example.com/?q=\\(a)\">x</a>",
         "<link rel=\"stylesheet\" href=\"\\(a)\">",
         "<iframe src=\"\\(a)\" sandbox=\"allow-forms\"></iframe>",
+        "<script type=\"application/json\">\\(a)</script>",
+        "<script type=\"application/json\" id=\"d\">\n\t\\(a)\n</script>",
+        "<SCRIPT TYPE=\"Application/LD+JSON\">\\(a)</SCRIPT >",
+        "<script type=\" application/ld+json \">\\(a)</script\t>",
     ] {
         assert_eq!(html_oracle::check(text), Ok(true), "{text}");
     }
@@ -363,6 +417,36 @@ fn an_empty_value_cannot_hand_the_host_to_the_next() {
         "<form action=\"/\\(a)/\\(b)/login\"></form>",
     ] {
         assert_eq!(html_oracle::check(text), Ok(false), "{text}");
+    }
+}
+
+/// A script is a JSON data block only when its type is exactly one of the two and its body is one
+/// placeholder: any other placeholder in a script is refused, so the property has nothing to check.
+#[test]
+fn only_a_whole_json_body_takes_a_placeholder_in_a_script() {
+    for text in [
+        "<script>\\(a)</script>",
+        "<script type=\"module\">\\(a)</script>",
+        "<script type=\"importmap\">\\(a)</script>",
+        "<script type=\"speculationrules\">\\(a)</script>",
+        "<script type=\"application/json x\">\\(a)</script>",
+        "<script type=\"application/json\" type=\"x\">\\(a)</script>",
+        "<script type=\"application/json\" src=\"a.js\">\\(a)</script>",
+        "<script type=\"application&#47;json\">\\(a)</script>",
+        "<script type=\"\\(t)\">\\(a)</script>",
+        "<script type=\"application/json\">x\\(a)</script>",
+        "<script type=\"application/json\">\\(a)x</script>",
+        "<script type=\"application/json\">\\(a)\\(b)</script>",
+        "<script type=\"application/json\"><\\(a)</script>",
+        "<script type=\"application/json\">\\(a)<!-- </script>",
+    ] {
+        assert_eq!(html_oracle::check(text), Ok(false), "{text}");
+        let a = bynk_check::html_template::analyse_template(text);
+        let refused = match a.analysis.holes() {
+            Err(_) => true,
+            Ok(holes) => holes.iter().any(|h| !matches!(h, Some(Ok(_)))),
+        };
+        assert!(refused, "{text} is refused");
     }
 }
 

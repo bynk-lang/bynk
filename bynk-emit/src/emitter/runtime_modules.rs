@@ -528,6 +528,7 @@ pub(crate) const RUNTIME_EXPORTS: &[(&str, &str)] = &[
     ("__bynkIsDecimal", "decimal"),
     ("__bynkIsIsoDate", "time"),
     ("__bynkJoinOn", "keys"),
+    ("__bynkJsonForHtml", "text"),
     ("__bynkJsonParseMessage", "boundary"),
     ("__bynkKeyEncode", "keys"),
     ("__bynkLeftJoin", "keys"),

@@ -9,3 +9,5 @@ cc 3e3a3c5974880072501d471546c222dc928c84d20b5908a586efb05b2187f54b # shrinks to
 cc 6c3375e01ed9ff5c9b212f2dc037fac486912a093675ce1f612b33dda2ad6c95 # shrinks to pieces = [Open("tr", Lower, [(" ", "data", [None], '"')])]
 cc 11dfee672347ab304abb28718d1ab940521680446bd02f65e6260b94d097acd3 # shrinks to pieces = [Open("template", Lower, []), Open("tr", Lower, []), Open("table", Lower, [(" ", "class", [None], '"')])]
 cc 12206b29acc236aabfaa46053e4155e1f60f67cf43a9b6b615100ffab9c38bfa # shrinks to pieces = [Text("<")]
+cc 353bd914bb9bf8a9bad08d6e1988fbc887fd65b4c5fadf6441fab0132849a1e7 # shrinks to pieces = [Script("<script type=\"application/json\">", " ", [None], " ", "</script>")]
+cc 786a8d1aa8a8fe33b7c658b66d11da0a3688a1ea1d34fa85f707d0d87fb18910 # shrinks to pieces = [Script("<script type=\"application/json\">", " ", [None], " ", "</script>"), Raw("script", [], "</{}>")]

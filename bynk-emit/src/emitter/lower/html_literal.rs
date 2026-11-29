@@ -55,6 +55,16 @@ pub(super) fn lower_html_lit(e: &Expr, parts: &[InterpPart], cx: &mut LowerCtx) 
                 let treatment = holes
                     .next()
                     .expect("bynk internal error: a fragment hole has no treatment");
+                if matches!(treatment, Treatment::Json) {
+                    // A JSON data block (C9): the value's `Json.encode` text, its markup characters escaped.
+                    let json = super::super::lower_call::codec_statics::json_encode(
+                        &mut pre, hole, cx, false,
+                    )
+                    .expect("bynk internal error: a JSON data block's value has no encoding");
+                    exprs.push(call(ident("__bynkJsonForHtml"), vec![json]));
+                    chunks.push(String::new());
+                    continue;
+                }
                 let value = pre.lower_node(hole, cx);
                 exprs.push(match treatment {
                     Treatment::Html => value,
@@ -81,6 +91,7 @@ pub(super) fn lower_html_lit(e: &Expr, parts: &[InterpPart], cx: &mut LowerCtx) 
                             property: "url".to_string(),
                         }],
                     ),
+                    Treatment::Json => unreachable!("a JSON data block is lowered above"),
                 });
                 chunks.push(String::new());
             }

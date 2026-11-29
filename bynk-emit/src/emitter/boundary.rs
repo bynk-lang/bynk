@@ -38,7 +38,7 @@ pub use bynk_check::ty_ref::ty_to_type_ref;
 /// misread as a real `Json.encode`/`decode` call; `Callee::Intrinsic`'s own
 /// presence is exactly the checker's already-verified "no, this really is
 /// the builtin" answer.
-fn collect_json_codec_roots(commons: &TypedCommons) -> Vec<TypeRef> {
+fn collect_json_codec_roots(commons: &TypedCommons, ctx: &EmitProjectCtx) -> Vec<TypeRef> {
     let tys = commons.tys();
     let mut roots: Vec<TypeRef> = Vec::new();
     {
@@ -118,6 +118,24 @@ fn collect_json_codec_roots(commons: &TypedCommons) -> Vec<TypeRef> {
                 }
                 _ => {}
             }
+            // Typed HTML (#3927, slice 7): a value in a JSON data block of an `html"…"` fragment is
+            // encoded with the codec of its type.
+            if let ExprKind::HtmlLit(parts) = &e.kind
+                && let Some(bynk_check::checker::Callee::HtmlLit(treatments)) =
+                    commons.callees.get(&e.id)
+            {
+                let holes = parts.iter().filter_map(|p| match p {
+                    bynk_syntax::ast::InterpPart::Hole(h) => Some(h),
+                    bynk_syntax::ast::InterpPart::Chunk(_) => None,
+                });
+                for (hole, treatment) in holes.zip(treatments) {
+                    if matches!(treatment, bynk_check::templates::Treatment::Json)
+                        && let Some(t) = commons.expr_types.get(&hole.id).map(|te| te.ty)
+                    {
+                        push_ground(t, &mut roots);
+                    }
+                }
+            }
             let ExprKind::MethodCall { args, .. } = &e.kind else {
                 return;
             };
@@ -193,6 +211,15 @@ fn collect_json_codec_roots(commons: &TypedCommons) -> Vec<TypeRef> {
             }
         }
     }
+    // Typed HTML (#3927, slice 7): a field a template's JSON data block takes is encoded with the codec
+    // of its declared type.
+    for item in &commons.commons.items {
+        if let CommonsItem::Embed(e) = item
+            && e.is_template()
+        {
+            roots.extend(super::templates::json_block_types(e, commons, ctx));
+        }
+    }
     roots
 }
 
@@ -213,7 +240,7 @@ pub(super) fn emit_json_codec_helpers(
     use super::serialisation::{
         collect_codec_closure, emit_generic_helpers, emit_helpers_for_owner,
     };
-    let mut roots = collect_json_codec_roots(commons);
+    let mut roots = collect_json_codec_roots(commons, ctx);
     if roots.is_empty() {
         return Vec::new();
     }

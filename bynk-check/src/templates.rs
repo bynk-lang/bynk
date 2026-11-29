@@ -49,6 +49,7 @@ pub const PLACEHOLDER_WITHOUT_FIELDS: &str = "bynk.template.placeholder_without_
 pub const CONFLICTING_CONTEXTS: &str = "bynk.template.conflicting_contexts";
 pub const CODE_LOADING_NOT_ASSET: &str = "bynk.template.code_loading_not_asset";
 pub const FRAGMENT_UNCLOSED_STATE: &str = "bynk.template.fragment_unclosed_state";
+pub const JSON_NOT_CODABLE: &str = "bynk.template.json_not_codable";
 
 /// Whether `decl` is `bynk.html`'s `Html`, found by where it is declared (as
 /// [`crate::context_checks::secret_kind`] finds a secret), so a project's own
@@ -194,6 +195,9 @@ pub enum FieldKind {
     /// An `Asset`: the value of a hole in a fragment's code-loading attribute (C7). A template
     /// names an asset by its own name instead, so no template field is one.
     Asset,
+    /// A type with a JSON codec that is none of the above: a record, a sum, a list, an option, and so
+    /// on. Only a JSON data block (C9) takes one.
+    Data(String),
     /// Anything else, by its written name.
     Other(String),
 }
@@ -220,6 +224,7 @@ fn field_kind(r: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> FieldKind 
             Some(d) if crate::context_checks::secret_kind(d).is_some() => FieldKind::Secret,
             Some(d) => match &d.body {
                 TypeBody::Refined { base, .. } if is_scalar(*base) => FieldKind::Scalar(*base),
+                _ if type_ref_json_codable(r, types) => FieldKind::Data(id.name.clone()),
                 _ => FieldKind::Other(id.name.clone()),
             },
             // A secret kind a unit `consumes` from `bynk` is not in the view the template is
@@ -229,7 +234,39 @@ fn field_kind(r: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> FieldKind 
             }
             None => FieldKind::Other(id.name.clone()),
         },
+        other if type_ref_json_codable(other, types) => {
+            FieldKind::Data(bynk_syntax::print::type_ref_to_string(other))
+        }
         other => FieldKind::Other(bynk_syntax::print::type_ref_to_string(other)),
+    }
+}
+
+/// Whether a field's written type has a JSON codec, so a JSON data block (C9) can take it: the same
+/// domain as `Json.encode` (`checker::codable::json_codable`), read from the declared type. A `Secret`,
+/// a key, markup, a stream and a pass-through request carry no codec, and an unknown name is not
+/// assumed to have one.
+pub(crate) fn type_ref_json_codable(r: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> bool {
+    let named = |name: &str| {
+        types.contains_key(name)
+            && !crate::context_checks::is_crypto_key_type(name, types)
+            && !crate::context_checks::type_carries_secret(name, types)
+            && !type_carries_html(name, types)
+            && crate::http_pass_through::held_in(name, types).is_none()
+            && !bynk_syntax::ast::type_carries_stream(name, types)
+    };
+    match r {
+        TypeRef::Base(..) | TypeRef::Unit(_) => true,
+        TypeRef::Named(id) => named(&id.name),
+        TypeRef::App { name, args, .. } => {
+            named(&name.name) && args.iter().all(|a| type_ref_json_codable(a, types))
+        }
+        TypeRef::Option(a, _) | TypeRef::List(a, _) | TypeRef::Set(a, _) => {
+            type_ref_json_codable(a, types)
+        }
+        TypeRef::Result(a, b, _) | TypeRef::Map(a, b, _) => {
+            type_ref_json_codable(a, types) && type_ref_json_codable(b, types)
+        }
+        _ => false,
     }
 }
 
@@ -250,6 +287,9 @@ pub enum Treatment {
     /// An asset, the whole value of a code-loading attribute: its URL (C7). The
     /// hole's `field` is the asset's name.
     Asset,
+    /// A `Codable` value, the whole body of a JSON data block: its `Json.encode` text, with `<`, `>`, `&`,
+    /// U+2028 and U+2029 written as `\u` escapes (C9).
+    Json,
 }
 
 /// One `Html.unsafe` call: where it is, and the reason it gives, for `bynk check --unsafe-html`.
@@ -348,6 +388,20 @@ fn record_fields(record: &TypeDecl) -> Vec<(String, TypeRef, Span)> {
             .collect(),
         _ => Vec::new(),
     }
+}
+
+/// The declared type of template `e`'s field `name`, for the emitter to encode a JSON data block's value.
+pub fn field_type(
+    e: &EmbedDecl,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    name: &str,
+) -> Option<TypeRef> {
+    let head = e.template.as_ref()?.fields.as_ref()?;
+    let record = fields_record(e, head, types).ok()?;
+    record_fields(record)
+        .into_iter()
+        .find(|(n, _, _)| n == name)
+        .map(|(_, t, _)| t)
 }
 
 fn nearest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
@@ -647,6 +701,7 @@ pub fn describe_context(context: &Context) -> String {
         Context::CodeLoading { element, attr } => format!(
             "Code-loading attribute `{attr}` of `<{element}>`: takes an asset in scope, filled at compile time"
         ),
+        Context::JsonData => "Body of a JSON data block: takes any value with a JSON codec, written as JSON with `<`, `>`, `&` escaped".to_string(),
     }
 }
 
@@ -952,7 +1007,7 @@ pub(crate) fn treatment(context: &Context, kind: &FieldKind) -> Result<Treatment
         FieldKind::Href => "Href".to_string(),
         FieldKind::Secret => "a secret".to_string(),
         FieldKind::Asset => "an `Asset`".to_string(),
-        FieldKind::Other(n) => n.clone(),
+        FieldKind::Data(n) | FieldKind::Other(n) => n.clone(),
     };
     const SCALARS: &str =
         "`String`, `Int`, `Float`, `Bool`, `Decimal`, `Duration`, `Instant` or a refinement of one";
@@ -979,6 +1034,12 @@ pub(crate) fn treatment(context: &Context, kind: &FieldKind) -> Result<Treatment
             CONTEXT_TYPE,
             format!("`{shown}` cannot follow a URL prefix in `{attr}`"),
             format!("after a literal prefix, `{attr}` takes a scalar ({SCALARS}), percent-encoded; an `Href` is a whole URL, so make it the whole value"),
+        )),
+        (Context::JsonData, FieldKind::Scalar(_) | FieldKind::Data(_)) => Ok(Treatment::Json),
+        (Context::JsonData, _) => Err((
+            JSON_NOT_CODABLE,
+            format!("`{shown}` has no JSON codec, so a JSON data block cannot take it"),
+            "a JSON data block takes a value `Json.encode` accepts: a scalar, a record, a list, an option and so on; `Html`, `Href`, an `Asset` and a function are not data".to_string(),
         )),
         (Context::CodeLoading { .. }, FieldKind::Asset) => Ok(Treatment::Asset),
         (Context::CodeLoading { element, attr }, _) => Err((
@@ -1011,12 +1072,12 @@ pub(crate) fn treatment(context: &Context, kind: &FieldKind) -> Result<Treatment
             format!("an `Html` value cannot be the value of `{attr}`"),
             format!("an attribute value takes a scalar ({SCALARS}), escaped for an attribute; markup is not text"),
         )),
-        (Context::Text, FieldKind::Other(_)) => Err((
+        (Context::Text, FieldKind::Other(_) | FieldKind::Data(_)) => Err((
             CONTEXT_TYPE,
             format!("`{shown}` cannot fill element text"),
             format!("element text takes {SCALARS}, escaped as text, or `Html`, inserted as is"),
         )),
-        (_, FieldKind::Other(_)) => Err((
+        (_, FieldKind::Other(_) | FieldKind::Data(_)) => Err((
             CONTEXT_TYPE,
             format!("`{shown}` cannot fill this placeholder"),
             format!("it takes {SCALARS}, escaped for where it sits"),
