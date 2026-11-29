@@ -33,7 +33,6 @@ pub(super) fn emit_agent_handlers(
     commons: &TypedCommons,
     ctx: &EmitProjectCtx,
 ) {
-    let is_store_agent = true;
     let AgentStoreLayout {
         effective_fields,
         held_maps_ts,
@@ -75,8 +74,7 @@ pub(super) fn emit_agent_handlers(
             .collect();
         // Lower body into a buffer so we can detect cross-context usage and
         // shape the deps type accordingly.
-        // v0.81: a store-agent handler reads/writes cells over a mutable working
-        // record `__state`; a state-record handler uses `currentState`/`self.state`.
+        // v0.81: a handler reads/writes cells over a mutable working record `__state`.
         // A store handler that performs any `:=` wraps its body in a closure so an
         // implicit commit runs at handler end on every (success) return path.
         // #1196/R6.5: write detection reads the checker's own resolved
@@ -92,8 +90,8 @@ pub(super) fn emit_agent_handlers(
         // a held map is an ordinary `store Map` field as far as the checker's
         // own `Callee::Store` resolution is concerned, "held" being purely
         // this emitter's own downstream connection-resolution concern.
-        let writes_state = is_store_agent && body_writes_state(&h.body, commons);
-        let store = is_store_agent.then(|| {
+        let writes_state = body_writes_state(&h.body, commons);
+        let store = Some({
             Box::new(AgentStoreState {
                 state: ("__state".to_string(), cell_names.clone()),
                 maps: map_names.clone(),
@@ -230,9 +228,7 @@ pub(super) fn emit_agent_handlers(
                 | IrHandlerKind::Event
                 | IrHandlerKind::Rejected => "call".to_string(),
             });
-        // Load state at entry. A state-record handler binds `currentState` and
-        // commits explicitly via `commit`. A store handler binds a mutable
-        // working record `__state`; reads/writes go through it, and (if it writes)
+        // Load state at entry. A handler binds a mutable working record `__state`; reads/writes go through it, and (if it writes)
         // the body is wrapped so `commitState` runs once at handler end — the
         // implicit, atomic commit (ADR 0109). A fault before that flush persists
         // nothing; the invariant gate inside `commitState` runs before the write.
@@ -243,7 +239,6 @@ pub(super) fn emit_agent_handlers(
         let body_emits_directly = bynk_model::block_uses_emit(&h.body, &commons.callees);
         let mut body = assemble_agent_body(
             lowered_body,
-            is_store_agent,
             writes_state,
             body_emits_directly,
             bynk_model::block_uses_erase(&h.body, &commons.callees),
@@ -313,7 +308,6 @@ fn this_await(method: &str, args: Vec<bynk_ts::TsExpr>) -> bynk_ts::TsExpr {
 /// `lowered`; when the closure wraps them they sit inside its arrow body.
 fn assemble_agent_body(
     lowered: Body,
-    is_store_agent: bool,
     writes_state: bool,
     body_emits_directly: bool,
     erases: bool,
@@ -322,14 +316,7 @@ fn assemble_agent_body(
 ) -> Body {
     let mut body = Body::new();
     let ident = |name: &str| bynk_ts::TsBindingName::Ident(name.to_string());
-    let state_decl = if !is_store_agent {
-        bynk_ts::TsStmt::const_stmt(
-            ident("currentState"),
-            None,
-            this_await("loadState", Vec::new()),
-            None,
-        )
-    } else if writes_state {
+    let state_decl = if writes_state {
         bynk_ts::TsStmt::const_stmt(
             ident("__state"),
             None,
