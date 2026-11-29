@@ -28,6 +28,8 @@ service proxy from http {
     }
   }
 
+  // D15: a pass-through route's body cap is its `@limit`.
+  @limit(maxBody: 65_536)
   on ANY("/third/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Third {
     let got <- Third.forward(request, path)
     match got {

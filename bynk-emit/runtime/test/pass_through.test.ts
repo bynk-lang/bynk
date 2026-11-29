@@ -362,6 +362,13 @@ test("D14 (§8 poisoning through forwarding headers): x-forwarded-* are replaced
   assert.equal(got.get("cf-connecting-ip"), null, "cf-* are stripped");
 });
 
+test("D14 (§8 poisoning through forwarding headers): every other client-address header an upstream may trust is stripped, whatever its case", () => {
+  const names = ["True-Client-IP", "x-client-ip", "X-Cluster-Client-IP", "client-ip", "Fastly-Client-IP", "x-originating-ip", "X-Remote-IP", "x-remote-addr", "cf-connecting-ipv6"];
+  const got = sentHeaders(Object.fromEntries(names.map((n) => [n, "6.6.6.6"])), { clientIpHeader: "cf-connecting-ip" });
+  for (const name of names) assert.equal(got.get(name), null, name);
+  got.forEach((value, name) => assert.ok(!value.includes("6.6.6.6"), `${name}: ${value}`));
+});
+
 test("D14 (§8 visitor IP leaked to a third party): @forwardedFor(false) sends no x-forwarded-for, and none is sent where no address is known", () => {
   const headers = { "cf-connecting-ip": "203.0.113.7", "x-forwarded-for": "6.6.6.6" };
   assert.equal(sentHeaders(headers, { clientIpHeader: "cf-connecting-ip", forwardedFor: false }).get("x-forwarded-for"), null);

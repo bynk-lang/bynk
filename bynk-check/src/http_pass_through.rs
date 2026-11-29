@@ -154,7 +154,7 @@ fn check_forwarded_credentials(
                     "bynk.http.forward_consumed_credential",
                     given.span,
                     format!(
-                        "`{}` forwards `{header}`, which this route's actor `{actor}` consumes, so it is never forwarded",
+                        "`{}` asks to forward `{header}`, but this route's actor `{actor}` consumes it, so it is never forwarded",
                         given.name.name
                     ),
                 )
@@ -320,7 +320,12 @@ pub(crate) fn forward_headers_ok(
 ) -> bool {
     let allowed = bynk_std::UPSTREAM_FORWARDABLE_HEADERS;
     for (i, item) in items.iter().enumerate() {
-        let problem = if !allowed.contains(&item.as_str()) {
+        let lower = item.to_ascii_lowercase();
+        let problem = if allowed.contains(&lower.as_str()) && lower != *item {
+            Some(format!(
+                "`@forwardHeaders` names `{item}`; write it in lower case, `{lower}`"
+            ))
+        } else if !allowed.contains(&item.as_str()) {
             Some(format!(
                 "`@forwardHeaders` can't name `{}`",
                 item.escape_debug()

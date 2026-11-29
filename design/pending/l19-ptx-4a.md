@@ -1,7 +1,7 @@
 ---
 level: minor
 probes: emit_diagnostics, diagnostic_coverage, explained_codes
-changelog: `Upstream.forward` now sends the request's end-to-end headers. It strips the hop-by-hop ones and the names `Connection` lists, `host`, `content-length`, `expect`, `proxy-authorization`, `cf-*`, a client's `x-forwarded-*`, `forwarded`, `x-real-ip`, `traceparent` and `tracestate`, and `authorization` and `cookie` unless the instance names them in `@forwardHeaders`. It replaces the forwarding headers with its own: `X-Forwarded-For` from the platform's report of the client's address (off with `@forwardedFor(false)`), `X-Forwarded-Proto` and `X-Forwarded-Host`. `@propagateTrace(true)` sends the current trace. A pass-through route's body streams under its `maxBody` (1 MiB unless `@limit` raises it): a declared or actual overrun is `413` and nothing more is sent, and a declared length reaches the upstream unchanged. An instance that forwards a credential the route's actor consumes is `bynk.http.forward_consumed_credential`. A suite's `ANY` address takes a trailing `RequestQuery` and `Stream[Bytes]` body; experimental
+changelog: `Upstream.forward` now sends the request's end-to-end headers. It strips the hop-by-hop ones and the names `Connection` lists, `host`, `content-length`, `expect`, `proxy-authorization`, `cf-*`, a client's `x-forwarded-*`, `forwarded`, `x-real-ip` and the other client-address headers an upstream may trust (`true-client-ip`, `x-client-ip`, `x-cluster-client-ip`, `client-ip`, `fastly-client-ip`, `x-originating-ip`, `x-remote-ip`, `x-remote-addr`), `traceparent` and `tracestate`, and `authorization` and `cookie` unless the instance names them in `@forwardHeaders`. It replaces the forwarding headers with its own: `X-Forwarded-For` from the platform's report of the client's address (off with `@forwardedFor(false)`), `X-Forwarded-Proto` and `X-Forwarded-Host`. `@propagateTrace(true)` sends the current trace. A pass-through route's body streams under its `maxBody` (1 MiB unless `@limit` raises it): a declared or actual overrun is `413` and nothing more is sent, and a declared length reaches the upstream unchanged. An instance that forwards a credential the route's actor consumes is `bynk.http.forward_consumed_credential`. A suite's `ANY` address takes a trailing `RequestQuery` and `Stream[Bytes]` body; experimental
 ---
 
 ## ADR: pass-through-forwarding-request
@@ -20,7 +20,10 @@ side (D16, the `Set-Cookie` and `Cache-Control` rules) with the live scripts S1â
 - **A deny list (D14).** `forward` sends every end-to-end header the handler sees.
   - Always stripped: the hop-by-hop ones and every name `Connection` lists; `host`,
     `content-length` and `expect`, which the platform sets; `proxy-authorization`; `cf-*`;
-    `x-forwarded-*`, `forwarded` and `x-real-ip`; `traceparent` and `tracestate`.
+    `x-forwarded-*`, `forwarded` and `x-real-ip`; the other client-address headers an upstream
+    may trust (`true-client-ip`, Cloudflare Enterprise's, and `x-client-ip`,
+    `x-cluster-client-ip`, `client-ip`, `fastly-client-ip`, `x-originating-ip`, `x-remote-ip`,
+    `x-remote-addr`), since a visitor can set any of them; `traceparent` and `tracestate`.
   - Stripped unless the instance's `@forwardHeaders` names them: `authorization` and
     `cookie`. That option accepts nothing else.
   - Names are compared in lower case, after trimming, so `Connection: X-Hop ,  x-OTHER`

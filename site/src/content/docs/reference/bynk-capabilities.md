@@ -615,6 +615,7 @@ custom headers) passes as received, with these exceptions, compared case-insensi
 | `host`, `content-length`, `expect` | Never copied: the platform sets `Host` to the upstream's and frames the body. |
 | `proxy-authorization`, `cf-*` (`cf-access-*` among them) | Always stripped. |
 | `x-forwarded-*`, `forwarded`, `x-real-ip` | Always stripped, and replaced: a client's value never reaches the upstream. |
+| Other client-address headers an upstream may trust: `true-client-ip`, `x-client-ip`, `x-cluster-client-ip`, `client-ip`, `fastly-client-ip`, `x-originating-ip`, `x-remote-ip`, `x-remote-addr` | Always stripped: a visitor can set any of them. |
 | `traceparent`, `tracestate` | Always stripped: a client's trace is never believed. `@propagateTrace(true)` sends ours. |
 | `authorization`, `cookie` | Stripped unless the instance names them in `@forwardHeaders`. |
 | Added: `x-forwarded-for` | The client's address as the platform reports it (`CF-Connecting-IP` on Workers, which the edge sets). On a platform that reports none, and with `@forwardedFor(false)`, it is left out. |

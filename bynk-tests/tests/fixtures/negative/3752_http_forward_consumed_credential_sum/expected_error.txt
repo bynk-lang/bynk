@@ -1,2 +1,2 @@
 bynk.http.forward_consumed_credential
-`Pages` forwards `authorization`, which this route's actor `ApiClient` consumes, so it is never forwarded
+`Pages` asks to forward `authorization`, but this route's actor `ApiClient` consumes it, so it is never forwarded

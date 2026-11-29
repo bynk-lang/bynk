@@ -2859,11 +2859,15 @@ export interface UpstreamConfig {
 }
 
 /** D14: request headers never forwarded: hop-by-hop ones (RFC 9110 §7.6.1), the ones the platform
- *  owns, `proxy-authorization`, the forwarding headers (replaced below) and the client's trace
- *  (ADR 1024: a client's trace is never believed). `cf-*` and `x-forwarded-*` go by prefix. */
+ *  owns, `proxy-authorization`, the forwarding headers (replaced below), the other client-address
+ *  headers an upstream may trust (`true-client-ip` and the like: a visitor can set any of them) and
+ *  the client's trace (ADR 1024: a client's trace is never believed). `cf-*` and `x-forwarded-*`
+ *  go by prefix. */
 const NEVER_FORWARDED = new Set([
   "connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade",
   "host", "content-length", "expect", "proxy-authorization", "forwarded", "x-real-ip",
+  "true-client-ip", "x-client-ip", "x-cluster-client-ip", "client-ip", "fastly-client-ip",
+  "x-originating-ip", "x-remote-ip", "x-remote-addr",
   "traceparent", "tracestate",
 ]);
 

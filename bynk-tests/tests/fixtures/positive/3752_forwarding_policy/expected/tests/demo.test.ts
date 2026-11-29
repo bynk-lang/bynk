@@ -87,7 +87,7 @@ class __Stub_Pages {
   }
 
   __applies(op: string): boolean {
-    if (op === "exchange") return this.__case === "D13, D15: the query and the streamed body reach the upstream" || this.__case === "D18: a client's traceparent is never forwarded" || this.__case === "§8 credential leakage to the upstream: authorization, cookie, proxy-authorization and cf-access-* are stripped by default" || this.__case === "§8 poisoning through forwarding headers: a client's x-forwarded-for is replaced by the platform's address, never appended to" || this.__case === "§8 poisoning through forwarding headers: x-forwarded-host and -proto are the URL the client used; forwarded and x-real-ip are dropped" || this.__case === "§8 request smuggling: hop-by-hop and Connection-listed names are stripped whatever their case";
+    if (op === "exchange") return this.__case === "D13, D15: the query and the streamed body reach the upstream" || this.__case === "D18: a client's traceparent is never forwarded" || this.__case === "§8 credential leakage to the upstream: authorization, cookie, proxy-authorization and cf-access-* are stripped by default" || this.__case === "§8 poisoning through forwarding headers: a client's x-forwarded-for is replaced by the platform's address, never appended to" || this.__case === "§8 poisoning through forwarding headers: the other client-address headers an upstream may trust are stripped" || this.__case === "§8 poisoning through forwarding headers: x-forwarded-host and -proto are the URL the client used; forwarded and x-real-ip are dropped" || this.__case === "§8 request smuggling: hop-by-hop and Connection-listed names are stripped whatever their case";
     return true;
   }
 
@@ -138,6 +138,13 @@ class __Stub_Pages {
       })()));
     }
     if (this.__case === "§8 poisoning through forwarding headers: x-forwarded-host and -proto are the URL the client used; forwarded and x-real-ip are dropped") {
+      return Ok(__forwardedOf(200, [], (async function* () {
+        for (const __e of [new globalThis.TextEncoder().encode("ok")]) {
+          yield __e;
+        }
+      })()));
+    }
+    if (this.__case === "§8 poisoning through forwarding headers: the other client-address headers an upstream may trust are stripped") {
       return Ok(__forwardedOf(200, [], (async function* () {
         for (const __e of [new globalThis.TextEncoder().encode("ok")]) {
           yield __e;
@@ -376,6 +383,64 @@ async function test__8_poisoning_through_forwarding_headers__x_forwarded_host_an
 }
 
 // case tier: unit
+async function test__8_poisoning_through_forwarding_headers__the_other_client_address_headers_an_upstream_may_trust_are_stripped() {
+  try {
+    const __obs = { log: {} as globalThis.Record<string, { args: unknown[]; order: number }[]>, n: 0 };
+    const deps = __bynkRecordDeps(__makeTestDeps("§8 poisoning through forwarding headers: the other client-address headers an upstream may trust are stripped"), { Own: ["exchange", "forward"], Pages: ["exchange", "forward"], Third: ["exchange", "forward"], Upstream: ["exchange", "forward"] }, __obs);
+    const { proxy } = __ns_demo;
+    const { ApiKeyId, ApiKeyInfo, ApiKeyLabel, ApiKeySecret, ApiKeyValue, Authorization, BytesResponse, CallFailure, CallOutcome, Claim, CloseInfo, ContentRange, Cookie, CronSchedule, EventEnvelope, FetchError, FetchOptions, File, Forwarded, InboundRequest, LogLevel, Method, ParOptions, PassThrough, Redirect, Refusal, Request, Response, SameSite, Secret, SseEvent, StreamResponse, TimedOut, TooManyKeys, UpstreamError, UpstreamRequest, Uuid } = __ns_bynk;
+    type ApiKeyId = __ns_bynk.ApiKeyId;
+    type ApiKeyInfo = __ns_bynk.ApiKeyInfo;
+    type ApiKeyLabel = __ns_bynk.ApiKeyLabel;
+    type ApiKeySecret = __ns_bynk.ApiKeySecret;
+    type ApiKeyValue = __ns_bynk.ApiKeyValue;
+    type Authorization = __ns_bynk.Authorization;
+    type BytesResponse = __ns_bynk.BytesResponse;
+    type CallFailure = __ns_bynk.CallFailure;
+    type CallOutcome<R> = __ns_bynk.CallOutcome<R>;
+    type Claim = __ns_bynk.Claim;
+    type CloseInfo = __ns_bynk.CloseInfo;
+    type ContentRange = __ns_bynk.ContentRange;
+    type Cookie = __ns_bynk.Cookie;
+    type CronSchedule = __ns_bynk.CronSchedule;
+    type EventEnvelope = __ns_bynk.EventEnvelope;
+    type FetchError = __ns_bynk.FetchError;
+    type FetchOptions = __ns_bynk.FetchOptions;
+    type File = __ns_bynk.File;
+    type Forwarded = __ns_bynk.Forwarded;
+    type InboundRequest = __ns_bynk.InboundRequest;
+    type LogLevel = __ns_bynk.LogLevel;
+    type Method = __ns_bynk.Method;
+    type ParOptions = __ns_bynk.ParOptions;
+    type PassThrough = __ns_bynk.PassThrough;
+    type Redirect = __ns_bynk.Redirect;
+    type Refusal = __ns_bynk.Refusal;
+    type Request = __ns_bynk.Request;
+    type Response = __ns_bynk.Response;
+    type SameSite = __ns_bynk.SameSite;
+    type Secret = __ns_bynk.Secret;
+    type SseEvent = __ns_bynk.SseEvent;
+    type StreamResponse = __ns_bynk.StreamResponse;
+    type TimedOut = __ns_bynk.TimedOut;
+    type TooManyKeys = __ns_bynk.TooManyKeys;
+    type UpstreamError = __ns_bynk.UpstreamError;
+    type UpstreamRequest = __ns_bynk.UpstreamRequest;
+    type Uuid = __ns_bynk.Uuid;
+    const r = await proxy.http_ANY_blog_Rest_path("/x", __testInboundRequest("GET", __requestHeaders(["True-Client-IP: 6.6.6.6", "x-client-ip: 6.6.6.6", "x-cluster-client-ip: 6.6.6.6", "client-ip: 6.6.6.6", "fastly-client-ip: 6.6.6.6", "x-originating-ip: 6.6.6.6", "x-remote-ip: 6.6.6.6", "x-remote-addr: 6.6.6.6"]), undefined, undefined), deps);
+    if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
+      const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
+      return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "true-client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-cluster-client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "fastly-client-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-originating-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-remote-ip"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-remote-addr"), None));
+    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:22:12", 2026, 2419, "expect Pages.exchange called once with sent.headers.get(\"true-client-ip\") == None && sent.headers.get(\"x-client-ip\") == None && sent.headers.get(\"x-cluster-client-ip\") == None && sent.headers.get(\"client-ip\") == None && sent.headers.get(\"fastly-client-ip\") == None && sent.headers.get(\"x-originating-ip\") == None && sent.headers.get(\"x-remote-ip\") == None && sent.headers.get(\"x-remote-addr\") == None"); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+// case tier: unit
 async function test__8_visitor_IP_leaked_to_a_third_party___forwardedFor_false__sends_no_x_forwarded_for() {
   try {
     const __obs = { log: {} as globalThis.Record<string, { args: unknown[]; order: number }[]>, n: 0 };
@@ -423,7 +488,7 @@ async function test__8_visitor_IP_leaked_to_a_third_party___forwardedFor_false__
     if (!((((__obs.log["Third.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Third_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-forwarded-for"), None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:22:12", 1851, 1926, "expect Third.exchange called once with sent.headers.get(\"x-forwarded-for\") == None"); }
+    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:28:12", 2767, 2842, "expect Third.exchange called once with sent.headers.get(\"x-forwarded-for\") == None"); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -481,7 +546,7 @@ async function test__8_credential_leakage_to_the_upstream__authorization__cookie
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "authorization"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "cookie"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "proxy-authorization"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "cf-access-jwt-assertion"), None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:28:12", 2362, 2579, "expect Pages.exchange called once with sent.headers.get(\"authorization\") == None && sent.headers.get(\"cookie\") == None && sent.headers.get(\"proxy-authorization\") == None && sent.headers.get(\"cf-access-jwt-assertion\") == None"); }
+    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:34:12", 3278, 3495, "expect Pages.exchange called once with sent.headers.get(\"authorization\") == None && sent.headers.get(\"cookie\") == None && sent.headers.get(\"proxy-authorization\") == None && sent.headers.get(\"cf-access-jwt-assertion\") == None"); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -539,7 +604,7 @@ async function test_D14___forwardHeaders___cookie____forwards_the_cookie__and_st
     if (!((((__obs.log["Own.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Own_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "cookie"), Some("session=s1")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "authorization"), None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:34:12", 2909, 3032, "expect Own.exchange called once with sent.headers.get(\"cookie\") == Some(\"session=s1\") && sent.headers.get(\"authorization\") == None"); }
+    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:40:12", 3825, 3948, "expect Own.exchange called once with sent.headers.get(\"cookie\") == Some(\"session=s1\") && sent.headers.get(\"authorization\") == None"); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -597,7 +662,7 @@ async function test__8_request_smuggling__hop_by_hop_and_Connection_listed_names
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-hop"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-other"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "keep-alive"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "expect"), None) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "x-kept"), Some("3")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "accept"), Some("text/html")));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:40:12", 3468, 3746, "expect Pages.exchange called once with sent.headers.get(\"x-hop\") == None && sent.headers.get(\"x-other\") == None && sent.headers.get(\"keep-alive\") == None && sent.headers.get(\"expect\") == None && sent.headers.get(\"x-kept\") == Some(\"3\") && sent.headers.get(\"accept\") == Some(\"text/html\")"); }
+    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:46:12", 4384, 4662, "expect Pages.exchange called once with sent.headers.get(\"x-hop\") == None && sent.headers.get(\"x-other\") == None && sent.headers.get(\"keep-alive\") == None && sent.headers.get(\"expect\") == None && sent.headers.get(\"x-kept\") == Some(\"3\") && sent.headers.get(\"accept\") == Some(\"text/html\")"); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -655,7 +720,7 @@ async function test_D18__a_client_s_traceparent_is_never_forwarded() {
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (!__bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "traceparent"), Some("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")) && __bynkEq(((__m: ReadonlyMap<string, string>, __k: string) => __m.has(__k) ? Some(__m.get(__k) as string) : None)(sent.headers, "tracestate"), None));
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:46:12", 4084, 4256, "expect Pages.exchange called once with sent.headers.get(\"traceparent\") != Some(\"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\") && sent.headers.get(\"tracestate\") == None"); }
+    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:52:12", 5000, 5172, "expect Pages.exchange called once with sent.headers.get(\"traceparent\") != Some(\"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\") && sent.headers.get(\"tracestate\") == None"); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -717,7 +782,7 @@ async function test_D13__D15__the_query_and_the_streamed_body_reach_the_upstream
     if (!((((__obs.log["Pages.exchange"] ?? []).filter((__c: { args: unknown[] }) => {
       const { sent } = { sent: __c.args[0] } as __Pages_exchange_Call;
       return (sent.url === "https://upstream.example/comments?page=2" && sent.hasBody && sent.method === "POST");
-    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:52:12", 4571, 4698, "expect Pages.exchange called once with sent.url == \"https://upstream.example/comments?page=2\" && sent.hasBody && sent.method == \"POST\""); }
+    }).length) === (1)))) { throw __bynkExpectFailure("tests/demo.bynk:58:12", 5487, 5614, "expect Pages.exchange called once with sent.url == \"https://upstream.example/comments?page=2\" && sent.hasBody && sent.method == \"POST\""); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -729,7 +794,7 @@ async function test_D13__D15__the_query_and_the_streamed_body_reach_the_upstream
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["§8 poisoning through forwarding headers: a client's x-forwarded-for is replaced by the platform's address, never appended to", "§8 poisoning through forwarding headers: x-forwarded-host and -proto are the URL the client used; forwarded and x-real-ip are dropped", "§8 visitor IP leaked to a third party: @forwardedFor(false) sends no x-forwarded-for", "§8 credential leakage to the upstream: authorization, cookie, proxy-authorization and cf-access-* are stripped by default", "D14: @forwardHeaders([\"cookie\"]) forwards the cookie, and still not authorization", "§8 request smuggling: hop-by-hop and Connection-listed names are stripped whatever their case", "D18: a client's traceparent is never forwarded", "D13, D15: the query and the streamed body reach the upstream"];
+export const __bynkCases: readonly string[] = ["§8 poisoning through forwarding headers: a client's x-forwarded-for is replaced by the platform's address, never appended to", "§8 poisoning through forwarding headers: x-forwarded-host and -proto are the URL the client used; forwarded and x-real-ip are dropped", "§8 poisoning through forwarding headers: the other client-address headers an upstream may trust are stripped", "§8 visitor IP leaked to a third party: @forwardedFor(false) sends no x-forwarded-for", "§8 credential leakage to the upstream: authorization, cookie, proxy-authorization and cf-access-* are stripped by default", "D14: @forwardHeaders([\"cookie\"]) forwards the cookie, and still not authorization", "§8 request smuggling: hop-by-hop and Connection-listed names are stripped whatever their case", "D18: a client's traceparent is never forwarded", "D13, D15: the query and the streamed body reach the upstream"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -743,6 +808,12 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("§8 poisoning through forwarding headers: x-forwarded-host and -proto are the URL the client used; forwarded and x-real-ip are dropped")) {
     const started = __bynkCaseNow();
     const r = { name: "§8 poisoning through forwarding headers: x-forwarded-host and -proto are the URL the client used; forwarded and x-real-ip are dropped", ...(await test__8_poisoning_through_forwarding_headers__x_forwarded_host_and__proto_are_the_URL_the_client_used__forwarded_and_x_real_ip_are_dropped()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("§8 poisoning through forwarding headers: the other client-address headers an upstream may trust are stripped")) {
+    const started = __bynkCaseNow();
+    const r = { name: "§8 poisoning through forwarding headers: the other client-address headers an upstream may trust are stripped", ...(await test__8_poisoning_through_forwarding_headers__the_other_client_address_headers_an_upstream_may_trust_are_stripped()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

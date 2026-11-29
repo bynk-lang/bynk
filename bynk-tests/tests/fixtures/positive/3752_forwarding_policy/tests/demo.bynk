@@ -16,6 +16,12 @@ suite demo {
     expect Pages.exchange called once with sent.headers.get("x-forwarded-host") == Some("test.invalid") && sent.headers.get("x-forwarded-proto") == Some("https") && sent.headers.get("forwarded") == None && sent.headers.get("x-real-ip") == None
   }
 
+  case "§8 poisoning through forwarding headers: the other client-address headers an upstream may trust are stripped" {
+    stub Pages.exchange(_) returns Ok(Forwarded.of(200, [], Stream.of([Bytes.fromUtf8("ok")])))
+    let r <- proxy.GET("/blog/*path", "/x", RequestHeaders.of(["True-Client-IP: 6.6.6.6", "x-client-ip: 6.6.6.6", "x-cluster-client-ip: 6.6.6.6", "client-ip: 6.6.6.6", "fastly-client-ip: 6.6.6.6", "x-originating-ip: 6.6.6.6", "x-remote-ip: 6.6.6.6", "x-remote-addr: 6.6.6.6"])) by Visitor
+    expect Pages.exchange called once with sent.headers.get("true-client-ip") == None && sent.headers.get("x-client-ip") == None && sent.headers.get("x-cluster-client-ip") == None && sent.headers.get("client-ip") == None && sent.headers.get("fastly-client-ip") == None && sent.headers.get("x-originating-ip") == None && sent.headers.get("x-remote-ip") == None && sent.headers.get("x-remote-addr") == None
+  }
+
   case "§8 visitor IP leaked to a third party: @forwardedFor(false) sends no x-forwarded-for" {
     stub Third.exchange(_) returns Ok(Forwarded.of(200, [], Stream.of([Bytes.fromUtf8("ok")])))
     let r <- proxy.GET("/third/*path", "/x", RequestHeaders.of(["cf-connecting-ip: 203.0.113.7", "x-forwarded-for: 6.6.6.6"])) by Visitor
