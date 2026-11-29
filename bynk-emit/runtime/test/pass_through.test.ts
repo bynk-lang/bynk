@@ -519,6 +519,8 @@ test("D16: a base matches on a segment boundary: /v1 holds /v1/x but not /v1beta
 test("D16: the last check: a rewrite that wouldn't start with exactly one `/` sends the resolved absolute Location", async () => {
   const f = await answered("/*path", "/x", "/v1/x", redirect("/v1"));
   assert.equal(location(f), `${ORIGIN}/v1`);
+  const doubled = await answered("/*path", "/x", "/v1/x", redirect("/v1//evil.example/x"));
+  assert.equal(location(doubled), `${ORIGIN}/v1//evil.example/x`, "never a protocol-relative //evil.example");
 });
 
 test("D16: when the mapping can't be reversed, the resolved absolute Location passes; it still names the upstream", async () => {
@@ -560,6 +562,20 @@ test("§8 Set-Cookie scoping: with an empty base, `/` maps to the mount and `/x`
 test("§8 Set-Cookie scoping: a __Host- cookie is kept under a root mount and dropped under any other", async () => {
   assert.deepEqual(await cookiesPassed("/*path", "/x", "/x", ["__Host-s=1; Path=/; Secure"]), ["__Host-s=1; Secure; Path=/"]);
   assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/x", "/x", ["__Host-s=1; Path=/; Secure"]), []);
+});
+
+test("§8 open redirect through the rewrite itself: a cookie Path that would map to `//` is dropped", async () => {
+  assert.deepEqual(await cookiesPassed("/*path", "/x", "/v1/x", ["s=1; Path=/v1//evil.example/x"]), []);
+});
+
+test("§8 Set-Cookie scoping: a cookie without a usable Path takes RFC 6265's default path, then is mapped", async () => {
+  assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/x", "/v1/x", ["a=1", "b=2; Path=", "c=3; Path=rel"]), [
+    "a=1; Path=/blog",
+    "b=2; Path=/blog",
+    "c=3; Path=/blog",
+  ]);
+  assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/a/b", "/v1/a/b", ["d=4"]), ["d=4; Path=/blog/a"], "the sent path up to its last `/`");
+  assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/a", "/elsewhere", ["e=5"]), [], "a default path the mapping can't reverse is dropped");
 });
 
 test("§8 Set-Cookie scoping: a cookie is dropped when the mapping can't be reversed, and the log names no value", async () => {

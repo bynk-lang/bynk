@@ -63,6 +63,11 @@ Rejected:
 
 **Consequences.**
 - An upstream behind a mount can redirect and keep a session without knowing the mount.
+- A kept cookie shares the proxy's host, and so its cookie namespace: an upstream cookie named
+  like the proxy's own (a `SignedCookie` actor's session, the login-CSRF cookie) replaces or
+  shadows it. This increment doesn't guard against that, and the reference says so.
+  `@responseCookies(true)` is for an upstream whose cookie names don't collide. Dropping such a
+  cookie by name is a follow-up.
 - A credentialed pass-through answer is never stored by a shared cache, whatever the upstream
   says. What the edge itself does with `private` and `Vary` is live check S4. Several
   `Set-Cookie` headers end to end is S7.

@@ -673,11 +673,21 @@ The `Forwarded` that `forward` returns is what the route passes on:
   stays as they sent it, and a root mount's `M` is `""`. A rewritten value that wouldn't be
   a path on the proxy (`//host`, `/\host`) is made absolute too, so a rewrite never makes an
   open redirect.
+  A `Location` made absolute names the upstream's origin, so a visitor sees its host name: if
+  that host is meant to stay private, make the upstream answer with paths under what the route
+  forwards.
 - **`Set-Cookie`**, with `@responseCookies(true)`, loses its `Domain`, so the cookie belongs
   to the proxy's host. Its `Path` (or the default path, the request path up to its last `/`)
   is mapped onto the mount the way `Location` is. A cookie whose path isn't under `B` is
   dropped, and a warning is logged without its value. So is a `__Host-` cookie whose mapped
   path isn't `/`, which happens under any mount but the root.
+
+  A kept cookie lands on the proxy's own host, so it shares a namespace with the proxy's own
+  cookies, a `SignedCookie` actor's session and the login-CSRF cookie among them. An upstream
+  cookie of the same name replaces the proxy's, and at a path under the mount it shadows it.
+  Under a root mount, an upstream `Set-Cookie: session=…; Path=/` can sign a visitor out.
+  Nothing guards against this, so use `@responseCookies(true)` only for an upstream whose
+  cookie names you know don't collide with the proxy's.
 
 ### Log levels and structured fields
 
