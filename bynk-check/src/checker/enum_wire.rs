@@ -110,9 +110,9 @@ pub(crate) fn check_from_wire_name(
             "bynk.types.constructor_arity",
             span,
             format!(
-                "`{}.{FROM_WIRE_NAME}` expects 1 argument, but {} were given",
+                "`{}.{FROM_WIRE_NAME}` expects 1 argument, but {} given",
                 type_name.name,
-                args.len()
+                crate::arity_text::count_given(args.len())
             ),
         ));
         for a in args {

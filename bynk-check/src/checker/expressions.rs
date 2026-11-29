@@ -571,8 +571,8 @@ pub(crate) fn check_val(
                         "bynk.val.arity",
                         span,
                         format!(
-                            "`Val[{name}]` takes at most one pin argument, but {} were given",
-                            args.len()
+                            "`Val[{name}]` takes at most one pin argument, but {} given",
+                            crate::arity_text::count_given(args.len())
                         ),
                     ));
                 }
@@ -2334,11 +2334,11 @@ pub(crate) fn check_variant_construction(
                 "bynk.types.variant_arity",
                 span,
                 format!(
-                    "variant `{}` of `{}` expects {} argument(s), but {} were given",
+                    "variant `{}` of `{}` expects {} argument(s), but {} given",
                     variant_name,
                     owner.name.name,
                     variant.payload.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_label(variant.span, "variant declared here"),
@@ -2788,9 +2788,9 @@ pub(crate) fn check_queue_variant(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`QueueResult.{}` takes no arguments, but {} were given",
+                        "`QueueResult.{}` takes no arguments, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -2803,9 +2803,9 @@ pub(crate) fn check_queue_variant(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`QueueResult.{}` expects 1 `String` argument, but {} were given",
+                        "`QueueResult.{}` expects 1 `String` argument, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -2845,9 +2845,9 @@ fn check_retry_after(
             "bynk.types.variant_arity",
             span,
             format!(
-                "`QueueResult.{}` expects a `String` reason and a `Duration` delay, but {} were given",
+                "`QueueResult.{}` expects a `String` reason and a `Duration` delay, but {} given",
                 variant.name,
-                args.len(),
+                crate::arity_text::count_given(args.len()),
             ),
         ));
         return None;
@@ -2916,9 +2916,9 @@ fn check_streaming_variant(
                 "bynk.types.variant_arity",
                 span,
                 format!(
-                    "`HttpResult.{}` expects 1 `Stream[String]` or `Stream[SseEvent]` argument, but {} were given",
+                    "`HttpResult.{}` expects 1 `Stream[String]` or `Stream[SseEvent]` argument, but {} given",
                     variant.name,
-                    args.len(),
+                    crate::arity_text::count_given(args.len()),
                 ),
             ));
         return None;
@@ -3024,9 +3024,9 @@ fn check_http_variant_inner(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` expects 1 argument, but {} were given",
+                        "`HttpResult.{}` expects 1 argument, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -3059,9 +3059,9 @@ fn check_http_variant_inner(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` expects 1 `String` argument, but {} were given",
+                        "`HttpResult.{}` expects 1 `String` argument, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -3091,9 +3091,9 @@ fn check_http_variant_inner(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` expects 1 `String` location argument, but {} were given",
+                        "`HttpResult.{}` expects 1 `String` location argument, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -3148,9 +3148,9 @@ fn check_http_variant_inner(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` expects {shape}, but {} were given",
+                        "`HttpResult.{}` expects {shape}, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -3188,9 +3188,9 @@ fn check_http_variant_inner(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` expects 2 arguments (a `Stream[Bytes]` body and a `String` content-type), but {} were given",
+                        "`HttpResult.{}` expects 2 arguments (a `Stream[Bytes]` body and a `String` content-type), but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -3230,9 +3230,9 @@ fn check_http_variant_inner(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` expects 3 arguments (an `ErrorStatus`, a `Bytes` body and a `String` content-type), but {} were given",
+                        "`HttpResult.{}` expects 3 arguments (an `ErrorStatus`, a `Bytes` body and a `String` content-type), but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 // A status name in first place is read, not typed: typing it
@@ -3308,9 +3308,9 @@ fn check_http_variant_inner(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` takes no arguments, but {} were given",
+                        "`HttpResult.{}` takes no arguments, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;

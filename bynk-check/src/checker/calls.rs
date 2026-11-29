@@ -1140,9 +1140,9 @@ pub(crate) fn check_call(
                 "bynk.agent.construction_arity",
                 span,
                 format!(
-                    "agent `{}` is constructed with one key argument, but {} were given",
+                    "agent `{}` is constructed with one key argument, but {} given",
                     name.name,
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             );
             // #1925: the agent hides a `uses`-imported value of its name,
@@ -1330,9 +1330,9 @@ fn check_fault_call(
             "bynk.types.call_arity",
             span,
             format!(
-                "`{}` takes 1 argument (a message), but {} were given",
+                "`{}` takes 1 argument (a message), but {} given",
                 name.name,
-                args.len()
+                crate::arity_text::count_given(args.len())
             ),
         ));
         for a in args {
@@ -1401,10 +1401,10 @@ fn check_value_application(
             "bynk.types.call_arity",
             span,
             format!(
-                "`{}` takes {} argument(s), but {} were given",
+                "`{}` takes {} argument(s), but {} given",
                 name.name,
                 params.len(),
-                args.len()
+                crate::arity_text::count_given(args.len())
             ),
         ));
         for a in args {
@@ -1505,10 +1505,10 @@ fn check_generic_call(
                 "bynk.resolve.arity_mismatch",
                 name.span,
                 format!(
-                    "function `{}` expects {} argument(s), but {} were given",
+                    "function `{}` expects {} argument(s), but {} given",
                     name.name,
                     fn_decl.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_label(fn_decl.name.ident().span, "function declared here"),
@@ -1532,10 +1532,10 @@ fn check_generic_call(
                 "bynk.generics.type_arg_mismatch",
                 name.span,
                 format!(
-                    "`{}` takes {} type argument(s), but {} were given",
+                    "`{}` takes {} type argument(s), but {} given",
                     name.name,
                     fn_decl.type_params.len(),
-                    type_args.len()
+                    crate::arity_text::count_given(type_args.len())
                 ),
             ));
             return None;
@@ -1781,10 +1781,10 @@ fn check_call_against_fn(
                 "bynk.resolve.arity_mismatch",
                 name.span,
                 format!(
-                    "function `{}` expects {} argument(s), but {} were given",
+                    "function `{}` expects {} argument(s), but {} given",
                     name.name,
                     fn_decl.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_label(fn_decl.name.ident().span, "function declared here"),
@@ -2170,11 +2170,11 @@ pub(crate) fn check_static_call(
                 "bynk.capability.op_arity",
                 span,
                 format!(
-                    "capability operation `{}.{}` expects {} argument(s), but {} were given",
+                    "capability operation `{}.{}` expects {} argument(s), but {} given",
                     type_name.name,
                     method.name,
                     op.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             );
             // #4104: the old two-argument `query(sql, params)`, the change most programs meet.
@@ -2239,11 +2239,11 @@ pub(crate) fn check_static_call(
                     "bynk.generics.type_arg_mismatch",
                     span,
                     format!(
-                        "capability operation `{}.{}` takes {} type argument(s), but {} were given",
+                        "capability operation `{}.{}` takes {} type argument(s), but {} given",
                         type_name.name,
                         method.name,
                         op_clone.type_params.len(),
-                        type_args.len()
+                        crate::arity_text::count_given(type_args.len())
                     ),
                 ));
                 for a in args {
@@ -2434,9 +2434,9 @@ pub(crate) fn check_static_call(
                 "bynk.types.constructor_arity",
                 span,
                 format!(
-                    "`{}.unsafe` expects 1 argument, but {} were given",
+                    "`{}.unsafe` expects 1 argument, but {} given",
                     type_name.name,
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             ));
             return None;
@@ -2507,9 +2507,9 @@ fn check_of_constructor(
             "bynk.types.constructor_arity",
             span,
             format!(
-                "constructor `{}.of` expects 1 argument, but {} were given",
+                "constructor `{}.of` expects 1 argument, but {} given",
                 type_name.name,
-                args.len()
+                crate::arity_text::count_given(args.len())
             ),
         ));
         return None;
@@ -2547,11 +2547,11 @@ fn check_method_args(
                 "bynk.types.method_arity",
                 method.span,
                 format!(
-                    "static method `{}.{}` expects {} argument(s), but {} were given",
+                    "static method `{}.{}` expects {} argument(s), but {} given",
                     type_name.name,
                     method.name,
                     method_decl.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_label(method_decl.name.ident().span, "method declared here"),
@@ -4016,11 +4016,11 @@ fn check_method_call_inner(
                 "bynk.agent.handler_arity",
                 method.span,
                 format!(
-                    "agent handler `{}.{}` expects {} argument(s), but {} were given",
+                    "agent handler `{}.{}` expects {} argument(s), but {} given",
                     type_name,
                     method.name,
                     handler.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             ));
             for a in args {
@@ -4173,11 +4173,11 @@ fn check_method_call_inner(
                 "bynk.types.method_arity",
                 method.span,
                 format!(
-                    "method `{}.{}` expects {} argument(s), but {} were given",
+                    "method `{}.{}` expects {} argument(s), but {} given",
                     type_name,
                     method.name,
                     method_decl.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_label(method_decl.name.ident().span, "method declared here"),
@@ -4261,11 +4261,11 @@ fn check_generic_method_call(
                 "bynk.types.method_arity",
                 method.span,
                 format!(
-                    "{what} `{}.{}` expects {} argument(s), but {} were given",
+                    "{what} `{}.{}` expects {} argument(s), but {} given",
                     type_name,
                     method.name,
                     method_decl.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_label(method_decl.name.ident().span, "method declared here"),
@@ -4310,11 +4310,11 @@ fn check_generic_method_call(
                 "bynk.generics.type_arg_mismatch",
                 method.span,
                 format!(
-                    "`{}.{}` takes {} type argument(s), but {} were given",
+                    "`{}.{}` takes {} type argument(s), but {} given",
                     type_name,
                     method.name,
                     all_params.len(),
-                    type_args.len()
+                    crate::arity_text::count_given(type_args.len())
                 ),
             ));
             for a in args {
@@ -4768,11 +4768,11 @@ fn check_test_service_address(
                             "bynk.test.service_call_arity",
                             method.span,
                             format!(
-                                "`{}.{}(\"{}\")` is a wrong-method `405` test and takes only the route path, but {} argument(s) were given",
+                                "`{}.{}(\"{}\")` is a wrong-method `405` test and takes only the route path, but {} given",
                                 id.name,
                                 method.name,
                                 path,
-                                args.len() - 1
+                                crate::arity_text::args_given(args.len() - 1)
                             ),
                         )
                         .with_note("a wrong-method call reaches no handler, so it passes no body or params"),
@@ -4854,11 +4854,11 @@ fn check_test_service_address(
                     "bynk.test.service_call_arity",
                     method.span,
                     format!(
-                        "`{}.{}` expects {} argument(s), but {} were given",
+                        "`{}.{}` expects {} argument(s), but {} given",
                         id.name,
                         method.name,
                         params.len(),
-                        positional.len()
+                        crate::arity_text::count_given(positional.len())
                     ),
                 );
                 err = if is_headers {
@@ -5105,8 +5105,8 @@ fn check_ws_address(
                         "bynk.test.service_call_arity",
                         method.span,
                         format!(
-                            "`{service}.message` takes the connection and one inbound frame, but {} argument(s) were given",
-                            args.len()
+                            "`{service}.message` takes the connection and one inbound frame, but {} given",
+                            crate::arity_text::args_given(args.len())
                         ),
                     )
                     .with_note("the route values were given at `open`; the connection remembers them"),
@@ -5157,8 +5157,8 @@ fn check_ws_close_call(
             "bynk.test.service_call_arity",
             method.span,
             format!(
-                "`{service}.close` takes the connection and optionally the `CloseInfo`, but {} argument(s) were given",
-                args.len()
+                "`{service}.close` takes the connection and optionally the `CloseInfo`, but {} given",
+                crate::arity_text::args_given(args.len())
             ),
         ));
     }
@@ -6405,9 +6405,9 @@ pub(super) fn check_address_args(
                 "bynk.test.service_call_arity",
                 err_span,
                 format!(
-                    "`{svc}.{addr}` expects {} argument(s), but {} were given",
+                    "`{svc}.{addr}` expects {} argument(s), but {} given",
                     params.len(),
-                    positional.len()
+                    crate::arity_text::count_given(positional.len())
                 ),
             )
             // Finding #46: `handler_span` is the target unit's handler — a
@@ -6478,8 +6478,8 @@ fn check_event_address(
                 "bynk.test.service_call_arity",
                 err_span,
                 format!(
-                    "`{svc}.event` takes the event and, optionally, an `EventEnvelope`, but {} argument(s) were given",
-                    args.len()
+                    "`{svc}.event` takes the event and, optionally, an `EventEnvelope`, but {} given",
+                    crate::arity_text::args_given(args.len())
                 ),
             )
             .with_note("deliver an event with `svc.event(e)`, or `svc.event(e, env)` to choose its envelope"),
@@ -6691,10 +6691,10 @@ fn cross_context_type_args(
                 "bynk.generics.type_arg_mismatch",
                 method.span,
                 format!(
-                    "capability operation `{consumed}.{cap}.{}` takes {} type argument(s), but {} were given",
+                    "capability operation `{consumed}.{cap}.{}` takes {} type argument(s), but {} given",
                     method.name,
                     op.type_params.len(),
-                    type_args.len()
+                    crate::arity_text::count_given(type_args.len())
                 ),
             ));
             for a in args {
@@ -6858,10 +6858,10 @@ fn check_cross_context_capability_call(
             "bynk.capability.op_arity",
             method.span,
             format!(
-                "capability operation `{consumed}.{cap}.{}` expects {} argument(s), but {} were given",
+                "capability operation `{consumed}.{cap}.{}` expects {} argument(s), but {} given",
                 method.name,
                 op.params.len(),
-                args.len()
+                crate::arity_text::count_given(args.len())
             ),
         ));
         for a in args {
@@ -7433,10 +7433,10 @@ pub(super) fn check_cross_context_call(
                 "bynk.consumes.service_arity",
                 method.span,
                 format!(
-                    "cross-context service `{consumed}.{}` expects {} argument(s), but {} were given",
+                    "cross-context service `{consumed}.{}` expects {} argument(s), but {} given",
                     method.name,
                     service.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             // Finding #46: `service` belongs to the *consumed*
