@@ -9,6 +9,8 @@
 //! nothing names any more is an orphan, which `--prune` deletes unless the project only reused it.
 
 use super::*;
+use crate::cloudflare::rest::Purpose;
+use crate::cloudflare::rest::queues::BACKLOG_WINDOW_MINUTES;
 
 /// The queue kind.
 pub(crate) struct Queue;
@@ -609,6 +611,102 @@ pub(crate) fn vet_orphan_queues(
     (vetted, refused)
 }
 
+/// #4680: the queue a backlog verdict is for, and the words it is told in.
+pub(crate) struct BacklogOf<'a> {
+    /// `queue` or `event queue`.
+    pub(crate) noun: &'a str,
+    /// The deployed name.
+    pub(crate) name: &'a str,
+    /// What a delete loses: `messages` or `events`.
+    pub(crate) undone: &'a str,
+    /// The command that deletes it regardless.
+    pub(crate) command: &'a str,
+}
+
+/// #4680: whether an orphaned queue may be pruned given its backlog over the last
+/// [`BACKLOG_WINDOW_MINUTES`] minutes. Cloudflare deletes a queue's messages without warning
+/// (live check L6.4), so a queue with any backlog is refused, as is one whose backlog cannot be
+/// read (fail closed), unless `allow` (`--prune-backlog`). `refused` and `notes` gain why.
+pub(crate) fn backlog_verdict(
+    api: &dyn CloudflareApi,
+    of: &BacklogOf<'_>,
+    allow: bool,
+    refused: &mut Vec<String>,
+    notes: &mut Vec<String>,
+) -> bool {
+    let BacklogOf {
+        noun,
+        name,
+        undone,
+        command,
+    } = *of;
+    let window = BACKLOG_WINDOW_MINUTES;
+    match api.queue_backlog(name) {
+        Ok(Some(backlog)) if backlog.any() => {
+            let seen = format!(
+                "the {noun} `{name}` held a backlog of {} in the last {window} minutes (approximate)",
+                backlog.shown()
+            );
+            if allow {
+                notes.push(format!("{seen}; deleting it anyway (`--prune-backlog`)"));
+                true
+            } else {
+                refused.push(format!(
+                    "{seen}, and deleting it loses those {undone} for good: wait for it to drain, or run `{command}` to delete it"
+                ));
+                false
+            }
+        }
+        Ok(_) => {
+            notes.push(format!(
+                "the {noun} `{name}` had no backlog in the last {window} minutes (approximate)"
+            ));
+            true
+        }
+        Err(e) if allow => {
+            notes.push(format!(
+                "the backlog of the {noun} `{name}` could not be read ({e}); deleting it anyway (`--prune-backlog`)"
+            ));
+            true
+        }
+        Err(e) => {
+            refused.push(format!(
+                "the backlog of the {noun} `{name}` could not be read ({e}), so whether it holds {undone} is not known and it was not deleted; reading it needs an API token with \"{}\"; run `{command}` to delete it regardless",
+                Purpose::Analytics.permission()
+            ));
+            false
+        }
+    }
+}
+
+/// #4680: `orphans` without the user queues that may hold messages, as
+/// [`super::event_queue::vet_event_queue_backlog`] does for event queues.
+pub(crate) fn vet_orphan_queue_backlog(
+    api: &dyn CloudflareApi,
+    environment: &str,
+    orphans: &Orphans,
+    allow: bool,
+) -> (Orphans, Vec<String>, Vec<String>) {
+    let mut vetted = orphans.clone();
+    let (mut refused, mut notes) = (Vec::new(), Vec::new());
+    vetted.queues.retain(|queue| {
+        let name = env_qualify(environment, queue);
+        backlog_verdict(
+            api,
+            &BacklogOf {
+                noun: "queue",
+                name: &name,
+                undone: "messages",
+                command: "bynk deploy --prune --prune-backlog",
+            },
+            allow,
+            &mut refused,
+            &mut notes,
+        )
+    });
+    (vetted, refused, notes)
+}
+
 /// #4601: whether `physical` may be pruned. `Ok(None)` when it has no consumers, `Ok(Some(..))`
 /// with the scripts of the project's own Workers that consume it (detached first), and why not
 /// when a foreign Worker or an HTTP pull consumer reads it or its consumers cannot be read.
@@ -646,6 +744,78 @@ mod tests {
     use crate::cloudflare::Op;
     use crate::cloudflare::fake::Recording;
     use crate::deploy::config::tests::project;
+
+    /// #4680: an orphaned user queue is read for a backlog before `--prune` deletes it: one with
+    /// any is refused, an idle one is kept for the prune, and `--prune-backlog` deletes both.
+    #[test]
+    fn an_orphaned_queue_with_a_backlog_is_refused_unless_prune_backlog() {
+        let reply = |op: &Op<'_>| match op {
+            Op::QueueBacklog { name } if *name == "busy-staging" => {
+                Ok::<_, CloudflareError>("2 14".to_string())
+            }
+            Op::QueueBacklog { .. } => Ok(String::new()),
+            other => panic!("vetting reads only backlogs, not {other:?}"),
+        };
+        let orphans = Orphans {
+            queues: vec!["busy".to_string(), "idle".to_string()],
+            ..Orphans::default()
+        };
+        let (vetted, refused, notes) =
+            vet_orphan_queue_backlog(&Recording::new(reply), "staging", &orphans, false);
+        assert_eq!(vetted.queues, ["idle"]);
+        assert_eq!(refused.len(), 1);
+        assert!(refused[0].contains("`busy-staging`"), "{}", refused[0]);
+        assert!(
+            refused[0].contains("~2 messages, 14 bytes"),
+            "{}",
+            refused[0]
+        );
+        assert!(refused[0].contains("approximate"), "{}", refused[0]);
+        assert!(
+            refused[0].contains("bynk deploy --prune --prune-backlog"),
+            "{}",
+            refused[0]
+        );
+        assert!(notes.iter().any(|n| n.contains("no backlog")), "{notes:?}");
+        let (vetted, refused, notes) =
+            vet_orphan_queue_backlog(&Recording::new(reply), "staging", &orphans, true);
+        assert_eq!(vetted.queues, ["busy", "idle"]);
+        assert!(refused.is_empty());
+        assert!(
+            notes.iter().any(|n| n.contains("deleting it anyway")),
+            "{notes:?}"
+        );
+    }
+
+    /// #4680: a user queue whose backlog cannot be read fails closed, naming the permission.
+    #[test]
+    fn an_orphaned_queue_whose_backlog_cannot_be_read_is_refused() {
+        let api = Recording::new(|op: &Op<'_>| match op {
+            Op::QueueBacklog { .. } => Err(crate::cloudflare::RestError::answered(
+                "POST",
+                "/graphql",
+                200,
+                r#"[{"message":"not authorized"}]"#,
+            )),
+            other => panic!("vetting reads only backlogs, not {other:?}"),
+        });
+        let orphans = Orphans {
+            queues: vec!["jobs".to_string()],
+            ..Orphans::default()
+        };
+        let (vetted, refused, _) = vet_orphan_queue_backlog(&api, "default", &orphans, false);
+        assert!(vetted.queues.is_empty(), "kept, not deleted");
+        assert!(
+            refused[0].contains("Account Analytics: Read"),
+            "{}",
+            refused[0]
+        );
+        assert!(refused[0].contains("is not known"), "{}", refused[0]);
+        let (vetted, refused, notes) = vet_orphan_queue_backlog(&api, "default", &orphans, true);
+        assert_eq!(vetted.queues, ["jobs"]);
+        assert!(refused.is_empty());
+        assert!(notes[0].contains("could not be read"), "{notes:?}");
+    }
 
     /// #4661: queues `jobs` and `jobs-staging` in one Worker (one context, or two contexts of a
     /// group) are refused under `--env staging`, and deploy anywhere else.

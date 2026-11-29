@@ -552,9 +552,14 @@ pub(crate) fn prune_vetted(
         super::kind::vet_event_queue_consumers(tools.api, writer.lock(), environment, &orphans);
     refused.extend(refused_events);
     // #4680: an event queue holding (or maybe holding) events is kept unless `--prune-backlog`.
-    let (orphans, refused_backlog, backlog_notes) =
+    let (orphans, refused_backlog, mut backlog_notes) =
         super::kind::vet_event_queue_backlog(tools.api, environment, &orphans, prune_backlog);
     refused.extend(refused_backlog);
+    // The same for a user-declared queue (L6.4 applies to any queue).
+    let (orphans, refused_user, user_notes) =
+        super::kind::vet_orphan_queue_backlog(tools.api, environment, &orphans, prune_backlog);
+    refused.extend(refused_user);
+    backlog_notes.extend(user_notes);
     for note in &backlog_notes {
         emsg!("bynk: {note}");
     }
@@ -1282,6 +1287,7 @@ mod tests {
             [
                 "queues consumers clean",
                 "queues consumers theirs",
+                "queues backlog clean",
                 "queues delete clean",
             ],
             "nothing is deleted for the refused queue"

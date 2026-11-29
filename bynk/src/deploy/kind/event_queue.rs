@@ -19,10 +19,8 @@
 //!   backlog cannot be read, needs `--prune-backlog` as well (#4680).
 
 use super::*;
-use crate::cloudflare::rest::Purpose;
 use crate::cloudflare::rest::queues::{
-    BACKLOG_WINDOW_MINUTES, EVENT_QUEUE_RETENTION_SECONDS, FREE_PLAN_EVENT_QUEUE_RETENTION_SECONDS,
-    RETENTION_OUT_OF_RANGE,
+    EVENT_QUEUE_RETENTION_SECONDS, FREE_PLAN_EVENT_QUEUE_RETENTION_SECONDS, RETENTION_OUT_OF_RANGE,
 };
 use bynk_project::environment::{EVENT_QUEUE_PREFIX, qualify_event_queue, reserved_queue_prefix};
 
@@ -518,43 +516,18 @@ pub(crate) fn vet_event_queue_backlog(
     let (mut refused, mut notes) = (Vec::new(), Vec::new());
     vetted.event_queues.retain(|queue| {
         let name = physical(environment, queue);
-        let window = BACKLOG_WINDOW_MINUTES;
-        match api.queue_backlog(&name) {
-            Ok(Some(backlog)) if backlog.any() => {
-                let seen = format!(
-                    "the event queue `{name}` held a backlog of {} in the last {window} minutes (approximate)",
-                    backlog.shown()
-                );
-                if allow {
-                    notes.push(format!("{seen}; deleting it anyway (`--prune-backlog`)"));
-                    true
-                } else {
-                    refused.push(format!(
-                        "{seen}, and deleting it loses those events for good: wait for it to drain, or run `bynk deploy --prune --force --prune-backlog` to delete it"
-                    ));
-                    false
-                }
-            }
-            Ok(_) => {
-                notes.push(format!(
-                    "the event queue `{name}` had no backlog in the last {window} minutes (approximate)"
-                ));
-                true
-            }
-            Err(e) if allow => {
-                notes.push(format!(
-                    "the backlog of the event queue `{name}` could not be read ({e}); deleting it anyway (`--prune-backlog`)"
-                ));
-                true
-            }
-            Err(e) => {
-                refused.push(format!(
-                    "the backlog of the event queue `{name}` could not be read ({e}), so whether it holds undelivered events is not known and it was not deleted; reading it needs an API token with \"{}\"; run `bynk deploy --prune --force --prune-backlog` to delete it regardless",
-                    Purpose::Analytics.permission()
-                ));
-                false
-            }
-        }
+        super::queue::backlog_verdict(
+            api,
+            &super::queue::BacklogOf {
+                noun: "event queue",
+                name: &name,
+                undone: "events",
+                command: "bynk deploy --prune --force --prune-backlog",
+            },
+            allow,
+            &mut refused,
+            &mut notes,
+        )
     });
     (vetted, refused, notes)
 }
