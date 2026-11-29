@@ -440,6 +440,8 @@ fn deploy(
         .map_err(|stop| run_stop(stop, &[]))?;
     let cancelling =
         cancelling_set(opts, placed.as_ref()).map_err(|stop| run_stop(stop, &warnings))?;
+    dry_run_move_check(opts, cancelling, placed.as_ref(), &lock)
+        .map_err(|stop| run_stop(stop, &warnings))?;
 
     check_foreign_pins(project_root, &workers_dir, &order, opts)
         .map_err(|stop| run_stop(stop, &warnings))?;
@@ -736,6 +738,28 @@ fn build_move_variants(
     )
     .map(drop)
     .ok_or_else(|| ExitCode::FAILURE.into())
+}
+
+/// #4681: a dry run checks the new move sets' Workers as the run's first push would, so a
+/// Worker live on a move this ledger does not know is refused before the plan.
+fn dry_run_move_check(
+    opts: &DeployOptions,
+    cancelling: Option<usize>,
+    placed: Option<&crate::deploy::agent_move::Placed>,
+    lock: &DeployLock,
+) -> Result<(), Stop> {
+    let Some(placed) = placed.filter(|_| opts.dry_run && cancelling.is_none()) else {
+        return Ok(());
+    };
+    let refusals = crate::deploy::move_run::dry_run_refusals(placed, lock, &opts.environment);
+    if refusals.is_empty() {
+        Ok(())
+    } else {
+        Err(Stop {
+            refusals,
+            ..Stop::from(ExitCode::FAILURE)
+        })
+    }
 }
 
 /// #3565 (D7): the account a run that moves agents reads the namespaces and deployments of;

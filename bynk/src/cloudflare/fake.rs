@@ -142,6 +142,12 @@ impl CloudflareApi for Recording {
         }))
     }
 
+    /// The reply `"detached"` detached the consumer; any other reply (an empty one included)
+    /// found nothing to detach.
+    fn queue_detach(&self, name: &str, script: &str) -> Result<bool, CloudflareError> {
+        Ok(self.rest(Op::QueueDetach { name, script })?.trim() == "detached")
+    }
+
     /// A reply of `Ok` deletes; the reply `"absent"` finds no queue to delete. `detach` is the
     /// real account's to check ([`super::Account`]); the fake logs only the delete.
     fn queue_delete(

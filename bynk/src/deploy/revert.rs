@@ -235,13 +235,32 @@ fn move_version_findings(c: &Case<'_>) -> Vec<Finding> {
             .open_moves(c.environment)
             .iter()
             .any(|r| r.move_id == id);
-        if !recorded {
+        // #4681: a finished move's source stays live on its phase 2 version, and a move this
+        // ledger closed is not one under way elsewhere; the target is judged as usual (a target
+        // from before the move is refused by the membership check: every move changes the
+        // source's contexts). A cancelled move's receiver stays refused even then: its callers
+        // are still bound to it, and it forwards them to the source, so rolling it back to a
+        // version from before the move would cut them off.
+        let finished_source = c.live.transfer.as_ref().is_some_and(|t| t.phase == 2)
+            && c.lock.move_closed(c.environment, id);
+        let cancelled_receiver = c.live.transfer.as_ref().is_some_and(|t| t.phase == 4)
+            && c.lock.move_closed(c.environment, id);
+        if cancelled_receiver {
             out.push(Finding::refused(
                 "move",
                 code::MOVE_VERSION,
                 c.worker,
                 format!(
-                    "the live version is the {phase} version of agent move `{id}`, and bynk.deploy.lock has no move under way: the move finished or was cancelled, or another checkout's bynk.deploy.lock records it. Rolling back from it could cross the move's transfer, and a source's old code would read the receiver's data; deploy forward instead, or move the context back with `--move-agent` (if the move is under way in another checkout, finish it there with `bynk deploy`)"
+                    "the live version is the cancel version of agent move `{id}`, which was cancelled: the callers are still bound to this Worker, which forwards them to the move's source, so rolling it back to a version from before the move would cut them off. Deploy forward instead"
+                ),
+            ));
+        } else if !recorded && !finished_source {
+            out.push(Finding::refused(
+                "move",
+                code::MOVE_VERSION,
+                c.worker,
+                format!(
+                    "the live version is the {phase} version of agent move `{id}`, and bynk.deploy.lock has no move under way and does not remember it closing: the move finished or was cancelled long ago, or another checkout's bynk.deploy.lock records it. Rolling back from it could cross the move's transfer, and a source's old code would read the receiver's data; deploy forward instead, or move the context back with `--move-agent` (if the move is under way in another checkout, finish it there with `bynk deploy`)"
                 ),
             ));
         }
@@ -1130,45 +1149,72 @@ pub(crate) struct LiveAccount<'a> {
     pub(crate) api: &'a dyn CloudflareApi,
 }
 
+/// A Worker's deployments, newest first, as many as Cloudflare lists (read over REST only, so
+/// `bynk deploy --dry-run` can read them too, #4681).
+pub(crate) fn rest_deployments(
+    rest: &Rest,
+    script: &str,
+) -> Result<Vec<Deployment>, CloudflareError> {
+    let mut out = Vec::new();
+    crate::cloudflare::paging::Numbered::capped(20).follow(
+        |page| -> Result<_, CloudflareError> {
+            let body = rest.get(&format!(
+                "/workers/scripts/{script}/deployments?per_page=50&page={page}"
+            ))?;
+            let items = body["result"]["deployments"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            let n = items.len();
+            for d in items {
+                out.push(Deployment {
+                    id: d["id"].as_str().unwrap_or_default().to_string(),
+                    created_on: d["created_on"].as_str().unwrap_or_default().to_string(),
+                    trigger: d["annotations"]["workers/triggered_by"]
+                        .as_str()
+                        .map(str::to_string),
+                    versions: d["versions"]
+                        .as_array()
+                        .map(|vs| {
+                            vs.iter()
+                                .filter_map(|v| {
+                                    Some((
+                                        v["version_id"].as_str()?.to_string(),
+                                        v["percentage"].as_f64()?.round() as u32,
+                                    ))
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                });
+            }
+            Ok(crate::cloudflare::paging::Page::of(&body, n))
+        },
+    )?;
+    Ok(out)
+}
+
+/// The text of a version's [`FACTS_VAR`] variable, `None` when it has none (over REST only).
+pub(crate) fn rest_version_facts(
+    rest: &Rest,
+    script: &str,
+    version: &str,
+) -> Result<Option<String>, CloudflareError> {
+    let body = rest.get(&format!("/workers/scripts/{script}/versions/{version}"))?;
+    let bindings = body["result"]["resources"]["bindings"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    Ok(bindings
+        .iter()
+        .find(|b| b["name"].as_str() == Some(FACTS_VAR))
+        .and_then(|b| b["text"].as_str())
+        .map(str::to_string))
+}
+
 impl Account for LiveAccount<'_> {
     fn deployments(&self, script: &str) -> Result<Vec<Deployment>, CloudflareError> {
-        let mut out = Vec::new();
-        crate::cloudflare::paging::Numbered::capped(20).follow(
-            |page| -> Result<_, CloudflareError> {
-                let body = self.rest.get(&format!(
-                    "/workers/scripts/{script}/deployments?per_page=50&page={page}"
-                ))?;
-                let items = body["result"]["deployments"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default();
-                let n = items.len();
-                for d in items {
-                    out.push(Deployment {
-                        id: d["id"].as_str().unwrap_or_default().to_string(),
-                        created_on: d["created_on"].as_str().unwrap_or_default().to_string(),
-                        trigger: d["annotations"]["workers/triggered_by"]
-                            .as_str()
-                            .map(str::to_string),
-                        versions: d["versions"]
-                            .as_array()
-                            .map(|vs| {
-                                vs.iter()
-                                    .filter_map(|v| {
-                                        Some((
-                                            v["version_id"].as_str()?.to_string(),
-                                            v["percentage"].as_f64()?.round() as u32,
-                                        ))
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
-                    });
-                }
-                Ok(crate::cloudflare::paging::Page::of(&body, n))
-            },
-        )?;
-        Ok(out)
+        rest_deployments(&self.rest, script)
     }
 
     fn version_facts(
@@ -1176,18 +1222,7 @@ impl Account for LiveAccount<'_> {
         script: &str,
         version: &str,
     ) -> Result<Option<String>, CloudflareError> {
-        let body = self
-            .rest
-            .get(&format!("/workers/scripts/{script}/versions/{version}"))?;
-        let bindings = body["result"]["resources"]["bindings"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        Ok(bindings
-            .iter()
-            .find(|b| b["name"].as_str() == Some(FACTS_VAR))
-            .and_then(|b| b["text"].as_str())
-            .map(str::to_string))
+        rest_version_facts(&self.rest, script, version)
     }
 
     fn applied_migrations(&self, database_id: &str) -> Result<Vec<String>, CloudflareError> {
@@ -2691,7 +2726,7 @@ mod tests {
             let f = findings.iter().find(|f| f.check == "move").unwrap();
             assert!(
                 f.detail.contains(
-                    "bynk.deploy.lock has no move under way: the move finished or was cancelled"
+                    "bynk.deploy.lock has no move under way and does not remember it closing: the move finished or was cancelled long ago"
                 ) && f.detail.contains("deploy forward instead"),
                 "{}",
                 f.detail
@@ -2726,6 +2761,53 @@ mod tests {
             "{}",
             f.detail
         );
+    }
+
+    /// #4681: a source live on the commit version of a move this ledger closed is judged as
+    /// usual (a target from before the move is still refused, by the class set), while a closed
+    /// move's phase 1 version stays refused, and so does a cancelled move's receiver: its callers
+    /// are bound to it.
+    #[test]
+    fn a_closed_moves_source_is_judged_as_usual_and_its_cancelled_receiver_is_not() {
+        let closed = |phase| {
+            let mut fx = Fx::new(counter(Some(phase)), counter(None));
+            let id = transfer(phase).move_id;
+            fx.lock.open_move(
+                "default",
+                crate::deploy::ledger::AgentMoveRecord {
+                    move_id: id.clone(),
+                    ..open_move(crate::deploy::ledger::MoveStep::Receiving)
+                },
+            );
+            fx.lock.close_move("default", &id);
+            fx.run()
+        };
+        assert!(move_codes(&closed(2)).is_empty());
+        assert_eq!(move_codes(&closed(1)), ["bynk.revert.move_version"]);
+        let findings = closed(4);
+        assert_eq!(move_codes(&findings), ["bynk.revert.move_version"]);
+        let f = findings.iter().find(|f| f.check == "move").unwrap();
+        assert!(
+            f.detail.contains("which was cancelled") && f.detail.contains("cut them off"),
+            "{}",
+            f.detail
+        );
+
+        let source_after = facts(|f| f.transfer = Some(transfer(2)));
+        let mut fx = Fx::new(source_after, counter(None));
+        let id = transfer(2).move_id;
+        fx.lock.open_move(
+            "default",
+            crate::deploy::ledger::AgentMoveRecord {
+                move_id: id.clone(),
+                ..open_move(crate::deploy::ledger::MoveStep::Receiving)
+            },
+        );
+        fx.lock.close_move("default", &id);
+        let findings = fx.run();
+        assert!(move_codes(&findings).is_empty(), "{findings:?}");
+        let codes: Vec<_> = refusals(&findings).iter().filter_map(|f| f.code).collect();
+        assert!(codes.contains(&"bynk.revert.class_changed"), "{codes:?}");
     }
 
     /// Once a commit may have landed, the `move_open` refusal no longer offers a cancel, which
