@@ -193,6 +193,8 @@ mod apply_tests;
 #[cfg(all(test, unix))]
 mod messages_tests;
 #[cfg(test)]
+mod move_e2e_tests;
+#[cfg(test)]
 mod snapshot_tests;
 #[cfg(test)]
 mod tests {
