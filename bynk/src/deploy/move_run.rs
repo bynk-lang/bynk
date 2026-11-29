@@ -728,24 +728,7 @@ pub(crate) fn apply_placed(
             }
         }
     }
-    prune_edge_keyed(apply, writer)
-}
-
-/// #4713: the moves of the run are closed, so the edge keys their Workers no longer hold are
-/// forgotten (a whole-project run only).
-fn prune_edge_keyed(apply: &PlanApply<'_>, writer: &mut LedgerWriter<'_>) -> Result<(), ExitCode> {
-    let environment = apply.opts.environment.as_str();
-    writer
-        .change(|lock| {
-            super::edge_keyed::prune(lock, environment, apply.resources, apply.order);
-        })
-        .map_err(|e| {
-            emsg!(
-                "bynk: error: could not record the closed move's edge keys in {}: {e}",
-                writer.path().display()
-            );
-            ExitCode::FAILURE
-        })
+    Ok(())
 }
 
 #[cfg(test)]
