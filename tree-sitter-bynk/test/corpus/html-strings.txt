@@ -26,12 +26,15 @@ fn row(name: String, link: Href) -> Html {
       (identifier)
       (block
         (html_string
+          (html_text)
           (escape_sequence)
           (string_interpolation
             (identifier))
           (escape_sequence)
+          (html_text)
           (string_interpolation
-            (identifier)))))))
+            (identifier))
+          (html_text))))))
 
 ==========================
 a multi-line html fragment
@@ -139,7 +142,8 @@ fn g() -> String {
       (identifier)
       (identifier)
       (block
-        (html_string)))
+        (html_string
+          (html_text))))
     (fn_decl
       (identifier)
       (base_type)

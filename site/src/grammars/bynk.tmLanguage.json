@@ -287,6 +287,11 @@
           "match": "\\bjson\\b(?=\\s*\\{)"
         },
         {
+          "comment": "#3927: `template` is a CONTEXTUAL keyword that introduces a `template name: Fields = \"path\"` declaration — highlighted only when a lower-case name and a `:` follow, so an identifier named `template` stays ordinary.",
+          "name": "keyword.declaration.bynk",
+          "match": "\\btemplate\\b(?=\\s+[a-z_][A-Za-z0-9_]*\\s*:)"
+        },
+        {
           "comment": "v0.154: `embeds` is a CONTEXTUAL keyword introducing a sum type's declared error embeddings (`embeds E as V`) — highlighted only before a type name (uppercase), so it stays an ordinary identifier elsewhere.",
           "name": "keyword.declaration.bynk",
           "match": "\\bembeds\\b(?=\\s+[A-Z])"
@@ -381,6 +386,37 @@
     "strings": {
       "comment": "String literals (#2619): raw multi-line, multi-line, raw (any number of `#`), and ordinary. A raw literal has no escapes and no interpolation. Order matters: `r\"\"\"` and `\"\"\"` before `\"`. #2958: a multi-line literal may carry a language tag (`\"\"\"sql`). A known tag embeds that language's grammar in the body: one rule per tag, ahead of the untagged rules, since a TextMate include cannot be chosen by a capture. Any other tag is a plain string. The body is a begin/while rule that stops at the closing-delimiter line (the lexer's rule: indentation, then `\"\"\"` not followed by an identifier character or a quote), as Markdown's fenced code blocks do. The `while` is checked at every line start, even inside the embedded grammar's open rules, so an unclosed quote or bracket in the body cannot carry that language past the closing `\"\"\"`. This file is a copy of vscode-bynk's syntaxes/bynk.tmLanguage.json: change both together.",
       "patterns": [
+        {
+          "comment": "#3927 (typed HTML): `html\"\"\"…\"\"\"` and `html\"…\"` are Bynk strings whose body is HTML with `\\(…)` holes. The prefix is part of the opening, as `r\"` is, so `html` followed by a space is an identifier and `\"\"\"html` stays a language tag. The scopes are the ones a `\"\"\"html` body has, plus `meta.embedded.html-fragment.bynk` so a theme can tell a typed fragment from an untyped one. The multi-line form ends at the closing-delimiter line like the tagged rules above; the one-line form ends at the first unescaped quote, which is safe because a fragment cannot end inside a tag (the fragment rule), so the embedded HTML grammar has nothing open there.",
+          "begin": "\\b(html\"\"\")[ \\t]*$",
+          "beginCaptures": { "1": { "name": "string.quoted.triple.html-fragment.bynk" } },
+          "end": "^[ \\t]*(\"\"\")",
+          "endCaptures": { "1": { "name": "string.quoted.triple.html-fragment.bynk" } },
+          "patterns": [
+            {
+              "begin": "^(?![ \\t]*\"\"\"(?![A-Za-z0-9_\"]))",
+              "while": "^(?![ \\t]*\"\"\"(?![A-Za-z0-9_\"]))",
+              "contentName": "meta.embedded.block.html meta.embedded.html-fragment.bynk meta.interpolated.bynk",
+              "patterns": [
+                { "include": "#string-escape" },
+                { "include": "#interpolation" },
+                { "include": "text.html.basic" }
+              ]
+            }
+          ]
+        },
+        {
+          "begin": "\\b(html\")",
+          "beginCaptures": { "1": { "name": "string.quoted.double.html-fragment.bynk" } },
+          "end": "\"",
+          "endCaptures": { "0": { "name": "string.quoted.double.html-fragment.bynk" } },
+          "contentName": "meta.embedded.block.html meta.embedded.html-fragment.bynk meta.interpolated.bynk",
+          "patterns": [
+            { "include": "#string-escape" },
+            { "include": "#interpolation" },
+            { "include": "text.html.basic" }
+          ]
+        },
         {
           "begin": "\\br(\"\"\")(sql)[ \\t]*$",
           "beginCaptures": { "0": { "name": "string.quoted.triple.raw.bynk" }, "2": { "name": "entity.other.attribute-name.language-tag.bynk" } },
