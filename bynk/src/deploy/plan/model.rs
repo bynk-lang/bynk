@@ -695,11 +695,17 @@ pub(crate) struct GroupNames {
 
 impl GroupNames {
     pub(crate) fn of(project_root: &Path) -> Self {
+        Self::of_manifest(project_root, None)
+    }
+
+    /// [`GroupNames::of`], reading `manifest` as `bynk.toml` when given (#4671).
+    pub(crate) fn of_manifest(project_root: &Path, manifest: Option<&str>) -> Self {
+        let overlay: std::collections::HashMap<_, _> = manifest
+            .map(|text| (project_root.join("bynk.toml"), text.to_string()))
+            .into_iter()
+            .collect();
         Self {
-            layout: bynk_project::worker_layout::WorkerLayout::for_project(
-                project_root,
-                &std::collections::HashMap::new(),
-            ),
+            layout: bynk_project::worker_layout::WorkerLayout::for_project(project_root, &overlay),
         }
     }
 
