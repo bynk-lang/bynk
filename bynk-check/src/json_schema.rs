@@ -39,6 +39,22 @@ pub trait Names {
     fn of(&self, wire_name: &str) -> String;
 }
 
+/// What the schema is for. The shape of a value is the same either way; what differs is what is
+/// said about it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Flavour {
+    /// A published document (`bynk openapi`): prose, `x-bynk-*` extensions, and every refinement
+    /// the schema language can state.
+    Published,
+    /// What a model is asked for (`Ai.generateValue[T]`): no prose or extensions, a closed object
+    /// with every property required, a `Duration` as a whole number of milliseconds, and only the
+    /// structural bounds of a refinement (a length, a range). A pattern, a date and a cron
+    /// schedule are checked by the decoder, which reads the reply, and the schema does not repeat
+    /// them. A `Duration` is an integer here and a number in a published document: the decoder
+    /// reads whole milliseconds, and an integer is the stricter schema a model can be held to.
+    Model,
+}
+
 /// Renders one model's types as JSON Schema.
 #[derive(Clone, Copy)]
 pub struct Deriver<'a> {
@@ -49,11 +65,12 @@ pub struct Deriver<'a> {
     pub ref_prefix: &'a str,
     /// #2858: the `Option`s, sums, maps and `Instant`s are written as plain JSON.
     pub plain: bool,
+    pub flavour: Flavour,
 }
 
 impl Deriver<'_> {
     /// A reference to the definition of the named type.
-    pub fn component_ref(&self, name: &str) -> Value {
+    fn component_ref(&self, name: &str) -> Value {
         json!({ "$ref": format!("{}{}", self.ref_prefix, self.names.of(name)) })
     }
 
@@ -98,7 +115,7 @@ impl Deriver<'_> {
                 if sc.opaque {
                     s.insert("x-bynk-opaque".into(), json!(true));
                 }
-                refine(&mut s, &sc.predicates);
+                refine(&mut s, &sc.predicates, self.flavour);
                 s
             }
             WireBody::Record { fields } => {
@@ -109,7 +126,7 @@ impl Deriver<'_> {
                         Value::Object(m) => m,
                         other => Map::from_iter([("allOf".to_string(), json!([other]))]),
                     };
-                    refine(&mut fs, &f.predicates);
+                    refine(&mut fs, &f.predicates, self.flavour);
                     props.insert(f.key.clone(), Value::Object(fs));
                     if f.default.is_none() {
                         required.push(json!(f.key));
@@ -140,7 +157,7 @@ impl Deriver<'_> {
                                         Map::from_iter([("allOf".to_string(), json!([other]))])
                                     }
                                 };
-                                refine(&mut fs, &f.predicates);
+                                refine(&mut fs, &f.predicates, self.flavour);
                                 (f.key.clone(), Value::Object(fs), f.default.is_none())
                             })
                             .collect();
@@ -160,7 +177,7 @@ impl Deriver<'_> {
         Value::Object(s)
     }
 
-    pub fn inst_schema(&self, defs: &mut dyn Defs, key: &str) -> Value {
+    fn inst_schema(&self, defs: &mut dyn Defs, key: &str) -> Value {
         let Some(inst) = self
             .model
             .instantiations
@@ -275,7 +292,7 @@ impl Deriver<'_> {
 
 /// One sum variant: an object whose `kind` is the variant's name and whose
 /// payload fields sit beside it.
-pub fn variant_schema(discriminant: &str, name: &str, fields: Vec<(String, Value, bool)>) -> Value {
+fn variant_schema(discriminant: &str, name: &str, fields: Vec<(String, Value, bool)>) -> Value {
     let mut props = Map::new();
     props.insert(discriminant.to_string(), json!({ "const": name }));
     let mut required = vec![json!(discriminant)];
@@ -288,7 +305,7 @@ pub fn variant_schema(discriminant: &str, name: &str, fields: Vec<(String, Value
     json!({ "type": "object", "properties": props, "required": required })
 }
 
-pub fn base_schema(b: BaseType) -> Map<String, Value> {
+fn base_schema(b: BaseType) -> Map<String, Value> {
     let v = match b {
         BaseType::Int => json!({ "type": "integer" }),
         BaseType::Float => json!({ "type": "number" }),
@@ -313,7 +330,7 @@ pub fn base_schema(b: BaseType) -> Map<String, Value> {
 
 /// Apply `preds` to a schema (Decision A): the JSON Schema equivalent of each,
 /// the predicates as written in `x-bynk-refinements`, and a description.
-pub fn refine(s: &mut Map<String, Value>, preds: &[PredKind]) {
+fn refine(s: &mut Map<String, Value>, preds: &[PredKind], flavour: Flavour) {
     if preds.is_empty() {
         return;
     }
@@ -339,6 +356,8 @@ pub fn refine(s: &mut Map<String, Value>, preds: &[PredKind]) {
             // #2867: JSON Schema's `date` is RFC 3339 `full-date`, the rule
             // `IsoDate` enforces; validators that ignore `format` still see
             // the ten-character bound.
+            PredKind::IsoDate | PredKind::Cron | PredKind::Matches(_)
+                if flavour == Flavour::Model => {}
             PredKind::IsoDate => {
                 s.insert("format".into(), Value::String("date".into()));
                 tighten_min(s, "minLength", 10.0);
@@ -528,7 +547,7 @@ pub(crate) fn json_schema_pattern(literal: &str) -> Result<String, &'static str>
 }
 
 /// The predicate as written: `InRange(1, 100)`.
-pub fn render_pred(p: &PredKind) -> String {
+fn render_pred(p: &PredKind) -> String {
     match p {
         PredKind::Matches(re) => format!("Matches({re:?})"),
         PredKind::InRange(a, b) => format!("InRange({}, {})", a.value, b.value),
@@ -551,7 +570,7 @@ pub fn render_pred(p: &PredKind) -> String {
 /// The codec's own wording for the predicate's failure
 /// (`pred_condition_and_message`), so the prose matches what a rejected
 /// request says.
-pub fn pred_prose(p: &PredKind) -> String {
+fn pred_prose(p: &PredKind) -> String {
     match p {
         PredKind::Matches(re) => format!("must match `{re}`"),
         PredKind::InRange(a, b) => format!("must be in range [{}, {}]", a.value, b.value),
@@ -568,6 +587,161 @@ pub fn pred_prose(p: &PredKind) -> String {
         PredKind::NonEmpty => "must be non-empty".into(),
         PredKind::IsoDate => "must be a calendar date (YYYY-MM-DD)".into(),
         PredKind::Cron => "must be a valid cron schedule".into(),
+    }
+}
+
+// ---------------------------------------------------------------------
+// The model's schema (#4538)
+// ---------------------------------------------------------------------
+
+/// The schema of a type as a model is asked for it: [`Flavour::Model`], with the named types
+/// the type uses more than once defined once under `$defs` and the rest written in place.
+pub struct ModelSchema {
+    pub root: Value,
+    /// The definitions `root` refers to as `#/$defs/<name>`; empty when no type is shared.
+    pub defs: std::collections::BTreeMap<String, Value>,
+}
+
+/// The reference prefix of a model's schema.
+pub const MODEL_REF_PREFIX: &str = "#/$defs/";
+
+/// A name is its own definition's name.
+struct Identity;
+
+impl Names for Identity {
+    fn of(&self, wire_name: &str) -> String {
+        wire_name.to_string()
+    }
+}
+
+#[derive(Default)]
+struct DefMap(std::collections::BTreeMap<String, Value>);
+
+impl Defs for DefMap {
+    fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
+    fn set(&mut self, name: String, schema: Value) {
+        self.0.insert(name, schema);
+    }
+}
+
+/// Derive the schema of `t`, which the caller has checked has one (no recursion, no generic).
+pub fn model_schema(t: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> ModelSchema {
+    let services = HashMap::new();
+    let agents = HashMap::new();
+    let roots = [t.clone()];
+    let names = wire::collect_boundary_types(types, &services, &agents, &roots);
+    let insts = wire::collect_generic_instantiations(&services, &agents, &names, types, &roots);
+    let model = wire::boundary_model(&names, types, insts, |_| wire::Provenance::Owned);
+    let deriver = Deriver {
+        types,
+        model: &model,
+        names: &Identity,
+        ref_prefix: MODEL_REF_PREFIX,
+        plain: true,
+        flavour: Flavour::Model,
+    };
+    let mut defs = DefMap::default();
+    let mut root = deriver.ref_schema(&mut defs, &wire::wire_ref(t, types));
+    let mut defs = defs.0;
+    // The root is written in place, not as a reference to itself.
+    if let Some(name) = ref_name(&root)
+        && let Some(def) = defs.remove(&name)
+    {
+        root = def;
+    }
+    // A type used once is written where it is used; only a shared one is a definition.
+    while let Some(name) = defs
+        .keys()
+        .find(|n| {
+            count_refs(&root, n) + defs.values().map(|d| count_refs(d, n)).sum::<usize>() <= 1
+        })
+        .cloned()
+    {
+        let def = defs.remove(&name).unwrap_or(Value::Null);
+        inline_ref(&mut root, &name, &def);
+        for d in defs.values_mut() {
+            inline_ref(d, &name, &def);
+        }
+    }
+    model_pass(&mut root);
+    for d in defs.values_mut() {
+        model_pass(d);
+    }
+    ModelSchema { root, defs }
+}
+
+/// The name of the definition `v` is a reference to, if it is one.
+fn ref_name(v: &Value) -> Option<String> {
+    let Value::Object(m) = v else { return None };
+    if m.len() != 1 {
+        return None;
+    }
+    m.get("$ref")?
+        .as_str()?
+        .strip_prefix(MODEL_REF_PREFIX)
+        .map(str::to_string)
+}
+
+fn count_refs(v: &Value, name: &str) -> usize {
+    if ref_name(v).as_deref() == Some(name) {
+        return 1;
+    }
+    match v {
+        Value::Object(m) => m.values().map(|c| count_refs(c, name)).sum(),
+        Value::Array(a) => a.iter().map(|c| count_refs(c, name)).sum(),
+        _ => 0,
+    }
+}
+
+fn inline_ref(v: &mut Value, name: &str, def: &Value) {
+    if ref_name(v).as_deref() == Some(name) {
+        *v = def.clone();
+        return;
+    }
+    match v {
+        Value::Object(m) => m.values_mut().for_each(|c| inline_ref(c, name, def)),
+        Value::Array(a) => a.iter_mut().for_each(|c| inline_ref(c, name, def)),
+        _ => {}
+    }
+}
+
+/// A published schema as a model is asked for it: `model_pass`, for a caller that holds a
+/// document and wants to know what the model's schema of the same type is.
+///
+/// This is the structural half of [`Flavour::Model`]. The other half, a `Matches`, `IsoDate` or
+/// `Cron` refinement's bounds, is left out by the derivation itself and cannot be taken out of a
+/// finished schema, so the two agree only for a type with none of those.
+pub fn model_flavour(v: &mut Value) {
+    model_pass(v);
+}
+
+/// What [`Flavour::Model`] says about a schema, applied to it and everything inside it: no prose
+/// or extension keywords, a `Duration` as an integer, and every object closed with all its
+/// properties required (a field's key is never read as a keyword).
+fn model_pass(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            if m.get("x-bynk-base").and_then(Value::as_str) == Some("Duration") {
+                m.insert("type".to_string(), json!("integer"));
+            }
+            m.retain(|k, _| k != "description" && !k.starts_with("x-bynk"));
+            if let Some(Value::Object(props)) = m.get_mut("properties") {
+                props.values_mut().for_each(model_pass);
+                let required: Vec<Value> = props.keys().map(|k| json!(k)).collect();
+                m.insert("required".to_string(), Value::Array(required));
+                m.insert("additionalProperties".to_string(), json!(false));
+            }
+            for (k, child) in m.iter_mut() {
+                if k != "properties" {
+                    model_pass(child);
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(model_pass),
+        _ => {}
     }
 }
 

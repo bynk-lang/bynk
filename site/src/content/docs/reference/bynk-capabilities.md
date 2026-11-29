@@ -1616,8 +1616,14 @@ a `List`, an `Option` or a refined base type. A model's JSON mode answers with a
 that is not a record is asked for as the one field of one, `{"value": …}`, and the call unwraps it:
 the model is shown `{"value": "High"}` for a `Severity`, and the handler gets `High`. A type with no
 schema (one that contains itself, a generic type, a `Map` with a key that is not a `String`) is
-`bynk.types.ai_value_shape`, naming the field, and so is one whose schema, with every named type
-written out in place, is larger than 32 KiB (the schema is sent on every call).
+`bynk.types.ai_value_shape`, naming the field, and so is one whose schema is larger than 32 KiB
+(the schema is sent on every call). A named type the schema uses more than once is defined once,
+under `$defs`, and referred to with `$ref`; one it uses once is written where it is used, so a type
+that reuses its parts is not larger for the reuse. The schema is `bynk openapi`'s for the same type
+in the shape a model is asked for: no prose, every object closed with all its properties required,
+a `Duration` as a whole number of milliseconds, and a refinement stated only where the schema can
+bound it (a length, a range), since a pattern, a date and a cron schedule are checked when the
+reply is decoded.
 
 A reply that is not JSON, or that does not decode as `T`, is `Err(BadReply(message))`, never a
 fault: models do not always follow a schema. The message names the kind of failure and the path
