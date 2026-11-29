@@ -16,6 +16,9 @@
 //!   for in so many words.
 
 use super::*;
+use crate::cloudflare::rest::queues::{
+    EVENT_QUEUE_RETENTION_SECONDS, FREE_PLAN_EVENT_QUEUE_RETENTION_SECONDS, RETENTION_OUT_OF_RANGE,
+};
 use bynk_project::environment::{EVENT_QUEUE_PREFIX, qualify_event_queue, reserved_queue_prefix};
 
 /// The event queue kind.
@@ -51,8 +54,9 @@ impl LedgerTable for EventQueueTable {
 /// What provisioning and pruning change in [`EventQueue`]'s records.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum EventQueueChange {
-    /// The queue, made or adopted by this run: Bynk's either way.
-    Provisioned(String),
+    /// The queue, made or adopted by this run: Bynk's either way, with the message retention it
+    /// was made with when this run made it (#4679: 1 day on Workers Free, 14 days otherwise).
+    Provisioned(String, Option<u64>),
     /// The queue, deleted by `--prune --force`.
     Forget(String),
 }
@@ -62,17 +66,21 @@ impl LedgerChange for EventQueueChange {
     /// 3c recorded a subscriber's event queues, so it is never pruned as a user queue.
     fn apply(self, lock: &mut DeployLock, environment: &str) -> bool {
         match self {
-            EventQueueChange::Provisioned(queue) => {
+            EventQueueChange::Provisioned(queue, retention) => {
                 let env = lock
                     .environments
                     .entry(environment.to_string())
                     .or_default();
                 let moved = forget_as_user_queue(env, &queue);
-                env.event_queues.insert(queue) || moved
+                let retained = retention.is_some_and(|seconds| {
+                    env.event_queue_retention.insert(queue.clone(), seconds) != Some(seconds)
+                });
+                env.event_queues.insert(queue) || moved || retained
             }
             EventQueueChange::Forget(queue) => {
                 if let Some(env) = lock.environments.get_mut(environment) {
                     forget_as_user_queue(env, &queue);
+                    env.event_queue_retention.remove(&queue);
                     env.event_queues.remove(&queue);
                 }
                 true
@@ -133,7 +141,7 @@ impl ResourceKind for EventQueue {
 
     const GUARDS: &'static [&'static str] = &[
         "an event queue is made only when the account has no queue of its name",
-        "an event queue is made with event delivery's 14-day message retention",
+        "an event queue is made with event delivery's 14-day message retention, or 1 day where Workers Free refuses 14",
         "an event queue is deleted only with `--prune --force`",
     ];
 
@@ -245,7 +253,7 @@ impl ResourceKind for EventQueue {
 
     fn prune_notice(queue: &String, environment: &str) -> Option<Notice> {
         Some(Notice::Styled(format!(
-            "bynk: will delete event queue `{}` (any events still in it are lost)",
+            "bynk: will delete event queue `{}`: deleting drops any queued events; Cloudflare doesn't refuse it",
             physical(environment, queue)
         )))
     }
@@ -295,20 +303,28 @@ impl ResourceKind for EventQueue {
         step: &EventQueueStep<'_>,
     ) -> Result<Applied<EventQueue>, DeployFailure> {
         let mut applied = Applied::nothing();
+        let mut noted_free = false;
         for queue in &step.declared.event_queues {
             let name = physical(cx.environment, queue);
             let attempt = provision_event_queue(cx.tools.api, &name, cx.tools.visibility);
-            let record = || {
+            let record = |retention: Option<u64>| {
                 Commit::recorded(
-                    EventQueueChange::Provisioned(queue.clone()),
+                    EventQueueChange::Provisioned(queue.clone(), retention),
                     &format!("provisioned the event queue `{name}`"),
                 )
             };
             match attempt {
-                Ok(()) => applied = applied.with(record()),
+                Ok(made) => {
+                    if made == Some(FREE_PLAN_EVENT_QUEUE_RETENTION_SECONDS) && !noted_free {
+                        noted_free = true;
+                        applied =
+                            applied.noting(Notice::Plain(FREE_PLAN_RETENTION_NOTE.to_string()));
+                    }
+                    applied = applied.with(record(made));
+                }
                 Err(EventQueueFailed { made, failure }) => {
-                    if made {
-                        applied = applied.with(record());
+                    if let Some(retention) = made {
+                        applied = applied.with(record(Some(retention)));
                     }
                     let failure = DeployFailure {
                         message: failure
@@ -334,29 +350,46 @@ pub(crate) struct EventQueueStep<'r> {
 /// queue made whose listing lags is still Bynk's, and recorded, #4098).
 #[derive(Debug)]
 struct EventQueueFailed {
-    made: bool,
+    /// The retention the queue was made with, when this run made it.
+    made: Option<u64>,
     failure: DeployFailure,
 }
 
+/// #4679: what the deploy says, once, when Workers Free refused event delivery's 14 days and an
+/// event queue was made with the 1 day Free allows.
+pub(crate) const FREE_PLAN_RETENTION_NOTE: &str =
+    "bynk: note: Workers Free keeps undelivered events for 1 day at most (14 days on paid plans)";
+
 /// Make the event queue `name` unless the account has it: an existing one is adopted, since a
-/// reserved name is Bynk's alone. A refused create of a queue the account then lists was a race
-/// and is adopted too; any other refusal is the deploy's failure, in Cloudflare's words. A queue
-/// this call made is waited for until the account lists it, as a user queue is (#4098); the
-/// lag message keeps `{rerun}` for the caller to fill in.
+/// reserved name is Bynk's alone, and `Ok(None)` says so. A made queue answers the retention it was
+/// made with: 14 days (D5), or (#4679, live check L6.1) the 1 day Workers Free allows when Cloudflare
+/// refuses 14 with `100128`, asked once more and never by changing a queue's retention after it is
+/// made. A refused create of a queue the account then lists was a race and is adopted too; any
+/// other refusal is the deploy's failure, in Cloudflare's words. A queue this call made is waited
+/// for until the account lists it, as a user queue is (#4098); the lag message keeps `{rerun}` for
+/// the caller to fill in.
 fn provision_event_queue(
     api: &dyn CloudflareApi,
     name: &str,
     visibility: crate::deploy::vectorize::Pacing,
-) -> Result<(), EventQueueFailed> {
+) -> Result<Option<u64>, EventQueueFailed> {
     if queue_exists(api, name) {
-        return Ok(());
+        return Ok(None);
     }
-    match api.event_queue_create(name) {
+    let mut retention = EVENT_QUEUE_RETENTION_SECONDS;
+    let created = match api.event_queue_create(name, retention) {
+        Err(e) if retention_out_of_range(&e) => {
+            retention = FREE_PLAN_EVENT_QUEUE_RETENTION_SECONDS;
+            api.event_queue_create(name, retention)
+        }
+        other => other,
+    };
+    match created {
         Ok(()) => {
             let slept =
                 wait_for_queue(api, name, visibility, &mut std::thread::sleep).map_err(|e| {
                     EventQueueFailed {
-                        made: true,
+                        made: Some(retention),
                         failure: DeployFailure::driver(e),
                     }
                 })?;
@@ -365,15 +398,37 @@ fn provision_event_queue(
             {
                 bynk_driver::emsg!("{note}");
             }
-            Ok(())
+            Ok(Some(retention))
         }
-        Err(e) if e.is_refusal() && matches!(api.queue_find(name), Ok(Some(_))) => Ok(()),
-        Err(e) => Err(EventQueueFailed {
-            made: false,
+        Err(e) if e.is_refusal() && matches!(api.queue_find(name), Ok(Some(_))) => Ok(None),
+        Err(e) if retention_out_of_range(&e) => Err(EventQueueFailed {
+            made: None,
             failure: DeployFailure::driver(format!(
-                "could not create the event queue `{name}` with a 14-day message retention: {e}"
+                "could not create the event queue `{name}`: Cloudflare refused a message retention of {} (code {RETENTION_OUT_OF_RANGE}), so this account allows less than the 1 day Workers Free keeps: {e}",
+                retention_words(retention)
             )),
         }),
+        Err(e) => Err(EventQueueFailed {
+            made: None,
+            failure: DeployFailure::driver(format!(
+                "could not create the event queue `{name}` with a message retention of {}: {e}",
+                retention_words(retention)
+            )),
+        }),
+    }
+}
+
+/// Whether Cloudflare refused a create's `message_retention_period` for the account's plan.
+fn retention_out_of_range(e: &CloudflareError) -> bool {
+    e.rest().is_some_and(|r| r.has_code(RETENTION_OUT_OF_RANGE))
+}
+
+/// A retention as the deploy says it.
+fn retention_words(seconds: u64) -> String {
+    match seconds {
+        EVENT_QUEUE_RETENTION_SECONDS => "14 days".to_string(),
+        FREE_PLAN_EVENT_QUEUE_RETENTION_SECONDS => "1 day".to_string(),
+        other => format!("{other} seconds"),
     }
 }
 
@@ -505,7 +560,7 @@ mod tests {
         });
         let failed =
             provision_event_queue(&api, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap_err();
-        assert!(failed.made);
+        assert_eq!(failed.made, Some(EVENT_QUEUE_RETENTION_SECONDS));
         assert!(
             failed.failure.message.contains("{rerun}"),
             "{}",
@@ -543,8 +598,8 @@ mod tests {
 
         let mut lock = DeployLock::default();
         lock.environments.insert("default".to_string(), env);
-        assert!(EventQueueChange::Provisioned(ev.clone()).apply(&mut lock, "default"));
-        assert!(EventQueueChange::Provisioned(dl.clone()).apply(&mut lock, "default"));
+        assert!(EventQueueChange::Provisioned(ev.clone(), None).apply(&mut lock, "default"));
+        assert!(EventQueueChange::Provisioned(dl.clone(), None).apply(&mut lock, "default"));
         let moved = &lock.environments["default"];
         assert_eq!(moved.queues, BTreeSet::from(["jobs".to_string()]));
         assert!(moved.reused_queues.is_empty());
@@ -575,9 +630,9 @@ mod tests {
         assert!(refused[0].contains("`billing`"), "{}", refused[0]);
     }
 
-    /// The coordinator's ruling for §7: a create Cloudflare refuses (the Free plan's fixed
-    /// retention, L6) fails the deploy with Cloudflare's message, and is never retried without
-    /// the setting.
+    /// The coordinator's ruling for §7: a create Cloudflare refuses for any reason but the plan's
+    /// retention range (#4679's `100128`) fails the deploy with Cloudflare's message, and is
+    /// never retried.
     #[test]
     fn a_refused_event_queue_create_fails_with_cloudflares_message_and_no_retry() {
         let api = Recording::new(|op: &Op<'_>| match op {
@@ -592,7 +647,7 @@ mod tests {
         });
         let failed =
             provision_event_queue(&api, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap_err();
-        assert!(!failed.made);
+        assert_eq!(failed.made, None);
         let failure = failed.failure;
         assert!(
             failure
@@ -603,6 +658,225 @@ mod tests {
         );
         let creates = api.calls().iter().filter(|c| c.contains("create")).count();
         assert_eq!(creates, 1, "{:?}", api.calls());
+    }
+
+    /// #4679 (live check L6.1): Workers Free refuses 14 days with `100128`. The create is asked
+    /// once more with the 1 day Free allows, and the made queue answers that retention.
+    #[test]
+    fn a_free_plan_refusal_of_fourteen_days_is_made_with_one_day() {
+        let mut made = false;
+        let api = Recording::new(move |op: &Op<'_>| match op {
+            Op::QueueInfo { .. } if !made => Ok::<_, CloudflareError>("absent".to_string()),
+            Op::EventQueueCreate {
+                retention_seconds: 1_209_600,
+                ..
+            } => Err(free_plan_refusal()),
+            Op::EventQueueCreate { .. } => {
+                made = true;
+                Ok(String::new())
+            }
+            _ => Ok(String::new()),
+        });
+        let made = provision_event_queue(&api, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap();
+        assert_eq!(made, Some(86_400));
+        assert_eq!(
+            api.calls(),
+            [
+                "queues info bynk-ev-shop-onplaced-0123abcd",
+                "queues create bynk-ev-shop-onplaced-0123abcd --message-retention-period-secs 1209600",
+                "queues create bynk-ev-shop-onplaced-0123abcd --message-retention-period-secs 86400",
+                "queues info bynk-ev-shop-onplaced-0123abcd",
+            ]
+        );
+    }
+
+    /// #4679: a `100128` for the 1 day too is the deploy's failure, said in Bynk's words with
+    /// Cloudflare's, and nothing is asked a third time.
+    #[test]
+    fn a_refusal_of_one_day_too_fails_readably() {
+        let api = Recording::new(|op: &Op<'_>| match op {
+            Op::EventQueueCreate { .. } => Err(free_plan_refusal()),
+            _ => Ok::<_, CloudflareError>("absent".to_string()),
+        });
+        let failed =
+            provision_event_queue(&api, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap_err();
+        assert_eq!(failed.made, None);
+        let message = failed.failure.message;
+        assert!(
+            message.contains("Cloudflare refused a message retention of 1 day (code 100128)"),
+            "{message}"
+        );
+        assert!(
+            message.contains("must be between 60 and 86400 seconds"),
+            "{message}"
+        );
+        let creates = api.calls().iter().filter(|c| c.contains("create")).count();
+        assert_eq!(creates, 2, "{:?}", api.calls());
+    }
+
+    /// #4679: the retention a made queue was made with is recorded, and forgotten with it.
+    #[test]
+    fn the_retention_a_queue_was_made_with_is_recorded() {
+        let mut lock = DeployLock::default();
+        let q = "bynk-ev-shop-onplaced-0123abcd".to_string();
+        assert!(EventQueueChange::Provisioned(q.clone(), Some(86_400)).apply(&mut lock, "default"));
+        assert_eq!(
+            lock.environments["default"].event_queue_retention,
+            BTreeMap::from([(q.clone(), 86_400)])
+        );
+        // Recording the same again changes nothing.
+        assert!(
+            !EventQueueChange::Provisioned(q.clone(), Some(86_400)).apply(&mut lock, "default")
+        );
+        assert!(EventQueueChange::Forget(q).apply(&mut lock, "default"));
+        assert!(
+            lock.environments["default"]
+                .event_queue_retention
+                .is_empty()
+        );
+    }
+
+    /// #4679: a stub of the account's Queues API over HTTP. `max_retention` is the longest
+    /// retention the plan allows (Workers Free's 86400, or Paid's 1209600): a create asking for
+    /// more is refused as Cloudflare refuses it (400 `100128`), and a create within it makes the
+    /// queue, which every later listing shows. Each request is logged with its body.
+    fn queues_stub(max_retention: u64) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = log.clone();
+        std::thread::spawn(move || {
+            let mut made: Option<String> = None;
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let request: Vec<&str> = line.split_whitespace().take(2).collect();
+                let (method, path) = (request[0].to_string(), request[1].to_string());
+                let mut length = 0usize;
+                loop {
+                    let mut header = String::new();
+                    if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
+                        break;
+                    }
+                    if let Some(n) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut body = vec![0u8; length];
+                let _ = reader.read_exact(&mut body);
+                let body = String::from_utf8_lossy(&body).to_string();
+                seen.lock()
+                    .unwrap()
+                    .push(format!("{method} {path} {body}").trim().to_string());
+                let (status, answer) = match method.as_str() {
+                    "POST" => {
+                        let asked: serde_json::Value = serde_json::from_str(&body).unwrap();
+                        let retention = asked["settings"]["message_retention_period"]
+                            .as_u64()
+                            .unwrap();
+                        if retention > max_retention {
+                            (
+                                400,
+                                r#"{"success":false,"errors":[{"code":100128,"message":"message_retention_period must be between 60 and 86400 seconds"}],"result":null}"#.to_string(),
+                            )
+                        } else {
+                            made = asked["queue_name"].as_str().map(str::to_string);
+                            (
+                                200,
+                                r#"{"success":true,"errors":[],"result":{"queue_id":"4e5f6a7b"}}"#
+                                    .to_string(),
+                            )
+                        }
+                    }
+                    _ => {
+                        let listed = made
+                            .as_ref()
+                            .map(|q| format!(r#"{{"queue_id":"4e5f6a7b","queue_name":"{q}"}}"#))
+                            .unwrap_or_default();
+                        (
+                            200,
+                            format!(
+                                r#"{{"success":true,"result":[{listed}],"result_info":{{"page":1,"per_page":100,"total_pages":1}}}}"#
+                            ),
+                        )
+                    }
+                };
+                let mut stream = stream;
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                    answer.len()
+                );
+            }
+        });
+        (base, log)
+    }
+
+    /// The account the stub at `base` serves.
+    fn stub_account(base: String, root: &std::path::Path) -> crate::cloudflare::Account<'_> {
+        crate::cloudflare::Account::with_rest(
+            crate::cloudflare::Wrangler::scripted("echo \"wrangler ran: $*\" >&2; exit 1", root),
+            crate::cloudflare::rest::tests::rest(base),
+        )
+    }
+
+    /// The POSTs the stub was sent, by the retention each asked for.
+    fn asked(log: &std::sync::Mutex<Vec<String>>) -> Vec<u64> {
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.starts_with("POST "))
+            .map(|l| {
+                let body: serde_json::Value =
+                    serde_json::from_str(l.splitn(3, ' ').nth(2).unwrap()).unwrap();
+                body["settings"]["message_retention_period"]
+                    .as_u64()
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    /// #4679 over HTTP, Workers Free: 14 days is refused with `100128`, and the queue is made
+    /// with 1 day by a second create; no `PATCH` is ever sent.
+    #[test]
+    fn over_rest_workers_free_refuses_fourteen_days_and_one_day_is_made() {
+        let (base, log) = queues_stub(86_400);
+        let root = std::env::temp_dir();
+        let account = stub_account(base, &root);
+        let made =
+            provision_event_queue(&account, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap();
+        assert_eq!(made, Some(86_400));
+        assert_eq!(asked(&log), [1_209_600, 86_400]);
+        assert!(
+            !log.lock().unwrap().iter().any(|l| l.starts_with("PATCH ")),
+            "{:?}",
+            log.lock().unwrap()
+        );
+    }
+
+    /// #4679 over HTTP, a Paid-style account: 14 days is accepted at the first create.
+    #[test]
+    fn over_rest_a_paid_account_takes_fourteen_days() {
+        let (base, log) = queues_stub(1_209_600);
+        let root = std::env::temp_dir();
+        let account = stub_account(base, &root);
+        let made =
+            provision_event_queue(&account, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap();
+        assert_eq!(made, Some(1_209_600));
+        assert_eq!(asked(&log), [1_209_600]);
+    }
+
+    /// Cloudflare's answer to 14 days on Workers Free (L6.1).
+    fn free_plan_refusal() -> CloudflareError {
+        crate::cloudflare::RestError::answered(
+            "POST",
+            "/queues",
+            400,
+            r#"[{"code":100128,"message":"message_retention_period must be between 60 and 86400 seconds"}]"#,
+        )
+        .into()
     }
 
     /// An environment too long for an event queue's name is refused by the plan.

@@ -1331,14 +1331,15 @@ pub(crate) fn kv_unchecked_note(why: &crate::cloudflare::CloudflareError) -> Str
 }
 
 /// #3898 (D9, D13): what the deploy plan and `bynk doctor` both say of event delivery's limits on
-/// Workers Free. The loss warning stays until live check L11 settles an event queue's retention
-/// on Free.
-pub(crate) const FREE_PLAN_EVENT_LIMIT: &str = "on Workers Free, event delivery is capped by the Queues allowance (10,000 operations a day) at about 3,300 deliveries a day; past it, sends fail and deliveries wait for 00:00 UTC, and an event queue's 24-hour retention on Free may then drop events";
+/// Workers Free. #4679 (live check L6.1): Free keeps a queued message for 1 day at most, so an
+/// event that waits longer is lost; the loss warning stays until live check L11 settles it.
+pub(crate) const FREE_PLAN_EVENT_LIMIT: &str = "on Workers Free, event delivery is capped by the Queues allowance (10,000 operations a day) at about 3,300 deliveries a day; past it, sends fail and deliveries wait for 00:00 UTC, and Free keeps undelivered events for 1 day at most (14 days on paid plans), so a wait may drop events";
 
-/// #3898: the deploy plan's note, [`FREE_PLAN_EVENT_LIMIT`] and what the deploy itself risks
-/// there: live check L6 decides whether Workers Free refuses the 14-day retention it asks for.
+/// #3898: the deploy plan's note, [`FREE_PLAN_EVENT_LIMIT`] and what the deploy does there: it
+/// asks for 14 days, and (#4679, live check L6.1) makes the queue with the 1 day Free allows when
+/// Free refuses 14.
 pub(crate) fn free_plan_event_note() -> String {
     format!(
-        "bynk: note: {FREE_PLAN_EVENT_LIMIT}, so production event workloads need Workers Paid; the deploy also creates every event queue with a 14-day message retention, which Workers Free may refuse, failing the deploy (live check L6 decides it)"
+        "bynk: note: {FREE_PLAN_EVENT_LIMIT}, so production event workloads need Workers Paid; the deploy creates every event queue with a 14-day message retention, or 1 day where Workers Free refuses 14"
     )
 }
