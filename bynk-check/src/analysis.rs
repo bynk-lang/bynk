@@ -842,7 +842,7 @@ fn analyse_project_inner(
     // #2387, #3927: every embed names a file in `embeds/`, and each template's text is checked.
     let root = roots.project_root();
     let at = (root, overlay, &*parsed, &unit_tables, &unit_uses);
-    crate::templates::editor_phase(at, &policy, &mut snapshots, &mut errors);
+    crate::templates::editor_phase(at, &policy, &mut snapshots, &mut errors, &mut refs);
     // #2841: and every suite `fixture` names a file in `fixtures/`.
     let available_fixtures = bynk_project::assets::list_fixture_files(roots.project_root()).ok();
     crate::fixtures::phase_fixture_files(&parsed, available_fixtures.as_ref(), &mut errors);

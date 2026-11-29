@@ -1507,7 +1507,7 @@ fn read_embeds(
         tables,
         uses,
     };
-    bynk_check::templates::phase_templates(&units, &embed_text, policy, errors);
+    bynk_check::templates::phase_templates(&units, &embed_text, policy, errors, None);
     for pf in parsed {
         for item in pf.items() {
             if let bynk_syntax::ast::CommonsItem::Embed(e) = item
