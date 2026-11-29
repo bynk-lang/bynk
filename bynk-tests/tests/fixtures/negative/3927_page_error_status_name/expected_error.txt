@@ -1,0 +1,2 @@
+# exact
+bynk.http.page_error_status `PageError`'s status must be an `ErrorStatus` name

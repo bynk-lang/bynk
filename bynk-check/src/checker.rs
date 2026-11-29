@@ -7252,7 +7252,7 @@ pub const QUEUE_UNDECODABLE: &str = "Undecodable";
 pub const UNDECODABLE_UNREACHABLE: &str = "bynk.queue.undecodable_unreachable";
 
 /// The type of a page's markup in a pattern (`Page(h)`): `bynk.html`'s `Html`, which is in scope
-/// wherever a page can be built; `String` only where it is not (such a pattern matches nothing).
+/// wherever a page can be built; `String` where it is not (the markup then binds as plain text).
 fn html_payload(types: &HashMap<String, Arc<TypeDecl>>, tys: &Types) -> TyId {
     types
         .values()
