@@ -31,6 +31,14 @@ pub(crate) trait CloudflareApi {
         &self,
         name: &str,
     ) -> Result<Option<Vec<super::rest::queues::Consumer>>, CloudflareError>;
+    /// #4680: the most the queue `name` averaged waiting in any minute of the last
+    /// [`super::rest::queues::BACKLOG_WINDOW_MINUTES`] (GraphQL `queueBacklogAdaptiveGroups`):
+    /// `None` when the account has no queue of that name. Approximate, and it lags, so it is a
+    /// guard and not a count. Any failure to read it is an error, never "nothing waiting".
+    fn queue_backlog(
+        &self,
+        name: &str,
+    ) -> Result<Option<super::rest::queues::Backlog>, CloudflareError>;
     /// #4683: detach the Worker `script` from the queue `name` (REST, `DELETE
     /// /queues/{id}/consumers/{consumer_id}`), and only the consumer whose `script_name` is
     /// exactly `script`: any other consumer of the queue is left as it is. `false` when there was
@@ -226,6 +234,10 @@ pub(crate) enum Op<'a> {
         name: &'a str,
     },
     #[cfg(test)]
+    QueueBacklog {
+        name: &'a str,
+    },
+    #[cfg(test)]
     QueueDelete {
         name: &'a str,
     },
@@ -342,6 +354,8 @@ impl Op<'_> {
             Op::QueueDelete { name } => words(&["queues", "delete", name]),
             #[cfg(test)]
             Op::QueueConsumers { name } => words(&["queues", "consumers", name]),
+            #[cfg(test)]
+            Op::QueueBacklog { name } => words(&["queues", "backlog", name]),
             #[cfg(test)]
             Op::QueueDetach { name, script } => {
                 words(&["queues", "consumer", "detach", name, script])
@@ -498,6 +512,7 @@ impl Op<'_> {
             | Op::EventQueueCreate { .. }
             | Op::QueueInfo { .. }
             | Op::QueueConsumers { .. }
+            | Op::QueueBacklog { .. }
             | Op::QueueDetach { .. }
             | Op::QueueDelete { .. } => {
                 return None;

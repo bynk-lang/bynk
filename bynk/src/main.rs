@@ -113,59 +113,7 @@ fn run() -> ExitCode {
             env,
             wrangler_args,
         } => run_tail_command(path, lock, context, env, wrangler_args),
-        Command::Deploy {
-            path,
-            lock,
-            context,
-            worker,
-            env,
-            dry_run,
-            no_install,
-            strict_environments,
-            format,
-            yes,
-            secrets_file,
-            secrets,
-            force,
-            revoke_previous_edge_key,
-            prune,
-            confirm_delete,
-            confirm_jurisdiction,
-            accept_fresh_agent,
-            move_agent,
-            cancel_move,
-            accept_compatible_skew,
-            wrangler_args,
-        } => {
-            if !prepare(&path, lock.options()) {
-                return ExitCode::FAILURE;
-            }
-            run_deploy(
-                path,
-                DeployOptions {
-                    by_worker: worker.is_some(),
-                    context: context.or(worker),
-                    environment: env,
-                    dry_run,
-                    no_install,
-                    strict_environments,
-                    format: format.into(),
-                    yes,
-                    secrets_file,
-                    secrets,
-                    force,
-                    revoke_edge_keys: revoke_previous_edge_key,
-                    prune,
-                    confirm_delete,
-                    confirm_jurisdiction,
-                    accept_fresh_agent,
-                    move_agent,
-                    cancel_move,
-                    accept_compatible_skew,
-                    wrangler_args,
-                },
-            )
-        }
+        command @ Command::Deploy { .. } => run_deploy_command(command),
         Command::New { path, name } => new::run(&NewOptions { path, name }),
         Command::Check {
             input,
@@ -1159,6 +1107,68 @@ fn run_tail(path: PathBuf, opts: bynk::tail::TailOptions) -> ExitCode {
         return ExitCode::FAILURE;
     }
     bynk::tail::run(&tb, &project_root, &opts)
+}
+
+/// `bynk deploy`: the `Command::Deploy` arm of [`run`], kept out of it so that function stays
+/// under its length ceiling.
+fn run_deploy_command(command: Command) -> ExitCode {
+    let Command::Deploy {
+        path,
+        lock,
+        context,
+        worker,
+        env,
+        dry_run,
+        no_install,
+        strict_environments,
+        format,
+        yes,
+        secrets_file,
+        secrets,
+        force,
+        revoke_previous_edge_key,
+        prune,
+        prune_backlog,
+        confirm_delete,
+        confirm_jurisdiction,
+        accept_fresh_agent,
+        move_agent,
+        cancel_move,
+        accept_compatible_skew,
+        wrangler_args,
+    } = command
+    else {
+        unreachable!("`run` passes only `Command::Deploy` here");
+    };
+    if !prepare(&path, lock.options()) {
+        return ExitCode::FAILURE;
+    }
+    run_deploy(
+        path,
+        DeployOptions {
+            by_worker: worker.is_some(),
+            context: context.or(worker),
+            environment: env,
+            dry_run,
+            no_install,
+            strict_environments,
+            format: format.into(),
+            yes,
+            secrets_file,
+            secrets,
+            force,
+            revoke_edge_keys: revoke_previous_edge_key,
+            prune,
+            prune_backlog,
+            confirm_delete,
+            confirm_jurisdiction,
+            accept_fresh_agent,
+            move_agent,
+            cancel_move,
+            accept_compatible_skew,
+            wrangler_args,
+        },
+    )
 }
 
 fn run_deploy(path: PathBuf, opts: DeployOptions) -> ExitCode {

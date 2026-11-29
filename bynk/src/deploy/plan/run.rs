@@ -134,6 +134,9 @@ pub struct DeployOptions {
     /// to report-only, matching the track's "report or prevent, never
     /// silently share/destroy" posture (§6).
     pub prune: bool,
+    /// #4680: `--prune-backlog` — delete an orphaned event queue that may still hold
+    /// undelivered events (a backlog in the last 30 minutes, or one that could not be read).
+    pub prune_backlog: bool,
     /// State-migrations S3 (#2248): `--confirm-delete <context>.<Class>` —
     /// each Durable Object class whose data a `removed agent` deletes, named
     /// back. `--yes` never stands in for it (Decision E).

@@ -246,6 +246,19 @@ orphaned event queue is deleted only by `bynk deploy --prune --force`, because
 it may still hold events that haven't been delivered: deleting drops any
 queued events, and Cloudflare doesn't refuse it.
 
+Cloudflare deletes a queue's messages without warning, so before `--prune`
+deletes any orphaned queue, an event queue or one you declared, Bynk reads that
+queue's backlog for the last 30 minutes from Cloudflare's analytics. The figure
+is an approximate per-minute average that lags behind the queue, so treat it as
+a guard and not a count. A queue with any backlog is kept and the deploy fails,
+naming the size; so is a queue whose backlog can't be read, which needs the API
+token to carry "Account Analytics: Read". Wait for the queue to drain and
+deploy again, or add `--prune-backlog` to delete it and lose what it holds.
+
+`--dry-run` can't show a backlog: it makes no calls to Cloudflare's analytics,
+and a queue's backlog is only worth reading at the moment `--prune` is about to
+delete it, so the figure appears in the prune output and not in the plan.
+
 On Workers Free, Cloudflare's Queues allowance of 10,000 operations a day caps
 event delivery at about 3,300 deliveries a day. Past it, sends fail and
 deliveries wait for 00:00 UTC. Free also keeps undelivered events for 1 day at
