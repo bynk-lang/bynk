@@ -989,3 +989,23 @@ fn a_named_environment_move_out_of_a_dissolved_worker_is_refused() {
         "{doc}"
     );
 }
+
+/// #3565 (Scratch run, item 4): with no move under way, `--cancel-move` is refused as unused even
+/// while `bynk.toml` still moves the context. The manifest's move, which has no `--move-agent`, is
+/// not met first as `agent_move_refused`.
+#[test]
+fn a_cancel_with_no_move_under_way_is_unused_even_while_the_manifest_moves_the_context() {
+    let dir = moved_agent_project("move_cancel_unused_moved");
+    let r = only_refusal(&deploy(
+        &dir,
+        &["--format", "json", "--cancel-move", "shop.orders"],
+    ));
+    assert_eq!(r["code"], "bynk.deploy.cancel_move_unused", "{r}");
+    assert!(
+        r["message"]
+            .as_str()
+            .unwrap()
+            .contains("put its placement back"),
+        "{r}"
+    );
+}

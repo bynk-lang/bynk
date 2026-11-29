@@ -14,14 +14,17 @@
 //!   fit, as the `[env.<name>]` block and the Worker's queue entry name it; the block tells the
 //!   Worker its environment (`__BYNK_ENVIRONMENT`), so the entry routes exactly (#4662).
 //! - **Pruned only with `--force`.** An orphaned event queue may still hold undelivered events,
-//!   and the account's backlog count is not read yet (live check L6), so deleting one is asked
-//!   for in so many words.
+//!   so deleting one is asked for in so many words, and only after its backlog (an approximate
+//!   GraphQL average, live check L6.3) was read and found empty: one with a backlog, or whose
+//!   backlog cannot be read, needs `--prune-backlog` as well (#4680).
 
 use super::*;
 use crate::cloudflare::rest::queues::{
     EVENT_QUEUE_RETENTION_SECONDS, FREE_PLAN_EVENT_QUEUE_RETENTION_SECONDS, RETENTION_OUT_OF_RANGE,
 };
-use bynk_project::environment::{EVENT_QUEUE_PREFIX, qualify_event_queue, reserved_queue_prefix};
+use bynk_project::environment::{
+    EVENT_DEAD_LETTER_PREFIX, EVENT_QUEUE_PREFIX, qualify_event_queue, reserved_queue_prefix,
+};
 
 /// The event queue kind.
 pub(crate) struct EventQueue;
@@ -499,6 +502,60 @@ pub(crate) fn vet_orphan_event_queues(
     (vetted, kept)
 }
 
+/// #4680: `orphans` without the event queues that may hold undelivered events, with why each was
+/// kept and a line for each queue whose backlog was read. Cloudflare deletes a queue's messages
+/// without warning (live check L6.4), so each orphaned event queue's backlog over the last
+/// [`BACKLOG_WINDOW_MINUTES`] minutes is read (GraphQL, approximate, lagging) and a queue with
+/// any is refused, as is one whose backlog cannot be read (fail closed), unless `allow` is
+/// `--prune-backlog`. The notes say what was read, whichever way it went.
+pub(crate) fn vet_event_queue_backlog(
+    api: &dyn CloudflareApi,
+    environment: &str,
+    orphans: &Orphans,
+    allow: bool,
+) -> (Orphans, Vec<String>, Vec<String>) {
+    let mut vetted = orphans.clone();
+    let (mut refused, mut notes) = (Vec::new(), Vec::new());
+    vetted.event_queues.retain(|queue| {
+        let name = physical(environment, queue);
+        super::queue::backlog_verdict(
+            api,
+            &super::queue::BacklogOf {
+                noun: "event queue",
+                name: &name,
+                undone: "events",
+                command: "bynk deploy --prune --force --prune-backlog",
+            },
+            allow,
+            &mut refused,
+            &mut notes,
+        )
+    });
+    // A kept delivery queue keeps its dead-letter queue: events that run out of retries while it
+    // drains are headed for it, so deleting it now would lose them (bynk-bot's review of #4691).
+    let kept: BTreeSet<&str> = orphans
+        .event_queues
+        .iter()
+        .filter(|queue| !vetted.event_queues.contains(queue))
+        .filter_map(|queue| queue.strip_prefix(EVENT_QUEUE_PREFIX))
+        .collect();
+    vetted.event_queues.retain(|queue| {
+        let Some(rest) = queue.strip_prefix(EVENT_DEAD_LETTER_PREFIX) else {
+            return true;
+        };
+        if !kept.contains(rest) {
+            return true;
+        }
+        refused.push(format!(
+            "the event dead-letter queue `{}` was kept because its delivery queue `{}` was: events that run out of retries while it drains are headed for it",
+            physical(environment, queue),
+            physical(environment, &format!("{EVENT_QUEUE_PREFIX}{rest}"))
+        ));
+        false
+    });
+    (vetted, refused, notes)
+}
+
 /// #4601 for event queues: an orphaned event queue that a foreign Worker or an HTTP pull consumer
 /// reads, or whose consumers cannot be read, is refused under `--force` as a user queue is, with
 /// why; the project's own subscribers are detached by the delete.
@@ -649,6 +706,110 @@ mod tests {
         assert_eq!(vetted.event_queues, ["bynk-ev-shop-ours-0123abcd"]);
         assert_eq!(refused.len(), 1);
         assert!(refused[0].contains("`billing`"), "{}", refused[0]);
+    }
+
+    /// #4680: the backlog of each orphaned event queue is read; one with any is refused, an idle
+    /// one is kept for the prune, and `--prune-backlog` deletes the first anyway, saying so.
+    #[test]
+    fn an_event_queue_with_a_backlog_is_refused_unless_prune_backlog() {
+        let reply = |op: &Op<'_>| match op {
+            Op::QueueBacklog { name } if name.contains("-busy-") => {
+                Ok::<_, CloudflareError>("3 21".to_string())
+            }
+            Op::QueueBacklog { .. } => Ok(String::new()),
+            other => panic!("vetting reads only backlogs, not {other:?}"),
+        };
+        let orphans = Orphans {
+            event_queues: names(&["bynk-ev-shop-busy-0123abcd", "bynk-ev-shop-idle-0123abcd"]),
+            ..Orphans::default()
+        };
+        let (vetted, refused, notes) =
+            vet_event_queue_backlog(&Recording::new(reply), "staging", &orphans, false);
+        assert_eq!(vetted.event_queues, ["bynk-ev-shop-idle-0123abcd"]);
+        assert_eq!(refused.len(), 1);
+        assert!(
+            refused[0].contains("~3 messages, 21 bytes"),
+            "{}",
+            refused[0]
+        );
+        assert!(refused[0].contains("--prune-backlog"), "{}", refused[0]);
+        assert!(refused[0].contains("approximate"), "{}", refused[0]);
+        assert!(notes.iter().any(|n| n.contains("no backlog")), "{notes:?}");
+
+        let (vetted, refused, notes) =
+            vet_event_queue_backlog(&Recording::new(reply), "staging", &orphans, true);
+        assert_eq!(vetted.event_queues.len(), 2, "both are deleted");
+        assert!(refused.is_empty());
+        assert!(
+            notes.iter().any(|n| n.contains("deleting it anyway")),
+            "{notes:?}"
+        );
+    }
+
+    /// bynk-bot's review of #4691: a delivery queue kept for its backlog keeps its dead-letter
+    /// queue too, and a dead-letter queue of an idle delivery queue is still deleted.
+    #[test]
+    fn a_kept_delivery_queue_keeps_its_dead_letter_queue() {
+        let api = Recording::new(|op: &Op<'_>| match op {
+            Op::QueueBacklog { name } if name.starts_with("bynk-ev-shop-busy-") => {
+                Ok::<_, CloudflareError>("1 7".to_string())
+            }
+            Op::QueueBacklog { .. } => Ok(String::new()),
+            other => panic!("vetting reads only backlogs, not {other:?}"),
+        });
+        let orphans = Orphans {
+            event_queues: names(&[
+                "bynk-ev-shop-busy-0123abcd",
+                "bynk-dl-shop-busy-0123abcd",
+                "bynk-ev-shop-idle-0123abcd",
+                "bynk-dl-shop-idle-0123abcd",
+            ]),
+            ..Orphans::default()
+        };
+        let (vetted, refused, _) = vet_event_queue_backlog(&api, "default", &orphans, false);
+        assert_eq!(
+            vetted.event_queues,
+            ["bynk-ev-shop-idle-0123abcd", "bynk-dl-shop-idle-0123abcd"]
+        );
+        assert_eq!(refused.len(), 2, "{refused:?}");
+        assert!(
+            refused
+                .iter()
+                .any(|r| r.contains("dead-letter queue")
+                    && r.contains("`bynk-dl-shop-busy-0123abcd`")),
+            "{refused:?}"
+        );
+    }
+
+    /// #4680: a backlog that cannot be read is not an empty one. The queue is refused, the reason
+    /// names the token permission, and only `--prune-backlog` deletes it.
+    #[test]
+    fn an_unreadable_backlog_fails_closed_and_names_the_permission() {
+        let api = Recording::new(|op: &Op<'_>| match op {
+            Op::QueueBacklog { .. } => Err(crate::cloudflare::RestError::answered(
+                "POST",
+                "/graphql",
+                200,
+                r#"[{"message":"not authorized"}]"#,
+            )),
+            other => panic!("vetting reads only backlogs, not {other:?}"),
+        });
+        let orphans = Orphans {
+            event_queues: names(&["bynk-ev-shop-a-0123abcd"]),
+            ..Orphans::default()
+        };
+        let (vetted, refused, _) = vet_event_queue_backlog(&api, "staging", &orphans, false);
+        assert!(vetted.event_queues.is_empty(), "kept, not deleted");
+        assert!(
+            refused[0].contains("Account Analytics: Read"),
+            "{}",
+            refused[0]
+        );
+        assert!(refused[0].contains("not known"), "{}", refused[0]);
+        let (vetted, refused, notes) = vet_event_queue_backlog(&api, "staging", &orphans, true);
+        assert_eq!(vetted.event_queues.len(), 1);
+        assert!(refused.is_empty());
+        assert!(notes[0].contains("could not be read"), "{notes:?}");
     }
 
     /// The coordinator's ruling for §7: a create Cloudflare refuses for any reason but the plan's

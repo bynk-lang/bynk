@@ -347,6 +347,13 @@ pub enum Command {
         /// confirmation unless --yes is also given; omit to report only.
         #[arg(long)]
         prune: bool,
+        /// With `--prune`, delete an orphaned queue (with `--force`, an event
+        /// queue) even when it may hold messages (#4680). Cloudflare deletes a
+        /// queue's messages without warning, so a queue with a backlog in the
+        /// last 30 minutes, or one whose backlog cannot be read, is otherwise
+        /// kept and the run fails.
+        #[arg(long, requires = "prune")]
+        prune_backlog: bool,
         /// Confirm deleting this agent class's stored data, named as the plan
         /// prints it (`<context>.<Class>`). Repeatable. A `removed agent`
         /// declaration deletes data irreversibly, so `--yes` never stands in

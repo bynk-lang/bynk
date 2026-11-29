@@ -200,6 +200,8 @@ pub(crate) enum Purpose {
     D1,
     Vectorize,
     Queues,
+    /// #4680: the GraphQL Analytics API, read for an event queue's backlog.
+    Analytics,
 }
 
 impl Purpose {
@@ -211,6 +213,7 @@ impl Purpose {
             Purpose::D1 => "create the account's D1 databases",
             Purpose::Vectorize => "check, create or delete the account's Vectorize indexes",
             Purpose::Queues => "check, create or delete the account's queues",
+            Purpose::Analytics => "read an orphaned queue's backlog before it is deleted",
         }
     }
 
@@ -222,6 +225,7 @@ impl Purpose {
             Purpose::D1 => "D1: Edit",
             Purpose::Vectorize => "Vectorize: Edit",
             Purpose::Queues => "Queues: Edit",
+            Purpose::Analytics => "Account Analytics: Read",
         }
     }
 
@@ -489,6 +493,28 @@ impl Rest {
         self.send("POST", path, Some(body), idempotent)
     }
 
+    /// #4680: a query to the GraphQL Analytics API (`POST {API}/graphql`, outside the account's
+    /// path). It reads only, so it may be retried. GraphQL answers `data` and `errors` and no
+    /// `success`, so a reply with any `errors`, or without `data`, is a failure.
+    pub(crate) fn graphql(
+        &self,
+        query: &str,
+        variables: &serde_json::Value,
+    ) -> Result<serde_json::Value, RestError> {
+        let url = format!("{}/graphql", self.base);
+        let auth = format!("Bearer {}", self.credentials.token);
+        let body = serde_json::json!({ "query": query, "variables": variables });
+        self.policy.run(Idempotent::Yes, || {
+            let response = self
+                .agent
+                .post(&url)
+                .header("Authorization", &auth)
+                .header("Content-Type", "application/json")
+                .send(body.to_string());
+            answered_graphql(response)
+        })
+    }
+
     /// A `PUT` with a JSON body, answered as [`Rest::get`] is (#3319: replacing a Hyperdrive
     /// config).
     pub(crate) fn put(
@@ -578,6 +604,42 @@ impl Rest {
             answered(method, path, response)
         })
     }
+}
+
+/// [`answered`] for GraphQL: the JSON when it has `data` and no `errors`.
+fn answered_graphql(
+    response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> Result<serde_json::Value, RestError> {
+    let fail = |failure| RestError {
+        method: "POST",
+        path: "/graphql".to_string(),
+        failure,
+    };
+    let mut response = response.map_err(|e| fail(RestFailure::Transport(e.to_string())))?;
+    let status = response.status().as_u16();
+    let retry_after = response
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse().ok());
+    let text = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| fail(RestFailure::Transport(e.to_string())))?;
+    let body: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| fail(RestFailure::Unreadable(e.to_string())))?;
+    let errors = body.get("errors").filter(|e| !e.is_null());
+    if !(200..300).contains(&status)
+        || errors.is_some()
+        || body.get("data").is_none_or(|d| d.is_null())
+    {
+        return Err(fail(RestFailure::Answered {
+            status,
+            errors: errors.map(serde_json::Value::to_string).unwrap_or_default(),
+            retry_after,
+        }));
+    }
+    Ok(body)
 }
 
 /// What a response means: its JSON when Cloudflare says it succeeded, else the failure.
@@ -785,6 +847,46 @@ pub(crate) mod tests {
             seen
         });
         (base, seen)
+    }
+
+    /// #4680: a GraphQL answer is an error unless it has `data` and no `errors`. GraphQL reports a
+    /// token without the permission as HTTP 200 with `errors`, and that must not read as "no rows".
+    #[test]
+    fn a_graphql_answer_with_errors_or_without_data_is_an_error() {
+        let (base, seen) = answering_in_turn(&[
+            (
+                200,
+                r#"{"data":null,"errors":[{"message":"not authorized"}]}"#,
+            ),
+            (
+                200,
+                r#"{"data":{"viewer":{}},"errors":[{"message":"partial"}]}"#,
+            ),
+            (200, r#"{"data":null,"errors":null}"#),
+            (200, r#"{"errors":null}"#),
+            (403, r#"{"data":{"viewer":{}},"errors":null}"#),
+            (200, r#"{"data":{"viewer":{"accounts":[]}},"errors":null}"#),
+            (200, r#"{"data":{"viewer":{"accounts":[]}}}"#),
+        ]);
+        let client = rest(base);
+        let ask = || {
+            client.graphql(
+                "query { viewer { accounts { x } } }",
+                &serde_json::json!({}),
+            )
+        };
+        let denied = ask().unwrap_err();
+        assert!(denied.to_string().contains("not authorized"), "{denied}");
+        assert!(ask().is_err(), "a 200 with errors, even beside data");
+        assert!(ask().is_err(), "data: null");
+        assert!(ask().is_err(), "no data");
+        assert!(ask().is_err(), "a non-2xx status");
+        assert!(
+            ask().unwrap().to_string().contains("accounts"),
+            "errors: null is clean"
+        );
+        assert!(ask().is_ok(), "no errors key at all is clean");
+        assert_eq!(seen.join().unwrap()[0], "POST /graphql");
     }
 
     /// A create answered `201 Created` with `success: true` (Vectorize's index create, #4056)
