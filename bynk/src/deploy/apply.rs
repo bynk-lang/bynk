@@ -507,6 +507,7 @@ pub(crate) fn prune_plan(
             &opts.environment,
             &plan.orphans,
             opts.yes,
+            opts.force,
             lives,
         )?;
     }
@@ -522,10 +523,16 @@ pub(crate) fn prune_vetted(
     environment: &str,
     orphans: &Orphans,
     yes: bool,
+    force: bool,
     lives: Lives<'_>,
 ) -> Result<(), ExitCode> {
+    // #3898 (3c): an orphaned event queue is kept unless `--force` asks for it, with why.
+    let (orphans, kept) = super::kind::vet_orphan_event_queues(orphans, environment, force);
+    for why in &kept {
+        emsg!("bynk: warning: not pruned: {why}");
+    }
     let (orphans, refused) =
-        super::kind::vet_orphan_queues(tools.api, writer.lock(), environment, orphans);
+        super::kind::vet_orphan_queues(tools.api, writer.lock(), environment, &orphans);
     for why in &refused {
         emsg!("bynk: error: not pruned: {why}");
     }
@@ -1238,6 +1245,7 @@ mod tests {
             "default",
             &orphans,
             true,
+            false,
             Lives::default(),
         );
         assert!(result.is_err(), "a refused queue fails the run");

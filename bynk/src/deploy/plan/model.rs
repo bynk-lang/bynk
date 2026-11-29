@@ -12,6 +12,7 @@ use crate::deploy::kind::PlanAiSearch;
 use crate::deploy::kind::PlanContainer;
 use crate::deploy::kind::PlanCx;
 use crate::deploy::kind::PlanD1;
+use crate::deploy::kind::PlanEventQueue;
 use crate::deploy::kind::PlanHyperdrive;
 use crate::deploy::kind::PlanKv;
 use crate::deploy::kind::PlanMtlsCertificate;
@@ -125,6 +126,10 @@ pub(crate) struct ContextPlan<'a> {
     /// One line per queue this context consumes or (P2, #2578) sends to, in
     /// name order.
     pub(crate) queues: Vec<PlanQueue>,
+    /// #3898 (3c): one line per event queue and event dead-letter queue of this context's
+    /// subscribing services, in name order: event delivery's, not the project's queues.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) event_queues: Vec<PlanEventQueue>,
     /// P3b (#2582): one line per Analytics Engine dataset the Worker writes
     /// to, in binding order. No action: the platform creates a dataset on its
     /// first write, and Bynk never deletes one.
@@ -1091,6 +1096,7 @@ pub(crate) fn derive_plan<'a>(
                     hyperdrive: Vec::new(),
                     ratelimits: Vec::new(),
                     queues: Vec::new(),
+                    event_queues: Vec::new(),
                     datasets: declared
                         .analytics_datasets
                         .iter()

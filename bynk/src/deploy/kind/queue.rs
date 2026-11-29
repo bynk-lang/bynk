@@ -344,10 +344,11 @@ pub(crate) fn queues_calls_the_account(
     orphans: &[String],
     prune: bool,
 ) -> bool {
-    cx.order
-        .iter()
-        .any(|worker| !cx.resources[worker].all_queues().is_empty())
-        || (prune && !orphans.is_empty())
+    // #3898 (3c): a subscriber's event queues are looked up and made the same way.
+    cx.order.iter().any(|worker| {
+        let r = &cx.resources[worker];
+        !r.all_queues().is_empty() || !r.event_queues.is_empty()
+    }) || (prune && !orphans.is_empty())
 }
 
 /// A Worker's queues' step (1D.2b): every queue it consumes or sends to, read from its
