@@ -3502,6 +3502,30 @@ fn check_method_call_inner(
     // v0.20b: qualified statics on the built-in collection types —
     // `List.empty()` / `Map.empty()`. Like an empty `[]`, they need an
     // expected type to pin their element/key/value types.
+    // #4712: a built-in type's static that does not exist. The resolver reports it in a `fn`
+    // body, but does not walk a handler's, so the checker reports it there: without a
+    // diagnostic the call types as an error and the code generator faults on it.
+    if let ExprKind::Ident(id) = &receiver.kind
+        && ctx.lookup(id.name.as_str()).is_none()
+        && !ctx.input.types.contains_key(&id.name)
+        && let Some(allowed) = crate::resolver::builtin_static_methods(&id.name)
+        && !allowed.contains(&method.name.as_str())
+    {
+        ctx.errors.push(CompileError::new(
+            "bynk.resolve.unknown_static_member",
+            method.span,
+            format!(
+                "the built-in `{}` type has no static method named `{}` — the statics are `{}`",
+                id.name,
+                method.name,
+                allowed.join("`/`")
+            ),
+        ));
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return None;
+    }
     if let ExprKind::Ident(id) = &receiver.kind
         && ctx.lookup(id.name.as_str()).is_none()
         && !ctx.input.types.contains_key(&id.name)

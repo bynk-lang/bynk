@@ -4311,6 +4311,72 @@ fn report_unknown_call(name: &bynk_syntax::ast::Ident, cx: &mut RefCheckCtx) -> 
     false
 }
 
+/// The static methods of a built-in type that has no declaration to resolve a call against
+/// (`List.empty`, `Int.parse`, …), or `None` for a name that is not one. The resolver checks a
+/// call in a `fn` body against it, and the checker one in a handler (#4712).
+pub(crate) fn builtin_static_methods(name: &str) -> Option<&'static [&'static str]> {
+    if !matches!(
+        name,
+        "List"
+            | "Map"
+            | "Set"
+            | "Int"
+            | "Float"
+            | "Json"
+            | "Yaml"
+            | "Form"
+            | "Duration"
+            | "Instant"
+            | "Stream"
+            | "Bytes"
+            | "Decimal"
+            | "RequestHeaders"
+            | "RequestQuery"
+            | "RequestCookies"
+            | "TokenClaims"
+    ) {
+        return None;
+    }
+    Some(match name {
+        "List" => &["empty"],
+        // K6a (#2596): `Set.empty()` and `Set.of(xs)`; #3961: `Map.of(entries)`.
+        "Map" | "Set" => &["empty", "of"],
+        // P4c (#2628): `decodeSql`, `decode` with SQLite's `0`/`1` flags.
+        "Json" => &["encode", "encodePlain", "decode", "decodeSql"],
+        // #3214: decode only; there is no `Yaml.encode`.
+        "Yaml" => &["decode"],
+        // #3276: the form codec.
+        "Form" => &["decode", "encode"],
+        // v0.86 (ADR 0112): `Duration.millis(n)`.
+        "Duration" => &["millis"],
+        // v0.90 (ADR 0114): `Instant.fromEpochMillis(n)`; K3
+        // (#2592): `Instant.fromIso(s)`.
+        "Instant" => &["fromEpochMillis", "fromIso"],
+        // v0.100: `Stream.of(xs)`.
+        "Stream" => &["of"],
+        // v0.110 (ADR 0142): `Bytes.fromUtf8(s)`/`fromBase64(s)`/`empty()`;
+        // #2016: `fromHex(s)`/`fromBase64Url(s)`.
+        "Bytes" => &[
+            "fromUtf8",
+            "fromBase64",
+            "fromHex",
+            "fromBase64Url",
+            "empty",
+        ],
+        // #2622: `Decimal.parse(s)` and `Decimal.fromInt(n)`.
+        "Decimal" => &["parse", "fromInt"],
+        // #2341 (L4): the test-side constructors.
+        "RequestHeaders" => &["of", "empty"],
+        "RequestQuery" => &["of", "empty"],
+        "RequestCookies" => &["of", "empty"],
+        // #2380 (L5): the test-side constructor.
+        "TokenClaims" => &["of"],
+        // K6b (#2598): the two constants beside `parse`.
+        "Float" => &["parse", "pi", "e"],
+        _ => &["parse"],
+    })
+}
+
 #[allow(clippy::too_many_lines)]
 fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
     match &expr.kind {
@@ -4865,44 +4931,7 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                 )
                 && !cx.types.contains_key(&id.name)
             {
-                let allowed: &[&str] = match id.name.as_str() {
-                    "List" => &["empty"],
-                    // K6a (#2596): `Set.empty()` and `Set.of(xs)`; #3961: `Map.of(entries)`.
-                    "Map" | "Set" => &["empty", "of"],
-                    // P4c (#2628): `decodeSql`, `decode` with SQLite's `0`/`1` flags.
-                    "Json" => &["encode", "encodePlain", "decode", "decodeSql"],
-                    // #3214: decode only; there is no `Yaml.encode`.
-                    "Yaml" => &["decode"],
-                    // #3276: the form codec.
-                    "Form" => &["decode", "encode"],
-                    // v0.86 (ADR 0112): `Duration.millis(n)`.
-                    "Duration" => &["millis"],
-                    // v0.90 (ADR 0114): `Instant.fromEpochMillis(n)`; K3
-                    // (#2592): `Instant.fromIso(s)`.
-                    "Instant" => &["fromEpochMillis", "fromIso"],
-                    // v0.100: `Stream.of(xs)`.
-                    "Stream" => &["of"],
-                    // v0.110 (ADR 0142): `Bytes.fromUtf8(s)`/`fromBase64(s)`/`empty()`;
-                    // #2016: `fromHex(s)`/`fromBase64Url(s)`.
-                    "Bytes" => &[
-                        "fromUtf8",
-                        "fromBase64",
-                        "fromHex",
-                        "fromBase64Url",
-                        "empty",
-                    ],
-                    // #2622: `Decimal.parse(s)` and `Decimal.fromInt(n)`.
-                    "Decimal" => &["parse", "fromInt"],
-                    // #2341 (L4): the test-side constructors.
-                    "RequestHeaders" => &["of", "empty"],
-                    "RequestQuery" => &["of", "empty"],
-                    "RequestCookies" => &["of", "empty"],
-                    // #2380 (L5): the test-side constructor.
-                    "TokenClaims" => &["of"],
-                    // K6b (#2598): the two constants beside `parse`.
-                    "Float" => &["parse", "pi", "e"],
-                    _ => &["parse"],
-                };
+                let allowed: &[&str] = builtin_static_methods(&id.name).unwrap_or(&[]);
                 let only = allowed.join("`/`");
                 if !allowed.contains(&method.name.as_str()) {
                     cx.errors.push(CompileError::new(
