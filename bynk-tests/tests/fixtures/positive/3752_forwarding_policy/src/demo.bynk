@@ -1,0 +1,38 @@
+context demo
+
+consumes bynk { Upstream, InboundRequest, PassThrough, UpstreamError }
+
+--- The blog: no credential reaches it, and it sees the visitor's address.
+capability Pages = Upstream @origin("https://upstream.example")
+
+--- An upstream the author runs: it gets the session cookie and the trace.
+capability Own = Upstream @origin("https://own.example") @forwardHeaders(["cookie"]) @propagateTrace(true)
+
+--- A third party: it never learns the visitor's address.
+capability Third = Upstream @origin("https://third.example") @forwardedFor(false)
+
+service proxy from http {
+  on ANY("/blog/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Pages {
+    let got <- Pages.forward(request, path)
+    match got {
+      Ok(response) => Forward(response)
+      Err(_) => Respond(BadGateway("the upstream is unreachable"))
+    }
+  }
+
+  on ANY("/own/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Own {
+    let got <- Own.forward(request, path)
+    match got {
+      Ok(response) => Forward(response)
+      Err(_) => Respond(BadGateway("the upstream is unreachable"))
+    }
+  }
+
+  on ANY("/third/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Third {
+    let got <- Third.forward(request, path)
+    match got {
+      Ok(response) => Forward(response)
+      Err(_) => Respond(BadGateway("the upstream is unreachable"))
+    }
+  }
+}

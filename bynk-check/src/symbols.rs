@@ -1008,6 +1008,8 @@ pub enum OptionValue {
     List(Vec<String>),
     /// The name of a type (`@instances(by: TenantId)`, #4112).
     Type(String),
+    /// A `Bool` literal (`@forwardedFor(false)`, #3752).
+    Bool(bool),
 }
 
 impl DerivedInstance {
@@ -1037,13 +1039,27 @@ impl DerivedInstance {
 
     /// The value of numeric option `name` (an `Int`, or a `Duration` in
     /// seconds), if the instance carries it.
+    /// #3752: a `Bool` option's value (`@forwardedFor(false)`), or `None` when not given.
+    pub fn flag(&self, name: &str) -> Option<bool> {
+        self.options
+            .iter()
+            .find(|(o, _)| o == name)
+            .and_then(|(_, v)| match v {
+                OptionValue::Bool(b) => Some(*b),
+                _ => None,
+            })
+    }
+
     pub fn number(&self, name: &str) -> Option<i64> {
         self.options
             .iter()
             .find(|(o, _)| o == name)
             .and_then(|(_, v)| match v {
                 OptionValue::Int(n) | OptionValue::Seconds(n) => Some(*n),
-                OptionValue::Str(_) | OptionValue::List(_) | OptionValue::Type(_) => None,
+                OptionValue::Str(_)
+                | OptionValue::List(_)
+                | OptionValue::Type(_)
+                | OptionValue::Bool(_) => None,
             })
     }
 

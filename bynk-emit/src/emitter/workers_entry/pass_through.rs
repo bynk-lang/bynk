@@ -88,9 +88,12 @@ pub(super) fn refusal(refused: TsExpr) -> TsStmt {
 }
 
 /// D11: the `request: InboundRequest` argument, over the route's own headers view
-/// (`headers`, its consumed credential hidden).
-pub(super) fn inbound_request_arg(headers: TsExpr) -> TsExpr {
-    call(ident("__inboundRequest"), vec![ident("request"), headers])
+/// (`headers`, its consumed credential hidden). D15: `cap`, the route's effective `maxBody`,
+/// bounds the body `forward` streams.
+pub(super) fn inbound_request_arg(headers: TsExpr, cap: Option<i64>) -> TsExpr {
+    let mut args = vec![ident("request"), headers];
+    args.extend(cap.map(|c| crate::ts_build::num_lit(c.to_string())));
+    call(ident("__inboundRequest"), args)
 }
 
 /// D9: the response a handler's `PassThrough` (`result`) becomes.

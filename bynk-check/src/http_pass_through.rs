@@ -120,11 +120,54 @@ pub(crate) fn check_pass_through_routes(
                     errors.push(err);
                 }
                 check_any_route(handler, types, errors);
+                check_forwarded_credentials(handler, table, errors);
             } else {
                 check_ordinary_route(handler, *method, types, errors);
             }
         }
     }
+}
+
+/// D14: `bynk.http.forward_consumed_credential` when a pass-through handler is given an
+/// `Upstream` instance that forwards a credential header (`@forwardHeaders`) the route's actor
+/// consumes: the `authorization` a `Bearer`, `Oidc` or `ApiKey` actor verifies, in a lone actor
+/// or any member of an actor sum. The router hides that header from the handler, so it is never
+/// forwarded; asking for it says the author expects otherwise.
+fn check_forwarded_credentials(
+    handler: &Handler,
+    table: &UnitTable,
+    errors: &mut Vec<CompileError>,
+) {
+    let consumed = crate::actors::consumed_credential_headers(handler, &table.actors);
+    for given in &handler.given {
+        let Some(inst) = table
+            .derived
+            .get(&given.name.name)
+            .filter(|d| d.base_unit == crate::firstparty::BYNK_UNIT && d.base_cap == "Upstream")
+        else {
+            continue;
+        };
+        let named = inst.list(crate::firstparty::UPSTREAM_FORWARD_HEADERS_OPTION);
+        for (header, actor) in consumed.iter().filter(|(h, _)| named.contains(h)) {
+            errors.push(
+                CompileError::new(
+                    "bynk.http.forward_consumed_credential",
+                    given.span,
+                    format!(
+                        "`{}` forwards `{header}`, which this route's actor `{actor}` consumes, so it is never forwarded",
+                        given.name.name
+                    ),
+                )
+                .with_note("the router verifies the actor's credential and hides it from the handler, and from the upstream; forward through an instance without it in `@forwardHeaders`, or guard the route with an actor that doesn't read that header"),
+            );
+        }
+    }
+}
+
+/// D15: whether `h` is a pass-through route, whose body streams to its upstream under the route's
+/// cap, so it takes `@limit` though it declares no `body`.
+pub(crate) fn caps_its_body(h: &Handler) -> bool {
+    is_any_route(h)
 }
 
 fn is_any_route(h: &Handler) -> bool {
@@ -264,6 +307,40 @@ pub(crate) fn upstream_timeout(
             None
         }
     }
+}
+
+/// #3752 (D14): `@forwardHeaders` names only `authorization` and `cookie`, the credential
+/// headers `forward` strips unless asked; every other header is already forwarded, or never may
+/// be. Each is named once, in lower case.
+pub(crate) fn forward_headers_ok(
+    items: &[String],
+    ann: &bynk_syntax::ast::Annotation,
+    path: &std::path::Path,
+    errors: &mut crate::project_model::ErrorSink,
+) -> bool {
+    let allowed = bynk_std::UPSTREAM_FORWARDABLE_HEADERS;
+    for (i, item) in items.iter().enumerate() {
+        let problem = if !allowed.contains(&item.as_str()) {
+            Some(format!(
+                "`@forwardHeaders` can't name `{}`",
+                item.escape_debug()
+            ))
+        } else if items[..i].contains(item) {
+            Some(format!("`@forwardHeaders` names `{item}` twice"))
+        } else {
+            None
+        };
+        if let Some(message) = problem {
+            errors.push_for(
+                Some(path),
+                CompileError::new("bynk.capability.invalid_option", ann.span, message).with_note(
+                    "it names `authorization` or `cookie`, the credentials `forward` strips unless asked; every other end-to-end header is forwarded already, and the hop-by-hop, `cf-*` and forwarding headers never are",
+                ),
+            );
+            return false;
+        }
+    }
+    true
 }
 
 /// #3752 (D13): whether `origin`, an `Upstream`'s `@origin`, is a serialised

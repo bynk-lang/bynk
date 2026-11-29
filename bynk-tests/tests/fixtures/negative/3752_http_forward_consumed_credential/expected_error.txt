@@ -1,0 +1,2 @@
+bynk.http.forward_consumed_credential
+`Pages` forwards `authorization`, which this route's actor `User` consumes, so it is never forwarded

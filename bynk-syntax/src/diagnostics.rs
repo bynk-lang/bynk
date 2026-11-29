@@ -2887,6 +2887,11 @@ agent Cart {
         example: "type Signup = { email: String }\n\n@form(contentType: \"application/x-www-form-urlencoded\")    // ✗ `@form` takes no argument\non POST(\"/signup\") (body: Signup) -> Effect[HttpResult[()]] by v: Visitor { … }\n\n@form    // ✓\non POST(\"/signup\") (body: Signup) -> Effect[HttpResult[()]] by v: Visitor { … }",
     },
     Explain {
+        code: "bynk.http.forward_consumed_credential",
+        blurb: "A route's actor consumes its credential at the seam: the router verifies a `Bearer`, `Oidc` or `ApiKey` actor's `authorization` and hides it from the handler, and so from `Upstream.forward`, which forwards only what the handler sees. An instance that names that header in `@forwardHeaders` would never forward it, and the route would behave as if it didn't ask. An actor sum consumes what any of its members reads. Forward through an instance that doesn't name the header, or guard the route with an actor that reads another.",
+        example: "capability Pages = Upstream @origin(\"https://upstream.example\") @forwardHeaders([\"authorization\"])\non ANY(\"/blog/*path\") (path: String, request: InboundRequest) -> Effect[PassThrough] by u: User given Pages {   // ✗ `User` consumes `authorization`\n\ncapability Pages = Upstream @origin(\"https://upstream.example\")   // ✓",
+    },
+    Explain {
         code: "bynk.http.handler_name_collision",
         blurb: "Each HTTP handler becomes a method on its service, named from its method and route: `http_GET`, then one part per segment, `Param_id` for `:id` and `Rest_key` for `*key`, with every character outside `A-Z`, `a-z` and `0-9` written `_`. That spelling is not one-to-one, so two routes can share a name (`/a-b`, `/a_b` and `/a/b` all give `http_GET_a_b`), and one handler would then answer both paths. Every service of a context is composed into one object, so the names are the context's, and the second such route in a context is refused, whichever services the two are in. Spell one route differently.",
         example: "on GET(\"/a-b\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/a_b\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✗ both are `http_GET_a_b`\n\non GET(\"/a-b\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/ab\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
@@ -9745,6 +9750,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.http.form_unknown_arg",
         "A `@form` annotation is given an argument; it takes none.",
+    ),
+    d(
+        "bynk.http.forward_consumed_credential",
+        "A pass-through route is given an `Upstream` instance whose `@forwardHeaders` names a credential header the route's actor consumes (`authorization` for a `Bearer`, `Oidc` or `ApiKey` actor, in a lone actor or any member of a sum); the router hides it, so it is never forwarded.",
     ),
     dg(
         "bynk.http.handler_name_collision",

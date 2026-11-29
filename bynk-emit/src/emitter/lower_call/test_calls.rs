@@ -999,8 +999,9 @@ pub(in crate::emitter) fn lower_test_service_call(
 }
 
 /// #3752 (D20): an `ANY` route's arguments: the handler's own, with its `request` (at `at`) built
-/// from the method sent and the inbound headers, which a trailing `RequestHeaders` gives
-/// (`__testInboundRequest(method, headers)`).
+/// from the method sent and the trailing `RequestHeaders`, `RequestQuery` and `Stream[Bytes]`
+/// body the case gives (`__testInboundRequest(method, headers, query, body)`, an absent one
+/// `undefined`).
 fn pass_through_args(
     e: &Expr,
     method: &Ident,
@@ -1016,18 +1017,42 @@ fn pass_through_args(
             ..
         })
     );
-    let (own, headers) = match args.split_last() {
-        Some((last, own)) if extra => (own, Some(last)),
-        _ => (args, None),
-    };
+    let mut own = args;
+    let mut slots: [Option<&Expr>; 3] = [None, None, None];
+    while extra && let Some((last, rest)) = own.split_last() {
+        let Some(slot) = request_extra_slot(last, cx) else {
+            break;
+        };
+        slots[slot] = Some(last);
+        own = rest;
+    }
     let mut lowered = lower_args(own, cx, pre);
     let mut built = vec![str_lit(method.name.clone())];
-    built.extend(headers.map(|h| pre.lower_node(h, cx)));
+    for slot in slots {
+        built.push(match slot {
+            Some(a) => pre.lower_node(a, cx),
+            None => undefined_node(),
+        });
+    }
     lowered.insert(
         at.min(lowered.len()),
         call(ident("__testInboundRequest"), built),
     );
     lowered
+}
+
+/// Which part of the request a trailing argument of an `ANY` address is: its headers (0), its
+/// query (1) or its body (2).
+fn request_extra_slot(a: &Expr, cx: &LowerCtx) -> Option<usize> {
+    let te = cx.commons().expr_types.get(&a.id)?;
+    let ty = cx.commons().tys().get(te.ty);
+    if matches!(&*ty, Ty::RequestHeaders) {
+        Some(0)
+    } else if matches!(&*ty, Ty::RequestQuery) {
+        Some(1)
+    } else {
+        matches!(&*ty, Ty::Stream(_)).then_some(2)
+    }
 }
 
 /// #3328: whether `e` is a first-party `InboundEmail`, the message an email

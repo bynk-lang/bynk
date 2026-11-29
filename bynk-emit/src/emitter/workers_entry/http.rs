@@ -785,6 +785,7 @@ pub(super) fn emit_http_route_dispatch(
         if super::pass_through::is_any(route) && pname == "request" {
             call_args.push(super::pass_through::inbound_request_arg(
                 request_headers_arg(route),
+                route.max_body,
             ));
             continue;
         }
@@ -1665,7 +1666,9 @@ fn push_handler_invocation(
     guarded: &mut Vec<TsStmt>,
 ) {
     let invoke = call(member(ident("surface"), method_key), surface_args);
-    let Some(cap) = route.max_body.filter(|_| streamed_body(route)) else {
+    // #3752 (D15): a pass-through route's body streams to the upstream under the cap.
+    let streams = streamed_body(route) || super::pass_through::is_any(route);
+    let Some(cap) = route.max_body.filter(|_| streams) else {
         guarded.push(const_("result", await_expr(invoke)));
         return;
     };

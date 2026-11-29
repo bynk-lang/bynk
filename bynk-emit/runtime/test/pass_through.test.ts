@@ -8,6 +8,7 @@ import {
   forwarded,
   forwardedOf,
   inboundRequest,
+  isBodyTooLarge,
   passThroughOwns,
   passThroughRefuses,
   passThroughResponse,
@@ -16,9 +17,11 @@ import {
   upstreamDouble,
   upstreamForward,
   upstreamPathProblem,
+  upstreamRequestHeaders,
   upstreamUrl,
 } from "../src/http.ts";
 import { __bynkOverlay } from "../src/testing/stub_overlay.ts";
+import { mintTraceId, runInTrace } from "../src/traceparent.ts";
 
 const ORIGIN = "https://upstream.example";
 const config = { origin: ORIGIN, timeoutSecs: 30 };
@@ -118,12 +121,12 @@ test("D13: the URL is built textually: origin, path, then `?` and the raw query"
   assert.equal(upstreamUrl(ORIGIN, "/posts/x", "a=%2F&b"), "https://upstream.example/posts/x?a=%2F&b");
 });
 
-test("D13, D15: forward sends the method, path, raw query and body, no inbound header, with manual redirects", async () => {
+test("D13, D14, D15: forward sends the method, path, raw query and body, no credential or client forwarding header, with manual redirects", async () => {
   const { sent, fetcher } = recorder();
   const v = view("https://proxy.example/blog/x?q=1", {
     method: "PUT",
     body: "payload",
-    headers: { cookie: "s=1", authorization: "Bearer t", "x-forwarded-for": "6.6.6.6" },
+    headers: { cookie: "s=1", authorization: "Bearer t", "x-forwarded-for": "6.6.6.6", accept: "text/html" },
   });
   const got = await upstreamForward(config, v, "/x", fetcher);
   assert.equal(got.tag, "Ok");
@@ -131,7 +134,11 @@ test("D13, D15: forward sends the method, path, raw query and body, no inbound h
   assert.equal(sent[0]!.url, "https://upstream.example/x?q=1");
   assert.equal(sent[0]!.init.method, "PUT");
   assert.equal(sent[0]!.init.redirect, "manual");
-  assert.equal(sent[0]!.init.headers, undefined, "slice 3 forwards no inbound header");
+  const headers = new Headers(sent[0]!.init.headers);
+  assert.equal(headers.get("cookie"), null);
+  assert.equal(headers.get("authorization"), null);
+  assert.equal(headers.get("x-forwarded-for"), null, "no client address is known here, and the client's is never used");
+  assert.equal(headers.get("accept"), "text/html", "an end-to-end header is forwarded");
   assert.equal(await new Response(sent[0]!.init.body as ReadableStream).text(), "payload");
 });
 
@@ -332,4 +339,116 @@ test("D20 (§8 credential leakage from the upstream): forward's answer has no Se
     assert.deepEqual(got.value.header(name), { tag: "None" }, name);
   }
   assert.deepEqual(got.value.header("x-kept"), { tag: "Some", value: "yes" });
+});
+
+// Slice 4a (D14, D15, D18): the request side of the forwarding policy.
+
+/** What `upstreamRequestHeaders` sends for a request with `headers`, under `extra` config. */
+function sentHeaders(headers: Record<string, string> | [string, string][], extra: Partial<typeof config> & Record<string, unknown> = {}, url = "https://proxy.example/blog/x") {
+  const request = new Request(url, { headers });
+  return upstreamRequestHeaders({ ...config, ...extra }, inboundRequest(request, requestHeaders(request)), request);
+}
+
+test("D14 (§8 poisoning through forwarding headers): x-forwarded-* are replaced, never appended to, and forwarded/x-real-ip dropped", () => {
+  const got = sentHeaders(
+    { "x-forwarded-for": "6.6.6.6", "X-Forwarded-Host": "evil.example", "x-forwarded-proto": "http", forwarded: "for=6.6.6.6", "x-real-ip": "6.6.6.6", "cf-connecting-ip": "203.0.113.7" },
+    { clientIpHeader: "cf-connecting-ip" },
+  );
+  assert.equal(got.get("x-forwarded-for"), "203.0.113.7", "only the platform's address, never the client's value");
+  assert.equal(got.get("x-forwarded-host"), "proxy.example");
+  assert.equal(got.get("x-forwarded-proto"), "https");
+  assert.equal(got.get("forwarded"), null);
+  assert.equal(got.get("x-real-ip"), null);
+  assert.equal(got.get("cf-connecting-ip"), null, "cf-* are stripped");
+});
+
+test("D14 (§8 visitor IP leaked to a third party): @forwardedFor(false) sends no x-forwarded-for, and none is sent where no address is known", () => {
+  const headers = { "cf-connecting-ip": "203.0.113.7", "x-forwarded-for": "6.6.6.6" };
+  assert.equal(sentHeaders(headers, { clientIpHeader: "cf-connecting-ip", forwardedFor: false }).get("x-forwarded-for"), null);
+  assert.equal(sentHeaders(headers).get("x-forwarded-for"), null, "no platform report of the address: left out");
+});
+
+test("D14 (§8 credential leakage to the upstream): authorization and cookie only when named; proxy-authorization, cf-access-* never", () => {
+  const headers = { authorization: "Bearer t", cookie: "s=1", "proxy-authorization": "Basic x", "cf-access-jwt-assertion": "jwt", "CF-Ray": "r" };
+  const plain = sentHeaders(headers);
+  for (const name of ["authorization", "cookie", "proxy-authorization", "cf-access-jwt-assertion", "cf-ray"]) assert.equal(plain.get(name), null, name);
+  const opted = sentHeaders(headers, { forwardHeaders: ["authorization", "cookie"] });
+  assert.equal(opted.get("authorization"), "Bearer t");
+  assert.equal(opted.get("cookie"), "s=1");
+  assert.equal(opted.get("proxy-authorization"), null);
+  assert.equal(opted.get("cf-access-jwt-assertion"), null);
+});
+
+test("D14 (§8 credential leakage to the upstream): the route actor's consumed credential is never forwarded, even when named", () => {
+  const request = new Request("https://proxy.example/", { headers: { authorization: "Bearer t", "x-sig": "s" } });
+  const view_ = inboundRequest(request, requestHeaders(request, undefined, ["authorization", "x-sig"]));
+  const got = upstreamRequestHeaders({ ...config, forwardHeaders: ["authorization"] }, view_, request);
+  assert.equal(got.get("authorization"), null);
+  assert.equal(got.get("x-sig"), null);
+});
+
+test("D14 (§8 request smuggling): hop-by-hop, platform-owned and Connection-listed names are stripped, case-insensitively", () => {
+  const got = sentHeaders([
+    ["Connection", "keep-alive, X-Hop ,  x-OTHER"],
+    ["Keep-Alive", "timeout=5"],
+    ["TE", "trailers"],
+    ["Trailer", "x"],
+    ["Upgrade", "h2c"],
+    ["Proxy-Connection", "keep-alive"],
+    ["Expect", "100-continue"],
+    ["x-hop", "1"],
+    ["X-Other", "2"],
+    ["x-kept", "3"],
+  ]);
+  for (const name of ["connection", "keep-alive", "te", "trailer", "upgrade", "proxy-connection", "expect", "x-hop", "x-other", "host", "content-length"]) {
+    assert.equal(got.get(name), null, name);
+  }
+  assert.equal(got.get("x-kept"), "3");
+});
+
+test("D18: a client's traceparent is never forwarded; @propagateTrace(true) sends ours only inside a trace", () => {
+  const client = { traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", tracestate: "k=v" };
+  const plain = sentHeaders(client);
+  assert.equal(plain.get("traceparent"), null);
+  assert.equal(plain.get("tracestate"), null);
+  assert.equal(sentHeaders(client, { propagateTrace: true }).get("traceparent"), null, "outside a trace, none");
+  const trace = mintTraceId();
+  const opted = runInTrace(trace, () => sentHeaders(client, { propagateTrace: true }));
+  const sentTrace = opted.get("traceparent") ?? "";
+  assert.match(sentTrace, new RegExp(`^00-${trace}-[0-9a-f]{16}-01$`), "our trace, with a fresh span id");
+  assert.notEqual(sentTrace, client.traceparent, "never the client's own");
+  assert.equal(opted.get("tracestate"), null);
+  assert.equal(runInTrace(trace, () => sentHeaders(client)).get("traceparent"), null, "off by default, even inside a trace");
+});
+
+test("D15 (§8 oversized request bodies): a declared Content-Length over the cap is refused before anything is sent", async () => {
+  const { sent, fetcher } = recorder();
+  const request = new Request("https://proxy.example/", { method: "POST", body: "x".repeat(20), headers: { "content-length": "20" } });
+  const v = inboundRequest(request, requestHeaders(request), 10);
+  await assert.rejects(() => upstreamForward(config, v, "/", fetcher), (e: unknown) => isBodyTooLarge(e));
+  assert.equal(sent.length, 0);
+});
+
+test("D15 (§8 oversized request bodies): a body that runs past the cap aborts the exchange as BodyTooLarge, never an Err", async () => {
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new Uint8Array(8));
+      c.enqueue(new Uint8Array(8));
+      c.close();
+    },
+  });
+  const request = new Request("https://proxy.example/", { method: "POST", body: stream, duplex: "half" } as RequestInit);
+  const v = inboundRequest(request, requestHeaders(request), 10);
+  const reading = async (_url: string, init: RequestInit) => {
+    await new Response(init.body as ReadableStream).arrayBuffer();
+    return new Response("ok");
+  };
+  await assert.rejects(() => upstreamForward(config, v, "/", reading), (e: unknown) => isBodyTooLarge(e) && !String((e as Error).message).includes("Bearer"));
+});
+
+test("D15: a body within the cap is sent whole", async () => {
+  const { sent, fetcher } = recorder();
+  const request = new Request("https://proxy.example/", { method: "POST", body: "hello" });
+  await upstreamForward(config, inboundRequest(request, requestHeaders(request), 10), "/", fetcher);
+  assert.equal(await new Response(sent[0]!.init.body as ReadableStream).text(), "hello");
 });

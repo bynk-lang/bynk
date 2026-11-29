@@ -133,6 +133,32 @@ fn upstream(seen: Seen) -> u16 {
                             has("authorization")
                         ),
                     ),
+                    // Slice 4a (D14, D15): the request headers and framing that reached the upstream.
+                    "/headers" => (
+                        "200 OK",
+                        "content-type: text/plain\r\n".into(),
+                        [
+                            "x-forwarded-for",
+                            "x-forwarded-host",
+                            "x-forwarded-proto",
+                            "forwarded",
+                            "x-real-ip",
+                            "accept",
+                            "x-hop",
+                            "x-other",
+                            "keep-alive",
+                            "traceparent",
+                            "cookie",
+                            "authorization",
+                            "content-length",
+                            "transfer-encoding",
+                        ]
+                        .iter()
+                        .map(|n| format!("{n}={}", header_of(&head, n).unwrap_or_else(|| "-".into())))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                            + &format!("\nbody={}", String::from_utf8_lossy(&body)),
+                    ),
                     "/hang" => {
                         std::thread::sleep(Duration::from_secs(30));
                         return;
@@ -229,6 +255,11 @@ fn send(
     })
 }
 
+/// Whether `body` (the `/headers` echo) reports `line`.
+fn echoed(body: &str, line: &str) -> bool {
+    body.lines().any(|l| l == line)
+}
+
 const MANIFEST: &str = "[project]\nname = \"p-smoke\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.http.rest\", \"bynk.http.ANY\", \"bynk.Upstream\", \"bynk.InboundRequest\", \"bynk.Forwarded\", \"bynk.PassThrough\", \"bynk.UpstreamError\"]\n";
 
 fn source(upstream: u16) -> String {
@@ -248,6 +279,7 @@ service proxy from http {{
 \t\tPermanentRedirect(\"/blog/\")
 \t}}
 
+\t@limit(maxBody: 64)
 \ton ANY(\"/blog/*path\") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Pages {{
 \t\tlet got <- Pages.forward(request, if path == \"\" {{ \"/\" }} else {{ path }})
 \t\tmatch got {{
@@ -459,6 +491,84 @@ fn a_pass_through_route_forwards_to_a_loopback_upstream_on_workerd() {
                 send(port, "GET", "/blog/hang", none, ""),
                 &|a| a.status == 504,
             );
+            check(
+                &mut f,
+                "§8 poisoning through forwarding headers (D14): a client's x-forwarded-*, forwarded and x-real-ip never reach the upstream; ours replace them",
+                send(
+                    port,
+                    "GET",
+                    "/blog/headers",
+                    &[
+                        ("x-forwarded-for", "6.6.6.6"),
+                        ("X-Forwarded-Host", "evil.example"),
+                        ("x-forwarded-proto", "gopher"),
+                        ("forwarded", "for=6.6.6.6"),
+                        ("x-real-ip", "6.6.6.6"),
+                    ],
+                    "",
+                ),
+                &|a| {
+                    a.status == 200
+                        && !a.body.contains("6.6.6.6")
+                        && !a.body.contains("evil.example")
+                        && echoed(&a.body, &format!("x-forwarded-host=127.0.0.1:{port}"))
+                        && echoed(&a.body, "x-forwarded-proto=http")
+                        && echoed(&a.body, "forwarded=-")
+                        && echoed(&a.body, "x-real-ip=-")
+                },
+            );
+            // workerd consumes the client's `Connection` header before the Worker runs, so the
+            // names it lists can't be seen here, and pass as end-to-end headers. The runtime's
+            // stripping of Connection-listed names is held by its unit tests (`D14 (§8 request
+            // smuggling)` in `pass_through.test.ts`); what the edge does is live check S3.
+            check(
+                &mut f,
+                "§8 request smuggling (D14): hop-by-hop names are stripped whatever their case; an end-to-end header passes",
+                send(
+                    port,
+                    "GET",
+                    "/blog/headers",
+                    &[("Keep-Alive", "timeout=5"), ("accept", "text/html")],
+                    "",
+                ),
+                &|a| {
+                    a.status == 200
+                        && echoed(&a.body, "keep-alive=-")
+                        && echoed(&a.body, "accept=text/html")
+                },
+            );
+            check(
+                &mut f,
+                "D18: a client's traceparent is never forwarded",
+                send(
+                    port,
+                    "GET",
+                    "/blog/headers",
+                    &[(
+                        "traceparent",
+                        "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+                    )],
+                    "",
+                ),
+                &|a| a.status == 200 && !a.body.contains("0af7651916cd43dd8448eb211c80319c"),
+            );
+            check(
+                &mut f,
+                "§8 oversized request bodies (D15): a declared Content-Length over the route's cap is 413, nothing sent",
+                send(port, "POST", "/blog/big", none, &"x".repeat(100)),
+                &|a| a.status == 413 && !a.body.contains("xxxx"),
+            );
+            check(
+                &mut f,
+                "D15: a body within the cap reaches the upstream with its declared length, not chunked",
+                send(port, "PUT", "/blog/headers", none, "payload"),
+                &|a| {
+                    a.status == 200
+                        && echoed(&a.body, "content-length=7")
+                        && echoed(&a.body, "transfer-encoding=-")
+                        && echoed(&a.body, "body=payload")
+                },
+            );
             let seen = seen.lock().unwrap().clone();
             let host = format!("host=127.0.0.1:{up}");
             if seen.iter().any(|s| !s.ends_with(&host)) {
@@ -471,6 +581,7 @@ fn a_pass_through_route_forwards_to_a_loopback_upstream_on_workerd() {
                     || s.contains("Injected")
                     || s.starts_with("PROPFIND")
                     || s.contains("upgrade")
+                    || s.contains("/big")
             }) {
                 f.push(format!("a refused request reached the upstream: {seen:?}"));
             }

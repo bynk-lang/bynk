@@ -2,6 +2,7 @@ import type { JsonValue, BoundaryError } from "./boundary.ts";
 import type { DecodeError, DecodeErrorKind } from "./errors.ts";
 import type { Result, Option } from "./result.ts";
 import type { ContentRange, HttpResult, SseEvent } from "./httpresult.ts";
+import { outgoingTraceparent } from "./traceparent.ts";
 
 // #3908: the path's segments, percent-decoded once (empty segments dropped, so
 // `/items`, `/items/` and `//items` agree). `null` when a segment is not valid
@@ -2676,6 +2677,8 @@ export interface ForwardedView {
 interface InboundState {
   readonly request: Request;
   consumed: boolean;
+  /** D15: the route's effective `maxBody`, which bounds the body `forward` streams. */
+  readonly cap: number | undefined;
 }
 
 /** The `InboundRequest` view of `request`; `headers` is the route's own
@@ -2683,6 +2686,7 @@ interface InboundState {
 export function inboundRequest<T extends InboundRequestView = InboundRequestView>(
   request: Request,
   headers: RequestHeaders,
+  cap?: number,
 ): T {
   const url = new URL(request.url);
   const view: InboundRequestView = {
@@ -2690,10 +2694,16 @@ export function inboundRequest<T extends InboundRequestView = InboundRequestView
     headers: () => headers,
     query: () => url.search.startsWith("?") ? url.search.slice(1) : url.search,
   };
-  const state: InboundState = { request, consumed: false };
+  const state: InboundState = { request, consumed: false, cap };
   Object.defineProperty(view, INBOUND_REQUEST, { value: state, enumerable: false });
   // The program's `InboundRequest` is this view under its brand.
   return view as T;
+}
+
+function inboundState(view: InboundRequestView): InboundState {
+  const state = (view as unknown as { [INBOUND_REQUEST]?: InboundState })[INBOUND_REQUEST];
+  if (state === undefined) throw new Error("bynk: not an inbound request");
+  return state;
 }
 
 /** The platform request behind `view`, for `Upstream.forward`. A second forward of
@@ -2837,6 +2847,98 @@ export function applyPassThroughSecurity(response: Response, policy: SecurityPol
 export interface UpstreamConfig {
   readonly origin: string;
   readonly timeoutSecs: number;
+  /** D14: the credential headers forwarded (`@forwardHeaders`); `authorization` and `cookie` are stripped otherwise. */
+  readonly forwardHeaders?: readonly string[];
+  /** D14: whether `X-Forwarded-For` is sent (`@forwardedFor`, on by default). */
+  readonly forwardedFor?: boolean;
+  /** D18: whether the current trace is sent (`@propagateTrace`, off by default). */
+  readonly propagateTrace?: boolean;
+  /** D14: the request header the platform reports the client's address in, which a client can't
+   *  set (`cf-connecting-ip` on Workers). Without one no `X-Forwarded-For` is sent. */
+  readonly clientIpHeader?: string;
+}
+
+/** D14: request headers never forwarded: hop-by-hop ones (RFC 9110 §7.6.1), the ones the platform
+ *  owns, `proxy-authorization`, the forwarding headers (replaced below) and the client's trace
+ *  (ADR 1024: a client's trace is never believed). `cf-*` and `x-forwarded-*` go by prefix. */
+const NEVER_FORWARDED = new Set([
+  "connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade",
+  "host", "content-length", "expect", "proxy-authorization", "forwarded", "x-real-ip",
+  "traceparent", "tracestate",
+]);
+
+/** D14: the headers `forward` sends. Every end-to-end header the handler sees (the route actor's
+ *  consumed credential is already hidden from it), less the ones never forwarded and the names
+ *  `Connection` lists, all compared in lower case; `authorization` and `cookie` only when the
+ *  instance names them. Then the forwarding headers, set here and never taken from the client:
+ *  `X-Forwarded-For` from the platform's own report of the client's address, `X-Forwarded-Proto`
+ *  and `X-Forwarded-Host` from the URL the client used, and `traceparent` when asked (D18). */
+export function upstreamRequestHeaders(config: UpstreamConfig, view: InboundRequestView, request: Request): Headers {
+  const inbound = view.headers().entries();
+  const connection = request.headers.get("connection") ?? inbound.get("connection") ?? "";
+  const listed = new Set(connection.split(",").map((n) => n.trim().toLowerCase()).filter((n) => n !== ""));
+  const credentials = new Set((config.forwardHeaders ?? []).map((n) => n.toLowerCase()));
+  const out = new Headers();
+  for (const [raw, value] of inbound) {
+    const name = raw.trim().toLowerCase();
+    if (NEVER_FORWARDED.has(name) || listed.has(name) || name.startsWith("cf-") || name.startsWith("x-forwarded-")) continue;
+    if ((name === "authorization" || name === "cookie") && !credentials.has(name)) continue;
+    out.set(name, value);
+  }
+  const url = new URL(request.url);
+  if (config.forwardedFor !== false && config.clientIpHeader !== undefined) {
+    const address = request.headers.get(config.clientIpHeader)?.trim();
+    if (address !== undefined && address !== "") out.set("x-forwarded-for", address);
+  }
+  out.set("x-forwarded-proto", url.protocol.replace(/:$/, ""));
+  out.set("x-forwarded-host", url.host);
+  if (config.propagateTrace === true) {
+    const traceparent = outgoingTraceparent();
+    if (traceparent !== undefined) out.set("traceparent", traceparent);
+  }
+  return out;
+}
+
+/** D15: `body` read under `cap`, counted as it streams; the pull that crosses it errors the stream
+ *  (and `crossed` records it), so the exchange is aborted. */
+function cappedBody(body: ReadableStream<Uint8Array>, cap: number, crossed: { hit: boolean }): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let size = 0;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) {
+        controller.close();
+        return;
+      }
+      size += value.byteLength;
+      if (size > cap) {
+        crossed.hit = true;
+        reader.cancel().catch(() => {});
+        controller.error(new BodyTooLarge(cap));
+        return;
+      }
+      controller.enqueue(value);
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
+
+/** D15: the body `forward` streams, under the route's cap. A declared `Content-Length` over it is
+ *  `BodyTooLarge` before anything is sent, which the router answers `413`. One within it reaches
+ *  the upstream with the same length where the platform can frame it so (`FixedLengthStream` on
+ *  Workers); otherwise the body is sent chunked. */
+function upstreamBody(request: Request, cap: number | undefined, crossed: { hit: boolean }): ReadableStream<Uint8Array> | null {
+  if (request.body === null) return null;
+  const declared = request.headers.get("content-length");
+  const length = declared === null ? undefined : Number(declared);
+  const known = length !== undefined && Number.isSafeInteger(length) && length >= 0;
+  if (cap !== undefined && known && length > cap) throw new BodyTooLarge(cap);
+  const body = cap === undefined ? request.body : cappedBody(request.body, cap, crossed);
+  const Fixed = (globalThis as { FixedLengthStream?: new (n: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream;
+  return known && Fixed !== undefined ? body.pipeThrough(new Fixed(length)) : body;
 }
 
 type UpstreamFailure = { readonly tag: "Timeout" } | { readonly tag: "Unreachable" } | { readonly tag: "InvalidPath" };
@@ -2934,14 +3036,23 @@ async function upstreamExchange(
     return { tag: "Err", error: { tag: "InvalidPath" } };
   }
   if (target.origin !== new URL(config.origin).origin) return { tag: "Err", error: { tag: "InvalidPath" } };
+  const headers = upstreamRequestHeaders(config, view, inboundState(view).request);
+  const cap = inboundState(view).cap;
   const request = inboundRequestTake(view);
   const method = request.method.toUpperCase();
-  const init: RequestInit & { duplex?: "half" } = { method, redirect: "manual" };
-  if (method !== "GET" && method !== "HEAD" && request.body !== null) {
-    init.body = request.body;
-    init.duplex = "half";
+  const init: RequestInit & { duplex?: "half" } = { method, redirect: "manual", headers };
+  const crossed = { hit: false };
+  if (method !== "GET" && method !== "HEAD") {
+    const body = upstreamBody(request, cap, crossed);
+    if (body !== null) {
+      init.body = body;
+      init.duplex = "half";
+    }
   }
   const answer = await send(url, init);
+  // D15: a body that ran past the cap aborted the exchange; the router answers `413`, and the
+  // handler never sees an `Err` for it.
+  if (crossed.hit) throw new BodyTooLarge(cap ?? 0);
   if (answer.tag === "Err") return answer;
   // An upstream `101` is kept as it is: the router answers it `502`.
   const response = forwardedResponse(answer.value);
@@ -2964,14 +3075,26 @@ function upstreamSent(url: string, init: RequestInit): UpstreamSent {
 }
 
 /** D20: the `request` a suite case's address of an `ANY` route hands its handler: the method
- *  sent, the inbound headers the case gives (`RequestHeaders.of([…])`, an `Authorization` among
- *  them) and no query or body. */
-export function testInboundRequest<T extends InboundRequestView = InboundRequestView>(method: string, headers?: RequestHeaders): T {
-  const request = new Request("https://test.invalid/", {
+ *  sent, and the headers (`RequestHeaders.of([…])`, an `Authorization` among them), query
+ *  (`RequestQuery.of([…])`) and streamed body the case gives. The route's default cap bounds the
+ *  body, as the router's does. */
+export function testInboundRequest<T extends InboundRequestView = InboundRequestView>(
+  method: string,
+  headers?: RequestHeaders,
+  query?: RequestQuery,
+  body?: AsyncIterable<Uint8Array>,
+): T {
+  const init: RequestInit & { duplex?: "half" } = {
     method,
     headers: headers === undefined ? undefined : requestHeaderPairs(headers),
-  });
-  return inboundRequest<T>(request, requestHeaders(request));
+  };
+  if (body !== undefined) {
+    init.body = byteStreamBody(body);
+    init.duplex = "half";
+  }
+  const search = query === undefined ? "" : requestQuerySearch(query);
+  const request = new Request(`https://test.invalid/${search}`, init);
+  return inboundRequest<T>(request, requestHeaders(request), 1048576);
 }
 
 /** D20: the unit tier's `Upstream` instance. `forward` is the shipped policy (`upstreamExchange`),
