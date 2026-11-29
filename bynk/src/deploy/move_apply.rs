@@ -26,7 +26,7 @@ use std::sync::mpsc;
 use super::agent_move::AGENT_MOVE_REFUSED;
 use super::apply::LedgerWriter;
 use super::facts::{Facts, Transfer};
-use super::ledger::{AgentMoveEntry, AgentMoveRecord, DeployLock, MoveStep};
+use super::ledger::{AgentMoveEntry, AgentMoveRecord, CLOSED_MOVES, DeployLock, MoveStep};
 use super::plan::Entry;
 use super::provisioning::DeployFailure;
 use super::revert::Deployment;
@@ -75,6 +75,34 @@ impl MoveAccount for super::revert::LiveAccount<'_> {
         version: &str,
     ) -> Result<Option<String>, CloudflareError> {
         <Self as super::revert::Account>::version_facts(self, script, version)
+    }
+}
+
+/// #4681: the account's reads a move's checks need, over REST alone: what `bynk deploy
+/// --dry-run` reads, with no wrangler to push with.
+pub(crate) struct RestReads {
+    pub(crate) rest: crate::cloudflare::Rest,
+}
+
+impl MoveAccount for RestReads {
+    fn namespaces(&self) -> Result<Vec<Namespace>, CloudflareError> {
+        use crate::migrate::sweep::Cloudflare as _;
+        self.rest.namespaces()
+    }
+
+    fn deployments(&self, script: &str) -> Result<Vec<Deployment>, CloudflareError> {
+        match super::revert::rest_deployments(&self.rest, script) {
+            Err(e) if e.status() == Some(404) => Ok(Vec::new()),
+            other => other,
+        }
+    }
+
+    fn version_facts(
+        &self,
+        script: &str,
+        version: &str,
+    ) -> Result<Option<String>, CloudflareError> {
+        super::revert::rest_version_facts(&self.rest, script, version)
     }
 }
 
@@ -324,24 +352,9 @@ impl MoveRun<'_> {
                 }
             }
         }
-        let mut deployments = BTreeMap::new();
-        for (worker, script) in workers_of(&moves) {
-            let script = self.deployed(&script);
-            let newest = self.newest(&script)?;
-            if let Some((_, Some(transfer))) = &newest.1
-                && matches!(transfer.phase, 1 | 2)
-            {
-                stop.refusals.push(
-                    already_under_way(&format!(
-                        "`{script}`'s live version was pushed by phase {} of another move (`{}`)",
-                        transfer.phase, transfer.move_id
-                    ))
-                    .with("worker", worker.as_str())
-                    .with("script", script.as_str()),
-                );
-            }
-            deployments.insert(worker, newest.0);
-        }
+        let (deployments, refusals) =
+            live_baselines(self.account, self.environment, writer.lock(), &moves)?;
+        stop.refusals.extend(refusals);
         if !stop.is_empty() {
             return Err(stop);
         }
@@ -665,24 +678,7 @@ impl MoveRun<'_> {
         &self,
         script: &str,
     ) -> Result<(String, Option<(String, Option<Transfer>)>), MoveStop> {
-        let deployments = self
-            .account
-            .deployments(script)
-            .map_err(|e| MoveStop::account(&format!("`{script}`'s deployments"), &e))?;
-        let Some(newest) = deployments.first() else {
-            return Ok((NO_DEPLOYMENT.to_string(), None));
-        };
-        let version = match newest.versions.as_slice() {
-            [(version, 100)] => version.clone(),
-            _ => return Ok((newest.id.clone(), None)),
-        };
-        let transfer = self
-            .account
-            .version_facts(script, &version)
-            .map_err(|e| MoveStop::account(&format!("`{script}`'s deploy facts"), &e))?
-            .and_then(|text| Facts::decode(&text))
-            .and_then(|facts| facts.transfer);
-        Ok((newest.id.clone(), Some((version, transfer))))
+        newest_of(self.account, script)
     }
 
     /// §7.2: before the pushes of a step, every Worker of the set must still be at the
@@ -917,6 +913,82 @@ fn fully_committed_sources(record: &AgentMoveRecord) -> Vec<String> {
 }
 
 /// Every Worker of the moves, with its script: the sources, then the receivers.
+/// A Worker's newest deployment id (or [`NO_DEPLOYMENT`]), with its version and that version's
+/// `transfer`, when it serves one version.
+#[allow(clippy::type_complexity)]
+fn newest_of(
+    account: &dyn MoveAccount,
+    script: &str,
+) -> Result<(String, Option<(String, Option<Transfer>)>), MoveStop> {
+    let deployments = account
+        .deployments(script)
+        .map_err(|e| MoveStop::account(&format!("`{script}`'s deployments"), &e))?;
+    let Some(newest) = deployments.first() else {
+        return Ok((NO_DEPLOYMENT.to_string(), None));
+    };
+    let version = match newest.versions.as_slice() {
+        [(version, 100)] => version.clone(),
+        _ => return Ok((newest.id.clone(), None)),
+    };
+    let transfer = account
+        .version_facts(script, &version)
+        .map_err(|e| MoveStop::account(&format!("`{script}`'s deploy facts"), &e))?
+        .and_then(|text| Facts::decode(&text))
+        .and_then(|facts| facts.transfer);
+    Ok((newest.id.clone(), Some((version, transfer))))
+}
+
+/// The live deployment of each Worker of a new move set `moves` (the baselines its record
+/// holds), and a refusal for each whose live version is a receive or commit version of a move
+/// that is not closed (#4681): one under way here, or one this ledger does not know, which may
+/// be under way in another checkout. A finished move's source stays on its phase 2 version until
+/// its next ordinary push, and a move this ledger closed is no obstacle. Read-only: `open` checks
+/// it before its record is written, and `bynk deploy --dry-run` before the plan.
+pub(crate) fn live_baselines(
+    account: &dyn MoveAccount,
+    environment: &str,
+    lock: &DeployLock,
+    moves: &[AgentMoveEntry],
+) -> Result<(BTreeMap<String, String>, Vec<Entry>), MoveStop> {
+    let mut deployments = BTreeMap::new();
+    let mut refusals = Vec::new();
+    for (worker, script) in workers_of(moves) {
+        let script = super::deployed_worker_name(environment, &script);
+        let (id, version) = newest_of(account, &script)?;
+        if let Some((_, Some(transfer))) = &version
+            && matches!(transfer.phase, 1 | 2)
+            && !lock.move_closed(environment, &transfer.move_id)
+        {
+            let open_here = lock
+                .open_moves(environment)
+                .iter()
+                .any(|r| r.move_id == transfer.move_id);
+            let entry = if open_here {
+                already_under_way(&format!(
+                    "`{script}`'s live version was pushed by phase {} of another move (`{}`)",
+                    transfer.phase, transfer.move_id
+                ))
+            } else {
+                Entry::new(
+                    MOVE_INTERLEAVED,
+                    format!(
+                        "`{script}`'s live version was pushed by phase {} of the agent move `{}`, which `bynk.deploy.lock` neither has under way nor remembers finishing: it is under way in another checkout, or it closed more than {CLOSED_MOVES} moves ago. If another checkout holds it, pull its `bynk.deploy.lock` and finish it there with `bynk deploy`. If it closed long ago, push `{worker}` once without this move (with `bynk.toml` as it was), then move again.",
+                        transfer.phase, transfer.move_id
+                    ),
+                )
+                .with("move", transfer.move_id.as_str())
+            };
+            refusals.push(
+                entry
+                    .with("worker", worker.as_str())
+                    .with("script", script.as_str()),
+            );
+        }
+        deployments.insert(worker, id);
+    }
+    Ok((deployments, refusals))
+}
+
 fn workers_of(moves: &[AgentMoveEntry]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for m in moves {

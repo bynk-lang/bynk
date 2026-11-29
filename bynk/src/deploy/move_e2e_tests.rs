@@ -162,19 +162,24 @@ esac
 
     /// [`Self::deploy`], accepting each of `fresh` with `--accept-fresh-agent`.
     fn deploy_with(&self, named: bool, fresh: &[&str]) -> ExitCode {
+        self.run(|opts| {
+            if named {
+                opts.move_agent = vec!["shop.orders".into()];
+            }
+            opts.accept_fresh_agent = fresh.iter().map(|c| c.to_string()).collect();
+        })
+    }
+
+    /// `bynk deploy --yes` against the fakes, with the options `change` sets.
+    fn run(&self, change: impl FnOnce(&mut super::DeployOptions)) -> ExitCode {
         let server = Server::start(self.state.clone());
-        let opts = super::DeployOptions {
+        let mut opts = super::DeployOptions {
             environment: "default".into(),
             yes: true,
             no_install: true,
-            move_agent: if named {
-                vec!["shop.orders".into()]
-            } else {
-                Vec::new()
-            },
-            accept_fresh_agent: fresh.iter().map(|c| c.to_string()).collect(),
             ..super::DeployOptions::default()
         };
+        change(&mut opts);
         let tools = Tools {
             wrangler: self.wrangler.clone(),
         };
@@ -643,4 +648,98 @@ fn a_staying_source_that_takes_in_a_fresh_context_records_it_at_its_commit() {
         ),
         "{text}"
     );
+}
+
+/// #4681: a finished move's source stays live on its commit version, which is no obstacle to
+/// the next move: moving the context back (the receiver of the first move is the source of the
+/// second, and the first move's source its receiver) is planned by the dry run and runs.
+#[test]
+fn a_finished_move_is_reversed_by_moving_the_context_back() {
+    let fx = Fixture::new("reverse");
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    let first = fx.pushes().len();
+    let lock = fx.lock();
+    assert_eq!(lock.environments["default"].closed_moves.len(), 1);
+    // The way back: no group, so `shop.orders` is its own Worker again.
+    std::fs::write(
+        fx.proj.join("bynk.toml"),
+        "[project]\nname = \"moving\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n",
+    )
+    .unwrap();
+    let dry = fx.run(|o| {
+        o.move_agent = vec!["shop.orders".into()];
+        o.dry_run = true;
+    });
+    assert_eq!(dry, ExitCode::SUCCESS);
+    assert_eq!(fx.pushes().len(), first, "a dry run pushes nothing");
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    assert_eq!(
+        fx.pushes()[first..],
+        [
+            "shop-orders wrangler.receive.toml",
+            "core wrangler.commit.toml",
+            "shop-orders wrangler.toml",
+        ]
+    );
+    let lock = fx.lock();
+    assert_eq!(open_step(&lock), None);
+    assert_eq!(lock.worker_of("default", "shop.orders"), "shop-orders");
+    assert_eq!(lock.environments["default"].closed_moves.len(), 2);
+    assert_eq!(
+        account(&fx.state).namespaces,
+        [("ns-counter".into(), "shop-orders".into(), "Counter".into())]
+    );
+}
+
+/// #4681: a Worker live on the commit version of a move this ledger has no record of (under way
+/// in another checkout) is refused before anything is pushed, by the dry run as by the run.
+#[test]
+fn a_move_over_a_worker_another_checkout_is_moving_is_refused_at_the_dry_run() {
+    let fx = Fixture::new("elsewhere");
+    let before = fx.lock_text();
+    fx.interrupt_next_commit();
+    assert_ne!(fx.deploy(true), ExitCode::SUCCESS);
+    assert_eq!(open_step(&fx.lock()), Some(MoveStep::Committing));
+    // This checkout's ledger is the one from before the move: the record is another's.
+    std::fs::write(fx.proj.join("bynk.deploy.lock"), &before).unwrap();
+    let pushed = fx.pushes().len();
+    let dry = fx.run(|o| {
+        o.move_agent = vec!["shop.orders".into()];
+        o.dry_run = true;
+    });
+    assert_eq!(dry, ExitCode::FAILURE);
+    assert_eq!(fx.deploy(true), ExitCode::FAILURE);
+    assert_eq!(fx.pushes().len(), pushed, "nothing is pushed");
+    let lock = fx.lock();
+    assert_eq!(open_step(&lock), None, "and no move is recorded");
+    assert!(lock.environments["default"].closed_moves.is_empty());
+}
+
+/// #4681: moves chained over the same Workers, each over a source left on an earlier move's
+/// commit version: `shop-orders` → `core` → `core2` → `core`.
+#[test]
+fn moves_chained_over_earlier_moves_sources_each_run() {
+    let fx = Fixture::new("chain");
+    let group = |name: &str| {
+        std::fs::write(
+            fx.proj.join("bynk.toml"),
+            format!(
+                "[project]\nname = \"moving\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n\n[deploy.workers.{name}]\ncontexts = [\"shop.orders\"]\n"
+            ),
+        )
+        .unwrap();
+    };
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    for to in ["core2", "core"] {
+        group(to);
+        let pushed = fx.pushes().len();
+        assert_eq!(fx.deploy(true), ExitCode::SUCCESS, "the move to {to}");
+        assert_eq!(fx.pushes()[pushed..].len(), 3, "{:?}", fx.pushes());
+        assert_eq!(fx.lock().worker_of("default", "shop.orders"), to);
+        assert_eq!(
+            account(&fx.state).namespaces,
+            [("ns-counter".into(), to.into(), "Counter".into())]
+        );
+    }
+    assert_eq!(fx.lock().environments["default"].closed_moves.len(), 3);
 }

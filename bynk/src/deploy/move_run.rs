@@ -287,7 +287,7 @@ fn commit_push(
 }
 
 /// The moves of `set` as its record lists them.
-fn entries(set: &MoveSet) -> Vec<AgentMoveEntry> {
+pub(crate) fn entries(set: &MoveSet) -> Vec<AgentMoveEntry> {
     set.moves
         .iter()
         .map(|m| AgentMoveEntry {
@@ -299,6 +299,56 @@ fn entries(set: &MoveSet) -> Vec<AgentMoveEntry> {
             to_script: m.to_script.clone(),
         })
         .collect()
+}
+
+/// #4681: `bynk deploy --dry-run`'s check of each new move set of `placed`, the one `open`
+/// makes before its first push: a Worker live on the receive or commit version of a move that is
+/// not closed is refused here too, so the dry run says what the run would. It reads the account
+/// over REST; a dry run that cannot read it says so and is not refused for it, since the run
+/// checks again before it pushes.
+pub(crate) fn dry_run_refusals(
+    placed: &Placed,
+    lock: &DeployLock,
+    environment: &str,
+) -> Vec<Entry> {
+    let new_sets: Vec<&MoveSet> = placed
+        .sets
+        .iter()
+        .zip(&placed.resumes)
+        .filter(|(_, resumes)| resumes.is_none())
+        .map(|(set, _)| set)
+        .collect();
+    if new_sets.is_empty() {
+        return Vec::new();
+    }
+    let unchecked = |why: &str| {
+        colour::eprint(&format!(
+            "bynk: note: --dry-run could not read the account to check the move's Workers ({why}); `bynk deploy` checks them before its first push.\n"
+        ));
+        Vec::new()
+    };
+    let rest =
+        match crate::cloudflare::rest::for_purpose("agent move", crate::migrate::SWEEP_TOKEN_NEEDS)
+        {
+            Ok(rest) => rest,
+            Err(e) => return unchecked(&e.to_string()),
+        };
+    let account = super::move_apply::RestReads { rest };
+    let mut refusals = Vec::new();
+    for set in new_sets {
+        match super::move_apply::live_baselines(&account, environment, lock, &entries(set)) {
+            Ok((_, refused)) => refusals.extend(refused),
+            Err(stop) => {
+                let why = stop
+                    .failures
+                    .first()
+                    .map(|f| f.message.clone())
+                    .unwrap_or_default();
+                return unchecked(&why);
+            }
+        }
+    }
+    refusals
 }
 
 /// The exit byte of a run a Ctrl-C stopped mid-move, the shell's `128 + SIGINT`: a paused move

@@ -437,6 +437,22 @@ fn deploy(
         .map_err(|stop| run_stop(stop, &[]))?;
     let cancelling =
         cancelling_set(opts, placed.as_ref()).map_err(|stop| run_stop(stop, &warnings))?;
+    // #4681: a dry run checks the new move sets' Workers as the run's first push would.
+    if opts.dry_run
+        && cancelling.is_none()
+        && let Some(placed) = placed.as_ref()
+    {
+        let refusals = crate::deploy::move_run::dry_run_refusals(placed, &lock, &opts.environment);
+        if !refusals.is_empty() {
+            return Err(run_stop(
+                Stop {
+                    refusals,
+                    ..Stop::from(ExitCode::FAILURE)
+                },
+                &warnings,
+            ));
+        }
+    }
 
     check_foreign_pins(project_root, &workers_dir, &order, opts)
         .map_err(|stop| run_stop(stop, &warnings))?;
