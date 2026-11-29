@@ -479,8 +479,8 @@ pub(crate) fn decide_edge_keys(
     in_run: &BTreeSet<&str>,
     listed: &BTreeMap<String, Option<BTreeSet<String>>>,
     lock: &DeployLock,
-    opts: &DeployOptions,
-    now: u64,
+    (opts, now): (&DeployOptions, u64),
+    cancelling: Option<&[String]>,
 ) -> Result<EdgeDecisions, ExitCode> {
     for context in &opts.revoke_edge_keys {
         if !edges.iter().any(|e| e.involves(context)) {
@@ -495,6 +495,22 @@ pub(crate) fn decide_edge_keys(
         expired: BTreeMap::new(),
     };
     for edge in edges {
+        // #4697: a cancel pushes only the receivers of the cancelled set, so an edge with an end
+        // outside them is abandoned: it keeps the keys it holds, and nothing is re-keyed or noted.
+        // Nor are its expired retiring slots cleaned up by this run (the next deploy does).
+        if abandoned_by_cancel(edge, cancelling) {
+            // A revoke that quietly did nothing would leave a leaked key working.
+            if opts.revoke_edge_keys.iter().any(|c| edge.involves(c)) {
+                emsg!(
+                    "bynk: error: the edge key {} was not revoked: a `--cancel-move` run pushes only the cancelled move's receivers, so it cannot re-key an edge with an end outside them.\n  Cancel first, then revoke with `{} --revoke-previous-edge-key ...`.",
+                    edge.describe(&opts.environment),
+                    deploy_command(&opts.environment)
+                );
+                return Err(ExitCode::FAILURE);
+            }
+            decisions.keys.insert(edge.clone(), EdgeKey::Keep);
+            continue;
+        }
         let names = match edge.keys() {
             Ok(names) => names,
             Err(e) => {
@@ -595,6 +611,15 @@ pub(crate) fn decide_edge_keys(
         decisions.keys.insert(edge.clone(), decision);
     }
     Ok(decisions)
+}
+
+/// #4697: whether a `--cancel-move` run leaves `edge` as it is: it pushes the receivers of the
+/// cancelled set alone, so an edge is only re-keyed when both its ends are among them (a key set
+/// on one end only would split it).
+fn abandoned_by_cancel(edge: &Edge, cancelling: Option<&[String]>) -> bool {
+    cancelling.is_some_and(|receivers| {
+        !(receivers.contains(&edge.caller) && receivers.contains(&edge.callee))
+    })
 }
 
 /// The retiring slots of `edge` on its callee whose window has passed, to be cleaned up when the
@@ -1097,7 +1122,7 @@ mod tests {
         now: u64,
     ) -> Result<EdgeDecisions, ExitCode> {
         let in_run: BTreeSet<&str> = in_run.iter().copied().collect();
-        decide_edge_keys(&[edge()], &in_run, listed, lock, opts, now)
+        decide_edge_keys(&[edge()], &in_run, listed, lock, (opts, now), None)
     }
 
     fn decide(
@@ -1107,6 +1132,52 @@ mod tests {
         in_run: &[&str],
     ) -> Result<EdgeDecisions, ExitCode> {
         decide_at(listed, lock, opts, in_run, NOW)
+    }
+
+    /// #4697: a cancel pushes the receivers alone, so an edge with an end outside them is kept as
+    /// it is even where the run would mint it a key (the callee holds none), with no rotation note;
+    /// one with both ends among the receivers is decided as any other.
+    #[test]
+    fn a_cancel_keeps_an_edge_with_an_end_outside_its_receivers() {
+        let listed = listing(Some(&[]), &[TO]);
+        let lock = deployed_both();
+        let opts = options(false, &[]);
+        let in_run: BTreeSet<&str> = [CALLEE, CALLER].into_iter().collect();
+        let decide_cancel = |receivers: &[&str]| {
+            let receivers: Vec<String> = receivers.iter().map(|s| s.to_string()).collect();
+            decide_edge_keys(
+                &[edge()],
+                &in_run,
+                &listed,
+                &lock,
+                (&opts, NOW),
+                Some(&receivers),
+            )
+            .map(|d| d.keys[&edge()].clone())
+        };
+        // A revoke the cancel cannot carry out is refused, not silently dropped.
+        let revoking = options(false, &[CALLER]);
+        let receivers = vec![CALLEE.to_string()];
+        assert!(
+            decide_edge_keys(
+                &[edge()],
+                &in_run,
+                &listed,
+                &lock,
+                (&revoking, NOW),
+                Some(&receivers),
+            )
+            .is_err()
+        );
+        assert_eq!(decide_cancel(&[CALLEE]), Ok(EdgeKey::Keep));
+        assert_eq!(decide_cancel(&[CALLER]), Ok(EdgeKey::Keep));
+        assert!(matches!(
+            decide_cancel(&[CALLEE, CALLER]),
+            Ok(EdgeKey::Set { .. })
+        ));
+        // Without a cancel the same edge is keyed.
+        let plain = decide(&listed, &lock, &opts, &[CALLEE, CALLER]).unwrap();
+        assert!(matches!(plain.keys[&edge()], EdgeKey::Set { .. }));
     }
 
     struct Applied {

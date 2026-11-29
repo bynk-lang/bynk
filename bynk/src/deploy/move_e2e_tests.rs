@@ -1206,6 +1206,39 @@ fn a_cancel_from_the_record_is_refused_when_the_agents_changed() {
     assert_eq!(open_step(&fx.lock()), Some(MoveStep::Receiving));
 }
 
+/// #4697: a cancel pushes the receivers alone, so an edge whose caller was not rebound to the
+/// receiver is left as it is: no new key is minted for it and set on the receiver's end only.
+/// The receive was cut short before `core`'s secrets landed (the upload is lost with the push), the
+/// state in which the cancel used to re-key `shop-web → core`.
+#[test]
+fn a_cancel_leaves_the_keys_of_an_edge_it_abandons() {
+    let fx = Fixture::new("cancel-keys");
+    fx.with_a_caller();
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    let caller_key = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    assert!(caller_key.is_some());
+    fx.group_orders(true);
+    fx.ctrl_c_during("other");
+    assert_ne!(fx.deploy(true), ExitCode::SUCCESS);
+    assert_eq!(open_step(&fx.lock()), Some(MoveStep::Receiving));
+    // The interrupted push's secrets never landed.
+    let _ = std::fs::remove_dir_all(fx.state.join("secrets").join("core"));
+    let cancel = fx.run(|o| o.cancel_move = Some("shop.orders".into()));
+    assert_eq!(cancel, ExitCode::SUCCESS);
+    assert_eq!(open_step(&fx.lock()), None);
+    // Nothing was keyed for the abandoned edge: the caller's key is unchanged, and the receiver
+    // holds no key for a caller that never reached it.
+    assert_eq!(
+        fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS"),
+        caller_key
+    );
+    assert_eq!(fx.secret("core", "BYNK_CALL_FROM_SHOP__WEB"), None);
+    assert!(
+        fx.secret("shop-orders", "BYNK_CALL_FROM_SHOP__WEB")
+            .is_some()
+    );
+}
+
 /// #4696: a whole move reads the namespace listing at the start (the baselines), once to confirm the
 /// commit and not again as the go-live gate, since the run has just confirmed it. (A run that resumes
 /// at the go-live gate reads it again; the move_apply tests pin that.)

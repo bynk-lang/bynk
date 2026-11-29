@@ -1567,11 +1567,10 @@ recorded, since a cancel variant must match the move it cancels: put the manifes
 restore the agents. With no move under way
 for the context, `--cancel-move` is refused as `bynk.deploy.cancel_move_unused` whatever
 `bynk.toml` says: put the context's placement back as the live layout has it. Each receiver's
-cancel push is a new version of it. When a caller of a moving context was not yet rebound, a
-cancel can also print a note that it rotates the edge key from that caller to the receiver: the
-new key goes to the receiver alone, while the caller still calls the source and needs no key
-for the receiver. If you make the move later, that deploy keys the edge again. Nothing stops
-working.
+cancel push is a new version of it. A cancel pushes the receivers alone, so it leaves every edge
+key as it is: a caller that was not yet rebound to a receiver keeps calling the source, and no key
+is rotated or set for the receiver on its account. If you make the move later, that deploy keys the
+edge then.
 
 **Call keys after a move.** A move changes which Worker serves a context, so it changes the
 Worker at one end of every edge into or out of the moved context. Those edges are re-keyed by
