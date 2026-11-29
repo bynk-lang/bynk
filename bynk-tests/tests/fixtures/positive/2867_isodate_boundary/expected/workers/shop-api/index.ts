@@ -78,7 +78,7 @@ export default {
               return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedPath", details: __m.malformed })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
             }
             const __raw_day = __m.params["day"];
-            const __r_day = handlers.Day.of(__raw_day);
+            const __r_day = handlers.Day.__bynkCheck(__raw_day);
             if (__r_day.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.day", violation: __r_day.error })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
             const day = __r_day.value;
             const result = await surface.http_GET_x_Param_day(request, day);

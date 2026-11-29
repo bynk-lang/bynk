@@ -8,11 +8,14 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Name = string & { readonly __brand: "Name" };
 
 export const Name = {
-  of(value: string): Result<Name, ValidationError> {
+  __bynkCheck(value: string): Result<Name, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Name", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as Name);
+  },
+  of(value: string): Result<Name, ValidationError> {
+    return Name.__bynkCheck(value);
   },
   shout(self: Name): string {
     return "OVERRIDDEN";

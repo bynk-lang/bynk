@@ -10,6 +10,7 @@ import { __serialise_CurrencyCode, __deserialise_CurrencyCode, __serialise_Money
 
 export type CurrencyCode = __CommonsCurrencyCode & { readonly __ctxBrand?: "t.vault" };
 export const CurrencyCode = {
+  __bynkCheck(value: string): Result<CurrencyCode, ValidationError> { return __CommonsCurrencyCode.__bynkCheck(value); },
   of(value: string): Result<CurrencyCode, ValidationError> { return __CommonsCurrencyCode.of(value); },
 };
 export type Money = __CommonsMoney & { readonly __ctxBrand?: "t.vault" };
@@ -17,7 +18,7 @@ export type Money = __CommonsMoney & { readonly __ctxBrand?: "t.vault" };
 export type Code = number & { readonly __brand: "t.vault.Code" };
 
 export const Code = {
-  of(value: number): Result<Code, ValidationError> {
+  __bynkCheck(value: number): Result<Code, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Code", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -25,6 +26,9 @@ export const Code = {
       return Err({ field: "Code", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Code);
+  },
+  of(value: number): Result<Code, ValidationError> {
+    return Code.__bynkCheck(value);
   },
 };
 
@@ -70,9 +74,7 @@ export function __deserialise_Code(json: __JsonValue, path: string = "$"): Resul
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Code as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Code as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Code) as Result<unknown, ValidationError>);
+  const validated = (Code as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

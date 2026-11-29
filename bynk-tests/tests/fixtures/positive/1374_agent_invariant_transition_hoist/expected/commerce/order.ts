@@ -23,7 +23,7 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 export type PositiveInt = number & { readonly __brand: "commerce.order.PositiveInt" };
 
 export const PositiveInt = {
-  of(value: number): Result<PositiveInt, ValidationError> {
+  __bynkCheck(value: number): Result<PositiveInt, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "PositiveInt", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -31,6 +31,9 @@ export const PositiveInt = {
       return Err({ field: "PositiveInt", message: "must be positive", rule: { tag: "Positive" }, value });
     }
     return Ok(value as PositiveInt);
+  },
+  of(value: number): Result<PositiveInt, ValidationError> {
+    return PositiveInt.__bynkCheck(value);
   },
 };
 

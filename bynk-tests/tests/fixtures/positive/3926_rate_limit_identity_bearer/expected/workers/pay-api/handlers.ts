@@ -12,18 +12,21 @@ import * as bynk_cloudflare from "../../bynk/cloudflare.js";
 export type UserId = string & { readonly __brand: "pay.api.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "UserId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
 };
 
 export type NoteId = string & { readonly __brand: "pay.api.NoteId" };
 
 export const NoteId = {
-  of(value: string): Result<NoteId, ValidationError> {
+  __bynkCheck(value: string): Result<NoteId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "NoteId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
@@ -31,6 +34,9 @@ export const NoteId = {
       return Err({ field: "NoteId", message: "length must be at most 8", rule: { tag: "MaxLength", limit: 8 }, value });
     }
     return Ok(value as NoteId);
+  },
+  of(value: string): Result<NoteId, ValidationError> {
+    return NoteId.__bynkCheck(value);
   },
 };
 
@@ -58,9 +64,7 @@ export function __deserialise_NoteId(json: __JsonValue, path: string = "$"): Res
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (NoteId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (NoteId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as NoteId) as Result<unknown, ValidationError>);
+  const validated = (NoteId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

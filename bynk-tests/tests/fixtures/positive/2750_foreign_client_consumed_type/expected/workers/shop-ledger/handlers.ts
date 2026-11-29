@@ -14,11 +14,14 @@ export { type Order };
 export type Code = number & { readonly __brand: "shop.ledger.Code" };
 
 export const Code = {
-  of(value: number): Result<Code, ValidationError> {
+  __bynkCheck(value: number): Result<Code, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Code", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     return Ok(value as Code);
+  },
+  of(value: number): Result<Code, ValidationError> {
+    return Code.__bynkCheck(value);
   },
   unsafe(value: number): Code {
     return value as Code;
@@ -45,9 +48,7 @@ export function __deserialise_Code(json: __JsonValue, path: string = "$"): Resul
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Code as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Code as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Code) as Result<unknown, ValidationError>);
+  const validated = (Code as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

@@ -12,7 +12,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Count = number & { readonly __brand: "Count" };
 
 export const Count = {
-  of(value: number): Result<Count, ValidationError> {
+  __bynkCheck(value: number): Result<Count, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Count", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -20,6 +20,9 @@ export const Count = {
       return Err({ field: "Count", message: "must be positive", rule: { tag: "Positive" }, value });
     }
     return Ok(value as Count);
+  },
+  of(value: number): Result<Count, ValidationError> {
+    return Count.__bynkCheck(value);
   },
 };
 

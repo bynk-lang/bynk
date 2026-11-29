@@ -25,11 +25,14 @@ export const Severity = {
 export type Summary = string & { readonly __brand: "shop.triage.Summary" };
 
 export const Summary = {
-  of(value: string): Result<Summary, ValidationError> {
+  __bynkCheck(value: string): Result<Summary, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 20)) {
       return Err({ field: "Summary", message: "length must be at most 20", rule: { tag: "MaxLength", limit: 20 }, value });
     }
     return Ok(value as Summary);
+  },
+  of(value: string): Result<Summary, ValidationError> {
+    return Summary.__bynkCheck(value);
   },
 };
 
@@ -212,9 +215,7 @@ export function __deserialise_Summary(json: __JsonValue, path: string = "$"): Re
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Summary as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Summary as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Summary) as Result<unknown, ValidationError>);
+  const validated = (Summary as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

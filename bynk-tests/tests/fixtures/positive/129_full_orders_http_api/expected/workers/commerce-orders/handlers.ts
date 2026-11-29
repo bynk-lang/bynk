@@ -13,6 +13,7 @@ import { __serialise_CurrencyCode, __deserialise_CurrencyCode, __serialise_Money
 
 export type CurrencyCode = __CommonsCurrencyCode & { readonly __ctxBrand?: "commerce.orders" };
 export const CurrencyCode = {
+  __bynkCheck(value: string): Result<CurrencyCode, ValidationError> { return __CommonsCurrencyCode.__bynkCheck(value); },
   of(value: string): Result<CurrencyCode, ValidationError> { return __CommonsCurrencyCode.of(value); },
 };
 export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.orders" };

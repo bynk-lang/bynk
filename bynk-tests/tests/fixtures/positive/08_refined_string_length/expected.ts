@@ -8,10 +8,13 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type CountryCode = string & { readonly __brand: "CountryCode" };
 
 export const CountryCode = {
-  of(value: string): Result<CountryCode, ValidationError> {
+  __bynkCheck(value: string): Result<CountryCode, ValidationError> {
     if (!(__bynkCodePointLength(value) === 2)) {
       return Err({ field: "CountryCode", message: "length must be exactly 2", rule: { tag: "Length", limit: 2 }, value });
     }
     return Ok(value as CountryCode);
+  },
+  of(value: string): Result<CountryCode, ValidationError> {
+    return CountryCode.__bynkCheck(value);
   },
 };

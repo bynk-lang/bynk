@@ -15,8 +15,11 @@ import type * as tone from "../tone/handlers.js";
 export type GateId = string & { readonly __brand: "app.GateId" };
 
 export const GateId = {
-  of(value: string): Result<GateId, ValidationError> {
+  __bynkCheck(value: string): Result<GateId, ValidationError> {
     return Ok(value as GateId);
+  },
+  of(value: string): Result<GateId, ValidationError> {
+    return GateId.__bynkCheck(value);
   },
   unsafe(value: string): GateId {
     return value as GateId;

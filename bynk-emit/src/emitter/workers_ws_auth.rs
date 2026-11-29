@@ -71,7 +71,7 @@ fn identity_stmts(identity_type: &str, sub: TsExpr) -> [TsStmt; 2] {
             "__id",
             method_call(
                 member(ident("handlers"), identity_type.to_string()),
-                "of",
+                "__bynkCheck",
                 vec![sub],
             ),
         ),

@@ -33,7 +33,7 @@ export const Point = {
 export type Level = number & { readonly __brand: "Level" };
 
 export const Level = {
-  of(value: number): Result<Level, ValidationError> {
+  __bynkCheck(value: number): Result<Level, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Level", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -41,6 +41,9 @@ export const Level = {
       return Err({ field: "Level", message: "must be positive", rule: { tag: "Positive" }, value });
     }
     return Ok(value as Level);
+  },
+  of(value: number): Result<Level, ValidationError> {
+    return Level.__bynkCheck(value);
   },
 };
 

@@ -8,7 +8,7 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 export type OrderNo = number & { readonly __brand: "shop.catalogue.OrderNo" };
 
 export const OrderNo = {
-  of(value: number): Result<OrderNo, ValidationError> {
+  __bynkCheck(value: number): Result<OrderNo, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "OrderNo", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -16,6 +16,9 @@ export const OrderNo = {
       return Err({ field: "OrderNo", message: "must be positive", rule: { tag: "Positive" }, value });
     }
     return Ok(value as OrderNo);
+  },
+  of(value: number): Result<OrderNo, ValidationError> {
+    return OrderNo.__bynkCheck(value);
   },
 };
 
@@ -31,6 +34,9 @@ export const Mode = {
 export type Price = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "shop.catalogue.Price" };
 
 export const Price = {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+    return Ok(value as Price);
+  },
   of(value: { readonly coefficient: bigint; readonly scale: number }): Price {
     return value as Price;
   },
@@ -50,9 +56,7 @@ export function __deserialise_OrderNo(json: __JsonValue, path: string = "$"): Re
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (OrderNo as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (OrderNo as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as OrderNo) as Result<unknown, ValidationError>);
+  const validated = (OrderNo as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

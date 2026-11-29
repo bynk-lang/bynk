@@ -8,7 +8,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type ShortCode = string & { readonly __brand: "ShortCode" };
 
 export const ShortCode = {
-  of(value: string): Result<ShortCode, ValidationError> {
+  __bynkCheck(value: string): Result<ShortCode, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 3)) {
       return Err({ field: "ShortCode", message: "length must be at least 3", rule: { tag: "MinLength", limit: 3 }, value });
     }
@@ -16,6 +16,9 @@ export const ShortCode = {
       return Err({ field: "ShortCode", message: "length must be at most 16", rule: { tag: "MaxLength", limit: 16 }, value });
     }
     return Ok(value as ShortCode);
+  },
+  of(value: string): Result<ShortCode, ValidationError> {
+    return ShortCode.__bynkCheck(value);
   },
   fromString(s: string): Result<ShortCode, ValidationError> {
     return ShortCode.of(s);
@@ -25,7 +28,7 @@ export const ShortCode = {
 export type LongUrl = string & { readonly __brand: "LongUrl" };
 
 export const LongUrl = {
-  of(value: string): Result<LongUrl, ValidationError> {
+  __bynkCheck(value: string): Result<LongUrl, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 1)) {
       return Err({ field: "LongUrl", message: "length must be at least 1", rule: { tag: "MinLength", limit: 1 }, value });
     }
@@ -33,6 +36,9 @@ export const LongUrl = {
       return Err({ field: "LongUrl", message: "length must be at most 2048", rule: { tag: "MaxLength", limit: 2048 }, value });
     }
     return Ok(value as LongUrl);
+  },
+  of(value: string): Result<LongUrl, ValidationError> {
+    return LongUrl.__bynkCheck(value);
   },
   fromString(s: string): Result<LongUrl, ValidationError> {
     return LongUrl.of(s);

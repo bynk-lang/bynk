@@ -31,7 +31,7 @@ export function compose(env: Env) {
       const __check = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyCurrentKid(__digests), __apiKeyDummyDigest(), __now, deps);
       if (__check.tag !== "Some") return { tag: "Err", error: HttpResult.Unauthorized };
       if (__check.value.touch) await handlers.__makeClientKeys(__key.handle, env).touch(__key.keyNo, __apiKeyCurrentKid(__digests), __apiKeyFirstDigest(__digests), __apiKeyLiveKids(__digests), __now, deps);
-      const __id = handlers.AccountId.of(String(__check.value.identity));
+      const __id = handlers.AccountId.__bynkCheck(String(__check.value.identity));
       if (__id.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
       return { tag: "Ok", value: { key: "identity:Client:".concat(globalThis.String(String(__id.value))), principal: { identity: __id.value } } };
     },
@@ -48,7 +48,7 @@ export function compose(env: Env) {
       const __check = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyCurrentKid(__digests), __apiKeyDummyDigest(), __now, deps);
       if (__check.tag !== "Some") return { tag: "Err", error: HttpResult.Unauthorized };
       if (__check.value.touch) await handlers.__makeClientKeys(__key.handle, env).touch(__key.keyNo, __apiKeyCurrentKid(__digests), __apiKeyFirstDigest(__digests), __apiKeyLiveKids(__digests), __now, deps);
-      const __id = handlers.AccountId.of(String(__check.value.identity));
+      const __id = handlers.AccountId.__bynkCheck(String(__check.value.identity));
       if (__id.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
       return { tag: "Ok", value: { key: "identity:Client:".concat(globalThis.String(String(__id.value))), principal: { identity: __id.value } } };
     },

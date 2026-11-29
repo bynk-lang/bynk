@@ -18,7 +18,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret, { issuer: "agilearn-web", audience: "agilearn-api" });
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.LearnerId.of(__claims.value.sub);
+      const __id = handlers.LearnerId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_me({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -29,7 +29,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret, { audience: "agilearn-internal" });
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.LearnerId.of(__claims.value.sub);
+      const __id = handlers.LearnerId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_internal({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -40,7 +40,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret, __bearerTrust((env as unknown as globalThis.Record<string, unknown>)["PARTNER_TRUST"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["PARTNER_TRUST"], "partner", "partner-api", "PARTNER_TRUST"));
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.LearnerId.of(__claims.value.sub);
+      const __id = handlers.LearnerId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_partner({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -51,7 +51,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret, __bearerTrust((env as unknown as globalThis.Record<string, unknown>)["OPEN_TRUST"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["OPEN_TRUST"], undefined, undefined, "OPEN_TRUST"));
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.LearnerId.of(__claims.value.sub);
+      const __id = handlers.LearnerId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_open({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -63,7 +63,7 @@ export function compose(env: Env) {
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret, { issuer: "agilearn-web", audience: "agilearn-api" });
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
       if (!(globalThis.Boolean(__claims.value.claims["admin"]))) return HttpResult.Forbidden;
-      const __id = handlers.LearnerId.of(__claims.value.sub);
+      const __id = handlers.LearnerId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_admin({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -76,7 +76,7 @@ export function compose(env: Env) {
           if (typeof __secret === "string") {
             const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret, { issuer: "agilearn-web", audience: "agilearn-api" });
             if (__claims.tag === "Ok") {
-              const __id = handlers.LearnerId.of(__claims.value.sub);
+              const __id = handlers.LearnerId.__bynkCheck(__claims.value.sub);
               if (__id.tag === "Ok") __who = { tag: "Learner", identity: __id.value, claims: __tokenClaims(__claims.value.claims) };
             }
           }

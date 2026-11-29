@@ -18,11 +18,14 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __Age
 export type CounterId = string & { readonly __brand: "demo.counter.CounterId" };
 
 export const CounterId = {
-  of(value: string): Result<CounterId, ValidationError> {
+  __bynkCheck(value: string): Result<CounterId, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[a-z0-9]{1,16}" + ")$", "u").test(value))) {
       return Err({ field: "CounterId", message: "must match /[a-z0-9]{1,16}/", rule: { tag: "Matches", pattern: "[a-z0-9]{1,16}" }, value });
     }
     return Ok(value as CounterId);
+  },
+  of(value: string): Result<CounterId, ValidationError> {
+    return CounterId.__bynkCheck(value);
   },
 };
 
@@ -170,9 +173,7 @@ export function __deserialise_CounterId(json: __JsonValue, path: string = "$"): 
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (CounterId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (CounterId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as CounterId) as Result<unknown, ValidationError>);
+  const validated = (CounterId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

@@ -1,0 +1,5 @@
+commons demo {
+  type Slug = String where MinLength(3)
+
+  fn Slug.__bynkCheck(s: String) -> Option[Slug] { None }
+}

@@ -26,7 +26,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return new globalThis.Response("Unauthorized", { status: 401 });
       const __claims = await __verifyBearerJwtHs256(__token, __secret);
       if (__claims.tag === "Err") return new globalThis.Response("Unauthorized", { status: 401 });
-      const __r_roomId = handlers.RoomId.of(roomId);
+      const __r_roomId = handlers.RoomId.__bynkCheck(roomId);
       if (__r_roomId.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "param.roomId", violation: __r_roomId.error })), { status: 400, headers: { "content-type": "application/json" } });
       const __ns = deps.env.ROOM;
       const __stub = __ns.get(__ns.idFromName(__serialiseAgentKey(__r_roomId.value)));

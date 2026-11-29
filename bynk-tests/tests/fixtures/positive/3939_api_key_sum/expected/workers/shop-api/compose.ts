@@ -35,7 +35,7 @@ export function compose(env: Env) {
           if (typeof __secret === "string") {
             const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
             if (__claims.tag === "Ok") {
-              const __id = handlers.UserId.of(__claims.value.sub);
+              const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
               if (__id.tag === "Ok") __who = { tag: "Partner", identity: __id.value, claims: __tokenClaims(__claims.value.claims) };
             }
           }
@@ -52,7 +52,7 @@ export function compose(env: Env) {
           const __check = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyCurrentKid(__digests), __apiKeyDummyDigest(), __now, deps);
           if (__check.tag !== "Some") return;
           if (__check.value.touch) await handlers.__makeClientKeys(__key.handle, env).touch(__key.keyNo, __apiKeyCurrentKid(__digests), __apiKeyFirstDigest(__digests), __apiKeyLiveKids(__digests), __now, deps);
-          const __id = handlers.UserId.of(String(__check.value.identity));
+          const __id = handlers.UserId.__bynkCheck(String(__check.value.identity));
           if (__id.tag === "Err") return;
           return { tag: "Client", identity: __id.value };
         })();
@@ -68,7 +68,7 @@ export function compose(env: Env) {
           const __check = await handlers.__makeRobotKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyCurrentKid(__digests), __apiKeyDummyDigest(), __now, deps);
           if (__check.tag !== "Some") return;
           if (__check.value.touch) await handlers.__makeRobotKeys(__key.handle, env).touch(__key.keyNo, __apiKeyCurrentKid(__digests), __apiKeyFirstDigest(__digests), __apiKeyLiveKids(__digests), __now, deps);
-          const __id = handlers.UserId.of(String(__check.value.identity));
+          const __id = handlers.UserId.__bynkCheck(String(__check.value.identity));
           if (__id.tag === "Err") return;
           return { tag: "Robot", identity: __id.value };
         })();
@@ -78,7 +78,7 @@ export function compose(env: Env) {
         if (__cookie !== null) {
           const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: undefined }, "Browser", 43200);
           if (__session.tag !== "Err") {
-            const __id = handlers.UserId.of(__session.value.sub);
+            const __id = handlers.UserId.__bynkCheck(__session.value.sub);
             if (__id.tag === "Ok") __who = { tag: "Browser", identity: __id.value };
           }
         }
@@ -95,7 +95,7 @@ export function compose(env: Env) {
           if (typeof __secret === "string") {
             const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
             if (__claims.tag === "Ok") {
-              const __id = handlers.UserId.of(__claims.value.sub);
+              const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
               if (__id.tag === "Ok") __who = { tag: "Partner", identity: __id.value, claims: __tokenClaims(__claims.value.claims) };
             }
           }
@@ -112,7 +112,7 @@ export function compose(env: Env) {
           const __check = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyCurrentKid(__digests), __apiKeyDummyDigest(), __now, deps);
           if (__check.tag !== "Some") return;
           if (__check.value.touch) await handlers.__makeClientKeys(__key.handle, env).touch(__key.keyNo, __apiKeyCurrentKid(__digests), __apiKeyFirstDigest(__digests), __apiKeyLiveKids(__digests), __now, deps);
-          const __id = handlers.UserId.of(String(__check.value.identity));
+          const __id = handlers.UserId.__bynkCheck(String(__check.value.identity));
           if (__id.tag === "Err") return;
           return { tag: "Client", identity: __id.value };
         })();
@@ -128,7 +128,7 @@ export function compose(env: Env) {
           const __check = await handlers.__makeRobotKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyCurrentKid(__digests), __apiKeyDummyDigest(), __now, deps);
           if (__check.tag !== "Some") return;
           if (__check.value.touch) await handlers.__makeRobotKeys(__key.handle, env).touch(__key.keyNo, __apiKeyCurrentKid(__digests), __apiKeyFirstDigest(__digests), __apiKeyLiveKids(__digests), __now, deps);
-          const __id = handlers.UserId.of(String(__check.value.identity));
+          const __id = handlers.UserId.__bynkCheck(String(__check.value.identity));
           if (__id.tag === "Err") return;
           return { tag: "Robot", identity: __id.value };
         })();
@@ -149,7 +149,7 @@ export function compose(env: Env) {
           const __check = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyCurrentKid(__digests), __apiKeyDummyDigest(), __now, deps);
           if (__check.tag !== "Some") return;
           if (__check.value.touch) await handlers.__makeClientKeys(__key.handle, env).touch(__key.keyNo, __apiKeyCurrentKid(__digests), __apiKeyFirstDigest(__digests), __apiKeyLiveKids(__digests), __now, deps);
-          const __id = handlers.UserId.of(String(__check.value.identity));
+          const __id = handlers.UserId.__bynkCheck(String(__check.value.identity));
           if (__id.tag === "Err") return;
           return { tag: "Client", identity: __id.value };
         })();
@@ -173,7 +173,7 @@ export function compose(env: Env) {
           const __check = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyCurrentKid(__digests), __apiKeyDummyDigest(), __now, deps);
           if (__check.tag !== "Some") return;
           if (__check.value.touch) await handlers.__makeClientKeys(__key.handle, env).touch(__key.keyNo, __apiKeyCurrentKid(__digests), __apiKeyFirstDigest(__digests), __apiKeyLiveKids(__digests), __now, deps);
-          const __id = handlers.UserId.of(String(__check.value.identity));
+          const __id = handlers.UserId.__bynkCheck(String(__check.value.identity));
           if (__id.tag === "Err") return;
           return { tag: "Client", identity: __id.value };
         })();
@@ -183,7 +183,7 @@ export function compose(env: Env) {
         if (__cookie !== null) {
           const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: undefined }, "Browser", 43200);
           if (__session.tag !== "Err") {
-            const __id = handlers.UserId.of(__session.value.sub);
+            const __id = handlers.UserId.__bynkCheck(__session.value.sub);
             if (__id.tag === "Ok") __who = { tag: "Browser", identity: __id.value };
           }
         }

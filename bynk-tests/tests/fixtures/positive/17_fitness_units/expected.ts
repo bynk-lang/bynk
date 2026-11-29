@@ -7,7 +7,7 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Metres = number & { readonly __brand: "Metres" };
 
 export const Metres = {
-  of(value: number): Result<Metres, ValidationError> {
+  __bynkCheck(value: number): Result<Metres, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Metres", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -16,12 +16,15 @@ export const Metres = {
     }
     return Ok(value as Metres);
   },
+  of(value: number): Result<Metres, ValidationError> {
+    return Metres.__bynkCheck(value);
+  },
 };
 
 export type Reps = number & { readonly __brand: "Reps" };
 
 export const Reps = {
-  of(value: number): Result<Reps, ValidationError> {
+  __bynkCheck(value: number): Result<Reps, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Reps", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -30,12 +33,15 @@ export const Reps = {
     }
     return Ok(value as Reps);
   },
+  of(value: number): Result<Reps, ValidationError> {
+    return Reps.__bynkCheck(value);
+  },
 };
 
 export type Sets = number & { readonly __brand: "Sets" };
 
 export const Sets = {
-  of(value: number): Result<Sets, ValidationError> {
+  __bynkCheck(value: number): Result<Sets, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Sets", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -43,6 +49,9 @@ export const Sets = {
       return Err({ field: "Sets", message: "must be in range [1, 20]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 1 }, hi: { tag: "IntBound", value: 20 } }, value });
     }
     return Ok(value as Sets);
+  },
+  of(value: number): Result<Sets, ValidationError> {
+    return Sets.__bynkCheck(value);
   },
 };
 

@@ -109,7 +109,7 @@ export default {
               return __applySecurityHeaders(await __renderRejection(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedPath", details: __m.malformed })), { status: 400, headers: { "content-type": "application/json" } }), (why) => surface.rejected_api(why)), __security_api);
             }
             const __raw_code = __m.params["code"];
-            const __r_code = handlers.Code.of(__raw_code);
+            const __r_code = handlers.Code.__bynkCheck(__raw_code);
             if (__r_code.tag === "Err") return __applySecurityHeaders(await __renderRejection(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.code", violation: __r_code.error })), { status: 400, headers: { "content-type": "application/json" } }), (why) => surface.rejected_api(why)), __security_api);
             const code = __r_code.value;
             const result = await surface.http_GET_codes_Param_code(code);

@@ -13,7 +13,7 @@ import { __serialise_File, __deserialise_File } from "../../bynk.js";
 export type Title = string & { readonly __brand: "upload.api.Title" };
 
 export const Title = {
-  of(value: string): Result<Title, ValidationError> {
+  __bynkCheck(value: string): Result<Title, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Title", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
@@ -21,6 +21,9 @@ export const Title = {
       return Err({ field: "Title", message: "length must be at most 40", rule: { tag: "MaxLength", limit: 40 }, value });
     }
     return Ok(value as Title);
+  },
+  of(value: string): Result<Title, ValidationError> {
+    return Title.__bynkCheck(value);
   },
 };
 
@@ -93,9 +96,7 @@ export function __deserialise_Title(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Title as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Title as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Title) as Result<unknown, ValidationError>);
+  const validated = (Title as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

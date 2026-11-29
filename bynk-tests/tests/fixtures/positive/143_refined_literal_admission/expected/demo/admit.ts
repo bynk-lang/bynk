@@ -8,7 +8,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Quantity = number & { readonly __brand: "Quantity" };
 
 export const Quantity = {
-  of(value: number): Result<Quantity, ValidationError> {
+  __bynkCheck(value: number): Result<Quantity, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Quantity", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -17,16 +17,22 @@ export const Quantity = {
     }
     return Ok(value as Quantity);
   },
+  of(value: number): Result<Quantity, ValidationError> {
+    return Quantity.__bynkCheck(value);
+  },
 };
 
 export type Code = string & { readonly __brand: "Code" };
 
 export const Code = {
-  of(value: string): Result<Code, ValidationError> {
+  __bynkCheck(value: string): Result<Code, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[a-z0-9]{3,8}" + ")$", "u").test(value))) {
       return Err({ field: "Code", message: "must match /[a-z0-9]{3,8}/", rule: { tag: "Matches", pattern: "[a-z0-9]{3,8}" }, value });
     }
     return Ok(value as Code);
+  },
+  of(value: string): Result<Code, ValidationError> {
+    return Code.__bynkCheck(value);
   },
 };
 

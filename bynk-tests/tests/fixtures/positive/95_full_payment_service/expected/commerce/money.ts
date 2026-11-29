@@ -8,11 +8,14 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type CurrencyCode = string & { readonly __brand: "CurrencyCode" };
 
 export const CurrencyCode = {
-  of(value: string): Result<CurrencyCode, ValidationError> {
+  __bynkCheck(value: string): Result<CurrencyCode, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[A-Z]{3}" + ")$", "u").test(value))) {
       return Err({ field: "CurrencyCode", message: "must match /[A-Z]{3}/", rule: { tag: "Matches", pattern: "[A-Z]{3}" }, value });
     }
     return Ok(value as CurrencyCode);
+  },
+  of(value: string): Result<CurrencyCode, ValidationError> {
+    return CurrencyCode.__bynkCheck(value);
   },
 };
 

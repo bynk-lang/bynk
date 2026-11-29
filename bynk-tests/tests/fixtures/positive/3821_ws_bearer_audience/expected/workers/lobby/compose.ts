@@ -30,7 +30,7 @@ export function compose(env: Env) {
           if (typeof __secret === "string") {
             const __claims = await __verifyBearerJwtHs256(__token, __secret, { issuer: "web", audience: "rooms" });
             if (__claims.tag === "Ok") {
-              const __id = handlers.UserId.of(__claims.value.sub);
+              const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
               if (__id.tag === "Ok") {
                 __who = { tag: "Member", identity: __id.value };
                 __exp = typeof __claims.value.claims.exp === "number" ? __claims.value.claims.exp : undefined;
@@ -43,7 +43,7 @@ export function compose(env: Env) {
         __who = { tag: "Visitor" };
       }
       if (__who === undefined) return new globalThis.Response("Unauthorized", { status: 401 });
-      const __r_room = handlers.RoomKey.of(room);
+      const __r_room = handlers.RoomKey.__bynkCheck(room);
       if (__r_room.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "param.room", violation: __r_room.error })), { status: 400, headers: { "content-type": "application/json" } });
       const __ns = deps.env.ROOMS;
       const __stub = __ns.get(__ns.idFromName(__serialiseAgentKey(__r_room.value)));

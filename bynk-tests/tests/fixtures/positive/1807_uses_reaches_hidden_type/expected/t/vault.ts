@@ -8,6 +8,7 @@ import { Repo as __CommonsRepo } from "./core/repo.js";
 
 export type Repo = __CommonsRepo & { readonly __ctxBrand?: "t.vault" };
 export const Repo = {
+  __bynkCheck(value: string): Result<Repo, ValidationError> { return __CommonsRepo.__bynkCheck(value); },
   of(value: string): Result<Repo, ValidationError> { return __CommonsRepo.of(value); },
   shout(self: Repo): string { return __CommonsRepo.shout(self); },
 };
@@ -15,7 +16,7 @@ export const Repo = {
 export type Code = number & { readonly __brand: "t.vault.Code" };
 
 export const Code = {
-  of(value: number): Result<Code, ValidationError> {
+  __bynkCheck(value: number): Result<Code, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Code", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -23,6 +24,9 @@ export const Code = {
       return Err({ field: "Code", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Code);
+  },
+  of(value: number): Result<Code, ValidationError> {
+    return Code.__bynkCheck(value);
   },
 };
 

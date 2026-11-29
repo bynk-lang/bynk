@@ -22,18 +22,21 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 export type MeterId = string & { readonly __brand: "demo.meter.MeterId" };
 
 export const MeterId = {
-  of(value: string): Result<MeterId, ValidationError> {
+  __bynkCheck(value: string): Result<MeterId, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[a-z0-9]{1,16}" + ")$", "u").test(value))) {
       return Err({ field: "MeterId", message: "must match /[a-z0-9]{1,16}/", rule: { tag: "Matches", pattern: "[a-z0-9]{1,16}" }, value });
     }
     return Ok(value as MeterId);
+  },
+  of(value: string): Result<MeterId, ValidationError> {
+    return MeterId.__bynkCheck(value);
   },
 };
 
 export type PositiveInt = number & { readonly __brand: "demo.meter.PositiveInt" };
 
 export const PositiveInt = {
-  of(value: number): Result<PositiveInt, ValidationError> {
+  __bynkCheck(value: number): Result<PositiveInt, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "PositiveInt", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -41,6 +44,9 @@ export const PositiveInt = {
       return Err({ field: "PositiveInt", message: "must be positive", rule: { tag: "Positive" }, value });
     }
     return Ok(value as PositiveInt);
+  },
+  of(value: number): Result<PositiveInt, ValidationError> {
+    return PositiveInt.__bynkCheck(value);
   },
 };
 

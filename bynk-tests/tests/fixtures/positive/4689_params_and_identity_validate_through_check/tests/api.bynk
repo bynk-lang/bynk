@@ -1,0 +1,14 @@
+// #4689: through the real Worker.
+suite shop.api as system {
+	env { API_TOKEN_SECRET = "test-api-secret" }
+
+	case "a path parameter that meets its predicate is accepted" {
+		let ok <- api.GET("/s/:slug", Wire("abc")) by Reader("ada")
+		expect ok is Handled(Ok("abc for ada"))
+	}
+
+	case "a path parameter that breaks its predicate is refused, not built" {
+		let bad <- api.GET("/s/:slug", Wire("ab")) by Reader("ada")
+		expect bad is Rejected(RefinementViolation(_))
+	}
+}

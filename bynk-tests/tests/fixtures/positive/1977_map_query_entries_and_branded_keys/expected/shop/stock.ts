@@ -14,10 +14,12 @@ import { Acct as __CommonsAcct, Sku as __CommonsSku, sku } from "./values.js";
 
 export type Acct = __CommonsAcct & { readonly __ctxBrand?: "shop.stock" };
 export const Acct = {
+  __bynkCheck(value: number): Result<Acct, ValidationError> { return __CommonsAcct.__bynkCheck(value); },
   of(value: number): Result<Acct, ValidationError> { return __CommonsAcct.of(value); },
 };
 export type Sku = __CommonsSku & { readonly __ctxBrand?: "shop.stock" };
 export const Sku = {
+  __bynkCheck(value: string): Result<Sku, ValidationError> { return __CommonsSku.__bynkCheck(value); },
   of(value: string): Result<Sku, ValidationError> { return __CommonsSku.of(value); },
   unsafe(value: string): Sku { return __CommonsSku.unsafe(value); },
 };
@@ -371,9 +373,7 @@ export function __deserialise_Acct(json: __JsonValue, path: string = "$"): Resul
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Acct as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Acct as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Acct) as Result<unknown, ValidationError>);
+  const validated = (Acct as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -388,9 +388,7 @@ export function __deserialise_Sku(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Sku as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Sku as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Sku) as Result<unknown, ValidationError>);
+  const validated = (Sku as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

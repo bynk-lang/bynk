@@ -7,7 +7,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Pct = number & { readonly __brand: "Pct" };
 
 export const Pct = {
-  of(value: number): Result<Pct, ValidationError> {
+  __bynkCheck(value: number): Result<Pct, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Pct", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -15,6 +15,9 @@ export const Pct = {
       return Err({ field: "Pct", message: "must be in range [0, 100]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 0 }, hi: { tag: "IntBound", value: 100 } }, value });
     }
     return Ok(value as Pct);
+  },
+  of(value: number): Result<Pct, ValidationError> {
+    return Pct.__bynkCheck(value);
   },
 };
 

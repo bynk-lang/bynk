@@ -7,7 +7,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Root = number & { readonly __brand: "Root" };
 
 export const Root = {
-  of(value: number): Result<Root, ValidationError> {
+  __bynkCheck(value: number): Result<Root, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Root", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -15,5 +15,8 @@ export const Root = {
       return Err({ field: "Root", message: "must be positive", rule: { tag: "Positive" }, value });
     }
     return Ok(value as Root);
+  },
+  of(value: number): Result<Root, ValidationError> {
+    return Root.__bynkCheck(value);
   },
 };

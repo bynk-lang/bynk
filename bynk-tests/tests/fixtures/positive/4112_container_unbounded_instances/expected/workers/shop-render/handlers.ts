@@ -15,11 +15,14 @@ import * as bynk_cloudflare from "../../bynk/cloudflare.js";
 export type TenantId = string & { readonly __brand: "shop.render.TenantId" };
 
 export const TenantId = {
-  of(value: string): Result<TenantId, ValidationError> {
+  __bynkCheck(value: string): Result<TenantId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "TenantId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as TenantId);
+  },
+  of(value: string): Result<TenantId, ValidationError> {
+    return TenantId.__bynkCheck(value);
   },
 };
 

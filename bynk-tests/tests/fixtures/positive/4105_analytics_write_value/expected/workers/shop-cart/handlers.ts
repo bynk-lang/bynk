@@ -21,11 +21,14 @@ export const Plan = {
 export type Sku = string & { readonly __brand: "shop.cart.Sku" };
 
 export const Sku = {
-  of(value: string): Result<Sku, ValidationError> {
+  __bynkCheck(value: string): Result<Sku, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Sku", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as Sku);
+  },
+  of(value: string): Result<Sku, ValidationError> {
+    return Sku.__bynkCheck(value);
   },
 };
 

@@ -11,8 +11,11 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __Age
 export type CartId = string & { readonly __brand: "cart.CartId" };
 
 export const CartId = {
-  of(value: string): Result<CartId, ValidationError> {
+  __bynkCheck(value: string): Result<CartId, ValidationError> {
     return Ok(value as CartId);
+  },
+  of(value: string): Result<CartId, ValidationError> {
+    return CartId.__bynkCheck(value);
   },
   unsafe(value: string): CartId {
     return value as CartId;

@@ -17,11 +17,14 @@ export const OrderError = {
 export type OrderId = string & { readonly __brand: "commerce.orders.OrderId" };
 
 export const OrderId = {
-  of(value: string): Result<OrderId, ValidationError> {
+  __bynkCheck(value: string): Result<OrderId, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "ORD-[0-9]+" + ")$", "u").test(value))) {
       return Err({ field: "OrderId", message: "must match /ORD-[0-9]+/", rule: { tag: "Matches", pattern: "ORD-[0-9]+" }, value });
     }
     return Ok(value as OrderId);
+  },
+  of(value: string): Result<OrderId, ValidationError> {
+    return OrderId.__bynkCheck(value);
   },
   parse(value: string): Result<OrderId, ValidationError> {
     return OrderId.of(value);

@@ -161,7 +161,7 @@ pub(super) fn api_key_seam_stmts(
         "__id",
         method_call(
             member(ident("handlers"), seam.identity_type.clone()),
-            "of",
+            "__bynkCheck",
             vec![call(
                 ident("String"),
                 vec![member(member(ident("__check"), "value"), "identity")],

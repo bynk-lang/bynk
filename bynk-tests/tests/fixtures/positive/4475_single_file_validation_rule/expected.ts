@@ -7,7 +7,7 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Age = number & { readonly __brand: "Age" };
 
 export const Age = {
-  of(value: number): Result<Age, ValidationError> {
+  __bynkCheck(value: number): Result<Age, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Age", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -15,6 +15,9 @@ export const Age = {
       return Err({ field: "Age", message: "must be at least 0", rule: { tag: "AtLeast", bound: { tag: "IntBound", value: 0 } }, value });
     }
     return Ok(value as Age);
+  },
+  of(value: number): Result<Age, ValidationError> {
+    return Age.__bynkCheck(value);
   },
 };
 

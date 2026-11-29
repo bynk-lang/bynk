@@ -13,6 +13,7 @@ import { __serialise_Amount, __deserialise_Amount, __serialise_Money, __deserial
 
 export type Amount = __CommonsAmount & { readonly __ctxBrand?: "commerce.orders" };
 export const Amount = {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Amount, ValidationError> { return __CommonsAmount.__bynkCheck(value); },
   of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Amount, ValidationError> { return __CommonsAmount.of(value); },
 };
 export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.orders" };

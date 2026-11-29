@@ -7,7 +7,7 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Timestamp = number & { readonly __brand: "Timestamp" };
 
 export const Timestamp = {
-  of(value: number): Result<Timestamp, ValidationError> {
+  __bynkCheck(value: number): Result<Timestamp, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Timestamp", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -15,6 +15,9 @@ export const Timestamp = {
       return Err({ field: "Timestamp", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Timestamp);
+  },
+  of(value: number): Result<Timestamp, ValidationError> {
+    return Timestamp.__bynkCheck(value);
   },
   unsafe(value: number): Timestamp {
     return value as Timestamp;

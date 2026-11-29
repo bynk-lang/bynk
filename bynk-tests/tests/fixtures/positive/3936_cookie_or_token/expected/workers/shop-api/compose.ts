@@ -22,7 +22,7 @@ export function compose(env: Env) {
           if (__csrfAllowed(request, ["https://app.example.com"])) {
             const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: undefined }, "User", 43200);
             if (__session.tag !== "Err") {
-              const __id = handlers.UserId.of(__session.value.sub);
+              const __id = handlers.UserId.__bynkCheck(__session.value.sub);
               if (__id.tag === "Ok") __who = { tag: "User", identity: __id.value };
             }
           }
@@ -36,7 +36,7 @@ export function compose(env: Env) {
         if (__authz !== null && __authz.startsWith("Bearer ")) {
           const __claims = await __verifyOidcJwt(__authz.slice(7), "https://id.example", "api", "https://id.example/jwks");
           if (__claims.tag === "Ok") {
-            const __id = handlers.UserId.of(__claims.value.sub);
+            const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
             if (__id.tag === "Ok") __who = { tag: "ApiClient", identity: __id.value, claims: __tokenClaims(__claims.value.claims) };
           }
         }
@@ -52,7 +52,7 @@ export function compose(env: Env) {
         if (__authz !== null && __authz.startsWith("Bearer ")) {
           const __claims = await __verifyOidcJwt(__authz.slice(7), "https://id.example", "api", "https://id.example/jwks");
           if (__claims.tag === "Ok") {
-            const __id = handlers.UserId.of(__claims.value.sub);
+            const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
             if (__id.tag === "Ok") __who = { tag: "ApiClient", identity: __id.value, claims: __tokenClaims(__claims.value.claims) };
           }
         }
@@ -63,7 +63,7 @@ export function compose(env: Env) {
           if (__csrfAllowed(request, ["https://app.example.com"])) {
             const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: undefined }, "User", 43200);
             if (__session.tag !== "Err") {
-              const __id = handlers.UserId.of(__session.value.sub);
+              const __id = handlers.UserId.__bynkCheck(__session.value.sub);
               if (__id.tag === "Ok") __who = { tag: "User", identity: __id.value };
             }
           }
@@ -82,7 +82,7 @@ export function compose(env: Env) {
         if (__cookie !== null) {
           const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: undefined }, "User", 43200);
           if (__session.tag !== "Err") {
-            const __id = handlers.UserId.of(__session.value.sub);
+            const __id = handlers.UserId.__bynkCheck(__session.value.sub);
             if (__id.tag === "Ok") __who = { tag: "User", identity: __id.value };
           }
         }
@@ -92,7 +92,7 @@ export function compose(env: Env) {
         if (__authz !== null && __authz.startsWith("Bearer ")) {
           const __claims = await __verifyOidcJwt(__authz.slice(7), "https://id.example", "api", "https://id.example/jwks");
           if (__claims.tag === "Ok") {
-            const __id = handlers.UserId.of(__claims.value.sub);
+            const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
             if (__id.tag === "Ok") __who = { tag: "ApiClient", identity: __id.value, claims: __tokenClaims(__claims.value.claims) };
           }
         }

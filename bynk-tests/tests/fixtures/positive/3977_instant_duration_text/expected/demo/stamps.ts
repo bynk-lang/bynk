@@ -8,11 +8,14 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Backoff = number & { readonly __brand: "Backoff" };
 
 export const Backoff = {
-  of(value: number): Result<Backoff, ValidationError> {
+  __bynkCheck(value: number): Result<Backoff, ValidationError> {
     if (!(value >= 1000)) {
       return Err({ field: "Backoff", message: "must be at least 1.second", rule: { tag: "AtLeast", bound: { tag: "DurationBound", value: 1000 } }, value });
     }
     return Ok(value as Backoff);
+  },
+  of(value: number): Result<Backoff, ValidationError> {
+    return Backoff.__bynkCheck(value);
   },
 };
 

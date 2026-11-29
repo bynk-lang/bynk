@@ -22,7 +22,7 @@ export function compose(env: Env) {
       if (__cookie === null) return HttpResult.Unauthorized;
       const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY_PREV"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY_PREV"] }, "User", 43200);
       if (__session.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__session.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__session.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       if (__session.value.sid === undefined) return HttpResult.Unauthorized;
       const __live = await handlers.__makeUserSessions(__id.value, env).isLive(__session.value.sid, globalThis.Date.now(), deps);
@@ -34,7 +34,7 @@ export function compose(env: Env) {
       if (__cookie === null) return HttpResult.Unauthorized;
       const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY_PREV"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY_PREV"] }, "User", 43200);
       if (__session.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__session.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__session.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       if (__session.value.sid === undefined) return HttpResult.Unauthorized;
       const __live = await handlers.__makeUserSessions(__id.value, env).isLive(__session.value.sid, globalThis.Date.now(), deps);
@@ -46,7 +46,7 @@ export function compose(env: Env) {
       if (__cookie === null) return HttpResult.Unauthorized;
       const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY_PREV"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY_PREV"] }, "User", 43200);
       if (__session.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__session.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__session.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       if (__session.value.sid === undefined) return HttpResult.Unauthorized;
       const __live = await handlers.__makeUserSessions(__id.value, env).isLive(__session.value.sid, globalThis.Date.now(), deps);
@@ -58,7 +58,7 @@ export function compose(env: Env) {
       if (__cookie === null) return HttpResult.Unauthorized;
       const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY_PREV"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY_PREV"] }, "User", 43200);
       if (__session.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__session.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__session.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       if (__session.value.sid === undefined) return HttpResult.Unauthorized;
       const __live = await handlers.__makeUserSessions(__id.value, env).isLive(__session.value.sid, globalThis.Date.now(), deps);
@@ -71,7 +71,7 @@ export function compose(env: Env) {
       if (__cookie === null) return HttpResult.Unauthorized;
       const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY_PREV"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY_PREV"] }, "User", 43200);
       if (__session.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__session.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__session.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       if (__session.value.sid === undefined) return HttpResult.Unauthorized;
       const __live = await handlers.__makeUserSessions(__id.value, env).isLive(__session.value.sid, globalThis.Date.now(), deps);
@@ -88,7 +88,7 @@ export function compose(env: Env) {
       if (__cookie === null) return HttpResult.Unauthorized;
       const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY_PREV"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY_PREV"] }, "User", 43200);
       if (__session.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__session.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__session.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       if (__session.value.sid === undefined) return HttpResult.Unauthorized;
       const __live = await handlers.__makeUserSessions(__id.value, env).isLive(__session.value.sid, globalThis.Date.now(), deps);
@@ -101,7 +101,7 @@ export function compose(env: Env) {
       if (__cookie === null) return HttpResult.Unauthorized;
       const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY_PREV"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY_PREV"] }, "User", 43200);
       if (__session.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__session.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__session.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       if (__session.value.sid === undefined) return HttpResult.Unauthorized;
       const __live = await handlers.__makeUserSessions(__id.value, env).isLive(__session.value.sid, globalThis.Date.now(), deps);
@@ -114,7 +114,7 @@ export function compose(env: Env) {
       if (__cookie === null) return HttpResult.Unauthorized;
       const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY_PREV"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY_PREV"] }, "User", 43200);
       if (__session.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__session.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__session.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       if (__session.value.sid === undefined) return HttpResult.Unauthorized;
       const __live = await handlers.__makeUserSessions(__id.value, env).isLive(__session.value.sid, globalThis.Date.now(), deps);

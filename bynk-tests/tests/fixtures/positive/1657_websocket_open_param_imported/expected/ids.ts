@@ -8,8 +8,11 @@ import type { __JsonValue, __BoundaryError } from "./__bynk_runtime/boundary.js"
 export type RoomId = string & { readonly __brand: "RoomId" };
 
 export const RoomId = {
-  of(value: string): Result<RoomId, ValidationError> {
+  __bynkCheck(value: string): Result<RoomId, ValidationError> {
     return Ok(value as RoomId);
+  },
+  of(value: string): Result<RoomId, ValidationError> {
+    return RoomId.__bynkCheck(value);
   },
   unsafe(value: string): RoomId {
     return value as RoomId;
@@ -24,9 +27,7 @@ export function __deserialise_RoomId(json: __JsonValue, path: string = "$"): Res
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (RoomId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (RoomId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as RoomId) as Result<unknown, ValidationError>);
+  const validated = (RoomId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

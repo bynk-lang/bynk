@@ -8,11 +8,14 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Secret = string & { readonly __brand: "vault.Secret" };
 
 export const Secret = {
-  of(value: string): Result<Secret, ValidationError> {
+  __bynkCheck(value: string): Result<Secret, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Secret", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as Secret);
+  },
+  of(value: string): Result<Secret, ValidationError> {
+    return Secret.__bynkCheck(value);
   },
 };
 

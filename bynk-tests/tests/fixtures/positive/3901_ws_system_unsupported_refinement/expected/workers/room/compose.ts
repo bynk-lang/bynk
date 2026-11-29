@@ -27,9 +27,9 @@ export function compose(env: Env) {
       const __claims = await __verifyBearerJwtHs256(__token, __secret);
       if (__claims.tag === "Err") return new globalThis.Response("Unauthorized", { status: 401 });
       if (!(globalThis.Boolean(__claims.value.claims["admin"]))) return new globalThis.Response("Forbidden", { status: 403 });
-      const __id = handlers.UserId.of(__claims.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return new globalThis.Response("Unauthorized", { status: 401 });
-      const __r_room = handlers.RoomKey.of(room);
+      const __r_room = handlers.RoomKey.__bynkCheck(room);
       if (__r_room.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "param.room", violation: __r_room.error })), { status: 400, headers: { "content-type": "application/json" } });
       const __ns = deps.env.ROOMS;
       const __stub = __ns.get(__ns.idFromName(__serialiseAgentKey(__r_room.value)));

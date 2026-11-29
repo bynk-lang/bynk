@@ -10,7 +10,7 @@ import type * as t_pay from "../t-pay/handlers.js";
 export type Cents = number & { readonly __brand: "t.shadow.Cents" };
 
 export const Cents = {
-  of(value: number): Result<Cents, ValidationError> {
+  __bynkCheck(value: number): Result<Cents, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Cents", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -19,12 +19,15 @@ export const Cents = {
     }
     return Ok(value as Cents);
   },
+  of(value: number): Result<Cents, ValidationError> {
+    return Cents.__bynkCheck(value);
+  },
 };
 
 export type Delta = number & { readonly __brand: "t.shadow.Delta" };
 
 export const Delta = {
-  of(value: number): Result<Delta, ValidationError> {
+  __bynkCheck(value: number): Result<Delta, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Delta", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -32,6 +35,9 @@ export const Delta = {
       return Err({ field: "Delta", message: "must be in range [-100, 100]", rule: { tag: "InRange", lo: { tag: "IntBound", value: -100 }, hi: { tag: "IntBound", value: 100 } }, value });
     }
     return Ok(value as Delta);
+  },
+  of(value: number): Result<Delta, ValidationError> {
+    return Delta.__bynkCheck(value);
   },
 };
 

@@ -16,7 +16,7 @@ export function compose(env: Env) {
   return {
     async ws_open_room_open(request: globalThis.Request, room: string) {
       if (request.headers.get("Upgrade") !== "websocket") return new globalThis.Response("Expected a WebSocket upgrade", { status: 426 });
-      const __r_room = handlers.RoomKey.of(room);
+      const __r_room = handlers.RoomKey.__bynkCheck(room);
       if (__r_room.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "param.room", violation: __r_room.error })), { status: 400, headers: { "content-type": "application/json" } });
       const __ns = deps.env.ROOMS;
       const __stub = __ns.get(__ns.idFromName(__serialiseAgentKey(__r_room.value)));

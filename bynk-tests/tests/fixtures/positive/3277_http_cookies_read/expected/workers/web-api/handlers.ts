@@ -10,7 +10,7 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type Token = string & { readonly __brand: "web.api.Token" };
 
 export const Token = {
-  of(value: string): Result<Token, ValidationError> {
+  __bynkCheck(value: string): Result<Token, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Token", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
@@ -18,6 +18,9 @@ export const Token = {
       return Err({ field: "Token", message: "length must be at most 8", rule: { tag: "MaxLength", limit: 8 }, value });
     }
     return Ok(value as Token);
+  },
+  of(value: string): Result<Token, ValidationError> {
+    return Token.__bynkCheck(value);
   },
 };
 
@@ -151,9 +154,7 @@ export function __deserialise_Token(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Token as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Token as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Token) as Result<unknown, ValidationError>);
+  const validated = (Token as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

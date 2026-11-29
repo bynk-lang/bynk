@@ -13,6 +13,7 @@ import { Money as __CommonsMoney } from "../values.js";
 
 export type Money = __CommonsMoney & { readonly __ctxBrand?: "shop.orders" };
 export const Money = {
+  __bynkCheck(value: number): Result<Money, ValidationError> { return __CommonsMoney.__bynkCheck(value); },
   of(value: number): Result<Money, ValidationError> { return __CommonsMoney.of(value); },
 };
 

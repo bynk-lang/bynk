@@ -64,7 +64,7 @@ export default {
               return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedPath", details: __m.malformed })), { status: 400, headers: { "content-type": "application/json" } }), __security_admin);
             }
             const __raw_code = __m.params["code"];
-            const __r_code = handlers.ShortCode.of(__raw_code);
+            const __r_code = handlers.ShortCode.__bynkCheck(__raw_code);
             if (__r_code.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.code", violation: __r_code.error })), { status: 400, headers: { "content-type": "application/json" } }), __security_admin);
             const code = __r_code.value;
             const result = await surface.http_GET_admin_item_Param_code(code);
@@ -94,7 +94,7 @@ export default {
               return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedPath", details: __m.malformed })), { status: 400, headers: { "content-type": "application/json" } }), __security_store);
             }
             const __raw_code = __m.params["code"];
-            const __r_code = handlers.ShortCode.of(__raw_code);
+            const __r_code = handlers.ShortCode.__bynkCheck(__raw_code);
             if (__r_code.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.code", violation: __r_code.error })), { status: 400, headers: { "content-type": "application/json" } }), __security_store);
             const code = __r_code.value;
             const result = await surface.http_GET_store_Param_code(code);

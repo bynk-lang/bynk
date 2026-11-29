@@ -11,18 +11,21 @@ import * as boundary_provider from "./provider.js";
 export type ShortLabel = string & { readonly __brand: "boundary.consumer.ShortLabel" };
 
 export const ShortLabel = {
-  of(value: string): Result<ShortLabel, ValidationError> {
+  __bynkCheck(value: string): Result<ShortLabel, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 4)) {
       return Err({ field: "ShortLabel", message: "length must be at most 4", rule: { tag: "MaxLength", limit: 4 }, value });
     }
     return Ok(value as ShortLabel);
+  },
+  of(value: string): Result<ShortLabel, ValidationError> {
+    return ShortLabel.__bynkCheck(value);
   },
 };
 
 export type Positive1 = number & { readonly __brand: "boundary.consumer.Positive1" };
 
 export const Positive1 = {
-  of(value: number): Result<Positive1, ValidationError> {
+  __bynkCheck(value: number): Result<Positive1, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Positive1", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -31,12 +34,15 @@ export const Positive1 = {
     }
     return Ok(value as Positive1);
   },
+  of(value: number): Result<Positive1, ValidationError> {
+    return Positive1.__bynkCheck(value);
+  },
 };
 
 export type Unit = number & { readonly __brand: "boundary.consumer.Unit" };
 
 export const Unit = {
-  of(value: number): Result<Unit, ValidationError> {
+  __bynkCheck(value: number): Result<Unit, ValidationError> {
     if (!globalThis.Number.isFinite(value)) {
       return Err({ field: "Unit", message: "must be a finite number", rule: { tag: "WellFormed" }, value });
     }
@@ -45,23 +51,29 @@ export const Unit = {
     }
     return Ok(value as Unit);
   },
+  of(value: number): Result<Unit, ValidationError> {
+    return Unit.__bynkCheck(value);
+  },
 };
 
 export type Cheap = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "boundary.consumer.Cheap" };
 
 export const Cheap = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Cheap, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Cheap, ValidationError> {
     if (!((((value).coefficient * 10n ** globalThis.BigInt(1) >= (10n) * 10n ** globalThis.BigInt((value).scale)) && ((value).coefficient * 10n ** globalThis.BigInt(1) <= (50n) * 10n ** globalThis.BigInt((value).scale))))) {
       return Err({ field: "Cheap", message: "must be in range [1.0, 5.0]", rule: { tag: "InRange", lo: { tag: "DecimalBound", value: { coefficient: 10n, scale: 1 } }, hi: { tag: "DecimalBound", value: { coefficient: 50n, scale: 1 } } }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Cheap);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Cheap, ValidationError> {
+    return Cheap.__bynkCheck(value);
   },
 };
 
 export type Slug = string & { readonly __brand: "boundary.consumer.Slug" };
 
 export const Slug = {
-  of(value: string): Result<Slug, ValidationError> {
+  __bynkCheck(value: string): Result<Slug, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 4)) {
       return Err({ field: "Slug", message: "length must be at most 4", rule: { tag: "MaxLength", limit: 4 }, value });
     }
@@ -70,16 +82,22 @@ export const Slug = {
     }
     return Ok(value as Slug);
   },
+  of(value: string): Result<Slug, ValidationError> {
+    return Slug.__bynkCheck(value);
+  },
 };
 
 export type Reply = string & { readonly __brand: "boundary.consumer.Reply" };
 
 export const Reply = {
-  of(value: string): Result<Reply, ValidationError> {
+  __bynkCheck(value: string): Result<Reply, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 8)) {
       return Err({ field: "Reply", message: "length must be at most 8", rule: { tag: "MaxLength", limit: 8 }, value });
     }
     return Ok(value as Reply);
+  },
+  of(value: string): Result<Reply, ValidationError> {
+    return Reply.__bynkCheck(value);
   },
 };
 

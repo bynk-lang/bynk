@@ -192,8 +192,8 @@ pub(super) fn emit_context_rebrands(
             // #1704: `return __CommonsX.of(value);` with no cast — the
             // commons result is unbranded, which fits the context's
             // optionally-branded `Result<X, ValidationError>` directly.
-            let of_entry = bynk_ts::TsObjectEntry::Method {
-                name: "of".to_string(),
+            let forwarder = |member: &str| bynk_ts::TsObjectEntry::Method {
+                name: member.to_string(),
                 is_async: false,
                 generics: Vec::new(),
                 params: vec![bynk_ts::TsParam::new(
@@ -213,7 +213,7 @@ pub(super) fn emit_context_rebrands(
                     Some(bynk_ts::TsExpr::Call {
                         callee: Box::new(bynk_ts::TsExpr::Member {
                             object: Box::new(bynk_ts::TsExpr::Ident(commons_alias(name))),
-                            property: "of".to_string(),
+                            property: member.to_string(),
                         }),
                         args: vec![bynk_ts::TsExpr::Ident("value".to_string())],
                     }),
@@ -221,7 +221,9 @@ pub(super) fn emit_context_rebrands(
                 )],
                 span: None,
             };
-            let mut entries = vec![of_entry];
+            // #4689: and the reserved check, so a reader in this context validates through it as it
+            // does in the commons: the declared predicate, never a unit's own `of`.
+            let mut entries = vec![forwarder("__bynkCheck"), forwarder("of")];
             // ADR 0182: only opaque types have a public `.unsafe` to forward.
             // A refined/alias type has none — a consuming context brands an
             // admitted literal with an inline `as` cast, not a forwarder call.

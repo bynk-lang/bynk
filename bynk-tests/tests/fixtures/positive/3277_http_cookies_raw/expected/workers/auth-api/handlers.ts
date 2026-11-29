@@ -9,7 +9,7 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type Token = string & { readonly __brand: "auth.api.Token" };
 
 export const Token = {
-  of(value: string): Result<Token, ValidationError> {
+  __bynkCheck(value: string): Result<Token, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Token", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
@@ -17,6 +17,9 @@ export const Token = {
       return Err({ field: "Token", message: "length must be at most 64", rule: { tag: "MaxLength", limit: 64 }, value });
     }
     return Ok(value as Token);
+  },
+  of(value: string): Result<Token, ValidationError> {
+    return Token.__bynkCheck(value);
   },
 };
 

@@ -8,11 +8,14 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Token = string & { readonly __brand: "boundary.provider.Token" };
 
 export const Token = {
-  of(value: string): Result<Token, ValidationError> {
+  __bynkCheck(value: string): Result<Token, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Token", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as Token);
+  },
+  of(value: string): Result<Token, ValidationError> {
+    return Token.__bynkCheck(value);
   },
 };
 

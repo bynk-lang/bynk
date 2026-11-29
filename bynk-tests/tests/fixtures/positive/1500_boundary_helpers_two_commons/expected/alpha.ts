@@ -8,7 +8,7 @@ import type { __JsonValue, __BoundaryError } from "./__bynk_runtime/boundary.js"
 export type A = number & { readonly __brand: "A" };
 
 export const A = {
-  of(value: number): Result<A, ValidationError> {
+  __bynkCheck(value: number): Result<A, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "A", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -16,6 +16,9 @@ export const A = {
       return Err({ field: "A", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as A);
+  },
+  of(value: number): Result<A, ValidationError> {
+    return A.__bynkCheck(value);
   },
 };
 
@@ -27,9 +30,7 @@ export function __deserialise_A(json: __JsonValue, path: string = "$"): Result<A
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (A as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (A as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as A) as Result<unknown, ValidationError>);
+  const validated = (A as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

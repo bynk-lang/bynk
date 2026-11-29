@@ -31,11 +31,14 @@ export const Item = {
 export type Tag = number & { readonly __brand: "demo.gaps.Tag" };
 
 export const Tag = {
-  of(value: number): Result<Tag, ValidationError> {
+  __bynkCheck(value: number): Result<Tag, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Tag", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     return Ok(value as Tag);
+  },
+  of(value: number): Result<Tag, ValidationError> {
+    return Tag.__bynkCheck(value);
   },
   unsafe(value: number): Tag {
     return value as Tag;
@@ -241,9 +244,7 @@ export function __deserialise_Tag(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Tag as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Tag as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Tag) as Result<unknown, ValidationError>);
+  const validated = (Tag as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

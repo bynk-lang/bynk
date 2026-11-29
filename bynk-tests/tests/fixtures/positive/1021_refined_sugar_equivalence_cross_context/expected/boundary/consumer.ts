@@ -20,11 +20,14 @@ import * as boundary_provider from "./provider.js";
 export type LocalToken = string & { readonly __brand: "boundary.consumer.LocalToken" };
 
 export const LocalToken = {
-  of(value: string): Result<LocalToken, ValidationError> {
+  __bynkCheck(value: string): Result<LocalToken, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 1)) {
       return Err({ field: "LocalToken", message: "length must be at least 1", rule: { tag: "MinLength", limit: 1 }, value });
     }
     return Ok(value as LocalToken);
+  },
+  of(value: string): Result<LocalToken, ValidationError> {
+    return LocalToken.__bynkCheck(value);
   },
 };
 
