@@ -9,7 +9,55 @@
 
 use std::path::Path;
 
+use bynk_check::index::{ProjectIndex, TemplateScope};
 use bynk_syntax::lexer::{Token, TokenKind, tokenize};
+
+use crate::completion::{Completion, CompletionKind};
+
+/// `content` with the note on the hole of an `html"…"` fragment at `offset` of `rel`, from the
+/// round's index: where the hole sits and what fills it there. Hover on the hole's expression is
+/// the expression's own, so the note follows it; with none, the note is the hover.
+pub fn with_hole_note(
+    content: Option<String>,
+    index: &ProjectIndex,
+    rel: &Path,
+    offset: usize,
+) -> Option<String> {
+    let Some((_, _, note)) = index
+        .hole_notes
+        .iter()
+        .find(|(p, span, _)| p == rel && span.range().contains(&offset))
+    else {
+        return content;
+    };
+    Some(match content {
+        Some(c) => format!("{c}\n\n---\n\n{note}"),
+        None => note.clone(),
+    })
+}
+
+/// The completions just after `\(` in a template file (§12): the fields the placeholder's context
+/// accepts, or, in a code-loading attribute, the assets in scope. `None` anywhere else.
+pub fn placeholder_completions(
+    text: &str,
+    offset: usize,
+    scope: &TemplateScope,
+) -> Option<Vec<Completion>> {
+    let candidates = bynk_check::templates::placeholder_candidates(text, offset, scope)?;
+    Some(
+        candidates
+            .into_iter()
+            .map(|c| {
+                let kind = if c.asset {
+                    CompletionKind::Constant
+                } else {
+                    CompletionKind::Field
+                };
+                Completion::item(c.name, kind, Some(c.detail))
+            })
+            .collect(),
+    )
+}
 
 /// `content`, the hover the index gave for a placeholder, with where the placeholder sits and
 /// what fills it there. Only for an `.html` file (a template's), and only on a placeholder; any

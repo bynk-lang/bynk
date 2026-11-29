@@ -3539,6 +3539,12 @@ impl LanguageServer for Backend {
             uri.to_file_path().ok().as_deref(),
             doc,
         );
+        let content = match &positioned {
+            Some((a, rel, offset)) => {
+                bynk_ide::template_hover::with_hole_note(content, &a.index, rel, *offset)
+            }
+            None => content,
+        };
         // #2470: a refined type's hover gains its predicates in words and,
         // for a client that runs the command, a "Try values…" link.
         let content = match content {
@@ -4143,6 +4149,17 @@ impl LanguageServer for Backend {
                 .into_iter()
                 .map(to_completion_item)
                 .collect();
+            return Ok(Some(CompletionResponse::Array(items)));
+        }
+        // #3927: just after `\(` in a template file, the fields (or assets) the placeholder takes.
+        if uri.path().ends_with(".html")
+            && let Some(a) = self.project_analysis_for(&uri).await
+            && let Some(rel) = Self::uri_to_rel(&a, &uri)
+            && let Some(scope) = a.index.template_scopes.get(&rel)
+            && let Some(items) =
+                bynk_ide::template_hover::placeholder_completions(&text, offset, scope)
+        {
+            let items = items.into_iter().map(to_completion_item).collect();
             return Ok(Some(CompletionResponse::Array(items)));
         }
         let files = self.project_content(&uri).await;

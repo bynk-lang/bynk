@@ -439,7 +439,10 @@ pub fn assemble_index(
     let unit_edges = index_units(&mut builder, parsed);
     let mut edges = refs.edges;
     edges.extend(unit_edges);
-    builder.build(edges)
+    let mut index = builder.build(edges);
+    index.template_scopes = refs.template_scopes.into_iter().collect();
+    index.hole_notes = refs.hole_notes;
+    index
 }
 
 /// #4183 (decision A): index every unit as a [`SymbolKind::Unit`] symbol.
