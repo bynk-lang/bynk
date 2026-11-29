@@ -403,6 +403,10 @@ impl MoveRun<'_> {
         writer: &mut LedgerWriter<'_>,
         move_id: &str,
     ) -> Result<(), MoveStop> {
+        // #4696: whether this run has just read the listing and confirmed the commit. A go-live
+        // that follows it in the same run does not read it, and the Workers, again; a run that
+        // resumes at `committed` or `going_live` has not, and does.
+        let mut confirmed_here = false;
         loop {
             let record = Self::record(writer, self.environment, move_id);
             match record.step {
@@ -436,6 +440,7 @@ impl MoveRun<'_> {
                     if !unconfirmed.is_empty() {
                         return Err(self.commit_unconfirmed(writer, &record, &unconfirmed));
                     }
+                    confirmed_here = true;
                     self.write(writer, move_id, |r| {
                         r.step = MoveStep::Committed;
                         r.done.clear();
@@ -446,11 +451,16 @@ impl MoveRun<'_> {
                     r.done.clear();
                 })?,
                 MoveStep::GoingLive => {
-                    self.check_interleaved(&record)?;
-                    // S6: the hard gate, immediately before the phase 3 pushes.
-                    let unconfirmed = self.unconfirmed(&record)?;
-                    if !unconfirmed.is_empty() {
-                        return Err(self.commit_unconfirmed(writer, &record, &unconfirmed));
+                    // S6: the hard gate, immediately before the phase 3 pushes, with the
+                    // interleaving check. Read again unless this run confirmed the commit moments
+                    // ago (#4696): they sit inside the error window, and nothing but this run's
+                    // own commit has been pushed since.
+                    if !confirmed_here {
+                        self.check_interleaved(&record)?;
+                        let unconfirmed = self.unconfirmed(&record)?;
+                        if !unconfirmed.is_empty() {
+                            return Err(self.commit_unconfirmed(writer, &record, &unconfirmed));
+                        }
                     }
                     let outcome =
                         self.push_all(writer, &record, Phase::GoLive, &receivers(&record));

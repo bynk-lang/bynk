@@ -1523,7 +1523,9 @@ window is about 15–20 seconds under load (17 seconds was measured on a live ac
 same whatever the size of the set, because every push of a phase runs at once. It spans the
 rest of the commit's `wrangler deploy` after its version goes live, the check on the account
 that the commit landed, the go-live `wrangler deploy` (its build and upload as well as its
-activation), and the time a new version takes to reach every location. A call in the window gets the answer of the code
+activation), and the time a new version takes to reach every location. A run that has just
+confirmed the commit goes live without reading the namespace listing and the move's Workers again;
+a run that resumes at the go-live step reads them first, as the gate before anything goes live. A call in the window gets the answer of the code
 it reaches, an error from the forwarding or a missing binding, not Cloudflare's `1101`. In the
 window, too, a cron of a moving context can miss a tick, its queue messages wait (they are
 delivered once the receiver consumes them, not lost), and mail to its addresses is refused.
