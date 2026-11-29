@@ -629,12 +629,21 @@ pub(crate) mod seam {
         static BASE: RefCell<Option<String>> = const { RefCell::new(None) };
     }
 
-    /// Run `f` with [`super::for_purpose`] answering from the fake at `base`.
+    /// Run `f` with [`super::for_purpose`] answering from the fake at `base`, on this thread
+    /// only: a client made on another thread is not the fake's. A move run makes its client on
+    /// the calling thread (`plan/run.rs:move_account`) before any push thread starts, and
+    /// `move_e2e_tests` fails on any request the fake does not know.
     pub(crate) fn with<T>(base: String, f: impl FnOnce() -> T) -> T {
+        /// Clears the base even if `f` panics, so the thread is never left on the fake.
+        struct Clear;
+        impl Drop for Clear {
+            fn drop(&mut self) {
+                BASE.with(|b| *b.borrow_mut() = None);
+            }
+        }
         BASE.with(|b| *b.borrow_mut() = Some(base));
-        let out = f();
-        BASE.with(|b| *b.borrow_mut() = None);
-        out
+        let _clear = Clear;
+        f()
     }
 
     pub(super) fn base() -> Option<String> {

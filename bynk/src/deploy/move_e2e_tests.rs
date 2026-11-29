@@ -171,14 +171,26 @@ esac
         let tools = Tools {
             wrangler: self.wrangler.clone(),
         };
+        // The interrupted commit needs SIGINT at its default in the fake wrangler, and a child
+        // inherits an ignored SIGINT (a test binary started in the background has one). So the
+        // run holds the lock of the tests that change this process's signals, from the default.
+        let _signals = crate::stop::TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::stop::reset();
         let code = crate::cloudflare::rest::seam::with(server.base.clone(), || {
             super::run(&tools, &self.proj, (18, 0), &opts)
         });
+        crate::stop::reset();
         let unexpected = server.stop();
         assert!(
             unexpected.is_empty(),
             "unexpected REST calls: {unexpected:?}"
         );
+        // Every wrangler call the run makes is one the fake knows: a call the move should not
+        // make (a trigger, a secret, a rollback) fails the test rather than passing unseen.
+        let other = std::fs::read_to_string(self.state.join("other")).unwrap_or_default();
+        assert!(other.is_empty(), "unexpected wrangler calls:\n{other}");
         code
     }
 }
@@ -483,7 +495,12 @@ fn a_move_whose_commit_was_cut_short_resumes_and_finishes() {
         ExitCode::SUCCESS,
         "an interrupt is a clean stop"
     );
-    assert_eq!(open_step(&fx.lock()), Some(MoveStep::Committing));
+    assert_eq!(
+        open_step(&fx.lock()),
+        Some(MoveStep::Committing),
+        "the first run must stop at the interrupted commit: {:?}",
+        fx.pushes()
+    );
     assert!(fx.lock_text().starts_with("version = 2\n"));
 
     assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
