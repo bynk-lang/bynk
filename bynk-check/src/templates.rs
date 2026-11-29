@@ -607,7 +607,12 @@ fn judge_placeholders(
         let context = match judged {
             Some(Ok(c)) => c,
             Some(Err(r)) => {
-                out.push(Located::Template(placeholder_refusal(e, &r, span, (text, &p.name))));
+                out.push(Located::Template(placeholder_refusal(
+                    e,
+                    &r,
+                    span,
+                    (text, &p.name),
+                )));
                 continue;
             }
             // Not judged: the markup was refused before it.

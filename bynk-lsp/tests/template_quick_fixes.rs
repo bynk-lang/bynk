@@ -20,11 +20,7 @@ fn analysed(group: &str, fixture: &str) -> (bynk_ide::ProjectDiagnostics, std::p
 
 /// The text after applying the edits of every code action the checker's suggestions give for the
 /// diagnostic named `code` in file `rel`, with each action's title.
-fn fixed(
-    r: &bynk_ide::ProjectDiagnostics,
-    rel: &str,
-    code: &str,
-) -> Vec<(String, String)> {
+fn fixed(r: &bynk_ide::ProjectDiagnostics, rel: &str, code: &str) -> Vec<(String, String)> {
     let file = r
         .files
         .iter()
@@ -37,42 +33,36 @@ fn fixed(
         .unwrap_or_else(|| panic!("{code} is reported in {rel}"));
     let uri = Url::parse("file:///f").unwrap();
     let requested = Span::new(d.error.span.start, d.error.span.start);
-    quick_fixes(
-        &file.text,
-        std::slice::from_ref(d),
-        requested,
-        &uri,
-        None,
-    )
-    .into_iter()
-    .map(|a| {
-        let CodeActionOrCommand::CodeAction(a) = a else {
-            panic!("a code action")
-        };
-        let Some(DocumentChanges::Edits(docs)) = a.edit.unwrap().document_changes else {
-            panic!("document edits")
-        };
-        let mut text = file.text.clone();
-        let mut edits: Vec<TextEdit> = docs
-            .into_iter()
-            .flat_map(|d| d.edits)
-            .map(|e| match e {
-                tower_lsp::lsp_types::OneOf::Left(e) => e,
-                tower_lsp::lsp_types::OneOf::Right(e) => e.text_edit,
-            })
-            .collect();
-        // Apply back to front, so earlier offsets stay valid.
-        edits.sort_by_key(|e| std::cmp::Reverse((e.range.start.line, e.range.start.character)));
-        for e in edits {
-            let at = |p: tower_lsp::lsp_types::Position| {
-                bynk_lsp::position::position_to_offset(&text, p).expect("a position")
+    quick_fixes(&file.text, std::slice::from_ref(d), requested, &uri, None)
+        .into_iter()
+        .map(|a| {
+            let CodeActionOrCommand::CodeAction(a) = a else {
+                panic!("a code action")
             };
-            let (from, to) = (at(e.range.start), at(e.range.end));
-            text.replace_range(from..to, &e.new_text);
-        }
-        (a.title, text)
-    })
-    .collect()
+            let Some(DocumentChanges::Edits(docs)) = a.edit.unwrap().document_changes else {
+                panic!("document edits")
+            };
+            let mut text = file.text.clone();
+            let mut edits: Vec<TextEdit> = docs
+                .into_iter()
+                .flat_map(|d| d.edits)
+                .map(|e| match e {
+                    tower_lsp::lsp_types::OneOf::Left(e) => e,
+                    tower_lsp::lsp_types::OneOf::Right(e) => e.text_edit,
+                })
+                .collect();
+            // Apply back to front, so earlier offsets stay valid.
+            edits.sort_by_key(|e| std::cmp::Reverse((e.range.start.line, e.range.start.character)));
+            for e in edits {
+                let at = |p: tower_lsp::lsp_types::Position| {
+                    bynk_lsp::position::position_to_offset(&text, p).expect("a position")
+                };
+                let (from, to) = (at(e.range.start), at(e.range.end));
+                text.replace_range(from..to, &e.new_text);
+            }
+            (a.title, text)
+        })
+        .collect()
 }
 
 #[test]
@@ -91,9 +81,7 @@ fn an_unsafe_literal_is_offered_as_an_html_fragment() {
     assert_eq!(fixes.len(), 1, "{fixes:?}");
     assert_eq!(fixes[0].0, "write the literal as `html\"…\"`");
     assert!(
-        fixes[0]
-            .1
-            .contains("html\"<p class=\\\"ok\\\">Saved</p>\""),
+        fixes[0].1.contains("html\"<p class=\\\"ok\\\">Saved</p>\""),
         "{}",
         fixes[0].1
     );
