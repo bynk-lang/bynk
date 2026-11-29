@@ -1321,6 +1321,10 @@ fn option_sample(option: &str) -> &'static str {
         firstparty::CONTAINER_INSTANCE_TYPE_OPTION => "\"lite\"",
         firstparty::CONTAINER_FORWARD_OPTION => "[\"API_KEY\"]",
         firstparty::CONTAINER_INSTANCES_OPTION => "by: TenantId",
+        firstparty::UPSTREAM_FORWARD_HEADERS_OPTION => "[\"cookie\"]",
+        firstparty::UPSTREAM_FORWARDED_FOR_OPTION => "false",
+        firstparty::UPSTREAM_PROPAGATE_TRACE_OPTION
+        | firstparty::UPSTREAM_RESPONSE_COOKIES_OPTION => "true",
         _ => "\"legacy-billing\"",
     }
 }
@@ -1480,6 +1484,47 @@ fn type_option_value(
     Some(crate::symbols::OptionValue::Type(id.name.clone()))
 }
 
+/// Whether a list option's entries are ones a `base` instance can use: a `Container`'s
+/// `@forward` names Worker secrets (#3477), an `Upstream`'s `@forwardHeaders` names credential
+/// headers (#3752, D14), a `Vectorize`'s `@indexed` entries are metadata indexes (#3479), and any
+/// other kind's are addresses, checked as the platform will see them (#3302).
+fn list_option_ok(
+    base: &str,
+    items: &[String],
+    ann: &bynk_syntax::ast::Annotation,
+    path: &Path,
+    errors: &mut ErrorSink,
+) -> bool {
+    match base {
+        "Container" => container_forward_ok(items, ann, path, errors),
+        "Upstream" => crate::http_pass_through::forward_headers_ok(items, ann, path, errors),
+        "Vectorize" => vectorize_indexed_ok(items, ann, path, errors),
+        _ => email_list_ok(items, base, ann, path, errors),
+    }
+}
+
+/// #3752 (D14, D18): a `Bool` option's value, `@forwardedFor(false)`; `invalid` builds the
+/// option's error.
+fn bool_option_value(
+    kind: &ExprKind,
+    option: &str,
+    span: bynk_syntax::span::Span,
+    invalid: impl Fn(bynk_syntax::span::Span, String) -> CompileError,
+    path: &Path,
+    errors: &mut ErrorSink,
+) -> Option<crate::symbols::OptionValue> {
+    match kind {
+        ExprKind::BoolLit(b) => Some(crate::symbols::OptionValue::Bool(*b)),
+        _ => {
+            errors.push_for(
+                Some(path),
+                invalid(span, format!("`@{option}` takes `true` or `false`")),
+            );
+            None
+        }
+    }
+}
+
 /// Interop I5 (#1972): the value of one instance option: one positional
 /// literal of the option's kind (P3, #2342). `@worker("name")` names a Worker,
 /// so it must be a Worker name as Cloudflare takes one: lowercase letters,
@@ -1625,6 +1670,9 @@ fn instance_option_value(
             );
             return None;
         }
+        (firstparty::OptionKind::Bool, kind) => {
+            bool_option_value(kind, option, arg.span, invalid, path, errors)?
+        }
         // #3752: an `Upstream`'s `@timeout`, a positive whole number of seconds.
         (firstparty::OptionKind::Duration, kind) if base == "Upstream" => OptionValue::Seconds(
             crate::http_pass_through::upstream_timeout(kind, option, arg.span, path, errors)?,
@@ -1658,19 +1706,7 @@ fn instance_option_value(
         }
     };
     if let OptionValue::List(items) = &value {
-        // #3477: a `Container`'s `@forward` names Worker secrets.
-        if base == "Container" {
-            return container_forward_ok(items, ann, path, errors).then_some(value);
-        }
-        // #3479: a `Vectorize`'s `@indexed` entries are metadata indexes.
-        if base == "Vectorize" {
-            return vectorize_indexed_ok(items, ann, path, errors).then_some(value);
-        }
-        // Every address is checked as the platform will see it (#3302).
-        if !email_list_ok(items, base, ann, path, errors) {
-            return None;
-        }
-        return Some(value);
+        return list_option_ok(base, items, ann, path, errors).then_some(value);
     }
     let OptionValue::Str(text) = &value else {
         return Some(value);

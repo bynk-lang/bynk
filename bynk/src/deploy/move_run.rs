@@ -18,11 +18,12 @@ use super::edge_slots::record_edge_slots;
 use bynk_emit::emitter::workers_moves::{CANCEL_CONFIG, COMMIT_CONFIG, RECEIVE_CONFIG};
 use bynk_project::worker_moves::{Incoming, MoveVariants, Outgoing};
 
-use super::agent_move::{AGENT_MOVE_REFUSED, MOVE_OPEN, Placed};
+use super::agent_move::{AGENT_MOVE_REFUSED, AgentMove, MOVE_OPEN, Placed, record_fresh_moves};
 use super::facts::{self, Facts, Transfer};
 use super::ledger::{AgentMoveEntry, AgentMoveRecord, DeployLock};
 use super::move_apply::{
-    MovePusher, MoveRun, MoveStop, Phase, PhasePush, fresh_move_id, now_rfc3339,
+    MovePusher, MoveRun, MoveStop, Phase, PhasePush, commit_may_have_landed, fresh_move_id,
+    now_rfc3339, step_name,
 };
 use super::move_sets::{MoveSet, Step};
 use super::*;
@@ -92,6 +93,9 @@ pub(crate) fn variants(
 /// The pushes of a run's move set: each Worker's prepared push, with a phase's config and facts.
 pub(crate) struct LivePusher<'a> {
     pub(crate) api: &'a crate::cloudflare::Account<'a>,
+    /// #4098: how a new receiver's first push waits for its Worker to be visible before the
+    /// triggers of a forgiven upload, as a first deploy does (the run's own pacing).
+    pub(crate) visibility: crate::deploy::vectorize::Pacing,
     pub(crate) environment: &'a str,
     pub(crate) wrangler_args: &'a [String],
     pub(crate) workers_dir: &'a Path,
@@ -103,6 +107,10 @@ pub(crate) struct LivePusher<'a> {
     pub(crate) outgoing: BTreeMap<String, BTreeMap<String, String>>,
     pub(crate) groups: &'a GroupNames,
     pub(crate) resources: &'a BTreeMap<String, Resources>,
+    /// The run's options and its accepted-fresh moves (`--accept-fresh-agent`), so a set Worker
+    /// that receives one records it on its source as an ordinary push does (`apply_one`).
+    pub(crate) opts: &'a DeployOptions,
+    pub(crate) moves: &'a [AgentMove],
 }
 
 impl LivePusher<'_> {
@@ -164,8 +172,14 @@ impl MovePusher for LivePusher<'_> {
         } else {
             None
         };
-        let pushed = push(
+        // `push` reads only the account and the visibility wait from its tools.
+        let tools = Tools {
             api,
+            project_root: self.workers_dir,
+            visibility: self.visibility,
+        };
+        let pushed = push(
+            tools,
             &dir,
             worker,
             &args,
@@ -193,6 +207,7 @@ impl MovePusher for LivePusher<'_> {
                 match self.resources.get(worker) {
                     Some(declared) if self.prepared.contains_key(worker) => {
                         record_worker(lock, environment, self, worker, declared);
+                        record_fresh_moves(lock, self.opts, worker, self.moves);
                     }
                     // A dissolved source keeps no member: its contexts are the receivers' now.
                     _ => lock.record_members(environment, worker, &[]),
@@ -201,6 +216,9 @@ impl MovePusher for LivePusher<'_> {
             Phase::GoLive => {
                 if let Some(declared) = self.resources.get(worker) {
                     record_worker(lock, environment, self, worker, declared);
+                    // #3565 (slice 6b): a context accepted fresh into this receiver leaves its
+                    // old data on its source, which must not read as an empty orphan.
+                    record_fresh_moves(lock, self.opts, worker, self.moves);
                 }
             }
             // A new receiver is on the account from its phase 1 on: a resume must not take it for
@@ -283,19 +301,49 @@ fn entries(set: &MoveSet) -> Vec<AgentMoveEntry> {
         .collect()
 }
 
-/// Say why the move stopped, and the code the run exits with.
-pub(crate) fn report(stop: &MoveStop) -> ExitCode {
+/// The exit byte of a run a Ctrl-C stopped mid-move, the shell's `128 + SIGINT`: a paused move
+/// is never a success to a script or CI.
+pub(crate) const INTERRUPTED_EXIT: u8 = 130;
+
+/// Say why the move stopped, and each move it leaves under way in `lock` with how to go on, and
+/// the code the run exits with: never success, since the move is not done.
+pub(crate) fn report(stop: &MoveStop, lock: &DeployLock, environment: &str) -> ExitCode {
     for refusal in &stop.refusals {
         emsg!("bynk: error: {}", refusal.line());
     }
     for failure in &stop.failures {
         emsg!("bynk: error: {}", failure.message);
     }
+    for line in paused_lines(lock, environment) {
+        colour::eprint(&format!("{line}\n"));
+    }
     match stop.failures.first() {
         Some(f) => ExitCode::from(f.code),
         None if !stop.refusals.is_empty() => ExitCode::FAILURE,
-        None => ExitCode::SUCCESS,
+        None if stop.interrupted => ExitCode::from(INTERRUPTED_EXIT),
+        None => ExitCode::FAILURE,
     }
+}
+
+/// One line for each move under way in `environment`: where it stopped and how to go on.
+pub(crate) fn paused_lines(lock: &DeployLock, environment: &str) -> Vec<String> {
+    lock.open_moves(environment)
+        .iter()
+        .map(|r| {
+            let cancel = match r.moves.first() {
+                Some(m) if !commit_may_have_landed(r) => format!(
+                    " (or `bynk deploy --cancel-move {}` to cancel it)",
+                    m.context
+                ),
+                _ => String::new(),
+            };
+            format!(
+                "bynk: the move `{}` stopped at step `{}`; run `bynk deploy` to resume it{cancel}",
+                r.move_id,
+                step_name(r.step)
+            )
+        })
+        .collect()
 }
 
 /// Prepare each Worker of `set` the build has (§3.2), before the move takes its baselines. A
@@ -455,6 +503,7 @@ fn live_pusher<'a>(
         api: apply
             .move_api
             .expect("a run that moves agents pushes through the account"),
+        visibility: apply.tools.visibility,
         environment,
         wrangler_args: &apply.opts.wrangler_args,
         workers_dir: apply.workers_dir,
@@ -463,6 +512,8 @@ fn live_pusher<'a>(
         outgoing,
         groups: apply.groups,
         resources: apply.resources,
+        opts: apply.opts,
+        moves: apply.moves,
     }
 }
 
@@ -474,6 +525,7 @@ pub(crate) fn cancel_set(
     placed: &Placed,
     n: usize,
 ) -> Result<(), ExitCode> {
+    let environment = apply.opts.environment.as_str();
     let set = &placed.sets[n];
     let move_id = placed.resumes[n]
         .as_ref()
@@ -490,16 +542,17 @@ pub(crate) fn cancel_set(
         &mut resolved,
         (Some(&receivers), true),
     )
-    .map_err(|stop| report(&stop))?;
+    .map_err(|stop| report(&stop, writer.lock(), environment))?;
     let pusher = live_pusher(apply, set, prepared, &[]);
     let run = MoveRun {
-        environment: apply.opts.environment.as_str(),
+        environment,
         account: apply
             .move_account
             .expect("a run that moves agents reads the account"),
         pusher: &pusher,
     };
-    run.cancel(writer, &move_id).map_err(|stop| report(&stop))
+    run.cancel(writer, &move_id)
+        .map_err(|stop| report(&stop, writer.lock(), environment))
 }
 
 /// [`apply_plan`] for a run with move sets: each step of `placed` in turn.
@@ -535,7 +588,7 @@ pub(crate) fn apply_placed(
                     resolved,
                     (None, false),
                 )
-                .map_err(|stop| report(&stop))?;
+                .map_err(|stop| report(&stop, writer.lock(), environment))?;
                 let committed: Vec<String> = resumes
                     .and_then(|r| {
                         writer
@@ -551,7 +604,11 @@ pub(crate) fn apply_placed(
                     Some(r) => r.move_id.clone(),
                     None => {
                         let id = fresh_move_id().map_err(|e| {
-                            report(&MoveStop::from_failure(DeployFailure::driver(e)))
+                            report(
+                                &MoveStop::from_failure(DeployFailure::driver(e)),
+                                writer.lock(),
+                                environment,
+                            )
                         })?;
                         let run = MoveRun {
                             environment,
@@ -559,7 +616,7 @@ pub(crate) fn apply_placed(
                             pusher: &pusher,
                         };
                         run.open(writer, entries(set), &id, &now_rfc3339())
-                            .map_err(|stop| report(&stop))?;
+                            .map_err(|stop| report(&stop, writer.lock(), environment))?;
                         id
                     }
                 };
@@ -569,7 +626,7 @@ pub(crate) fn apply_placed(
                     pusher: &pusher,
                 };
                 run.receive(writer, &move_id)
-                    .map_err(|stop| report(&stop))?;
+                    .map_err(|stop| report(&stop, writer.lock(), environment))?;
                 pushers.insert(*n, (move_id, pusher));
             }
             Step::Commit(n) => {
@@ -581,7 +638,8 @@ pub(crate) fn apply_placed(
                     account,
                     pusher,
                 };
-                run.commit(writer, move_id).map_err(|stop| report(&stop))?;
+                run.commit(writer, move_id)
+                    .map_err(|stop| report(&stop, writer.lock(), environment))?;
             }
         }
     }
@@ -687,6 +745,9 @@ mod tests {
         let resources = BTreeMap::new();
         let pusher = LivePusher {
             api: &api,
+            // No first upload is forgiven without a REST token, so nothing waits here; and if
+            // one ever is, the test looks once instead of sleeping.
+            visibility: crate::deploy::visible::NO_WAIT,
             environment: "default",
             wrangler_args: &[],
             workers_dir: &dir,
@@ -704,6 +765,8 @@ mod tests {
             outgoing: BTreeMap::new(),
             groups: &groups,
             resources: &resources,
+            opts: &DeployOptions::default(),
+            moves: &[],
         };
         let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
         assert!(!lock.is_deployed("default", "core"));
@@ -759,6 +822,9 @@ mod tests {
         )]);
         let pusher = LivePusher {
             api: &api,
+            // No first upload is forgiven without a REST token, so nothing waits here; and if
+            // one ever is, the test looks once instead of sleeping.
+            visibility: crate::deploy::visible::NO_WAIT,
             environment: "default",
             wrangler_args: &[],
             workers_dir: &dir,
@@ -767,6 +833,8 @@ mod tests {
             outgoing: BTreeMap::new(),
             groups: &groups,
             resources: &resources,
+            opts: &DeployOptions::default(),
+            moves: &[],
         };
         for (phase, config, live) in [
             (Phase::Receive, "wrangler.receive.toml", false),

@@ -1,0 +1,5 @@
+context demo
+
+consumes bynk { Upstream }
+
+capability Pages = Upstream @origin("https://upstream.example") @forwardHeaders(["x-api-key"])

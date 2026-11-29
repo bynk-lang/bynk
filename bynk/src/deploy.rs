@@ -78,6 +78,7 @@ mod revert;
 mod secrets;
 mod senders;
 mod vectorize;
+mod visible;
 
 use agent_move::*;
 use apply::*;
@@ -99,8 +100,8 @@ use vectorize::*;
 // External facade: the paths `main.rs` and `dev.rs` already use must keep
 // resolving exactly as they did before the split.
 pub use ledger::{materialise_deploy_state, materialise_mtls_for_dev};
-pub(crate) use plan::conflicting_env_passthrough;
 pub use plan::{DeployFormat, DeployOptions, run};
+pub(crate) use plan::{FREE_PLAN_EVENT_LIMIT, conflicting_env_passthrough};
 pub use revert::{RevertOptions, revert};
 // State-migrations S4 (#2259): `bynk migrate sweep` names deployed Workers as
 // `deploy` does, and mints its run's key as an edge key is minted.
@@ -192,6 +193,8 @@ mod apply_tests;
 // wrangler that cannot start.
 #[cfg(all(test, unix))]
 mod messages_tests;
+#[cfg(test)]
+mod move_e2e_tests;
 #[cfg(test)]
 mod snapshot_tests;
 #[cfg(test)]
@@ -565,6 +568,45 @@ mod tests {
         out.push_str(&plan_report(&staging, DeployFormat::Short));
         out.push_str("\n# --format json, the same plan under --env staging\n");
         out.push_str(&plan_report(&staging, DeployFormat::Json));
+
+        // #3898 (3c): a two-context project whose `shop-ledger` subscribes to `shop-order`'s
+        // event: its event queue and event dead-letter queue are event delivery's lines, made in
+        // `default` under their own names and in `staging` with the hash kept and the slug cut
+        // to fit. The publisher sends nothing to them before slice 4.
+        let ev = bynk_project::environment::event_queue_name("default", "shop.ledger", "OnPlaced")
+            .expect("fits");
+        let dl = bynk_project::environment::event_dead_letter_queue_name(
+            "default",
+            "shop.ledger",
+            "OnPlaced",
+        )
+        .expect("fits");
+        let subscribed = project(vec![
+            (
+                "shop-ledger",
+                Resources::default().event_queues(&[&dl, &ev]),
+            ),
+            ("shop-order", Resources::default()),
+        ]);
+        let subscribed_order = names(&["shop-ledger", "shop-order"]);
+        for environment in ["default", "staging"] {
+            out.push_str(&format!(
+                "\n# #3898: a subscriber's event queues, first deploy, --env {environment}\n"
+            ));
+            let plan = derive_plan(
+                &subscribed_order,
+                &subscribed,
+                &DeployLock::default(),
+                &SecretSource::default(),
+                false,
+                environment,
+            );
+            out.push_str(&plan_report(&plan, DeployFormat::Short));
+            out.push_str(&format!(
+                "\n# --format json, the same plan under --env {environment}\n"
+            ));
+            out.push_str(&plan_report(&plan, DeployFormat::Json));
+        }
 
         // #2037: the bare `KV`'s title, first deploy, default and staging. An
         // account holds one namespace per title, so staging's is qualified

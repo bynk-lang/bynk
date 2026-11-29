@@ -2887,6 +2887,11 @@ agent Cart {
         example: "type Signup = { email: String }\n\n@form(contentType: \"application/x-www-form-urlencoded\")    // ✗ `@form` takes no argument\non POST(\"/signup\") (body: Signup) -> Effect[HttpResult[()]] by v: Visitor { … }\n\n@form    // ✓\non POST(\"/signup\") (body: Signup) -> Effect[HttpResult[()]] by v: Visitor { … }",
     },
     Explain {
+        code: "bynk.http.forward_consumed_credential",
+        blurb: "A route's actor consumes its credential at the seam: the router verifies a `Bearer`, `Oidc` or `ApiKey` actor's `authorization` and hides it from the handler, and so from `Upstream.forward`, which forwards only what the handler sees. An instance that names that header in `@forwardHeaders` would never forward it, and the route would behave as if it didn't ask. An actor sum consumes what any of its members reads. Forward through an instance that doesn't name the header, or guard the route with an actor that reads another.",
+        example: "capability Pages = Upstream @origin(\"https://upstream.example\") @forwardHeaders([\"authorization\"])\non ANY(\"/blog/*path\") (path: String, request: InboundRequest) -> Effect[PassThrough] by u: User given Pages {   // ✗ `User` consumes `authorization`\n\ncapability Pages = Upstream @origin(\"https://upstream.example\")   // ✓",
+    },
+    Explain {
         code: "bynk.http.handler_name_collision",
         blurb: "Each HTTP handler becomes a method on its service, named from its method and route: `http_GET`, then one part per segment, `Param_id` for `:id` and `Rest_key` for `*key`, with every character outside `A-Z`, `a-z` and `0-9` written `_`. That spelling is not one-to-one, so two routes can share a name (`/a-b`, `/a_b` and `/a/b` all give `http_GET_a_b`), and one handler would then answer both paths. Every service of a context is composed into one object, so the names are the context's, and the second such route in a context is refused, whichever services the two are in. Spell one route differently.",
         example: "on GET(\"/a-b\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/a_b\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✗ both are `http_GET_a_b`\n\non GET(\"/a-b\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/ab\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
@@ -5104,6 +5109,22 @@ bynk deploy   # fix forward",
 bynk deploy   # redeploy forward",
     },
     Explain {
+        code: "bynk.revert.move_open",
+        blurb: "An agent move is under way in this environment, and this Worker is one of its sources or receivers. Its live version is a phase of the move, and Cloudflare cannot roll a Durable Object class back across a transfer, so `bynk revert` refuses it before reading the account. Other Workers of the project are judged as usual. Finish the move with `bynk deploy`, or cancel it with `--cancel-move <context>` while no commit may have landed; to undo a move that has finished, move the context back with `--move-agent`.",
+        example: "bynk revert --dry-run\n\
+\x20\x20move      core  refused: agent move `3f9c2a71` (shop.orders) is under way at step `committing`\n\
+\n\
+bynk deploy   # finish the move first",
+    },
+    Explain {
+        code: "bynk.revert.move_version",
+        blurb: "A version from the middle of an agent move, a receiver expecting a transfer, a source's commit or a cancelled receiver, is not a state to roll back to or from. Its deploy facts carry the move's `transfer`. Rolling a source back across its commit would point its old code at the receiver's data and leave an empty namespace behind, so no `--accept-*` flag overrides this refusal. A live version is one after a move finishes (its source is not pushed after the commit) or is cancelled, as well as when it was abandoned: deploy forward, or, if the move is under way in another checkout, finish it there. A receiver's go-live version is after the move and is judged as usual. To undo a finished move, move the context back with `--move-agent`.",
+        example: "bynk revert --dry-run --worker core\n\
+\x20\x20move      core  refused: the target is the phase 1 (receive) version of agent move `3f9c2a71`\n\
+\n\
+bynk deploy --move-agent shop.orders   # undo a move by moving back",
+    },
+    Explain {
         code: "bynk.revert.secret_changed",
         blurb: "A rollback can restore the old value of a secret that was rotated after the target was live, and its peers no longer accept that value. `bynk revert` counts the secret changes between the target and now and refuses if there are any. After a `bynk migrate sweep`, whose two changes touch only its own temporary key, pass `--accept-secret-changes`. A secret rotated before the release you are leaving is kept and does not count.",
         example: "bynk revert --dry-run\n\
@@ -5664,30 +5685,13 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
                 it has no public route, and a `system` case can only send requests \
                 through the Worker's front door. So `svc.call(…)` is refused in \
                 one. Call it at `unit` or `integration`, or drive an http route \
-                that reaches it. For the event equivalent, see \
-                `bynk.test.event_needs_in_process`.",
+                that reaches it.",
         example: "// demo/api.bynk\n\
                   service save { … }\n\n\
                   // tests/api.test.bynk\n\
                   case \"a key is measured\" as system {   // ✗ `save` has no public route\n\
                   case \"a key is measured\" {             // ✓\n\
                   \x20\x20\x20\x20let n <- save.call(\"abc\")\n\
-                  }",
-    },
-    Explain {
-        code: "bynk.test.event_needs_in_process",
-        blurb: "`svc.event(e)` hands an event straight to a subscriber. At \
-                `system`, an event reaches a subscriber only through its \
-                publisher's fan-out across the deployed Workers, so there is no \
-                direct delivery to make. Drive the handler that publishes the \
-                event, or deliver the event at `unit` or `integration`. For the \
-                `on call` equivalent, see `bynk.test.call_needs_in_process`.",
-        example: "// shop/ledger.bynk\n\
-                  service OnPlaced from Events(Placed) { … }\n\n\
-                  // tests/ledger.test.bynk\n\
-                  case \"a placed order is booked\" as system {   // ✗ no direct delivery at `system`\n\
-                  case \"a placed order is booked\" {             // ✓\n\
-                  \x20\x20\x20\x20let _ <- OnPlaced.event(Placed { id: \"o1\" })\n\
                   }",
     },
     Explain {
@@ -7287,6 +7291,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "type Shape =\n  | Circle(radius: Int)\n  | Dot\n\nfn make() -> Shape {\n    Circle(\"big\")    // ✗ `radius` is an `Int`\n}\n\nfn make() -> Shape {\n    Circle(10)    // ✓\n}",
     },
     Explain {
+        code: "bynk.types.wire_name_shadowed",
+        blurb: "An enum has a built-in `wireName()` method and `fromWireName(text)` static, which read the wire names the codecs read (`@name` included), so they always agree with the codecs. A type that declares its own `wireName` method or `fromWireName` static keeps it: the built-in answers only where the type declares none, so no program that compiled before changes meaning. This is a warning, not an error, because the declaration is legal, but the one the type declares answers whatever its body says, which can drift from the codec the way a hand-written `match` does. Keep it if that is what you want, or rename it to get the built-in.",
+        example: "type Status = enum { @name(\"open\") Open, Closed }\n\nfn Status.wireName(self) -> String {   // ⚠ hides the built-in `wireName`\n    match self {\n        Open => \"Open\"           // the codec says \"open\"\n        Closed => \"Closed\"\n    }\n}",
+    },
+    Explain {
         code: "bynk.uses.ambiguous_name",
         blurb: "A unit that `uses` a commons gets what it declares (types, functions, constants, assets \
                 and embeds) in scope under their own names. Two commons it uses may declare the same \
@@ -7705,6 +7714,14 @@ pub const RETIRED: &[Retired] = &[
         why: "Every body-taking route now has a default 1 MiB body cap (#3921), so a multipart body can no longer be unbounded.",
         replacement: Some(
             "the default body cap (#3921), reported as `bynk.http.body_cap_defaulted`",
+        ),
+    },
+    Retired {
+        code: "bynk.test.event_needs_in_process",
+        last_release: "0.661.1",
+        why: "A `system` case may now deliver an event with `svc.event(e)` (#3898): it is sent, signed as the event's owner, through the subscriber Worker's event queue entry.",
+        replacement: Some(
+            "`svc.event(e)` in a `system` case, which drives the subscriber's `queue` entry",
         ),
     },
     Retired {
@@ -9751,6 +9768,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.http.form_unknown_arg",
         "A `@form` annotation is given an argument; it takes none.",
     ),
+    d(
+        "bynk.http.forward_consumed_credential",
+        "A pass-through route is given an `Upstream` instance whose `@forwardHeaders` names a credential header the route's actor consumes (`authorization` for a `Bearer`, `Oidc` or `ApiKey` actor, in a lone actor or any member of a sum); the router hides it, so it is never forwarded.",
+    ),
     dg(
         "bynk.http.handler_name_collision",
         "Two HTTP handlers of a context would be emitted under one method name (`/a-b` and `/a_b` are both `http_GET_a_b`).",
@@ -11225,6 +11246,14 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "`bynk revert` refused because a `[deploy.workers.<key>]` group's target version held other contexts than the live one (a context moved into or out of the group since, or the version predates groups), so a rollback would take a member's code out of the Worker.",
     ),
     d(
+        "bynk.revert.move_open",
+        "`bynk revert` refused because the Worker is a source or receiver of an agent move under way in this environment; finish the move with `bynk deploy`, or cancel it with `--cancel-move` before any commit may have landed.",
+    ),
+    d(
+        "bynk.revert.move_version",
+        "`bynk revert` refused because the target, or the live version with no move under way in `bynk.deploy.lock`, is a version from the middle of an agent move (a receive, commit or cancel phase), as a source is after its move finishes; deploy forward. No `--accept-*` flag overrides it.",
+    ),
+    d(
         "bynk.revert.secret_changed",
         "`bynk revert` refused because a secret changed after the target was live, so the rollback could restore an old secret value that its peers no longer accept.",
     ),
@@ -11591,11 +11620,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["case"],
     ),
     dg(
-        "bynk.test.event_needs_in_process",
-        "A `system`-tier case delivers an event with `svc.event(e)`; at `system` an event reaches a subscriber only through its publisher's fan-out, so the case drives the emitting handler instead, or delivers the event at `unit` or `integration`.",
-        &["case"],
-    ),
-    dg(
         "bynk.test.event_not_subscribed",
         "A test body's `svc.event(e)` delivers an event the `from Events(E)` service does not subscribe to.",
         &["case"],
@@ -11742,7 +11766,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.test.remote_unsupported_queue",
-        "A `system` case delivers a queue message with `q.message(m)`, which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a queue consumer.",
+        "A `system` case delivers a queue message with `q.message(m)`, or an event with `svc.event(e)` (which travels through the subscriber's event queue), which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a queue consumer.",
         &["case"],
     ),
     dg(
@@ -12566,6 +12590,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.types.variant_payload_mismatch",
         "A variant payload has the wrong type.",
     ),
+    warn(d(
+        "bynk.types.wire_name_shadowed",
+        "An enum declares its own `wireName` method or `fromWireName` static, which hides the built-in that reads the codecs' wire names (warning, #4560).",
+    )),
     dg(
         "bynk.uses.ambiguous_name",
         "A bare name is declared by more than one commons a unit `uses` (type, function, constant, asset or embed); the qualified spellings are listed, and an alias or a braced list picks one.",

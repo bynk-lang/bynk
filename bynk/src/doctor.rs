@@ -183,6 +183,10 @@ pub fn diagnose(tb: &dyn Toolbox, ctx: &Context, opts: &DoctorOptions) -> Report
         if root.is_some_and(account::declares_account_resources) {
             rows.push(account::cloudflare_api_row(tb));
         }
+        // #3898 (D13): a project with event subscribers is told what Workers Free allows.
+        if root.is_some_and(account::declares_event_subscribers) {
+            rows.push(account::event_delivery_row());
+        }
         capabilities.push(capability(Capability::Deploy, rows));
     }
     if want(Capability::Editor) {

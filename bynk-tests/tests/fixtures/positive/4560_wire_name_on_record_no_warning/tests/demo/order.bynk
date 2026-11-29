@@ -1,0 +1,11 @@
+---
+#4560: a record's own `wireName` and `fromWireName` answer as declared, with no warning.
+---
+suite demo.order
+
+case "a record's own methods answer" {
+  expect Order { id: 7 }.wireName() == "order-7"
+  expect Order.fromWireName("order-1") == Some(Order { id: 1 })
+  expect Order.fromWireName("nope") == None
+  expect Dot.wireName() == "dot"
+}

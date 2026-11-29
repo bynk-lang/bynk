@@ -691,6 +691,7 @@ mod tests {
                         Path::new("/nonexistent"),
                     )),
                     project_root: Path::new("/nonexistent"),
+                    visibility: crate::deploy::visible::VISIBILITY_PACING,
                 },
             },
             &step,

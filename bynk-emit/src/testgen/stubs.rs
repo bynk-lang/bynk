@@ -1757,7 +1757,7 @@ fn upstream_double(name: &str, ns: &str, cap: &str) -> TsStmt {
         ])),
         ..TsParam::new(
             "config",
-            Some(TsType::named("{ origin: string; timeoutSecs: number }")),
+            Some(TsType::named("Parameters<typeof __upstreamDouble>[0]")),
         )
     }];
     let body = "  return __upstreamDouble(config, __NAME__) as never;\n"

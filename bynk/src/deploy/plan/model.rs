@@ -12,6 +12,7 @@ use crate::deploy::kind::PlanAiSearch;
 use crate::deploy::kind::PlanContainer;
 use crate::deploy::kind::PlanCx;
 use crate::deploy::kind::PlanD1;
+use crate::deploy::kind::PlanEventQueue;
 use crate::deploy::kind::PlanHyperdrive;
 use crate::deploy::kind::PlanKv;
 use crate::deploy::kind::PlanMtlsCertificate;
@@ -125,6 +126,10 @@ pub(crate) struct ContextPlan<'a> {
     /// One line per queue this context consumes or (P2, #2578) sends to, in
     /// name order.
     pub(crate) queues: Vec<PlanQueue>,
+    /// #3898 (3c): one line per event queue and event dead-letter queue of this context's
+    /// subscribing services, in name order: event delivery's, not the project's queues.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) event_queues: Vec<PlanEventQueue>,
     /// P3b (#2582): one line per Analytics Engine dataset the Worker writes
     /// to, in binding order. No action: the platform creates a dataset on its
     /// first write, and Bynk never deletes one.
@@ -938,19 +943,21 @@ impl<'a> Plan<'a> {
     /// #3494: [`Plan::checked_against`] the account, when
     /// `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` say which and allow
     /// it to be read; a plan with nothing to create asks nothing. Without them
-    /// the plan is the ledger's, and a note says so.
+    /// the plan is the ledger's, and a note says so. #3898 (3c): what the account's plan allows
+    /// for event delivery is noted here too ([`Plan::noting_free_plan_event_delivery`]).
     pub(crate) fn checked_against_account(self) -> Self {
-        let wanted = self.account_listings();
+        let this = self.noting_free_plan_event_delivery();
+        let wanted = this.account_listings();
         if wanted.is_empty() {
-            return self;
+            return this;
         }
         match super::on_account::RestListings::from_env() {
             Ok(listings) => {
                 let on = super::on_account::OnAccount::read(&wanted, &listings);
-                self.checked_against(&on)
+                this.checked_against(&on)
             }
             Err(why) => {
-                let mut plan = self;
+                let mut plan = this;
                 plan.account_notes.push(format!(
                     "bynk: note: `create` is what `bynk.deploy.lock` records, not checked against \
                      the account; {why}"
@@ -958,6 +965,16 @@ impl<'a> Plan<'a> {
                 plan
             }
         }
+    }
+
+    /// #3898 (3c, D9, D13): a project with event subscribers is told, once, what event delivery
+    /// costs on Workers Free. The plan cannot tell the account's plan yet (a follow-up), so the
+    /// note is stated for any such project, worded for Workers Free.
+    pub(crate) fn noting_free_plan_event_delivery(mut self) -> Self {
+        if self.contexts.iter().any(|c| !c.event_queues.is_empty()) {
+            self.account_notes.push(free_plan_event_note());
+        }
+        self
     }
 
     /// #4056 Decision E: before a recorded KV namespace is reused, the deploy reads the account's
@@ -1104,6 +1121,7 @@ pub(crate) fn derive_plan<'a>(
                     hyperdrive: Vec::new(),
                     ratelimits: Vec::new(),
                     queues: Vec::new(),
+                    event_queues: Vec::new(),
                     datasets: declared
                         .analytics_datasets
                         .iter()
@@ -1323,4 +1341,17 @@ pub(crate) fn kv_unchecked_note(why: &crate::cloudflare::CloudflareError) -> Str
         ),
         other => format!("bynk: note: the KV drift check was skipped: {skipped}; {other}"),
     }
+}
+
+/// #3898 (D9, D13): what the deploy plan and `bynk doctor` both say of event delivery's limits on
+/// Workers Free. The loss warning stays until live check L11 settles an event queue's retention
+/// on Free.
+pub(crate) const FREE_PLAN_EVENT_LIMIT: &str = "on Workers Free, event delivery is capped by the Queues allowance (10,000 operations a day) at about 3,300 deliveries a day; past it, sends fail and deliveries wait for 00:00 UTC, and an event queue's 24-hour retention on Free may then drop events";
+
+/// #3898: the deploy plan's note, [`FREE_PLAN_EVENT_LIMIT`] and what the deploy itself risks
+/// there: live check L6 decides whether Workers Free refuses the 14-day retention it asks for.
+pub(crate) fn free_plan_event_note() -> String {
+    format!(
+        "bynk: note: {FREE_PLAN_EVENT_LIMIT}, so production event workloads need Workers Paid; the deploy also creates every event queue with a 14-day message retention, which Workers Free may refuse, failing the deploy (live check L6 decides it)"
+    )
 }

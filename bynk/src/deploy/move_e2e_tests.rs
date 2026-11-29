@@ -1,0 +1,646 @@
+//! #3565 (agent-context moves, slice 4c): a whole `bynk deploy --move-agent`, end to end, with no
+//! account. The run is [`crate::deploy::run`] itself, from the build to the ledger. Two fakes stand
+//! in for Cloudflare:
+//!
+//! - **wrangler** is a shell script the run finds on its `PATH` (a fake [`Toolbox`]). It logs each
+//!   push, with its directory and arguments, and answers `whoami` and `secret list`.
+//! - **the REST API** is a local server ([`crate::cloudflare::rest::seam`], a test-only seam with
+//!   no production override). It answers the namespace listing, each Worker's deployments and each
+//!   version's deploy facts from the push log, as Cloudflare would: every push is a new deployment
+//!   whose version carries its facts, and a commit moves the class's namespace to its receiver
+//!   with the same id (S5).
+//!
+//! `shop.orders`, which hosts agent `Counter`, moves from its own Worker `shop-orders` (dissolved,
+//! so it commits through a stub) into group `core` (a first deploy).
+//!
+//! Unix: the fake wrangler is `sh`.
+#![cfg(unix)]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::probe::{SystemToolbox, Toolbox, Version};
+
+use super::facts::{FACTS_VAR, Facts};
+use super::ledger::{DeployLock, MoveStep, read_lock};
+
+/// The run's tools: the fake wrangler, and the machine's own everything else.
+struct Tools {
+    wrangler: PathBuf,
+}
+
+impl Toolbox for Tools {
+    fn on_path(&self, tool: &str) -> Option<PathBuf> {
+        if tool == "wrangler" {
+            Some(self.wrangler.clone())
+        } else {
+            SystemToolbox.on_path(tool)
+        }
+    }
+    fn in_dir(&self, _: &Path, _: &str) -> Option<PathBuf> {
+        None
+    }
+    fn version(&self, _: &Path) -> Option<Version> {
+        Some(Version {
+            major: 99,
+            minor: 0,
+            patch: 0,
+        })
+    }
+    fn npx_available(&self) -> bool {
+        false
+    }
+}
+
+const ORDERS: &str = "context shop.orders\n\nagent Counter {\n\tkey id: String\n\n\tstore count: Cell[Int]\n\n\ton call current() -> Effect[Int] {\n\t\tcount\n\t}\n}\n";
+
+/// One fake account and project: `root/proj`, the push log in `root/state`, and the script.
+struct Fixture {
+    root: PathBuf,
+    proj: PathBuf,
+    state: PathBuf,
+    wrangler: PathBuf,
+}
+
+impl Fixture {
+    fn new(label: &str) -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "bynk-move-e2e-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let (proj, state) = (root.join("proj"), root.join("state"));
+        std::fs::create_dir_all(proj.join("src/shop")).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(
+            proj.join("bynk.toml"),
+            "[project]\nname = \"moving\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n\n[deploy.workers.core]\ncontexts = [\"shop.orders\"]\n",
+        )
+        .unwrap();
+        std::fs::write(proj.join("src/shop/orders.bynk"), ORDERS).unwrap();
+        std::fs::write(
+            proj.join("bynk.deploy.lock"),
+            "version = 1\n\n[environments.default.workers.shop-orders]\ndeployed = true\ncontexts = [\"shop.orders\"]\nscript = \"shop-orders\"\n",
+        )
+        .unwrap();
+        let wrangler = root.join("wrangler");
+        std::fs::write(
+            &wrangler,
+            format!(
+                r#"#!/bin/sh
+state='{state}'
+case "$1" in
+  whoami) exit 0 ;;
+  # `secret put` reads the value from stdin: drain it, or bynk's write can find the pipe closed.
+  secret) if [ "$2" = put ]; then cat > /dev/null; fi; echo '[]'; exit 0 ;;
+  deploy)
+    {{ echo "@@ $PWD"; for a in "$@"; do echo "$a"; done; }} >> "$state/pushes"
+    case "$*" in *wrangler.commit.toml*)
+      if [ -f "$state/s6" ]; then cp "$state/s6" "$state/s6-fired"; fi
+      if [ -f "$state/interrupt-commit" ]; then rm "$state/interrupt-commit"; kill -INT $$; fi
+    esac
+    exit 0 ;;
+  *) echo "$*" >> "$state/other"; exit 0 ;;
+esac
+"#,
+                state = state.display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&wrangler, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Fixture {
+            root,
+            proj,
+            state,
+            wrangler,
+        }
+    }
+
+    /// Arrange that the next commit push is cut short by a Ctrl-C once it has landed.
+    fn interrupt_next_commit(&self) {
+        std::fs::write(self.state.join("interrupt-commit"), "").unwrap();
+    }
+
+    /// Arrange that once the commit lands, the listing does not show it: with `Broken::Id`, the
+    /// receiver's namespace for the class is a new one (the recorded namespace is gone, as a phase 3
+    /// pushed early would leave it); with `Broken::Script`, the namespace is still the source's.
+    fn break_the_commit(&self, how: Broken) {
+        let how = match how {
+            Broken::Id => "id",
+            Broken::Script => "script",
+        };
+        std::fs::write(self.state.join("s6"), how).unwrap();
+    }
+
+    /// Each push, as `script config`, in order.
+    fn pushes(&self) -> Vec<String> {
+        pushes(&self.state)
+            .into_iter()
+            .map(|p| format!("{} {}", p.script, p.config))
+            .collect()
+    }
+
+    fn lock(&self) -> DeployLock {
+        read_lock(&self.proj.join("bynk.deploy.lock")).unwrap()
+    }
+
+    fn lock_text(&self) -> String {
+        std::fs::read_to_string(self.proj.join("bynk.deploy.lock")).unwrap()
+    }
+
+    /// `bynk deploy --yes` (with `--move-agent shop.orders` when `named`), against the fakes.
+    fn deploy(&self, named: bool) -> ExitCode {
+        self.deploy_with(named, &[])
+    }
+
+    /// [`Self::deploy`], accepting each of `fresh` with `--accept-fresh-agent`.
+    fn deploy_with(&self, named: bool, fresh: &[&str]) -> ExitCode {
+        let server = Server::start(self.state.clone());
+        let opts = super::DeployOptions {
+            environment: "default".into(),
+            yes: true,
+            no_install: true,
+            move_agent: if named {
+                vec!["shop.orders".into()]
+            } else {
+                Vec::new()
+            },
+            accept_fresh_agent: fresh.iter().map(|c| c.to_string()).collect(),
+            ..super::DeployOptions::default()
+        };
+        let tools = Tools {
+            wrangler: self.wrangler.clone(),
+        };
+        // The interrupted commit needs SIGINT at its default in the fake wrangler, and a child
+        // inherits an ignored SIGINT (a test binary started in the background has one). So the
+        // run holds the lock of the tests that change this process's signals, from the default.
+        let _signals = crate::stop::TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::stop::reset();
+        let code = crate::cloudflare::rest::seam::with(server.base.clone(), || {
+            super::run(&tools, &self.proj, (18, 0), &opts)
+        });
+        crate::stop::reset();
+        let unexpected = server.stop();
+        assert!(
+            unexpected.is_empty(),
+            "unexpected REST calls: {unexpected:?}"
+        );
+        // Every wrangler call the run makes is one the fake knows: a call the move should not
+        // make (a trigger, a secret, a rollback) fails the test rather than passing unseen.
+        let other = std::fs::read_to_string(self.state.join("other")).unwrap_or_default();
+        assert!(other.is_empty(), "unexpected wrangler calls:\n{other}");
+        code
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// One logged push.
+struct Push {
+    script: String,
+    config: String,
+    facts: Option<String>,
+}
+
+fn pushes(state: &Path) -> Vec<Push> {
+    let log = std::fs::read_to_string(state.join("pushes")).unwrap_or_default();
+    let mut out = Vec::new();
+    for entry in log.split("@@ ").filter(|e| !e.trim().is_empty()) {
+        let mut lines = entry.lines();
+        let dir = lines.next().unwrap_or_default();
+        let args: Vec<&str> = lines.collect();
+        let script = Path::new(dir)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let config = args
+            .iter()
+            .position(|a| *a == "--config")
+            .and_then(|i| args.get(i + 1))
+            .map_or("wrangler.toml", |c| c)
+            .to_string();
+        let facts = args
+            .iter()
+            .find_map(|a| a.strip_prefix(&format!("{FACTS_VAR}:")))
+            .map(str::to_string);
+        out.push(Push {
+            script,
+            config,
+            facts,
+        });
+    }
+    out
+}
+
+/// What the fake account holds, worked out from the push log.
+struct Account {
+    /// Script → (deployment id, version id, facts), newest first.
+    deployments: std::collections::BTreeMap<String, Vec<(String, String, Option<String>)>>,
+    /// (id, script, class).
+    namespaces: Vec<(String, String, String)>,
+}
+
+fn account(state: &Path) -> Account {
+    // The script `Counter` starts on: `shop-orders`, unless the fixture names another.
+    let source = std::fs::read_to_string(state.join("source"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|_| "shop-orders".to_string());
+    let mut deployments = std::collections::BTreeMap::new();
+    deployments.insert(
+        source.clone(),
+        vec![("d0".to_string(), "v0".to_string(), None)],
+    );
+    let mut namespaces = vec![("ns-counter".to_string(), source, "Counter".to_string())];
+    for (n, push) in pushes(state).into_iter().enumerate() {
+        let (id, version) = (format!("d{}", n + 1), format!("v{}", n + 1));
+        deployments
+            .entry(push.script.clone())
+            .or_insert_with(Vec::new)
+            .insert(0, (id, version, push.facts.clone()));
+        let transfer = push
+            .facts
+            .as_deref()
+            .and_then(Facts::decode)
+            .and_then(|f| f.transfer);
+        if let Some(t) = transfer.filter(|t| t.phase == 2) {
+            for (class, to) in &t.transferred {
+                for ns in namespaces.iter_mut().filter(|ns| &ns.2 == class) {
+                    ns.1 = to.clone();
+                }
+            }
+        }
+    }
+    match std::fs::read_to_string(state.join("s6-fired")).as_deref() {
+        Ok("id") => {
+            namespaces = vec![(
+                "ns-empty".to_string(),
+                "core".to_string(),
+                "Counter".to_string(),
+            )];
+        }
+        Ok("script") => {
+            namespaces = vec![(
+                "ns-counter".to_string(),
+                "shop-orders".to_string(),
+                "Counter".to_string(),
+            )];
+        }
+        _ => {}
+    }
+    Account {
+        deployments,
+        namespaces,
+    }
+}
+
+/// The local fake REST API, answering from the push log until stopped.
+struct Server {
+    base: String,
+    stop: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<Vec<String>>,
+}
+
+impl Server {
+    fn start(state: PathBuf) -> Self {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let thread = std::thread::spawn(move || {
+            let mut unexpected = Vec::new();
+            while !stopping.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
+                        if let Some(path) = answer(stream, &state) {
+                            unexpected.push(path);
+                        }
+                    }
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                }
+            }
+            unexpected
+        });
+        Server { base, stop, thread }
+    }
+
+    /// Stop, and say which requests it had no answer for.
+    fn stop(self) -> Vec<String> {
+        self.stop.store(true, Ordering::SeqCst);
+        self.thread.join().unwrap()
+    }
+}
+
+/// Answer one request; `Some(path)` when it is not one the fake knows.
+fn answer(stream: std::net::TcpStream, state: &Path) -> Option<String> {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    let path = line
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or_default()
+        .to_string();
+    let mut length = 0usize;
+    loop {
+        let mut header = String::new();
+        if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
+            break;
+        }
+        if let Some(n) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = n.trim().parse().unwrap_or(0);
+        }
+    }
+    let _ = reader.read_exact(&mut vec![0u8; length]);
+    let account = account(state);
+    let route = path.strip_prefix("/accounts/acct").unwrap_or(&path);
+    let route = route.split('?').next().unwrap_or_default();
+    let segments: Vec<&str> = route.trim_start_matches('/').split('/').collect();
+    let (status, body, unknown) = match segments.as_slice() {
+        ["workers", "durable_objects", "namespaces"] => {
+            let result: Vec<serde_json::Value> = account
+                .namespaces
+                .iter()
+                .map(|(id, script, class)| serde_json::json!({"id": id, "script": script, "class": class}))
+                .collect();
+            let n = result.len();
+            (
+                200,
+                serde_json::json!({"success": true, "errors": [], "result": result,
+                    "result_info": {"page": 1, "per_page": 1000, "count": n, "total_count": n, "total_pages": 1}}),
+                false,
+            )
+        }
+        ["workers", "scripts", script, "deployments"] => match account.deployments.get(*script) {
+            None => (
+                404,
+                serde_json::json!({"success": false, "errors": [{"code": 10007, "message": "This Worker does not exist on your account."}]}),
+                false,
+            ),
+            Some(list) => {
+                let result: Vec<serde_json::Value> = list
+                    .iter()
+                    .map(|(id, version, _)| {
+                        serde_json::json!({"id": id, "created_on": "2026-11-28T00:00:00Z",
+                            "annotations": {"workers/triggered_by": "upload"},
+                            "versions": [{"version_id": version, "percentage": 100}]})
+                    })
+                    .collect();
+                let n = result.len();
+                (
+                    200,
+                    serde_json::json!({"success": true, "errors": [], "result": {"deployments": result},
+                        "result_info": {"page": 1, "per_page": 50, "count": n, "total_count": n, "total_pages": 1}}),
+                    false,
+                )
+            }
+        },
+        ["workers", "scripts", script, "versions", version] => {
+            let facts = account
+                .deployments
+                .get(*script)
+                .and_then(|list| list.iter().find(|(_, v, _)| v == version))
+                .and_then(|(_, _, f)| f.clone());
+            let bindings: Vec<serde_json::Value> = facts
+                .map(|text| serde_json::json!({"name": FACTS_VAR, "type": "plain_text", "text": text}))
+                .into_iter()
+                .collect();
+            (
+                200,
+                serde_json::json!({"success": true, "errors": [], "result": {"resources": {"bindings": bindings}}}),
+                false,
+            )
+        }
+        _ => (
+            404,
+            serde_json::json!({"success": false, "errors": [{"code": 7003, "message": "no route"}]}),
+            true,
+        ),
+    };
+    let body = body.to_string();
+    let mut stream = stream;
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    unknown.then_some(path)
+}
+
+/// How [`Fixture::break_the_commit`] makes the listing disagree with the record.
+#[derive(Clone, Copy)]
+enum Broken {
+    Id,
+    Script,
+}
+
+/// The record of the move under way, if any.
+fn open_step(lock: &DeployLock) -> Option<MoveStep> {
+    lock.open_moves("default").first().map(|r| r.step)
+}
+
+/// A whole move: the receiver expects the class and forwards, the stub commits, the commit is
+/// confirmed on the listing, the receiver goes live, and the record closes.
+#[test]
+fn a_move_runs_from_receive_to_go_live_and_closes_its_record() {
+    let fx = Fixture::new("whole");
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    assert_eq!(
+        fx.pushes(),
+        [
+            "core wrangler.receive.toml",
+            "shop-orders wrangler.commit.toml",
+            "core wrangler.toml",
+        ]
+    );
+    let lock = fx.lock();
+    assert_eq!(open_step(&lock), None);
+    assert!(
+        fx.lock_text().starts_with("version = 1\n"),
+        "{}",
+        fx.lock_text()
+    );
+    assert!(lock.is_deployed("default", "core"));
+    assert_eq!(lock.worker_of("default", "shop.orders"), "core");
+    // The data is the receiver's, under the namespace it had before the move.
+    let account = account(&fx.state);
+    assert_eq!(
+        account.namespaces,
+        [("ns-counter".into(), "core".into(), "Counter".into())]
+    );
+    // Each phase's version said which phase of which move pushed it.
+    let phases: Vec<u8> = pushes(&fx.state)
+        .iter()
+        .filter_map(|p| p.facts.as_deref().and_then(Facts::decode))
+        .filter_map(|f| f.transfer.map(|t| t.phase))
+        .collect();
+    assert_eq!(phases, [1, 2, 3]);
+}
+
+/// A commit cut short once it has landed is repeated by the next plain run, which resumes the move
+/// without `--move-agent`, confirms the commit and goes live.
+#[test]
+fn a_move_whose_commit_was_cut_short_resumes_and_finishes() {
+    let fx = Fixture::new("resume");
+    fx.interrupt_next_commit();
+    assert_eq!(
+        fx.deploy(true),
+        ExitCode::from(super::move_run::INTERRUPTED_EXIT),
+        "a paused move is never a success"
+    );
+    assert_eq!(
+        open_step(&fx.lock()),
+        Some(MoveStep::Committing),
+        "the first run must stop at the interrupted commit: {:?}",
+        fx.pushes()
+    );
+    assert!(fx.lock_text().starts_with("version = 2\n"));
+
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    assert_eq!(
+        fx.pushes(),
+        [
+            "core wrangler.receive.toml",
+            "shop-orders wrangler.commit.toml",
+            "shop-orders wrangler.commit.toml",
+            "core wrangler.toml",
+        ]
+    );
+    assert_eq!(open_step(&fx.lock()), None);
+    assert!(fx.lock_text().starts_with("version = 1\n"));
+}
+
+/// S6: when the listing does not show the recorded namespace on the receiver after the commit
+/// (a new id there, or the namespace still on its source), the receiver is never pushed live, and
+/// the record stays at `committing` for the next run.
+#[test]
+fn a_commit_the_listing_does_not_confirm_never_goes_live() {
+    for how in [Broken::Id, Broken::Script] {
+        let fx = Fixture::new("s6");
+        fx.break_the_commit(how);
+        assert_eq!(fx.deploy(true), ExitCode::FAILURE);
+        assert_eq!(
+            fx.pushes(),
+            [
+                "core wrangler.receive.toml",
+                "shop-orders wrangler.commit.toml",
+            ],
+            "no phase 3 push"
+        );
+        let lock = fx.lock();
+        assert_eq!(open_step(&lock), Some(MoveStep::Committing));
+        assert!(lock.open_moves("default")[0].done.is_empty());
+    }
+}
+
+/// A run stopped mid-move says which move, where, and how to go on.
+#[test]
+fn a_stopped_move_says_how_to_resume_it() {
+    let fx = Fixture::new("paused");
+    fx.interrupt_next_commit();
+    let _ = fx.deploy(true);
+    let lines = super::move_run::paused_lines(&fx.lock(), "default");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let id = &fx.lock().open_moves("default")[0].move_id.clone();
+    assert_eq!(
+        lines[0],
+        format!(
+            "bynk: the move `{id}` stopped at step `committing`; run `bynk deploy` to resume it"
+        )
+    );
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    assert!(super::move_run::paused_lines(&fx.lock(), "default").is_empty());
+}
+
+/// #3565 (slice 6b): a context moved into the receiver with `--accept-fresh-agent`, beside the
+/// move, starts fresh there and leaves its old data on its own script. The receiver's go-live push
+/// records that on the source, as an ordinary push does, so an orphan report never calls the
+/// script empty.
+#[test]
+fn a_fresh_context_received_by_a_move_set_worker_is_recorded_on_its_source() {
+    let fx = Fixture::new("fresh");
+    std::fs::write(
+        fx.proj.join("src/shop/cart.bynk"),
+        "context shop.cart\n\nagent Basket {\n\tkey id: String\n\n\tstore n: Cell[Int]\n\n\ton call current() -> Effect[Int] {\n\t\tn\n\t}\n}\n",
+    )
+    .unwrap();
+    let manifest = std::fs::read_to_string(fx.proj.join("bynk.toml"))
+        .unwrap()
+        .replace(
+            "contexts = [\"shop.orders\"]",
+            "contexts = [\"shop.orders\", \"shop.cart\"]",
+        );
+    std::fs::write(fx.proj.join("bynk.toml"), manifest).unwrap();
+    let mut lock = std::fs::read_to_string(fx.proj.join("bynk.deploy.lock")).unwrap();
+    lock.push_str("\n[environments.default.workers.shop-cart]\ndeployed = true\ncontexts = [\"shop.cart\"]\nscript = \"shop-cart\"\n");
+    std::fs::write(fx.proj.join("bynk.deploy.lock"), lock).unwrap();
+
+    assert_eq!(fx.deploy_with(true, &["shop.cart"]), ExitCode::SUCCESS);
+    assert_eq!(open_step(&fx.lock()), None);
+    let text = fx.lock_text();
+    assert!(
+        text.contains(
+            "[environments.default.workers.shop-cart.fresh_agents]\n\"shop.cart\" = [\"Basket\"]\n"
+        ),
+        "{text}"
+    );
+}
+
+/// #3565 (slice 6b, review): a source that stays in the build is pushed at its commit and never
+/// at go-live. When it also takes in a context accepted fresh, its commit push records that
+/// context's old data on that context's own script.
+#[test]
+fn a_staying_source_that_takes_in_a_fresh_context_records_it_at_its_commit() {
+    let fx = Fixture::new("fresh-source");
+    std::fs::write(fx.state.join("source"), "legacy").unwrap();
+    std::fs::write(
+        fx.proj.join("src/shop/web.bynk"),
+        "context shop.web\n\nservice ping {\n\ton call(x: Int) -> Effect[Int] by Caller {\n\t\tEffect.pure(x)\n\t}\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        fx.proj.join("src/shop/cart.bynk"),
+        "context shop.cart\n\nagent Basket {\n\tkey id: String\n\n\tstore n: Cell[Int]\n\n\ton call current() -> Effect[Int] {\n\t\tn\n\t}\n}\n",
+    )
+    .unwrap();
+    let manifest = std::fs::read_to_string(fx.proj.join("bynk.toml")).unwrap()
+        + "\n[deploy.workers.legacy]\ncontexts = [\"shop.web\", \"shop.cart\"]\n";
+    std::fs::write(fx.proj.join("bynk.toml"), manifest).unwrap();
+    std::fs::write(
+        fx.proj.join("bynk.deploy.lock"),
+        "version = 1\n\n[environments.default.workers.legacy]\ndeployed = true\ncontexts = [\"shop.orders\", \"shop.web\"]\nscript = \"legacy\"\n\n[environments.default.workers.shop-cart]\ndeployed = true\ncontexts = [\"shop.cart\"]\nscript = \"shop-cart\"\n",
+    )
+    .unwrap();
+
+    assert_eq!(fx.deploy_with(true, &["shop.cart"]), ExitCode::SUCCESS);
+    assert_eq!(
+        fx.pushes(),
+        [
+            "core wrangler.receive.toml",
+            "legacy wrangler.commit.toml",
+            "core wrangler.toml",
+        ],
+        "`legacy` is pushed at its commit only"
+    );
+    let text = fx.lock_text();
+    assert!(
+        text.contains(
+            "[environments.default.workers.shop-cart.fresh_agents]\n\"shop.cart\" = [\"Basket\"]\n"
+        ),
+        "{text}"
+    );
+}

@@ -948,7 +948,7 @@ pub fn phase_integration_bodies(
         // context that exposes an `http` service has a real edge (the public
         // boundary: deserialise → handler → serialise), so it qualifies.
         //
-        // `http`, `queue`, `email` and `from websocket` qualify; see [`has_serialisation_edge`].
+        // `http`, `queue`, `email`, `from websocket` and (#3898) `from Events` qualify; see [`has_serialisation_edge`].
         let has_serialisation_edge = unit_tables
             .get(&suite_target)
             .is_some_and(has_serialisation_edge);
@@ -1234,12 +1234,6 @@ pub fn phase_integration_bodies(
                 };
                 check_faults_tier(case, case_effective_tier(case, d), &mut body_errs);
                 check_snapshot_placement(case, true, &mut body_errs);
-                check_event_address_tier(
-                    case,
-                    case_effective_tier(case, d),
-                    &case_callees,
-                    &mut body_errs,
-                );
                 check_ws_refusal_tier(
                     case,
                     case_effective_tier(case, d),
@@ -1453,6 +1447,8 @@ fn has_serialisation_edge(target: &UnitTable) -> bool {
                 // #3901: a deployed WebSocket is a real upgrade through the Worker, and its frames cross the
                 // same serialise, JSON, deserialise boundary.
                 | bynk_syntax::ast::ServiceProtocol::WebSocket { .. }
+                // #3898 (3b): a subscriber, driven through its event queue.
+                | bynk_syntax::ast::ServiceProtocol::Events { .. }
         )
     })
 }
@@ -3333,51 +3329,6 @@ fn faults_claims(block: &Block) -> Vec<&bynk_syntax::ast::FaultsExpr> {
     out
 }
 
-/// #2052: report a `system`-tier case that delivers an event with
-/// `svc.event(e)`. At `system` an event reaches a subscriber only through its
-/// publisher's fan-out, which emits to every subscriber of the event rather
-/// than addressing one service, over a per-edge signed request. A case-built
-/// delivery to one subscriber has no counterpart there, so the address is an
-/// in-process one: the case drives the emitting handler instead.
-fn check_event_address_tier(
-    case: &Case,
-    tier: bynk_syntax::ast::TestTier,
-    callees: &HashMap<ExprId, checker::Callee>,
-    errors: &mut Vec<CompileError>,
-) {
-    if tier != bynk_syntax::ast::TestTier::System {
-        return;
-    }
-    let mut services: Vec<&str> = callees
-        .values()
-        .filter_map(|c| match c {
-            checker::Callee::TestService {
-                service,
-                address: checker::HandlerAddress::Event,
-                ..
-            } => Some(service.as_str()),
-            _ => None,
-        })
-        .collect();
-    services.sort_unstable();
-    services.dedup();
-    for service in services {
-        errors.push(
-            CompileError::new(
-                "bynk.test.event_needs_in_process",
-                case.name_span,
-                format!(
-                    "case `\"{}\"` delivers an event with `{service}.event(…)`, but is a `system`-tier case",
-                    case.name
-                ),
-            )
-            .with_note(
-                "at `system` an event reaches a subscriber only through its publisher's fan-out; drive the handler that emits it, or deliver the event at `unit` or `integration`",
-            ),
-        );
-    }
-}
-
 /// #3901: `tc.refusedWith()` reads the status a `system` case's upgrade was refused with, which only a real
 /// upgrade through the Worker has. Below `system` there is no upgrade to refuse, so the read would be `None`
 /// whatever the case did: `expect tc.refusedWith() == Some(401)` would fail misleadingly, and
@@ -3571,10 +3522,12 @@ fn check_call_address_tier(
 /// - an asset fetch (`svc.GET(asset)`) — answered in process from the files
 ///   the target ships, not by the deployment.
 ///
-/// The track's other two refusals, a direct agent read and `svc.event(…)`,
-/// are already refused at the `system` tier itself (an agent isn't in a
-/// `system` case's scope; `bynk.test.event_needs_in_process`), so a remote
-/// build never sees them.
+/// - `svc.event(…)` — #3898 (3b): at `system` it is a queue delivery to the
+///   subscriber's event queue, refused as `q.message(…)` is.
+///
+/// The track's other refusal, a direct agent read, is already refused at the
+/// `system` tier itself (an agent isn't in a `system` case's scope), so a
+/// remote build never sees it.
 pub fn remote_unsupported(
     case: &Case,
     callees: &HashMap<ExprId, checker::Callee>,
@@ -3636,6 +3589,13 @@ pub fn remote_unsupported(
             "bynk.test.remote_unsupported_queue",
             "delivers a queue message",
         ),
+        // #3898 (3b): at `system` an event is delivered through the subscriber's event queue, a
+        // queue delivery a deployment exposes no public wire for.
+        (
+            "event",
+            "bynk.test.remote_unsupported_queue",
+            "delivers an event",
+        ),
     ] {
         if let Some(svc) = named(&|c| match c {
             Callee::TestService {
@@ -3648,6 +3608,11 @@ pub fn remote_unsupported(
                 address: checker::HandlerAddress::Message { .. },
                 ..
             } if address == "message" => Some(service.clone()),
+            Callee::TestService {
+                service,
+                address: checker::HandlerAddress::Event,
+                ..
+            } if address == "event" => Some(service.clone()),
             _ => None,
         }) {
             return refusal(
@@ -6347,7 +6312,7 @@ fn unalias_own_declarations(
 pub fn integration_view(
     uses_targets: &[String],
     participants: &[String],
-    suite_consumes: &[(String, Option<Vec<String>>)],
+    suite_consumes: &[SuiteConsume],
     unit_tables: &HashMap<String, UnitTable>,
     unit_uses: &HashMap<String, Vec<String>>,
 ) -> SuiteView {
@@ -6452,9 +6417,19 @@ pub fn integration_view(
         let Some(t) = unit_tables.get(unit) else {
             continue;
         };
+        // #4659: a selected type is filed under the name the suite gives it, its alias if any.
         for (n, decl) in &t.types {
-            if names.as_ref().is_none_or(|names| names.contains(n)) {
-                view.types.entry(n.clone()).or_insert_with(|| decl.clone());
+            match names {
+                None => {
+                    view.types.entry(n.clone()).or_insert_with(|| decl.clone());
+                }
+                Some(names) => {
+                    for (_, local) in names.iter().filter(|(exported, _)| exported == n) {
+                        view.types
+                            .entry(local.clone())
+                            .or_insert_with(|| decl.clone());
+                    }
+                }
             }
         }
     }
@@ -6497,13 +6472,14 @@ pub fn suite_view(
     )
 }
 
+/// A `system` suite's `consumes` of a first-party unit: the unit, and for a braced selection each
+/// item as (exported name, name in the suite); `None` for the whole-unit form.
+pub type SuiteConsume = (String, Option<Vec<(String, String)>>);
+
 /// #4644: the first-party units the suite files `indices` consume, each with the names its braces
 /// list (`None` for the whole-unit form), for [`integration_view`].
-pub fn suite_first_party_consumes(
-    indices: &[usize],
-    parsed: &[ParsedFile],
-) -> Vec<(String, Option<Vec<String>>)> {
-    let mut out: Vec<(String, Option<Vec<String>>)> = Vec::new();
+pub fn suite_first_party_consumes(indices: &[usize], parsed: &[ParsedFile]) -> Vec<SuiteConsume> {
+    let mut out: Vec<SuiteConsume> = Vec::new();
     for &i in indices {
         let Some(d) = parsed[i].integration() else {
             continue;
@@ -6513,10 +6489,15 @@ pub fn suite_first_party_consumes(
             if !crate::symbols::is_first_party_name(&unit) {
                 continue;
             }
-            let names = c
-                .selected
-                .as_ref()
-                .map(|items| items.iter().map(|i| i.name.name.clone()).collect());
+            let names = c.selected.as_ref().map(|items| {
+                items
+                    .iter()
+                    .map(|i| {
+                        let local = i.alias.as_ref().unwrap_or(&i.name);
+                        (i.name.name.clone(), local.name.clone())
+                    })
+                    .collect()
+            });
             out.push((unit, names));
         }
     }

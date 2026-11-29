@@ -7526,7 +7526,7 @@ fn validate_handler_annotations(
                     continue;
                 }
                 seen_limit = true;
-                if !is_body_method {
+                if !is_body_method && !crate::http_pass_through::caps_its_body(handler) {
                     errors.push(
                         CompileError::new(
                             "bynk.http.limit_on_bodyless",

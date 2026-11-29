@@ -507,6 +507,7 @@ pub(crate) fn prune_plan(
             &opts.environment,
             &plan.orphans,
             opts.yes,
+            opts.force,
             lives,
         )?;
     }
@@ -522,10 +523,19 @@ pub(crate) fn prune_vetted(
     environment: &str,
     orphans: &Orphans,
     yes: bool,
+    force: bool,
     lives: Lives<'_>,
 ) -> Result<(), ExitCode> {
-    let (orphans, refused) =
-        super::kind::vet_orphan_queues(tools.api, writer.lock(), environment, orphans);
+    // #3898 (3c): an orphaned event queue is kept unless `--force` asks for it, with why.
+    let (orphans, kept) = super::kind::vet_orphan_event_queues(orphans, environment, force);
+    for why in &kept {
+        emsg!("bynk: warning: not pruned: {why}");
+    }
+    let (orphans, mut refused) =
+        super::kind::vet_orphan_queues(tools.api, writer.lock(), environment, &orphans);
+    let (orphans, refused_events) =
+        super::kind::vet_event_queue_consumers(tools.api, writer.lock(), environment, &orphans);
+    refused.extend(refused_events);
     for why in &refused {
         emsg!("bynk: error: not pruned: {why}");
     }
@@ -1024,7 +1034,7 @@ fn push_worker(
         apply_secrets(api, worker_dir, worker, &prepared, environment)?;
         apply_edge_deletes(api, run.secrets, worker, environment)?;
         return push(
-            api,
+            run.tools,
             worker_dir,
             worker,
             wrangler_args,
@@ -1034,7 +1044,7 @@ fn push_worker(
     }
     if prepared.is_empty() {
         return push(
-            api,
+            run.tools,
             worker_dir,
             worker,
             wrangler_args,
@@ -1049,7 +1059,7 @@ fn push_worker(
             "bynk: warning: this wrangler is older than {SECRETS_FILE_MIN}, which cannot upload secrets with a new Worker, so `{deployed}` will be live for a moment before its secrets are set. Upgrade wrangler to close that window."
         );
         let pushed = push(
-            api,
+            run.tools,
             worker_dir,
             worker,
             wrangler_args,
@@ -1067,7 +1077,7 @@ fn push_worker(
         ))
     })?;
     let pushed = push(
-        api,
+        run.tools,
         worker_dir,
         worker,
         wrangler_args,
@@ -1232,11 +1242,13 @@ mod tests {
             Tools {
                 api: &api,
                 project_root: &dir,
+                visibility: crate::deploy::visible::VISIBILITY_PACING,
             },
             &mut LedgerWriter::new(&mut lock, &path),
             "default",
             &orphans,
             true,
+            false,
             Lives::default(),
         );
         assert!(result.is_err(), "a refused queue fails the run");

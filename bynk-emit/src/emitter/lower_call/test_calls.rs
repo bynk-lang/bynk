@@ -13,7 +13,7 @@ use bynk_model::IrHttpMethod;
 use bynk_ts::{TsExpr, TsObjectEntry};
 
 use super::super::harness_names::{
-    SysdriveKind, route_with, sysdrive_name, wrong_method_driver_name,
+    SysdriveKind, event_driver_name, route_with, sysdrive_name, wrong_method_driver_name,
 };
 use super::super::internal_fault::undefined_node;
 use super::super::lower::{Pre, settle_helper, settle_with};
@@ -327,6 +327,8 @@ pub(in crate::emitter) fn lower_system_schedule_call(
                 expr: Some(expr), ..
             }) => cx.system_schedule_driver(&id.name, expr),
             Some(HandlerAddress::Message { .. }) => cx.system_message_driver(&id.name),
+            // #3898 (3b): an event is delivered through the subscriber's event queue.
+            Some(HandlerAddress::Event) => system_event_driver(cx, &id.name),
             _ => None,
         };
         if let Some(driver) = driver {
@@ -910,7 +912,7 @@ pub(in crate::emitter) fn lower_test_service_call(
     {
         let key = crate::emitter::http_handler_method_name_ir(IrHttpMethod::from(*verb), path);
         let rest = match request {
-            Some(at) => pass_through_args(e, method, &args[1..], *at, cx, pre),
+            Some(slot) => pass_through_args(e, method, (path, slot), &args[1..], cx, pre),
             None => lower_args(&args[1..], cx, pre),
         };
         return settle(address_call(&svc.name, &key, rest, deps));
@@ -999,13 +1001,14 @@ pub(in crate::emitter) fn lower_test_service_call(
 }
 
 /// #3752 (D20): an `ANY` route's arguments: the handler's own, with its `request` (at `at`) built
-/// from the method sent and the inbound headers, which a trailing `RequestHeaders` gives
-/// (`__testInboundRequest(method, headers)`).
+/// from the method sent and the trailing `RequestHeaders`, `RequestQuery` and `Stream[Bytes]`
+/// body the case gives (`__testInboundRequest(method, headers, query, body)`, an absent one
+/// `undefined`).
 fn pass_through_args(
     e: &Expr,
     method: &Ident,
+    (pattern, slot): (&str, &bynk_check::checker::PassThroughRequest),
     args: &[Expr],
-    at: usize,
     cx: &mut LowerCtx,
     pre: &mut Pre,
 ) -> Vec<bynk_ts::TsExpr> {
@@ -1016,18 +1019,52 @@ fn pass_through_args(
             ..
         })
     );
-    let (own, headers) = match args.split_last() {
-        Some((last, own)) if extra => (own, Some(last)),
-        _ => (args, None),
-    };
+    let mut own = args;
+    let mut slots: [Option<&Expr>; 3] = [None, None, None];
+    while extra && let Some((last, rest)) = own.split_last() {
+        let Some(slot) = request_extra_slot(last, cx) else {
+            break;
+        };
+        slots[slot] = Some(last);
+        own = rest;
+    }
     let mut lowered = lower_args(own, cx, pre);
+    // D16: the pattern and its parameters, from which the request's path (and so the route's
+    // mount and rest) is built.
+    let values = TsExpr::object(
+        slot.params
+            .iter()
+            .cloned()
+            .zip(lowered.iter().cloned())
+            .collect(),
+    );
     let mut built = vec![str_lit(method.name.clone())];
-    built.extend(headers.map(|h| pre.lower_node(h, cx)));
+    for part in slots {
+        built.push(match part {
+            Some(a) => pre.lower_node(a, cx),
+            None => undefined_node(),
+        });
+    }
+    built.extend([str_lit(pattern.to_string()), values]);
     lowered.insert(
-        at.min(lowered.len()),
+        slot.at.min(lowered.len()),
         call(ident("__testInboundRequest"), built),
     );
     lowered
+}
+
+/// Which part of the request a trailing argument of an `ANY` address is: its headers (0), its
+/// query (1) or its body (2).
+fn request_extra_slot(a: &Expr, cx: &LowerCtx) -> Option<usize> {
+    let te = cx.commons().expr_types.get(&a.id)?;
+    let ty = cx.commons().tys().get(te.ty);
+    if matches!(&*ty, Ty::RequestHeaders) {
+        Some(0)
+    } else if matches!(&*ty, Ty::RequestQuery) {
+        Some(1)
+    } else {
+        matches!(&*ty, Ty::Stream(_)).then_some(2)
+    }
 }
 
 /// #3328: whether `e` is a first-party `InboundEmail`, the message an email
@@ -1036,6 +1073,13 @@ fn is_inbound_email(e: &Expr, cx: &LowerCtx) -> bool {
     cx.commons().expr_types.get(&e.id).is_some_and(|te| {
         matches!(&*cx.commons().tys().get(te.ty), bynk_check::checker::Ty::Named { name, .. } if name == "InboundEmail")
     })
+}
+
+/// #3898 (3b): the `__sysdrive_event_<svc>` driver for an event address `svc.event(e)` in a
+/// `system` case, when `svc` is a `from Events` service of the target.
+fn system_event_driver(cx: &LowerCtx, service: &str) -> Option<String> {
+    matches!(&cx.mode, crate::emitter::ctx::BodyMode::IntegrationCase { system_jobs, .. } if system_jobs.event.contains(service))
+        .then(|| event_driver_name(service))
 }
 
 #[cfg(test)]
