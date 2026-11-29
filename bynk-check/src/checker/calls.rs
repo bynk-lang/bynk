@@ -3323,6 +3323,7 @@ pub(crate) fn check_method_call(
             .or_else(|| {
                 super::fragments::check_html_unsafe(receiver, method, args, span, expr_id, ctx)
             })
+            .or_else(|| unknown_builtin_static(receiver, method, args, ctx).then_some(None))
     {
         return r;
     }
@@ -3330,6 +3331,39 @@ pub(crate) fn check_method_call(
         receiver, method, type_args, args, span, expected, expr_id, ctx,
     );
     super::nested_effect::method_result(r, span, ctx)
+}
+
+/// #4712: a call `T.m(…)` on a built-in type `T` whose statics lack `m`. The resolver reports it in
+/// a `fn` body, but does not walk a handler's, so the checker reports it there: without a
+/// diagnostic the call types as an error and the code generator faults on it. Whether it was one
+/// (and so reported), its arguments checked.
+fn unknown_builtin_static(receiver: &Expr, method: &Ident, args: &[Expr], ctx: &mut Ctx) -> bool {
+    let ExprKind::Ident(id) = &receiver.kind else {
+        return false;
+    };
+    if ctx.lookup(id.name.as_str()).is_some() || ctx.input.types.contains_key(&id.name) {
+        return false;
+    }
+    let Some(allowed) = crate::resolver::builtin_static_methods(&id.name) else {
+        return false;
+    };
+    if allowed.contains(&method.name.as_str()) {
+        return false;
+    }
+    ctx.errors.push(CompileError::new(
+        "bynk.resolve.unknown_static_member",
+        method.span,
+        format!(
+            "the built-in `{}` type has no static method named `{}` — the statics are `{}`",
+            id.name,
+            method.name,
+            allowed.join("`/`")
+        ),
+    ));
+    for a in args {
+        let _ = type_of(a, None, ctx);
+    }
+    true
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3502,30 +3536,6 @@ fn check_method_call_inner(
     // v0.20b: qualified statics on the built-in collection types —
     // `List.empty()` / `Map.empty()`. Like an empty `[]`, they need an
     // expected type to pin their element/key/value types.
-    // #4712: a built-in type's static that does not exist. The resolver reports it in a `fn`
-    // body, but does not walk a handler's, so the checker reports it there: without a
-    // diagnostic the call types as an error and the code generator faults on it.
-    if let ExprKind::Ident(id) = &receiver.kind
-        && ctx.lookup(id.name.as_str()).is_none()
-        && !ctx.input.types.contains_key(&id.name)
-        && let Some(allowed) = crate::resolver::builtin_static_methods(&id.name)
-        && !allowed.contains(&method.name.as_str())
-    {
-        ctx.errors.push(CompileError::new(
-            "bynk.resolve.unknown_static_member",
-            method.span,
-            format!(
-                "the built-in `{}` type has no static method named `{}` — the statics are `{}`",
-                id.name,
-                method.name,
-                allowed.join("`/`")
-            ),
-        ));
-        for a in args {
-            let _ = type_of(a, None, ctx);
-        }
-        return None;
-    }
     if let ExprKind::Ident(id) = &receiver.kind
         && ctx.lookup(id.name.as_str()).is_none()
         && !ctx.input.types.contains_key(&id.name)
