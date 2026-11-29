@@ -648,6 +648,7 @@ pub(crate) fn provision(
                 Path::new("/nonexistent"),
             )),
             project_root: Path::new("/nonexistent"),
+            visibility: crate::deploy::visible::VISIBILITY_PACING,
         },
         environment,
         worker,
@@ -692,6 +693,7 @@ pub(crate) fn prune(
             Path::new("/nonexistent"),
         )),
         project_root: Path::new("/nonexistent"),
+        visibility: crate::deploy::visible::VISIBILITY_PACING,
     };
     for orphan in orphans.iter().filter(|o| Hyperdrive::prunable(o)) {
         prune_one::<Hyperdrive>(tools, &mut writer, environment, orphan, lives)?;

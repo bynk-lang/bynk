@@ -538,6 +538,7 @@ fn apply(environment: &str, fail_call: Option<usize>, fail_write: Option<usize>)
                     tools: Tools {
                         api: &api,
                         project_root: &scratch.root,
+                        visibility: crate::deploy::visible::VISIBILITY_PACING,
                     },
                     workers_dir: &workers_dir,
                     project: &resources,
@@ -582,6 +583,7 @@ fn apply(environment: &str, fail_call: Option<usize>, fail_write: Option<usize>)
             Tools {
                 api: &api,
                 project_root: &scratch.root,
+                visibility: crate::deploy::visible::VISIBILITY_PACING,
             },
             &mut writer,
             environment,
