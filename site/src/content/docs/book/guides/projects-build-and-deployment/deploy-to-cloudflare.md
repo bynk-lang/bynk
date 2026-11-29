@@ -205,7 +205,9 @@ event delivery at about 3,300 deliveries a day. Past it, sends fail and
 deliveries wait for 00:00 UTC, and an event queue's 24-hour retention on Free
 may then drop events. Production event workloads need Workers Paid. The plan
 and `bynk doctor` say so for every project with subscribers, since Bynk doesn't
-read your account's plan.
+read your account's plan. Workers Free may also refuse the 14-day retention an
+event queue is created with, and then the deploy fails with Cloudflare's
+message.
 
 ### Durable Objects
 

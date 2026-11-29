@@ -1330,4 +1330,4 @@ pub(crate) fn kv_unchecked_note(why: &crate::cloudflare::CloudflareError) -> Str
 
 /// #3898 (D9, D13): what the deploy plan and `bynk doctor` say of event delivery on Workers Free.
 /// Until live check L11 settles retention on Free, the loss warning stays.
-pub(crate) const FREE_PLAN_EVENT_NOTE: &str = "bynk: note: on Workers Free, event delivery is capped by the Queues allowance (10,000 operations a day) at about 3,300 deliveries a day; past it, sends fail and deliveries wait for 00:00 UTC, and an event queue's 24-hour retention on Free may then drop events, so production event workloads need Workers Paid";
+pub(crate) const FREE_PLAN_EVENT_NOTE: &str = "bynk: note: on Workers Free, event delivery is capped by the Queues allowance (10,000 operations a day) at about 3,300 deliveries a day; past it, sends fail and deliveries wait for 00:00 UTC, and an event queue's 24-hour retention on Free may then drop events, so production event workloads need Workers Paid; the deploy also creates every event queue with a 14-day message retention, which Workers Free may refuse, failing the deploy (live check L6 decides it)";
