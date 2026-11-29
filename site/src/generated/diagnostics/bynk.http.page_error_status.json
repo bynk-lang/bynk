@@ -1,0 +1,10 @@
+{
+  "blurb": "`PageError` answers a page with an error status, so its first argument must name a 4xx or 5xx `HttpResult` variant, such as `NotFound` or `ErrorStatus.Conflict`, written as a name. A number, a 2xx name or an expression is refused, so a failure cannot be sent as a success. The diagnostic lists the names. A status name anywhere else is `bynk.http.error_status_position`. `RawError` has the same rule, as `bynk.http.raw_error_status`.",
+  "category": "HTTP",
+  "categoryAnchor": "http",
+  "code": "bynk.http.page_error_status",
+  "constructs": [],
+  "example": "// t/web.bynk\nservice site from http {\n    on GET(\"/x\") () -> Effect[HttpResult[()]] by v: Visitor {\n        PageError(200, html\"<p>nothing here</p>\")   // ✗ the status is a name, not a number\n    }\n}\n\nservice site from http {\n    on GET(\"/x\") () -> Effect[HttpResult[()]] by v: Visitor {\n        PageError(NotFound, html\"<p>nothing here</p>\")   // ✓\n    }\n}",
+  "severity": "error",
+  "summary": "`PageError`'s first argument is not an `ErrorStatus` name (a 4xx or 5xx `HttpResult` variant name)."
+}

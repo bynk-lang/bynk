@@ -1808,21 +1808,7 @@ impl<'a> LowerCtx<'a> {
             None | Some(Ty::HttpResult(_, _)) | Some(Ty::Error)
         ) && let Some(v) = bynk_syntax::ast::http_variant(variant)
         {
-            use bynk_syntax::ast::HttpVariantPayload as P;
-            let fields: &[&str] = match v.payload {
-                P::None => &[],
-                P::Value => &["value"],
-                P::Message => &["message"],
-                P::Location => &["location"],
-                P::Streamed => &["stream"],
-                P::Raw | P::RawStreamed => &["body", "contentType"],
-                P::RawTagged => &["body", "contentType", "etag"],
-                P::Partial => &["body", "contentType", "range"],
-                P::RawError => &["status", "body", "contentType"],
-                // #3927: a page's markup is `html`, as the runtime union names it.
-                P::Page => &["html"],
-                P::PageError => &["status", "html"],
-            };
+            let fields = v.payload.field_names();
             if let Some(field) = fields.get(idx) {
                 return (*field).to_string();
             }

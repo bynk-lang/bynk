@@ -2776,6 +2776,26 @@ pub enum HttpVariantPayload {
     PageError,
 }
 
+impl HttpVariantPayload {
+    /// The payload's field names as the runtime union in `bynk-emit/runtime/src/http.ts` names
+    /// them (`Raw(body, ct)`, `BadRequest(m)`, `Found(url)`), in argument order.
+    pub fn field_names(self) -> &'static [&'static str] {
+        match self {
+            Self::None => &[],
+            Self::Value => &["value"],
+            Self::Message => &["message"],
+            Self::Location => &["location"],
+            Self::Streamed => &["stream"],
+            Self::Raw | Self::RawStreamed => &["body", "contentType"],
+            Self::RawTagged => &["body", "contentType", "etag"],
+            Self::Partial => &["body", "contentType", "range"],
+            Self::RawError => &["status", "body", "contentType"],
+            Self::Page => &["html"],
+            Self::PageError => &["status", "html"],
+        }
+    }
+}
+
 /// One variant of the built-in `HttpResult[T]` sum (v0.9 §3.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HttpVariant {
