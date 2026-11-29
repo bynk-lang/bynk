@@ -1,0 +1,41 @@
+commons app.page
+
+uses bynk.html
+
+asset style = "assets/page.css"
+
+type PageFields = {
+	title: String,
+	home: Href,
+	content: Html,
+}
+
+template shell: PageFields = "embeds/page.html"
+
+template footer = "embeds/footer.html"
+
+fn row(item: Item) -> Html {
+	html"<li><a href=\"\(item.link)\">\(item.name)</a></li>"
+}
+
+fn list(items: List[Item]) -> Html {
+	if items.isEmpty() {
+		html"<p>Nothing yet.</p>"
+	} else {
+		Html.join([html"<ul>", Html.join(items.map(row)), html"</ul>"])
+	}
+}
+
+fn card(title: String, body: Html) -> Html {
+	html"""
+	<section   class="card">
+		<h2>\(title)</h2>
+		\(body)
+	</section>
+	"""
+}
+
+fn t(x: String, r: String) -> Html {
+	let a = Html.unsafe(r, "rendered by us")
+	html"<b>\(x.trim())</b>\(if x.isEmpty() { Html.empty() } else { html"<i>\(x)</i>" })"
+}
