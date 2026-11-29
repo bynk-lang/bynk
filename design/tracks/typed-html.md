@@ -475,9 +475,9 @@ places (`bynk.template.conflicting_contexts`).
 An `html"…"` literal starts in the data state and must end in it with nothing
 pending: not inside a tag, an attribute, a comment, a doctype, CDATA, or raw or
 RCDATA text, not after `<` or `</`, and not after `<plaintext>`
-(`bynk.template.fragment_unclosed_state`). A trailing `<` or `</` counts
-because a page's tokeniser reads it as text, but the text after it in a
-composed page can complete it into a tag: `html"<"`, then `Html.text("img
+(`bynk.template.fragment_unclosed_state`). A trailing `<` or `</` is refused
+even though a page's tokeniser reads it as text, because the text after it in
+a composed page can complete it into a tag: `html"<"`, then `Html.text("img
 src=x onerror=alert(1) ")`, then `html">"` would make a live element out of
 text that needs no escaping. A pending character reference is allowed, since in
 the data state it decodes to text only. So an `Html` value can never leave a
