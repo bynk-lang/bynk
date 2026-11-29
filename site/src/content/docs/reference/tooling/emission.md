@@ -285,6 +285,15 @@ context's closure, so the config always matches what the code actually reaches:
 - **`[triggers] crons`** — every `on cron` schedule in the context, aggregated.
 - **`[[queues.consumers]]`** — one consumer per `on queue` service, and one per
   `from Events(E)` service for its compiler-owned [event queue](#the-event-queue-consumer).
+  The `queue` entry routes a batch to the consumer of the queue deployed under the
+  batch's exact name in the Worker's environment. A Worker is built once for every
+  environment, so under `--env <env>` `bynk deploy` writes the environment into the
+  `[env.<env>]` block's `vars` as `__BYNK_ENVIRONMENT`; a Worker without it (`default`,
+  `bynk dev`, the `system` tier) routes as `default`. A batch no consumer takes is
+  logged as `queue <name> unrouted` (the name only), reported as a fault and retried
+  with `batch.retryAll()` rather than acknowledged by the entry's return. After its
+  retries it goes to the queue's dead-letter queue if the queue has one; otherwise
+  Cloudflare deletes it.
 
 Because the config is generated from the closure, an integrator can read
 `wrangler.toml` as a manifest of everything the Worker touches — every downstream

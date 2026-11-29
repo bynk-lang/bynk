@@ -3,7 +3,7 @@
 
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __deserialiseEventEnvelope, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __bynkEventQueueDeliver, __bynkEventQueueRoute } from "../../__bynk_runtime/queue_admit.js";
+import { __bynkEventQueueDeliver, __bynkEventQueueRoute, __bynkQueueUnrouted } from "../../__bynk_runtime/queue_admit.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -102,7 +102,7 @@ export default {
       }
     });
   },
-  async queue(batch: { readonly queue: string; readonly messages: ReadonlyArray<{ readonly body: unknown; readonly attempts: number; readonly timestamp: globalThis.Date; ack(): void; retry(): void }> }, env: Env, ctx?: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<void> {
+  async queue(batch: { readonly queue: string; readonly messages: ReadonlyArray<{ readonly body: unknown; readonly attempts: number; readonly timestamp: globalThis.Date; ack(): void; retry(): void }>; retryAll(): void }, env: Env, ctx?: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<void> {
     return __enterTrace(async () => {
       const surface = compose(env);
       const __ev = __bynkEventQueueRoute(["bynk-ev-ev-sub-onbytes-989a6d62", "bynk-ev-ev-sub-ondecimal-169d22dc", "bynk-ev-ev-sub-onmap-da3176c8", "bynk-ev-ev-sub-onoption-e7185ebf", "bynk-ev-ev-sub-onplain-8d94d45b", "bynk-ev-ev-sub-onset-79462526"], batch.queue, env as unknown);
@@ -142,6 +142,7 @@ export default {
         }
         return;
       }
+      __bynkQueueUnrouted(batch, ctx);
     });
   },
 };

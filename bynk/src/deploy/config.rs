@@ -2272,9 +2272,26 @@ dead_letter_queue = "outbound-email-dlq"
             doc["env"]["staging"]["vars"]["__BYNK_ENVIRONMENT"].as_str(),
             Some("staging")
         );
-        // A Worker with no event queue is told nothing.
+    }
+
+    /// #4652 follow-up: a Worker that consumes only its own queues is told its environment too, so
+    /// its entry routes `jobs-staging` to `jobs` exactly, never by a prefix; a Worker that
+    /// consumes no queue, and any Worker in `default`, is told nothing.
+    #[test]
+    fn a_queue_consumer_is_told_its_environment() {
         let plain = "name = \"shop\"\n\n[[queues.consumers]]\nqueue = \"jobs\"\n";
         let out = environment_block(plain, "staging", &kv_ids(&[]), &BTreeSet::new()).unwrap();
+        let doc: toml::Table = out.parse().unwrap();
+        assert_eq!(
+            doc["env"]["staging"]["vars"]["__BYNK_ENVIRONMENT"].as_str(),
+            Some("staging"),
+            "{out}"
+        );
+        let producer =
+            "name = \"shop\"\n\n[[queues.producers]]\nqueue = \"jobs\"\nbinding = \"JOBS\"\n";
+        let out = environment_block(producer, "staging", &kv_ids(&[]), &BTreeSet::new()).unwrap();
+        assert!(!out.contains("__BYNK_ENVIRONMENT"), "{out}");
+        let out = environment_block(plain, "default", &kv_ids(&[]), &BTreeSet::new()).unwrap();
         assert!(!out.contains("__BYNK_ENVIRONMENT"), "{out}");
     }
 

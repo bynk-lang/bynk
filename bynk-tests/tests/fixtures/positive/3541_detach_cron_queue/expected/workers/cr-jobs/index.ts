@@ -3,6 +3,7 @@
 
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
+import { __bynkQueueRoute, __bynkQueueUnrouted } from "../../__bynk_runtime/queue_admit.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -70,19 +71,6 @@ function __bynkRetryMessage(queue: string, msg: { retry(options?: { delaySeconds
   msg.retry({ delaySeconds: seconds });
 }
 
-function __bynkQueueRoute(queue: string, declared: ReadonlyArray<string>): string {
-  if (declared.includes(queue)) return queue;
-  let best = queue;
-  let length = -1;
-  for (const name of declared) {
-    if (queue.startsWith(`${name}-`) && name.length > length) {
-      best = name;
-      length = name.length;
-    }
-  }
-  return best;
-}
-
 export default {
   async fetch(request: globalThis.Request, env: Env, ctx: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<globalThis.Response> {
     return __enterTrace(async () => {
@@ -135,10 +123,10 @@ export default {
       }
     });
   },
-  async queue(batch: { readonly queue: string; readonly messages: ReadonlyArray<{ readonly body: unknown; readonly attempts: number; readonly timestamp: globalThis.Date; ack(): void; retry(): void }> }, env: Env, ctx: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<void> {
+  async queue(batch: { readonly queue: string; readonly messages: ReadonlyArray<{ readonly body: unknown; readonly attempts: number; readonly timestamp: globalThis.Date; ack(): void; retry(): void }>; retryAll(): void }, env: Env, ctx: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<void> {
     return __enterTrace(async () => {
       const surface = compose(env, ctx);
-      switch (__bynkQueueRoute(batch.queue, ["deliveries"])) {
+      switch (__bynkQueueRoute(["deliveries"], batch.queue, env as unknown)) {
         case "deliveries": {
           for (const msg of batch.messages) {
             try {
@@ -154,6 +142,7 @@ export default {
           return;
         }
         default:
+          __bynkQueueUnrouted(batch, ctx);
           return;
       }
     });
