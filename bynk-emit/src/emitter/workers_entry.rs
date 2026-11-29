@@ -52,6 +52,7 @@ use http_policy::{
 };
 pub(crate) use queue::dead_letter_binding;
 use queue::{collect_queue_routes, push_message_entries};
+pub(crate) use respond::QUEUE_ROUTE_HELPER;
 use respond::{
     MISS_HELPER, agent_busy_answer, fault_detail, fault_helpers, miss, report_fault, text_response,
     try_catch_stmt,
