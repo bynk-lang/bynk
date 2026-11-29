@@ -283,19 +283,46 @@ fn entries(set: &MoveSet) -> Vec<AgentMoveEntry> {
         .collect()
 }
 
-/// Say why the move stopped, and the code the run exits with.
-pub(crate) fn report(stop: &MoveStop) -> ExitCode {
+/// The exit byte of a run a Ctrl-C stopped mid-move, the shell's `128 + SIGINT`: a paused move
+/// is never a success to a script or CI.
+pub(crate) const INTERRUPTED_EXIT: u8 = 130;
+
+/// Say why the move stopped, and each move it leaves under way in `lock` with how to go on, and
+/// the code the run exits with: never success, since the move is not done.
+pub(crate) fn report(stop: &MoveStop, lock: &DeployLock, environment: &str) -> ExitCode {
     for refusal in &stop.refusals {
         emsg!("bynk: error: {}", refusal.line());
     }
     for failure in &stop.failures {
         emsg!("bynk: error: {}", failure.message);
     }
+    for line in paused_lines(lock, environment) {
+        colour::eprint(&format!("{line}\n"));
+    }
     match stop.failures.first() {
         Some(f) => ExitCode::from(f.code),
         None if !stop.refusals.is_empty() => ExitCode::FAILURE,
-        None => ExitCode::SUCCESS,
+        None if stop.interrupted => ExitCode::from(INTERRUPTED_EXIT),
+        None => ExitCode::FAILURE,
     }
+}
+
+/// One line for each move under way in `environment`: where it stopped and how to go on.
+pub(crate) fn paused_lines(lock: &DeployLock, environment: &str) -> Vec<String> {
+    lock.open_moves(environment)
+        .iter()
+        .map(|r| {
+            let step = serde_json::to_value(r.step)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_default();
+            let context = r.moves.first().map_or("<context>", |m| m.context.as_str());
+            format!(
+                "bynk: the move `{}` stopped at step `{step}`; run `bynk deploy` to resume it (or `bynk deploy --cancel-move {context}` while no commit can have landed)",
+                r.move_id
+            )
+        })
+        .collect()
 }
 
 /// Prepare each Worker of `set` the build has (§3.2), before the move takes its baselines. A
@@ -474,6 +501,7 @@ pub(crate) fn cancel_set(
     placed: &Placed,
     n: usize,
 ) -> Result<(), ExitCode> {
+    let environment = apply.opts.environment.as_str();
     let set = &placed.sets[n];
     let move_id = placed.resumes[n]
         .as_ref()
@@ -490,16 +518,17 @@ pub(crate) fn cancel_set(
         &mut resolved,
         (Some(&receivers), true),
     )
-    .map_err(|stop| report(&stop))?;
+    .map_err(|stop| report(&stop, writer.lock(), environment))?;
     let pusher = live_pusher(apply, set, prepared, &[]);
     let run = MoveRun {
-        environment: apply.opts.environment.as_str(),
+        environment,
         account: apply
             .move_account
             .expect("a run that moves agents reads the account"),
         pusher: &pusher,
     };
-    run.cancel(writer, &move_id).map_err(|stop| report(&stop))
+    run.cancel(writer, &move_id)
+        .map_err(|stop| report(&stop, writer.lock(), environment))
 }
 
 /// [`apply_plan`] for a run with move sets: each step of `placed` in turn.
@@ -535,7 +564,7 @@ pub(crate) fn apply_placed(
                     resolved,
                     (None, false),
                 )
-                .map_err(|stop| report(&stop))?;
+                .map_err(|stop| report(&stop, writer.lock(), environment))?;
                 let committed: Vec<String> = resumes
                     .and_then(|r| {
                         writer
@@ -551,7 +580,11 @@ pub(crate) fn apply_placed(
                     Some(r) => r.move_id.clone(),
                     None => {
                         let id = fresh_move_id().map_err(|e| {
-                            report(&MoveStop::from_failure(DeployFailure::driver(e)))
+                            report(
+                                &MoveStop::from_failure(DeployFailure::driver(e)),
+                                writer.lock(),
+                                environment,
+                            )
                         })?;
                         let run = MoveRun {
                             environment,
@@ -559,7 +592,7 @@ pub(crate) fn apply_placed(
                             pusher: &pusher,
                         };
                         run.open(writer, entries(set), &id, &now_rfc3339())
-                            .map_err(|stop| report(&stop))?;
+                            .map_err(|stop| report(&stop, writer.lock(), environment))?;
                         id
                     }
                 };
@@ -569,7 +602,7 @@ pub(crate) fn apply_placed(
                     pusher: &pusher,
                 };
                 run.receive(writer, &move_id)
-                    .map_err(|stop| report(&stop))?;
+                    .map_err(|stop| report(&stop, writer.lock(), environment))?;
                 pushers.insert(*n, (move_id, pusher));
             }
             Step::Commit(n) => {
@@ -581,7 +614,8 @@ pub(crate) fn apply_placed(
                     account,
                     pusher,
                 };
-                run.commit(writer, move_id).map_err(|stop| report(&stop))?;
+                run.commit(writer, move_id)
+                    .map_err(|stop| report(&stop, writer.lock(), environment))?;
             }
         }
     }
