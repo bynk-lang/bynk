@@ -3534,10 +3534,14 @@ impl LanguageServer for Backend {
                 files.as_deref(),
             )
         });
+        let is_template = positioned
+            .as_ref()
+            .is_some_and(|(a, rel, offset)| a.index.symbol_at(rel, *offset).is_some());
         let content = bynk_ide::template_hover::with_placeholder_note(
             content,
             uri.to_file_path().ok().as_deref(),
             doc,
+            is_template,
         );
         let content = match &positioned {
             Some((a, rel, offset)) => {

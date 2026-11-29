@@ -481,7 +481,8 @@ pub enum PlaceholderRef {
 /// The names a template's placeholders read: each placeholder's name span in the template's text
 /// and what it names, for the editor's index, so that hover, go to definition, references, rename
 /// and semantic tokens reach a placeholder as they reach a field or an asset written in code. A
-/// placeholder that names neither (it is refused), or names both (it is ambiguous), is not one.
+/// placeholder the checker refuses is not one: one naming neither, or both (ambiguous), an asset outside a
+/// code-loading attribute, a field inside one, or one in markup that is refused.
 pub fn placeholder_refs(
     e: &EmbedDecl,
     text: &str,
@@ -493,22 +494,30 @@ pub fn placeholder_refs(
         .and_then(|h| h.fields.as_ref())
         .and_then(|ty| fields_record(e, ty, scope.types).ok());
     let fields = record.map(|r| record_fields(r)).unwrap_or_default();
-    html_template::analyse_template(text)
+    let analysed = html_template::analyse_template(text);
+    let contexts = contexts_of(&analysed);
+    analysed
         .split
         .placeholders
         .iter()
+        .zip(contexts)
         // The reference is the name, not the whole `\(name)`, so a rename rewrites the name.
-        .filter(|p| text.get(p.start + 2..p.start + 2 + p.name.len()) == Some(p.name.as_str()))
-        .filter_map(|p| {
+        .filter(|(p, _)| text.get(p.start + 2..p.start + 2 + p.name.len()) == Some(p.name.as_str()))
+        .filter_map(|(p, judged)| {
             let span = Span::new(p.start + 2, p.start + 2 + p.name.len());
             let is_field = fields.iter().any(|(f, _, _)| *f == p.name);
             let is_asset = scope.assets.contains(&p.name);
-            match (record, is_field, is_asset) {
-                (Some(r), true, false) => Some((
+            // As `judge_placeholders` decides: a name that is both is ambiguous; an asset fills
+            // only a code-loading attribute and a field never does; a refused place binds nothing.
+            match (judged, record, is_field, is_asset) {
+                (Some(Ok(Context::CodeLoading { .. })), _, false, true) => {
+                    Some((span, PlaceholderRef::Asset(p.name.clone())))
+                }
+                (Some(Ok(Context::CodeLoading { .. })), _, _, _) => None,
+                (Some(Ok(_)), Some(r), true, false) => Some((
                     span,
                     PlaceholderRef::Field(format!("{}.{}", r.name.name, p.name)),
                 )),
-                (_, false, true) => Some((span, PlaceholderRef::Asset(p.name.clone()))),
                 _ => None,
             }
         })

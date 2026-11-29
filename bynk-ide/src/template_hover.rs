@@ -60,17 +60,19 @@ pub fn placeholder_completions(
 }
 
 /// `content`, the hover the index gave for a placeholder, with where the placeholder sits and
-/// what fills it there. Only for an `.html` file (a template's), and only on a placeholder; any
-/// other hover is returned unchanged. When the index had nothing, the note is the hover.
+/// what fills it there. Only on a placeholder the index knows (`is_template`: there is a symbol at the
+/// offset; `\(x)` in an `.html` file no `template` names is text), and only on a placeholder; any other hover is
+/// returned unchanged. When the index had nothing, the note is the hover.
 pub fn with_placeholder_note(
     content: Option<String>,
     path: Option<&Path>,
     doc: Option<(&str, usize)>,
+    is_template: bool,
 ) -> Option<String> {
     let (Some(path), Some((text, offset))) = (path, doc) else {
         return content;
     };
-    if path.extension().and_then(|e| e.to_str()) != Some("html") {
+    if !is_template || path.extension().and_then(|e| e.to_str()) != Some("html") {
         return content;
     }
     let Some(note) = bynk_check::templates::describe_placeholder_at(text, offset) else {
@@ -122,7 +124,7 @@ pub fn unsafe_hover_at(source: &str, offset: usize) -> Option<String> {
             let lit = text(t);
             lit.strip_prefix('"')
                 .and_then(|l| l.strip_suffix('"'))
-                .map(|r| format!("Reason given: *{r}*"))
+                .map(|r| format!("Reason given: `{}`", r.replace('`', "'")))
         }
         _ => None,
     }
@@ -143,7 +145,7 @@ mod tests {
         let at = src.find("unsafe").unwrap() + 2;
         let h = unsafe_hover_at(src, at).expect("a hover");
         assert!(
-            h.contains("Reason given: *rendered by our own markdown*"),
+            h.contains("Reason given: `rendered by our own markdown`"),
             "{h}"
         );
     }
@@ -167,6 +169,7 @@ mod tests {
             Some("field".into()),
             Some(Path::new("embeds/p.html")),
             Some(("<h1>\\(title)</h1>", 6)),
+            true,
         )
         .unwrap();
         assert!(note.starts_with("field\n\n---\n\nElement text"), "{note}");
@@ -174,7 +177,16 @@ mod tests {
             Some("field".into()),
             Some(Path::new("src/p.bynk")),
             Some(("<h1>\\(title)</h1>", 6)),
+            true,
         );
         assert_eq!(unchanged.as_deref(), Some("field"));
+        // An `.html` file no `template` names: `\(x)` there is text.
+        let plain = with_placeholder_note(
+            Some("field".into()),
+            Some(Path::new("static/p.html")),
+            Some(("<h1>\\(title)</h1>", 6)),
+            false,
+        );
+        assert_eq!(plain.as_deref(), Some("field"));
     }
 }
