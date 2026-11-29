@@ -1,0 +1,9 @@
+context t.web
+
+// #3927 (typed HTML, slice 4): `Page` needs `Html` in scope, so a unit that does not `uses
+// bynk.html` is told to, rather than meeting an unresolved type.
+service site from http {
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Page("<p>no</p>")
+	}
+}
