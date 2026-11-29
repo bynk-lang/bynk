@@ -41,19 +41,61 @@ fn written_string_form(e: &Expr, value: Option<&str>) -> Option<String> {
     written_literal(e.span, value)
 }
 
-/// The source text of the `html"…"` literal `e`, verbatim, with a multi-line one dedented as
-/// [`written_literal`] dedents any other. `None` when the source is not at hand.
-fn written_html_form(e: &Expr) -> Option<String> {
+/// The source text of the `html"…"` literal `e`, with a multi-line one dedented as
+/// [`written_literal`] dedents any other. The markup is verbatim, but each hole's expression is
+/// written as the formatter writes any expression (`\(  x  )` becomes `\(x)`), so a fragment is
+/// formatted as a string is: only the holes. `None` when the source is not at hand.
+fn written_html_form(e: &Expr, parts: &[InterpPart]) -> Option<String> {
     WRITTEN_SOURCE.with(|cell| {
         let source = cell.borrow();
-        let text = source.as_deref()?.get(e.span.range())?;
+        let source = source.as_deref()?;
+        let text = source.get(e.span.range())?;
+        text.strip_prefix("html")?;
+        let text = with_formatted_holes(source, e.span.start, text, parts);
         let body = text.strip_prefix("html")?;
         Some(if body.starts_with("\"\"\"") {
             format!("html{}", dedent_multiline(body))
         } else {
-            text.to_string()
+            text.clone()
         })
     })
+}
+
+/// `text` (the source of a fragment starting at byte `origin` of `source`) with the expression of
+/// each hole replaced by its formatted form. A hole whose formatted form spans lines, or whose
+/// place in the source cannot be found exactly, is left as written, so this can only ever tidy.
+fn with_formatted_holes(source: &str, origin: usize, text: &str, parts: &[InterpPart]) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for part in parts {
+        let InterpPart::Hole(hole) = part else {
+            continue;
+        };
+        let (Some(from), Some(to)) = (
+            hole.span.start.checked_sub(origin),
+            hole.span.end.checked_sub(origin),
+        ) else {
+            return text.to_string();
+        };
+        // The hole is `\(` + blanks + expression + blanks + `)`; only the expression moves.
+        let before = text.get(..from).map(str::trim_end);
+        let after = text.get(to..).map(str::trim_start);
+        let (Some(before), Some(after)) = (before, after) else {
+            return text.to_string();
+        };
+        if !before.ends_with("\\(") || !after.starts_with(')') || before.len() < at {
+            return text.to_string();
+        }
+        let formatted = expr_with_prec(hole, 0);
+        if formatted.contains('\n') || source.get(hole.span.range()).is_none() {
+            return text.to_string();
+        }
+        out.push_str(&text[at..before.len()]);
+        out.push_str(&formatted);
+        at = text.len() - after.len();
+    }
+    out.push_str(&text[at..]);
+    out
 }
 
 /// [`written_string_form`] for a literal at `span` anywhere (an expression, a
@@ -317,7 +359,7 @@ pub fn binop_prec(op: BinOp) -> u8 {
 /// dedented, as any other), and only a synthetic expression is rebuilt from its parts.
 fn interp_to_string(e: &Expr, parts: &[InterpPart], html: bool) -> String {
     let written = if html {
-        written_html_form(e)
+        written_html_form(e, parts)
     } else {
         written_string_form(e, None)
     };
