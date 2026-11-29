@@ -492,8 +492,8 @@ fn a_move_whose_commit_was_cut_short_resumes_and_finishes() {
     fx.interrupt_next_commit();
     assert_eq!(
         fx.deploy(true),
-        ExitCode::SUCCESS,
-        "an interrupt is a clean stop"
+        ExitCode::from(super::move_run::INTERRUPTED_EXIT),
+        "a paused move is never a success"
     );
     assert_eq!(
         open_step(&fx.lock()),
@@ -538,4 +538,23 @@ fn a_commit_the_listing_does_not_confirm_never_goes_live() {
         assert_eq!(open_step(&lock), Some(MoveStep::Committing));
         assert!(lock.open_moves("default")[0].done.is_empty());
     }
+}
+
+/// A run stopped mid-move says which move, where, and how to go on.
+#[test]
+fn a_stopped_move_says_how_to_resume_it() {
+    let fx = Fixture::new("paused");
+    fx.interrupt_next_commit();
+    let _ = fx.deploy(true);
+    let lines = super::move_run::paused_lines(&fx.lock(), "default");
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let id = &fx.lock().open_moves("default")[0].move_id.clone();
+    assert_eq!(
+        lines[0],
+        format!(
+            "bynk: the move `{id}` stopped at step `committing`; run `bynk deploy` to resume it"
+        )
+    );
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    assert!(super::move_run::paused_lines(&fx.lock(), "default").is_empty());
 }

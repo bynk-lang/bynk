@@ -5109,6 +5109,22 @@ bynk deploy   # fix forward",
 bynk deploy   # redeploy forward",
     },
     Explain {
+        code: "bynk.revert.move_open",
+        blurb: "An agent move is under way in this environment, and this Worker is one of its sources or receivers. Its live version is a phase of the move, and Cloudflare cannot roll a Durable Object class back across a transfer, so `bynk revert` refuses it before reading the account. Other Workers of the project are judged as usual. Finish the move with `bynk deploy`, or cancel it with `--cancel-move <context>` while no commit may have landed; to undo a move that has finished, move the context back with `--move-agent`.",
+        example: "bynk revert --dry-run\n\
+\x20\x20move      core  refused: agent move `3f9c2a71` (shop.orders) is under way at step `committing`\n\
+\n\
+bynk deploy   # finish the move first",
+    },
+    Explain {
+        code: "bynk.revert.move_version",
+        blurb: "A version from the middle of an agent move, a receiver expecting a transfer, a source's commit or a cancelled receiver, is not a state to roll back to or from. Its deploy facts carry the move's `transfer`. Rolling a source back across its commit would point its old code at the receiver's data and leave an empty namespace behind, so no `--accept-*` flag overrides this refusal. A live version is one after a move finishes (its source is not pushed after the commit) or is cancelled, as well as when it was abandoned: deploy forward, or, if the move is under way in another checkout, finish it there. A receiver's go-live version is after the move and is judged as usual. To undo a finished move, move the context back with `--move-agent`.",
+        example: "bynk revert --dry-run --worker core\n\
+\x20\x20move      core  refused: the target is the phase 1 (receive) version of agent move `3f9c2a71`\n\
+\n\
+bynk deploy --move-agent shop.orders   # undo a move by moving back",
+    },
+    Explain {
         code: "bynk.revert.secret_changed",
         blurb: "A rollback can restore the old value of a secret that was rotated after the target was live, and its peers no longer accept that value. `bynk revert` counts the secret changes between the target and now and refuses if there are any. After a `bynk migrate sweep`, whose two changes touch only its own temporary key, pass `--accept-secret-changes`. A secret rotated before the release you are leaving is kept and does not count.",
         example: "bynk revert --dry-run\n\
@@ -11236,6 +11252,14 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.revert.membership_changed",
         "`bynk revert` refused because a `[deploy.workers.<key>]` group's target version held other contexts than the live one (a context moved into or out of the group since, or the version predates groups), so a rollback would take a member's code out of the Worker.",
+    ),
+    d(
+        "bynk.revert.move_open",
+        "`bynk revert` refused because the Worker is a source or receiver of an agent move under way in this environment; finish the move with `bynk deploy`, or cancel it with `--cancel-move` before any commit may have landed.",
+    ),
+    d(
+        "bynk.revert.move_version",
+        "`bynk revert` refused because the target, or the live version with no move under way in `bynk.deploy.lock`, is a version from the middle of an agent move (a receive, commit or cancel phase), as a source is after its move finishes; deploy forward. No `--accept-*` flag overrides it.",
     ),
     d(
         "bynk.revert.secret_changed",
