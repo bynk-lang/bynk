@@ -759,6 +759,12 @@ impl MoveRun<'_> {
             .map(|w| ((*w).clone(), self.transfer(record, w, phase)))
             .collect();
         let mut outcome = Pushes::default();
+        // #4682: a run that moves agents holds SIGINT and SIGTERM (`move_run::apply_placed`), so a
+        // signal is seen here, at the push boundary: none of the phase is pushed after one.
+        if crate::stop::received().is_some() {
+            outcome.stop.interrupted = true;
+            return outcome;
+        }
         let pusher = self.pusher;
         std::thread::scope(|scope| {
             let (tx, rx) = mpsc::channel();
@@ -781,6 +787,11 @@ impl MoveRun<'_> {
                 }
             }
         });
+        // A signal sent to `bynk` alone (a SIGTERM) let the pushes finish: each landed one is
+        // recorded above, and the run stops before the next step.
+        if crate::stop::received().is_some() {
+            outcome.stop.interrupted = true;
+        }
         outcome
     }
 

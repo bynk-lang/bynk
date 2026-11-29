@@ -20,10 +20,13 @@
 //! [`install`] does nothing.
 
 use bynk_driver::emsg;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 
 /// The signal received since [`install`], or 0 for none.
 static RECEIVED: AtomicI32 = AtomicI32::new(0);
+
+/// How many [`defer`] guards are alive: only the outermost clears [`RECEIVED`] (#4682).
+static HELD: AtomicUsize = AtomicUsize::new(0);
 
 /// Record SIGINT and SIGTERM instead of dying of them, for [`received`] to
 /// report. Children spawned afterwards are unaffected: `exec` resets a caught
@@ -73,11 +76,20 @@ pub fn received() -> Option<i32> {
 /// Ctrl-C must not end `bynk` with the file on disk either. Only SIGKILL can,
 /// and the next deploy's sweep removes what that leaves.
 ///
-/// Clears any earlier recorded signal, so [`received`] reports only what
-/// arrived under this guard. On Windows it changes nothing.
+/// #4682: `bynk deploy` also holds one for the whole of a run that moves
+/// agents or cancels a move, so a Ctrl-C between or during its pushes stops it
+/// at the next push boundary with the move's stop line, rather than ending it
+/// silently.
+///
+/// The outermost guard clears any earlier recorded signal, so [`received`]
+/// reports only what arrived under it; a guard taken while another is held
+/// (a secrets-file push inside a move) keeps what the outer one recorded. On
+/// Windows it changes nothing.
 #[must_use = "the signals are restored when the guard drops"]
 pub(crate) fn defer() -> Deferred {
-    RECEIVED.store(0, Ordering::SeqCst);
+    if HELD.fetch_add(1, Ordering::SeqCst) == 0 {
+        RECEIVED.store(0, Ordering::SeqCst);
+    }
     #[cfg(unix)]
     {
         let mut previous: [Option<libc::sigaction>; 2] = [None, None];
@@ -111,6 +123,7 @@ pub(crate) struct Deferred {
 
 impl Drop for Deferred {
     fn drop(&mut self) {
+        HELD.fetch_sub(1, Ordering::SeqCst);
         #[cfg(unix)]
         for (old, sig) in self.previous.iter().zip([libc::SIGINT, libc::SIGTERM]) {
             if let Some(old) = old {
