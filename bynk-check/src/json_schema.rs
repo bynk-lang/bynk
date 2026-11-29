@@ -708,7 +708,7 @@ fn inline_ref(v: &mut Value, name: &str, def: &Value) {
     }
 }
 
-/// A published schema as a model is asked for it: [`model_pass`], for a caller that holds a
+/// A published schema as a model is asked for it: `model_pass`, for a caller that holds a
 /// document and wants to know what the model's schema of the same type is.
 pub fn model_flavour(v: &mut Value) {
     model_pass(v);
