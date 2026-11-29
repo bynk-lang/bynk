@@ -135,6 +135,91 @@ fn event_queue_name_with(
     Some(env_qualify(environment, &format!("{prefix}{slug}-{hash}")))
 }
 
+/// D2: the name an event queue (or event dead-letter queue) whose `default` name is
+/// `default_name` is deployed under in `environment`. It equals [`event_queue_name`] of the
+/// same service there, derived from the default name alone: the default slug is already a
+/// prefix of the full one, so cutting it to the environment's budget cuts the full slug the
+/// same way. `None` when `default_name` is not a reserved event queue name, or `environment`
+/// is too long to fit.
+///
+/// The deploy plan, the `[env.<name>]` block and the Worker's queue entry all derive names
+/// with it, so the three agree by construction (#2028).
+pub fn qualify_event_queue(environment: &str, default_name: &str) -> Option<String> {
+    if environment == "default" {
+        return Some(default_name.to_string());
+    }
+    let (prefix, slug, hash) = event_queue_parts(default_name)?;
+    let budget = (QUEUE_NAME_MAX - prefix.len() - 1 - EVENT_QUEUE_HASH_DIGITS)
+        .checked_sub(environment.len() + 1)?;
+    if budget < EVENT_QUEUE_MIN_SLUG {
+        return None;
+    }
+    let slug = truncated_slug(slug, budget);
+    Some(format!("{prefix}{slug}-{hash}-{environment}"))
+}
+
+/// Whether `received`, the name of the queue a batch came from, is the event queue whose
+/// `default` name is `default_name` in some environment: `default_name` itself, or
+/// [`qualify_event_queue`] of it for the environment `received` ends in. A Worker is built once
+/// for every environment, so its queue entry routes with this rather than by a prefix, which
+/// would also take a longer queue's name (#4662). Every `-<hash>-` in `received` is tried as
+/// the start of the environment, since a slug or an environment name may contain the hash.
+pub fn event_queue_matches(default_name: &str, received: &str) -> bool {
+    if received == default_name {
+        return true;
+    }
+    let Some((_, _, hash)) = event_queue_parts(default_name) else {
+        return false;
+    };
+    let marker = format!("-{hash}-");
+    received.match_indices(&marker).any(|(at, _)| {
+        let environment = &received[at + marker.len()..];
+        !environment.is_empty()
+            && qualify_event_queue(environment, default_name).as_deref() == Some(received)
+    })
+}
+
+/// The route a batch from queue `received` belongs to, among the default names `routes` of the
+/// event queues one Worker consumes: of those [`event_queue_matches`] takes, the longest. A
+/// name can be one queue's in an environment and also a longer queue's in another (a service
+/// `OnPlaced_<hash>_x` beside `OnPlaced`, #4662), and the longer is the closer reading. The
+/// deploy refuses an environment in which this would pick the wrong route
+/// ([`event_queue_misroutes`]).
+pub fn event_queue_route<'a>(routes: &[&'a str], received: &str) -> Option<&'a str> {
+    routes
+        .iter()
+        .copied()
+        .filter(|route| event_queue_matches(route, received))
+        .max_by_key(|route| route.len())
+}
+
+/// The pairs `(queue, taken by)` of the event queues `routes` (one Worker's default names) whose
+/// deployed name in `environment` [`event_queue_route`] gives to another route. Empty for every
+/// project but a contrived one; the deploy refuses the environment when it is not.
+pub fn event_queue_misroutes<'a>(routes: &[&'a str], environment: &str) -> Vec<(&'a str, &'a str)> {
+    routes
+        .iter()
+        .filter_map(|route| {
+            let deployed = qualify_event_queue(environment, route)?;
+            let taken = event_queue_route(routes, &deployed)?;
+            (taken != *route).then_some((*route, taken))
+        })
+        .collect()
+}
+
+/// A default-environment event queue name's prefix, slug and hash, or `None` when it is not
+/// one (`<reserved prefix><slug>-<8 hex digits>`).
+fn event_queue_parts(name: &str) -> Option<(&'static str, &str, &str)> {
+    let prefix = reserved_queue_prefix(name)?;
+    let rest = &name[prefix.len()..];
+    let (slug, hash) = rest.rsplit_once('-')?;
+    let is_hash = hash.len() == EVENT_QUEUE_HASH_DIGITS
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    (is_hash && !slug.is_empty()).then_some((prefix, slug, hash))
+}
+
 /// The text both the slug and the hash are taken from: `<qualified context>/<service>`.
 fn event_queue_pair(context: &str, service: &str) -> String {
     format!("{context}/{service}")
@@ -208,6 +293,97 @@ pub fn event_queue_collisions(subscribers: &[(&str, &str)]) -> Vec<(usize, usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// D2 (#3898, 3c): an event queue's name in an environment, derived from its default name
+    /// alone, is `event_queue_name` there, including when the slug must be cut to fit.
+    #[test]
+    fn an_event_queue_is_qualified_from_its_default_name_as_it_is_named() {
+        let long = "a_very_long_context_name.with_a_second_segment";
+        for (context, service) in [("shop", "OnPlaced"), (long, "AnEquallyLongSubscriberName")] {
+            let default = event_queue_name("default", context, service).unwrap();
+            let dead = event_dead_letter_queue_name("default", context, service).unwrap();
+            for environment in ["default", "staging", "a-rather-long-environment-name"] {
+                assert_eq!(
+                    qualify_event_queue(environment, &default),
+                    event_queue_name(environment, context, service),
+                );
+                assert_eq!(
+                    qualify_event_queue(environment, &dead),
+                    event_dead_letter_queue_name(environment, context, service),
+                );
+            }
+        }
+        assert_eq!(qualify_event_queue("staging", "jobs"), None);
+    }
+
+    /// The vectors `runtime/test/event_queue.test.ts` checks the runtime's mirror against, so the
+    /// Worker's routing and the deploy's names cannot drift apart.
+    #[test]
+    fn the_event_queue_routing_vectors_hold() {
+        let q = "bynk-ev-shop-onplaced-0123abcd";
+        let longer = "bynk-ev-shop-onplaced-0123abcd-x-89abcdef";
+        assert_eq!(
+            qualify_event_queue("staging", q).as_deref(),
+            Some("bynk-ev-shop-onplaced-0123abcd-staging")
+        );
+        // The slug is cut to the environment's budget, and a `-` it ends on is dropped.
+        assert_eq!(
+            qualify_event_queue(
+                "staging",
+                "bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbb-0123abcd"
+            )
+            .as_deref(),
+            Some("bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-0123abcd-staging")
+        );
+        assert!(event_queue_matches(
+            "bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbb-0123abcd",
+            "bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-0123abcd-staging"
+        ));
+        assert_eq!(event_queue_route(&[q, longer], longer), Some(longer));
+        assert_eq!(
+            event_queue_route(&[q, longer], "bynk-ev-shop-onplaced-0123abcd-prod"),
+            Some(q)
+        );
+        assert_eq!(
+            event_queue_route(&[q, longer], "bynk-ev-shop-onplaced-0123abcdx"),
+            None
+        );
+    }
+
+    /// #4662: a queue entry takes an event queue's own deployed names and no other, even when a
+    /// second service's queue name starts with the first's followed by `-`.
+    #[test]
+    fn an_event_queue_matches_only_its_own_deployed_names() {
+        let q = event_queue_name("default", "shop", "OnPlaced").unwrap();
+        let hash = &q[q.len() - 8..];
+        let longer = event_queue_name("default", "shop", &format!("OnPlaced_{hash}_x")).unwrap();
+        assert!(longer.starts_with(&format!("{q}-")));
+        assert!(event_queue_matches(&q, &q));
+        for environment in ["staging", "x", &format!("{hash}-{hash}")] {
+            let deployed = qualify_event_queue(environment, &q).unwrap();
+            assert!(event_queue_matches(&q, &deployed), "{deployed}");
+        }
+        // `longer` is also `q`'s name in an environment called `x-<hash>`: the route is the
+        // longer queue, and each queue's own name in a real environment routes to itself.
+        assert!(event_queue_matches(&q, &longer));
+        let routes = [q.as_str(), longer.as_str()];
+        assert_eq!(event_queue_route(&routes, &longer), Some(longer.as_str()));
+        for environment in ["default", "staging", "production"] {
+            assert!(
+                event_queue_misroutes(&routes, environment).is_empty(),
+                "{environment}"
+            );
+        }
+        // An environment whose name makes `q`'s queue read as `longer`'s is refused.
+        let tail = &longer[q.len() + 1..];
+        assert_eq!(
+            event_queue_misroutes(&routes, tail),
+            vec![(q.as_str(), longer.as_str())]
+        );
+        assert!(!event_queue_matches(&q, &format!("{q}x")));
+        assert!(!event_queue_matches(&q, &format!("{q}-")));
+        assert!(!event_queue_matches("jobs", "jobs-staging"));
+    }
 
     #[test]
     fn the_default_environment_is_the_bare_name_and_any_other_is_suffixed() {

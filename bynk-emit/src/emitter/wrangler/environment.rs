@@ -163,10 +163,10 @@ fn apply(
                         continue;
                     };
                     for entry in entries.iter_mut() {
-                        qualify_field(entry, "queue", |name| env_qualify(environment, name));
+                        qualify_field(entry, "queue", |name| qualified_queue(environment, name));
                         // #3877: the dead-letter queue is qualified as the consumer's is.
                         qualify_field(entry, "dead_letter_queue", |name| {
-                            env_qualify(environment, name)
+                            qualified_queue(environment, name)
                         });
                     }
                 }
@@ -189,6 +189,15 @@ fn apply(
             Some(toml::Value::Array(services))
         }
     }
+}
+
+/// A queue's name in `environment`. #3898 (3c): an event queue keeps its hash and cuts its slug
+/// to fit (`qualify_event_queue`), as the deploy plan and the Worker's entry name it; one whose
+/// environment is too long to fit is left as `env_qualify` gives it, which the plan refuses.
+fn qualified_queue(environment: &str, name: &str) -> String {
+    bynk_project::environment::qualify_event_queue(environment, name)
+        .filter(|_| bynk_project::environment::reserved_queue_prefix(name).is_some())
+        .unwrap_or_else(|| env_qualify(environment, name))
 }
 
 /// `value`'s entries, when it is an array.
