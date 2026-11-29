@@ -449,9 +449,8 @@ fn await_call_stmt(name: &str, args: Vec<bynk_ts::TsExpr>) -> bynk_ts::TsStmt {
 /// - a handler that wrote state has its rows in the commit, so it only flushes the outbox
 ///   (and one that erased the instance, whose `deleteAll` took the rows with it, still sends
 ///   straight after the commit, at most once, until the erase is made atomic with them);
-/// - a handler that wrote no state through the implicit commit (a record agent's explicit
-///   `commit`, or a store handler that only emits) writes its rows in a transaction of their
-///   own, then flushes.
+/// - a store handler that only emits writes no state, so it writes its rows in a transaction of
+///   its own, then flushes.
 fn outbox_flush_item(writes_state: bool, erases: bool) -> Item {
     let flush = || await_call_stmt("__bynkFlushOutbox", vec![this_storage(), this_env()]);
     let inner = if !writes_state {
