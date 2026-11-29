@@ -234,6 +234,17 @@ struct Cx<'a> {
     root: &'a Path,
 }
 
+impl Cx<'_> {
+    /// The tools a push runs with, waiting as a real run does.
+    fn tools(&self) -> super::kind::Tools<'_> {
+        super::kind::Tools {
+            api: self.api,
+            project_root: self.root,
+            visibility: super::visible::VISIBILITY_PACING,
+        }
+    }
+}
+
 /// One operation of the rest of wrangler: its name and how to run it.
 type RunB = fn(&Cx<'_>) -> String;
 
@@ -249,11 +260,18 @@ fn failed<T: Debug>(result: Result<T, DeployFailure>) -> String {
 /// `rollback` and the migration sweep's secrets, pinned before they move.
 const OPERATIONS_B: &[(&str, RunB)] = &[
     ("deploy", |c| {
-        failed(push(c.api, c.root, "api", &[], "default", (None, false)))
+        failed(push(
+            c.tools(),
+            c.root,
+            "api",
+            &[],
+            "default",
+            (None, false),
+        ))
     }),
     ("deploy (--env staging, with arguments)", |c| {
         failed(push(
-            c.api,
+            c.tools(),
             c.root,
             "api",
             &["--var".into(), "A:1".into()],
@@ -265,7 +283,7 @@ const OPERATIONS_B: &[(&str, RunB)] = &[
         let file = c.root.join("secrets.json");
         std::fs::write(&file, "{}").unwrap();
         failed(push(
-            c.api,
+            c.tools(),
             c.root,
             "api",
             &[],

@@ -1970,9 +1970,6 @@
   "bynk.test.call_needs_in_process": [
     "/reference/testing/#suite-blocks"
   ],
-  "bynk.test.event_needs_in_process": [
-    "/reference/testing/#event-address"
-  ],
   "bynk.test.event_not_subscribed": [
     "/reference/testing/#event-address"
   ],

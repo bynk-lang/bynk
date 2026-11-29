@@ -3,6 +3,7 @@
 
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __deserialiseEventEnvelope, __wireRefusal } from "../../__bynk_runtime/boundary.js";
+import { __bynkEventQueueDeliver, __bynkEventQueueRoute, __bynkQueueUnrouted } from "../../__bynk_runtime/queue_admit.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -64,6 +65,19 @@ export default {
         __bynkReportFault(ctx, e);
         return __faultResponse("commerce.notifications", __route);
       }
+    });
+  },
+  async queue(batch: { readonly queue: string; readonly messages: ReadonlyArray<{ readonly body: unknown; readonly attempts: number; readonly timestamp: globalThis.Date; ack(): void; retry(): void }>; retryAll(): void }, env: Env, ctx?: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<void> {
+    return __enterTrace(async () => {
+      const surface = compose(env);
+      const __ev = __bynkEventQueueRoute(["bynk-ev-commerce-notifications-onpayment-bbafc46a"], batch.queue, env as unknown);
+      if (__ev === "bynk-ev-commerce-notifications-onpayment-bbafc46a") {
+        for (const msg of batch.messages) {
+          await __bynkEventQueueDeliver(msg, batch.queue, { subscriber: "commerce.notifications.OnPayment", event: "PaymentConfirmed", owner: "commerce.order", deadLetter: "__BYNK_DLQ_BYNK_EV_COMMERCE_NOTIFICATIONS_ONPAYMENT_BBAFC46A" }, env as unknown, (e: unknown) => __bynkReportFault(ctx, e), (p: __JsonValue) => handlers.__deserialise_PaymentConfirmed(p, "$.payload"), (payload: unknown, envelope: unknown) => surface.OnPayment(payload, envelope));
+        }
+        return;
+      }
+      __bynkQueueUnrouted(batch, ctx);
     });
   },
 };

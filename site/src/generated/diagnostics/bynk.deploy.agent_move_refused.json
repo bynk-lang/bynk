@@ -1,10 +1,10 @@
 {
-  "blurb": null,
+  "blurb": "An agent's state belongs to the Worker script that runs it. When `bynk.toml` puts a context that hosts agents on another script (into or out of a `[deploy.workers.<key>]` group, between groups, or after a group is renamed or re-keyed), `bynk deploy` stops until the run says what happens to that state: `--move-agent <context>` moves it with its state, and `--accept-fresh-agent <context>` starts it fresh and leaves the old data behind. A move `--move-agent` names is still refused when it cannot be moved safely, and the `reason` says why. From the plan: `chained`, `partial_selection`, `order`, `routes`, `tombstones`, `renamed_in_place`, `named_environment_stub` or `both`. Once the account is read: `receiver_has_class`, `no_namespace`, `repeated_class` or `secrets_file`.",
   "category": "Deployment",
   "categoryAnchor": "deployment",
   "code": "bynk.deploy.agent_move_refused",
   "constructs": [],
-  "example": null,
+  "example": "bynk deploy --dry-run\nbynk: error: context `shop.orders` hosts agent `Counter` and would move from Worker script `shop-orders` to `core`; …\n\nbynk deploy --move-agent shop.orders --dry-run   # move it with its state",
   "severity": "error",
-  "summary": "`bynk deploy` refused to put a context that hosts agents on a different Worker script than it was last deployed to (into or out of a `[deploy.workers.<key>]` group, between groups, or after a group is renamed or re-keyed): an agent's state belongs to its script, so it would start empty and the old data would stay behind. Move it with its state with `--move-agent <context>` (planned with `--dry-run` in this release), or start it fresh deliberately with `--accept-fresh-agent <context>`, which a move out of a group that stays cannot use. A `reason` says why a named move is refused: `chained`, `partial_selection`, `order`, `routes`, `tombstones`, `renamed_in_place`, `both`, or `apply_not_yet` outside `--dry-run`."
+  "summary": "`bynk deploy` refused to put a context that hosts agents on a different Worker script than it was last deployed to (into or out of a `[deploy.workers.<key>]` group, between groups, or after a group is renamed or re-keyed): an agent's state belongs to its script, so it would start empty and the old data would stay behind. Move it with its state with `--move-agent <context>`, or start it fresh deliberately with `--accept-fresh-agent <context>`, which a move out of a group that stays cannot use. A `reason` says why a named move is refused: `chained`, `partial_selection`, `order`, `routes`, `tombstones`, `renamed_in_place`, `named_environment_stub` or `both` from the plan, and `receiver_has_class`, `no_namespace`, `repeated_class` or `secrets_file` once the account is read."
 }

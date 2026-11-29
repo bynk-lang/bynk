@@ -701,7 +701,17 @@ export class IdempotencyProvider implements Idempotency {
 // `upstreamForward` (the emitted compose passes both), so every platform forwards
 // the same way: the path checked, the URL built textually and its origin compared
 // before anything is sent. Built any other way it reaches nothing.
-type UpstreamConfig = { readonly origin: string; readonly timeoutSecs: number };
+// #3752 (D13, D14, D18): what the runtime's `upstreamForward` reads; the binding passes it on.
+type UpstreamConfig = {
+  readonly origin: string;
+  readonly timeoutSecs: number;
+  readonly forwardHeaders?: readonly string[];
+  readonly forwardedFor?: boolean;
+  readonly propagateTrace?: boolean;
+  readonly responseCookies?: boolean;
+  readonly ownCookies?: readonly string[];
+  readonly clientIpHeader?: string;
+};
 type UpstreamExchange = (
   config: UpstreamConfig,
   request: Parameters<Upstream["forward"]>[0],

@@ -15,14 +15,14 @@ import { WorkersConnection, acceptHibernatableConnection, connIdOf, newWebSocket
 import { pgExecute, type PgExecute, type PgOutcome, type PgParam, type PgStatementParam, type PgTxOutcome } from "./postgres.ts";
 import { mysqlExecute, type MySqlEndpoint, type MySqlOutcome, type MySqlParam, type MySqlStatementParam, type MySqlTxOutcome, type MySqlExecute } from "./mysql.ts";
 import { makeIntegrationPgliteBinding, makeIntegrationPostgres } from "./testing/pglite.ts";
-import { admitQueueBody } from "./queue_admit.ts";
+import { admitQueueBody, deliverEventMessage, eventQueueRoute, queueRoute, settleUnrouted } from "./queue_admit.ts";
 import { measureEvent } from "./queue_signing.ts";
 import { dmarcVerdictOf, handleEmail, type InboundMessage, type SenderIdentity } from "./email.ts";
 import { checkUnique, commitStored, committedSize, eraseStored, markErased, newErasure, moveRenamedEntries, noteClock, readStored, readsLazily, storeKey, then } from "./entries.ts";
 import { attachLazy } from "./lazy.ts";
 import { scanAll, scanAny, scanFilter, scanFirst, scanFirstOrElse, scanFlatMap, scanMap, scanSkip, scanTake } from "./scan.ts";
 import { fault, invariantViolation } from "./errors.ts";
-import { allowUnion, applyCache, applyChallenge, applyCors, applyEdgeCache, applyPassThroughSecurity, applySecurityHeaders, cfObject, cookieObject, cookieString, contentDisposition, cookieValue, corsPreflightResponse, csrfAllowed, edgeCacheGuard, formDecode, formMediaTypeMatches, formObject, formString, forwarded, forwardedOf, headResponse, headerPairs, headersObject, httpResultToResponse, inboundRequest, jsonMediaTypeMatches, matchPath, mediaTypeMatches, multipartForm, multipartMediaTypeMatches, multipartObject, noStore, notModifiedIfMatch, passThroughOwns, passThroughRefuses, passThroughResponse, passThroughYields, pathLeaf, privateByDefault, problemRejection, queryObject, queryString, rateLimitAllows, rateLimitAllowsKey, rateLimitedResponse, renderRejection, requestHeaderPairs, requestCookies, requestCookiesHeader, requestBodyStream, requestHeaders, requestQuery, requestQuerySearch, resultHeaders, responseToHttpOutcome, responseToHttpResult, responseToUnauthOutcome, sessionCookieOf, untilBodyTooLarge, testInboundRequest, upstreamForward, upstreamDouble, varyAcceptLanguage, withDownload, withETag, withHeartbeat, withLastModified, withLocation, withPlainJson, withResponseHeader, withRetryAfter, type CorsPolicy, type ForwardedView, type InboundRequestView, type SecurityPolicy } from "./http.ts";
+import { allowUnion, applyCache, applyChallenge, applyCors, applyEdgeCache, applyPassThroughSecurity, applySecurityHeaders, cfObject, cookieObject, cookieString, contentDisposition, cookieValue, corsPreflightResponse, csrfAllowed, edgeCacheGuard, formDecode, formMediaTypeMatches, formObject, formString, forwarded, forwardedOf, headResponse, headerPairs, headersObject, httpResultToResponse, inboundRequest, jsonMediaTypeMatches, matchPath, mediaTypeMatches, multipartForm, multipartMediaTypeMatches, multipartObject, noStore, notModifiedIfMatch, passThroughOwns, passThroughPlace, passThroughRefuses, passThroughResponse, passThroughYields, pathLeaf, privateByDefault, problemRejection, queryObject, queryString, rateLimitAllows, rateLimitAllowsKey, rateLimitedResponse, renderRejection, requestHeaderPairs, requestCookies, requestCookiesHeader, requestBodyStream, requestHeaders, requestQuery, requestQuerySearch, resultHeaders, responseToHttpOutcome, responseToHttpResult, responseToUnauthOutcome, sessionCookieOf, untilBodyTooLarge, testInboundRequest, upstreamForward, upstreamDouble, varyAcceptLanguage, withDownload, withETag, withHeartbeat, withLastModified, withLocation, withPlainJson, withResponseHeader, withRetryAfter, type CorsPolicy, type ForwardedView, type InboundRequestView, type SecurityPolicy } from "./http.ts";
 import { currentTraceId, enterTrace, withTrace } from "./traceparent.ts";
 import { traceBinding, traceFault, traceFetch, traceStep, type TraceSpan } from "./trace.ts";
 import { historyBefore, historyRecord, inspectAgent, inspectRoute, noteAgentInstance } from "./inspect.ts";
@@ -54,6 +54,10 @@ export {
   dmarcVerdictOf as __dmarcVerdictOf,
   handleEmail as __handleEmail,
   admitQueueBody as __bynkQueueAdmit,
+  deliverEventMessage as __bynkEventQueueDeliver,
+  eventQueueRoute as __bynkEventQueueRoute,
+  queueRoute as __bynkQueueRoute,
+  settleUnrouted as __bynkQueueUnrouted,
   mysqlExecute as __mysqlExecute,
   makeIntegrationPgliteBinding as __makeIntegrationPgliteBinding,
   makeIntegrationPostgres as __makeIntegrationPostgres,
@@ -113,6 +117,7 @@ export {
   forwardedOf as __forwardedOf,
   applyPassThroughSecurity as __applyPassThroughSecurity,
   passThroughOwns as __passThroughOwns,
+  passThroughPlace as __passThroughPlace,
   passThroughRefuses as __passThroughRefuses,
   passThroughResponse as __passThroughResponse,
   passThroughYields as __passThroughYields,

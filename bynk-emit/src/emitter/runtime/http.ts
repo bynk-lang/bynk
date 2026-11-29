@@ -2,6 +2,7 @@ import type { JsonValue, BoundaryError } from "./boundary.ts";
 import type { DecodeError, DecodeErrorKind } from "./errors.ts";
 import type { Result, Option } from "./result.ts";
 import type { ContentRange, HttpResult, SseEvent } from "./httpresult.ts";
+import { outgoingTraceparent } from "./traceparent.ts";
 
 // #3908: the path's segments, percent-decoded once (empty segments dropped, so
 // `/items`, `/items/` and `//items` agree). `null` when a segment is not valid
@@ -2676,6 +2677,37 @@ export interface ForwardedView {
 interface InboundState {
   readonly request: Request;
   consumed: boolean;
+  /** D15: the route's effective `maxBody`, which bounds the body `forward` streams. */
+  readonly cap: number | undefined;
+  /** D16: where the route matched the request, for reversing its mapping. */
+  readonly place: PassThroughPlace | undefined;
+}
+
+/** D16: where an `ANY` route matched a request. `mount` is rebuilt from the segments the route
+ *  matched before its rest, each as it appeared in the request, joined by single `/`: never sliced
+ *  from the raw path, so `//blog/x` mounts at `/blog`, and a root mount is `""`. `rest` is the raw
+ *  rest the router bound. */
+export interface PassThroughPlace {
+  readonly mount: string;
+  readonly rest: string;
+}
+
+/** D16: the place `pattern` matched `path` at. */
+export function passThroughPlace(pattern: string, path: string): PassThroughPlace {
+  const segments = pattern.split("/").filter(Boolean);
+  const last = segments[segments.length - 1];
+  const before = last !== undefined && isRestSegment(last) ? segments.length - 1 : segments.length;
+  const raw: string[] = [];
+  let at = 0;
+  while (raw.length < before) {
+    while (path[at] === "/") at++;
+    if (at >= path.length) break;
+    const end = path.indexOf("/", at);
+    const stop = end === -1 ? path.length : end;
+    raw.push(path.slice(at, stop));
+    at = stop;
+  }
+  return { mount: raw.length === 0 ? "" : `/${raw.join("/")}`, rest: path.slice(at) };
 }
 
 /** The `InboundRequest` view of `request`; `headers` is the route's own
@@ -2683,6 +2715,8 @@ interface InboundState {
 export function inboundRequest<T extends InboundRequestView = InboundRequestView>(
   request: Request,
   headers: RequestHeaders,
+  cap?: number,
+  place?: PassThroughPlace,
 ): T {
   const url = new URL(request.url);
   const view: InboundRequestView = {
@@ -2690,10 +2724,16 @@ export function inboundRequest<T extends InboundRequestView = InboundRequestView
     headers: () => headers,
     query: () => url.search.startsWith("?") ? url.search.slice(1) : url.search,
   };
-  const state: InboundState = { request, consumed: false };
+  const state: InboundState = { request, consumed: false, cap, place };
   Object.defineProperty(view, INBOUND_REQUEST, { value: state, enumerable: false });
   // The program's `InboundRequest` is this view under its brand.
   return view as T;
+}
+
+function inboundState(view: InboundRequestView): InboundState {
+  const state = (view as unknown as { [INBOUND_REQUEST]?: InboundState })[INBOUND_REQUEST];
+  if (state === undefined) throw new Error("bynk: not an inbound request");
+  return state;
 }
 
 /** The platform request behind `view`, for `Upstream.forward`. A second forward of
@@ -2788,7 +2828,14 @@ export function passThroughResponse(
     | { readonly tag: "Forward"; readonly response: ForwardedView }
     | { readonly tag: "Respond"; readonly result: HttpResult<unknown> },
   request: Request,
-  opts?: { readonly weakEtag?: boolean; readonly problem?: boolean },
+  opts?: {
+    readonly weakEtag?: boolean;
+    readonly problem?: boolean;
+    /** D9: the route's actor carries a credential. */
+    readonly credentialed?: boolean;
+    /** D9: the Worker answers through the edge cache. */
+    readonly edgeCache?: boolean;
+  },
 ): Response {
   if (result.tag === "Respond") {
     const answer = httpResultToResponse(result.result, () => null, { problem: opts?.problem });
@@ -2800,19 +2847,58 @@ export function passThroughResponse(
     upstream.body?.cancel().catch(() => {});
     return new Response(null, { status: 502 });
   }
-  return withoutUpstreamOnlyHeaders(upstream);
+  const policy = forwardedPolicy(result.response);
+  const answer = withoutUpstreamOnlyHeaders(upstream, policy.cookies);
+  if (opts?.credentialed === true || policy.credentialed) privateOnly(answer.headers);
+  if (opts?.edgeCache === true) varyGuard(request, answer.headers);
+  return answer;
+}
+
+/** D9: a `Cache-Control` that keeps one caller's answer out of a shared cache: `private`, with
+ *  `public`, `s-maxage` and `proxy-revalidate` removed and the rest kept; `no-store` is left alone. */
+function privateOnly(headers: Headers): void {
+  const given = headers.get("cache-control") ?? "";
+  const directives = given.split(",").map((d) => d.trim()).filter((d) => d !== "");
+  if (directives.some((d) => d.toLowerCase() === "no-store")) return;
+  const kept = directives.filter((d) => !/^(public|private|proxy-revalidate|s-maxage\s*=.*)$/i.test(d));
+  headers.set("cache-control", ["private", ...kept].join(", "));
+}
+
+/** D9 (§8 cache poisoning): the edge cache keys on the URL and ignores `Vary` beyond
+ *  `Accept-Encoding`, so an answer that varies on anything else is never stored there. */
+function varyGuard(request: Request, headers: Headers): void {
+  const method = request.method.toUpperCase();
+  if (method !== "GET" && method !== "HEAD") return;
+  const vary = (headers.get("vary") ?? "").split(",").map((v) => v.trim().toLowerCase()).filter((v) => v !== "");
+  if (vary.some((v) => v !== "accept-encoding")) headers.set("cache-control", "no-store");
+}
+
+/** What `forward` did to a `Forwarded` (D9, D14): whether it kept re-scoped `Set-Cookie`s, and
+ *  whether a credential went to the upstream or came back. A `Forwarded` built otherwise (a stub of
+ *  `forward`) has neither, so its cookies are stripped. */
+interface ForwardedPolicy {
+  readonly cookies: boolean;
+  readonly credentialed: boolean;
+}
+
+const FORWARDED_POLICY = Symbol("bynk.forwardedPolicy");
+
+function forwardedPolicy(view: ForwardedView): ForwardedPolicy {
+  return (view as unknown as { [FORWARDED_POLICY]?: ForwardedPolicy })[FORWARDED_POLICY] ?? { cookies: false, credentialed: false };
 }
 
 /** D9: `response` without the headers an upstream's answer never passes on: hop-by-hop ones and
  *  the names listed in `Connection`, `proxy-authenticate`, `set-cookie` and the upstream's own
  *  `strict-transport-security`. `forward` applies it to what the exchange answered, so a suite's
  *  `Forwarded` is already the answer the router passes through, and the router applies it again. */
-function withoutUpstreamOnlyHeaders(upstream: Response): Response {
+function withoutUpstreamOnlyHeaders(upstream: Response, keepCookies = false): Response {
   const headers = new Headers(upstream.headers);
   const listed = (headers.get("connection") ?? "").split(",").map((n) => n.trim().toLowerCase()).filter((n) => n !== "");
+  const cookies = keepCookies ? headers.getSetCookie() : [];
   for (const name of [...HOP_BY_HOP, ...listed, "proxy-authenticate", "set-cookie", "strict-transport-security"]) {
     headers.delete(name);
   }
+  for (const cookie of cookies) headers.append("set-cookie", cookie);
   return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
 }
 
@@ -2837,6 +2923,108 @@ export function applyPassThroughSecurity(response: Response, policy: SecurityPol
 export interface UpstreamConfig {
   readonly origin: string;
   readonly timeoutSecs: number;
+  /** D14: the credential headers forwarded (`@forwardHeaders`); `authorization` and `cookie` are stripped otherwise. */
+  readonly forwardHeaders?: readonly string[];
+  /** D14: whether `X-Forwarded-For` is sent (`@forwardedFor`, on by default). */
+  readonly forwardedFor?: boolean;
+  /** D18: whether the current trace is sent (`@propagateTrace`, off by default). */
+  readonly propagateTrace?: boolean;
+  /** D14: whether the upstream's `Set-Cookie`s are kept, re-scoped (`@responseCookies`, off by default). */
+  readonly responseCookies?: boolean;
+  /** #4669, #4670: the cookies the proxy owns (its `SignedCookie` actors', and every field of a
+   *  handler's `cookies` record), which an upstream's `Set-Cookie` never replaces: one of these
+   *  names is dropped. */
+  readonly ownCookies?: readonly string[];
+  /** D14: the request header the platform reports the client's address in, which a client can't
+   *  set (`cf-connecting-ip` on Workers). Without one no `X-Forwarded-For` is sent. */
+  readonly clientIpHeader?: string;
+}
+
+/** D14: request headers never forwarded: hop-by-hop ones (RFC 9110 §7.6.1), the ones the platform
+ *  owns, `proxy-authorization`, the forwarding headers (replaced below), the other client-address
+ *  headers an upstream may trust (`true-client-ip` and the like: a visitor can set any of them) and
+ *  the client's trace (ADR 1024: a client's trace is never believed). `cf-*` and `x-forwarded-*`
+ *  go by prefix. */
+const NEVER_FORWARDED = new Set([
+  "connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade",
+  "host", "content-length", "expect", "proxy-authorization", "forwarded", "x-real-ip",
+  "true-client-ip", "x-client-ip", "x-cluster-client-ip", "client-ip", "fastly-client-ip",
+  "x-originating-ip", "x-remote-ip", "x-remote-addr",
+  "traceparent", "tracestate",
+]);
+
+/** D14: the headers `forward` sends. Every end-to-end header the handler sees (the route actor's
+ *  consumed credential is already hidden from it), less the ones never forwarded and the names
+ *  `Connection` lists, all compared in lower case; `authorization` and `cookie` only when the
+ *  instance names them. Then the forwarding headers, set here and never taken from the client:
+ *  `X-Forwarded-For` from the platform's own report of the client's address, `X-Forwarded-Proto`
+ *  and `X-Forwarded-Host` from the URL the client used, and `traceparent` when asked (D18). */
+export function upstreamRequestHeaders(config: UpstreamConfig, view: InboundRequestView, request: Request): Headers {
+  const inbound = view.headers().entries();
+  const connection = request.headers.get("connection") ?? inbound.get("connection") ?? "";
+  const listed = new Set(connection.split(",").map((n) => n.trim().toLowerCase()).filter((n) => n !== ""));
+  const credentials = new Set((config.forwardHeaders ?? []).map((n) => n.toLowerCase()));
+  const out = new Headers();
+  for (const [raw, value] of inbound) {
+    const name = raw.trim().toLowerCase();
+    if (NEVER_FORWARDED.has(name) || listed.has(name) || name.startsWith("cf-") || name.startsWith("x-forwarded-")) continue;
+    if ((name === "authorization" || name === "cookie") && !credentials.has(name)) continue;
+    out.set(name, value);
+  }
+  const url = new URL(request.url);
+  if (config.forwardedFor !== false && config.clientIpHeader !== undefined) {
+    const address = request.headers.get(config.clientIpHeader)?.trim();
+    if (address !== undefined && address !== "") out.set("x-forwarded-for", address);
+  }
+  out.set("x-forwarded-proto", url.protocol.replace(/:$/, ""));
+  out.set("x-forwarded-host", url.host);
+  if (config.propagateTrace === true) {
+    const traceparent = outgoingTraceparent();
+    if (traceparent !== undefined) out.set("traceparent", traceparent);
+  }
+  return out;
+}
+
+/** D15: `body` read under `cap`, counted as it streams; the pull that crosses it errors the stream
+ *  (and `crossed` records it), so the exchange is aborted. */
+function cappedBody(body: ReadableStream<Uint8Array>, cap: number, crossed: { hit: boolean }): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let size = 0;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) {
+        controller.close();
+        return;
+      }
+      size += value.byteLength;
+      if (size > cap) {
+        crossed.hit = true;
+        reader.cancel().catch(() => {});
+        controller.error(new BodyTooLarge(cap));
+        return;
+      }
+      controller.enqueue(value);
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
+
+/** D15: the body `forward` streams, under the route's cap. A declared `Content-Length` over it is
+ *  `BodyTooLarge` before anything is sent, which the router answers `413`. One within it reaches
+ *  the upstream with the same length where the platform can frame it so (`FixedLengthStream` on
+ *  Workers); otherwise the body is sent chunked. */
+function upstreamBody(request: Request, cap: number | undefined, crossed: { hit: boolean }): ReadableStream<Uint8Array> | null {
+  if (request.body === null) return null;
+  const declared = request.headers.get("content-length");
+  const length = declared === null ? undefined : Number(declared);
+  const known = length !== undefined && Number.isSafeInteger(length) && length >= 0;
+  if (cap !== undefined && known && length > cap) throw new BodyTooLarge(cap);
+  const body = cap === undefined ? request.body : cappedBody(request.body, cap, crossed);
+  const Fixed = (globalThis as { FixedLengthStream?: new (n: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream;
+  return known && Fixed !== undefined ? body.pipeThrough(new Fixed(length)) : body;
 }
 
 type UpstreamFailure = { readonly tag: "Timeout" } | { readonly tag: "Unreachable" } | { readonly tag: "InvalidPath" };
@@ -2934,18 +3122,163 @@ async function upstreamExchange(
     return { tag: "Err", error: { tag: "InvalidPath" } };
   }
   if (target.origin !== new URL(config.origin).origin) return { tag: "Err", error: { tag: "InvalidPath" } };
+  const headers = upstreamRequestHeaders(config, view, inboundState(view).request);
+  const { cap, place } = inboundState(view);
   const request = inboundRequestTake(view);
   const method = request.method.toUpperCase();
-  const init: RequestInit & { duplex?: "half" } = { method, redirect: "manual" };
-  if (method !== "GET" && method !== "HEAD" && request.body !== null) {
-    init.body = request.body;
-    init.duplex = "half";
+  const init: RequestInit & { duplex?: "half" } = { method, redirect: "manual", headers };
+  const crossed = { hit: false };
+  if (method !== "GET" && method !== "HEAD") {
+    const body = upstreamBody(request, cap, crossed);
+    if (body !== null) {
+      init.body = body;
+      init.duplex = "half";
+    }
   }
   const answer = await send(url, init);
+  // D15: a body that ran past the cap aborted the exchange; the router answers `413`, and the
+  // handler never sees an `Err` for it.
+  if (crossed.hit) throw new BodyTooLarge(cap ?? 0);
   if (answer.tag === "Err") return answer;
   // An upstream `101` is kept as it is: the router answers it `502`.
   const response = forwardedResponse(answer.value);
-  return response.status === 101 ? answer : { tag: "Ok", value: forwarded(withoutUpstreamOnlyHeaders(response)) };
+  if (response.status === 101) return answer;
+  const reverse = reverseMapping(place, path);
+  const answered = upstreamAnswer(response, config, url, reverse, path);
+  const sentCredential = headers.has("authorization") || headers.has("cookie");
+  const passed = forwarded(answered.response);
+  Object.defineProperty(passed, FORWARDED_POLICY, {
+    value: { cookies: answered.cookies, credentialed: sentCredential || answered.cookies } satisfies ForwardedPolicy,
+    enumerable: false,
+  });
+  return { tag: "Ok", value: passed };
+}
+
+/** D16: the reversal of a route's mapping: for a path on the upstream, the path on the proxy, or
+ *  `null` when the path is outside the upstream base. `B` is the path `forward` sent (`P`) less the
+ *  raw rest the route bound (`R`), its trailing `/` removed; a path is inside it on a segment
+ *  boundary (`B` itself, or `B` + `/`…), and an empty `B` holds every path. The proxy path is the
+ *  mount `M` + the path less `B`. `null` overall when `P` doesn't end with `R`. */
+function reverseMapping(place: PassThroughPlace | undefined, sent: string): ((path: string) => string | null) | null {
+  if (place === undefined || !sent.endsWith(place.rest)) return null;
+  const base = sent.slice(0, sent.length - place.rest.length).replace(/\/+$/, "");
+  return (path) => {
+    if (base !== "" && path !== base && !path.startsWith(`${base}/`)) return null;
+    return place.mount + path.slice(base.length);
+  };
+}
+
+/** Whether `path` starts with exactly one `/`: never `//` or `/\`, which a browser reads as another host. */
+function onTheProxy(path: string): boolean {
+  return path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\");
+}
+
+/** D16: a `Location` into the upstream's origin, rewritten onto the proxy by `reverse`; the
+ *  resolved absolute URL when the mapping can't be reversed or the rewrite wouldn't stay on the
+ *  proxy; any other `Location` unchanged. `sent` is the URL the redirect answered. */
+export function rewrittenLocation(location: string, sent: string, origin: string, reverse: ((path: string) => string | null) | null): string {
+  let resolved: URL;
+  try {
+    resolved = new URL(location, sent);
+  } catch {
+    return location;
+  }
+  if (resolved.origin !== new URL(origin).origin) return location;
+  const mapped = reverse?.(resolved.pathname) ?? null;
+  if (mapped === null) return resolved.href;
+  const out = `${mapped}${resolved.search}${resolved.hash}`;
+  return onTheProxy(out) ? out : resolved.href;
+}
+
+/** D14, D16: an upstream `Set-Cookie`, re-scoped onto the proxy, or `null` when it is dropped.
+ *  `Domain` is removed, so it is host-only on the proxy; its `Path` (RFC 6265's default path of
+ *  `sent` when it has none) is mapped by `reverse`. A path outside the base, or a mapping that
+ *  can't be reversed, drops it; so does a `__Host-` cookie whose mapped path is not `/`. */
+export function rescopedCookie(cookie: string, sent: string, reverse: ((path: string) => string | null) | null): string | null {
+  const [pair = "", ...attributes] = cookie.split(";");
+  const name = pair.split("=")[0]!.trim();
+  let path: string | undefined;
+  const kept: string[] = [];
+  for (const attribute of attributes) {
+    const key = attribute.split("=")[0]!.trim().toLowerCase();
+    if (key === "domain") continue;
+    if (key === "path") {
+      path = attribute.slice(attribute.indexOf("=") + 1).trim();
+      continue;
+    }
+    if (attribute.trim() !== "") kept.push(attribute.trim());
+  }
+  const upstreamPath = path !== undefined && path.startsWith("/") ? path : defaultCookiePath(sent);
+  const mapped = reverse?.(upstreamPath) ?? null;
+  if (mapped === null) return null;
+  const scoped = mapped === "" ? "/" : mapped;
+  if (!onTheProxy(scoped)) return null;
+  if (cookiePrefix(name) === "__host-" && scoped !== "/") return null;
+  return [pair.trim(), ...kept, `Path=${scoped}`].join("; ");
+}
+
+/** The `__Host-` or `__Secure-` prefix of a cookie name, lower-cased, or `""`. Browsers match
+ *  these prefixes case-insensitively (RFC 6265bis §4.1.3), so `__HOST-s` is a `__Host-` cookie. */
+function cookiePrefix(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.startsWith("__host-")) return "__host-";
+  if (lower.startsWith("__secure-")) return "__secure-";
+  return "";
+}
+
+/** #4669: whether an upstream `Set-Cookie` could replace one of the proxy's own cookies, `own`.
+ *  Names are compared exactly once a `__Host-` or `__Secure-` prefix (in any case) is set aside, so
+ *  `__Host-session` and `session` collide with `session`. A browser keeps those apart, so this
+ *  over-approximates on purpose: it errs towards dropping, and covers a server that reads either
+ *  name. A nameless cookie (`=sid=evil`, or no `=` at all) always collides: RFC 6265bis §5.6
+ *  stores it with an empty name and sends it back as its bare value, so the server reads it as
+ *  whatever name that value starts with, one of `own` included. */
+export function collidesWithOwnCookie(cookie: string, own: readonly string[]): boolean {
+  const bare = (name: string) => name.slice(cookiePrefix(name).length);
+  const pair = cookie.split(";")[0]!;
+  const at = pair.indexOf("=");
+  const raw = at < 0 ? "" : pair.slice(0, at).trim();
+  if (raw === "") return true;
+  const name = bare(raw);
+  return own.some((o) => bare(o) === name);
+}
+
+/** RFC 6265 §5.1.4: the default path of a cookie set in answer to `path`. */
+function defaultCookiePath(path: string): string {
+  const at = path.lastIndexOf("/");
+  return at <= 0 ? "/" : path.slice(0, at);
+}
+
+/** D9, D14, D16: what `forward` returns of the upstream's answer: the headers it never passes on
+ *  removed, a `Location` into the upstream rewritten onto the proxy, and, under
+ *  `@responseCookies(true)`, each `Set-Cookie` re-scoped or dropped (a dropped one is logged, with
+ *  no value). `cookies` says whether any `Set-Cookie` survives. */
+function upstreamAnswer(
+  response: Response,
+  config: UpstreamConfig,
+  sentUrl: string,
+  reverse: ((path: string) => string | null) | null,
+  sent: string,
+): { readonly response: Response; readonly cookies: boolean } {
+  const given = config.responseCookies === true ? response.headers.getSetCookie() : [];
+  const answer = withoutUpstreamOnlyHeaders(response);
+  const location = answer.headers.get("location");
+  if (location !== null) answer.headers.set("location", rewrittenLocation(location, sentUrl, config.origin, reverse));
+  let kept = 0;
+  for (const cookie of given) {
+    if (collidesWithOwnCookie(cookie, config.ownCookies ?? [])) {
+      console.warn("bynk: an upstream Set-Cookie was dropped: its name is one of the proxy's own cookies");
+      continue;
+    }
+    const scoped = rescopedCookie(cookie, sent, reverse);
+    if (scoped === null) {
+      console.warn("bynk: an upstream Set-Cookie was dropped: its path is outside what the proxy exposes");
+      continue;
+    }
+    answer.headers.append("set-cookie", scoped);
+    kept++;
+  }
+  return { response: answer, cookies: kept > 0 };
 }
 
 /** D20: what a suite sees of an exchange, `bynk.UpstreamRequest`: the method, the URL, the headers
@@ -2964,14 +3297,42 @@ function upstreamSent(url: string, init: RequestInit): UpstreamSent {
 }
 
 /** D20: the `request` a suite case's address of an `ANY` route hands its handler: the method
- *  sent, the inbound headers the case gives (`RequestHeaders.of([…])`, an `Authorization` among
- *  them) and no query or body. */
-export function testInboundRequest<T extends InboundRequestView = InboundRequestView>(method: string, headers?: RequestHeaders): T {
-  const request = new Request("https://test.invalid/", {
+ *  sent, and the headers (`RequestHeaders.of([…])`, an `Authorization` among them), query
+ *  (`RequestQuery.of([…])`) and streamed body the case gives. The route's default cap bounds the
+ *  body, as the router's does. */
+export function testInboundRequest<T extends InboundRequestView = InboundRequestView>(
+  method: string,
+  headers?: RequestHeaders,
+  query?: RequestQuery,
+  body?: AsyncIterable<Uint8Array>,
+  pattern?: string,
+  params?: Readonly<Record<string, string>>,
+): T {
+  const init: RequestInit & { duplex?: "half" } = {
     method,
     headers: headers === undefined ? undefined : requestHeaderPairs(headers),
-  });
-  return inboundRequest<T>(request, requestHeaders(request));
+  };
+  if (body !== undefined) {
+    init.body = byteStreamBody(body);
+    init.duplex = "half";
+  }
+  // D16: the path a request for `pattern` with `params` carries: a path parameter as its
+  // percent-encoded value, a rest as the raw rest it is.
+  const path = pattern === undefined ? "/" : testRequestPath(pattern, params ?? {});
+  const search = query === undefined ? "" : requestQuerySearch(query);
+  const request = new Request(`https://test.invalid${path}${search}`, init);
+  const place = pattern === undefined ? undefined : passThroughPlace(pattern, path);
+  return inboundRequest<T>(request, requestHeaders(request), 1048576, place);
+}
+
+function testRequestPath(pattern: string, params: Readonly<Record<string, string>>): string {
+  let out = "";
+  for (const segment of pattern.split("/").filter(Boolean)) {
+    if (isRestSegment(segment)) out += params[segment.slice(1)] ?? "";
+    else if (segment.startsWith(":")) out += `/${encodeURIComponent(params[segment.slice(1)] ?? "")}`;
+    else out += `/${segment}`;
+  }
+  return out === "" ? "/" : out;
 }
 
 /** D20: the unit tier's `Upstream` instance. `forward` is the shipped policy (`upstreamExchange`),
@@ -2999,5 +3360,5 @@ export function upstreamDouble(config: UpstreamConfig, name: string): {
 }
 
 // #1653: the `__` aliases emitted code imports.
-export { allowUnion as __allowUnion, applyCache as __applyCache, applyChallenge as __applyChallenge, applyCors as __applyCors, applyEdgeCache as __applyEdgeCache, applySecurityHeaders as __applySecurityHeaders, corsPreflightResponse as __corsPreflightResponse, edgeCacheGuard as __edgeCacheGuard, headResponse as __headResponse, inboundRequest as __inboundRequest, forwarded as __forwarded, forwardedOf as __forwardedOf, applyPassThroughSecurity as __applyPassThroughSecurity, passThroughOwns as __passThroughOwns, passThroughRefuses as __passThroughRefuses, passThroughResponse as __passThroughResponse, passThroughYields as __passThroughYields, upstreamForward as __upstreamForward, upstreamDouble as __upstreamDouble, testInboundRequest as __testInboundRequest, headerPairs as __headerPairs, headersObject as __headersObject, withPlainJson as __withPlainJson, withResponseHeader as __withResponseHeader, withRetryAfter as __withRetryAfter, withHeartbeat as __withHeartbeat, withLocation as __withLocation, withDownload as __withDownload, withETag as __withETag, withLastModified as __withLastModified, resultHeaders as __resultHeaders, httpResultToResponse as __httpResultToResponse, untilBodyTooLarge as __untilBodyTooLarge, matchPath as __matchPath, jsonMediaTypeMatches as __jsonMediaTypeMatches, mediaTypeMatches as __mediaTypeMatches, multipartForm as __multipartForm, multipartMediaTypeMatches as __multipartMediaTypeMatches, multipartObject as __multipartObject, requestHeaders as __requestHeaders, formMediaTypeMatches as __formMediaTypeMatches, formDecode as __formDecode, formObject as __formObject, formString as __formString, cfObject as __cfObject, cookieObject as __cookieObject, cookieValue as __cookieValue, csrfAllowed as __csrfAllowed, sessionCookieOf as __sessionCookieOf, cookieString as __cookieString, queryObject as __queryObject, queryString as __queryString, requestCookies as __requestCookies, requestCookiesHeader as __requestCookiesHeader, requestQuery as __requestQuery, requestQuerySearch as __requestQuerySearch, renderRejection as __renderRejection, requestBodyStream as __requestBodyStream, requestHeaderPairs as __requestHeaderPairs, noStore as __noStore, privateByDefault as __privateByDefault, problemRejection as __problemRejection, rateLimitAllows as __rateLimitAllows, rateLimitAllowsKey as __rateLimitAllowsKey, rateLimitedResponse as __rateLimitedResponse, pathLeaf as __pathLeaf, notModifiedIfMatch as __notModifiedIfMatch, responseToHttpOutcome as __responseToHttpOutcome, responseToHttpResult as __responseToHttpResult, responseToUnauthOutcome as __responseToUnauthOutcome, varyAcceptLanguage as __varyAcceptLanguage };
+export { allowUnion as __allowUnion, applyCache as __applyCache, applyChallenge as __applyChallenge, applyCors as __applyCors, applyEdgeCache as __applyEdgeCache, applySecurityHeaders as __applySecurityHeaders, corsPreflightResponse as __corsPreflightResponse, edgeCacheGuard as __edgeCacheGuard, headResponse as __headResponse, inboundRequest as __inboundRequest, forwarded as __forwarded, forwardedOf as __forwardedOf, applyPassThroughSecurity as __applyPassThroughSecurity, passThroughOwns as __passThroughOwns, passThroughPlace as __passThroughPlace, passThroughRefuses as __passThroughRefuses, passThroughResponse as __passThroughResponse, passThroughYields as __passThroughYields, upstreamForward as __upstreamForward, upstreamDouble as __upstreamDouble, testInboundRequest as __testInboundRequest, headerPairs as __headerPairs, headersObject as __headersObject, withPlainJson as __withPlainJson, withResponseHeader as __withResponseHeader, withRetryAfter as __withRetryAfter, withHeartbeat as __withHeartbeat, withLocation as __withLocation, withDownload as __withDownload, withETag as __withETag, withLastModified as __withLastModified, resultHeaders as __resultHeaders, httpResultToResponse as __httpResultToResponse, untilBodyTooLarge as __untilBodyTooLarge, matchPath as __matchPath, jsonMediaTypeMatches as __jsonMediaTypeMatches, mediaTypeMatches as __mediaTypeMatches, multipartForm as __multipartForm, multipartMediaTypeMatches as __multipartMediaTypeMatches, multipartObject as __multipartObject, requestHeaders as __requestHeaders, formMediaTypeMatches as __formMediaTypeMatches, formDecode as __formDecode, formObject as __formObject, formString as __formString, cfObject as __cfObject, cookieObject as __cookieObject, cookieValue as __cookieValue, csrfAllowed as __csrfAllowed, sessionCookieOf as __sessionCookieOf, cookieString as __cookieString, queryObject as __queryObject, queryString as __queryString, requestCookies as __requestCookies, requestCookiesHeader as __requestCookiesHeader, requestQuery as __requestQuery, requestQuerySearch as __requestQuerySearch, renderRejection as __renderRejection, requestBodyStream as __requestBodyStream, requestHeaderPairs as __requestHeaderPairs, noStore as __noStore, privateByDefault as __privateByDefault, problemRejection as __problemRejection, rateLimitAllows as __rateLimitAllows, rateLimitAllowsKey as __rateLimitAllowsKey, rateLimitedResponse as __rateLimitedResponse, pathLeaf as __pathLeaf, notModifiedIfMatch as __notModifiedIfMatch, responseToHttpOutcome as __responseToHttpOutcome, responseToHttpResult as __responseToHttpResult, responseToUnauthOutcome as __responseToUnauthOutcome, varyAcceptLanguage as __varyAcceptLanguage };
 export type { CorsPolicy as __CorsPolicy, SecurityPolicy as __SecurityPolicy, ForwardedView as __ForwardedView, InboundRequestView as __InboundRequestView };

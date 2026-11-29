@@ -2525,12 +2525,21 @@ impl Handler {
 
     /// #3921: the route's effective request-body cap, in bytes: its `@limit`, else
     /// `service_cap` (the service's `limits { maxBody }`), else
-    /// [`DEFAULT_MAX_BODY`] when it is an HTTP route that takes a `body`. `None`
-    /// only for a route with no body (and for a non-HTTP handler).
+    /// [`DEFAULT_MAX_BODY`] when it is an HTTP route that takes a `body`, or a pass-through
+    /// route (`ANY`, #3752 D15), whose body streams to the upstream under it. `None` only for a
+    /// route with no body (and for a non-HTTP handler).
     pub fn effective_max_body(&self, service_cap: Option<i64>) -> Option<i64> {
         self.limit_max_body().or(service_cap).or_else(|| {
-            (matches!(self.kind, HandlerKind::Http { .. })
-                && self.params.iter().any(|p| p.name.name == "body"))
+            let pass_through = matches!(
+                self.kind,
+                HandlerKind::Http {
+                    method: HttpMethod::Any,
+                    ..
+                }
+            );
+            (pass_through
+                || (matches!(self.kind, HandlerKind::Http { .. })
+                    && self.params.iter().any(|p| p.name.name == "body")))
             .then_some(DEFAULT_MAX_BODY)
         })
     }

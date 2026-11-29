@@ -1,0 +1,21 @@
+// #4652: each delivery reaches the consumer of the queue it was sent on, through the Worker's
+// real `queue` entry, `jobs-high` never routed to `jobs` by its prefix.
+suite rt.jobs as system {
+	case "a delivery on jobs reaches only the jobs consumer" {
+		let r <- normal.message(Job { id: "n1" })
+		expect r is Ack
+		let n <- api.GET("/normal") by Visitor
+		let h <- api.GET("/high") by Visitor
+		expect n is Ok(1)
+		expect h is Ok(0)
+	}
+
+	case "a delivery on jobs-high reaches only the jobs-high consumer" {
+		let r <- high.message(Job { id: "h1" })
+		expect r is Ack
+		let n <- api.GET("/normal") by Visitor
+		let h <- api.GET("/high") by Visitor
+		expect n is Ok(0)
+		expect h is Ok(1)
+	}
+}

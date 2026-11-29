@@ -41,6 +41,12 @@ pub(crate) fn wrong_method_driver_name(service: &str) -> String {
     format!("__sysdrive_wrongmethod_{service}")
 }
 
+/// #3898 (3b): the `system`-tier driver that delivers an event to the `from Events` service
+/// `service` through its event queue.
+pub(crate) fn event_driver_name(service: &str) -> String {
+    format!("__sysdrive_event_{service}")
+}
+
 /// A service route's key with a suffix (`?query`, `?cookies`, `?form`, `?extra-headers`), the
 /// key under which the harness records the route's extra slots.
 pub(crate) fn route_with(path: &str, suffix: &str) -> String {

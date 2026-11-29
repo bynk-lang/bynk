@@ -592,7 +592,8 @@ export function __cookieString(wire: JsonValue, fields: readonly __QueryField[])
         kind: "StructuralMismatch",
         path: `cookies.${name}`,
         expected: "an RFC 6265 cookie name and value (no `;`, `,`, space, quote, backslash or control character)",
-        actual: value,
+        // #4647: what was wrong, never the value: a cookie is a session credential, and a refusal gets logged.
+        actual: __COOKIE_NAME.test(name) ? "an invalid cookie value" : "an invalid cookie name",
       });
     }
     pairs.push(`${name}=${value}`);
@@ -613,13 +614,14 @@ export function __headerRecord(wire: JsonValue, fields: readonly __QueryField[])
     fields.filter((f) => globalThis.Array.isArray(record[f.wire ?? f.name])).map((f) => f.wire ?? f.name),
   );
   new globalThis.URLSearchParams(__queryString(wire, fields).slice(1)).forEach((value, name) => {
-    const bad = (expected: string): never => {
-      throw new __Refusal({ kind: "StructuralMismatch", path: `headers.${name}`, expected, actual: value });
+    // #4647: `actual` says what was wrong, never the value (a header may be a bearer token or an API key).
+    const bad = (expected: string, actual: string): never => {
+      throw new __Refusal({ kind: "StructuralMismatch", path: `headers.${name}`, expected, actual });
     };
-    if (/[\x00-\x08\x0A-\x1F\x7F]/.test(value)) bad("header text with no control character");
+    if (/[\x00-\x08\x0A-\x1F\x7F]/.test(value)) bad("header text with no control character", "an invalid header value");
     // A list's items are joined with `, ` and split again by the router at commas outside quotes, so an
     // item holding a comma or a quote would not arrive as one item: it is refused, not sent as two.
-    if (lists.has(name) && /[,"]/.test(value)) bad("a list item with no comma or double quote");
+    if (lists.has(name) && /[,"]/.test(value)) bad("a list item with no comma or double quote", "an invalid header list item");
     out[name] = name in out ? `${out[name]}, ${value}` : value;
   });
   return out;
@@ -642,10 +644,11 @@ export function __fileName(part: globalThis.Blob): string {
 /** A value that broke a boundary on its way out, as the `Invalid` failure it is. */
 export function __invalid(e: unknown): CallFailure {
   if (e instanceof __Refusal) return { kind: "Invalid", error: e.boundary };
-  const details = e instanceof globalThis.Error ? e.message : globalThis.String(e);
+  // #4647: the kind of failure, never its text, which can quote the request that failed.
+  const actual = e instanceof globalThis.Error ? e.name : typeof e;
   return {
     kind: "Invalid",
-    error: { kind: "StructuralMismatch", path: "$", expected: "a value the wire can carry", actual: details },
+    error: { kind: "StructuralMismatch", path: "$", expected: "a value the wire can carry", actual },
   };
 }
 
@@ -945,7 +948,7 @@ export function __eventSource(
     if (value === "." || value === "..") {
       return {
         kind: "Invalid",
-        error: { kind: "StructuralMismatch", path: `path.${name}`, expected: "a path segment", actual: value },
+        error: { kind: "StructuralMismatch", path: `path.${name}`, expected: "a path segment", actual: "an invalid path segment" },
       } satisfies CallFailure;
     }
   }
@@ -958,7 +961,7 @@ export function __eventSource(
         kind: "StructuralMismatch",
         path: `headers.${headerNames[0]}`,
         expected: "no typed headers: an EventSource sends none (read the route through `events` instead)",
-        actual: (request.headers ?? {})[headerNames[0]!] ?? "",
+        actual: "a typed header",
       },
     } satisfies CallFailure;
   }
@@ -971,7 +974,7 @@ export function __eventSource(
         kind: "StructuralMismatch",
         path: "cookies",
         expected: "no typed cookies: an EventSource sends the browser's own (pass `credentials: \"include\"`)",
-        actual: request.cookies,
+        actual: "typed cookies",
       },
     } satisfies CallFailure;
   }
@@ -1015,7 +1018,7 @@ export async function __call(
         kind: "StructuralMismatch",
         path: "cookies",
         expected: "no typed cookies in a browser: it sets its own (pass `credentials: \"include\"`)",
-        actual: request.cookies,
+        actual: "typed cookies",
       },
     } satisfies CallFailure;
   }
@@ -1026,7 +1029,7 @@ export async function __call(
     if (value === "." || value === "..") {
       return {
         kind: "Invalid",
-        error: { kind: "StructuralMismatch", path: `path.${name}`, expected: "a path segment", actual: value },
+        error: { kind: "StructuralMismatch", path: `path.${name}`, expected: "a path segment", actual: "an invalid path segment" },
       } satisfies CallFailure;
     }
   }

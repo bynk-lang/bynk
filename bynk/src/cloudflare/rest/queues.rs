@@ -85,6 +85,35 @@ pub(crate) fn create(name: &str) -> Request {
     }
 }
 
+/// #3898 (3c): the message retention a compiler-owned event queue is created with, in seconds:
+/// 14 days, the longest Workers Paid allows (durable event delivery D5).
+pub(crate) const EVENT_QUEUE_RETENTION_SECONDS: u64 = 1_209_600;
+
+/// #4679 (live check L6.1): the longest message retention Workers Free allows, in seconds: 1 day.
+/// A create asking for more is refused with [`RETENTION_OUT_OF_RANGE`].
+pub(crate) const FREE_PLAN_EVENT_QUEUE_RETENTION_SECONDS: u64 = 86_400;
+
+/// #4679 (live check L6.1): Cloudflare's code for a `message_retention_period` the account's plan
+/// does not allow ("must be between 60 and 86400 seconds" on Workers Free).
+pub(crate) const RETENTION_OUT_OF_RANGE: u64 = 100_128;
+
+/// #3898 (3c): `POST /queues {"queue_name": …, "settings": {"message_retention_period": …}}`,
+/// an event queue (or event dead-letter queue) made with `retention_seconds` of message
+/// retention. Not idempotent, as [`create`] is not. Retention is only ever set here, at the
+/// create: a `PATCH` of it answers an opaque `10013` (L6.1).
+pub(crate) fn create_event_queue(name: &str, retention_seconds: u64) -> Request {
+    Request {
+        method: Method::Post,
+        path: QUEUES.to_string(),
+        body: Some(serde_json::json!({
+            "queue_name": name,
+            "settings": { "message_retention_period": retention_seconds },
+        })),
+        header: None,
+        idempotent: Idempotent::No,
+    }
+}
+
 /// `GET /queues/{queue_id}/consumers`: the queue's consumers, for an id that [`is_queue_id`].
 ///
 /// #4601: a queue a Worker consumes cannot be deleted (400 `11005`), and the Worker cannot be

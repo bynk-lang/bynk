@@ -193,6 +193,17 @@ pub(crate) struct Environment {
     /// `default`ed, so an older ledger still reads.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(crate) reused_queues: BTreeSet<String>,
+    /// #3898 (3c): the compiler-owned event queues and event dead-letter queues Bynk provisioned
+    /// in this environment, by `default` name (`bynk-ev-…`, `bynk-dl-…`). Always Bynk's, made or
+    /// adopted, since no one else may use a reserved name; `--prune` may delete one no subscriber
+    /// names any more. Additive and `default`ed, so an older ledger still reads.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) event_queues: BTreeSet<String>,
+    /// #4679: the message retention, in seconds, each event queue this project made was made
+    /// with, by `default` name: 14 days, or the 1 day Workers Free allows. A queue adopted from
+    /// the account has none, its retention unknown. Additive and `default`ed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) event_queue_retention: BTreeMap<String, u64>,
     /// State-migrations S3 (#2248, #2253 review): per Worker, the agent classes
     /// whose `deleted` tombstone a successful push carried in this
     /// environment. A `removed agent` declaration stays in source (and its
@@ -273,6 +284,11 @@ pub(crate) struct AgentMoveRecord {
     /// (§3.4): the listing, never this, says where the data is.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) namespaces: BTreeMap<String, String>,
+    /// The moved classes whose commit the listing has confirmed while others of the set have not
+    /// committed (a fan-in where one transfer was lost): they are not received or committed again,
+    /// so only the lost ones go back (§3.4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) committed: Vec<String>,
 }
 
 /// #3565: where a move set had got to (`design/tracks/agent-context-moves.md` §3.3).
@@ -571,6 +587,23 @@ impl DeployLock {
         self.environments
             .values()
             .any(|env| !env.agent_moves.is_empty())
+    }
+
+    /// #3565: record that a push of `worker` gave up `classes` (class → the script it was
+    /// transferred to), beside [`Environment::deleted_classes`].
+    pub(crate) fn record_transferred(
+        &mut self,
+        environment: &str,
+        worker: &str,
+        classes: BTreeMap<String, String>,
+    ) {
+        self.environments
+            .entry(environment.to_string())
+            .or_default()
+            .transferred_classes
+            .entry(worker.to_string())
+            .or_default()
+            .extend(classes);
     }
 
     /// #3565: the agent moves under way in `environment`.
@@ -1159,6 +1192,9 @@ pub(crate) struct Orphans {
     /// Empty in the plan: the plan never calls Cloudflare.
     #[serde(skip)]
     pub(crate) queue_detaching: BTreeMap<String, Vec<String>>,
+    /// #3898 (3c): recorded event queues no subscribing service names any more, by `default` name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) event_queues: Vec<String>,
 }
 
 impl Orphans {
@@ -1215,6 +1251,7 @@ impl Orphans {
                 .map(|(worker, state)| (self.shown_worker(environment, worker), state.clone()))
                 .collect(),
             queues: Vec::new(),
+            event_queues: Vec::new(),
         };
         show_kind_orphans(self, environment, &mut shown);
         shown
@@ -1253,6 +1290,7 @@ pub(crate) fn find_orphans(
         return Orphans::default();
     };
     let mut orphans = Orphans {
+        event_queues: Vec::new(),
         r2: Vec::new(),
         vectorize: Vec::new(),
         d1: Vec::new(),
@@ -1885,6 +1923,8 @@ pub(crate) mod tests {
             environments: BTreeMap::from([(
                 "default".into(),
                 Environment {
+                    event_queues: BTreeSet::new(),
+                    event_queue_retention: BTreeMap::new(),
                     retiring_edge_keys: BTreeMap::new(),
                     deleted_classes: BTreeMap::new(),
                     renamed_classes: BTreeMap::new(),
@@ -3444,6 +3484,7 @@ pub(crate) mod tests {
                 ("Cart".into(), "ns-cart".into()),
                 ("Ledger".into(), "ns-ledger".into()),
             ]),
+            committed: Vec::new(),
         }
     }
 

@@ -38,8 +38,34 @@ const REMEDY: &str = "set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID: `bynk 
 /// Docker row: a comment that spells one counts.
 pub(crate) fn declares_account_resources(root: &std::path::Path) -> bool {
     any_bynk_line(root, |line| {
-        capability_of(line, ACCOUNT_KINDS) || has_queue_source(line) || uses_bare_kv(line)
+        capability_of(line, ACCOUNT_KINDS)
+            || has_queue_source(line)
+            || uses_bare_kv(line)
+            || has_events_source(line)
     })
+}
+
+/// #3898 (3c): whether the project has an event subscriber (`from Events(…)`), whose Worker
+/// consumes a compiler-owned event queue the deploy provisions. A text scan, as above.
+pub(crate) fn declares_event_subscribers(root: &std::path::Path) -> bool {
+    any_bynk_line(root, has_events_source)
+}
+
+/// Whether `line` names a `from Events(…)` source.
+fn has_events_source(line: &str) -> bool {
+    starts_a_word(line, "from Events(")
+}
+
+/// #3898 (D9, D13): the event delivery row, a `warn` for any project with subscribers. Bynk
+/// cannot read the account's plan yet (a follow-up), so it says what Workers Free allows rather
+/// than whether it applies; it never fails a run.
+pub(crate) fn event_delivery_row() -> Row {
+    Row {
+        label: "event delivery".into(),
+        level: Level::Warn,
+        detail: crate::deploy::FREE_PLAN_EVENT_LIMIT.into(),
+        remedy: Some("use Workers Paid for production event workloads; Bynk does not read the account's plan, so this is said for every project with event subscribers".into()),
+    }
 }
 
 /// Whether `line` names a `queue(…)` source: `queue(` not preceded by an identifier character,
@@ -124,5 +150,27 @@ mod tests {
                 "{line}"
             );
         }
+    }
+
+    /// #3898 (3c): a subscriber is an account resource (its event queues), and its project gets
+    /// the event delivery row; an emitting context alone does not.
+    #[test]
+    fn an_event_subscriber_is_found_by_its_source() {
+        assert!(has_events_source("service OnPlaced from Events(Placed) {"));
+        assert!(has_events_source(
+            "service OnRush from Events(Placed { rush: true, .. }) {"
+        ));
+        assert!(!has_events_source(
+            "\tlet _ <- Events.emit(Placed { id: id })"
+        ));
+        assert!(!has_events_source("// MyEvents(Placed)"));
+        let row = event_delivery_row();
+        assert_eq!(row.level, Level::Warn);
+        assert!(row.detail.starts_with("on Workers Free"), "{}", row.detail);
+        assert!(
+            row.detail.contains("about 3,300 deliveries a day"),
+            "{}",
+            row.detail
+        );
     }
 }

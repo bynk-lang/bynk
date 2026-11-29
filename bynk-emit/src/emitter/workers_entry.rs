@@ -25,6 +25,7 @@ use bynk_ts::{
 mod admin;
 mod call;
 mod email;
+mod event_queue;
 mod events;
 mod field_specs;
 mod http;
@@ -41,7 +42,9 @@ pub(crate) use admin::INSPECT_PREFIX;
 use admin::{admin_routes, inspect_registry_export};
 use call::{FOREIGN_CALLERS, call_dispatch};
 use events::events_delivery_route;
-pub(crate) use field_specs::{enum_wire_names, query_leaf_kind, record_field_specs};
+pub(crate) use field_specs::{
+    cookies_record_names, enum_wire_names, query_leaf_kind, record_field_specs,
+};
 pub use field_specs::{
     field_spec_source, form_body_specs, renamed_specs_source, table_has_plain_json,
 };
@@ -272,8 +275,8 @@ pub fn emit_worker_entry(
     // query field typed by an imported refined type or enum resolves to its real
     // wire kind rather than falling through to `string`.
     visible_types: &std::collections::HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
-    // #3580: wrap `fetch` in the request recorder (`bynk dev --trace-events` only).
-    trace: bool,
+    // #3580: wrap `fetch` in the request recorder (`bynk dev --trace-events` only); #3898: each subscriber's event owner.
+    (trace, event_owners): (bool, &std::collections::BTreeMap<String, String>),
     // #3581: the dev inspect route's agent classes (else empty), and if this member lists them.
     inspect: (&[String], bool),
 ) -> TsProgram {
@@ -680,7 +683,7 @@ pub fn emit_worker_entry(
 
     // v0.10b: the queue (consumer) entry point; #3328: the email entry point.
     push_message_entries(
-        (table, layout),
+        (table, layout, context, event_owners),
         &queue_routes,
         &fault_exec_params,
         &other_compose_args,

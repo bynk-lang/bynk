@@ -868,6 +868,8 @@
 /book/reference/diagnostics/bynk.revert.id_unrecorded/
 /book/reference/diagnostics/bynk.revert.layout_older/
 /book/reference/diagnostics/bynk.revert.membership_changed/
+/book/reference/diagnostics/bynk.revert.move_open/
+/book/reference/diagnostics/bynk.revert.move_version/
 /book/reference/diagnostics/bynk.revert.secret_changed/
 /book/reference/diagnostics/bynk.secrets.computed_name/
 /book/reference/diagnostics/bynk.service.duplicate_call_handler/
@@ -1583,6 +1585,7 @@
 /reference/diagnostics/bynk.deploy.agent_starts_fresh/
 /reference/diagnostics/bynk.deploy.asset_path_conflict/
 /reference/diagnostics/bynk.deploy.binding_collision/
+/reference/diagnostics/bynk.deploy.cancel_move_unused/
 /reference/diagnostics/bynk.deploy.context_in_two_groups/
 /reference/diagnostics/bynk.deploy.context_not_found/
 /reference/diagnostics/bynk.deploy.contract_skew/
@@ -1822,6 +1825,7 @@
 /reference/diagnostics/bynk.http.form_on_bodyless/
 /reference/diagnostics/bynk.http.form_on_sum_route/
 /reference/diagnostics/bynk.http.form_unknown_arg/
+/reference/diagnostics/bynk.http.forward_consumed_credential/
 /reference/diagnostics/bynk.http.handler_name_collision/
 /reference/diagnostics/bynk.http.header_question_not_found/
 /reference/diagnostics/bynk.http.headers_field_consumed/
@@ -2159,6 +2163,8 @@
 /reference/diagnostics/bynk.revert.id_unrecorded/
 /reference/diagnostics/bynk.revert.layout_older/
 /reference/diagnostics/bynk.revert.membership_changed/
+/reference/diagnostics/bynk.revert.move_open/
+/reference/diagnostics/bynk.revert.move_version/
 /reference/diagnostics/bynk.revert.secret_changed/
 /reference/diagnostics/bynk.secrets.computed_name/
 /reference/diagnostics/bynk.service.duplicate_call_handler/
@@ -2453,6 +2459,7 @@
 /reference/diagnostics/bynk.types.variant_arity/
 /reference/diagnostics/bynk.types.variant_missing_payload/
 /reference/diagnostics/bynk.types.variant_payload_mismatch/
+/reference/diagnostics/bynk.types.wire_name_shadowed/
 /reference/diagnostics/bynk.uses.ambiguous_name/
 /reference/diagnostics/bynk.uses.name_conflict/
 /reference/diagnostics/bynk.uses.second_spelling/

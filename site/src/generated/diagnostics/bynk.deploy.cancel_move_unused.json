@@ -1,0 +1,10 @@
+{
+  "blurb": "`--cancel-move <context>` cancels the agent move under way that moves the context. A name that matches no context of a move under way in this environment (a typo, a move already finished or cancelled, or a deploy lock that does not record it) stops the run without pushing anything. Name a moving context, or pull the deploy lock from the checkout that started the move.",
+  "category": "Deployment",
+  "categoryAnchor": "deployment",
+  "code": "bynk.deploy.cancel_move_unused",
+  "constructs": [],
+  "example": "bynk deploy --cancel-move shop.ordrs    # ✗ no move under way moves it\n\nbynk deploy --cancel-move shop.orders   # ✓",
+  "severity": "error",
+  "summary": "A `--cancel-move <context>` name matched no context of an agent move under way in this environment (a typo, a move already finished or cancelled, or a ledger that does not record the move), so `bynk deploy` stopped without pushing anything. With `--format json` the plan's `refusals` carries it with the `name`."
+}

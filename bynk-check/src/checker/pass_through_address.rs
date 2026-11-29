@@ -4,7 +4,8 @@
 //! address only an `ANY` route. The handler's `request` is built from the method,
 //! the path and the inbound headers, so it takes no argument, and a trailing
 //! `RequestHeaders` sets those headers below `system`, an `Authorization` among
-//! them (the case shows `forward` never sends it on). The outcome is the handler's
+//! them (the case shows `forward` never sends it on), and a trailing
+//! `RequestQuery` and `Stream[Bytes]` its query and body (slice 4a). The outcome is the handler's
 //! `Effect[PassThrough]`.
 
 use super::calls::{check_address_args, handler_outcome};
@@ -68,11 +69,10 @@ pub(super) fn check_any_address(
     let mut positional = &args[1..];
     crate::http_rest::check_rest_arguments(path, &params, positional, ctx.errors);
     let mut extra_headers = false;
-    if positional.len() == params.len() + 1
-        && let Some((last, rest)) = positional.split_last()
-        && type_of(last, None, ctx).is_some_and(|t| matches!(&*ctx.tys.get(t), Ty::RequestHeaders))
-    {
-        positional = rest;
+    if positional.len() > params.len() {
+        let (own, extras) = positional.split_at(params.len());
+        check_request_extras(id, method, extras, ctx);
+        positional = own;
         extra_headers = true;
     }
     ctx.callees.insert(
@@ -82,7 +82,14 @@ pub(super) fn check_any_address(
             address: HandlerAddress::Http {
                 verb: HttpMethod::Any,
                 path: Some(path.clone()),
-                request: handler.params.iter().position(|p| p.name.name == "request"),
+                request: handler
+                    .params
+                    .iter()
+                    .position(|p| p.name.name == "request")
+                    .map(|at| super::PassThroughRequest {
+                        at,
+                        params: params.iter().map(|p| p.name.name.clone()).collect(),
+                    }),
             },
             extra_headers,
         },
@@ -151,4 +158,47 @@ fn any_refusal(
         let _ = type_of(a, None, ctx);
     }
     None
+}
+
+/// The trailing arguments of an `ANY` route's address, after the route's own parameters: the
+/// request the case sends, a `RequestHeaders` (its headers), a `RequestQuery` (its query) and a
+/// `Stream[Bytes]` (its body, which `GET` and `HEAD` don't carry), each at most once, in any order.
+fn check_request_extras(id: &Ident, method: &Ident, extras: &[Expr], ctx: &mut Ctx) {
+    let mut seen: Vec<&str> = Vec::new();
+    for a in extras {
+        let kind = type_of(a, None, ctx).and_then(|t| match &*ctx.tys.get(t) {
+            Ty::RequestHeaders => Some("RequestHeaders"),
+            Ty::RequestQuery => Some("RequestQuery"),
+            Ty::Stream(e)
+                if matches!(
+                    &*ctx.tys.get(*e),
+                    Ty::Base(bynk_syntax::ast::BaseType::Bytes)
+                ) =>
+            {
+                Some("Stream[Bytes]")
+            }
+            _ => None,
+        });
+        let problem = match kind {
+            None => Some(
+                "is not a `RequestHeaders`, a `RequestQuery` or a `Stream[Bytes]` body".to_string(),
+            ),
+            Some(k) if seen.contains(&k) => Some(format!("is a second `{k}`")),
+            Some("Stream[Bytes]") if matches!(method.name.as_str(), "GET" | "HEAD") => Some(
+                format!("is a body, which a `{}` doesn't carry", method.name),
+            ),
+            Some(_) => None,
+        };
+        if let Some(why) = problem {
+            ctx.errors.push(
+                CompileError::new(
+                    "bynk.test.service_call_arity",
+                    a.span,
+                    format!("this argument to `{}.{}` {why}", id.name, method.name),
+                )
+                .with_note("after the route's own parameters, a pass-through address takes the request it sends: at most one `RequestHeaders`, one `RequestQuery` and one `Stream[Bytes]` body, in any order"),
+            );
+        }
+        seen.extend(kind);
+    }
 }

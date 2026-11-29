@@ -600,6 +600,15 @@ fn readonly_string(name: &str) -> TsType {
     TsType::Object(vec![TsTypeMember::readonly_prop(name, ty("string"))])
 }
 
+/// `{ readonly queue: string; retryAll(): void }`: what the dispatcher reads of a batch, and the
+/// retry an unrouted one gets.
+fn queue_batch_type() -> TsType {
+    TsType::Object(vec![
+        TsTypeMember::readonly_prop("queue", ty("string")),
+        TsTypeMember::method("retryAll", vec![], ty("void")),
+    ])
+}
+
 /// `<m>.<handler>(<arg> as never, __loopback(env, ctx) as never, ctx)`: a member's
 /// handler, run on the loopback env.
 fn run_member(member_index: usize, handler: &str, arg: &str) -> TsExpr {
@@ -661,9 +670,16 @@ fn queue(members: &[(usize, &GroupMember)]) -> TsObjectEntry {
             span: None,
         })
         .collect();
+    // A batch no member's queue takes is retried and reported, never acknowledged.
     cases.push(TsSwitchCase {
         labels: Vec::new(),
-        body: vec![TsStmt::return_stmt(None, None)],
+        body: vec![
+            expr_stmt(call(
+                ident("__bynkQueueUnrouted"),
+                vec![ident("batch"), ident("ctx")],
+            )),
+            TsStmt::return_stmt(None, None),
+        ],
         default_braced: false,
         case_braced: true,
         span: None,
@@ -672,13 +688,27 @@ fn queue(members: &[(usize, &GroupMember)]) -> TsObjectEntry {
         "queue",
         true,
         vec![
-            TsParam::new("batch", Some(readonly_string("queue"))),
+            TsParam::new("batch", Some(queue_batch_type())),
             TsParam::new("env", Some(ty("unknown"))),
             TsParam::new("ctx", Some(ty("__Ctx"))),
         ],
         Some(promise(ty("void"))),
         vec![TsStmt::switch_stmt(
-            member(ident("batch"), "queue"),
+            // The member queue whose name in the group's environment (`__BYNK_ENVIRONMENT`) is
+            // exactly `batch.queue`, never a prefix match (#4652).
+            call(
+                ident("__bynkQueueRoute"),
+                vec![
+                    TsExpr::array(
+                        members
+                            .iter()
+                            .flat_map(|(_, m)| m.queues.iter().map(str_lit))
+                            .collect(),
+                    ),
+                    member(ident("batch"), "queue"),
+                    ident("env"),
+                ],
+            ),
             cases,
             None,
         )],
@@ -1066,9 +1096,16 @@ pub fn emit_group_entry(entry: &GroupEntry<'_>) -> TsProgram {
     );
     // The runtime import is a tree node, so the build's runtime-module pass
     // finds it, as it does a member entry's.
+    let mut runtime_names = vec!["__verifyCall".to_string(), "__enterTrace".to_string()];
+    if has_queue {
+        runtime_names.extend([
+            "__bynkQueueRoute".to_string(),
+            "__bynkQueueUnrouted".to_string(),
+        ]);
+    }
     for stmt in crate::emitter::runtime_files::runtime_import_stmts(
         false,
-        &["__verifyCall".to_string(), "__enterTrace".to_string()],
+        &runtime_names,
         "../../runtime.js",
     ) {
         program.push(stmt);
@@ -1210,10 +1247,44 @@ mod tests {
         let text = printed(&entry_of(&members));
         assert!(
             text.contains(
-                "        case \"jobs\":\n        case \"mail\":\n          return __m0.queue(batch as never, __loopback(env, ctx) as never, ctx);\n        default:\n          return;"
+                "        case \"jobs\":\n        case \"mail\":\n          return __m0.queue(batch as never, __loopback(env, ctx) as never, ctx);\n        default:\n          __bynkQueueUnrouted(batch, ctx);\n          return;"
             ),
             "{text}"
         );
+    }
+
+    /// #4643: the group routes a delivery to the declared queue it is for, over every member's queues, so
+    /// a member's queue is not lost under `--env`, where `batch.queue` is `<queue>-<env>`.
+    #[test]
+    fn the_dispatcher_routes_over_every_members_queues() {
+        let mut a = member("app.a");
+        a.queues = vec!["jobs".into()];
+        let mut b = member("app.b");
+        b.queues = vec!["jobs-high".into(), "mail".into()];
+        let members = [a, b];
+        let text = printed(&entry_of(&members));
+        assert!(
+            text.contains(
+                "switch (__bynkQueueRoute([\"jobs\", \"jobs-high\", \"mail\"], batch.queue, env)) {"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("__bynkQueueRoute, __bynkQueueUnrouted"),
+            "{text}"
+        );
+        // #4652: a batch no member takes is retried and reported, never acknowledged.
+        assert!(
+            text.contains(
+                "default:\n          __bynkQueueUnrouted(batch, ctx);\n          return;"
+            ),
+            "{text}"
+        );
+        // A group with no queue consumer carries neither the helper nor the switch.
+        let mut quiet = member("app.a");
+        quiet.queues.clear();
+        let plain = printed(&entry_of(&[quiet]));
+        assert!(!plain.contains("__bynkQueueRoute"), "{plain}");
     }
 
     /// The internal prefixes a group answers unauthenticated depend on what its

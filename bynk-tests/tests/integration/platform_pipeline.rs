@@ -27,6 +27,25 @@ agent Ledger {
 }
 ";
 
+const QUEUES: &str = "context jobs
+
+type Job = {
+  id: String,
+}
+
+service low from queue(\"jobs\") {
+  on message(message: Job) -> Effect[QueueResult] by Producer {
+    Ack
+  }
+}
+
+service high from queue(\"jobs-high\") {
+  on message(message: Job) -> Effect[QueueResult] by Producer {
+    Ack
+  }
+}
+";
+
 const HOOKS: &str = "context shop.hooks
 
 consumes bynk { Idempotency, Claim }
@@ -156,16 +175,48 @@ fn handlers(file: &str, source: &str, path: &str) -> String {
 }
 
 /// `Events.emit`: the envelope is one block-bodied IIFE, with the event name and the
-/// publisher as plain strings, and the entry is measured as it is buffered (#3898 §8.1).
+/// publisher as plain strings, and the entry is measured as it is buffered (#3898 §8.1). On `workers`
+/// the payload goes out in its wire form (#4632).
 #[test]
 fn events_emit_is_a_block_iife_with_the_envelope() {
     let ts = handlers("ledger.bynk", LEDGER, "workers/ledger/handlers.ts");
     assert!(
             ts.contains(
-                "await (async () => {\n        __events.push(__bynkMeasureEvent({ type: \"Bumped\", payload: { amount: amount }, envelope: { eventId: globalThis.crypto.randomUUID(), publisherId: \"ledger\", emittedAt: globalThis.Date.now(), schemaVersion: 1, trace: __currentTraceId() } }));\n      })();"
+                "await (async () => {\n        __events.push(__bynkMeasureEvent({ type: \"Bumped\", payload: __serialise_Bumped({ amount: amount }), envelope: { eventId: globalThis.crypto.randomUUID(), publisherId: \"ledger\", emittedAt: globalThis.Date.now(), schemaVersion: 1, trace: __currentTraceId() } }));\n      })();"
             ),
             "{ts}"
         );
+}
+
+/// #4643, #4652: under `--env X` a consumer's queue is `<queue>-X`, and so is `batch.queue`. The entry routes
+/// a delivery to the declared queue whose name in the Worker's environment (`__BYNK_ENVIRONMENT`, which
+/// `bynk deploy` writes) is exactly `batch.queue`, through the runtime's `queueRoute`, whose vectors
+/// (`jobs` / `jobs-high` in `default` and a named environment) are `runtime/test/queue_route.test.ts`'s and
+/// `bynk_project::environment::queue_route`'s. A batch no route takes is retried and reported, never
+/// acknowledged by the entry's return.
+#[test]
+fn a_queue_entry_routes_a_delivery_in_a_named_environment() {
+    let ts = handlers("jobs.bynk", QUEUES, "workers/jobs/index.ts");
+    assert!(
+        ts.contains(
+            "switch (__bynkQueueRoute([\"jobs\", \"jobs-high\"], batch.queue, env as unknown))"
+        ),
+        "{ts}"
+    );
+    assert!(
+        ts.contains(
+            "import { __bynkQueueRoute, __bynkQueueUnrouted } from \"../../__bynk_runtime/queue_admit.js\";"
+        ),
+        "{ts}"
+    );
+    assert!(
+        !ts.contains("function __bynkQueueRoute"),
+        "the prefix-matching helper is retired: {ts}"
+    );
+    assert!(
+        ts.contains("default:\n          __bynkQueueUnrouted(batch, ctx);\n          return;"),
+        "{ts}"
+    );
 }
 
 /// First-party `Idempotency` scopes its key once, as a template literal; a tracked `claim`

@@ -1,5 +1,5 @@
 {
-  "blurb": "A service with an `on call` handler is internal to a deployment: it has no public route, and a `system` case can only send requests through the Worker's front door. So `svc.call(…)` is refused in one. Call it at `unit` or `integration`, or drive an http route that reaches it. For the event equivalent, see `bynk.test.event_needs_in_process`.",
+  "blurb": "A service with an `on call` handler is internal to a deployment: it has no public route, and a `system` case can only send requests through the Worker's front door. So `svc.call(…)` is refused in one. Call it at `unit` or `integration`, or drive an http route that reaches it.",
   "category": "Tests",
   "categoryAnchor": "tests",
   "code": "bynk.test.call_needs_in_process",

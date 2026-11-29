@@ -62,9 +62,18 @@ Each refusal names its reason and carries a registered diagnostic code, so `bynk
 | `ids` (`bynk.revert.id_unrecorded`) | the target binds a KV namespace, database, limiter or Hyperdrive config the lock no longer records | A namespace was re-provisioned, or a config replaced, since. Redeploy forward. |
 | `secrets` (`bynk.revert.secret_changed`) | a secret changed after the target was live | A rollback may restore the *old* value of a secret that was rotated since, which peers no longer accept. After a `bynk migrate sweep`, whose two changes touch only its own temporary key, pass `--accept-secret-changes`. |
 | `members` (`bynk.revert.membership_changed`) | a group's target version held other contexts than the live one (a context moved into or out of the group since, or the version is from before groups) | A group is one script, so a rollback would take a member's code out of the Worker. Redeploy forward. |
+| `move` (`bynk.revert.move_open`) | the Worker is a source or receiver of an [agent move](/book/guides/projects-build-and-deployment/deploy-to-cloudflare/#moving-a-context-that-hosts-agents) under way; it is refused before the account is read, and the other Workers are judged as usual | Finish the move with `bynk deploy`, or cancel it with `bynk deploy --cancel-move <context>` while no commit can have landed. |
+| `move` (`bynk.revert.move_version`) | the target is a version from the middle of an agent move (its receive, commit or cancel phase), or the live version is one and `bynk.deploy.lock` has no move under way: a source after its move finished, a receiver after a cancel (rolling it back would cut off the callers rebound to it), or a move recorded by another checkout | Deploy forward, or undo the move by moving the context back with `--move-agent`. A receiver's go-live version is after the move and is judged as usual. No `--accept-*` flag clears this refusal. |
 | `history` (`bynk.revert.history_unplaceable`) | the Worker's history cannot be placed (a Worker first added in the bad release has nothing before it, the live upload is out of the listed history, a gradual deployment is in progress) | Refused for that Worker only; the plan still judges the others. |
 
 `--yes` only skips the confirmation. It never overrides a refusal.
+
+> **Never roll back a moved source by hand.** `bynk revert` refuses across an agent move,
+> and `wrangler rollback` does not. Cloudflare accepts rolling a moved context's old script
+> back to its version from before the move: that version then reads and writes the
+> receiver's data, under the same namespace id, and an empty orphan namespace is created on
+> the old script. To undo a move, move the context back with
+> `bynk deploy --move-agent <context>`, which takes the data with it.
 
 ## What it does to `bynk.deploy.lock`
 

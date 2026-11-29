@@ -49,6 +49,7 @@ pub fn render(config_text: &str, environment: &str, resolved: &Resolved) -> Resu
             block.insert(key.clone(), value);
         }
     }
+    tell_queue_environment(&doc, environment, &mut block);
     if block.is_empty() {
         return Ok(config_text.to_string());
     }
@@ -59,6 +60,35 @@ pub fn render(config_text: &str, environment: &str, resolved: &Resolved) -> Resu
     let appended = toml::to_string_pretty(&wrapper)
         .map_err(|e| format!("could not serialise the `[env.{environment}]` block: {e}"))?;
     Ok(format!("{config_text}\n{appended}"))
+}
+
+/// #3898 (3c), #4652: a Worker that consumes a queue, its own or an event queue, is told the
+/// environment it is deployed to, in `vars` (`__BYNK_ENVIRONMENT`): it is built once for every
+/// environment, and its queue entry routes each batch by the queue's exact name there
+/// (`env_qualify`, `qualify_event_queue`), never by a prefix or by reading an environment off the
+/// queue's name (#4662). Only the deploy writes it; a Worker without it (`default`, `bynk dev`,
+/// the `system` tier) routes as `default`.
+fn tell_queue_environment(doc: &toml::Table, environment: &str, block: &mut toml::Table) {
+    // `queues.consumers`, spelled by the vocabulary.
+    let consumers = WranglerKey::QueueConsumers.header();
+    let (table, field) = consumers.split_once('.').unwrap_or((consumers, ""));
+    let consumes_a_queue = doc
+        .get(table)
+        .and_then(|q| q.get(field))
+        .and_then(toml::Value::as_array)
+        .is_some_and(|consumers| !consumers.is_empty());
+    if !consumes_a_queue || environment == "default" {
+        return;
+    }
+    let vars = block
+        .entry(WranglerKey::Vars.top_key().to_string())
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    if let toml::Value::Table(vars) = vars {
+        vars.insert(
+            bynk_project::environment::ENVIRONMENT_VAR.to_string(),
+            toml::Value::String(environment.to_string()),
+        );
+    }
 }
 
 /// The rule for the top-level key `key`: the emitter's own, or a one-per-Worker table the
@@ -163,10 +193,10 @@ fn apply(
                         continue;
                     };
                     for entry in entries.iter_mut() {
-                        qualify_field(entry, "queue", |name| env_qualify(environment, name));
+                        qualify_field(entry, "queue", |name| qualified_queue(environment, name));
                         // #3877: the dead-letter queue is qualified as the consumer's is.
                         qualify_field(entry, "dead_letter_queue", |name| {
-                            env_qualify(environment, name)
+                            qualified_queue(environment, name)
                         });
                     }
                 }
@@ -189,6 +219,15 @@ fn apply(
             Some(toml::Value::Array(services))
         }
     }
+}
+
+/// A queue's name in `environment`. #3898 (3c): an event queue keeps its hash and cuts its slug
+/// to fit (`qualify_event_queue`), as the deploy plan and the Worker's entry name it; one whose
+/// environment is too long to fit is left as `env_qualify` gives it, which the plan refuses.
+fn qualified_queue(environment: &str, name: &str) -> String {
+    bynk_project::environment::qualify_event_queue(environment, name)
+        .filter(|_| bynk_project::environment::reserved_queue_prefix(name).is_some())
+        .unwrap_or_else(|| env_qualify(environment, name))
 }
 
 /// `value`'s entries, when it is an array.
