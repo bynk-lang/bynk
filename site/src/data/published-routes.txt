@@ -2238,6 +2238,7 @@
 /reference/diagnostics/bynk.template.foreign_unbalanced/
 /reference/diagnostics/bynk.template.fragment_unclosed_state/
 /reference/diagnostics/bynk.template.html_in_rcdata/
+/reference/diagnostics/bynk.template.json_not_codable/
 /reference/diagnostics/bynk.template.needs_bynk_html/
 /reference/diagnostics/bynk.template.placeholder_in_code_attribute/
 /reference/diagnostics/bynk.template.placeholder_in_raw_text/
