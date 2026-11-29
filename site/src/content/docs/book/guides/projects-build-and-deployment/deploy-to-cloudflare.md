@@ -187,6 +187,15 @@ bynk: note: Cloudflare showed the queue `jobs` after 3 s
 
 A queue or Worker that was there at once prints nothing.
 
+A Worker is built once for every environment, so under `--env` the deploy also
+tells each Worker that consumes a queue which environment it is in. Its queue
+entry then takes a batch only for the queue deployed under that batch's exact
+name: in `staging`, `jobs-staging` reaches the `jobs` consumer and
+`jobs-high-staging` reaches the `jobs-high` consumer. A batch from a queue the
+Worker doesn't consume there is never dropped: it is logged as
+`queue <name> unrouted`, reported as a fault and retried, so after its retries
+it reaches the queue's dead-letter queue.
+
 A Worker that consumes both `jobs` and `jobs-staging` can't be deployed with
 `--env staging`. There, `jobs` is deployed as `jobs-staging`, which is the other
 queue's name, so the plan refuses the environment rather than let one

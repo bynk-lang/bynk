@@ -283,7 +283,7 @@ for (const queue of ["jobs-a", "jobs-b", "jobs-other"]) {
   await observe(`queue-${queue}`, async () => {
     const outcome = { acks: 0, retries: 0 };
     const message = { body: { id: "1" }, ack() { outcome.acks += 1; }, retry() { outcome.retries += 1; } };
-    await worker.queue({ queue, messages: [message] }, {}, ctx);
+    await worker.queue({ queue, messages: [message], retryAll() { message.retry(); } }, {}, ctx);
     return outcome;
   });
 }
@@ -491,7 +491,8 @@ fn a_groups_scheduled_queue_and_email_go_to_the_members_that_own_them() {
     assert_eq!(logged("cron-none"), "");
 
     // A queue goes to its consumer: acked by the one, retried by the other, and
-    // a queue no member consumes is left alone.
+    // a batch from a queue no member consumes is retried and reported, never
+    // acknowledged (#4652).
     let (a, b, other) = (
         find(&results, "queue-jobs-a"),
         find(&results, "queue-jobs-b"),
@@ -509,9 +510,10 @@ fn a_groups_scheduled_queue_and_email_go_to_the_members_that_own_them() {
     );
     assert_eq!(
         (other["acks"].as_u64(), other["retries"].as_u64()),
-        (Some(0), Some(0)),
+        (Some(0), Some(1)),
         "{other}"
     );
+    assert_eq!(logged("queue-jobs-other"), "queue jobs-other unrouted");
 
     // Mail: the exact address (whatever its case) is the first member's, another
     // address in the domain the second member's catch-all, and an unknown

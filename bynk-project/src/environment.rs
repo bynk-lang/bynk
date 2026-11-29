@@ -186,6 +186,23 @@ pub fn event_queue_route<'a>(
         .find(|route| qualify_event_queue(environment, route).as_deref() == Some(received))
 }
 
+/// #4652 follow-up: the declared queue a batch from queue `received` belongs to, among the queues
+/// `declared` one Worker consumes, deployed to `environment`: the one whose name there
+/// ([`env_qualify`]) is exactly `received`, or `None`. Never a prefix match, so `jobs` and
+/// `jobs-high` stay apart in every environment. `environment` is what `bynk deploy` writes into
+/// `__BYNK_ENVIRONMENT`, empty meaning `default`.
+pub fn queue_route<'a>(declared: &[&'a str], received: &str, environment: &str) -> Option<&'a str> {
+    let environment = if environment.is_empty() {
+        "default"
+    } else {
+        environment
+    };
+    declared
+        .iter()
+        .copied()
+        .find(|queue| env_qualify(environment, queue) == received)
+}
+
 /// A default-environment event queue name's prefix, slug and hash, or `None` when it is not
 /// one (`<reserved prefix><slug>-<8 hex digits>`).
 fn event_queue_parts(name: &str) -> Option<(&'static str, &str, &str)> {
@@ -297,6 +314,32 @@ mod tests {
 
     /// The vectors `runtime/test/event_queue.test.ts` checks the runtime's mirror against, so the
     /// Worker's routing and the deploy's names cannot drift apart.
+    /// #4652 follow-up: the vectors `runtime/test/queue_route.test.ts` checks `queueRoute`
+    /// against.
+    #[test]
+    fn the_queue_routing_vectors_hold() {
+        let declared = ["jobs", "jobs-high", "mail"];
+        assert_eq!(queue_route(&declared, "jobs", "default"), Some("jobs"));
+        assert_eq!(queue_route(&declared, "jobs-high", ""), Some("jobs-high"));
+        assert_eq!(
+            queue_route(&declared, "jobs-staging", "staging"),
+            Some("jobs")
+        );
+        assert_eq!(
+            queue_route(&declared, "jobs-high-staging", "staging"),
+            Some("jobs-high")
+        );
+        assert_eq!(
+            queue_route(&declared, "mail-staging", "staging"),
+            Some("mail")
+        );
+        assert_eq!(queue_route(&declared, "jobs-high", "high"), Some("jobs"));
+        assert_eq!(queue_route(&["jobs"], "jobs-high", "default"), None);
+        assert_eq!(queue_route(&declared, "jobs", "staging"), None);
+        assert_eq!(queue_route(&declared, "jobs-prod", "staging"), None);
+        assert_eq!(queue_route(&declared, "jobs-staging-x", "staging"), None);
+    }
+
     #[test]
     fn the_event_queue_routing_vectors_hold() {
         let q = "bynk-ev-shop-onplaced-0123abcd";
