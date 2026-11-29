@@ -2455,6 +2455,7 @@
 /reference/diagnostics/bynk.types.variant_arity/
 /reference/diagnostics/bynk.types.variant_missing_payload/
 /reference/diagnostics/bynk.types.variant_payload_mismatch/
+/reference/diagnostics/bynk.types.wire_name_shadowed/
 /reference/diagnostics/bynk.uses.ambiguous_name/
 /reference/diagnostics/bynk.uses.name_conflict/
 /reference/diagnostics/bynk.uses.second_spelling/

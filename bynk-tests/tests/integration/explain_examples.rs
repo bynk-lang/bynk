@@ -95,6 +95,10 @@ const WARNING_ONLY: &[(&str, &str)] = &[
         "a warning; `positive/3939_api_key_unlimited` holds it with `expected_warnings.txt`",
     ),
     (
+        "bynk.types.wire_name_shadowed",
+        "a warning; `positive/4560_enum_wire_name_user_method` holds it with `expected_warnings.txt`",
+    ),
+    (
         "bynk.actor.signed_cookie_issue_on_safe_method",
         "a warning; `positive/3825_issue_on_safe_method` holds it with `expected_warnings.txt`",
     ),
