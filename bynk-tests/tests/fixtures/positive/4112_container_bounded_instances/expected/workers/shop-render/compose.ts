@@ -28,7 +28,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.TenantId.of(__claims.value.sub);
+      const __id = handlers.TenantId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_mine({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -39,7 +39,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.TenantId.of(__claims.value.sub);
+      const __id = handlers.TenantId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_team_Param_team(team, { ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -58,7 +58,7 @@ export function compose(env: Env) {
           if (typeof __secret === "string") {
             const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
             if (__claims.tag === "Ok") {
-              const __id = handlers.TenantId.of(__claims.value.sub);
+              const __id = handlers.TenantId.__bynkCheck(__claims.value.sub);
               if (__id.tag === "Ok") __who = { tag: "Member", identity: __id.value, claims: __tokenClaims(__claims.value.claims) };
             }
           }
@@ -69,7 +69,7 @@ export function compose(env: Env) {
         if (__cookie !== null) {
           const __session = await __verifySignedCookie(__cookie, { secret: (env as unknown as globalThis.Record<string, unknown>)["SESSION_KEY"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SESSION_KEY"], previous: undefined }, "Browser", 43200);
           if (__session.tag !== "Err") {
-            const __id = handlers.TenantId.of(__session.value.sub);
+            const __id = handlers.TenantId.__bynkCheck(__session.value.sub);
             if (__id.tag === "Ok") __who = { tag: "Browser", identity: __id.value };
           }
         }

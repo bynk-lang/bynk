@@ -50,7 +50,7 @@ impl SessionAgentRef {
             member(
                 method_call(
                     member(ident(self.handlers_ns.clone()), self.identity.clone()),
-                    "of",
+                    "__bynkCheck",
                     vec![sub.clone()],
                 ),
                 "tag",

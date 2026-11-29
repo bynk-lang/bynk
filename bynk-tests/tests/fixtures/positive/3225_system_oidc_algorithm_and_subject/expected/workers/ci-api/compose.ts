@@ -16,7 +16,7 @@ export function compose(env: Env) {
       if (__authz === null || !__authz.startsWith("Bearer ")) return HttpResult.Unauthorized;
       const __claims = await __verifyOidcJwt(__authz.slice(7), "https://issuer.example.com", "bynk-registry", "https://issuer.example.com/.well-known/jwks.json");
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.WorkloadId.of(__claims.value.sub);
+      const __id = handlers.WorkloadId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_who({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -25,7 +25,7 @@ export function compose(env: Env) {
       if (__authz === null || !__authz.startsWith("Bearer ")) return HttpResult.Unauthorized;
       const __claims = await __verifyOidcJwt(__authz.slice(7), "https://issuer.example.com", "bynk-registry", "https://issuer.example.com/.well-known/jwks.json");
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.AnyId.of(__claims.value.sub);
+      const __id = handlers.AnyId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_anyone({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -43,7 +43,7 @@ export function compose(env: Env) {
       if (__trust === null) return HttpResult.Unauthorized;
       const __claims = await __verifyOidcJwt(__authz.slice(7), __trust.issuer, __trust.audience, __trust.jwks);
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.WorkloadId.of(__claims.value.sub);
+      const __id = handlers.WorkloadId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_pinned({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },

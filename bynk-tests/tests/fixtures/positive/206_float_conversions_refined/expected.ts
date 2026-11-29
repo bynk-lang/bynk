@@ -8,7 +8,7 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Price = number & { readonly __brand: "Price" };
 
 export const Price = {
-  of(value: number): Result<Price, ValidationError> {
+  __bynkCheck(value: number): Result<Price, ValidationError> {
     if (!globalThis.Number.isFinite(value)) {
       return Err({ field: "Price", message: "must be a finite number", rule: { tag: "WellFormed" }, value });
     }
@@ -17,12 +17,15 @@ export const Price = {
     }
     return Ok(value as Price);
   },
+  of(value: number): Result<Price, ValidationError> {
+    return Price.__bynkCheck(value);
+  },
 };
 
 export type Ratio = number & { readonly __brand: "Ratio" };
 
 export const Ratio = {
-  of(value: number): Result<Ratio, ValidationError> {
+  __bynkCheck(value: number): Result<Ratio, ValidationError> {
     if (!globalThis.Number.isFinite(value)) {
       return Err({ field: "Ratio", message: "must be a finite number", rule: { tag: "WellFormed" }, value });
     }
@@ -30,6 +33,9 @@ export const Ratio = {
       return Err({ field: "Ratio", message: "must be in range [0.0, 1.0]", rule: { tag: "InRange", lo: { tag: "FloatBound", value: 0.0 }, hi: { tag: "FloatBound", value: 1.0 } }, value });
     }
     return Ok(value as Ratio);
+  },
+  of(value: number): Result<Ratio, ValidationError> {
+    return Ratio.__bynkCheck(value);
   },
 };
 

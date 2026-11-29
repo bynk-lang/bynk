@@ -10,11 +10,14 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type ShortCode = string & { readonly __brand: "secured.ShortCode" };
 
 export const ShortCode = {
-  of(value: string): Result<ShortCode, ValidationError> {
+  __bynkCheck(value: string): Result<ShortCode, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 3)) {
       return Err({ field: "ShortCode", message: "length must be at least 3", rule: { tag: "MinLength", limit: 3 }, value });
     }
     return Ok(value as ShortCode);
+  },
+  of(value: string): Result<ShortCode, ValidationError> {
+    return ShortCode.__bynkCheck(value);
   },
 };
 
@@ -50,9 +53,7 @@ export function __deserialise_ShortCode(json: __JsonValue, path: string = "$"): 
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (ShortCode as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (ShortCode as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as ShortCode) as Result<unknown, ValidationError>);
+  const validated = (ShortCode as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

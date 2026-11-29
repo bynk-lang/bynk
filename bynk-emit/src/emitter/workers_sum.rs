@@ -322,7 +322,7 @@ fn sum_bearer_arm(
                 "__id",
                 method_call(
                     member(ident("handlers"), identity_type.to_string()),
-                    "of",
+                    "__bynkCheck",
                     vec![member(member(ident("__claims"), "value"), "sub")],
                 ),
             ),
@@ -492,7 +492,7 @@ fn sum_oidc_arm(tag: &str, seam: &bynk_check::actors::OidcSeam) -> Vec<TsStmt> {
                 "__id",
                 method_call(
                     member(ident("handlers"), seam.identity_type.clone()),
-                    "of",
+                    "__bynkCheck",
                     vec![member(member(ident("__claims"), "value"), "sub")],
                 ),
             ),
@@ -656,7 +656,7 @@ fn sum_cookie_arm(
                     "__id",
                     method_call(
                         member(ident("handlers"), seam.identity_type.clone()),
-                        "of",
+                        "__bynkCheck",
                         vec![member(member(ident("__session"), "value"), "sub")],
                     ),
                 ),

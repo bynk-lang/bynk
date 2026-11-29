@@ -23,6 +23,9 @@ import { LocaleTag } from "./bynk/locale/types.js";
 export type Secret = __BynkSecret & { readonly __brand: "Secret" };
 
 export const Secret = {
+  __bynkCheck(value: string): Result<Secret, ValidationError> {
+    return Ok(__bynkSecret(value) as Secret);
+  },
   of(value: string): Secret {
     return __bynkSecret(value) as Secret;
   },
@@ -43,8 +46,11 @@ export const Secret = {
 export type Authorization = __BynkSecret & { readonly __brand: "Authorization" };
 
 export const Authorization = {
-  of(value: string): Result<Authorization, ValidationError> {
+  __bynkCheck(value: string): Result<Authorization, ValidationError> {
     return Ok(__bynkSecret(value) as Authorization);
+  },
+  of(value: string): Result<Authorization, ValidationError> {
+    return Authorization.__bynkCheck(value);
   },
   unsafe(value: string): Authorization {
     return __bynkSecret(value) as Authorization;
@@ -62,8 +68,11 @@ export const Authorization = {
 export type ApiKeyValue = __BynkSecret & { readonly __brand: "ApiKeyValue" };
 
 export const ApiKeyValue = {
-  of(value: string): Result<ApiKeyValue, ValidationError> {
+  __bynkCheck(value: string): Result<ApiKeyValue, ValidationError> {
     return Ok(__bynkSecret(value) as ApiKeyValue);
+  },
+  of(value: string): Result<ApiKeyValue, ValidationError> {
+    return ApiKeyValue.__bynkCheck(value);
   },
   unsafe(value: string): ApiKeyValue {
     return __bynkSecret(value) as ApiKeyValue;
@@ -78,11 +87,14 @@ export const ApiKeyValue = {
 export type ApiKeyId = string & { readonly __brand: "ApiKeyId" };
 
 export const ApiKeyId = {
-  of(value: string): Result<ApiKeyId, ValidationError> {
+  __bynkCheck(value: string): Result<ApiKeyId, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[a-z][a-z0-9]{1,15}_[0-9A-Za-z]{33}" + ")$", "u").test(value))) {
       return Err({ field: "ApiKeyId", message: "must match /[a-z][a-z0-9]{1,15}_[0-9A-Za-z]{33}/", rule: { tag: "Matches", pattern: "[a-z][a-z0-9]{1,15}_[0-9A-Za-z]{33}" }, value });
     }
     return Ok(value as ApiKeyId);
+  },
+  of(value: string): Result<ApiKeyId, ValidationError> {
+    return ApiKeyId.__bynkCheck(value);
   },
 };
 
@@ -93,11 +105,14 @@ export const ApiKeyId = {
 export type ApiKeyLabel = string & { readonly __brand: "ApiKeyLabel" };
 
 export const ApiKeyLabel = {
-  of(value: string): Result<ApiKeyLabel, ValidationError> {
+  __bynkCheck(value: string): Result<ApiKeyLabel, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[^\\x00-\\x1F\\x7F]{1,64}" + ")$", "u").test(value))) {
       return Err({ field: "ApiKeyLabel", message: "must match /[^\\x00-\\x1F\\x7F]{1,64}/", rule: { tag: "Matches", pattern: "[^\\x00-\\x1F\\x7F]{1,64}" }, value });
     }
     return Ok(value as ApiKeyLabel);
+  },
+  of(value: string): Result<ApiKeyLabel, ValidationError> {
+    return ApiKeyLabel.__bynkCheck(value);
   },
 };
 
@@ -150,11 +165,14 @@ export const TooManyKeys = {
 export type Uuid = string & { readonly __brand: "Uuid" };
 
 export const Uuid = {
-  of(value: string): Result<Uuid, ValidationError> {
+  __bynkCheck(value: string): Result<Uuid, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" + ")$", "u").test(value))) {
       return Err({ field: "Uuid", message: "must match /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/", rule: { tag: "Matches", pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" }, value });
     }
     return Ok(value as Uuid);
+  },
+  of(value: string): Result<Uuid, ValidationError> {
+    return Uuid.__bynkCheck(value);
   },
 };
 
@@ -166,11 +184,14 @@ export const Uuid = {
 export type CronSchedule = string & { readonly __brand: "CronSchedule" };
 
 export const CronSchedule = {
-  of(value: string): Result<CronSchedule, ValidationError> {
+  __bynkCheck(value: string): Result<CronSchedule, ValidationError> {
     if (!(__bynkIsCron(value))) {
       return Err({ field: "CronSchedule", message: "must be a valid cron schedule", rule: { tag: "Cron" }, value });
     }
     return Ok(value as CronSchedule);
+  },
+  of(value: string): Result<CronSchedule, ValidationError> {
+    return CronSchedule.__bynkCheck(value);
   },
 };
 
@@ -898,9 +919,7 @@ export function __deserialise_ApiKeyId(json: __JsonValue, path: string = "$"): R
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (ApiKeyId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (ApiKeyId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as ApiKeyId) as Result<unknown, ValidationError>);
+  const validated = (ApiKeyId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -953,9 +972,7 @@ export function __deserialise_ApiKeyLabel(json: __JsonValue, path: string = "$")
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (ApiKeyLabel as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (ApiKeyLabel as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as ApiKeyLabel) as Result<unknown, ValidationError>);
+  const validated = (ApiKeyLabel as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -1008,9 +1025,7 @@ export function __deserialise_ApiKeyValue(json: __JsonValue, path: string = "$")
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (ApiKeyValue as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (ApiKeyValue as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as ApiKeyValue) as Result<unknown, ValidationError>);
+  const validated = (ApiKeyValue as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -1025,9 +1040,7 @@ export function __deserialise_Authorization(json: __JsonValue, path: string = "$
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Authorization as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Authorization as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Authorization) as Result<unknown, ValidationError>);
+  const validated = (Authorization as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -1287,9 +1300,7 @@ export function __deserialise_CronSchedule(json: __JsonValue, path: string = "$"
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (CronSchedule as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (CronSchedule as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as CronSchedule) as Result<unknown, ValidationError>);
+  const validated = (CronSchedule as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -1801,9 +1812,7 @@ export function __deserialise_Secret(json: __JsonValue, path: string = "$"): Res
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Secret as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Secret as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Secret) as Result<unknown, ValidationError>);
+  const validated = (Secret as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -1966,9 +1975,7 @@ export function __deserialise_Uuid(json: __JsonValue, path: string = "$"): Resul
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Uuid as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Uuid as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Uuid) as Result<unknown, ValidationError>);
+  const validated = (Uuid as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

@@ -9,11 +9,14 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 export type Sku = string & { readonly __brand: "inventory.Sku" };
 
 export const Sku = {
-  of(value: string): Result<Sku, ValidationError> {
+  __bynkCheck(value: string): Result<Sku, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[A-Z]{3}-[0-9]{4}" + ")$", "u").test(value))) {
       return Err({ field: "Sku", message: "must match /[A-Z]{3}-[0-9]{4}/", rule: { tag: "Matches", pattern: "[A-Z]{3}-[0-9]{4}" }, value });
     }
     return Ok(value as Sku);
+  },
+  of(value: string): Result<Sku, ValidationError> {
+    return Sku.__bynkCheck(value);
   },
 };
 
@@ -48,9 +51,7 @@ export function __deserialise_Sku(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Sku as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Sku as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Sku) as Result<unknown, ValidationError>);
+  const validated = (Sku as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

@@ -10,6 +10,7 @@ import { Money as __CommonsMoney } from "./money.js";
 
 export type CustomerId = __CommonsCustomerId & { readonly __ctxBrand?: "commerce.payment" };
 export const CustomerId = {
+  __bynkCheck(value: string): Result<CustomerId, ValidationError> { return __CommonsCustomerId.__bynkCheck(value); },
   of(value: string): Result<CustomerId, ValidationError> { return __CommonsCustomerId.of(value); },
 };
 export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.payment" };
@@ -21,11 +22,14 @@ export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.payment" 
 export type AuthId = string & { readonly __brand: "commerce.payment.AuthId" };
 
 export const AuthId = {
-  of(value: string): Result<AuthId, ValidationError> {
+  __bynkCheck(value: string): Result<AuthId, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "AUTH-[0-9]{8}" + ")$", "u").test(value))) {
       return Err({ field: "AuthId", message: "must match /AUTH-[0-9]{8}/", rule: { tag: "Matches", pattern: "AUTH-[0-9]{8}" }, value });
     }
     return Ok(value as AuthId);
+  },
+  of(value: string): Result<AuthId, ValidationError> {
+    return AuthId.__bynkCheck(value);
   },
 };
 

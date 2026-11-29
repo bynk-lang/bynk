@@ -21,7 +21,7 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 export type ClientId = string & { readonly __brand: "wire.auth.ClientId" };
 
 export const ClientId = {
-  of(value: string): Result<ClientId, ValidationError> {
+  __bynkCheck(value: string): Result<ClientId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "ClientId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
@@ -30,16 +30,22 @@ export const ClientId = {
     }
     return Ok(value as ClientId);
   },
+  of(value: string): Result<ClientId, ValidationError> {
+    return ClientId.__bynkCheck(value);
+  },
 };
 
 export type AuthId = string & { readonly __brand: "wire.auth.AuthId" };
 
 export const AuthId = {
-  of(value: string): Result<AuthId, ValidationError> {
+  __bynkCheck(value: string): Result<AuthId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "AuthId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as AuthId);
+  },
+  of(value: string): Result<AuthId, ValidationError> {
+    return AuthId.__bynkCheck(value);
   },
   unsafe(value: string): AuthId {
     return value as AuthId;
@@ -88,9 +94,7 @@ export function __deserialise_AuthId(json: __JsonValue, path: string = "$"): Res
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (AuthId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (AuthId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as AuthId) as Result<unknown, ValidationError>);
+  const validated = (AuthId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -105,9 +109,7 @@ export function __deserialise_ClientId(json: __JsonValue, path: string = "$"): R
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (ClientId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (ClientId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as ClientId) as Result<unknown, ValidationError>);
+  const validated = (ClientId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

@@ -7,7 +7,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Percent = number & { readonly __brand: "Percent" };
 
 export const Percent = {
-  of(value: number): Result<Percent, ValidationError> {
+  __bynkCheck(value: number): Result<Percent, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Percent", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -15,5 +15,8 @@ export const Percent = {
       return Err({ field: "Percent", message: "must be in range [0, 100]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 0 }, hi: { tag: "IntBound", value: 100 } }, value });
     }
     return Ok(value as Percent);
+  },
+  of(value: number): Result<Percent, ValidationError> {
+    return Percent.__bynkCheck(value);
   },
 };

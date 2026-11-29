@@ -20,11 +20,14 @@ export const Order = {
 export type Email = string & { readonly __brand: "demo.orders.Email" };
 
 export const Email = {
-  of(value: string): Result<Email, ValidationError> {
+  __bynkCheck(value: string): Result<Email, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 3)) {
       return Err({ field: "Email", message: "length must be at least 3", rule: { tag: "MinLength", limit: 3 }, value });
     }
     return Ok(value as Email);
+  },
+  of(value: string): Result<Email, ValidationError> {
+    return Email.__bynkCheck(value);
   },
 };
 
@@ -60,9 +63,7 @@ export function __deserialise_Email(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Email as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Email as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Email) as Result<unknown, ValidationError>);
+  const validated = (Email as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

@@ -10,6 +10,7 @@ import { render } from "./page.js";
 
 export type Html = __CommonsHtml & { readonly __ctxBrand?: "t.web" };
 export const Html = {
+  __bynkCheck(value: string): Result<Html, ValidationError> { return __CommonsHtml.__bynkCheck(value); },
   of(value: string): Result<Html, ValidationError> { return __CommonsHtml.of(value); },
   unsafe(value: string): Html { return __CommonsHtml.unsafe(value); },
   toString(self: Html): string { return __CommonsHtml.toString(self); },

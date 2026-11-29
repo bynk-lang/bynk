@@ -10,13 +10,14 @@ import { UserId as __CommonsUserId } from "../../shared/ids.js";
 
 export type UserId = __CommonsUserId & { readonly __ctxBrand?: "who" };
 export const UserId = {
+  __bynkCheck(value: string): Result<UserId, ValidationError> { return __CommonsUserId.__bynkCheck(value); },
   of(value: string): Result<UserId, ValidationError> { return __CommonsUserId.of(value); },
 };
 
 export type Days = number & { readonly __brand: "who.Days" };
 
 export const Days = {
-  of(value: number): Result<Days, ValidationError> {
+  __bynkCheck(value: number): Result<Days, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Days", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -24,6 +25,9 @@ export const Days = {
       return Err({ field: "Days", message: "must be in range [1, 90]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 1 }, hi: { tag: "IntBound", value: 90 } }, value });
     }
     return Ok(value as Days);
+  },
+  of(value: number): Result<Days, ValidationError> {
+    return Days.__bynkCheck(value);
   },
 };
 
@@ -48,9 +52,7 @@ export function __deserialise_Days(json: __JsonValue, path: string = "$"): Resul
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Days as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Days as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Days) as Result<unknown, ValidationError>);
+  const validated = (Days as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

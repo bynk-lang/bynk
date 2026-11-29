@@ -12,6 +12,7 @@ import { __serialise_Point, __deserialise_Point, __serialise_Status, __deseriali
 
 export type Level = __CommonsLevel & { readonly __ctxBrand?: "app.api" };
 export const Level = {
+  __bynkCheck(value: number): Result<Level, ValidationError> { return __CommonsLevel.__bynkCheck(value); },
   of(value: number): Result<Level, ValidationError> { return __CommonsLevel.of(value); },
 };
 export type Point = __CommonsPoint & { readonly __ctxBrand?: "app.api" };

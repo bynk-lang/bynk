@@ -48,7 +48,7 @@ export default {
               return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedPath", details: __m.malformed })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
             }
             const __raw_tenant = __m.params["tenant"];
-            const __r_tenant = handlers.TenantId.of(__raw_tenant);
+            const __r_tenant = handlers.TenantId.__bynkCheck(__raw_tenant);
             if (__r_tenant.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.tenant", violation: __r_tenant.error })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
             const tenant = __r_tenant.value;
             const result = await surface.http_GET_render_Param_tenant(request, tenant);
@@ -64,7 +64,7 @@ export default {
               return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedPath", details: __m.malformed })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
             }
             const __raw_tenant = __m.params["tenant"];
-            const __r_tenant = handlers.TenantId.of(__raw_tenant);
+            const __r_tenant = handlers.TenantId.__bynkCheck(__raw_tenant);
             if (__r_tenant.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.tenant", violation: __r_tenant.error })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
             const tenant = __r_tenant.value;
             const result = await surface.http_GET_thumb_Param_tenant(request, tenant);

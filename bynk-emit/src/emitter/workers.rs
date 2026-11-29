@@ -698,7 +698,7 @@ pub(super) fn emit_websocket_upgrade(
                     r_name.clone(),
                     method_call(
                         member(ident("handlers"), id.name.clone()),
-                        "of",
+                        "__bynkCheck",
                         vec![ident(jn)],
                     ),
                 ));
@@ -997,7 +997,7 @@ fn bearer_seam_stmts(
             "__id",
             method_call(
                 member(ident("handlers"), seam.identity_type.clone()),
-                "of",
+                "__bynkCheck",
                 vec![member(member(ident("__claims"), "value"), "sub")],
             ),
         ));
@@ -1150,7 +1150,7 @@ pub(super) fn sum_bearer_member_stmts(
                                 "__id",
                                 method_call(
                                     member(ident("handlers"), identity_type),
-                                    "of",
+                                    "__bynkCheck",
                                     vec![member(member(ident("__claims"), "value"), "sub")],
                                 ),
                             ),
@@ -1519,7 +1519,7 @@ pub(super) fn oidc_verify_stmts(
             "__id",
             method_call(
                 member(ident("handlers"), seam.identity_type.clone()),
-                "of",
+                "__bynkCheck",
                 vec![member(member(ident("__claims"), "value"), "sub")],
             ),
         ));
@@ -1733,7 +1733,7 @@ pub(super) fn signed_cookie_seam_stmts(
             "__id",
             method_call(
                 member(ident("handlers"), seam.identity_type.clone()),
-                "of",
+                "__bynkCheck",
                 vec![member(member(ident("__session"), "value"), "sub")],
             ),
         ));

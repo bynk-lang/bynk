@@ -146,7 +146,7 @@ fn client_id_inline_revalidation_matches_the_committed_consumer_codec() {
     // absent — this really is the inline-predicate path, not a mislabeled
     // structural cast.
     assert!(
-        !body.contains(".of === \"function\""),
+        !body.contains("__bynkCheck"),
         "Inline revalidation must not also carry the ViaConstructor `.of` probe:\n{body}"
     );
 }
@@ -167,8 +167,8 @@ fn client_id_via_constructor_revalidation_matches_the_committed_owner_codec() {
     let auth_ts = read(&root.join("expected/workers/wire-auth/handlers.ts"));
     let body = extract_fn(&auth_ts, "__deserialise_ClientId");
     assert!(
-        body.contains(".of === \"function\""),
-        "ViaConstructor revalidation must probe the owner's own `.of`:\n{body}"
+        body.contains("__bynkCheck"),
+        "ViaConstructor revalidation must check through the reserved `__bynkCheck`:\n{body}"
     );
 }
 
@@ -200,7 +200,7 @@ fn auth_id_structural_only_revalidation_matches_the_committed_consumer_codec() {
         "StructuralOnly must carry no predicate check:\n{body}"
     );
     assert!(
-        !body.contains(".of === \"function\""),
+        !body.contains("__bynkCheck"),
         "StructuralOnly must not probe a constructor it cannot see:\n{body}"
     );
 }

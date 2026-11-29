@@ -7,7 +7,7 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Debt = number & { readonly __brand: "Debt" };
 
 export const Debt = {
-  of(value: number): Result<Debt, ValidationError> {
+  __bynkCheck(value: number): Result<Debt, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Debt", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -16,12 +16,15 @@ export const Debt = {
     }
     return Ok(value as Debt);
   },
+  of(value: number): Result<Debt, ValidationError> {
+    return Debt.__bynkCheck(value);
+  },
 };
 
 export type Pinned = number & { readonly __brand: "Pinned" };
 
 export const Pinned = {
-  of(value: number): Result<Pinned, ValidationError> {
+  __bynkCheck(value: number): Result<Pinned, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Pinned", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -30,12 +33,15 @@ export const Pinned = {
     }
     return Ok(value as Pinned);
   },
+  of(value: number): Result<Pinned, ValidationError> {
+    return Pinned.__bynkCheck(value);
+  },
 };
 
 export type Single = number & { readonly __brand: "Single" };
 
 export const Single = {
-  of(value: number): Result<Single, ValidationError> {
+  __bynkCheck(value: number): Result<Single, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Single", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -44,12 +50,15 @@ export const Single = {
     }
     return Ok(value as Single);
   },
+  of(value: number): Result<Single, ValidationError> {
+    return Single.__bynkCheck(value);
+  },
 };
 
 export type Window = number & { readonly __brand: "Window" };
 
 export const Window = {
-  of(value: number): Result<Window, ValidationError> {
+  __bynkCheck(value: number): Result<Window, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Window", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -58,12 +67,15 @@ export const Window = {
     }
     return Ok(value as Window);
   },
+  of(value: number): Result<Window, ValidationError> {
+    return Window.__bynkCheck(value);
+  },
 };
 
 export type Low = number & { readonly __brand: "Low" };
 
 export const Low = {
-  of(value: number): Result<Low, ValidationError> {
+  __bynkCheck(value: number): Result<Low, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Low", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -72,12 +84,15 @@ export const Low = {
     }
     return Ok(value as Low);
   },
+  of(value: number): Result<Low, ValidationError> {
+    return Low.__bynkCheck(value);
+  },
 };
 
 export type Tight = number & { readonly __brand: "Tight" };
 
 export const Tight = {
-  of(value: number): Result<Tight, ValidationError> {
+  __bynkCheck(value: number): Result<Tight, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Tight", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -89,12 +104,15 @@ export const Tight = {
     }
     return Ok(value as Tight);
   },
+  of(value: number): Result<Tight, ValidationError> {
+    return Tight.__bynkCheck(value);
+  },
 };
 
 export type Neg = number & { readonly __brand: "Neg" };
 
 export const Neg = {
-  of(value: number): Result<Neg, ValidationError> {
+  __bynkCheck(value: number): Result<Neg, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Neg", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -105,5 +123,8 @@ export const Neg = {
       return Err({ field: "Neg", message: "must be in range [-8, 0]", rule: { tag: "InRange", lo: { tag: "IntBound", value: -8 }, hi: { tag: "IntBound", value: 0 } }, value });
     }
     return Ok(value as Neg);
+  },
+  of(value: number): Result<Neg, ValidationError> {
+    return Neg.__bynkCheck(value);
   },
 };

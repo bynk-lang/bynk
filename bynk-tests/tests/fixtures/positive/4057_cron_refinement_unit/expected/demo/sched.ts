@@ -14,11 +14,14 @@ import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "
 export type Schedule = string & { readonly __brand: "Schedule" };
 
 export const Schedule = {
-  of(value: string): Result<Schedule, ValidationError> {
+  __bynkCheck(value: string): Result<Schedule, ValidationError> {
     if (!(__bynkIsCron(value))) {
       return Err({ field: "Schedule", message: "must be a valid cron schedule", rule: { tag: "Cron" }, value });
     }
     return Ok(value as Schedule);
+  },
+  of(value: string): Result<Schedule, ValidationError> {
+    return Schedule.__bynkCheck(value);
   },
 };
 
@@ -99,9 +102,7 @@ export function __deserialise_Schedule(json: __JsonValue, path: string = "$"): R
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Schedule as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Schedule as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Schedule) as Result<unknown, ValidationError>);
+  const validated = (Schedule as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

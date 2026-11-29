@@ -23,11 +23,14 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 export type LocaleTag = string & { readonly __brand: "LocaleTag" };
 
 export const LocaleTag = {
-  of(value: string): Result<LocaleTag, ValidationError> {
+  __bynkCheck(value: string): Result<LocaleTag, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?(?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*(?:-[a-wy-z0-9](?:-[a-z0-9]{2,8}){1,8})*(?:-x(?:-[a-z0-9]{1,8}){1,8})?|x(?:-[a-z0-9]{1,8}){1,8})" + ")$", "u").test(value))) {
       return Err({ field: "LocaleTag", message: "must match /(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?(?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*(?:-[a-wy-z0-9](?:-[a-z0-9]{2,8}){1,8})*(?:-x(?:-[a-z0-9]{1,8}){1,8})?|x(?:-[a-z0-9]{1,8}){1,8})/", rule: { tag: "Matches", pattern: "(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?(?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*(?:-[a-wy-z0-9](?:-[a-z0-9]{2,8}){1,8})*(?:-x(?:-[a-z0-9]{1,8}){1,8})?|x(?:-[a-z0-9]{1,8}){1,8})" }, value });
     }
     return Ok(value as LocaleTag);
+  },
+  of(value: string): Result<LocaleTag, ValidationError> {
+    return LocaleTag.__bynkCheck(value);
   },
 };
 
@@ -66,9 +69,7 @@ export function __deserialise_LocaleTag(json: __JsonValue, path: string = "$"): 
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (LocaleTag as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (LocaleTag as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as LocaleTag) as Result<unknown, ValidationError>);
+  const validated = (LocaleTag as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

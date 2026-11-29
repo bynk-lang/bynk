@@ -8,11 +8,14 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Sku = string & { readonly __brand: "Sku" };
 
 export const Sku = {
-  of(value: string): Result<Sku, ValidationError> {
+  __bynkCheck(value: string): Result<Sku, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Sku", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as Sku);
+  },
+  of(value: string): Result<Sku, ValidationError> {
+    return Sku.__bynkCheck(value);
   },
   unsafe(value: string): Sku {
     return value as Sku;
@@ -22,7 +25,7 @@ export const Sku = {
 export type Acct = number & { readonly __brand: "Acct" };
 
 export const Acct = {
-  of(value: number): Result<Acct, ValidationError> {
+  __bynkCheck(value: number): Result<Acct, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Acct", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -30,6 +33,9 @@ export const Acct = {
       return Err({ field: "Acct", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Acct);
+  },
+  of(value: number): Result<Acct, ValidationError> {
+    return Acct.__bynkCheck(value);
   },
 };
 

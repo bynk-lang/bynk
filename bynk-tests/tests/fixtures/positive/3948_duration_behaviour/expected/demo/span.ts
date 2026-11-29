@@ -13,29 +13,35 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Ttl = number & { readonly __brand: "Ttl" };
 
 export const Ttl = {
-  of(value: number): Result<Ttl, ValidationError> {
+  __bynkCheck(value: number): Result<Ttl, ValidationError> {
     if (!(value >= 60000)) {
       return Err({ field: "Ttl", message: "must be at least 60.seconds", rule: { tag: "AtLeast", bound: { tag: "DurationBound", value: 60000 } }, value });
     }
     return Ok(value as Ttl);
+  },
+  of(value: number): Result<Ttl, ValidationError> {
+    return Ttl.__bynkCheck(value);
   },
 };
 
 export type Window = number & { readonly __brand: "Window" };
 
 export const Window = {
-  of(value: number): Result<Window, ValidationError> {
+  __bynkCheck(value: number): Result<Window, ValidationError> {
     if (!(value >= 1000 && value <= 86400000)) {
       return Err({ field: "Window", message: "must be in range [1.second, 1.day]", rule: { tag: "InRange", lo: { tag: "DurationBound", value: 1000 }, hi: { tag: "DurationBound", value: 86400000 } }, value });
     }
     return Ok(value as Window);
+  },
+  of(value: number): Result<Window, ValidationError> {
+    return Window.__bynkCheck(value);
   },
 };
 
 export type Percent = number & { readonly __brand: "Percent" };
 
 export const Percent = {
-  of(value: number): Result<Percent, ValidationError> {
+  __bynkCheck(value: number): Result<Percent, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Percent", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -47,12 +53,15 @@ export const Percent = {
     }
     return Ok(value as Percent);
   },
+  of(value: number): Result<Percent, ValidationError> {
+    return Percent.__bynkCheck(value);
+  },
 };
 
 export type Ratio = number & { readonly __brand: "Ratio" };
 
 export const Ratio = {
-  of(value: number): Result<Ratio, ValidationError> {
+  __bynkCheck(value: number): Result<Ratio, ValidationError> {
     if (!globalThis.Number.isFinite(value)) {
       return Err({ field: "Ratio", message: "must be a finite number", rule: { tag: "WellFormed" }, value });
     }
@@ -64,16 +73,22 @@ export const Ratio = {
     }
     return Ok(value as Ratio);
   },
+  of(value: number): Result<Ratio, ValidationError> {
+    return Ratio.__bynkCheck(value);
+  },
 };
 
 export type Price = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "Price" };
 
 export const Price = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
     if (!(((value).coefficient * 10n ** globalThis.BigInt(2) >= (50n) * 10n ** globalThis.BigInt((value).scale)))) {
       return Err({ field: "Price", message: "must be at least 0.50", rule: { tag: "AtLeast", bound: { tag: "DecimalBound", value: { coefficient: 50n, scale: 2 } } }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Price);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+    return Price.__bynkCheck(value);
   },
 };
 

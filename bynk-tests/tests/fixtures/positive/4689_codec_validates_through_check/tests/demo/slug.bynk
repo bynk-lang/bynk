@@ -1,0 +1,21 @@
+---
+#4689: the decoders apply the declared predicate, and refuse a type that has its own `of`.
+---
+suite demo.slug
+
+case "a refined field decodes through its declared predicate" {
+  expect decode_row("{\"slug\":\"abc\"}").isOk()
+  expect decode_row("{\"slug\":\"ab\"}").isErr()
+  expect decode_row("{\"slug\":\"\"}").isErr()
+}
+
+case "a refined value decoded alone is checked the same way" {
+  expect decode_slug("\"abc\"").isOk()
+  expect decode_slug("\"ab\"").isErr()
+}
+
+case "a type that declares its own `of` is never built by a decoder, valid input or not" {
+  expect decode_locked("{\"locked\":\"ok\"}").isErr()
+  expect decode_locked("{\"locked\":\"\"}").isErr()
+  expect decode_locked_alone("\"ok\"").isErr()
+}

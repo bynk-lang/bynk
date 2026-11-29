@@ -1748,7 +1748,7 @@ fn emit_path_param_construction(
             } else {
                 method_call(
                     member(ident("handlers"), id.name.clone()),
-                    "of",
+                    "__bynkCheck",
                     vec![ident(raw)],
                 )
             };

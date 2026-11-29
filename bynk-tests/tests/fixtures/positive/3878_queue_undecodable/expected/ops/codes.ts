@@ -9,11 +9,14 @@ import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js
 export type Code = string & { readonly __brand: "Code" };
 
 export const Code = {
-  of(value: string): Result<Code, ValidationError> {
+  __bynkCheck(value: string): Result<Code, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 3)) {
       return Err({ field: "Code", message: "length must be at least 3", rule: { tag: "MinLength", limit: 3 }, value });
     }
     return Ok(value as Code);
+  },
+  of(value: string): Result<Code, ValidationError> {
+    return Code.__bynkCheck(value);
   },
   unsafe(value: string): Code {
     return value as Code;
@@ -36,9 +39,7 @@ export function __deserialise_Code(json: __JsonValue, path: string = "$"): Resul
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Code as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Code as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Code) as Result<unknown, ValidationError>);
+  const validated = (Code as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

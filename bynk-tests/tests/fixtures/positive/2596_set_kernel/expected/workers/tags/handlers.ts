@@ -10,11 +10,14 @@ import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "
 export type Tag = string & { readonly __brand: "tags.Tag" };
 
 export const Tag = {
-  of(value: string): Result<Tag, ValidationError> {
+  __bynkCheck(value: string): Result<Tag, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 1)) {
       return Err({ field: "Tag", message: "length must be at least 1", rule: { tag: "MinLength", limit: 1 }, value });
     }
     return Ok(value as Tag);
+  },
+  of(value: string): Result<Tag, ValidationError> {
+    return Tag.__bynkCheck(value);
   },
 };
 

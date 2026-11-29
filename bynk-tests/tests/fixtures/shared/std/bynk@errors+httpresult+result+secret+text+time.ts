@@ -21,6 +21,9 @@ import { LocaleTag } from "./bynk/locale/types.js";
 export type Secret = __BynkSecret & { readonly __brand: "Secret" };
 
 export const Secret = {
+  __bynkCheck(value: string): Result<Secret, ValidationError> {
+    return Ok(__bynkSecret(value) as Secret);
+  },
   of(value: string): Secret {
     return __bynkSecret(value) as Secret;
   },
@@ -41,8 +44,11 @@ export const Secret = {
 export type Authorization = __BynkSecret & { readonly __brand: "Authorization" };
 
 export const Authorization = {
-  of(value: string): Result<Authorization, ValidationError> {
+  __bynkCheck(value: string): Result<Authorization, ValidationError> {
     return Ok(__bynkSecret(value) as Authorization);
+  },
+  of(value: string): Result<Authorization, ValidationError> {
+    return Authorization.__bynkCheck(value);
   },
   unsafe(value: string): Authorization {
     return __bynkSecret(value) as Authorization;
@@ -60,8 +66,11 @@ export const Authorization = {
 export type ApiKeyValue = __BynkSecret & { readonly __brand: "ApiKeyValue" };
 
 export const ApiKeyValue = {
-  of(value: string): Result<ApiKeyValue, ValidationError> {
+  __bynkCheck(value: string): Result<ApiKeyValue, ValidationError> {
     return Ok(__bynkSecret(value) as ApiKeyValue);
+  },
+  of(value: string): Result<ApiKeyValue, ValidationError> {
+    return ApiKeyValue.__bynkCheck(value);
   },
   unsafe(value: string): ApiKeyValue {
     return __bynkSecret(value) as ApiKeyValue;
@@ -76,11 +85,14 @@ export const ApiKeyValue = {
 export type ApiKeyId = string & { readonly __brand: "ApiKeyId" };
 
 export const ApiKeyId = {
-  of(value: string): Result<ApiKeyId, ValidationError> {
+  __bynkCheck(value: string): Result<ApiKeyId, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[a-z][a-z0-9]{1,15}_[0-9A-Za-z]{33}" + ")$", "u").test(value))) {
       return Err({ field: "ApiKeyId", message: "must match /[a-z][a-z0-9]{1,15}_[0-9A-Za-z]{33}/", rule: { tag: "Matches", pattern: "[a-z][a-z0-9]{1,15}_[0-9A-Za-z]{33}" }, value });
     }
     return Ok(value as ApiKeyId);
+  },
+  of(value: string): Result<ApiKeyId, ValidationError> {
+    return ApiKeyId.__bynkCheck(value);
   },
 };
 
@@ -91,11 +103,14 @@ export const ApiKeyId = {
 export type ApiKeyLabel = string & { readonly __brand: "ApiKeyLabel" };
 
 export const ApiKeyLabel = {
-  of(value: string): Result<ApiKeyLabel, ValidationError> {
+  __bynkCheck(value: string): Result<ApiKeyLabel, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[^\\x00-\\x1F\\x7F]{1,64}" + ")$", "u").test(value))) {
       return Err({ field: "ApiKeyLabel", message: "must match /[^\\x00-\\x1F\\x7F]{1,64}/", rule: { tag: "Matches", pattern: "[^\\x00-\\x1F\\x7F]{1,64}" }, value });
     }
     return Ok(value as ApiKeyLabel);
+  },
+  of(value: string): Result<ApiKeyLabel, ValidationError> {
+    return ApiKeyLabel.__bynkCheck(value);
   },
 };
 
@@ -148,11 +163,14 @@ export const TooManyKeys = {
 export type Uuid = string & { readonly __brand: "Uuid" };
 
 export const Uuid = {
-  of(value: string): Result<Uuid, ValidationError> {
+  __bynkCheck(value: string): Result<Uuid, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" + ")$", "u").test(value))) {
       return Err({ field: "Uuid", message: "must match /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/", rule: { tag: "Matches", pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" }, value });
     }
     return Ok(value as Uuid);
+  },
+  of(value: string): Result<Uuid, ValidationError> {
+    return Uuid.__bynkCheck(value);
   },
 };
 
@@ -164,11 +182,14 @@ export const Uuid = {
 export type CronSchedule = string & { readonly __brand: "CronSchedule" };
 
 export const CronSchedule = {
-  of(value: string): Result<CronSchedule, ValidationError> {
+  __bynkCheck(value: string): Result<CronSchedule, ValidationError> {
     if (!(__bynkIsCron(value))) {
       return Err({ field: "CronSchedule", message: "must be a valid cron schedule", rule: { tag: "Cron" }, value });
     }
     return Ok(value as CronSchedule);
+  },
+  of(value: string): Result<CronSchedule, ValidationError> {
+    return CronSchedule.__bynkCheck(value);
   },
 };
 

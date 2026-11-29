@@ -8,11 +8,14 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Email = string & { readonly __brand: "Email" };
 
 export const Email = {
-  of(value: string): Result<Email, ValidationError> {
+  __bynkCheck(value: string): Result<Email, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Email", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as Email);
+  },
+  of(value: string): Result<Email, ValidationError> {
+    return Email.__bynkCheck(value);
   },
 };
 

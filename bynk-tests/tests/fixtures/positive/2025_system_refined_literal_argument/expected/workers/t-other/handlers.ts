@@ -12,6 +12,7 @@ import { __serialise_Cents } from "../../t/values.js";
 
 export type Cents = __CommonsCents & { readonly __ctxBrand?: "t.other" };
 export const Cents = {
+  __bynkCheck(value: number): Result<Cents, ValidationError> { return __CommonsCents.__bynkCheck(value); },
   of(value: number): Result<Cents, ValidationError> { return __CommonsCents.of(value); },
 };
 

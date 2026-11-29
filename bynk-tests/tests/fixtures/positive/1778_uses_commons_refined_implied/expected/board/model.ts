@@ -20,11 +20,14 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Repo = string & { readonly __brand: "Repo" };
 
 export const Repo = {
-  of(value: string): Result<Repo, ValidationError> {
+  __bynkCheck(value: string): Result<Repo, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Repo", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as Repo);
+  },
+  of(value: string): Result<Repo, ValidationError> {
+    return Repo.__bynkCheck(value);
   },
 };
 

@@ -16,8 +16,11 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Html = string & { readonly __brand: "Html" };
 
 export const Html = {
-  of(value: string): Result<Html, ValidationError> {
+  __bynkCheck(value: string): Result<Html, ValidationError> {
     return Ok(value as Html);
+  },
+  of(value: string): Result<Html, ValidationError> {
+    return Html.__bynkCheck(value);
   },
   unsafe(value: string): Html {
     return value as Html;

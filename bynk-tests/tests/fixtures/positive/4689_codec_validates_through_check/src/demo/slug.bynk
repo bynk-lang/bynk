@@ -1,0 +1,23 @@
+---
+#4689: every codec validates a refined type through the type's own predicate, never through an
+`of` a unit declares. `Locked` declares one, so a decoder never builds it.
+---
+commons demo.slug
+
+type Slug = String where MinLength(3)
+
+type Locked = String where MinLength(1)
+
+fn Locked.of(s: String) -> Option[Locked] { None }
+
+type Row = { slug: Slug }
+
+type LockedRow = { locked: Locked }
+
+fn decode_row(s: String) -> Result[Row, DecodeError] { Json.decode[Row](s) }
+
+fn decode_slug(s: String) -> Result[Slug, DecodeError] { Json.decode[Slug](s) }
+
+fn decode_locked(s: String) -> Result[LockedRow, DecodeError] { Json.decode[LockedRow](s) }
+
+fn decode_locked_alone(s: String) -> Result[Locked, DecodeError] { Json.decode[Locked](s) }

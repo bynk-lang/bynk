@@ -11,7 +11,7 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 export type Id = number & { readonly __brand: "demo.agt.Id" };
 
 export const Id = {
-  of(value: number): Result<Id, ValidationError> {
+  __bynkCheck(value: number): Result<Id, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Id", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -19,6 +19,9 @@ export const Id = {
       return Err({ field: "Id", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Id);
+  },
+  of(value: number): Result<Id, ValidationError> {
+    return Id.__bynkCheck(value);
   },
   unsafe(value: number): Id {
     return value as Id;

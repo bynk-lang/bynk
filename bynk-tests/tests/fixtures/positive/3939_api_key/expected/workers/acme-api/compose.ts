@@ -32,7 +32,7 @@ export function compose(env: Env) {
       const __digests = await __apiKeyDigests(await __loadApiKeyPeppers({ secret: (env as unknown as globalThis.Record<string, unknown>)["CLIENT_KEY_PEPPER"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["CLIENT_KEY_PEPPER"] }, { secret: "CLIENT_KEY_PEPPER" }), __key.secret);
       const __owner = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyDummyDigest(), deps);
       if (__owner.tag !== "Some") return HttpResult.Unauthorized;
-      const __id = handlers.AccountId.of(String(__owner.value));
+      const __id = handlers.AccountId.__bynkCheck(String(__owner.value));
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_me({ ...deps, identity: __id.value });
     },
@@ -44,7 +44,7 @@ export function compose(env: Env) {
       const __digests = await __apiKeyDigests(await __loadApiKeyPeppers({ secret: (env as unknown as globalThis.Record<string, unknown>)["CLIENT_KEY_PEPPER"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["CLIENT_KEY_PEPPER"] }, { secret: "CLIENT_KEY_PEPPER" }), __key.secret);
       const __owner = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyDummyDigest(), deps);
       if (__owner.tag !== "Some") return { tag: "Err", error: HttpResult.Unauthorized };
-      const __id = handlers.AccountId.of(String(__owner.value));
+      const __id = handlers.AccountId.__bynkCheck(String(__owner.value));
       if (__id.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
       return { tag: "Ok", value: { key: "identity:Client:".concat(globalThis.String(String(__id.value))), principal: { identity: __id.value } } };
     },
@@ -59,7 +59,7 @@ export function compose(env: Env) {
       const __digests = await __apiKeyDigests(await __loadApiKeyPeppers({ secret: (env as unknown as globalThis.Record<string, unknown>)["CLIENT_KEY_PEPPER"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["CLIENT_KEY_PEPPER"] }, { secret: "CLIENT_KEY_PEPPER" }), __key.secret);
       const __owner = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyDummyDigest(), deps);
       if (__owner.tag !== "Some") return { tag: "Err", error: HttpResult.Unauthorized };
-      const __id = handlers.AccountId.of(String(__owner.value));
+      const __id = handlers.AccountId.__bynkCheck(String(__owner.value));
       if (__id.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
       return { tag: "Ok", value: { key: "identity:Client:".concat(globalThis.String(String(__id.value))), principal: { identity: __id.value } } };
     },
@@ -74,7 +74,7 @@ export function compose(env: Env) {
       const __digests = await __apiKeyDigests(await __loadApiKeyPeppers({ secret: (env as unknown as globalThis.Record<string, unknown>)["CLIENT_KEY_PEPPER"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["CLIENT_KEY_PEPPER"] }, { secret: "CLIENT_KEY_PEPPER" }), __key.secret);
       const __owner = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyDummyDigest(), deps);
       if (__owner.tag !== "Some") return HttpResult.Unauthorized;
-      const __id = handlers.AccountId.of(String(__owner.value));
+      const __id = handlers.AccountId.__bynkCheck(String(__owner.value));
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_auth_header(headers, { ...deps, identity: __id.value });
     },
@@ -86,7 +86,7 @@ export function compose(env: Env) {
       const __digests = await __apiKeyDigests(await __loadApiKeyPeppers({ secret: (env as unknown as globalThis.Record<string, unknown>)["CLIENT_KEY_PEPPER"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["CLIENT_KEY_PEPPER"] }, { secret: "CLIENT_KEY_PEPPER" }), __key.secret);
       const __owner = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyDummyDigest(), deps);
       if (__owner.tag !== "Some") return HttpResult.Unauthorized;
-      const __id = handlers.AccountId.of(String(__owner.value));
+      const __id = handlers.AccountId.__bynkCheck(String(__owner.value));
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_DELETE_session(deps);
     },

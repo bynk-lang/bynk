@@ -15,22 +15,28 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type UserId = string & { readonly __brand: "shop.api.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "UserId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
 };
 
 export type Day = string & { readonly __brand: "shop.api.Day" };
 
 export const Day = {
-  of(value: string): Result<Day, ValidationError> {
+  __bynkCheck(value: string): Result<Day, ValidationError> {
     if (!(__bynkIsIsoDate(value))) {
       return Err({ field: "Day", message: "must be a calendar date (YYYY-MM-DD)", rule: { tag: "IsoDate" }, value });
     }
     return Ok(value as Day);
+  },
+  of(value: string): Result<Day, ValidationError> {
+    return Day.__bynkCheck(value);
   },
 };
 
@@ -75,9 +81,7 @@ export function __deserialise_Day(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Day as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Day as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Day) as Result<unknown, ValidationError>);
+  const validated = (Day as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

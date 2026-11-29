@@ -63,7 +63,7 @@ async function __sysdrive_sumbad_api_http_POST_orders(__extraHeaders: { get(name
     if (__bad === "expired") __auth["cookie"] = `__Host-session=${(await __issueSessionCookie({ secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SESSION_KEY"] ?? "") }, "User", "__Host-session", "Lax", "bynk-test", 43200, (__bynkNow() - 43200 - 3600) * 1000, async (__sid: string, __exp: number, __now: number) => __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).add(__sid, __exp, __now, {}))).value}`;
     if (__bad === "revoked") {
       __auth["cookie"] = `__Host-session=${(await __issueSessionCookie({ secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SESSION_KEY"] ?? "") }, "User", "__Host-session", "Lax", "bynk-test", 43200, (__bynkNow()) * 1000, async (__sid: string, __exp: number, __now: number) => __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).add(__sid, __exp, __now, {}))).value}`;
-      if (!(__ns_shop_api.UserId.of("bynk-test").tag === "Ok")) throw new globalThis.Error("`by Revoked` signs in as the test subject, which the identity type `UserId` rejects, so it could not test revocation: declare an identity that accepts it");
+      if (!(__ns_shop_api.UserId.__bynkCheck("bynk-test").tag === "Ok")) throw new globalThis.Error("`by Revoked` signs in as the test subject, which the identity type `UserId` rejects, so it could not test revocation: declare an identity that accepts it");
       await __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).revokeAll({});
     }
   }
@@ -109,7 +109,7 @@ async function __sysdrive_sumbad_api_http_POST_orders_token_first(__extraHeaders
     if (__bad === "expired") __auth["cookie"] = `__Host-session=${(await __issueSessionCookie({ secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SESSION_KEY"] ?? "") }, "User", "__Host-session", "Lax", "bynk-test", 43200, (__bynkNow() - 43200 - 3600) * 1000, async (__sid: string, __exp: number, __now: number) => __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).add(__sid, __exp, __now, {}))).value}`;
     if (__bad === "revoked") {
       __auth["cookie"] = `__Host-session=${(await __issueSessionCookie({ secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SESSION_KEY"] ?? "") }, "User", "__Host-session", "Lax", "bynk-test", 43200, (__bynkNow()) * 1000, async (__sid: string, __exp: number, __now: number) => __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).add(__sid, __exp, __now, {}))).value}`;
-      if (!(__ns_shop_api.UserId.of("bynk-test").tag === "Ok")) throw new globalThis.Error("`by Revoked` signs in as the test subject, which the identity type `UserId` rejects, so it could not test revocation: declare an identity that accepts it");
+      if (!(__ns_shop_api.UserId.__bynkCheck("bynk-test").tag === "Ok")) throw new globalThis.Error("`by Revoked` signs in as the test subject, which the identity type `UserId` rejects, so it could not test revocation: declare an identity that accepts it");
       await __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).revokeAll({});
     }
   }
@@ -149,7 +149,7 @@ async function __sysdrive_sumbad_api_http_GET_orders(__extraHeaders: { get(name:
     if (__bad === "expired") __auth["cookie"] = `__Host-session=${(await __issueSessionCookie({ secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SESSION_KEY"] ?? "") }, "User", "__Host-session", "Lax", "bynk-test", 43200, (__bynkNow() - 43200 - 3600) * 1000, async (__sid: string, __exp: number, __now: number) => __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).add(__sid, __exp, __now, {}))).value}`;
     if (__bad === "revoked") {
       __auth["cookie"] = `__Host-session=${(await __issueSessionCookie({ secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SESSION_KEY"] ?? "") }, "User", "__Host-session", "Lax", "bynk-test", 43200, (__bynkNow()) * 1000, async (__sid: string, __exp: number, __now: number) => __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).add(__sid, __exp, __now, {}))).value}`;
-      if (!(__ns_shop_api.UserId.of("bynk-test").tag === "Ok")) throw new globalThis.Error("`by Revoked` signs in as the test subject, which the identity type `UserId` rejects, so it could not test revocation: declare an identity that accepts it");
+      if (!(__ns_shop_api.UserId.__bynkCheck("bynk-test").tag === "Ok")) throw new globalThis.Error("`by Revoked` signs in as the test subject, which the identity type `UserId` rejects, so it could not test revocation: declare an identity that accepts it");
       await __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).revokeAll({});
     }
   }
@@ -192,7 +192,7 @@ async function __sysdrive_sumbad_api_http_POST_logout(__extraHeaders: { get(name
     if (__bad === "expired") __auth["cookie"] = `__Host-session=${(await __issueSessionCookie({ secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SESSION_KEY"] ?? "") }, "User", "__Host-session", "Lax", "bynk-test", 43200, (__bynkNow() - 43200 - 3600) * 1000, async (__sid: string, __exp: number, __now: number) => __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).add(__sid, __exp, __now, {}))).value}`;
     if (__bad === "revoked") {
       __auth["cookie"] = `__Host-session=${(await __issueSessionCookie({ secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SESSION_KEY"] ?? "") }, "User", "__Host-session", "Lax", "bynk-test", 43200, (__bynkNow()) * 1000, async (__sid: string, __exp: number, __now: number) => __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).add(__sid, __exp, __now, {}))).value}`;
-      if (!(__ns_shop_api.UserId.of("bynk-test").tag === "Ok")) throw new globalThis.Error("`by Revoked` signs in as the test subject, which the identity type `UserId` rejects, so it could not test revocation: declare an identity that accepts it");
+      if (!(__ns_shop_api.UserId.__bynkCheck("bynk-test").tag === "Ok")) throw new globalThis.Error("`by Revoked` signs in as the test subject, which the identity type `UserId` rejects, so it could not test revocation: declare an identity that accepts it");
       await __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).revokeAll({});
     }
   }
@@ -235,7 +235,7 @@ async function __sysdrive_sumbad_api_http_POST_revoke_all(__extraHeaders: { get(
     if (__bad === "expired") __auth["cookie"] = `__Host-session=${(await __issueSessionCookie({ secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SESSION_KEY"] ?? "") }, "User", "__Host-session", "Lax", "bynk-test", 43200, (__bynkNow() - 43200 - 3600) * 1000, async (__sid: string, __exp: number, __now: number) => __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).add(__sid, __exp, __now, {}))).value}`;
     if (__bad === "revoked") {
       __auth["cookie"] = `__Host-session=${(await __issueSessionCookie({ secret: ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["SESSION_KEY"] ?? "") }, "User", "__Host-session", "Lax", "bynk-test", 43200, (__bynkNow()) * 1000, async (__sid: string, __exp: number, __now: number) => __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).add(__sid, __exp, __now, {}))).value}`;
-      if (!(__ns_shop_api.UserId.of("bynk-test").tag === "Ok")) throw new globalThis.Error("`by Revoked` signs in as the test subject, which the identity type `UserId` rejects, so it could not test revocation: declare an identity that accepts it");
+      if (!(__ns_shop_api.UserId.__bynkCheck("bynk-test").tag === "Ok")) throw new globalThis.Error("`by Revoked` signs in as the test subject, which the identity type `UserId` rejects, so it could not test revocation: declare an identity that accepts it");
       await __ns_shop_api.__makeUserSessions("bynk-test" as never, __makeHarness().env___ns_shop_api).revokeAll({});
     }
   }

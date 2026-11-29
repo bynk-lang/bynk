@@ -30,11 +30,14 @@ export const Channel = {
 export type Slug = string & { readonly __brand: "shop.Slug" };
 
 export const Slug = {
-  of(value: string): Result<Slug, ValidationError> {
+  __bynkCheck(value: string): Result<Slug, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 1)) {
       return Err({ field: "Slug", message: "length must be at least 1", rule: { tag: "MinLength", limit: 1 }, value });
     }
     return Ok(value as Slug);
+  },
+  of(value: string): Result<Slug, ValidationError> {
+    return Slug.__bynkCheck(value);
   },
 };
 

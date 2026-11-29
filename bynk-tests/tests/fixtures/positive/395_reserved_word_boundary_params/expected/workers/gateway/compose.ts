@@ -27,9 +27,9 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return new globalThis.Response("Unauthorized", { status: 401 });
       const __claims = await __verifyBearerJwtHs256(__token, __secret);
       if (__claims.tag === "Err") return new globalThis.Response("Unauthorized", { status: 401 });
-      const __id = handlers.UserId.of(__claims.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return new globalThis.Response("Unauthorized", { status: 401 });
-      const __r_export = handlers.RoomId.of(__id_export);
+      const __r_export = handlers.RoomId.__bynkCheck(__id_export);
       if (__r_export.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "param.export", violation: __r_export.error })), { status: 400, headers: { "content-type": "application/json" } });
       const __ns = deps.env.ROOM;
       const __stub = __ns.get(__ns.idFromName(__serialiseAgentKey(__r_export.value)));
@@ -50,7 +50,7 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__claims.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_bearer_Param_delete(__id_delete, { ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -59,7 +59,7 @@ export function compose(env: Env) {
       if (__authz === null || !__authz.startsWith("Bearer ")) return HttpResult.Unauthorized;
       const __claims = await __verifyOidcJwt(__authz.slice(7), "https://issuer.example.com", "api", "https://issuer.example.com/.well-known/jwks.json");
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__claims.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_oidc_Param_function(__id_function, { ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -72,7 +72,7 @@ export function compose(env: Env) {
           if (typeof __secret === "string") {
             const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
             if (__claims.tag === "Ok") {
-              const __id = handlers.UserId.of(__claims.value.sub);
+              const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
               if (__id.tag === "Ok") __who = { tag: "Member", identity: __id.value, claims: __tokenClaims(__claims.value.claims) };
             }
           }

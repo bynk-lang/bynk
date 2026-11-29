@@ -9,18 +9,21 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Sku = string & { readonly __brand: "Sku" };
 
 export const Sku = {
-  of(value: string): Result<Sku, ValidationError> {
+  __bynkCheck(value: string): Result<Sku, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[A-Z0-9]{3,16}" + ")$", "u").test(value))) {
       return Err({ field: "Sku", message: "must match /[A-Z0-9]{3,16}/", rule: { tag: "Matches", pattern: "[A-Z0-9]{3,16}" }, value });
     }
     return Ok(value as Sku);
+  },
+  of(value: string): Result<Sku, ValidationError> {
+    return Sku.__bynkCheck(value);
   },
 };
 
 export type Quantity = number & { readonly __brand: "Quantity" };
 
 export const Quantity = {
-  of(value: number): Result<Quantity, ValidationError> {
+  __bynkCheck(value: number): Result<Quantity, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Quantity", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -29,12 +32,15 @@ export const Quantity = {
     }
     return Ok(value as Quantity);
   },
+  of(value: number): Result<Quantity, ValidationError> {
+    return Quantity.__bynkCheck(value);
+  },
 };
 
 export type Discount = number & { readonly __brand: "Discount" };
 
 export const Discount = {
-  of(value: number): Result<Discount, ValidationError> {
+  __bynkCheck(value: number): Result<Discount, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Discount", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -42,6 +48,9 @@ export const Discount = {
       return Err({ field: "Discount", message: "must be in range [0, 100]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 0 }, hi: { tag: "IntBound", value: 100 } }, value });
     }
     return Ok(value as Discount);
+  },
+  of(value: number): Result<Discount, ValidationError> {
+    return Discount.__bynkCheck(value);
   },
 };
 

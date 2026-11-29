@@ -8,10 +8,13 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Code = string & { readonly __brand: "Code" };
 
 export const Code = {
-  of(value: string): Result<Code, ValidationError> {
+  __bynkCheck(value: string): Result<Code, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "ab|cd" + ")$", "u").test(value))) {
       return Err({ field: "Code", message: "must match /ab|cd/", rule: { tag: "Matches", pattern: "ab|cd" }, value });
     }
     return Ok(value as Code);
+  },
+  of(value: string): Result<Code, ValidationError> {
+    return Code.__bynkCheck(value);
   },
 };

@@ -9,7 +9,7 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type LearnerId = string & { readonly __brand: "api.LearnerId" };
 
 export const LearnerId = {
-  of(value: string): Result<LearnerId, ValidationError> {
+  __bynkCheck(value: string): Result<LearnerId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "LearnerId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
@@ -17,6 +17,9 @@ export const LearnerId = {
       return Err({ field: "LearnerId", message: "length must be at most 64", rule: { tag: "MaxLength", limit: 64 }, value });
     }
     return Ok(value as LearnerId);
+  },
+  of(value: string): Result<LearnerId, ValidationError> {
+    return LearnerId.__bynkCheck(value);
   },
 };
 

@@ -22,7 +22,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Q = number & { readonly __brand: "Q" };
 
 export const Q = {
-  of(value: number): Result<Q, ValidationError> {
+  __bynkCheck(value: number): Result<Q, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "Q", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -30,6 +30,9 @@ export const Q = {
       return Err({ field: "Q", message: "must be positive", rule: { tag: "Positive" }, value });
     }
     return Ok(value as Q);
+  },
+  of(value: number): Result<Q, ValidationError> {
+    return Q.__bynkCheck(value);
   },
 };
 

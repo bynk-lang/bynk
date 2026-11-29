@@ -16,22 +16,28 @@ import { type Connection, __resolveConnection, __connIdOf, __acceptHibernatableC
 export type UserId = string & { readonly __brand: "room.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "UserId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
 };
 
 export type RoomKey = string & { readonly __brand: "room.RoomKey" };
 
 export const RoomKey = {
-  of(value: string): Result<RoomKey, ValidationError> {
+  __bynkCheck(value: string): Result<RoomKey, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "^[a-z]+$" + ")$", "u").test(value))) {
       return Err({ field: "RoomKey", message: "must match /^[a-z]+$/", rule: { tag: "Matches", pattern: "^[a-z]+$" }, value });
     }
     return Ok(value as RoomKey);
+  },
+  of(value: string): Result<RoomKey, ValidationError> {
+    return RoomKey.__bynkCheck(value);
   },
 };
 
@@ -274,9 +280,7 @@ export function __deserialise_RoomKey(json: __JsonValue, path: string = "$"): Re
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (RoomKey as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (RoomKey as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as RoomKey) as Result<unknown, ValidationError>);
+  const validated = (RoomKey as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

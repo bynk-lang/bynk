@@ -26,7 +26,7 @@ export { type ApiKeyId };
 export type AccountId = string & { readonly __brand: "acme.api.AccountId" };
 
 export const AccountId = {
-  of(value: string): Result<AccountId, ValidationError> {
+  __bynkCheck(value: string): Result<AccountId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "AccountId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
@@ -34,6 +34,9 @@ export const AccountId = {
       return Err({ field: "AccountId", message: "length must be at most 64", rule: { tag: "MaxLength", limit: 64 }, value });
     }
     return Ok(value as AccountId);
+  },
+  of(value: string): Result<AccountId, ValidationError> {
+    return AccountId.__bynkCheck(value);
   },
 };
 
@@ -723,9 +726,7 @@ export function __deserialise_AccountId(json: __JsonValue, path: string = "$"): 
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (AccountId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (AccountId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as AccountId) as Result<unknown, ValidationError>);
+  const validated = (AccountId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

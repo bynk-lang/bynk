@@ -15,11 +15,14 @@ export type Money = __CommonsMoney & { readonly __ctxBrand?: "shop.ledger" };
 export type EntryId = string & { readonly __brand: "shop.ledger.EntryId" };
 
 export const EntryId = {
-  of(value: string): Result<EntryId, ValidationError> {
+  __bynkCheck(value: string): Result<EntryId, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "E-[0-9]+" + ")$", "u").test(value))) {
       return Err({ field: "EntryId", message: "must match /E-[0-9]+/", rule: { tag: "Matches", pattern: "E-[0-9]+" }, value });
     }
     return Ok(value as EntryId);
+  },
+  of(value: string): Result<EntryId, ValidationError> {
+    return EntryId.__bynkCheck(value);
   },
   unsafe(value: string): EntryId {
     return value as EntryId;
@@ -150,9 +153,7 @@ export function __deserialise_EntryId(json: __JsonValue, path: string = "$"): Re
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (EntryId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (EntryId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as EntryId) as Result<unknown, ValidationError>);
+  const validated = (EntryId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

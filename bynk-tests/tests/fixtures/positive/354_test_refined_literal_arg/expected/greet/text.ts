@@ -8,7 +8,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Subject = string & { readonly __brand: "Subject" };
 
 export const Subject = {
-  of(value: string): Result<Subject, ValidationError> {
+  __bynkCheck(value: string): Result<Subject, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
       return Err({ field: "Subject", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
@@ -16,6 +16,9 @@ export const Subject = {
       return Err({ field: "Subject", message: "length must be at most 40", rule: { tag: "MaxLength", limit: 40 }, value });
     }
     return Ok(value as Subject);
+  },
+  of(value: string): Result<Subject, ValidationError> {
+    return Subject.__bynkCheck(value);
   },
 };
 

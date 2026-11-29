@@ -7,7 +7,7 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type LanguageCode = number & { readonly __brand: "LanguageCode" };
 
 export const LanguageCode = {
-  of(value: number): Result<LanguageCode, ValidationError> {
+  __bynkCheck(value: number): Result<LanguageCode, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
       return Err({ field: "LanguageCode", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
@@ -15,6 +15,9 @@ export const LanguageCode = {
       return Err({ field: "LanguageCode", message: "must be in range [1, 99]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 1 }, hi: { tag: "IntBound", value: 99 } }, value });
     }
     return Ok(value as LanguageCode);
+  },
+  of(value: number): Result<LanguageCode, ValidationError> {
+    return LanguageCode.__bynkCheck(value);
   },
 };
 
