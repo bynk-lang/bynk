@@ -156,6 +156,11 @@ esac
 
     /// `bynk deploy --yes` (with `--move-agent shop.orders` when `named`), against the fakes.
     fn deploy(&self, named: bool) -> ExitCode {
+        self.deploy_with(named, &[])
+    }
+
+    /// [`Self::deploy`], accepting each of `fresh` with `--accept-fresh-agent`.
+    fn deploy_with(&self, named: bool, fresh: &[&str]) -> ExitCode {
         let server = Server::start(self.state.clone());
         let opts = super::DeployOptions {
             environment: "default".into(),
@@ -166,6 +171,7 @@ esac
             } else {
                 Vec::new()
             },
+            accept_fresh_agent: fresh.iter().map(|c| c.to_string()).collect(),
             ..super::DeployOptions::default()
         };
         let tools = Tools {
@@ -557,4 +563,38 @@ fn a_stopped_move_says_how_to_resume_it() {
     );
     assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
     assert!(super::move_run::paused_lines(&fx.lock(), "default").is_empty());
+}
+
+/// #3565 (slice 6b): a context moved into the receiver with `--accept-fresh-agent`, beside the
+/// move, starts fresh there and leaves its old data on its own script. The receiver's go-live push
+/// records that on the source, as an ordinary push does, so an orphan report never calls the
+/// script empty.
+#[test]
+fn a_fresh_context_received_by_a_move_set_worker_is_recorded_on_its_source() {
+    let fx = Fixture::new("fresh");
+    std::fs::write(
+        fx.proj.join("src/shop/cart.bynk"),
+        "context shop.cart\n\nagent Basket {\n\tkey id: String\n\n\tstore n: Cell[Int]\n\n\ton call current() -> Effect[Int] {\n\t\tn\n\t}\n}\n",
+    )
+    .unwrap();
+    let manifest = std::fs::read_to_string(fx.proj.join("bynk.toml"))
+        .unwrap()
+        .replace(
+            "contexts = [\"shop.orders\"]",
+            "contexts = [\"shop.orders\", \"shop.cart\"]",
+        );
+    std::fs::write(fx.proj.join("bynk.toml"), manifest).unwrap();
+    let mut lock = std::fs::read_to_string(fx.proj.join("bynk.deploy.lock")).unwrap();
+    lock.push_str("\n[environments.default.workers.shop-cart]\ndeployed = true\ncontexts = [\"shop.cart\"]\nscript = \"shop-cart\"\n");
+    std::fs::write(fx.proj.join("bynk.deploy.lock"), lock).unwrap();
+
+    assert_eq!(fx.deploy_with(true, &["shop.cart"]), ExitCode::SUCCESS);
+    assert_eq!(open_step(&fx.lock()), None);
+    let text = fx.lock_text();
+    assert!(
+        text.contains(
+            "[environments.default.workers.shop-cart.fresh_agents]\n\"shop.cart\" = [\"Basket\"]\n"
+        ),
+        "{text}"
+    );
 }
