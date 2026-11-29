@@ -401,6 +401,7 @@ the queue whose name in the Worker's environment is exactly `batch.queue`
 (`<queue>` in `default`, `<queue>-<env>` under `--env <env>`, which `bynk
 deploy` tells the Worker), never by a prefix, so `jobs` and `jobs-high` stay
 apart. A batch no consumer of the Worker takes is retried and reported as a
-fault, never acknowledged. See
+fault, never acknowledged: after its retries it goes to the queue's dead-letter
+queue if the queue has one, and is deleted otherwise. See
 [emission](/reference/tooling/emission/) and
 [Target Cloudflare Workers](/book/guides/projects-build-and-deployment/cloudflare-workers/).

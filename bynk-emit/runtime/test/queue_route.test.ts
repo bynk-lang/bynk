@@ -25,6 +25,14 @@ test("#4652 a queue routes only its own name in the Worker's environment", () =>
   assert.equal(queueRoute(declared, "jobs", staging), undefined);
   assert.equal(queueRoute(declared, "jobs-prod", staging), undefined);
   assert.equal(queueRoute(declared, "jobs-staging-x", staging), undefined);
+  // bynk-bot's review of #4684: a group routes its members' event queues by this rule, and the
+  // deploy names one in a named environment with its hash kept and its slug cut.
+  const long = "bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbb-0123abcd";
+  const grouped = ["jobs", long];
+  const cut = "bynk-dl-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-0123abcd-staging";
+  assert.equal(queueRoute(grouped, cut, staging), long);
+  assert.equal(queueRoute(grouped, `${long}-staging`, staging), undefined);
+  assert.equal(queueRoute(grouped, long, {}), long);
 });
 
 test("#4652 an unrouted batch is retried and reported, never acknowledged", async () => {

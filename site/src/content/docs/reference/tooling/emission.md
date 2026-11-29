@@ -291,8 +291,9 @@ context's closure, so the config always matches what the code actually reaches:
   `[env.<env>]` block's `vars` as `__BYNK_ENVIRONMENT`; a Worker without it (`default`,
   `bynk dev`, the `system` tier) routes as `default`. A batch no consumer takes is
   logged as `queue <name> unrouted` (the name only), reported as a fault and retried
-  with `batch.retryAll()`, so it reaches the queue's dead-letter queue rather than
-  being acknowledged by the entry's return.
+  with `batch.retryAll()` rather than acknowledged by the entry's return. After its
+  retries it goes to the queue's dead-letter queue if the queue has one; otherwise
+  Cloudflare deletes it.
 
 Because the config is generated from the closure, an integrator can read
 `wrangler.toml` as a manifest of everything the Worker touches — every downstream

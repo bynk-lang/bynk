@@ -289,23 +289,32 @@ function deployedEnvironment(env: unknown): string {
 }
 
 /**
- * The declared queue a batch from `received` is for, among one Worker's own queues `declared`,
+ * The declared queue a batch from `received` is for, among one Worker's queues `declared`,
  * deployed to the environment `env.__BYNK_ENVIRONMENT` names (absent or empty: `default`): the one
- * deployed there as `received` (`<queue>` in `default`, `<queue>-<environment>` elsewhere), or
- * `undefined`. Mirrors `bynk_project::environment::queue_route`; never a prefix match, so `jobs`
- * and `jobs-high` stay apart in every environment.
+ * deployed there as `received`, or `undefined`. A queue is deployed as `<queue>` in `default` and
+ * `<queue>-<environment>` elsewhere, except a compiler-owned event queue, which keeps its hash and
+ * cuts its slug to fit (`qualifyEventQueue`), as the deploy names it; a group's dispatcher routes
+ * its members' event queues by this rule too. Mirrors `bynk_project::environment::queue_route`;
+ * never a prefix match, so `jobs` and `jobs-high` stay apart in every environment.
  */
 export function queueRoute(declared: readonly string[], received: string, env: unknown): string | undefined {
   const environment = deployedEnvironment(env);
-  return declared.find((queue) => (environment === "default" ? queue : `${queue}-${environment}`) === received);
+  return declared.find((queue) => deployedQueueName(environment, queue) === received);
+}
+
+/** The name `queue` is deployed under in `environment`, as `bynk deploy` names it. */
+function deployedQueueName(environment: string, queue: string): string {
+  if (environment === "default") return queue;
+  return qualifyEventQueue(environment, queue) ?? `${queue}-${environment}`;
 }
 
 /**
  * Settles a batch no route of this Worker takes: logs `queue <name> unrouted` (the name only,
  * never a body), reports it as a fault through `ctx.waitUntil` (as the entry's
- * `__bynkReportFault` does, so Cloudflare records the exception) and retries every message, so
- * they reach the queue's dead-letter queue after its retries instead of being acknowledged by the
- * handler's return. `ctx` is absent when the entry is called in-process.
+ * `__bynkReportFault` does, so Cloudflare records the exception) and retries every message
+ * instead of letting the handler's return acknowledge it: after its retries a message goes to the
+ * queue's dead-letter queue if it has one, and is deleted otherwise. `ctx` is absent when the
+ * entry is called in-process.
  */
 export function settleUnrouted(
   batch: { readonly queue: string; retryAll(): void },
