@@ -227,6 +227,20 @@ impl Gen {
                 ),
             ),
         ];
+        if !r.api_keys.is_empty() {
+            let keys = r
+                .api_keys
+                .iter()
+                .map(|k| {
+                    let mut fields = vec![("actor", str_lit(&k.actor))];
+                    if let Some(h) = &k.header {
+                        fields.push(("header", str_lit(h)));
+                    }
+                    object_of(fields)
+                })
+                .collect();
+            constant_entries.push(TsObjectEntry::prop("apiKeys", TsExpr::array(keys)));
+        }
         if replies
             .iter()
             .any(|(_, _, p)| p.is_raw() || *p == ReplyPayload::Events)

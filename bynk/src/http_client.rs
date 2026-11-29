@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bynk_emit::emitter::http_client::{
-    BodyKind, ClientError, DIR_FILES, HttpClientInput, Layout, ParamInput, ReplyInput,
+    ApiKeyInput, BodyKind, ClientError, DIR_FILES, HttpClientInput, Layout, ParamInput, ReplyInput,
     ReplyPayload, RouteInput, ServiceInput, WsInput, emit_http_client,
 };
 use bynk_ide::wire_contract::{
@@ -527,7 +527,32 @@ fn route_of(
             model,
             effective_error_format(sel.service.errors.as_ref(), h) == ErrorFormat::Problem,
         )?,
+        api_keys: api_keys_of(h, &sel.info.actors),
     })
+}
+
+/// #3939 (track §11): the `ApiKey` actors guarding a route, alone or as members of a sum, in declared
+/// order, with the header each reads its key from.
+fn api_keys_of(
+    h: &Handler,
+    actors: &std::collections::HashMap<String, bynk_syntax::ast::ActorDecl>,
+) -> Vec<ApiKeyInput> {
+    use bynk_check::actors::SumMemberSeam;
+    let of = |seam: &bynk_check::api_key::ApiKeySeam| ApiKeyInput {
+        actor: seam.actor.clone(),
+        header: seam.header.clone(),
+    };
+    if let Some(seam) = bynk_check::api_key::api_key_seam_for(h, actors) {
+        return vec![of(&seam)];
+    }
+    bynk_check::actors::sum_members_for(h, actors)
+        .into_iter()
+        .flatten()
+        .filter_map(|m| match m.seam {
+            SumMemberSeam::ApiKey(seam) => Some(of(&seam)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The route's features this version cannot represent, if any.

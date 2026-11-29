@@ -117,12 +117,13 @@ switch (res.kind) {
 | `fetch` | The `fetch` to call. Default: the global one. Pass a framework's own (SvelteKit's `load` `fetch`, Next.js's server `fetch`) to get its cookie forwarding, relative URLs and caching. |
 | `headers` | Headers for every call: a value, or a (possibly async) function read per call, so a bearer token needs no wrapper. The client never reads or stores a token. |
 | `credentials` | Passed to `fetch`. `"include"` sends cookies to another origin; that needs a [`cors`](/reference/http/) policy with `credentials: true` and explicit origins. |
+| `apiKeys` | The key of each [`ApiKey` actor](/reference/actors/#api-keys) a route is guarded by, by actor name: a string, or a (possibly async) function read per call. A route guarded by such an actor sends it where the actor reads it: `Authorization: Bearer <key>`, or the raw key in the actor's `header`. A key that is not visible ASCII with no space is refused as `Invalid` (path `apiKeys.<Actor>`) without being printed. An API key belongs on a server, never in a browser bundle. |
 | `origin` | Sent as the `Origin` header. See [Cookies and CSRF](#cookies-and-csrf). |
 
 ### Credentials over cleartext
 
 **A credential is never sent over cleartext.** A call that carries an `Authorization` header (a
-bearer or OIDC token) or an explicitly set `Cookie` header, from `headers`, the call's `init`, a typed
+bearer or OIDC token), the header an `ApiKey` route names (`apiKeys` sets it, and `headers` may too), or an explicitly set `Cookie` header, from `headers`, the call's `init`, a typed
 `headers` record or (for the `Cookie`) typed `cookies`, to an `http:` or
 `ws:` URL throws a `CleartextCredential` before anything is sent, unless the host is loopback:
 `localhost`, a `*.localhost` name, `127.0.0.0/8` or `[::1]`, as `bynk dev` and the test tiers use.
@@ -130,6 +131,8 @@ Use an `https://` base URL for anything else. A relative `baseUrl` is checked ag
 `location.origin`. A WebSocket `connect` follows the same rule: a bearer or OIDC token (given, or
 read by `reconnect.credentials`) to a remote `ws:` or `http:` base URL throws `CleartextCredential`
 before a socket is made.
+
+The refusal names the URL without its query or userinfo and never the credential, an API key included.
 
 Not covered: anonymous calls, and a browser's own cookie jar. A page that calls with
 `credentials: "include"` sets no `Cookie` header itself (the browser does, and governs it with `Secure`),

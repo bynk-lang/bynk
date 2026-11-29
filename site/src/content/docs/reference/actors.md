@@ -551,6 +551,12 @@ the seam then refuses it exactly as it refuses a key that was never minted.
 A key is a bearer credential: anyone holding it is the client. Nothing stops a handler from writing
 the minted key somewhere unsafe before it returns it; the types make that hard, not impossible.
 
+`bynk openapi` documents a route an `ApiKey` actor guards by the form its key takes: an `http` `bearer`
+scheme whose `bearerFormat` names the prefix (`acme_…`) for the default `Authorization: Bearer <key>`, or an
+`apiKey` scheme `in: header` named after the actor's `header`. A single actor and a sum member describe the
+key alike, and the route lists the seam's one refusal, `401`. The generated client sends the key where the
+seam reads it: pass it as `apiKeys: { <Actor>: key }` ([the client](/reference/http-client/#calling-it)).
+
 ## Reading claims
 
 The binder of an `Oidc` actor, of a `Bearer` actor, and of a refinement of a

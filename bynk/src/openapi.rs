@@ -600,6 +600,8 @@ fn operation(
         security::signed_cookie_security(&mut op, &mut responses, components, &seam, method);
     } else if let Some(members) = bynk_check::actors::sum_members_for(handler, &sel.info.actors) {
         security::sum_security(&mut op, &mut responses, components, &members, method);
+    } else if let Some(seam) = bynk_check::api_key::api_key_seam_for(handler, &sel.info.actors) {
+        security::api_key_security(&mut op, &mut responses, components, &seam);
     }
     op.insert("responses".into(), responses);
     Value::Object(op)

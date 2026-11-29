@@ -163,6 +163,7 @@ impl Gen {
                 .collect(),
             success: None,
             replies: Vec::new(),
+            api_keys: Vec::new(),
         };
         let plan = RoutePlan {
             function: "connect".to_string(),
