@@ -683,14 +683,19 @@ The `Forwarded` that `forward` returns is what the route passes on:
   path isn't `/`, which happens under any mount but the root.
 
   A kept cookie lands on the proxy's own host, so it shares a namespace with the proxy's own
-  cookies. An upstream cookie named like one of the program's `SignedCookie` sessions (its
-  `cookie`, `__Host-session` by default) is therefore dropped and logged without its value, so
-  an upstream can never replace a visitor's session or sign them out. Names compare as a browser
-  compares them, exactly, once a `__Host-` or `__Secure-` prefix (in any case) is set aside, so
+  cookies. An upstream cookie is therefore dropped, and logged without its value, when it is
+  named like one the program owns:
+  - a `SignedCookie` session (the actor's `cookie`, `__Host-session` by default);
+  - a field of a handler's [`cookies` record](/reference/http/#typed-cookie-write), under its
+    wire name, which is what a typed cookie write sets and the router reads.
+
+  So an upstream can never replace a visitor's session or a cookie the program reads.
+
+  Names compare as a browser compares them, exactly, once a `__Host-` or `__Secure-` prefix (in any case) is set aside, so
   `session`, `__Host-session` and `__SECURE-session` all collide with `__Host-session`. Every
-  `SignedCookie` actor in the program counts, since Workers may share a host. A cookie the
-  program writes itself from a record ([typed cookie writes](/reference/http/#typed-cookie-write))
-  isn't protected yet: choose names an upstream won't use.
+  `SignedCookie` actor and `cookies` record in the program counts, since Workers may share a
+  host. A cookie written from a plain `Cookie { name, value }` literal, in no record, isn't
+  known to the compiler, so choose such names so an upstream won't use them.
 
 ### Log levels and structured fields
 

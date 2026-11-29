@@ -138,7 +138,7 @@ fn upstream(seen: Seen) -> u16 {
                     // #4669: a cookie named like the proxy's own session, `__Host-sid`, with its prefix set aside, and one that isn't.
                     "/v1/owned" => (
                         "200 OK",
-                        "content-type: text/plain\r\nset-cookie: sid=evil; Path=/v1\r\nset-cookie: kept=1; Path=/v1\r\n".into(),
+                        "content-type: text/plain\r\nset-cookie: sid=evil; Path=/v1\r\nset-cookie: theme=evil; Path=/v1\r\nset-cookie: kept=1; Path=/v1\r\n".into(),
                         "owned".into(),
                     ),
                     "/v1/loc" => ("302 Found", "location: /v1/y?a=1#f\r\n".into(), String::new()),
@@ -300,6 +300,8 @@ type UserId = String where NonEmpty
 
 actor User {{ auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }}
 
+type Prefs = {{ theme: String = \"light\" }}
+
 actor Member {{ auth = SignedCookie(secret = \"SESSION_KEY\", ttl = 1.hour, cookie = \"__Host-sid\"), identity = UserId }}
 
 capability Pages = Upstream @origin(\"http://127.0.0.1:{upstream}\") @timeout(2.seconds)
@@ -309,6 +311,10 @@ capability Shop = Upstream @origin(\"http://127.0.0.1:{upstream}\") @timeout(2.s
 service proxy from http {{
 \ton GET(\"/ready\") () -> Effect[HttpResult[String]] by Visitor {{
 \t\tOk(\"ready\")
+\t}}
+
+\ton GET(\"/prefs\") (cookies: Prefs) -> Effect[HttpResult[String]] by Visitor {{
+\t\tOk(cookies.theme)
 \t}}
 
 \ton GET(\"/blog\") () -> Effect[HttpResult[String]] by Visitor {{
@@ -411,12 +417,13 @@ fn answers(f: &mut Vec<String>, port: u16, up: u16) {
     );
     check(
         f,
-        "§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session is dropped; another is kept",
+        "§8 Set-Cookie scoping (#4669, #4670): an upstream cookie named like the proxy's own session, or a field of its cookies record, is dropped; another is kept",
         send(port, "GET", "/shop/owned", none, ""),
         &|a| {
             a.status == 200
                 && a.header("set-cookie").as_deref() == Some("kept=1; Path=/shop")
                 && !a.head.contains("sid=")
+                && !a.head.contains("theme=")
         },
     );
     check(

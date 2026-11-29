@@ -636,17 +636,56 @@ pub(crate) fn upstream_config(
     TsExpr::object(entries)
 }
 
-/// #4669: the cookies the program's Workers set themselves, every `SignedCookie` actor's (a sum's
-/// cookie arm among them, since a sum's members are actors of their own), sorted and without
-/// repeats. An upstream's `Set-Cookie` of one of these names is dropped, so it never replaces a
-/// visitor's session. The whole program's are taken, not one Worker's: Workers may share a host.
+/// #4669: the cookies the program's Workers own, sorted and without repeats: every `SignedCookie`
+/// actor's (a sum's cookie arm among them, since a sum's members are actors of their own) and, #4670,
+/// the wire name of every field of a handler's `cookies` record, which are the names a typed cookie
+/// write (`Prefs.theme.cookie(…)`) sets and the router reads. An upstream's `Set-Cookie` of one of
+/// these names is dropped, so it never replaces a visitor's session or a cookie the program reads.
+/// The whole program's are taken, not one Worker's: Workers may share a host.
 pub(crate) fn owned_cookie_names(unit_tables: &HashMap<String, UnitTable>) -> Vec<String> {
-    let names: BTreeSet<String> = unit_tables
+    let mut names: BTreeSet<String> = unit_tables
         .values()
         .flat_map(|t| t.actors.values())
         .filter_map(|a| bynk_check::actors::signed_cookie_seam_of(a, None).map(|s| s.cookie))
         .collect();
+    names.extend(cookies_record_names(unit_tables));
     names.into_iter().collect()
+}
+
+/// #4670: the wire name (its `@name`, else its own) of each field of every handler's `cookies`
+/// record, the record found in any unit's types, since a commons may declare it.
+fn cookies_record_names(unit_tables: &HashMap<String, UnitTable>) -> Vec<String> {
+    use bynk_syntax::ast::{TypeBody, TypeRef};
+    let record = |name: &str| {
+        unit_tables
+            .values()
+            .find_map(|t| t.types.get(name))
+            .and_then(|d| {
+                if let TypeBody::Record(rec) = &d.body {
+                    Some(rec)
+                } else {
+                    None
+                }
+            })
+    };
+    unit_tables
+        .values()
+        .flat_map(|t| t.services.values())
+        .flat_map(|svc| svc.handlers.iter())
+        .flat_map(|h| h.params.iter().filter(|p| p.name.name == "cookies"))
+        .filter_map(|p| {
+            if let TypeRef::Named(id) = &p.type_ref {
+                record(&id.name)
+            } else {
+                None
+            }
+        })
+        .flat_map(|rec| {
+            rec.fields
+                .iter()
+                .map(|f| f.wire_name().unwrap_or_else(|| f.name.name.clone()))
+        })
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
