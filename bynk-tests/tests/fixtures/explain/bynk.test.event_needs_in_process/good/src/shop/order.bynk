@@ -1,5 +1,0 @@
-context shop.order
-
-exports transparent { Placed }
-
-event Placed = { id: String }

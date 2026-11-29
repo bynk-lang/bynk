@@ -8,6 +8,72 @@ compatibility_flags = ["global_fetch_strictly_public", "nodejs_als"]
 binding = "EV_LEDGER"
 service = "ev-ledger"
 
+[[queues.producers]]
+binding = "__BYNK_DLQ_BYNK_EV_EV_SUB_ONBYTES_989A6D62"
+queue = "bynk-dl-ev-sub-onbytes-989a6d62"
+
+[[queues.producers]]
+binding = "__BYNK_DLQ_BYNK_EV_EV_SUB_ONDECIMAL_169D22DC"
+queue = "bynk-dl-ev-sub-ondecimal-169d22dc"
+
+[[queues.producers]]
+binding = "__BYNK_DLQ_BYNK_EV_EV_SUB_ONMAP_DA3176C8"
+queue = "bynk-dl-ev-sub-onmap-da3176c8"
+
+[[queues.producers]]
+binding = "__BYNK_DLQ_BYNK_EV_EV_SUB_ONOPTION_E7185EBF"
+queue = "bynk-dl-ev-sub-onoption-e7185ebf"
+
+[[queues.producers]]
+binding = "__BYNK_DLQ_BYNK_EV_EV_SUB_ONPLAIN_8D94D45B"
+queue = "bynk-dl-ev-sub-onplain-8d94d45b"
+
+[[queues.producers]]
+binding = "__BYNK_DLQ_BYNK_EV_EV_SUB_ONSET_79462526"
+queue = "bynk-dl-ev-sub-onset-79462526"
+
+[[d1_databases]]
+binding = "D1_IDEMPOTENCY"
+database_name = "ev-sub-idempotency"
+database_id = "<D1_IDEMPOTENCY_ID>" # set at deploy time
+migrations_dir = "migrations/ev-sub-idempotency"
+
+[[queues.consumers]]
+queue = "bynk-ev-ev-sub-onbytes-989a6d62"
+max_batch_size = 10
+max_retries = 3
+dead_letter_queue = "bynk-dl-ev-sub-onbytes-989a6d62"
+
+[[queues.consumers]]
+queue = "bynk-ev-ev-sub-ondecimal-169d22dc"
+max_batch_size = 10
+max_retries = 3
+dead_letter_queue = "bynk-dl-ev-sub-ondecimal-169d22dc"
+
+[[queues.consumers]]
+queue = "bynk-ev-ev-sub-onmap-da3176c8"
+max_batch_size = 10
+max_retries = 3
+dead_letter_queue = "bynk-dl-ev-sub-onmap-da3176c8"
+
+[[queues.consumers]]
+queue = "bynk-ev-ev-sub-onoption-e7185ebf"
+max_batch_size = 10
+max_retries = 3
+dead_letter_queue = "bynk-dl-ev-sub-onoption-e7185ebf"
+
+[[queues.consumers]]
+queue = "bynk-ev-ev-sub-onplain-8d94d45b"
+max_batch_size = 10
+max_retries = 3
+dead_letter_queue = "bynk-dl-ev-sub-onplain-8d94d45b"
+
+[[queues.consumers]]
+queue = "bynk-ev-ev-sub-onset-79462526"
+max_batch_size = 10
+max_retries = 3
+dead_letter_queue = "bynk-dl-ev-sub-onset-79462526"
+
 [observability]
 enabled = true
 head_sampling_rate = 1.0

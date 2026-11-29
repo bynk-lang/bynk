@@ -13,7 +13,7 @@ use bynk_model::IrHttpMethod;
 use bynk_ts::{TsExpr, TsObjectEntry};
 
 use super::super::harness_names::{
-    SysdriveKind, route_with, sysdrive_name, wrong_method_driver_name,
+    SysdriveKind, event_driver_name, route_with, sysdrive_name, wrong_method_driver_name,
 };
 use super::super::internal_fault::undefined_node;
 use super::super::lower::{Pre, settle_helper, settle_with};
@@ -327,6 +327,8 @@ pub(in crate::emitter) fn lower_system_schedule_call(
                 expr: Some(expr), ..
             }) => cx.system_schedule_driver(&id.name, expr),
             Some(HandlerAddress::Message { .. }) => cx.system_message_driver(&id.name),
+            // #3898 (3b): an event is delivered through the subscriber's event queue.
+            Some(HandlerAddress::Event) => system_event_driver(cx, &id.name),
             _ => None,
         };
         if let Some(driver) = driver {
@@ -1061,6 +1063,13 @@ fn is_inbound_email(e: &Expr, cx: &LowerCtx) -> bool {
     cx.commons().expr_types.get(&e.id).is_some_and(|te| {
         matches!(&*cx.commons().tys().get(te.ty), bynk_check::checker::Ty::Named { name, .. } if name == "InboundEmail")
     })
+}
+
+/// #3898 (3b): the `__sysdrive_event_<svc>` driver for an event address `svc.event(e)` in a
+/// `system` case, when `svc` is a `from Events` service of the target.
+fn system_event_driver(cx: &LowerCtx, service: &str) -> Option<String> {
+    matches!(&cx.mode, crate::emitter::ctx::BodyMode::IntegrationCase { system_jobs, .. } if system_jobs.event.contains(service))
+        .then(|| event_driver_name(service))
 }
 
 #[cfg(test)]

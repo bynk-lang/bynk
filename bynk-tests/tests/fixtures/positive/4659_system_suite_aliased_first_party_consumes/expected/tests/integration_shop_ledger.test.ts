@@ -2,7 +2,9 @@
 // system test: shop.ledger
 
 import { __bynkEq } from "../__bynk_runtime/equality.js";
-import type { __ServiceBinding } from "../__bynk_runtime/boundary.js";
+import { type __ServiceBinding, EDGE_FROM_PREFIX, edgeKeyOf } from "../__bynk_runtime/boundary.js";
+import { canonicalJson, signQueueMessage } from "../__bynk_runtime/queue_signing.js";
+import { __makeIntegrationD1, __makeIntegrationQueue } from "../__bynk_runtime/testing/bindings.js";
 import * as __ns_shop_ledger from "../workers/shop-ledger/handlers.js";
 import worker___ns_shop_ledger from "../workers/shop-ledger/index.js";
 import * as __ns_shop_order from "../workers/shop-order/handlers.js";
@@ -17,6 +19,8 @@ function __buildHarness() {
   env___ns_shop_ledger.__bynkClock = __bynkClock;
   env___ns_shop_ledger.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_shop_ledger.BYNK_CALL_FROM_SHOP__ORDER = "bynk-local-call-key";
+  env___ns_shop_ledger.__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONPLACED_E91037E4 = __makeIntegrationQueue();
+  env___ns_shop_ledger.D1_IDEMPOTENCY = __makeIntegrationD1([["0001_idempotency_claims.sql", "CREATE TABLE idempotency_claims (\n  key TEXT PRIMARY KEY NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nCREATE INDEX idempotency_claims_expires_at ON idempotency_claims (expires_at);\n"], ["0002_idempotency_values.sql", "CREATE TABLE idempotency_values (\n  key TEXT PRIMARY KEY NOT NULL,\n  value TEXT NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nCREATE INDEX idempotency_values_expires_at ON idempotency_values (expires_at);\n"]]);
   env___ns_shop_order.__bynkClock = __bynkClock;
   env___ns_shop_order.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_shop_order.BYNK_CALL_TO_SHOP__LEDGER = "bynk-local-call-key";
@@ -26,11 +30,18 @@ function __buildHarness() {
   rootEnv.BYNK_CALL_TO_SHOP__ORDER = "bynk-local-call-key";
   rootEnv.SHOP_LEDGER = { fetch: (req: globalThis.Request) => worker___ns_shop_ledger.fetch(req, env___ns_shop_ledger) } as __ServiceBinding;
   rootEnv.SHOP_ORDER = { fetch: (req: globalThis.Request) => worker___ns_shop_order.fetch(req, env___ns_shop_order) } as __ServiceBinding;
-  return { env: rootEnv };
+  return { env: rootEnv, env___ns_shop_ledger: env___ns_shop_ledger };
 }
 let __bynkHarness: ReturnType<typeof __buildHarness> | undefined;
 function __makeHarness() {
   return (__bynkHarness ??= __buildHarness());
+}
+
+<<bynk-shared: testing/jobs>>
+<<bynk-shared: testing/queue_signer>>
+async function __sysdrive_event_OnPlaced(payload: any, envelope?: any) {
+  const __h = __makeHarness();
+  return __bynkDeliverEvent(__h.env___ns_shop_ledger, "shop.order", "bynk-ev-shop-ledger-onplaced-e91037e4", "Placed", 1, __ns_shop_ledger.__serialise_Placed(payload), envelope, (batch, exec) => worker___ns_shop_ledger.queue(batch, __h.env___ns_shop_ledger));
 }
 
 async function test_an_inline_instant_in_the_envelope_literal() {

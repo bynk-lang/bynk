@@ -142,7 +142,13 @@ fn context_bindings(
     instances.sort_by(|a, b| a.0.cmp(b.0));
     let mut instances: Vec<WorkerBinding> = instances.into_iter().map(|(_, b)| b).collect();
     instances.extend(dead_letter_bindings(table));
-    if unit.idempotency {
+    // #3898 (3b): a subscriber's event queue dead-letters undecodable messages, and claims each
+    // delivery's `eventId` in `D1_IDEMPOTENCY` (D5, D11).
+    let event_queues = super::event_queues::event_queues(name, table);
+    instances.extend(super::event_queues::event_dead_letter_bindings(
+        &event_queues,
+    ));
+    if unit.idempotency || super::event_queues::subscribes(table) {
         instances.push(bynk_check::worker_bindings::idempotency_binding());
     }
     let singletons: Vec<WorkerBinding> = unit
@@ -182,12 +188,18 @@ fn dead_letter_bindings(table: &UnitTable) -> Vec<WorkerBinding> {
         .into_iter()
         .filter_map(|d| {
             let queue = d.dead_letter?;
-            Some(WorkerBinding {
-                name: crate::emitter::workers_entry::dead_letter_binding(&d.queue),
-                source: BindingSource::QueueDeadLetter { queue },
-            })
+            Some(dead_letter_producer(&d.queue, queue))
         })
         .collect()
+}
+
+/// The producer binding through which the consumer of `consumed` sends to its dead-letter queue
+/// `dead_letter`: a user queue's (#3878) or (#3898) a subscriber's event queue's.
+pub(super) fn dead_letter_producer(consumed: &str, dead_letter: String) -> WorkerBinding {
+    WorkerBinding {
+        name: crate::emitter::workers_entry::dead_letter_binding(consumed),
+        source: BindingSource::QueueDeadLetter { queue: dead_letter },
+    }
 }
 
 /// The binding of derived instance `cap`, by its base capability: every
