@@ -2931,6 +2931,9 @@ export interface UpstreamConfig {
   readonly propagateTrace?: boolean;
   /** D14: whether the upstream's `Set-Cookie`s are kept, re-scoped (`@responseCookies`, off by default). */
   readonly responseCookies?: boolean;
+  /** #4669: the cookies the proxy sets itself (its `SignedCookie` actors'), which an upstream's
+   *  `Set-Cookie` never replaces: one of these names is dropped. */
+  readonly ownCookies?: readonly string[];
   /** D14: the request header the platform reports the client's address in, which a client can't
    *  set (`cf-connecting-ip` on Workers). Without one no `X-Forwarded-For` is sent. */
   readonly clientIpHeader?: string;
@@ -3209,8 +3212,26 @@ export function rescopedCookie(cookie: string, sent: string, reverse: ((path: st
   if (mapped === null) return null;
   const scoped = mapped === "" ? "/" : mapped;
   if (!onTheProxy(scoped)) return null;
-  if (name.startsWith("__Host-") && scoped !== "/") return null;
+  if (cookiePrefix(name) === "__host-" && scoped !== "/") return null;
   return [pair.trim(), ...kept, `Path=${scoped}`].join("; ");
+}
+
+/** The `__Host-` or `__Secure-` prefix of a cookie name, lower-cased, or `""`. Browsers match
+ *  these prefixes case-insensitively (RFC 6265bis §4.1.3), so `__HOST-s` is a `__Host-` cookie. */
+function cookiePrefix(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.startsWith("__host-")) return "__host-";
+  if (lower.startsWith("__secure-")) return "__secure-";
+  return "";
+}
+
+/** #4669: whether an upstream `Set-Cookie` would replace one of the proxy's own cookies, `own`.
+ *  Names compare as a browser compares them, exactly, once a `__Host-` or `__Secure-` prefix
+ *  (in any case) is set aside, so `__Host-session` and `session` collide with `session`. */
+export function collidesWithOwnCookie(cookie: string, own: readonly string[]): boolean {
+  const bare = (name: string) => name.slice(cookiePrefix(name).length);
+  const name = bare(cookie.split(";")[0]!.split("=")[0]!.trim());
+  return own.some((o) => bare(o) === name);
 }
 
 /** RFC 6265 §5.1.4: the default path of a cookie set in answer to `path`. */
@@ -3236,6 +3257,10 @@ function upstreamAnswer(
   if (location !== null) answer.headers.set("location", rewrittenLocation(location, sentUrl, config.origin, reverse));
   let kept = 0;
   for (const cookie of given) {
+    if (collidesWithOwnCookie(cookie, config.ownCookies ?? [])) {
+      console.warn("bynk: an upstream Set-Cookie was dropped: its name is one of the proxy's own cookies");
+      continue;
+    }
     const scoped = rescopedCookie(cookie, sent, reverse);
     if (scoped === null) {
       console.warn("bynk: an upstream Set-Cookie was dropped: its path is outside what the proxy exposes");

@@ -6,7 +6,7 @@ import * as demo from "./demo.js";
 import * as bynk__binding from "./bynk-cloudflare.js";
 
 export function composeApp() {
-  const demoDeps = { Pages: new bynk__binding.UpstreamProvider({ origin: "https://upstream.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, responseCookies: false }, __upstreamForward), Shop: new bynk__binding.UpstreamProvider({ origin: "https://shop.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, responseCookies: true }, __upstreamForward) };
+  const demoDeps = { Pages: new bynk__binding.UpstreamProvider({ origin: "https://upstream.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, responseCookies: false, ownCookies: ["__Host-sid"] }, __upstreamForward), Shop: new bynk__binding.UpstreamProvider({ origin: "https://shop.example", timeoutSecs: 30, forwardHeaders: [], forwardedFor: true, propagateTrace: false, responseCookies: true, ownCookies: ["__Host-sid"] }, __upstreamForward) };
   const demoSurface = demo.__makeSurface(demoDeps);
 
   return {
