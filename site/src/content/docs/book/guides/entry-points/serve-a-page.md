@@ -193,24 +193,43 @@ safety](/book/concepts/html/understand-html-safety/) before you reach for it.
 
 ## Serve it
 
-A handler returns the page as a `Raw` result, with the page's content type, and `toString()`
-gives the markup as text for the body:
+A handler answers the page with `Page`, which takes an `Html` and nothing else. The content type
+is fixed at `text/html; charset=utf-8`, so there is no bytes conversion to write and no content
+type to get wrong, and a `String` is a compile error, because it has not been checked:
 
-```bynk,fragment
+```bynk,allow=bynk.html.typed
 context app.web
 
 uses bynk.html
-uses app.page
 
 service web from http {
-	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
-		Raw(
-			Bytes.fromUtf8(render("Home", Html.text("Hello")).toString()),
-			"text/html; charset=utf-8"
-		)
+	on GET("/hello/:name") (name: String) -> Effect[HttpResult[()]] by Visitor {
+		Page(html"<h1>Hello, \(name)</h1>")
 	}
 }
 ```
+
+A page you build in a function, or fill from a template, is the same: `Page(render("Home", content))`.
+
+An error page is `PageError(status, html)`. The status is the name of a 4xx or 5xx, as for
+`RawError`, so an error page can never answer `200`:
+
+```bynk,allow=bynk.html.typed
+context app.errors
+
+uses bynk.html
+
+service web from http {
+	on GET("/missing") () -> Effect[HttpResult[()]] by Visitor {
+		PageError(NotFound, html"<h1>Not found</h1>")
+	}
+}
+```
+
+`Page` and `PageError` share `HttpResult[()]` with every other answer, so one handler can return
+a page on one branch and a JSON error on another. A page you do not build with `html"…"` or a
+template, because it is bytes you were handed, is still a `Raw` result with a content type you
+write. `Page` is for markup the compiler has checked.
 
 ## What a page gets by default
 
@@ -221,7 +240,8 @@ you to write:
 - `Content-Security-Policy: frame-ancestors 'none'`, so no site can frame it;
 - `Referrer-Policy: strict-origin-when-cross-origin`.
 
-A JSON response from the same service is not touched. If a page is meant to be embedded,
+`Page` and `PageError` get them like any `text/html` answer, and so does a page you return as
+`Raw`. A JSON response from the same service is not touched. If a page is meant to be embedded,
 name the embedder in a `security { }` section on the service; `referrerPolicy` and a whole
 `csp` go there too:
 
@@ -238,19 +258,40 @@ service site from http by Visitor {
 }
 ```
 
-The same two defaults cover an HTML error page you return with `RawError`. See
+The same two defaults cover an HTML error page you return with `PageError` or `RawError`. See
 [HTTP — Security headers](/reference/http/#security-headers) for every field.
+
+## Caching a page
+
+A page is cached the way a `Raw` body is, and no more. A `GET` page of at most 1 MiB carries a
+weak `ETag`, and a client that sends it back in `If-None-Match` gets a `304` with no body. A
+page carries no `Cache-Control` of its own, so it is not stored by a shared cache unless you opt
+in with `@cache`, which is the only way a response becomes cacheable. An error page carries no
+`ETag`.
+
+A weak-`ETag` revalidation can only answer `304` to a client that already holds the body: the
+tag is a hash of the body, so the only way to present a matching tag is to have received that
+body from this route before. It saves the transfer, not the work of building the page.
 
 ## Test it
 
 `Html` is not data, so a test asserts on a page through its text. A unit suite calls the page's
-functions and checks what came out, including that a hostile value is escaped:
+functions and checks what came out, including that a hostile value is escaped. A test that calls
+a route matches the answer as `Page(h)`, and `h.toString()` is the markup:
 
 ```bynk,fragment
 suite app.web {
 	case "the page escapes its title" {
 		let page = render("<b>Home</b>", Html.empty())
 		expect page.toString().contains("<title>&lt;b&gt;Home&lt;/b&gt;</title>")
+	}
+
+	case "the home route answers a page" {
+		let r <- web.GET("/hello/:name", "world")
+		match r {
+			Page(h) => expect h.toString().contains("Hello, world"),
+			_ => expect false,
+		}
 	}
 }
 ```
