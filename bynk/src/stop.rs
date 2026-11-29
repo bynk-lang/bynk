@@ -309,10 +309,15 @@ mod tests {
     /// #4708: the tests that signal this process and those that poll [`received`] pass whatever
     /// filter or order they run in. The three filters together are one process that is not
     /// nextest's one-process-per-test, which is where a leaked stop state showed.
+    ///
+    /// Ignored, because it re-runs every move test, the end-to-end deploys among them: run it
+    /// after a change to the stop state or to a test that reads it, with
+    /// `cargo test -p bynk --lib -- --ignored the_stop_state_does_not_leak`.
     #[cfg(unix)]
     #[test]
+    #[ignore = "re-runs every move test in a child process; see the doc comment"]
     fn the_stop_state_does_not_leak_between_tests_in_one_process() {
-        // The spawned run matches this test's own module too; it must not spawn again.
+        // The spawned run's filters do not match this test, but guard against it spawning itself.
         if std::env::var_os("BYNK_STOP_ISOLATION_RUN").is_some() {
             return;
         }
