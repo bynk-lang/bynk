@@ -516,18 +516,20 @@ pub fn placeholder_refs(
 }
 
 /// What a context is and what it accepts, in words, for the editor's hover on a placeholder
-/// (§12): the context and the type it takes, as the checker decides it ([`treatment`]).
+/// (§12): the context and the type it takes, as the checker decides it (`treatment`).
 pub fn describe_context(context: &Context) -> String {
     const SCALAR: &str = "a scalar (`String`, `Int`, `Float`, `Bool`, `Decimal`, `Duration`, `Instant` or a refinement of one)";
     match context {
-        Context::Text => format!("Element text: takes {SCALAR}, escaped as text, or `Html`, inserted as is"),
+        Context::Text => {
+            format!("Element text: takes {SCALAR}, escaped as text, or `Html`, inserted as is")
+        }
         Context::SelectText => format!("Text inside `<select>`: takes {SCALAR}, escaped as text"),
         Context::Rcdata { element } => {
             format!("Text of `<{element}>`: takes {SCALAR}, escaped as text")
         }
-        Context::Attr { element, attr } => format!(
-            "Attribute `{attr}` of `<{element}>`: takes {SCALAR}, escaped for an attribute"
-        ),
+        Context::Attr { element, attr } => {
+            format!("Attribute `{attr}` of `<{element}>`: takes {SCALAR}, escaped for an attribute")
+        }
         Context::Url {
             element,
             attr,

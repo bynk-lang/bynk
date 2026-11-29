@@ -79,8 +79,14 @@ fn definition_and_rename_reach_the_placeholder() {
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-fn hover_at(r: &bynk_ide::ProjectDiagnostics, rel: &Path, text: &str, offset: usize) -> Option<String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bynk-tests/tests/fixtures/positive/3927_template_contexts");
+fn hover_at(
+    r: &bynk_ide::ProjectDiagnostics,
+    rel: &Path,
+    text: &str,
+    offset: usize,
+) -> Option<String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../bynk-tests/tests/fixtures/positive/3927_template_contexts");
     let snapshots: HashMap<PathBuf, String> = r
         .files
         .iter()
@@ -99,7 +105,10 @@ fn hover_at(r: &bynk_ide::ProjectDiagnostics, rel: &Path, text: &str, offset: us
             project_root: &root,
             doc_scope: &r.doc_scope,
             boundary_info: &r.boundary_info,
-            context_count: bynk_ide::wire_contract::real_context_count(&r.boundary_info, &r.unit_sources),
+            context_count: bynk_ide::wire_contract::real_context_count(
+                &r.boundary_info,
+                &r.unit_sources,
+            ),
             analytics: &r.analytics,
         }),
         doc: Some((text, offset)),
@@ -114,14 +123,11 @@ fn hover_on_a_placeholder_shows_its_field_and_where_it_sits() {
     let path = Path::new("embeds/page.html");
     let note = |needle: &str| {
         // Inside the placeholder's name: past the `\(` that follows the needle's markup.
-        let offset = text.find(needle).expect("placeholder present") + needle.find("\\(").unwrap() + 3;
+        let offset =
+            text.find(needle).expect("placeholder present") + needle.find("\\(").unwrap() + 3;
         let indexed = hover_at(&r, path, &text, offset);
-        bynk_ide::template_hover::with_placeholder_note(
-            indexed,
-            Some(path),
-            Some((&text, offset)),
-        )
-        .expect("a hover")
+        bynk_ide::template_hover::with_placeholder_note(indexed, Some(path), Some((&text, offset)))
+            .expect("a hover")
     };
     // In element text: the field, and what element text takes.
     let h = note("<h1>\\(title)");
@@ -152,13 +158,24 @@ fn an_asset_placeholder_is_a_reference_to_its_asset_and_tokens_colour_only_place
         .text;
     let offset = text.find("\\(app)").expect("an asset placeholder") + 3;
     let (key, _) = r.index.symbol_at(path, offset).expect("a symbol");
-    assert_eq!((key.kind, key.name.as_str()), (bynk_check::index::SymbolKind::Asset, "app"));
+    assert_eq!(
+        (key.kind, key.name.as_str()),
+        (bynk_check::index::SymbolKind::Asset, "app")
+    );
     let (_, def) = bynk_lsp::index_queries::definition_at(&r.index, path, offset)
         .expect("the asset placeholder has a definition");
-    assert!(def.path.ends_with("links.bynk") || def.path.to_string_lossy().ends_with(".bynk"), "{:?}", def.path);
+    assert!(
+        def.path.ends_with("links.bynk") || def.path.to_string_lossy().ends_with(".bynk"),
+        "{:?}",
+        def.path
+    );
     // Semantic tokens in the template file are the placeholders' names, and nothing else.
     let tokens = bynk_lsp::index_queries::semantic_tokens(&r.index, &[], &[], path, text, None);
     let placeholders = text.matches("\\(").count();
     assert!(!tokens.is_empty());
-    assert!(tokens.len() <= placeholders, "{} tokens for {placeholders} `\\(`", tokens.len());
+    assert!(
+        tokens.len() <= placeholders,
+        "{} tokens for {placeholders} `\\(`",
+        tokens.len()
+    );
 }

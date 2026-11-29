@@ -90,10 +90,14 @@ mod tests {
 
     #[test]
     fn the_reason_is_shown_on_unsafe() {
-        let src = "fn f(m: String) -> Html {\n  Html.unsafe(m, \"rendered by our own markdown\")\n}\n";
+        let src =
+            "fn f(m: String) -> Html {\n  Html.unsafe(m, \"rendered by our own markdown\")\n}\n";
         let at = src.find("unsafe").unwrap() + 2;
         let h = unsafe_hover_at(src, at).expect("a hover");
-        assert!(h.contains("Reason given: *rendered by our own markdown*"), "{h}");
+        assert!(
+            h.contains("Reason given: *rendered by our own markdown*"),
+            "{h}"
+        );
     }
 
     #[test]
