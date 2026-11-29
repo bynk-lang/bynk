@@ -1787,7 +1787,7 @@ bynk deploy   # with the manifest the move started with",
     },
     Explain {
         code: "bynk.deploy.move_transfer_lost",
-        blurb: "A move's commit was refused because the receiver no longer expects the class (`transferred_pending_not_found`): its pending transfer was cancelled, or the receiver was pushed with the class live. Nothing has committed, and the data is safe on the source. The next `bynk deploy` pushes the receiver's receive phase again for the lost classes only, then their commit. A class already committed stays committed.",
+        blurb: "A move's commit was refused because the receiver no longer expects the class (`transferred_pending_not_found`): its pending transfer was cancelled, or the receiver was pushed with the class live. Nothing of the lost classes has committed, and their data is safe on the source. The next `bynk deploy` pushes the receiver's receive phase again for the lost classes only, then their commit. A class of the set already committed stays committed.",
         example: "bynk deploy --move-agent shop.orders\n\
 bynk: error: bynk.deploy.move_transfer_lost: …\n\
 \n\

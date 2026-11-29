@@ -1433,8 +1433,9 @@ delivered once the receiver consumes them, not lost), and mail to its addresses 
 A move that stops part-way is safe to finish: run `bynk deploy` again. It resumes from the step
 the record reached, without `--move-agent`, and **repeats** any push not recorded as landed,
 never skips one. While a move is under way, never push or roll back one of its Workers by hand
-(`wrangler deploy`, `wrangler rollback`), and keep `bynk.toml` asking for the move until it
-finishes or is cancelled. The record lives in `bynk.deploy.lock`, so commit it, and pull it
+(`wrangler deploy`, `wrangler rollback`). The one exception is the recovery from
+`bynk.deploy.move_interleaved` below, a rollback to the exact deployment the error names as
+recorded. Keep `bynk.toml` asking for the move until it finishes or is cancelled. The record lives in `bynk.deploy.lock`, so commit it, and pull it
 before you run from another checkout.
 
 | What the run printed | Where the move is | What to do |
@@ -1442,7 +1443,7 @@ before you run from another checkout.
 | *bynk: the move … stopped at step …; run `bynk deploy` to resume it*, with exit status `130` after a Ctrl-C, or another non-zero status | Recorded at that step | Run `bynk deploy`. The line offers `--cancel-move` only while no commit can have landed. |
 | `bynk.deploy.move_commit_unconfirmed` | The commit is pushed, but the namespace listing does not show it on the receiver yet | Run `bynk deploy` again: it pushes the commit again and goes live once the listing shows it. The receiver is never pushed live before that. |
 | `bynk.deploy.move_transfer_lost` | The receiver no longer expects the class, so the commit was refused; the data is still on the source | Run `bynk deploy` again: it pushes the receiver's receive phase for the lost classes, then their commit. |
-| `bynk.deploy.move_interleaved` | Something else deployed a Worker of the move since it recorded it | Restore the recorded deployment, or deploy from the checkout whose `bynk.deploy.lock` holds the move. Before any commit can have landed you can cancel instead. |
+| `bynk.deploy.move_interleaved` | Something else deployed a Worker of the move since it recorded it | Make the deployment the error names as recorded live on that Worker again, with `wrangler rollback` to that deployment, then run `bynk deploy`. This rollback is safe: the record moves forward as each push of the move lands, so it never names a source's version from before its commit. Or deploy from the checkout whose `bynk.deploy.lock` holds the move. Before any commit can have landed you can cancel instead. |
 | `bynk.deploy.move_open` | A move is under way and this run cannot finish it (the manifest changed, or a new move shares a script with it) | Put `bynk.toml` back as it was for the move, and run `bynk deploy` to finish it first. |
 | A failed push (`bynk: error: …`) | The pushes recorded as landed stay landed | Fix the cause, then run `bynk deploy`. |
 
