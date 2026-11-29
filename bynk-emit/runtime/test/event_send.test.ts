@@ -46,15 +46,18 @@ function fakeQueue(failures = 0) {
   };
 }
 
-const env = (producer: unknown, extra: Record<string, unknown> = {}) => ({
+const routesVar = (routes: Record<string, readonly EventRoute[]>) => JSON.stringify({ "shop.orders": routes });
+
+const env = (producer: unknown, extra: Record<string, unknown> = {}, routes: Record<string, readonly EventRoute[]> = { Placed: [route] }) => ({
   BYNK_CALL_TO_SHOP__LEDGER: KEY,
   __BYNK_EVQ_X: producer,
+  __BYNK_EVENT_ROUTES: routesVar(routes),
   ...extra,
 });
 
 test("a sent event is a signed message the subscriber verifies, under the subscriber queue's name", async () => {
   const q = fakeQueue();
-  await sendEvents(env(q), { Placed: [route] }, [event("e-1")], { now: () => 1_700_000_100_000 });
+  await sendEvents(env(q), [event("e-1")], { now: () => 1_700_000_100_000 });
   assert.equal(q.calls.length, 1);
   const [{ body, contentType }] = q.calls[0];
   assert.equal(contentType, "json");
@@ -72,7 +75,7 @@ test("a sent event is a signed message the subscriber verifies, under the subscr
 
 test("a named environment qualifies the queue the message is signed for", async () => {
   const q = fakeQueue();
-  await sendEvents(env(q, { __BYNK_ENVIRONMENT: "staging" }), { Placed: [route] }, [event("e-1")]);
+  await sendEvents(env(q, { __BYNK_ENVIRONMENT: "staging" }), [event("e-1")]);
   const [{ body }] = q.calls[0];
   const keysFor = () => [KEY];
   assert.ok((await verifyQueueMessage(body, `${QUEUE.replace(/-a1b2c3d4$/, "")}-a1b2c3d4-staging`, keysFor)).ok);
@@ -86,13 +89,13 @@ test("a failed send is retried after 100 ms then 400 ms with the same message, t
     return Promise.resolve();
   };
   const flaky = fakeQueue(2);
-  await sendEvents(env(flaky), { Placed: [route] }, [event("e-1")], { sleep });
+  await sendEvents(env(flaky), [event("e-1")], { sleep });
   assert.deepEqual(waits, [100, 400]);
   assert.equal(flaky.calls.length, 3);
   assert.deepEqual(flaky.calls[0], flaky.calls[2], "the same message, the same ts, is sent again");
   const dead = fakeQueue(99);
   await assert.rejects(
-    sendEvents(env(dead), { Placed: [route] }, [event("e-1")], { sleep }),
+    sendEvents(env(dead), [event("e-1")], { sleep }),
     (e: unknown) => e instanceof EventSendFailed && e.queue === QUEUE && e.eventTypes[0] === "Placed",
   );
   assert.equal(dead.calls.length, 3);
@@ -105,7 +108,7 @@ test("the retries and the admit window are compatible: a message that has waited
   assert.ok(total / 1000 < QUEUE_DEDUP_WINDOW_SECONDS);
   const q = fakeQueue();
   const signedAt = 1_700_000_000_000;
-  await sendEvents(env(q), { Placed: [route] }, [event("e-1")], { now: () => signedAt });
+  await sendEvents(env(q), [event("e-1")], { now: () => signedAt });
   const [{ body }] = q.calls[0];
   const claims = new Set<string>();
   const ports = (now: number) => ({
@@ -123,10 +126,11 @@ test("the retries and the admit window are compatible: a message that has waited
 test("a missing edge key or producer binding is an EventSendFailed, and the other queues are still sent to", async () => {
   const good = fakeQueue();
   const other: EventRoute = { binding: "__BYNK_EVQ_Y", queue: "bynk-ev-b-00000001", context: "shop.audit" };
-  const e = { ...env(good), __BYNK_EVQ_Y: fakeQueue() } as Record<string, unknown>;
-  await assert.rejects(sendEvents(e, { Placed: [route, other] }, [event("e-1")]), EventSendFailed);
+  const e = { ...env(good, {}, { Placed: [route, other] }), __BYNK_EVQ_Y: fakeQueue() } as Record<string, unknown>;
+  delete e.BYNK_CALL_TO_SHOP__AUDIT;
+  await assert.rejects(sendEvents(e, [event("e-1")]), EventSendFailed);
   assert.equal(good.calls.length, 1, "the queue that could be sent to was sent to");
-  await assert.rejects(sendEvents({ BYNK_CALL_TO_SHOP__LEDGER: KEY }, { Placed: [route] }, [event("e-1")]), /binding __BYNK_EVQ_X is not set/);
+  await assert.rejects(sendEvents({ BYNK_CALL_TO_SHOP__LEDGER: KEY, __BYNK_EVENT_ROUTES: routesVar({ Placed: [route] }) }, [event("e-1")]), /binding __BYNK_EVQ_X is not set/);
 });
 
 test("events are batched per queue within 100 messages and 256 KB", () => {
@@ -141,13 +145,13 @@ test("events are batched per queue within 100 messages and 256 KB", () => {
 
 test("an event with no subscriber sends nothing, and the agent's send logs instead of throwing", async () => {
   const q = fakeQueue();
-  await sendEvents(env(q), { Other: [route] }, [event("e-1")]);
+  await sendEvents(env(q, {}, { Other: [route] }), [event("e-1")]);
   assert.equal(q.calls.length, 0);
   const logged: unknown[][] = [];
   const original = console.error;
   console.error = (...a: unknown[]) => void logged.push(a);
   try {
-    await sendEventsAfterCommit({}, { Placed: [route] }, [event("e-1")]);
+    await sendEventsAfterCommit({ __BYNK_EVENT_ROUTES: routesVar({ Placed: [route] }) }, [event("e-1")]);
   } finally {
     console.error = original;
   }

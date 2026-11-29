@@ -10,6 +10,9 @@ import { deployedEnvironment, qualifyEventQueue } from "./queue_admit.ts";
 import { signQueueMessage, type SignedQueueEnvelope } from "./queue_signing.ts";
 import type { QueueProducer } from "./storage.ts";
 
+/** The var `bynk deploy` carries in the Worker's config: the routing table, as JSON. */
+export const EVENT_ROUTES_VAR = "__BYNK_EVENT_ROUTES";
+
 /** One subscriber's event queue, as the publisher's routing table knows it (compile time). */
 export interface EventRoute {
   /** The Worker's producer binding to the queue (`__BYNK_EVQ_…`). */
@@ -18,6 +21,24 @@ export interface EventRoute {
   readonly queue: string;
   /** The subscriber's context: whose edge key signs the message. */
   readonly context: string;
+}
+
+/** The routing table: each publishing context's events, and the queues each goes to. A Worker group
+ * holds several publishers, so the table is keyed by the publisher first. */
+export type EventRoutes = Readonly<Record<string, Readonly<Record<string, readonly EventRoute[]>>>>;
+
+const parsedRoutes = new Map<string, EventRoutes>();
+
+/** The routing table in `env`: the JSON of [`EVENT_ROUTES_VAR`]. No table (a Worker that publishes to
+ * no subscriber) routes nothing; one that does not parse is the Worker's own defect and says so. */
+export function eventRoutesOf(env: unknown): EventRoutes {
+  const raw = env !== null && typeof env === "object" ? (env as Record<string, unknown>)[EVENT_ROUTES_VAR] : undefined;
+  if (typeof raw !== "string") return typeof raw === "object" && raw !== null ? (raw as EventRoutes) : {};
+  const known = parsedRoutes.get(raw);
+  if (known !== undefined) return known;
+  const parsed = JSON.parse(raw) as EventRoutes;
+  parsedRoutes.set(raw, parsed);
+  return parsed;
 }
 
 export interface SendableEvent {
@@ -92,10 +113,10 @@ export interface SendOptions {
  */
 export async function sendEvents(
   env: unknown,
-  routes: Readonly<Record<string, readonly EventRoute[]>>,
   events: readonly SendableEvent[],
   options: SendOptions = {},
 ): Promise<void> {
+  const table = eventRoutesOf(env);
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const environment = deployedEnvironment(env);
@@ -103,7 +124,7 @@ export async function sendEvents(
   const byQueue = new Map<string, { route: EventRoute; queue: string; messages: Outgoing[] }>();
   const failures: EventSendFailed[] = [];
   for (const event of events) {
-    for (const route of routes[event.type] ?? []) {
+    for (const route of table[event.envelope.publisherId]?.[event.type] ?? []) {
       const queue = qualifyEventQueue(environment, route.queue);
       const key = edgeKeyOf(env, EDGE_TO_PREFIX, route.context);
       if (queue === undefined || key === undefined) {
@@ -154,13 +175,9 @@ async function sendChunk(
  * The agent's send, after its commit (slice 4b: still at most once; the outbox is slice 5). A failure
  * cannot fail the handler that already committed, so it is logged, with the events it lost.
  */
-export async function sendEventsAfterCommit(
-  env: unknown,
-  routes: Readonly<Record<string, readonly EventRoute[]>>,
-  events: readonly SendableEvent[],
-): Promise<void> {
+export async function sendEventsAfterCommit(env: unknown, events: readonly SendableEvent[]): Promise<void> {
   try {
-    await sendEvents(env, routes, events);
+    await sendEvents(env, events);
   } catch (e) {
     console.error("EventSend failed after commit", {
       error: String(e),
