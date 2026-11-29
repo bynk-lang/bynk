@@ -42,6 +42,8 @@
     - [Understand: invariants as contracts](concepts/agents-and-state/understand-invariants.md)
   - Events
     - [Understand events](concepts/events/understand-events.md)
+  - HTML
+    - [Understand HTML safety](concepts/html/understand-html-safety.md)
   - Localisation
     - [Understand localisation](concepts/localisation/understand-localisation.md)
   - Testing

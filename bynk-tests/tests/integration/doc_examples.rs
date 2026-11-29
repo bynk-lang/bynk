@@ -34,7 +34,8 @@
 //!   `ignore`, `fail` or `fragment`, or whose body is only `{{#include …}}`
 //!   lines, since each would leave a file out of the project unchecked (#4077).
 //! - ```bynk,allow=<name>+<name> → compiled like a plain block, with those experimental names opted
-//!   into as `[unstable] allow` does in a `bynk.toml`, for a block that shows an experimental item.
+//!   into as `[unstable] allow` does in a `bynk.toml`, for a block that shows an experimental item
+//!   (a `commons` block with `allow` compiles as a one-file project, like a `context` block).
 //! - ```bynk,ignore    → skipped. Only for pseudo-syntax that is not Bynk at all
 //!   (`<Name>` placeholders, `…` elisions, lines from different contexts set
 //!   side by side).
@@ -464,7 +465,13 @@ fn every_doc_example_compiles() {
             }
             continue;
         }
-        let result: Result<(), String> = if first.starts_with("commons ") {
+        let result: Result<(), String> = if first.starts_with("commons ")
+            && !allowed_of(&b.info).is_empty()
+        {
+            // A block that names experimental items compiles as a one-file project, where
+            // `[unstable] allow` can be set: the single-file compile below has no manifest.
+            compile_files_allowing(&[&b.body], &format!("commons-{idx}"), &allowed_of(&b.info))
+        } else if first.starts_with("commons ") {
             bynk_emit::compile(&b.body, &b.file)
                 .map(|_| ())
                 .map_err(|errs| {
