@@ -208,7 +208,7 @@ export default {
               return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
             }
             const __raw_id = __m.params["id"];
-            const __r_id = handlers.AccountId.of(__raw_id);
+            const __r_id = handlers.AccountId.__bynkCheck(__raw_id);
             if (__r_id.tag === "Err") return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.id", violation: __r_id.error })), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
             const id = __r_id.value;
             const result = await surface.http_POST_accounts_Param_id_sweep(id);
