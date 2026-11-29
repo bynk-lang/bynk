@@ -39,9 +39,9 @@ use crate::deploy::ledger::find_orphans;
 use crate::deploy::secrets::Origin;
 use crate::deploy::secrets::SecretSource;
 use crate::deploy::secrets::WantedSecret;
-use crate::deploy::secrets::edge_keys_of;
 use crate::deploy::secrets::project_edges;
 use crate::deploy::secrets::wanted_secrets;
+use crate::deploy::secrets::{Edge, edge_keys_of};
 use bynk_driver::emsg;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -307,6 +307,56 @@ struct PlanSecret {
 /// line is `keep … (managed; minted only if missing)`, with or without `--force`. On a first deploy
 /// it is `set`. The line states the rule rather than presence, which the plan cannot observe: if
 /// the pepper is gone, the run mints it, as `decide_pepper` does for any absent pepper.
+/// #4700: what the plan says of each edge-key secret of `worker`. The plan is drawn before the
+/// account is read, so it cannot know whether each end already holds its key. A key is only
+/// `set` where the run certainly puts it: a Worker not yet deployed, an end the ledger says was
+/// keyed against another Worker (a move changed it), or `--force`. Otherwise `deploy` keeps what
+/// both ends hold, so the line says the set is conditional rather than promising a write the
+/// apply may skip.
+fn edge_key_lines(
+    mut secrets: Vec<PlanSecret>,
+    (worker, edges, lock, environment, force): (&str, &[Edge], &DeployLock, &str, bool),
+) -> Vec<PlanSecret> {
+    if force {
+        return secrets;
+    }
+    for secret in secrets.iter_mut().filter(|s| s.origin == Origin::Managed) {
+        let Some(edge) = edges.iter().find(|e| {
+            e.ends().is_ok_and(|ends| {
+                ends.iter()
+                    .any(|(w, key)| *w == worker && *key == secret.name)
+            })
+        }) else {
+            continue;
+        };
+        let new = !lock.is_deployed(environment, &edge.caller)
+            || !lock.is_deployed(environment, &edge.callee)
+            || crate::deploy::edge_keyed::rekey_wanted(lock, environment, edge);
+        if !new {
+            secret.action = "set if absent or re-keyed";
+        }
+    }
+    secrets
+}
+
+/// #4700: a warning for each edge the ledger says was last keyed between other Workers (a move
+/// changed one end) that this run cannot re-key because it does not deploy both ends. A silent
+/// keep there is the bug itself: the edge answers 401 until a whole-project deploy.
+fn unrepaired_edge_notes(
+    edges: &[Edge],
+    order: &[String],
+    lock: &DeployLock,
+    environment: &str,
+) -> Vec<String> {
+    let in_run = |w: &String| order.contains(w);
+    edges
+        .iter()
+        .filter(|e| in_run(&e.caller) != in_run(&e.callee))
+        .filter(|e| crate::deploy::edge_keyed::rekey_wanted(lock, environment, e))
+        .map(|e| crate::deploy::edge_keyed::unrepaired_warning(environment, e))
+        .collect()
+}
+
 fn plan_secrets(
     wanted: Vec<WantedSecret>,
     session_keys: &[crate::deploy::config::SessionKey],
@@ -1133,7 +1183,7 @@ pub(crate) fn derive_plan<'a>(
         environment,
         refusals: Vec::new(),
         warnings: Vec::new(),
-        account_notes: Vec::new(),
+        account_notes: unrepaired_edge_notes(&edges, order, lock, environment),
         shared_with_default: Vec::new(),
         moves: Vec::new(),
         shown_orphans: orphans.as_named_in(environment),
@@ -1202,8 +1252,13 @@ pub(crate) fn derive_plan<'a>(
                             already_applied: lock.has_deleted_class(environment, worker, class),
                         })
                         .collect(),
-                    secrets: plan_secrets(
-                        wanted_secrets(&declared.declared_secrets, &declared.read_secrets, secrets)
+                    secrets: edge_key_lines(
+                        plan_secrets(
+                            wanted_secrets(
+                                &declared.declared_secrets,
+                                &declared.read_secrets,
+                                secrets,
+                            )
                             .into_iter()
                             // I3 (#1971): a foreign caller's secret is never spread.
                             .filter(|w| !foreign_secrets.contains(&w.name))
@@ -1221,8 +1276,10 @@ pub(crate) fn derive_plan<'a>(
                                 origin: Origin::Managed,
                             }))
                             .collect(),
-                        &declared.session_keys,
-                        (force, lock.is_deployed(environment, worker)),
+                            &declared.session_keys,
+                            (force, lock.is_deployed(environment, worker)),
+                        ),
+                        (worker, &edges, lock, environment, force),
                     ),
                     secrets_complete: declared.reads_complete,
                     consumer_detaches: consumer_detaches(lock, environment, worker, declared),

@@ -580,7 +580,11 @@ an edge must hold the same key, and Cloudflare won't give one back, so:
   moment between one end taking the new key and the other.
 - A redeploy where both ends hold the key leaves it alone. `--force` rotates the
   key of every edge the run deploys both ends of, and so does redeploying a
-  Worker after it was deleted.
+  Worker after it was deleted. So does an edge whose Workers changed under an
+  [agent move](#moving-a-context-that-hosts-agents): `bynk.deploy.lock` records
+  the Worker each end's key was set against, and a plain `bynk deploy` re-keys
+  an edge whose recorded pair is not the one it now plans. A run that does not
+  deploy both ends (`--context`) cannot, and its plan warns instead.
 - **A rotation keeps the key it replaces working for 15 days.** The consumer holds
   an edge's key in one of two slots (`BYNK_CALL_FROM_<CALLER>` and
   `BYNK_CALL_FROM2_<CALLER>`). A rotation puts the new key in the slot the live
@@ -1562,6 +1566,15 @@ cancel can also print a note that it rotates the edge key from that caller to th
 new key goes to the receiver alone, while the caller still calls the source and needs no key
 for the receiver. If you make the move later, that deploy keys the edge again. Nothing stops
 working.
+
+**Call keys after a move.** A move changes which Worker serves a context, so it changes the
+Worker at one end of every edge into or out of the moved context. Those edges are re-keyed by
+the move itself (the callers are rebound with the receiver's new key), and again by a move back:
+`bynk.deploy.lock` records the Worker each edge key was set against, so the run sees that a
+Worker's old key is stale even though the Worker still holds a key of that name. After any move,
+forward, back, resumed or cancelled, every edge into the moved contexts authenticates with no
+`--force`. A project whose ledger was written before this record, and whose edge already answers
+401 after an earlier move back, needs one `bynk deploy --force` to repair it.
 
 **Undoing a move** is a move back, `--move-agent` the other way, which takes the data with it.
 A finished move's source stays live on its commit version until its next push, and

@@ -537,7 +537,11 @@ pub(crate) fn decide_edge_keys(
             caller,
             callee,
             both_in_run,
-            opts.force || revoke || repair,
+            // #4700: an edge whose Workers changed under a move needs a new key as well.
+            opts.force
+                || revoke
+                || repair
+                || super::edge_keyed::rekey_wanted(lock, &opts.environment, edge),
             &mut mint_edge_key,
             &rotation,
         )
@@ -696,6 +700,7 @@ pub(crate) fn record_edge_slots(
     worker: &str,
     decisions: (&BTreeMap<Edge, EdgeKey>, &BTreeSet<(String, String)>),
 ) {
+    super::edge_keyed::record(lock, environment, worker, decisions.0);
     for (edge, decision) in decisions.0 {
         let EdgeKey::Set { callee, .. } = decision else {
             continue;
