@@ -1,0 +1,3 @@
+# #3927 (typed HTML, slice 3): `html"…"` fragments are checked as templates are, each hole escaped for its context
+# (C1, C2, C3, C5, C6, C7), and `Html.join`, `text`, `empty`, `unsafe` and `toString` build and read them.
+passed=11 failed=0

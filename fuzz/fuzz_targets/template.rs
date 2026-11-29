@@ -7,12 +7,14 @@
 //! - On every input it accepts, the differential holds: `html5ever`, with scripting on, puts each
 //!   placeholder where its context says, and adversarial values stay one whole value each and add
 //!   no element or attribute (the same oracle as `bynk-check`'s `proptest` differential).
+//! - The same two properties hold for the input read as the body of an `html"…"` fragment, which
+//!   must also end in element text, so what follows it is text.
 #![no_main]
 
 #[path = "../../bynk-check/tests/support/html_oracle.rs"]
 mod html_oracle;
 
-use bynk_check::html_template::{analyse_template, At};
+use bynk_check::html_template::{analyse_fragment, analyse_template, At};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -26,6 +28,15 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     if let Err(why) = html_oracle::check(text) {
+        panic!("{why}");
+    }
+    let f = analyse_fragment(text);
+    for r in &f.analysis.markup {
+        if let At::Offset(o) = r.at {
+            assert!(o <= text.len() && text.is_char_boundary(o), "refusal at {o} in {} bytes", text.len());
+        }
+    }
+    if let Err(why) = html_oracle::check_fragment(text) {
         panic!("{why}");
     }
 });

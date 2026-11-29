@@ -595,6 +595,8 @@ mod system {
     mod typescript_client;
     #[path = "typescript_client_workerd.rs"]
     mod typescript_client_workerd;
+    #[path = "unsafe_html_listing.rs"]
+    mod unsafe_html_listing;
     #[path = "unstable_opt_in.rs"]
     mod unstable_opt_in;
     #[path = "wire_reference.rs"]

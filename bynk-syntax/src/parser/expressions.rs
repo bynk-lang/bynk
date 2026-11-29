@@ -937,15 +937,7 @@ impl<'a> Parser<'a> {
             // already delimited the token and balanced its holes; here we
             // split the chunks from the holes and parse each hole as a full
             // expression (against the original source, so spans stay absolute).
-            TokenKind::InterpStr => {
-                self.bump();
-                let parts = self.parse_interp_parts(t.span)?;
-                Ok(Expr {
-                    id: self.alloc_expr_id(),
-                    kind: ExprKind::InterpStr(parts),
-                    span: t.span,
-                })
-            }
+            TokenKind::InterpStr | TokenKind::HtmlStr => self.parse_interp_literal(t),
             TokenKind::True => {
                 self.bump();
                 Ok(Expr {
@@ -2483,6 +2475,24 @@ impl<'a> Parser<'a> {
             id: self.alloc_expr_id(),
             kind,
             span,
+        })
+    }
+
+    /// An interpolated string, or (#3927, typed HTML) an `html"…"` fragment, whose chunks and
+    /// holes are a string's: an [`ExprKind::InterpStr`] of `String`, or an [`ExprKind::HtmlLit`]
+    /// whose value is `Html`, checked by context. The token is at the cursor.
+    fn parse_interp_literal(&mut self, t: Token) -> Result<Expr, CompileError> {
+        self.bump();
+        let parts = self.parse_interp_parts(t.string_span())?;
+        let kind = if t.kind == TokenKind::HtmlStr {
+            ExprKind::HtmlLit(parts)
+        } else {
+            ExprKind::InterpStr(parts)
+        };
+        Ok(Expr {
+            id: self.alloc_expr_id(),
+            kind,
+            span: t.span,
         })
     }
 

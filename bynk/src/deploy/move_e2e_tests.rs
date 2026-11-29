@@ -114,8 +114,31 @@ signal_bynk() {{
 case "$1" in
   whoami) exit 0 ;;
   # `secret put` reads the value from stdin: drain it, or bynk's write can find the pipe closed.
-  secret) if [ "$2" = put ]; then cat > /dev/null; fi; echo '[]'; exit 0 ;;
+  # The account keeps each Worker's secrets (`$state/secrets/<script>/<name>`, the value in the file),
+  # so a test can see whether a caller and its callee hold one key (#4700). A Worker is the
+  # directory the run is in; `put` reads its value from stdin, and `list` names what is held.
+  secret)
+    w=$(basename "$PWD"); mkdir -p "$state/secrets/$w"
+    if [ "$2" = put ]; then cat > "$state/secrets/$w/$3"; echo '[]'; exit 0; fi
+    if [ "$2" = delete ]; then rm -f "$state/secrets/$w/$3"; exit 0; fi
+    printf '['; sep=''
+    for f in "$state/secrets/$w"/*; do
+      [ -f "$f" ] || continue
+      printf '%s{{"name":"%s","type":"secret_text"}}' "$sep" "$(basename "$f")"; sep=','
+    done
+    echo ']'; exit 0 ;;
   deploy)
+    # A first version's secrets ride its push in `--secrets-file` (a flat JSON object).
+    w=$(basename "$PWD"); prev=''
+    for a in "$@"; do
+      if [ "$prev" = --secrets-file ]; then
+        mkdir -p "$state/secrets/$w"
+        {{ tr ',' '\n' < "$a"; echo; }} | sed 's/[{{}}" ]//g' | while IFS=: read -r k v; do
+          [ -n "$k" ] && printf '%s' "$v" > "$state/secrets/$w/$k"
+        done
+      fi
+      prev="$a"
+    done
     {{ echo "@@ $PWD"; for a in "$@"; do echo "$a"; done; }} >> "$state/pushes"
     case "$*" in *wrangler.commit.toml*) phase=commit ;; *"--config wrangler.toml"*) phase=go-live ;; *) phase=other ;; esac
     if [ "$phase" = commit ]; then
@@ -187,6 +210,46 @@ esac
             .into_iter()
             .map(|p| format!("{} {}", p.script, p.config))
             .collect()
+    }
+
+    /// The value of secret `name` on Worker `worker` in the fake account, if it holds one.
+    fn secret(&self, worker: &str, name: &str) -> Option<String> {
+        std::fs::read_to_string(self.state.join("secrets").join(worker).join(name)).ok()
+    }
+
+    /// Replace the project with a caller, `shop.web`, that consumes `shop.orders`: two Workers,
+    /// no group, an empty ledger, so the first deploy mints the edge's key (#4700).
+    fn with_a_caller(&self) {
+        std::fs::write(
+            self.proj.join("bynk.toml"),
+            "[project]\nname = \"moving\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            self.proj.join("src/shop/orders.bynk"),
+            format!("{ORDERS}\nservice ping {{\n\ton call(n: Int) -> Effect[Int] by Caller {{\n\t\tn\n\t}}\n}}\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            self.proj.join("src/shop/web.bynk"),
+            "context shop.web\n\nconsumes shop.orders as Orders\n\nservice go {\n\ton call(n: Int) -> Effect[Int] by Caller {\n\t\tlet r <- Orders.ping(n)\n\t\tr\n\t}\n}\n",
+        )
+        .unwrap();
+        let _ = std::fs::remove_file(self.proj.join("bynk.deploy.lock"));
+    }
+
+    /// Put `shop.orders` in group `core` (`true`) or on its own Worker (`false`).
+    fn group_orders(&self, grouped: bool) {
+        let tail = if grouped {
+            "\n[deploy.workers.core]\ncontexts = [\"shop.orders\"]\n"
+        } else {
+            ""
+        };
+        std::fs::write(
+            self.proj.join("bynk.toml"),
+            format!("[project]\nname = \"moving\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n{tail}"),
+        )
+        .unwrap();
     }
 
     fn lock(&self) -> DeployLock {
@@ -469,6 +532,12 @@ fn answer(stream: std::net::TcpStream, state: &Path) -> Option<String> {
                 )
             }
         },
+        // A plain deploy lists a Worker's versions; none is a move's, so none is listed.
+        ["workers", "scripts", _, "versions"] => (
+            200,
+            serde_json::json!({"success": true, "errors": [], "result": {"items": []}}),
+            false,
+        ),
         ["workers", "scripts", script, "versions", version] => {
             let facts = account
                 .deployments
@@ -927,6 +996,107 @@ fn moves_chained_over_earlier_moves_sources_each_run() {
         );
     }
     assert_eq!(fx.lock().environments["default"].closed_moves.len(), 3);
+}
+
+/// #4700 (Scratch run): move a context into a group and back, with a Ctrl-C at the commit and a
+/// resume, and the caller's `BYNK_CALL_TO_SHOP__ORDERS` must be the callee's `BYNK_CALL_FROM_SHOP__WEB`
+/// again. The edge's key names are per context, so after the way back each end already holds its
+/// name; only the pair they were keyed against changed.
+#[test]
+fn a_move_back_leaves_the_caller_and_callee_holding_one_key() {
+    let fx = Fixture::new("rekey");
+    fx.with_a_caller();
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    let in_sync = |callee: &str| {
+        let to = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+        // The callee verifies under either of two slots: a rotation puts the new key in the other.
+        let held: Vec<Option<String>> = ["BYNK_CALL_FROM_SHOP__WEB", "BYNK_CALL_FROM2_SHOP__WEB"]
+            .iter()
+            .map(|name| fx.secret(callee, name))
+            .collect();
+        assert!(to.is_some(), "the caller holds no key");
+        assert!(
+            held.contains(&to),
+            "the caller's key is not one {callee} verifies: {to:?} against {held:?}"
+        );
+    };
+    in_sync("shop-orders");
+    // Into the group, and back with the commit cut short.
+    fx.group_orders(true);
+    assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    in_sync("core");
+    fx.group_orders(false);
+    fx.interrupt_next_commit();
+    assert_ne!(fx.deploy(true), ExitCode::SUCCESS);
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    assert_eq!(open_step(&fx.lock()), None);
+    in_sync("shop-orders");
+}
+
+/// #4700: a plain deploy repairs an edge the ledger says was keyed against another Worker, with no
+/// `--force`: here the caller's key was last set against `core`, as a ledger left by the move
+/// into `core` records it, while `shop-orders` holds an older key.
+#[test]
+fn a_plain_deploy_rekeys_an_edge_whose_workers_changed() {
+    let fx = Fixture::new("repair");
+    fx.with_a_caller();
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    let before = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    // A plain deploy changes nothing while the ledger agrees.
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    assert_eq!(fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS"), before);
+    // The ledger says the caller's key was set against `core`.
+    let text = fx.lock_text();
+    assert!(text.contains("shop-orders"), "{text}");
+    let mut lock = fx.lock();
+    lock.environments
+        .get_mut("default")
+        .unwrap()
+        .edge_keyed
+        .get_mut("shop-web")
+        .unwrap()
+        .insert("BYNK_CALL_TO_SHOP__ORDERS".into(), "core".into());
+    std::fs::write(
+        fx.proj.join("bynk.deploy.lock"),
+        toml::to_string_pretty(&lock).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    let to = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    assert_ne!(to, before, "the plain deploy did not re-key the edge");
+    let held: Vec<Option<String>> = ["BYNK_CALL_FROM_SHOP__WEB", "BYNK_CALL_FROM2_SHOP__WEB"]
+        .iter()
+        .map(|name| fx.secret("shop-orders", name))
+        .collect();
+    assert!(held.contains(&to), "{to:?} against {held:?}");
+    // And the ledger agrees again, so the next plain deploy keeps it.
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    assert_eq!(fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS"), to);
+}
+
+/// #4700 review: two round trips inside the 15-day window. The second move back finds the callee's
+/// slots holding one live and one retiring key, which a grace rotation refuses; leaving the edge
+/// alone would keep the caller's key (neither slot's) refused, so the move writes it as a revoke does.
+#[test]
+fn a_second_round_trip_inside_the_window_still_leaves_one_key() {
+    let fx = Fixture::new("rekey-twice");
+    fx.with_a_caller();
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    for _ in 0..2 {
+        fx.group_orders(true);
+        assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+        fx.group_orders(false);
+        assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    }
+    let to = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    let held: Vec<Option<String>> = ["BYNK_CALL_FROM_SHOP__WEB", "BYNK_CALL_FROM2_SHOP__WEB"]
+        .iter()
+        .map(|name| fx.secret("shop-orders", name))
+        .collect();
+    assert!(
+        to.is_some() && held.contains(&to),
+        "{to:?} against {held:?}"
+    );
 }
 
 /// The manifest with no `[deploy.workers]`: every context on its own Worker.

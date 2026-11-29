@@ -1,0 +1,2 @@
+# exact
+bynk.template.html_in_rcdata	src/t/page.bynk:7:16

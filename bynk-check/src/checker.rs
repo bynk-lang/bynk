@@ -71,6 +71,7 @@ mod effect_more;
 pub mod enum_wire;
 mod erase;
 mod expressions;
+mod fragments;
 mod kernels;
 mod linearity;
 mod list_basics;
@@ -883,6 +884,11 @@ pub enum Callee {
     /// Typed HTML (#3927, slice 1): `shell.fill(fields)` on the template
     /// `template`: its emitted function, applied to the fields record.
     TemplateFill { template: String },
+    /// #3927: an `html"…"` fragment, with the treatment each hole gets, in order.
+    HtmlLit(Vec<crate::templates::Treatment>),
+    /// #3927: `Html.unsafe(markup, reason)`, the one raw door to `Html`, listed by
+    /// `bynk check --unsafe-html`.
+    HtmlUnsafe(crate::templates::UnsafeSite),
     /// #3446: `Record.field.cookie(value)` / `Record.field.expire()` on a cookie record: the
     /// `Cookie` the field's decoder reads back (named by its wire name, valued by the decoder's
     /// leaf rules), or its matching deletion.
@@ -5575,6 +5581,12 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                         if let Some(n) = codable::key_note(actual, &ctx.input.types, tys) {
                             err = err.with_note(n);
                         }
+                        err = crate::templates::with_html_snapshot_note(
+                            err,
+                            actual,
+                            &ctx.input.types,
+                            tys,
+                        );
                         ctx.errors.push(err);
                     }
                     continue;
@@ -5747,6 +5759,33 @@ fn interpolable(ty: TyId, tys: &Types) -> bool {
     }
 }
 
+/// An interpolated string's holes (v0.43, ADR 0075): each must be a base scalar or a refinement of
+/// one, and the value is a `String`. Split out of [`type_of`].
+fn check_interp_str(parts: &[InterpPart], ctx: &mut Ctx) -> Option<TyId> {
+    let tys = ctx.tys;
+    for part in parts {
+        let InterpPart::Hole(hole) = part else {
+            continue;
+        };
+        match type_of(hole, None, ctx) {
+            Some(ty) if interpolable(ty, tys) => {}
+            // #3976: a `DecodeErrorKind` interpolates as its variant's name.
+            Some(ty) if decode_kind::decode_error_kind_ty(ctx) == Some(ty) => {}
+            Some(other) => ctx.errors.push(
+                CompileError::new(
+                    "bynk.types.interpolation_non_scalar",
+                    hole.span,
+                    format!("type `{}` has no string form here", other.display(tys)),
+                )
+                .with_note(interpolation_non_scalar_note(other, tys)),
+            ),
+            // The hole already produced its own error — don't pile on.
+            None => {}
+        }
+    }
+    Some(tys.intern(Ty::Base(BaseType::String)))
+}
+
 pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Option<TyId> {
     let tys = ctx.tys;
     let admitted = ctx.admitted_literals.get(&expr.id).copied();
@@ -5785,29 +5824,9 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
         // sums, opaque types (whose base is deliberately hidden — `.raw` it
         // first), and other types are rejected, foreclosing JS's
         // `[object Object]` footgun. The result is always a `String`.
-        ExprKind::InterpStr(parts) => {
-            for part in parts {
-                let InterpPart::Hole(hole) = part else {
-                    continue;
-                };
-                match type_of(hole, None, ctx) {
-                    Some(ty) if interpolable(ty, tys) => {}
-                    // #3976: a `DecodeErrorKind` interpolates as its variant's name.
-                    Some(ty) if decode_kind::decode_error_kind_ty(ctx) == Some(ty) => {}
-                    Some(other) => ctx.errors.push(
-                        CompileError::new(
-                            "bynk.types.interpolation_non_scalar",
-                            hole.span,
-                            format!("type `{}` has no string form here", other.display(tys)),
-                        )
-                        .with_note(interpolation_non_scalar_note(other, tys)),
-                    ),
-                    // The hole already produced its own error — don't pile on.
-                    None => {}
-                }
-            }
-            Some(tys.intern(Ty::Base(BaseType::String)))
-        }
+        ExprKind::InterpStr(parts) => check_interp_str(parts, ctx),
+        // Typed HTML (#3927, slice 3): each hole is judged by the context the markup puts it in.
+        ExprKind::HtmlLit(parts) => fragments::check_html_literal(expr, parts, ctx),
         ExprKind::BoolLit(_) => Some(tys.intern(Ty::Base(BaseType::Bool))),
         // v0.20b: a list literal. Elements check against the expected
         // element type when one is supplied (so refined literals admit,

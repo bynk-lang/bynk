@@ -46,3 +46,33 @@ case "a page built from the escapes is safe in either quote style" {
 	expect image("a.png", "x\" onerror=\"y") == "<img src=\"a.png\" alt=\"x&quot; onerror=&quot;y\">"
 	expect imageSingle("a.png", "x' onerror='y") == "<img src='a.png' alt='x&#39; onerror=&#39;y'>"
 }
+
+// #3927 (typed HTML, slice 3): the escapers' properties, for every generated string. The
+// contexts of a template and a fragment are only as safe as these.
+property "escapeText holds no angle bracket, and every ampersand starts an escape it wrote" {
+	for all s: String {
+		let t = escapeText(s)
+		expect !t.contains("<")
+		expect !t.contains(">")
+		expect t.split("&").skip(1).all((p) => p.startsWith("amp;") || p.startsWith("lt;") || p.startsWith("gt;"))
+	}
+}
+
+property "escapeAttr also holds no double quote, single quote or backtick" {
+	for all s: String {
+		let t = escapeAttr(s)
+		expect !t.contains("<")
+		expect !t.contains(">")
+		expect !t.contains("\"")
+		expect !t.contains("'")
+		expect !t.contains("`")
+		expect t.split("&").skip(1).all((p) => p.startsWith("amp;") || p.startsWith("lt;") || p.startsWith("gt;") || p.startsWith("quot;") || p.startsWith("#39;") || p.startsWith("#96;"))
+	}
+}
+
+property "decoding the references each escaper writes gives the string back" {
+	for all s: String {
+		expect unescapeText(escapeText(s)) == s
+		expect unescapeAttr(escapeAttr(s)) == s
+	}
+}

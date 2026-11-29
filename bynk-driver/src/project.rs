@@ -65,6 +65,7 @@ mod schema_registry;
 #[cfg(test)]
 mod tests;
 mod unit;
+pub mod unsafe_html;
 mod worker_bindings;
 
 pub use agent_deps::AgentDepsPlan;

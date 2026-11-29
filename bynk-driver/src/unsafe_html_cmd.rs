@@ -1,0 +1,46 @@
+//! `bynk check --unsafe-html` (typed-HTML track, #3927): list every `Html.unsafe` call the build
+//! compiles, grouped by package.
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use crate::project::{self, unsafe_html};
+
+/// Check `target` (a project directory) and print its `Html.unsafe` call sites to stdout: the
+/// project's own first, then each dependency by name, with the file, line and reason. The check's
+/// own diagnostics are reported as `bynk check` reports them, on stderr, and fail the run.
+pub fn run(prog: &str, target: &Path, short: bool, environment: &str) -> ExitCode {
+    if !target.is_dir() {
+        crate::emsg!("{prog}: error: `--unsafe-html` takes a project directory, not a single file");
+        return ExitCode::FAILURE;
+    }
+    let options = match crate::try_project_options(target) {
+        Ok(o) => o.environment(environment),
+        Err(e) => {
+            crate::emsg!("{prog}: error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let options = match crate::schema_lock::read_only(target) {
+        Ok(lock) => options.schema_registry(lock),
+        Err(e) => {
+            crate::emsg!("{prog}: error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let check = project::check_project(&options);
+    if short {
+        crate::print_project_check_short(&check);
+    } else {
+        crate::print_project_check(&check);
+    }
+    print!(
+        "{}",
+        unsafe_html::render(&check.unsafe_html_sites, &check.display_root)
+    );
+    if check.has_errors() {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}

@@ -79,3 +79,17 @@ pub fn analyse_template(text: &str) -> TemplateAnalysis {
     }
     TemplateAnalysis { split, analysis }
 }
+
+/// [`analyse_template`] for an `html"…"` fragment, whose holes are written as `\(name)` here, as
+/// they are in the differential test and the fuzz target that hold the tokeniser to a browser.
+/// A fragment starts in element text and must end there (§5.3), so it is refused where a
+/// template would be accepted as a whole page: inside a tag, an attribute, a comment or raw
+/// text, after `<`, or after `<plaintext>`.
+pub fn analyse_fragment(text: &str) -> TemplateAnalysis {
+    let mut split = placeholders::split(text);
+    let analysis = tokeniser::analyse_fragment(&units(&split));
+    for (_, piece) in &mut split.pieces {
+        *piece = normalise(piece);
+    }
+    TemplateAnalysis { split, analysis }
+}

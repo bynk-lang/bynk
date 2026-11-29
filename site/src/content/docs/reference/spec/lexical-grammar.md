@@ -118,6 +118,10 @@ eight characters `\d+\.\d+`. The `#` form lets the text hold a `"`
 the `#`s and the `"`; `r "x"` is an identifier `r` and a string. A raw literal is
 on one line; use the raw multi-line form for several.
 
+**Html fragment** — `html"…"` and `html"""…"""` (#3927): a string with the prefix `html`
+directly against its opening quote. Its escapes, interpolation and (for the multi-line form) its
+indentation rule are an ordinary string's; its value is `Html`, not `String` (§3.2.2c′).
+
 **Multi-line** — `"""…"""` and the raw form `r"""…"""`. The opening delimiter is
 followed by a newline, or by a **language tag** and a newline
 (`bynk.lex.multiline_open` otherwise), and the closing
@@ -212,6 +216,17 @@ One interpolation hole, `\(expr)`, inside a string literal (v0.43).
 A raw string literal (#2619). The single-line forms and the multi-line opener
 `r"""` are external tokens; the multi-line form's opening line and body are as
 in §3.2.2.
+
+### §3.2.2c′ html_string
+
+{{#grammar html_string}}
+
+A typed-HTML fragment (#3927). `html` immediately before a `"` or `"""` (no space) is a
+prefix of the literal, like the `r` of a raw string: the body is an ordinary or multi-line
+string's, with the same escapes, indentation rule and `\(expr)` holes, and the value is `Html`
+rather than `String`. `html "x"` is an identifier and a string, `"""html` remains a language
+tag on a plain string (§3.2.2e), and a longer name ending in `html` is an identifier. Static
+semantics: §5.12a (Html fragments).
 
 ### §3.2.2d multiline_opener_rest
 

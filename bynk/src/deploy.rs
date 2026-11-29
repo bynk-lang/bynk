@@ -58,6 +58,7 @@ mod config;
 pub(crate) mod containers;
 mod declared;
 mod destinations;
+mod edge_keyed;
 mod edge_slots;
 pub(crate) mod email;
 mod facts;

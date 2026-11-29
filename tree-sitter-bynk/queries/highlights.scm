@@ -246,6 +246,7 @@
 ; -- Literals --
 
 (string_literal) @string
+(html_string) @string
 ; #2619: an escape inside a string; a raw string has none.
 (escape_sequence) @string.escape
 ; #2958: a multi-line string's language tag is metadata, not string text.

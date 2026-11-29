@@ -3387,9 +3387,17 @@ through the escape its context needs.
 | --- | --- | --- |
 | `shell.fill(fields)` | `Html` | a [`template`](/reference/embeds/#templates) with fields, given the whole record |
 | `footer` | `Html` | a template with no fields |
+| `html"…"`, `html"""…"""` | `Html` | a checked [fragment](#html-fragments), each `\(hole)` escaped for where it sits |
+| `Html.text(s)` | `Html` | `s` as element text, escaped |
+| `Html.join(xs)` | `Html` | `xs: List[Html]`, one after the other |
+| `Html.empty()` | `Html` | no markup |
+| `Html.unsafe(markup, reason)` | `Html` | `markup` as is: [the one escape hatch](#htmlunsafe-the-escape-hatch) |
 | `h.toString()` | `String` | the markup, for a test or another kind of body |
 
-`Html` has no constructor: `Html.of` is `bynk.html.no_constructor`, because no string becomes markup
+`Html.empty()` is a function, as `Href.root()` is: a commons cannot yet declare a constant of an
+opaque type that it builds itself.
+
+`Html` has no constructor but those: `Html.of` is `bynk.html.no_constructor`, because no string becomes markup
 unchecked. `Html` is not data: a type that holds one has no codec, and is refused as a request parameter
 and in an agent's `store` (`bynk.html.at_boundary`). Naming `Html`, or declaring a `template`,
 without the gate is `bynk.stability.experimental`. `escapeText` and `escapeAttr` keep their
@@ -3411,6 +3419,73 @@ made, so `javascript:` and every scheme but `http`, `https`, `mailto` and `tel` 
 `javascript%3Aalert(1)` is a path on the page's own origin, as the browser reads it. Like `Html`,
 `Href` is not data (`bynk.html.at_boundary`): store the `String`, and call `Href.of` when it is
 read back.
+
+#### Html fragments
+
+An `html"…"` literal is markup written in code, checked as a template is. It is tokenised when
+the program compiles, as a browser would read it, and each `\(hole)` is an expression the
+compiler escapes for the place it sits: element text, the text of `<title>` and `<textarea>`, a
+quoted attribute value, a whole URL (an `Href`), a URL after a safe prefix such as `/orders/`
+(percent-encoded), or the `src` of a script or stylesheet (an asset). A hole in any other place
+is refused with the template's codes (`bynk.template.placeholder_in_script`,
+`bynk.template.unquoted_attribute` and the rest of
+[the list](/reference/spec/static-semantics/#templates)), and so is a secret in any of them
+(`bynk.template.secret_placeholder`). `html"""…"""` is the multi-line form, with the indentation
+of its closing delimiter removed as for any multi-line string. It is a prefix, not a language
+tag: `"""html` is still a plain `String` that an editor highlights as HTML. The markup is the
+text of the literal after its escapes are read, so `\"` is a quote and `\\(` is a backslash and a
+parenthesis.
+
+```bynk,fragment
+fn row(item: Item) -> Html {
+    html"<li><a href=\"\(item.link)\">\(item.name)</a></li>"
+}
+
+fn list(items: List[Item]) -> Html {
+    if items.isEmpty() {
+        html"<p>Nothing yet.</p>"
+    } else {
+        Html.join([html"<ul>", Html.join(items.map(row)), html"</ul>"])
+    }
+}
+```
+
+A fragment starts in element text and must end there: not inside a tag, an attribute value, a
+comment, or the text of `<script>`, `<style>` or `<title>`, and not after `<` (which the text
+after it could turn into a tag) or `<plaintext>` (which never ends). Otherwise an `Html` value
+could change how the page around it is read (`bynk.template.fragment_unclosed_state`). A fragment
+need not be balanced, so `html"<ul>"` is a fragment, but every `<svg>` or `<math>` it opens must
+close in it (`bynk.template.foreign_unbalanced`), and so must every `<noscript>`, since composition
+cannot see inside them. Wherever you put the value, the markup around it is read as you wrote it.
+
+#### `Html.unsafe`: the escape hatch
+
+`Html.unsafe(markup, reason)` makes `Html` from a `String` with no escape, for markup that is only
+known when the program runs: rendered Markdown, a field from a CMS. It is the one such door: there is no
+`Html` constructor, no implicit conversion, and `toString()` only goes the other way. The compiler stops
+checking at the call, and the markup is outside the guarantee: it is yours to have made safe.
+
+- **`reason` is a string literal**, and not empty, so that it is written at the call, in review
+  (`bynk.html.unsafe_reason_not_literal`). It is not a `const`, a name or an interpolated string.
+- **A literal `markup` is a hint**: write `html"…"`, which is checked (`bynk.html.unsafe_literal`;
+  the fix is machine-applicable when the literal is a valid fragment, and `bynk check --fix` applies it).
+- **It is allowed in a dependency**, and every use is listed: `bynk check --unsafe-html` prints each
+  call the build compiles, grouped by package with the project's own first, with its file, line and
+  reason. A dependency that uses it compiles only in a project that allows `bynk.html.typed`.
+
+```text
+2 `Html.unsafe` calls in this build
+
+this project
+  ./src/page.bynk:9:2: "a note the editor wrote, sanitised upstream"
+
+acme/markdown
+  ./deps/markdown/src/render.bynk:9:2: "markdown rendered by this package's own renderer"
+```
+
+`Html` and `Href` are not `Codable`, so a test asserts on a page through its text:
+`expect page.toString() == "…"`, or `expect page.toString() matches snapshot "home"`. Snapshotting
+the `Html` itself is `bynk.test.snapshot_not_codable`, which says so.
 
 ### `If-Range`: `bynk.range`
 

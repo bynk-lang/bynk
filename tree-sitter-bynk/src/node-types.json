@@ -116,6 +116,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -356,6 +360,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -589,6 +597,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -910,6 +922,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -1052,6 +1068,10 @@
         },
         {
           "type": "float_literal",
+          "named": true
+        },
+        {
+          "type": "html_string",
           "named": true
         },
         {
@@ -1257,6 +1277,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -1466,6 +1490,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -1771,6 +1799,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -1902,6 +1934,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -2252,6 +2288,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -2596,6 +2636,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -2923,6 +2967,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3186,6 +3234,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3338,6 +3390,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -3543,6 +3599,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -3680,6 +3740,10 @@
         },
         {
           "type": "float_literal",
+          "named": true
+        },
+        {
+          "type": "html_string",
           "named": true
         },
         {
@@ -3865,6 +3929,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -4059,6 +4127,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -4196,6 +4268,10 @@
         },
         {
           "type": "float_literal",
+          "named": true
+        },
+        {
+          "type": "html_string",
           "named": true
         },
         {
@@ -4345,6 +4421,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -4713,6 +4793,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -4905,6 +4989,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -5057,6 +5145,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -5222,6 +5314,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -5363,6 +5459,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -5663,6 +5763,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -6033,6 +6137,40 @@
     }
   },
   {
+    "type": "html_string",
+    "named": true,
+    "fields": {
+      "tag": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string_tag",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "escape_sequence",
+          "named": true
+        },
+        {
+          "type": "string_body",
+          "named": true
+        },
+        {
+          "type": "string_interpolation",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "http_handler",
     "named": true,
     "fields": {
@@ -6187,6 +6325,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -6398,6 +6540,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -6572,6 +6718,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -6719,6 +6869,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -6928,6 +7082,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -7244,6 +7402,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -7436,6 +7598,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -7583,6 +7749,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -7738,6 +7908,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -7979,6 +8153,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -8110,6 +8288,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -8296,6 +8478,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -8521,6 +8707,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -8654,6 +8844,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -9056,6 +9250,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -9231,6 +9429,10 @@
         },
         {
           "type": "float_literal",
+          "named": true
+        },
+        {
+          "type": "html_string",
           "named": true
         },
         {
@@ -9546,6 +9748,10 @@
         },
         {
           "type": "float_literal",
+          "named": true
+        },
+        {
+          "type": "html_string",
           "named": true
         },
         {
@@ -9984,6 +10190,10 @@
           "named": true
         },
         {
+          "type": "html_string",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -10270,6 +10480,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -10566,6 +10780,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -10939,6 +11157,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -11195,6 +11417,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -11673,6 +11899,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -11813,6 +12043,10 @@
           "named": true
         },
         {
+          "type": "html_string",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -11950,6 +12184,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -12263,6 +12501,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -12506,6 +12748,10 @@
           "named": true
         },
         {
+          "type": "html_string",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -12683,6 +12929,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -12814,6 +13064,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -12976,6 +13230,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -13168,6 +13426,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -13605,6 +13867,10 @@
             "named": true
           },
           {
+            "type": "html_string",
+            "named": true
+          },
+          {
             "type": "identifier",
             "named": true
           },
@@ -13853,6 +14119,10 @@
           "named": true
         },
         {
+          "type": "html_string",
+          "named": true
+        },
+        {
           "type": "identifier",
           "named": true
         },
@@ -14035,6 +14305,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -14436,6 +14710,10 @@
           },
           {
             "type": "float_literal",
+            "named": true
+          },
+          {
+            "type": "html_string",
             "named": true
           },
           {
@@ -15218,6 +15496,14 @@
   },
   {
     "type": "given",
+    "named": false
+  },
+  {
+    "type": "html\"",
+    "named": false
+  },
+  {
+    "type": "html\"\"\"",
     "named": false
   },
   {

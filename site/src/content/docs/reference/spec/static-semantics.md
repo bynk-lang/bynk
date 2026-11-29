@@ -4115,6 +4115,38 @@ U+007F and no `\`, and either has a scheme (`[A-Za-z][A-Za-z0-9+.-]*:`) that is 
 type that is or holds `Html` or `Href` MUST NOT be a request parameter, an agent `store` field, a cross-context
 signature or a codec's subject (`bynk.html.at_boundary`).
 
+### Html fragments {#html-fragments}
+
+An **`html` literal**, `html"…"` or `html"""…"""` (#3927, experimental: checked under the
+synthetic item `bynk.html.typed.literal`, which is `bynk.stability.experimental` without the
+gate), has type `Html`. The unit MUST `uses bynk.html` (`bynk.template.needs_bynk_html`). Its
+text is the literal's chunks, with escapes resolved, and each `\(e)` hole is an expression.
+
+- The markup is tokenised, and each hole judged, exactly as a template's is
+  ([Templates](#templates)): the same contexts, the same treatments and the same codes, with the
+  type of the hole's expression in place of a field's. The hole of a code-loading attribute
+  (C7) MUST have type `Asset`, which is written as the asset's URL. A hole whose type its
+  context does not take is `bynk.template.context_type`, and of a secret kind
+  `bynk.template.secret_placeholder`, in every context. Line breaks are normalised as in a
+  template (CRLF and a lone CR are LF) before the markup is tokenised and emitted.
+- A fragment MUST start in the data state and end in it, with nothing pending: it MUST NOT end
+  inside a tag, an attribute, a comment, a doctype, CDATA, a character-reference-free `<` or
+  `</`, or the text of a raw-text, RCDATA or script element, and MUST NOT contain `<plaintext>`
+  (`bynk.template.fragment_unclosed_state`). It need not close its elements. Every `<svg>` and
+  `<math>` it opens MUST close in it and a closer MUST have an opener
+  (`bynk.template.foreign_unbalanced`), every `<noscript>` MUST close in it
+  (`bynk.template.placeholder_in_raw_text`), and a `<select>` MUST close in it, since none of
+  these can be seen from a fragment that is placed inside another.
+- It is emitted as the markup with each hole written through its treatment, as a template is.
+
+**`Html.unsafe(markup, reason)`** has type `Html` for `markup: String`, and is the only way a
+`String` becomes `Html`. `reason` MUST be a string literal that is not empty
+(`bynk.html.unsafe_reason_not_literal`), and it is not evaluated. A `markup` that is a string
+literal is the hint `bynk.html.unsafe_literal`. The call is permitted in every unit, a dependency's
+too, and `bynk check --unsafe-html` lists each one the build compiles with its package, file,
+line and reason. `Html.text(s)` is `s` escaped as element text, `Html.join(xs)` the markup of
+each of `xs: List[Html]` in order, and `Html.empty()` no markup.
+
 ## §5.12b Named constants {#constants}
 
 A **constant** declaration, `const Name: T = e`

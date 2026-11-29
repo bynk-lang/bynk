@@ -4065,3 +4065,95 @@ fn a_kept_worker_that_stops_consuming_a_queue_is_planned_to_detach_first() {
     let plan = plan_of(&order, &declared, &DeployLock::default());
     assert!(plan.contexts[0].consumer_detaches.is_empty());
 }
+
+/// #4700: the plan says an edge key is `set` only where the run certainly puts it. Where both
+/// Workers are deployed and the ledger agrees on their pair, `deploy` keeps what they hold, so the
+/// line is conditional; a ledger whose record names another Worker (a move) makes it a set.
+#[test]
+fn an_edge_key_line_is_a_set_only_where_the_run_puts_it() {
+    let order = names(&["payment", "orders"]);
+    let declared = project(vec![
+        ("orders", Resources::default().binds(&["payment"])),
+        ("payment", Resources::default()),
+    ]);
+    let line = |lock: &DeployLock| {
+        let plan = plan_of(&order, &declared, lock);
+        let json: serde_json::Value =
+            serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).unwrap();
+        let on = |i: usize| {
+            json["contexts"][i]["secrets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| {
+                    (
+                        s["name"].as_str().unwrap().to_string(),
+                        s["action"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        (on(0), on(1))
+    };
+    // A first deploy mints it.
+    let (payment, orders) = line(&DeployLock::default());
+    assert_eq!(
+        payment,
+        [("BYNK_CALL_FROM_ORDERS".to_string(), "set".to_string())]
+    );
+    assert_eq!(
+        orders,
+        [("BYNK_CALL_TO_PAYMENT".to_string(), "set".to_string())]
+    );
+    // Both deployed: kept unless absent.
+    let mut lock = lock_with_deployed(&["orders", "payment"]);
+    let (payment, orders) = line(&lock);
+    assert_eq!(payment[0].1, "set if absent or re-keyed");
+    assert_eq!(orders[0].1, "set if absent or re-keyed");
+    // The caller's key was last set against another Worker: the run re-keys the edge.
+    lock.environments
+        .get_mut("default")
+        .unwrap()
+        .edge_keyed
+        .entry("orders".into())
+        .or_default()
+        .insert("BYNK_CALL_TO_PAYMENT".into(), "core".into());
+    let (payment, orders) = line(&lock);
+    assert_eq!(payment[0].1, "set");
+    assert_eq!(orders[0].1, "set");
+}
+
+/// #4700: a `--context` run that cannot re-key an edge the ledger says moved says so in the plan.
+#[test]
+fn a_run_that_cannot_rekey_a_moved_edge_warns_in_the_plan() {
+    let declared = project(vec![
+        ("orders", Resources::default().binds(&["payment"])),
+        ("payment", Resources::default()),
+    ]);
+    let mut lock = lock_with_deployed(&["orders", "payment"]);
+    lock.environments
+        .get_mut("default")
+        .unwrap()
+        .edge_keyed
+        .entry("orders".into())
+        .or_default()
+        .insert("BYNK_CALL_TO_PAYMENT".into(), "core".into());
+    let one = names(&["orders"]);
+    let plan = plan_of(&one, &declared, &lock);
+    let notes = plan.account_notes();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("`orders` → `payment`") && notes[0].contains("bynk deploy"),
+        "{notes:?}"
+    );
+    // The line says what the run does: it cannot re-key, so it does not promise a set.
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).unwrap();
+    assert_eq!(
+        json["contexts"][0]["secrets"][0]["action"],
+        "set if absent or re-keyed"
+    );
+    // The whole project re-keys it, so there is nothing to warn of.
+    let both = names(&["payment", "orders"]);
+    assert!(plan_of(&both, &declared, &lock).account_notes().is_empty());
+}

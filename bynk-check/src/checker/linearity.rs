@@ -288,6 +288,7 @@ impl Lin<'_> {
             | ExprKind::DurationLit { .. }
             | ExprKind::StrLit(_)
             | ExprKind::InterpStr(_)
+            | ExprKind::HtmlLit(_)
             | ExprKind::BoolLit(_)
             | ExprKind::RecordConstruction { .. }
             | ExprKind::Is { .. }

@@ -1036,6 +1036,7 @@ fn param_independent(e: &Expr, pname: &str) -> bool {
         ExprKind::FieldAccess { receiver, .. } => param_independent(receiver, pname),
         ExprKind::DecimalLit { .. }
         | ExprKind::InterpStr(..)
+        | ExprKind::HtmlLit(..)
         | ExprKind::Call { .. }
         | ExprKind::Lambda(..)
         | ExprKind::BinOp(..)

@@ -585,3 +585,78 @@ fn declarative_shadow_root_attributes_decide_the_template() {
         Ok(Context::Text)
     );
 }
+
+/// The kind of the first markup refusal of `text` read as a fragment, if any.
+fn fragment(text: &str) -> Option<Kind> {
+    analyse_fragment(text)
+        .analysis
+        .markup
+        .first()
+        .map(|r| r.code)
+}
+
+#[test]
+fn a_fragment_ends_in_the_data_state() {
+    // Left inside a tag, an attribute, a comment or raw text, a fragment would let what follows
+    // it finish the construct, so none of these is a fragment (§5.3).
+    for t in [
+        "<a",
+        "<a href=\"x\"",
+        "<a title=\"x",
+        "<a b=x",
+        "<!-- x",
+        "<!doctype html",
+        "</a",
+        "<script>x",
+        "<style>x",
+        "<title>x",
+        "<textarea>x",
+        "<plaintext>",
+        "<plaintext>x",
+        "a <",
+        "a </",
+    ] {
+        assert_eq!(fragment(t), Some(Kind::FragmentUnclosed), "{t}");
+    }
+    // Foreign content, `<noscript>` and `<select>` keep their own refusals.
+    assert_eq!(fragment("<svg>"), Some(Kind::ForeignUnbalanced));
+    assert_eq!(fragment("</svg>"), Some(Kind::ForeignUnbalanced));
+    assert_eq!(fragment("<noscript>"), Some(Kind::InRawText));
+    // A fragment may leave an element open, and end in text.
+    for t in [
+        "",
+        "a",
+        "<ul>",
+        "<p>x",
+        "<b><i>x",
+        "<table><tr>",
+        "a & b",
+        "&am",
+        "a > b",
+    ] {
+        assert_eq!(fragment(t), None, "{t}");
+    }
+}
+
+#[test]
+fn a_template_may_end_where_a_fragment_may_not() {
+    // A template is a whole page, so a `<plaintext>` that runs to its end is a page.
+    assert_eq!(judge("<p>x</p><plaintext>y").1, None);
+    assert_eq!(
+        fragment("<p>x</p><plaintext>y"),
+        Some(Kind::FragmentUnclosed)
+    );
+}
+
+#[test]
+fn a_fragment_judges_its_holes_as_a_template_does() {
+    let a = analyse_fragment("<p class=\"\\(a)\">\\(b)</p><a href=\"/x/\\(c)\">y</a>");
+    let holes = a.analysis.holes().expect("accepted");
+    assert_eq!(holes.len(), 3);
+    assert!(matches!(holes[0], Some(Ok(Context::Attr { .. }))));
+    assert_eq!(holes[1], Some(Ok(Context::Text)));
+    assert!(matches!(
+        holes[2],
+        Some(Ok(Context::Url { whole: false, .. }))
+    ));
+}

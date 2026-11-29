@@ -1,0 +1,2 @@
+# exact
+bynk.types.argument_mismatch	src/t/page.bynk:7:12

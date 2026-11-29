@@ -1,0 +1,5 @@
+suite t.page {
+  case "the page is snapshotted as text" {
+    expect home() matches snapshot "home"
+  }
+}

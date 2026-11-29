@@ -2049,7 +2049,7 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
         // Slice C: `Wire(<String>)` wraps a pure string literal — never effectful.
         ExprKind::Wire(inner) => body_performs_effects(inner, ctx),
         // v0.43: an interpolated string is effectful iff one of its holes is.
-        ExprKind::InterpStr(parts) => parts
+        ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) => parts
             .iter()
             .any(|part| matches!(part, InterpPart::Hole(hole) if body_performs_effects(hole, ctx))),
         ExprKind::Block(b) => block_performs(b, ctx),
