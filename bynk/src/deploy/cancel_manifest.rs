@@ -13,7 +13,7 @@ use std::path::Path;
 
 use super::agent_move::{MOVE_OPEN, is_named};
 use super::config::Resources;
-use super::ledger::{AgentMoveEntry, DeployLock};
+use super::ledger::{AgentMoveEntry, AgentMoveRecord, DeployLock};
 use super::plan::{DeployOptions, Entry, GroupNames};
 
 /// The manifest a cancel builds with, and the moves it was rebuilt for.
@@ -24,6 +24,19 @@ pub(crate) struct Reconstructed {
     pub(crate) note: String,
 }
 
+/// The move under way that `--cancel-move` names (#4671), if the run cancels one.
+pub(crate) fn cancelled_record<'a>(
+    lock: &'a DeployLock,
+    opts: &DeployOptions,
+) -> Option<&'a AgentMoveRecord> {
+    let name = opts.cancel_move.as_ref()?;
+    lock.open_moves(&opts.environment).iter().find(|r| {
+        r.moves
+            .iter()
+            .any(|m| is_named(&m.context, std::slice::from_ref(name)))
+    })
+}
+
 /// The manifest to cancel with, when `--cancel-move` names a move under way whose receiver the
 /// manifest on disk no longer builds; `None` when it does (or there is nothing to cancel), which
 /// leaves the run exactly as it was.
@@ -32,12 +45,7 @@ pub(crate) fn reconstruct(
     lock: &DeployLock,
     opts: &DeployOptions,
 ) -> Option<Reconstructed> {
-    let name = opts.cancel_move.as_ref()?;
-    let record = lock.open_moves(&opts.environment).iter().find(|r| {
-        r.moves
-            .iter()
-            .any(|m| is_named(&m.context, std::slice::from_ref(name)))
-    })?;
+    let record = cancelled_record(lock, opts)?;
     let text = std::fs::read_to_string(project_root.join("bynk.toml")).ok()?;
     let mut doc: toml::Table = text.parse().ok()?;
     let groups = GroupNames::of(project_root);
