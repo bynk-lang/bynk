@@ -799,6 +799,7 @@ pub(crate) const RUNTIME_EXPORTS: &[(&str, &str)] = &[
     ("classifyPgError", "postgres"),
     ("closeArguments", "connection"),
     ("closePgliteDatabases", "testing/pglite"),
+    ("collidesWithOwnCookie", "http"),
     ("commitStored", "entries"),
     ("committedSize", "entries"),
     ("confirmQueueMessage", "queue_admit"),

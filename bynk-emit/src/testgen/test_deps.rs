@@ -15,13 +15,18 @@ use bynk_ts::{TsBindingName, TsDecl, TsExpr, TsLit, TsObjectEntry, TsParam, TsSt
 /// `Upstream` instance's config. None
 /// for any other kind (and for the bare capability, whose double takes
 /// defaults).
-fn double_args(derived: Option<&bynk_check::symbols::DerivedInstance>) -> Vec<TsExpr> {
+fn double_args(
+    derived: Option<&bynk_check::symbols::DerivedInstance>,
+    unit_tables: &HashMap<String, UnitTable>,
+) -> Vec<TsExpr> {
     // #3752 (D20): an `Upstream` instance's config, as its provider takes it. A suite reads the
     // client's address as a Worker does (`cf-connecting-ip`), so a case can give one.
     if let Some(d) = derived
         .filter(|d| d.base_unit == bynk_check::firstparty::BYNK_UNIT && d.base_cap == "Upstream")
     {
-        return vec![crate::emit_model::upstream_config(d, true)];
+        // #4669: with the cookies the program sets itself, which an upstream's never replaces.
+        let own = crate::emit_model::owned_cookie_names(unit_tables);
+        return vec![crate::emit_model::upstream_config(d, true, &own)];
     }
     if let Some((limit, period)) = derived.and_then(|d| d.rate_limit()) {
         return vec![num_lit(limit.to_string()), num_lit(period.to_string())];
@@ -259,7 +264,7 @@ pub(super) fn emit_test_deps(
                 let derived = unit_tables.get(unit).and_then(|t| t.derived.get(cap));
                 let (owner, base) = derived.map_or((unit, cap), |d| (&d.base_unit, &d.base_cap));
                 doubles.push((owner.clone(), base.clone(), cap.clone()));
-                let args = double_args(derived);
+                let args = double_args(derived, unit_tables);
                 Some(call(ident(test_cap_factory(cap)), args))
             }
             TopDep::Placeholder => None,

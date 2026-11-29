@@ -679,15 +679,22 @@ The `Forwarded` that `forward` returns is what the route passes on:
 - **`Set-Cookie`**, with `@responseCookies(true)`, loses its `Domain`, so the cookie belongs
   to the proxy's host. Its `Path` (or the default path, the request path up to its last `/`)
   is mapped onto the mount the way `Location` is. A cookie whose path isn't under `B` is
-  dropped, and a warning is logged without its value. So is a `__Host-` cookie whose mapped
+  dropped, and a warning is logged without its value. So is a `__Host-` cookie (the prefix in any case, as browsers read it) whose mapped
   path isn't `/`, which happens under any mount but the root.
 
   A kept cookie lands on the proxy's own host, so it shares a namespace with the proxy's own
-  cookies, a `SignedCookie` actor's session and the login-CSRF cookie among them. An upstream
-  cookie of the same name replaces the proxy's, and at a path under the mount it shadows it.
-  Under a root mount, an upstream `Set-Cookie: session=…; Path=/` can sign a visitor out.
-  Nothing guards against this, so use `@responseCookies(true)` only for an upstream whose
-  cookie names you know don't collide with the proxy's.
+  cookies. An upstream cookie named like one of the program's `SignedCookie` sessions (its
+  `cookie`, `__Host-session` by default) is therefore dropped and logged without its value, so
+  an upstream can never replace a visitor's session or sign them out. Names are compared
+  exactly once a `__Host-` or `__Secure-` prefix (in any case) is set aside, so `session`,
+  `__Host-session` and `__SECURE-session` all collide with `__Host-session`. A browser keeps
+  those apart; the comparison errs towards dropping on purpose, for a server that reads either
+  name. A nameless cookie (`=session=evil`, or one with no `=`) is always dropped, since a
+  browser sends it back as its bare value, which the server reads as whatever name it starts
+  with. Every
+  `SignedCookie` actor in the program counts, since Workers may share a host. A cookie the
+  program writes itself from a record ([typed cookie writes](/reference/http/#typed-cookie-write))
+  isn't protected yet: choose names an upstream won't use.
 
 ### Log levels and structured fields
 

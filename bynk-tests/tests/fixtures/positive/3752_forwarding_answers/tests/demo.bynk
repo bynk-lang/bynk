@@ -81,4 +81,10 @@ suite demo {
     expect cookies(atRoot) == Some("__Host-s=1; Secure; Path=/")
     expect cookies(underMount) == None
   }
+
+  case "§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session, with or without its __Host- prefix, is dropped, another kept" {
+    stub Shop.exchange(_) returns Ok(Forwarded.of(200, ["set-cookie: sid=evil; Path=/", "set-cookie: __Host-sid=evil; Path=/; Secure", "set-cookie: theirs=1; Path=/"], Stream.of([Bytes.fromUtf8("ok")])))
+    let r <- root.GET("/*path", "/x") by Visitor
+    expect cookies(r) == Some("theirs=1; Path=/")
+  }
 }
