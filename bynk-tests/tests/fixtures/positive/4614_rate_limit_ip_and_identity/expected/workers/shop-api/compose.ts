@@ -3,7 +3,7 @@
 
 import type { __RateLimiter } from "../../__bynk_runtime/storage.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
-import { __apiKeyCredentialOf, __apiKeyDigests, __apiKeyDummyDigest, __apiKeyFirstDigest, __apiKeyPresented, __loadApiKeyPeppers, __parseApiKey } from "../../__bynk_runtime/apikey.js";
+import { __apiKeyCredentialOf, __apiKeyCurrentKid, __apiKeyDigests, __apiKeyDummyDigest, __apiKeyFirstDigest, __apiKeyLiveKids, __apiKeyNow, __apiKeyPresented, __loadApiKeyPeppers, __parseApiKey } from "../../__bynk_runtime/apikey.js";
 import * as handlers from "./handlers.js";
 import * as bynk_cloudflare__binding from "../../bynk/cloudflare.binding.js";
 
@@ -27,9 +27,11 @@ export function compose(env: Env) {
       const __key = __parseApiKey(__rawKey, "shop");
       if (__key === null) return { tag: "Err", error: HttpResult.Unauthorized };
       const __digests = await __apiKeyDigests(await __loadApiKeyPeppers({ secret: (env as unknown as globalThis.Record<string, unknown>)["CLIENT_KEY_PEPPER"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["CLIENT_KEY_PEPPER"] }, { secret: "CLIENT_KEY_PEPPER" }), __key.secret);
-      const __owner = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyDummyDigest(), deps);
-      if (__owner.tag !== "Some") return { tag: "Err", error: HttpResult.Unauthorized };
-      const __id = handlers.AccountId.__bynkCheck(String(__owner.value));
+      const __now = await __apiKeyNow(env);
+      const __check = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyCurrentKid(__digests), __apiKeyDummyDigest(), __now, deps);
+      if (__check.tag !== "Some") return { tag: "Err", error: HttpResult.Unauthorized };
+      if (__check.value.touch) await handlers.__makeClientKeys(__key.handle, env).touch(__key.keyNo, __apiKeyCurrentKid(__digests), __apiKeyFirstDigest(__digests), __apiKeyLiveKids(__digests), __now, deps);
+      const __id = handlers.AccountId.of(String(__check.value.identity));
       if (__id.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
       return { tag: "Ok", value: { key: "identity:Client:".concat(globalThis.String(String(__id.value))), principal: { identity: __id.value } } };
     },
@@ -42,9 +44,11 @@ export function compose(env: Env) {
       const __key = __parseApiKey(__rawKey, "shop");
       if (__key === null) return { tag: "Err", error: HttpResult.Unauthorized };
       const __digests = await __apiKeyDigests(await __loadApiKeyPeppers({ secret: (env as unknown as globalThis.Record<string, unknown>)["CLIENT_KEY_PEPPER"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["CLIENT_KEY_PEPPER"] }, { secret: "CLIENT_KEY_PEPPER" }), __key.secret);
-      const __owner = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyDummyDigest(), deps);
-      if (__owner.tag !== "Some") return { tag: "Err", error: HttpResult.Unauthorized };
-      const __id = handlers.AccountId.__bynkCheck(String(__owner.value));
+      const __now = await __apiKeyNow(env);
+      const __check = await handlers.__makeClientKeys(__key.handle, env).verify(__key.keyNo, __apiKeyPresented(__digests), __apiKeyFirstDigest(__digests), __apiKeyCurrentKid(__digests), __apiKeyDummyDigest(), __now, deps);
+      if (__check.tag !== "Some") return { tag: "Err", error: HttpResult.Unauthorized };
+      if (__check.value.touch) await handlers.__makeClientKeys(__key.handle, env).touch(__key.keyNo, __apiKeyCurrentKid(__digests), __apiKeyFirstDigest(__digests), __apiKeyLiveKids(__digests), __now, deps);
+      const __id = handlers.AccountId.of(String(__check.value.identity));
       if (__id.tag === "Err") return { tag: "Err", error: HttpResult.Unauthorized };
       return { tag: "Ok", value: { key: "identity:Client:".concat(globalThis.String(String(__id.value))), principal: { identity: __id.value } } };
     },
