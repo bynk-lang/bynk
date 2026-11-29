@@ -6,8 +6,10 @@
 //! - **Always Bynk's.** No one else may name a reserved queue (`bynk.queue.reserved_name`), so
 //!   one already on the account is adopted and recorded as Bynk's, never as merely reused.
 //! - **Made before the push**, both queues of every subscriber, with event delivery's 14-day
-//!   message retention (D5). A create Cloudflare refuses for the setting fails the deploy with
-//!   Cloudflare's message, and is never retried without it.
+//!   message retention (D5). #4679 (live check L6.1): where Workers Free refuses 14 days
+//!   (`100128`) the create is asked once more with the 1 day Free allows, and the deploy says so;
+//!   any other refusal fails the deploy with Cloudflare's message and is never retried. A queue's
+//!   retention is fixed when it is made (it is never patched), and is recorded in the ledger.
 //! - **Named per environment** by [`qualify_event_queue`]: the hash is kept and the slug cut to
 //!   fit, as the `[env.<name>]` block and the Worker's queue entry name it; the block tells the
 //!   Worker its environment (`__BYNK_ENVIRONMENT`), so the entry routes exactly (#4662).
@@ -304,6 +306,13 @@ impl ResourceKind for EventQueue {
     ) -> Result<Applied<EventQueue>, DeployFailure> {
         let mut applied = Applied::nothing();
         let mut noted_free = false;
+        let mut noted_kept = false;
+        let recorded = cx
+            .lock
+            .environments
+            .get(cx.environment)
+            .map(|env| env.event_queue_retention.clone())
+            .unwrap_or_default();
         for queue in &step.declared.event_queues {
             let name = physical(cx.environment, queue);
             let attempt = provision_event_queue(cx.tools.api, &name, cx.tools.visibility);
@@ -319,6 +328,14 @@ impl ResourceKind for EventQueue {
                         noted_free = true;
                         applied =
                             applied.noting(Notice::Plain(FREE_PLAN_RETENTION_NOTE.to_string()));
+                    }
+                    // bynk-bot's review of #4685: a queue made with 1 day keeps it after the
+                    // account moves to a paid plan, so each later deploy says so.
+                    let kept_one_day = made.is_none()
+                        && recorded.get(queue) == Some(&FREE_PLAN_EVENT_QUEUE_RETENTION_SECONDS);
+                    if kept_one_day && !noted_kept {
+                        noted_kept = true;
+                        applied = applied.noting(Notice::Plain(KEPT_ONE_DAY_NOTE.to_string()));
                     }
                     applied = applied.with(record(made));
                 }
@@ -359,6 +376,10 @@ struct EventQueueFailed {
 /// event queue was made with the 1 day Free allows.
 pub(crate) const FREE_PLAN_RETENTION_NOTE: &str =
     "bynk: note: Workers Free keeps undelivered events for 1 day at most (14 days on paid plans)";
+
+/// bynk-bot's review of #4685: what a later deploy says, once per Worker, when the ledger records
+/// that one of its event queues was made with 1 day: a queue's retention is fixed when it is made.
+pub(crate) const KEPT_ONE_DAY_NOTE: &str = "bynk: note: this Worker's event queues were made on Workers Free and keep undelivered events for 1 day; a queue's retention is fixed when it is made, so on a paid plan delete each drained queue on Cloudflare and deploy again to remake it with 14 days";
 
 /// Make the event queue `name` unless the account has it: an existing one is adopted, since a
 /// reserved name is Bynk's alone, and `Ok(None)` says so. A made queue answers the retention it was
@@ -404,7 +425,7 @@ fn provision_event_queue(
         Err(e) if retention_out_of_range(&e) => Err(EventQueueFailed {
             made: None,
             failure: DeployFailure::driver(format!(
-                "could not create the event queue `{name}`: Cloudflare refused a message retention of {} (code {RETENTION_OUT_OF_RANGE}), so this account allows less than the 1 day Workers Free keeps: {e}",
+                "could not create the event queue `{name}`: Cloudflare refused a message retention of {} (code {RETENTION_OUT_OF_RANGE}), so this account allows less than the 1 day Workers Free keeps, and Bynk has no shorter retention to ask for; check the account's Queues plan and limits in the Cloudflare dashboard, and report it if they allow 1 day: {e}",
                 retention_words(retention)
             )),
         }),
@@ -712,6 +733,79 @@ mod tests {
         );
         let creates = api.calls().iter().filter(|c| c.contains("create")).count();
         assert_eq!(creates, 2, "{:?}", api.calls());
+    }
+
+    /// #4679 and bynk-bot's review of #4685: the step notes Workers Free's 1 day once when it makes
+    /// a queue with it, and a later deploy of a queue the ledger records at 1 day says, once,
+    /// that it keeps it.
+    #[test]
+    fn the_step_notes_one_day_when_it_makes_it_and_when_a_queue_keeps_it() {
+        let ev = "bynk-ev-shop-onplaced-0123abcd".to_string();
+        let dl = "bynk-dl-shop-onplaced-0123abcd".to_string();
+        let resources = project(vec![(
+            "shop",
+            Resources::default().event_queues(&[&ev, &dl]),
+        )]);
+        let step = EventQueueStep {
+            declared: &resources["shop"],
+        };
+        let apply = |api: &Recording, lock: &DeployLock| {
+            EventQueue::apply(
+                &StepCx {
+                    environment: "default",
+                    worker: "shop",
+                    project: &resources,
+                    lock,
+                    live: (),
+                    tools: Tools {
+                        api,
+                        project_root: std::path::Path::new("/nonexistent"),
+                        visibility: NO_WAIT,
+                    },
+                },
+                &step,
+            )
+            .expect("the step runs")
+        };
+        // On Free: both queues are made with 1 day, and the note is said once.
+        let mut made = BTreeSet::new();
+        let free = Recording::new(move |op: &Op<'_>| match op {
+            Op::QueueInfo { name } if !made.contains(*name) => {
+                Ok::<_, CloudflareError>("absent".to_string())
+            }
+            Op::EventQueueCreate {
+                retention_seconds: 1_209_600,
+                ..
+            } => Err(free_plan_refusal()),
+            Op::EventQueueCreate { name, .. } => {
+                made.insert(name.to_string());
+                Ok(String::new())
+            }
+            _ => Ok(String::new()),
+        });
+        let done = apply(&free, &DeployLock::default());
+        assert!(done.stopped.is_none(), "{:?}", done.stopped);
+        assert_eq!(
+            done.notes,
+            [Notice::Plain(FREE_PLAN_RETENTION_NOTE.to_string())]
+        );
+        let mut lock = DeployLock::default();
+        for commit in done.commits {
+            for change in commit.changes {
+                change.apply(&mut lock, "default");
+            }
+        }
+        assert_eq!(
+            lock.environments["default"].event_queue_retention,
+            BTreeMap::from([(dl.clone(), 86_400), (ev.clone(), 86_400)])
+        );
+        // A later deploy finds both on the account and says, once, that they keep 1 day.
+        let present = Recording::new(|_: &Op<'_>| Ok::<_, CloudflareError>(String::new()));
+        let later = apply(&present, &lock);
+        assert_eq!(later.notes, [Notice::Plain(KEPT_ONE_DAY_NOTE.to_string())]);
+        // A queue the ledger records at no retention says nothing.
+        let fresh = apply(&present, &DeployLock::default());
+        assert!(fresh.notes.is_empty(), "{:?}", fresh.notes);
     }
 
     /// #4679: the retention a made queue was made with is recorded, and forgotten with it.

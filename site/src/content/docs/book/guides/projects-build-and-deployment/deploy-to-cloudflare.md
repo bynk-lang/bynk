@@ -224,6 +224,12 @@ event queue with 1 day instead and says so:
 bynk: note: Workers Free keeps undelivered events for 1 day at most (14 days on paid plans)
 ```
 
+A queue's retention is fixed when the queue is made: Bynk never changes it
+afterwards. So a queue made on Workers Free keeps its 1 day after the account
+moves to Workers Paid, and each later deploy says so. To get 14 days, let the
+queue drain, delete it on Cloudflare, and deploy again: the deploy makes it
+anew, with 14 days.
+
 ### Durable Objects
 
 Each agent compiles to a Durable Object class, and so does the events fan-out
