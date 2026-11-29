@@ -10,14 +10,6 @@ database_name = "shop-paid-idempotency"
 database_id = "<D1_IDEMPOTENCY_ID>" # set at deploy time
 migrations_dir = "migrations/shop-paid-idempotency"
 
-[[durable_objects.bindings]]
-name = "___EVENTS_FANOUT"
-class_name = "__EventsFanout"
-
-[exports.__EventsFanout]
-type = "durable-object"
-storage = "sqlite"
-
 [observability]
 enabled = true
 head_sampling_rate = 1.0

@@ -2,21 +2,16 @@
 // composition root for `commerce.order` Worker.
 
 import type { __QueueProducer } from "../../__bynk_runtime/storage.js";
-import type { __ServiceBinding } from "../../__bynk_runtime/boundary.js";
-import { __dispatchToEventsFanout } from "../../__bynk_runtime/agent.js";
+import { __bynkSendEvents } from "../../__bynk_runtime/event_send.js";
 import * as handlers from "./handlers.js";
 
 export interface Env {
-  COMMERCE_NOTIFICATIONS: __ServiceBinding;
   __BYNK_EVQ_BYNK_EV_COMMERCE_NOTIFICATIONS_ONV1_1196D9BB: __QueueProducer;
   __BYNK_EVQ_BYNK_EV_COMMERCE_NOTIFICATIONS_ONV2_56ED1507: __QueueProducer;
-  ___EVENTS_FANOUT: __DurableObjectNamespace;
 }
 
-type __DurableObjectNamespace = { idFromName(name: string): { toString(): string }; idFromString(id: string): { toString(): string }; get(id: any): any };
-
 export function compose(env: Env) {
-  const deps = { __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => __dispatchToEventsFanout(env.___EVENTS_FANOUT, events) };
+  const deps = { __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => __bynkSendEvents(env, events) };
   return {
     async markPaid(orderId: string) {
       return handlers.markPaid.call(orderId, deps);

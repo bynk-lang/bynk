@@ -2717,4 +2717,27 @@ build_context = "../../../containers/render"
         let err = materialise_adopted_container_images(CONFIG, "qa", &adopt()).unwrap_err();
         assert!(err.contains("`[env.qa]`"), "{err}");
     }
+
+    /// #3898 (4b): the tombstone of a class the build no longer declares is added once, and a class
+    /// the config already declares, live or tombstoned, is left as it is.
+    #[test]
+    fn a_deleted_class_is_added_once_and_a_declared_one_is_left() {
+        let text = "name = \"shop\"\n";
+        let once = add_deleted_class(text, EVENTS_FANOUT_CLASS_NAME).unwrap();
+        assert!(
+            once.contains("[exports.__EventsFanout]")
+                && once.contains("type = \"durable-object\"")
+                && once.contains("state = \"deleted\""),
+            "{once}"
+        );
+        assert_eq!(
+            add_deleted_class(&once, EVENTS_FANOUT_CLASS_NAME).unwrap(),
+            once
+        );
+        let live = "[exports.__EventsFanout]\ntype = \"durable-object\"\nstorage = \"sqlite\"\n";
+        assert_eq!(
+            add_deleted_class(live, EVENTS_FANOUT_CLASS_NAME).unwrap(),
+            live
+        );
+    }
 }

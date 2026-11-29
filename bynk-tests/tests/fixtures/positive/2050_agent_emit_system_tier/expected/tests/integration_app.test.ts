@@ -7,7 +7,6 @@ import { __responseToHttpResult, __responseToHttpOutcome, __requestHeaderPairs }
 import { __makeIntegrationDoNamespace } from "../__bynk_runtime/testing/bindings.js";
 import * as __ns_app from "../workers/app/handlers.js";
 import worker___ns_app from "../workers/app/index.js";
-import * as fanout___ns_app from "../workers/app/events_fanout.js";
 
 <<bynk-shared: testing/expectation>>
 
@@ -17,7 +16,6 @@ function __buildHarness() {
   env___ns_app.__bynkClock = __bynkClock;
   env___ns_app.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_app.COUNTER = __makeIntegrationDoNamespace(__ns_app.Counter, env___ns_app);
-  env___ns_app.___EVENTS_FANOUT = __makeIntegrationDoNamespace(fanout___ns_app.__EventsFanout, env___ns_app);
   const rootEnv: any = {};
   rootEnv.BYNK_CALL_TO_APP = "bynk-local-call-key";
   rootEnv.APP = { fetch: (req: globalThis.Request) => worker___ns_app.fetch(req, env___ns_app) } as __ServiceBinding;

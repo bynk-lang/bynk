@@ -8,15 +8,7 @@ compatibility_flags = ["global_fetch_strictly_public", "nodejs_als"]
 name = "COUNTER"
 class_name = "Counter"
 
-[[durable_objects.bindings]]
-name = "___EVENTS_FANOUT"
-class_name = "__EventsFanout"
-
 [exports.Counter]
-type = "durable-object"
-storage = "sqlite"
-
-[exports.__EventsFanout]
 type = "durable-object"
 storage = "sqlite"
 

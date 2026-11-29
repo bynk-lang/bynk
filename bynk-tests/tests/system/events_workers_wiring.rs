@@ -179,7 +179,8 @@ fn workers_events_queue_wiring() {
     let order_wrangler = find("workers/commerce-order/wrangler.toml");
     assert_queue_wiring(&order_wrangler, "the events project");
     assert!(
-        order_wrangler.contains("[exports.Ledger]\ntype = \"durable-object\"\nstorage = \"sqlite\"\n"),
+        order_wrangler
+            .contains("[exports.Ledger]\ntype = \"durable-object\"\nstorage = \"sqlite\"\n"),
         "Ledger must be exported as a SQLite-backed Durable Object:\n{order_wrangler}"
     );
     assert!(
@@ -339,7 +340,10 @@ fn workers_events_pattern_leaves_the_queue_routing_unchanged() {
 
     // The same wiring as the pattern-less fixture: the routing does not know a pattern exists.
     let order_wrangler = find("workers/commerce-order/wrangler.toml");
-    assert_queue_wiring(&order_wrangler, "a subscription pattern must not change the wiring");
+    assert_queue_wiring(
+        &order_wrangler,
+        "a subscription pattern must not change the wiring",
+    );
 
     // The guard itself must have made it into the subscriber's emitted
     // handler on the Workers target too (not just Bundle, per
@@ -455,7 +459,10 @@ fn workers_events_envelope_param_type_checks_and_leaves_the_queue_routing_unchan
 
     // The same wiring: declaring `env` changes nothing about routing.
     let order_wrangler = find("workers/commerce-order/wrangler.toml");
-    assert_queue_wiring(&order_wrangler, "declaring `env: EventEnvelope` must not change the wiring");
+    assert_queue_wiring(
+        &order_wrangler,
+        "declaring `env: EventEnvelope` must not change the wiring",
+    );
 
     // The subscriber's own real handler method (`handlers.ts`) declares
     // `env: EventEnvelope` directly — no cast needed there, since it's the

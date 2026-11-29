@@ -4,14 +4,6 @@ main = "index.ts"
 compatibility_date = "2026-08-11"
 compatibility_flags = ["global_fetch_strictly_public", "nodejs_als"]
 
-[[services]]
-binding = "EV_AUDITOR"
-service = "ev-auditor"
-
-[[services]]
-binding = "EV_LISTENER"
-service = "ev-listener"
-
 [[queues.producers]]
 binding = "__BYNK_EVQ_BYNK_EV_EV_AUDITOR_ONPING_2AF66520"
 queue = "bynk-ev-ev-auditor-onping-2af66520"
@@ -20,13 +12,8 @@ queue = "bynk-ev-ev-auditor-onping-2af66520"
 binding = "__BYNK_EVQ_BYNK_EV_EV_LISTENER_ONPING_320D11DE"
 queue = "bynk-ev-ev-listener-onping-320d11de"
 
-[[durable_objects.bindings]]
-name = "___EVENTS_FANOUT"
-class_name = "__EventsFanout"
-
-[exports.__EventsFanout]
-type = "durable-object"
-storage = "sqlite"
+[vars]
+__BYNK_EVENT_ROUTES = "{\"ev.emitter\":{\"Pinged\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_EV_AUDITOR_ONPING_2AF66520\",\"queue\":\"bynk-ev-ev-auditor-onping-2af66520\",\"context\":\"ev.auditor\"},{\"binding\":\"__BYNK_EVQ_BYNK_EV_EV_LISTENER_ONPING_320D11DE\",\"queue\":\"bynk-ev-ev-listener-onping-320d11de\",\"context\":\"ev.listener\"}]}}"
 
 [observability]
 enabled = true

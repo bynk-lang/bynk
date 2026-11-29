@@ -2510,6 +2510,63 @@ state = "deleted"
         assert_eq!(resources.durable_objects.len(), 1);
     }
 
+    /// #3898 (4b): a Worker whose last push hosted the events fan-out class is told to retire it:
+    /// the tombstone goes into its generated config and its declarations. A Worker the ledger does
+    /// not record as hosting it, or one that declares the class, is left alone.
+    #[test]
+    fn the_fan_out_class_is_retired_only_where_the_ledger_hosted_it() {
+        use bynk_emit::emitter::wrangler::EVENTS_FANOUT_CLASS_NAME as CLASS;
+        let dir = std::env::temp_dir().join(format!("bynk-retire-fanout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let config = "name = \"shop\"\nmain = \"index.ts\"\n";
+        for worker in ["hosted", "never", "declared"] {
+            std::fs::create_dir_all(dir.join(worker)).unwrap();
+            std::fs::write(dir.join(worker).join("wrangler.toml"), config).unwrap();
+        }
+        let mut lock = DeployLock::default();
+        for worker in ["hosted", "declared"] {
+            lock.record_agent_jurisdictions(
+                "default",
+                worker,
+                BTreeMap::from([(CLASS.to_string(), "none".to_string())]),
+            );
+        }
+        let mut resources = BTreeMap::from([
+            ("hosted".to_string(), Resources::default()),
+            ("never".to_string(), Resources::default()),
+            (
+                "declared".to_string(),
+                Resources::default().exports(&[CLASS]),
+            ),
+        ]);
+        retire_events_fanout(&mut resources, &lock, "default", &dir);
+        assert_eq!(resources["hosted"].deleted_durable_objects, [CLASS]);
+        let text = std::fs::read_to_string(dir.join("hosted/wrangler.toml")).unwrap();
+        assert!(
+            text.contains(&format!("[exports.{CLASS}]"))
+                && text.contains("type = \"durable-object\"")
+                && text.contains("state = \"deleted\""),
+            "{text}"
+        );
+        // Not recorded as hosted: untouched, file and declarations.
+        assert!(resources["never"].deleted_durable_objects.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("never/wrangler.toml")).unwrap(),
+            config
+        );
+        // Declared live by the build: nothing to retire.
+        assert!(resources["declared"].deleted_durable_objects.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("declared/wrangler.toml")).unwrap(),
+            config
+        );
+        // Another environment has no record.
+        let mut other = BTreeMap::from([("hosted".to_string(), Resources::default())]);
+        retire_events_fanout(&mut other, &lock, "staging", &dir);
+        assert!(other["hosted"].deleted_durable_objects.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn rate_limiters_are_declared_by_binding_name() {
         // P3 (#2342): a limiter is declared under its binding name.

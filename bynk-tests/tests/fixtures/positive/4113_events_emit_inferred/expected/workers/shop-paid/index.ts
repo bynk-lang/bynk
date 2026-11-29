@@ -7,8 +7,6 @@ import { __matchPath, __httpResultToResponse, __applyChallenge, type __SecurityP
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
-export { __EventsFanout } from "./events_fanout.js";
-
 function __bynkReportFault(ctx: { waitUntil(promise: globalThis.Promise<unknown>): void } | undefined, e: unknown): void {
   if (ctx === undefined) return;
   const fault = globalThis.Promise.reject(e);

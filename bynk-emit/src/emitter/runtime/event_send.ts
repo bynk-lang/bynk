@@ -55,9 +55,9 @@ export interface SendableEvent {
 
 /** The fault of a service handler whose send did not reach a subscriber's queue, after the retries. */
 export class EventSendFailed extends Error {
-  readonly eventTypes: readonly string[];
+  readonly eventTypes: ReadonlyArray<string>;
   readonly queue: string;
-  constructor(eventTypes: readonly string[], queue: string, cause: unknown) {
+  constructor(eventTypes: ReadonlyArray<string>, queue: string, cause: unknown) {
     super(`EventSendFailed: ${eventTypes.join(", ")} did not reach queue ${queue}: ${String(cause)}`);
     this.name = "EventSendFailed";
     this.eventTypes = eventTypes;

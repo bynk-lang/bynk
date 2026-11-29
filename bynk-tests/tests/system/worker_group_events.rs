@@ -133,10 +133,16 @@ fn a_group_with_two_publishers_routes_each_publishers_events_to_its_own_queues()
 fn without_a_group_each_publisher_keeps_its_own_routes() {
     let root = stage("ungrouped", "[build]\ntarget = \"workers\"\n");
     build(&root);
-    for (member, other) in [("shop-orders", "shop.billing"), ("shop-billing", "shop.orders")] {
+    for (member, other) in [
+        ("shop-orders", "shop.billing"),
+        ("shop-billing", "shop.orders"),
+    ] {
         let table = routes(&root, member);
         assert!(table.get(other).is_none(), "{table}");
-        assert!(!exists(&root, &format!("workers/{member}/events_fanout.ts")));
+        assert!(!exists(
+            &root,
+            &format!("workers/{member}/events_fanout.ts")
+        ));
     }
     let _ = fs::remove_dir_all(&root);
 }

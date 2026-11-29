@@ -8,15 +8,7 @@ compatibility_flags = ["global_fetch_strictly_public", "nodejs_als"]
 name = "ROOM"
 class_name = "Room"
 
-[[durable_objects.bindings]]
-name = "___EVENTS_FANOUT"
-class_name = "__EventsFanout"
-
 [exports.Room]
-type = "durable-object"
-storage = "sqlite"
-
-[exports.__EventsFanout]
 type = "durable-object"
 storage = "sqlite"
 

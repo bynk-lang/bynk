@@ -1,18 +1,20 @@
 //! #3895 (a request's trace across contexts): one request on a real `workerd`.
 //!
-//! An HTTP route in `tp.web` calls `tp.orders`, which logs, emits an event and
-//! returns; `tp.audit` subscribes to the event and logs. Each of the three logs
+//! An HTTP route in `tp.web` calls `tp.orders`, which logs and returns. Each of the two logs
 //! a `Logger.log` record, and the test reads the `trace` each carries:
 //!
-//! - one request leaves the same `trace` in all three Workers' logs;
+//! - one request leaves the same `trace` in both Workers' logs;
 //! - a second request leaves a different one;
 //! - a request that arrives with a client `traceparent` is not given the
 //!   client's trace: a public request's header is never read.
 //!
-//! The trace id reaches `tp.orders` as a signed call's `traceparent` and
-//! reaches `tp.audit` through the fan-out Durable Object, as the envelope's
-//! `trace`, so this covers both hops. `nodejs_als` is the compatibility flag
-//! every generated Worker now carries, so it is not added here.
+//! The trace id reaches `tp.orders` as a signed call's `traceparent`. An event's hop is no longer
+//! covered here: it travels through a queue, and a local `wrangler dev` queue reaches only a consumer
+//! in the same process, which these separate Workers are not. That hop is the envelope's `trace` in
+//! the signed message (`runtime/test/event_queue.test.ts`, "the handler runs in the emission's
+//! trace") and live check L10 (a subscriber's logs carry the emission's trace through a real
+//! queue). `nodejs_als` is the compatibility flag every generated Worker now carries, so it is not
+//! added here.
 //!
 //! Skips loudly without the toolchain; a non-empty `BYNK_REQUIRE_WORKERD`
 //! (Linux CI sets `1`) turns the skip into a failure.
@@ -56,28 +58,12 @@ service api from http {
 
 const SOURCE_ORDERS: &str = r#"context tp.orders
 
-exports transparent { Placed }
-consumes bynk { Events, Logger, LogLevel }
-
-event Placed = { n: String }
-
-service place {
-  on call(n: String) -> Effect[String] by Caller given Events, Logger {
-    let _ <- Logger.log(Info, "orders", Map.empty().insert("n", n))
-    let _ <- Events.emit[Placed](Placed { n: n })
-    Effect.pure(n)
-  }
-}
-"#;
-
-const SOURCE_AUDIT: &str = r#"context tp.audit
-
-consumes tp.orders
 consumes bynk { Logger, LogLevel }
 
-service OnPlaced from Events(Placed) {
-  on event(e: Placed) -> Effect[()] given Logger {
-    Logger.log(Info, "audit", Map.empty().insert("n", e.n))
+service place {
+  on call(n: String) -> Effect[String] by Caller given Logger {
+    let _ <- Logger.log(Info, "orders", Map.empty().insert("n", n))
+    Effect.pure(n)
   }
 }
 "#;
@@ -148,8 +134,7 @@ fn trace_of(log: &str, n: &str) -> Option<String> {
         .then(|| id.to_string())
 }
 
-/// `trace_of`, retried until `deadline`: the event reaches the subscriber after
-/// the response, through a Durable Object.
+/// `trace_of`, retried until `deadline`: a log line can land just after the response.
 fn await_trace(log: &Path, n: &str, deadline: Duration) -> Option<String> {
     let start = Instant::now();
     loop {
@@ -178,7 +163,6 @@ fn one_request_leaves_one_trace_in_every_context_it_reaches() {
     fs::write(tmp.join("bynk.toml"), MANIFEST).unwrap();
     fs::write(src.join("web.bynk"), SOURCE_WEB).unwrap();
     fs::write(src.join("orders.bynk"), SOURCE_ORDERS).unwrap();
-    fs::write(src.join("audit.bynk"), SOURCE_AUDIT).unwrap();
 
     let options = bynk_driver::try_project_options(&tmp)
         .expect("the project reads")
@@ -199,26 +183,16 @@ fn one_request_leaves_one_trace_in_every_context_it_reaches() {
         "every Worker carries the flag that gives it a request scope:\n{toml}"
     );
 
-    let ports = wrangler::ports::free_ports::<6>();
-    let [
-        web_port,
-        orders_port,
-        audit_port,
-        web_inspector,
-        orders_inspector,
-        audit_inspector,
-    ] = ports;
-    let logs = ["web", "orders", "audit"].map(|n| tmp.join(format!("{n}-wrangler.log")));
+    let ports = wrangler::ports::free_ports::<4>();
+    let [web_port, orders_port, web_inspector, orders_inspector] = ports;
+    let logs = ["web", "orders"].map(|n| tmp.join(format!("{n}-wrangler.log")));
     let spawn = |name: &str, port: u16, inspector: u16, log: &Path| {
         let out_log = fs::File::create(log)?;
         let err_log = out_log.try_clone()?;
         wrangler::Wrangler::spawn(
             wrangler::npx()
                 .args(["dev"])
-                .args(wrangler::local_edge_vars(&[
-                    ("tp.web", "tp.orders"),
-                    ("tp.orders", "tp.audit"),
-                ]))
+                .args(wrangler::local_edge_vars(&[("tp.web", "tp.orders")]))
                 .args([
                     "--port",
                     &port.to_string(),
@@ -234,14 +208,11 @@ fn one_request_leaves_one_trace_in_every_context_it_reaches() {
     let started = (
         spawn("web", web_port, web_inspector, &logs[0]),
         spawn("orders", orders_port, orders_inspector, &logs[1]),
-        spawn("audit", audit_port, audit_inspector, &logs[2]),
     );
     let _wranglers = match started {
-        (Ok(a), Ok(b), Ok(c)) => Wranglers(vec![a, b, c]),
-        (a, b, c) => {
-            drop(Wranglers(
-                a.into_iter().chain(b).chain(c).collect::<Vec<_>>(),
-            ));
+        (Ok(a), Ok(b)) => Wranglers(vec![a, b]),
+        (a, b) => {
+            drop(Wranglers(a.into_iter().chain(b).collect::<Vec<_>>()));
             if skip("wrangler did not start (likely no network to provision it)") {
                 return;
             }
@@ -249,35 +220,17 @@ fn one_request_leaves_one_trace_in_every_context_it_reaches() {
         }
     };
 
-    // The first request answers once all three Workers are up and the Service
-    // Bindings have connected, so it is the readiness probe.
-    if let Err(why) = wrangler::wait_until_all_ready(
-        &[(&logs[1], orders_port), (&logs[2], audit_port)],
-        (&logs[0], web_port),
-        &|| get(web_port, "/order/probe", &[]) == Ok(200),
-    ) {
+    // The first request answers once both Workers are up and the Service
+    // Binding has connected, so it is the readiness probe.
+    if let Err(why) =
+        wrangler::wait_until_all_ready(&[(&logs[1], orders_port)], (&logs[0], web_port), &|| {
+            get(web_port, "/order/probe", &[]) == Ok(200)
+        })
+    {
         if skip(&format!("{why} (likely no network to provision wrangler)")) {
             return;
         }
         unreachable!()
-    }
-
-    // An event emitted before the orders Worker's Service Binding to the audit
-    // Worker has connected is not retried, so the probe is sent until the audit
-    // Worker has logged one.
-    let deadline = Instant::now() + Duration::from_secs(120);
-    while trace_of(&read_log(&logs[2]), "probe").is_none() {
-        if Instant::now() > deadline {
-            panic!(
-                "the audit Worker never received an event\n{}",
-                logs.iter()
-                    .map(|l| format!("--- {l:?} ---\n{}", read_log(l)))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            );
-        }
-        let _ = get(web_port, "/order/probe", &[]);
-        std::thread::sleep(Duration::from_millis(1000));
     }
 
     let all_logs = || {
@@ -288,7 +241,7 @@ fn one_request_leaves_one_trace_in_every_context_it_reaches() {
     };
     let settle = Duration::from_secs(30);
 
-    // One request: the same trace in all three.
+    // One request: the same trace in both.
     assert_eq!(get(web_port, "/order/a1", &[]), Ok(200));
     let a: Vec<Option<String>> = logs.iter().map(|l| await_trace(l, "a1", settle)).collect();
     let a: Vec<String> = a
@@ -297,13 +250,13 @@ fn one_request_leaves_one_trace_in_every_context_it_reaches() {
         .collect();
     assert!(
         a.iter().all(|t| *t == a[0]),
-        "the three contexts logged different traces for one request: {a:?}\n{}",
+        "the two contexts logged different traces for one request: {a:?}\n{}",
         all_logs()
     );
 
     // Another request: another trace.
     assert_eq!(get(web_port, "/order/b2", &[]), Ok(200));
-    let b = await_trace(&logs[2], "b2", settle)
+    let b = await_trace(&logs[1], "b2", settle)
         .unwrap_or_else(|| panic!("no trace for b2\n{}", all_logs()));
     assert_ne!(b, a[0], "two requests share a trace");
 

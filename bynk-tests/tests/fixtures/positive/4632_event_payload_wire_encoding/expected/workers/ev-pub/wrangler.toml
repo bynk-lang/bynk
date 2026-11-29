@@ -4,10 +4,6 @@ main = "index.ts"
 compatibility_date = "2026-08-11"
 compatibility_flags = ["global_fetch_strictly_public", "nodejs_als"]
 
-[[services]]
-binding = "EV_SUB"
-service = "ev-sub"
-
 [[queues.producers]]
 binding = "__BYNK_EVQ_BYNK_EV_EV_SUB_ONBYTES_989A6D62"
 queue = "bynk-ev-ev-sub-onbytes-989a6d62"
@@ -32,13 +28,8 @@ queue = "bynk-ev-ev-sub-onplain-8d94d45b"
 binding = "__BYNK_EVQ_BYNK_EV_EV_SUB_ONSET_79462526"
 queue = "bynk-ev-ev-sub-onset-79462526"
 
-[[durable_objects.bindings]]
-name = "___EVENTS_FANOUT"
-class_name = "__EventsFanout"
-
-[exports.__EventsFanout]
-type = "durable-object"
-storage = "sqlite"
+[vars]
+__BYNK_EVENT_ROUTES = "{\"ev.pub\":{\"Plain\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_EV_SUB_ONPLAIN_8D94D45B\",\"queue\":\"bynk-ev-ev-sub-onplain-8d94d45b\",\"context\":\"ev.sub\"}],\"WithBytes\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_EV_SUB_ONBYTES_989A6D62\",\"queue\":\"bynk-ev-ev-sub-onbytes-989a6d62\",\"context\":\"ev.sub\"}],\"WithDecimal\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_EV_SUB_ONDECIMAL_169D22DC\",\"queue\":\"bynk-ev-ev-sub-ondecimal-169d22dc\",\"context\":\"ev.sub\"}],\"WithMap\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_EV_SUB_ONMAP_DA3176C8\",\"queue\":\"bynk-ev-ev-sub-onmap-da3176c8\",\"context\":\"ev.sub\"}],\"WithOption\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_EV_SUB_ONOPTION_E7185EBF\",\"queue\":\"bynk-ev-ev-sub-onoption-e7185ebf\",\"context\":\"ev.sub\"}],\"WithSet\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_EV_SUB_ONSET_79462526\",\"queue\":\"bynk-ev-ev-sub-onset-79462526\",\"context\":\"ev.sub\"}]}}"
 
 [observability]
 enabled = true

@@ -4339,3 +4339,42 @@ fn a_run_that_cannot_rekey_a_moved_edge_warns_in_the_plan() {
     let both = names(&["payment", "orders"]);
     assert!(plan_of(&both, &declared, &lock).account_notes().is_empty());
 }
+
+// #3898 (4b): the retired events fan-out class stored nothing, so retiring it is planned in its own
+// words and asks for no confirmation, while another class's deletion still does.
+#[test]
+fn retiring_the_stateless_fan_out_needs_no_confirmation() {
+    let order = names(&["shop"]);
+    let declared = Resources {
+        deleted_durable_objects: vec!["__EventsFanout".to_string(), "Wishlist".to_string()],
+        ..Resources::default()
+    };
+    let resources = project(vec![("shop", declared)]);
+    let lock = DeployLock::default();
+    let plan = plan_of(&order, &resources, &lock);
+    let text = plan_report(&plan, DeployFormat::Short);
+    assert!(
+        text.contains("retire durable object __EventsFanout")
+            && text.contains("it stores nothing, so no data is deleted"),
+        "{text}"
+    );
+    assert!(
+        text.contains("delete durable object Wishlist (all stored data; irreversible)"),
+        "{text}"
+    );
+    // The fan-out is never asked about, and the real deletion still is.
+    assert!(!confirm_deletions(&plan, &[], &lock));
+    assert!(confirm_deletions(&plan, &names(&["shop.Wishlist"]), &lock));
+    let only_fanout = project(vec![(
+        "shop",
+        Resources {
+            deleted_durable_objects: vec!["__EventsFanout".to_string()],
+            ..Resources::default()
+        },
+    )]);
+    assert!(confirm_deletions(
+        &plan_of(&order, &only_fanout, &lock),
+        &[],
+        &lock
+    ));
+}

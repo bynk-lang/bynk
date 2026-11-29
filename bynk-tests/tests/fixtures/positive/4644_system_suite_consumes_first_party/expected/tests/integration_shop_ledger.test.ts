@@ -17,13 +17,10 @@ function __buildHarness() {
   const env___ns_shop_order: any = {};
   env___ns_shop_ledger.__bynkClock = __bynkClock;
   env___ns_shop_ledger.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
-  env___ns_shop_ledger.BYNK_CALL_FROM_SHOP__ORDER = "bynk-local-call-key";
   env___ns_shop_ledger.__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONPLACED_E91037E4 = __makeIntegrationQueue();
   env___ns_shop_ledger.D1_IDEMPOTENCY = __makeIntegrationD1([["0001_idempotency_claims.sql", "CREATE TABLE idempotency_claims (\n  key TEXT PRIMARY KEY NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nCREATE INDEX idempotency_claims_expires_at ON idempotency_claims (expires_at);\n"], ["0002_idempotency_values.sql", "CREATE TABLE idempotency_values (\n  key TEXT PRIMARY KEY NOT NULL,\n  value TEXT NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nCREATE INDEX idempotency_values_expires_at ON idempotency_values (expires_at);\n"]]);
   env___ns_shop_order.__bynkClock = __bynkClock;
   env___ns_shop_order.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
-  env___ns_shop_order.BYNK_CALL_TO_SHOP__LEDGER = "bynk-local-call-key";
-  env___ns_shop_order.SHOP_LEDGER = { fetch: (req: globalThis.Request) => worker___ns_shop_ledger.fetch(req, env___ns_shop_ledger) } as __ServiceBinding;
   const rootEnv: any = {};
   rootEnv.BYNK_CALL_TO_SHOP__LEDGER = "bynk-local-call-key";
   rootEnv.BYNK_CALL_TO_SHOP__ORDER = "bynk-local-call-key";
