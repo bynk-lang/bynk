@@ -162,7 +162,7 @@ pub fn qualify_event_queue(environment: &str, default_name: &str) -> Option<Stri
 /// environment it is deployed to. A Worker is built once for every environment, so its queue
 /// entry reads its environment from here, never from the name of the queue a batch came from.
 /// Absent or empty means `default`.
-pub const ENVIRONMENT_VAR: &str = "__BYNK_ENVIRONMENT";
+pub const ENVIRONMENT_VAR: &str = crate::env_protocol::ENVIRONMENT;
 
 /// The route a batch from queue `received` belongs to, among the `default` names `routes` of the
 /// event queues one Worker consumes, deployed to `environment`: the one whose name there

@@ -930,19 +930,21 @@ impl<'a> Plan<'a> {
     /// #3494: [`Plan::checked_against`] the account, when
     /// `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` say which and allow
     /// it to be read; a plan with nothing to create asks nothing. Without them
-    /// the plan is the ledger's, and a note says so.
+    /// the plan is the ledger's, and a note says so. #3898 (3c): what the account's plan allows
+    /// for event delivery is noted here too ([`Plan::noting_free_plan_event_delivery`]).
     pub(crate) fn checked_against_account(self) -> Self {
-        let wanted = self.account_listings();
+        let this = self.noting_free_plan_event_delivery();
+        let wanted = this.account_listings();
         if wanted.is_empty() {
-            return self;
+            return this;
         }
         match super::on_account::RestListings::from_env() {
             Ok(listings) => {
                 let on = super::on_account::OnAccount::read(&wanted, &listings);
-                self.checked_against(&on)
+                this.checked_against(&on)
             }
             Err(why) => {
-                let mut plan = self;
+                let mut plan = this;
                 plan.account_notes.push(format!(
                     "bynk: note: `create` is what `bynk.deploy.lock` records, not checked against \
                      the account; {why}"

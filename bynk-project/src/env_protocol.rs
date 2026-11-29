@@ -171,6 +171,9 @@ pub const CALL_FROM_BYNK_DEV: &str = "BYNK_CALL_FROM_BYNK__DEV";
 pub const CONTAINERS_UNAVAILABLE: &str = "BYNK_CONTAINERS_UNAVAILABLE";
 /// The binding name of `bynk dev`'s agent-inspection registry.
 pub const INSPECT_REGISTRY: &str = "__BYNK_INSPECT_REGISTRY";
+/// #3898 (3c): the `[env.<name>]` var naming the environment a Worker that consumes an event
+/// queue is deployed to, which its queue entry routes event-queue batches by.
+pub const ENVIRONMENT: &str = "__BYNK_ENVIRONMENT";
 /// The secret a `bynk migrate sweep` key is set under for the sweep.
 pub const MIGRATE_KEY: &str = "BYNK_MIGRATE_KEY";
 
@@ -377,6 +380,13 @@ pub const PROTOCOL: &[Entry] = &[
         "bynk-emit::emitter::wrangler",
         &[runtime("inspect.ts")],
     ),
+    worker(
+        ENVIRONMENT,
+        Carrier::WorkerVar,
+        Shape::Exact,
+        "bynk-emit::emitter::wrangler::environment",
+        &[runtime("queue_admit.ts")],
+    ),
     Entry {
         name: MIGRATE_KEY,
         carrier: Carrier::Secret,
@@ -414,15 +424,15 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn the_protocol_has_twenty_three_keys_and_twenty_seven_names_a_reader_spells() {
-        assert_eq!(PROTOCOL.len(), 23);
+    fn the_protocol_has_twenty_four_keys_and_twenty_eight_names_a_reader_spells() {
+        assert_eq!(PROTOCOL.len(), 24);
         // `BYNK_DEV_ACK_` is a family of five fixed members, so the keys come to
-        // 27 names a reader spells. The prefix itself is a token, not a name, and
+        // 28 names a reader spells. The prefix itself is a token, not a name, and
         // `BYNK_CALL_FROM_BYNK__DEV` is derived from its prefix at run time.
         let spelt = all_names()
             .filter(|n| *n != DEV_ACK_PREFIX && *n != CALL_FROM_BYNK_DEV)
             .count();
-        assert_eq!(spelt, 27);
+        assert_eq!(spelt, 28);
     }
 
     #[test]
