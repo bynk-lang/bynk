@@ -319,62 +319,6 @@ export function makeAgent<C>(
   return serialiseBundleAgent(state, constructBundle(state));
 }
 
-// Events track, slice 0 (spine #936, ADR 0284): a publishing context's
-// `deps.__eventsDispatch` hands its release-at-commit event batch to this
-// context's own fan-out Durable Object (one namespace per publishing
-// context — `idFromName` is passed a fixed key since the DO instance itself,
-// not the id, is what scopes the fan-out to this publisher and gives it
-// single-threaded per-publisher ordering). A non-`ok` response is logged, not
-// thrown: the publishing handler already committed by the time this runs
-// (release-at-commit), so a fan-out transport failure must not surface as a
-// failure of the handler that emitted.
-export async function dispatchToEventsFanout(
-  binding: DurableObjectNamespace,
-  events: Array<{
-    type: string;
-    payload: unknown;
-    envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string };
-  }>,
-): Promise<void> {
-  // #4632: each event is encoded on its own, so one that does not encode (the publisher hands over the
-  // wire form, so this is a defect, not a payload shape) is named in the log and cannot take its
-  // siblings from the same handler with it. The body is the batch `JSON.stringify({ events })` writes.
-  const encoded: string[] = [];
-  const sent: Array<{ type: string; eventId: string }> = [];
-  for (const event of events) {
-    try {
-      encoded.push(JSON.stringify(event));
-      sent.push({ type: event.type, eventId: event.envelope.eventId });
-    } catch (e) {
-      console.error("EventsFanout dropped an event that does not encode", {
-        type: event.type,
-        eventId: event.envelope.eventId,
-        error: String(e),
-      });
-    }
-  }
-  if (encoded.length === 0) return;
-  // The whole round trip is wrapped, not just the status check: a rejected
-  // `stub.fetch` (a network error, the DO throwing) is exactly as much a
-  // fan-out transport failure as a non-`ok` response, and by this point
-  // `commitState` has already succeeded — letting a rejection propagate
-  // would surface a transport problem as a failure of a handler that, from
-  // the caller's perspective, already completed.
-  try {
-    const stub = binding.get(binding.idFromName("singleton"));
-    const response = await stub.fetch("https://_bynk/_bynk/fanout", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: `{"events":[${encoded.join(",")}]}`,
-    });
-    if (!response.ok) {
-      console.error("EventsFanout dispatch failed", { status: response.status, events: sent });
-    }
-  } catch (e) {
-    console.error("EventsFanout dispatch failed", { error: String(e), events: sent });
-  }
-}
-
 // State-migrations S4 (#2259 Decision D): `bynk migrate sweep`'s wake.
 //
 // The Worker side. `body` is the verified request body, `{ "ids": [...] }`,
@@ -947,5 +891,5 @@ export function serialiseAgentClass<C extends new (...args: never[]) => object>(
 }
 
 // #1653: the `__` aliases emitted code imports.
-export { AGENT_WIRE_PASS as __AGENT_WIRE_PASS, StateRegistry as __StateRegistry, decodeAgentArgs as __decodeAgentArgs, decodeAgentKey as __decodeAgentKey, dispatchToEventsFanout as __dispatchToEventsFanout, encodeAgentResult as __encodeAgentResult, makeAgent as __makeAgent, serialiseAgentKey as __serialiseAgentKey, agentBusyAfter as __agentBusyAfter, agentNamespace as __agentNamespace, agentBusyResponse as __agentBusyResponse, callAgentOutcome as __callAgentOutcome, stubAgents as __stubAgents, serialiseAgentClass as __serialiseAgentClass, sweepAgentInstances as __sweepAgentInstances, wakeForMigration as __wakeForMigration };
+export { AGENT_WIRE_PASS as __AGENT_WIRE_PASS, StateRegistry as __StateRegistry, decodeAgentArgs as __decodeAgentArgs, decodeAgentKey as __decodeAgentKey, encodeAgentResult as __encodeAgentResult, makeAgent as __makeAgent, serialiseAgentKey as __serialiseAgentKey, agentBusyAfter as __agentBusyAfter, agentNamespace as __agentNamespace, agentBusyResponse as __agentBusyResponse, callAgentOutcome as __callAgentOutcome, stubAgents as __stubAgents, serialiseAgentClass as __serialiseAgentClass, sweepAgentInstances as __sweepAgentInstances, wakeForMigration as __wakeForMigration };
 export type { AgentWire as __AgentWire, DurableObjectNamespace as __DurableObjectNamespace };

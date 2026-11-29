@@ -312,7 +312,7 @@ fn a_streamed_raw_body_is_counted_left_unread_and_sent_to_r2_on_workerd() {
     // Ports the OS hands out, not a band of our own: every fixed band in this binary is
     // derived from the same process id, and they already overlap each other (a fixed
     // band here would have collided with `workers_runtime_smoke`'s 10 000 to 25 000
-    // spans, or `agent_serialise_workerd`'s 6 000 to 9 996). One port for the Worker and
+    // spans). One port for the Worker and
     // one for its V8 inspector.
     let [port, inspector_port] = wrangler::ports::free_ports();
     let log_path = tmp.join("wrangler.log");

@@ -14,9 +14,8 @@
 //!
 //! Uses a context that subscribes to its own declared event
 //! (`from Events(Tick)` on the same event `Tick` it declares) so the whole
-//! test needs only **one** `wrangler dev` process, not the two-context
-//! publisher/subscriber pair `events_ordering_workerd.rs` needs to measure
-//! cross-context ordering — this test POSTs directly to the subscriber's
+//! test needs only **one** `wrangler dev` process, not a two-context
+//! publisher/subscriber pair — this test POSTs directly to the subscriber's
 //! `/_bynk/event/<service>` route itself, bypassing emission and fan-out
 //! entirely, so no publisher is needed. Confirmed self-subscription compiles
 //! and reaches the same generated route/codec shape as the cross-context
@@ -25,8 +24,8 @@
 //! event already had its codec via the pre-existing `local_boundary` path).
 //!
 //! Same toolchain-skip and `BYNK_REQUIRE_WORKERD` gate as
-//! `events_ordering_workerd.rs` — see that file's module doc for why each
-//! exists; not restated here. Teardown is the shared [`wrangler::Wrangler`]
+//! the other workerd smokes (`wrangler/mod.rs` documents the shared provisioning);
+//! not restated here. Teardown is the shared [`wrangler::Wrangler`]
 //! guard.
 //!
 //! Events slice 3a (#972) adds a second test,
@@ -169,8 +168,8 @@ fn skip(reason: &str) -> bool {
     true
 }
 
-/// A raw HTTP/1.1 client returning `(status, body)` — `events_ordering_workerd.rs`'s
-/// `http()` only returns the body and treats non-200 as an error, which loses
+/// A raw HTTP/1.1 client returning `(status, body)` — the other smokes'
+/// `http()` helpers return only the body and treat non-200 as an error, which loses
 /// exactly the status code this test needs to assert on.
 /// I2 (#1971): the `(publisher, subscriber)` edges the two tests deliver
 /// their events as.

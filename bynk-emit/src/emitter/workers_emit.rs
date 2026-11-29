@@ -179,9 +179,6 @@ impl WorkersEmit<'_> {
             Bundle::One(info) if is_cloudflare_binding => Some(info),
             Bundle::One(_) | Bundle::None | Bundle::Many(_) => None,
         };
-        // #1187's slice 6 plumbing: computed once, reused by every
-        // Workers-target emitter below that needs it.
-        let ctx_uses_emit = planned_unit(compose_plan, ctx_name).publishes;
         // #1944: every binding this Worker declares, once — its `Env`
         // interface and its `wrangler.toml` are both built from it, and the
         // duplicate check reads the same list (1C.1b).
@@ -249,7 +246,6 @@ impl WorkersEmit<'_> {
             &own_contracts,
             &accepted.hashes,
             needs_locale_request,
-            ctx_uses_emit,
             system_driven,
             consumed_types,
             &migratable,
@@ -292,28 +288,6 @@ impl WorkersEmit<'_> {
         });
         let mut classes: Vec<String> = table.agents.keys().cloned().collect();
         classes.sort();
-        // Events track, slice 0: this context's fan-out Durable
-        // Object — emitted only when it actually publishes (mirrors
-        // `emit_worker_compose`'s own `unit_table_uses_emit` gate on
-        // `deps.__eventsDispatch`, so the two never disagree about
-        // whether `env.EVENTS_FANOUT` is real).
-        // #3562 (G3-1): a group's members share one fan-out, which the group
-        // emits from every publishing member's routes (`group_entry`).
-        let in_group = layout.is_member(ctx_name);
-        if ctx_uses_emit && !in_group {
-            // Arc C's own first real conversion slice (#1317):
-            // `emit_events_fanout_do` returns a real `TsProgram`
-            // directly — the first `bynk-emit` construction site
-            // that reaches `Document::Ts` with no `Verbatim` wrap.
-            let fanout_program = emitter::emit_events_fanout_do(ctx_name, &compose_plan.events);
-            compiled.push(StagedFile {
-                output_path: layout.member_file(ctx_name, "events_fanout.ts"),
-                document: Document::Ts(fanout_program),
-                source_map: None,
-                debug_metadata: None,
-            });
-            classes.push(emitter::wrangler::EVENTS_FANOUT_CLASS_NAME.to_string());
-        }
         // A `bynk dev` build's registry class is exported once for the Worker, by
         // the member that answers the listing.
         if inspect_lists {
@@ -345,7 +319,6 @@ impl WorkersEmit<'_> {
             classes,
             contracts,
             secrets,
-            publishes: ctx_uses_emit && in_group,
         }
     }
 
@@ -489,25 +462,6 @@ impl WorkersEmit<'_> {
                 });
             }
             self.stage_group_manifests(first, members, compiled);
-            // #3562 (G3-1): the group's one events fan-out, for every member that
-            // publishes, in declaration order.
-            let publishers: Vec<&str> = members
-                .iter()
-                .filter(|(parts, _)| parts.publishes)
-                .map(|(parts, _)| parts.context.as_str())
-                .collect();
-            if !publishers.is_empty() {
-                compiled.push(StagedFile {
-                    output_path: layout.worker_file(first, "events_fanout.ts"),
-                    document: Document::Ts(emitter::emit_group_events_fanout_do(
-                        &layout.dir(first),
-                        &publishers,
-                        &self.compose_plan.events,
-                    )),
-                    source_map: None,
-                    debug_metadata: None,
-                });
-            }
             if let Some(text) = group_inspect_manifest(members) {
                 compiled.push(StagedFile {
                     output_path: layout.worker_file(first, crate::INSPECT_MEMBERS_FILE),
@@ -716,7 +670,6 @@ impl WorkersEmit<'_> {
             members: &facts,
             forwards: &forwards,
             container_classes: &emitter::container_class_names(bindings),
-            has_fanout: members.iter().any(|(parts, _)| parts.publishes),
             has_events: members.iter().any(|(parts, _)| parts.has_events),
             has_migrate: members.iter().any(|(parts, _)| parts.has_migrate),
             has_inspect: members.iter().any(|(parts, _)| parts.has_inspect),
@@ -959,9 +912,6 @@ pub(crate) struct MemberParts {
     /// in a group (#3562).
     contracts: emitter::contracts::ContractParts,
     secrets: emitter::secrets::SecretsParts,
-    /// Whether a group member publishes, so the group's one fan-out routes its
-    /// events (#3562).
-    publishes: bool,
 }
 
 /// #3562 (G6): which member owns which agent class in a `bynk dev` group, for

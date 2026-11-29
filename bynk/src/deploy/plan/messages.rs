@@ -156,7 +156,7 @@ pub(crate) fn event_subscribers_not_ready_refusal(
     unready: &[String],
 ) -> String {
     format!(
-        "bynk: error: `{}` sends its events to the queues of {}, which {} no recorded consumer in this environment.\n  An event sent before its consumer exists is deleted when the queue's retention ends (14 days on Workers Paid, 24 hours on Workers Free), without trace.\n  Deploy the subscribers first, or the whole project (`{}`); `--force` sends anyway.\n",
+        "bynk: error: `{}` sends its events to the queues of {}, which {} no recorded consumer in this environment.\n  An event sent before its consumer exists is deleted when the queue's retention ends (14 days on Workers Paid, 24 hours on Workers Free), without trace.\n  Deploy each subscriber first: {}; or the whole project (`{}`). `--force` sends anyway.\n",
         deployed_worker_name(environment, worker),
         unready
             .iter()
@@ -164,6 +164,11 @@ pub(crate) fn event_subscribers_not_ready_refusal(
             .collect::<Vec<_>>()
             .join(", "),
         if unready.len() == 1 { "has" } else { "have" },
+        unready
+            .iter()
+            .map(|a| format!("`{} --context {a}`", deploy_command(environment)))
+            .collect::<Vec<_>>()
+            .join(", "),
         deploy_command(environment)
     )
 }

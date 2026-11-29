@@ -48,6 +48,7 @@ use crate::deploy::ledger::UNRESTRICTED_AGENT;
 use crate::deploy::ledger::read_lock;
 use crate::deploy::provisioning::secrets_file_supported;
 use crate::deploy::provisioning::sweep_stale_upload_dirs;
+use crate::deploy::retire_events_fanout;
 use crate::deploy::secrets::SecretSource;
 use crate::deploy::secrets::wrangler_runner_in;
 use crate::probe::Toolbox;
@@ -405,6 +406,8 @@ fn deploy(
             ));
         }
     };
+    // #3898 (4b): a Worker whose last push hosted the events fan-out class is told to retire it.
+    retire_events_fanout(&mut resources, &lock, &opts.environment, &workers_dir);
 
     // (D4) `--context` does not deploy a dependency closure, and a context deployed alone must
     // not skew the contracts of what it calls or what calls it.
@@ -423,7 +426,7 @@ fn deploy(
         &selected,
     )?;
 
-    let order = ordered(&selected, &graph, &resources)?;
+    let order = ordered(&selected, &graph)?;
     // #3797: every stop from here on has the upload order, which its document carries.
     let order_names: Vec<String> = order
         .iter()

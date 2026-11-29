@@ -59,7 +59,11 @@ pub(crate) fn event_queues(context: &str, table: &UnitTable) -> Vec<EventQueue> 
 /// group's members never collide.
 pub(crate) fn event_producer_binding(queue: &str) -> String {
     // A queue name is lowercase letters, digits and `-`, so mapping `-` to `_` is one-to-one.
-    format!("__BYNK_EVQ_{}", queue.to_uppercase().replace('-', "_"))
+    format!(
+        "{}{}",
+        bynk_project::env_protocol::EVENT_QUEUE_BINDING_PREFIX,
+        queue.to_uppercase().replace('-', "_")
+    )
 }
 
 /// The producer binding of every subscribing service of an event `publisher` declares, sorted by
@@ -72,19 +76,77 @@ pub(crate) fn event_producer_bindings(
 ) -> Vec<WorkerBinding> {
     let mut out: Vec<WorkerBinding> = plan
         .published_by(publisher)
-        .flat_map(|(_, subs)| subs.iter())
-        .filter_map(|sub| {
+        .flat_map(|(event, subs)| subs.iter().map(move |sub| (event, sub)))
+        .filter_map(|(event, sub)| {
             let queue = event_queue_name("default", &sub.context, &sub.service)?;
             Some(super::bindings::event_queue_producer(
                 event_producer_binding(&queue),
                 queue,
-                sub.context.clone(),
+                (
+                    sub.context.clone(),
+                    publisher.to_string(),
+                    event.to_string(),
+                ),
             ))
         })
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name));
     out.dedup_by(|a, b| a.name == b.name);
     out
+}
+
+/// The name of the `[vars]` entry that carries a publisher's routing table (the runtime's
+/// `EVENT_ROUTES_VAR`).
+pub(crate) const EVENT_ROUTES_VAR: &str = bynk_project::env_protocol::EVENT_ROUTES;
+
+/// #3898 (4b): the routing table of a Worker's publishers, as the JSON `[vars]` carries it to the
+/// runtime's `sendEvents`: `{ "<publisher>": { "<event>": [{ binding, queue, context }, …] } }`,
+/// built from the Worker's own producer bindings, so the config and the table cannot disagree. A
+/// publisher is a key because a Worker group holds several, and two may declare an event of one
+/// name. `None` when the Worker sends to no subscriber.
+pub(crate) fn event_routes_json(bindings: &[WorkerBinding]) -> Option<String> {
+    use bynk_check::worker_bindings::BindingSource;
+    use std::collections::BTreeMap;
+    // Every string here is a context, an event, a queue or a binding name: identifiers, `.`, `-`,
+    // so quoting needs no escapes, but a stray `"` or `\` is escaped rather than left to break the JSON.
+    let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    let mut table: BTreeMap<&str, BTreeMap<&str, Vec<String>>> = BTreeMap::new();
+    for b in bindings {
+        let BindingSource::EventQueueProducer {
+            queue,
+            signs_to,
+            publisher,
+            event,
+        } = &b.source
+        else {
+            continue;
+        };
+        table
+            .entry(publisher)
+            .or_default()
+            .entry(event)
+            .or_default()
+            .push(format!(
+                "{{\"binding\":{},\"queue\":{},\"context\":{}}}",
+                quote(&b.name),
+                quote(queue),
+                quote(signs_to)
+            ));
+    }
+    if table.is_empty() {
+        return None;
+    }
+    let publishers: Vec<String> = table
+        .iter()
+        .map(|(publisher, events)| {
+            let events: Vec<String> = events
+                .iter()
+                .map(|(event, routes)| format!("{}:[{}]", quote(event), routes.join(",")))
+                .collect();
+            format!("{}:{{{}}}", quote(publisher), events.join(","))
+        })
+        .collect();
+    Some(format!("{{{}}}", publishers.join(",")))
 }
 
 /// Whether `table` declares a subscribing service, and so claims each delivery's `eventId` in
@@ -183,7 +245,7 @@ mod tests {
         assert!(b.name.starts_with("__BYNK_EVQ_BYNK_EV_"));
         assert!(matches!(
             b.source,
-            BindingSource::EventQueueProducer { queue: q, signs_to }
+            BindingSource::EventQueueProducer { queue: q, signs_to, .. }
                 if q == queue && signs_to == "shop.ledger"
         ));
         assert!(event_producer_bindings("shop.ledger", &plan).is_empty());

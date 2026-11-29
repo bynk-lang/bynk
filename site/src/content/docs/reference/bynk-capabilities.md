@@ -36,7 +36,7 @@ environment), so code that stays on this surface is portable.
 | **`Secrets`** | `get(name: String) -> Effect[Option[Secret]]` — read a secret from the platform's store; `None` if unset. A [`Secret`](#the-secret-type) has no text to print: read it with `reveal()` or compare it with `matches`. |
 | **`Locale`** | `current() -> Effect[LocaleTag]` — the locale to render messages in. On Cloudflare, negotiated from the request's `Accept-Language` against a context's message bundle; a fixed `"en"` on every other platform, and on Cloudflare without a detectable bundle. See [Understand localisation](/book/concepts/localisation/understand-localisation/). |
 | **`Idempotency`** | `dedup[T, K: Key](key: K) -> Effect[Option[T]]` · `remember[T, K: Key](key: K, value: T, expiresAfter: Duration) -> Effect[()]` · `claim[K: Key](key: K, expiresAfter: Duration) -> Effect[Claim]` — mechanical dedup for at-least-once senders (a retried command, a resent webhook). See below. |
-| **`Events`** | `emit[E](event: E) -> Effect[()]` — emit an `event` declared by the calling context. Delivery is at most once, and on Workers the emitter waits for it to finish. See below. |
+| **`Events`** | `emit[E](event: E) -> Effect[()]` — emit an `event` declared by the calling context. On Workers each event is sent to every subscriber's queue (at least once for a service emitter, still at most once for an agent), and the emitter does not wait for a subscriber. See below. |
 
 `Fetch` sends a request over the public internet. On Cloudflare that holds even
 when the URL is another Worker on the same account, such as a sibling Bynk
@@ -149,7 +149,7 @@ service api from http {
 
 ### The `Idempotency` capability
 
-`Idempotency` makes at-least-once delivery (a retried command, a resent webhook) safe. It is also the habit to carry into event subscribers: event delivery is at most once today, but claiming `env.eventId` will matter once delivery is durable ([#3898](https://github.com/bynk-lang/bynk/issues/3898)):
+`Idempotency` makes at-least-once delivery (a retried command, a resent webhook) safe. It is also the habit to carry into event subscribers: a Workers event subscriber already runs once per `eventId`, but claiming `env.eventId` is still the habit for the Bundle target and for a duplicate you cause yourself ([#3898](https://github.com/bynk-lang/bynk/issues/3898)):
 check `dedup` for a cached outcome, and on a miss, cache the value you compute with
 `remember` so a later call with the same key gets it back instead of recomputing:
 

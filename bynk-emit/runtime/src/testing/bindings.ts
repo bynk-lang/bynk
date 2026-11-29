@@ -320,6 +320,84 @@ export function makeIntegrationQueue(): QueueProducer & { sent: unknown[] } {
 }
 
 /**
+ * A publisher's producer binding to a subscriber's event queue at the `system` tier (#3898 slice 4b):
+ * it keeps each message it is sent in `sent`, and delivers it, as the platform would, to the
+ * subscriber's real `queue` entry as a one-message batch (`deliver`). A delivery the entry retries
+ * (the subscriber's handler faulted) is logged, not thrown: the publisher has already sent, and the
+ * platform would redeliver. Messages are delivered in the order they were sent, one at a time.
+ */
+export function makeIntegrationEventQueue(
+  queue: string,
+  deliver: (batch: IntegrationEventBatch, exec: IntegrationEventExec) => Promise<void>,
+): QueueProducer & { sent: unknown[] } {
+  const sent: unknown[] = [];
+  let delivered = 0;
+  const one = async (body: unknown): Promise<void> => {
+    const wire: unknown = JSON.parse(JSON.stringify(body));
+    sent.push(wire);
+    let retried = false;
+    const message: IntegrationEventMessage = {
+      id: `bynk-test-message-${++delivered}`,
+      timestamp: new Date(0),
+      attempts: 1,
+      body: wire,
+      ack(): void {},
+      retry(): void {
+        retried = true;
+      },
+    };
+    const batch: IntegrationEventBatch = {
+      queue,
+      messages: [message],
+      ackAll(): void {},
+      retryAll(): void {
+        retried = true;
+      },
+    };
+    const pending: Promise<unknown>[] = [];
+    const exec: IntegrationEventExec = {
+      waitUntil(p: Promise<unknown>): void {
+        pending.push(p);
+      },
+      passThroughOnException(): void {},
+    };
+    await deliver(batch, exec);
+    await Promise.allSettled(pending);
+    if (retried) console.error("EventDelivery retried", queue);
+  };
+  return {
+    sent,
+    async send(body: unknown): Promise<void> {
+      await one(body);
+    },
+    async sendBatch(messages: Iterable<{ body: unknown }>): Promise<void> {
+      for (const m of messages) await one(m.body);
+    },
+  };
+}
+
+export interface IntegrationEventMessage {
+  readonly id: string;
+  readonly timestamp: Date;
+  readonly attempts: number;
+  readonly body: unknown;
+  ack(): void;
+  retry(options?: { delaySeconds: number }): void;
+}
+
+export interface IntegrationEventBatch {
+  readonly queue: string;
+  readonly messages: readonly IntegrationEventMessage[];
+  ackAll(): void;
+  retryAll(): void;
+}
+
+export interface IntegrationEventExec {
+  waitUntil(p: Promise<unknown>): void;
+  passThroughOnException(): void;
+}
+
+/**
  * An in-memory Analytics Engine dataset for multi-Worker integration tests,
  * bound as that participant's `env.ANALYTICS_<NAME>` and fresh per test case,
  * as `makeIntegrationKv` is. It keeps every data point it is given in

@@ -887,6 +887,15 @@ impl DeployLock {
         }
     }
 
+    /// #3898 (4b): whether `worker`'s last successful push in `environment` hosted the Durable
+    /// Object class `class` (recorded with each class's jurisdiction).
+    pub(crate) fn hosted_class(&self, environment: &str, worker: &str, class: &str) -> bool {
+        self.environments
+            .get(environment)
+            .and_then(|env| env.agent_jurisdictions.get(worker))
+            .is_some_and(|classes| classes.contains_key(class))
+    }
+
     /// #3819: whether the ledger holds a record of `worker`'s classes at all, which a push after
     /// `@jurisdiction` writes. A Worker deployed without one was last pushed by an older toolchain.
     pub(crate) fn has_agent_jurisdictions(&self, environment: &str, worker: &str) -> bool {

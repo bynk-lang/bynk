@@ -356,7 +356,7 @@ fn event_driver(
         ident("__bynkDeliverEvent"),
         vec![
             env,
-            str_lit(owner),
+            str_lit(owner.clone()),
             str_lit(queue),
             str_lit(event.name.clone()),
             num_lit(version.to_string()),
@@ -368,12 +368,24 @@ fn event_driver(
             ),
         ],
     );
+    // The owner may not publish at all (the case sends as it would), so it has no producer binding
+    // of its own to give the subscriber its edge key (4b): the subscriber's environment holds it,
+    // as a deployed subscriber's would.
+    let mut body = vec![harness_const()];
+    if let Some(key) = bynk_check::wire_format::edge_key_from(&owner) {
+        body.push(TsStmt::assign(
+            member(member(ident("__h"), env_binding(&test_ns(target))), key),
+            str_lit(crate::LOCAL_CALL_KEY),
+            None,
+        ));
+    }
+    body.push(ret(delivered));
     Some(async_driver(
         crate::emitter::harness_names::event_driver_name(sname),
         vec![
             TsParam::new("payload", Some(driver_param_type(&param.type_ref))),
             TsParam::optional("envelope", Some(any_type())),
         ],
-        vec![harness_const(), ret(delivered)],
+        body,
     ))
 }

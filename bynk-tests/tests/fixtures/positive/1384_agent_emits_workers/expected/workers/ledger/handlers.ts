@@ -7,7 +7,8 @@ import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { __bynkMeasureEvent } from "../../__bynk_runtime/queue_signing.js";
-import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult, __dispatchToEventsFanout } from "../../__bynk_runtime/agent.js";
+import { __bynkSendEventsAfterCommit } from "../../__bynk_runtime/event_send.js";
+import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult } from "../../__bynk_runtime/agent.js";
 
 export interface Bumped {
   readonly amount: number;
@@ -83,7 +84,7 @@ export class Ledger {
       const methodName = url.pathname.slice("/_bynk/agent/".length);
       const { args, deps } = (await request.json()) as { args: unknown[]; deps: unknown };
       const env = this.__env as unknown as globalThis.Record<string, unknown>;
-      const __eventsDeps = { __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => __dispatchToEventsFanout(env.___EVENTS_FANOUT as __DurableObjectNamespace, events) };
+      const __eventsDeps = { __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => __bynkSendEventsAfterCommit(env, events) };
       const result = await (this as unknown as globalThis.Record<string, (...bynkArgs: unknown[]) => unknown>)[methodName](...__decodeAgentArgs(__LedgerWire, methodName, args), { ...((deps ?? {}) as globalThis.Record<string, unknown>), ...__eventsDeps });
       return new globalThis.Response(globalThis.JSON.stringify(__encodeAgentResult(__LedgerWire, methodName, result)), { headers: { "content-type": "application/json" } });
     }

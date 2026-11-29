@@ -8,15 +8,7 @@ compatibility_flags = ["global_fetch_strictly_public", "nodejs_als"]
 name = "LEDGER"
 class_name = "Ledger"
 
-[[durable_objects.bindings]]
-name = "___EVENTS_FANOUT"
-class_name = "__EventsFanout"
-
 [exports.Ledger]
-type = "durable-object"
-storage = "sqlite"
-
-[exports.__EventsFanout]
 type = "durable-object"
 storage = "sqlite"
 
