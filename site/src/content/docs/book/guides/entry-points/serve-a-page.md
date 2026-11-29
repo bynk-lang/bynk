@@ -266,12 +266,14 @@ The same two defaults cover an HTML error page you return with `PageError` or `R
 A page is cached the way a `Raw` body is, and no more. A `GET` page of at most 1 MiB carries a
 weak `ETag`, and a client that sends it back in `If-None-Match` gets a `304` with no body. A
 page carries no `Cache-Control` of its own, so it is not stored by a shared cache unless you opt
-in with `@cache`, which is the only way a response becomes cacheable. An error page carries no
+in with `@cache(maxAge: …, scope: public)`; `@cache` alone is `private`. An error page carries no
 `ETag`.
 
-A weak-`ETag` revalidation can only answer `304` to a client that already holds the body: the
-tag is a hash of the body, so the only way to present a matching tag is to have received that
-body from this route before. It saves the transfer, not the work of building the page.
+A weak-`ETag` revalidation answers `304` only while the page is unchanged: the tag is a hash of the
+body, so a client that sends back the tag it was given gets a `304` until the page changes. It saves
+the transfer, not the work of building the page. The tag is a short hash that anyone able to guess
+the body can compute, not a secret, so it does not make a per-user page private: that is what
+`scope: private` and the credentialed default are for.
 
 ## Test it
 
@@ -286,7 +288,7 @@ suite app.web {
 		expect page.toString().contains("<title>&lt;b&gt;Home&lt;/b&gt;</title>")
 	}
 
-	case "the home route answers a page" {
+	case "the hello route answers a page" {
 		let r <- web.GET("/hello/:name", "world")
 		match r {
 			Page(h) => expect h.toString().contains("Hello, world"),

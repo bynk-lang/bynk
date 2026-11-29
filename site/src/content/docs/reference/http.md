@@ -1607,8 +1607,9 @@ service site from http {
 A page is answered as `Raw` is, with `Raw`'s caching and no more. A `GET` page of at most 1 MiB carries
 the automatic weak `ETag` ([Automatic revalidation](#automatic-revalidation-etag--304)), a `PageError`
 carries none, and neither sets a `Cache-Control`, so a page without [`@cache`](#declared-freshness-cache)
-is not stored by a shared cache. The `ETag` is a hash of the body, so a weak-`ETag` revalidation can only
-`304` a body the caller already holds. An HTML response gets the [framing and referrer headers](#html-responses)
+is not stored by a shared cache. The `ETag` is a hash of the body, so a revalidation is answered `304` only
+while the page is unchanged, and the handler still runs; the tag is a guessable short hash, not a secret, so
+it does not make a per-user page private. An HTML response gets the [framing and referrer headers](#html-responses)
 whatever built it.
 
 A test matches a page by its markup: `expect r is Page(_)`, or `Page(h) => … h.toString()`, and a `PageError`
