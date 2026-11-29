@@ -135,6 +135,12 @@ fn upstream(seen: Seen) -> u16 {
                         "content-type: text/plain\r\ncache-control: public, max-age=60\r\nset-cookie: cart=1; Path=/v1; Domain=example.org; HttpOnly\r\nset-cookie: __Host-s=1; Path=/; Secure\r\n".into(),
                         "cookie".into(),
                     ),
+                    // #4669: a cookie named like the proxy's own session, `__Host-sid`, with its prefix set aside, and one that isn't.
+                    "/v1/owned" => (
+                        "200 OK",
+                        "content-type: text/plain\r\nset-cookie: sid=evil; Path=/v1\r\nset-cookie: kept=1; Path=/v1\r\n".into(),
+                        "owned".into(),
+                    ),
                     "/v1/loc" => ("302 Found", "location: /v1/y?a=1#f\r\n".into(), String::new()),
                     "/v1/prefix" => ("302 Found", "location: /v1beta/x\r\n".into(), String::new()),
                     "/echo" => (
@@ -294,6 +300,8 @@ type UserId = String where NonEmpty
 
 actor User {{ auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }}
 
+actor Member {{ auth = SignedCookie(secret = \"SESSION_KEY\", ttl = 1.hour, cookie = \"__Host-sid\"), identity = UserId }}
+
 capability Pages = Upstream @origin(\"http://127.0.0.1:{upstream}\") @timeout(2.seconds)
 
 capability Shop = Upstream @origin(\"http://127.0.0.1:{upstream}\") @timeout(2.seconds) @responseCookies(true)
@@ -399,6 +407,16 @@ fn answers(f: &mut Vec<String>, port: u16, up: u16) {
                 && a.header("set-cookie").as_deref() == Some("cart=1; HttpOnly; Path=/shop")
                 && !a.head.contains("__Host-")
                 && !a.head.to_ascii_lowercase().contains("domain=")
+        },
+    );
+    check(
+        f,
+        "§8 Set-Cookie scoping (#4669): an upstream cookie named like the proxy's own session is dropped; another is kept",
+        send(port, "GET", "/shop/owned", none, ""),
+        &|a| {
+            a.status == 200
+                && a.header("set-cookie").as_deref() == Some("kept=1; Path=/shop")
+                && !a.head.contains("sid=")
         },
     );
     check(

@@ -6,6 +6,9 @@ type UserId = String where NonEmpty
 
 actor User { auth = Bearer(secret = "AUTH_SECRET"), identity = UserId }
 
+--- #4669: the proxy's own session cookie, `__Host-sid`, which an upstream's `Set-Cookie` never replaces.
+actor Member { auth = SignedCookie(secret = "SESSION_KEY", ttl = 1.hour, cookie = "__Host-sid"), identity = UserId }
+
 --- The blog: its cookies are its own, so none reaches the proxy.
 capability Pages = Upstream @origin("https://upstream.example")
 

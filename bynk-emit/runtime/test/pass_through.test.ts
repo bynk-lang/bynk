@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   applyPassThroughSecurity,
+  collidesWithOwnCookie,
   forwarded,
   forwardedOf,
   inboundRequest,
@@ -576,6 +577,47 @@ test("§8 Set-Cookie scoping: a cookie without a usable Path takes RFC 6265's de
   ]);
   assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/a/b", "/v1/a/b", ["d=4"]), ["d=4; Path=/blog/a"], "the sent path up to its last `/`");
   assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/a", "/elsewhere", ["e=5"]), [], "a default path the mapping can't reverse is dropped");
+});
+
+test("§8 Set-Cookie scoping (#4669): an upstream cookie named like one of the proxy's own is dropped, the log naming no value", async () => {
+  const warned: string[] = [];
+  const original = console.warn;
+  console.warn = (m: string) => warned.push(m);
+  let got: string[];
+  try {
+    const headers = new Headers();
+    for (const c of ["session=evil; Path=/", "__Host-session=evil; Path=/; Secure", "__SECURE-session=evil; Path=/; Secure", "theirs=1; Path=/"]) headers.append("set-cookie", c);
+    const f = await answered("/*path", "/x", "/x", new Response("ok", { headers }), { responseCookies: true, ownCookies: ["session"] });
+    got = passThroughResponse({ tag: "Forward", response: f }, new Request("https://proxy.example/"), {}).headers.getSetCookie();
+  } finally {
+    console.warn = original;
+  }
+  assert.deepEqual(got, ["theirs=1; Path=/"], "a cookie of another name is kept");
+  assert.equal(warned.length, 3);
+  assert.ok(warned.every((w) => !w.includes("evil") && !w.includes("session")), warned.join("\n"));
+});
+
+test("§8 Set-Cookie scoping (#4669): names collide as a browser compares them, a __Host- or __Secure- prefix set aside in any case", () => {
+  assert.equal(collidesWithOwnCookie("sid=1; Path=/", ["sid"]), true);
+  assert.equal(collidesWithOwnCookie("__Host-sid=1", ["sid"]), true);
+  assert.equal(collidesWithOwnCookie("__host-sid=1", ["__Host-sid"]), true);
+  assert.equal(collidesWithOwnCookie("sid=1", ["__Secure-sid"]), true);
+  assert.equal(collidesWithOwnCookie("SID=1", ["sid"]), false, "a cookie name is case-sensitive");
+  assert.equal(collidesWithOwnCookie("sidx=1", ["sid"]), false);
+  assert.equal(collidesWithOwnCookie("sid=1", []), false);
+});
+
+test("§8 Set-Cookie scoping (#4669): a nameless upstream cookie, which a browser sends back as its bare value, is always dropped", async () => {
+  assert.equal(collidesWithOwnCookie("=session=evil; Path=/", ["session"]), true, "read back as `session=evil`");
+  assert.equal(collidesWithOwnCookie("session; Path=/", ["session"]), true, "no `=`: an empty name, the value `session`");
+  assert.equal(collidesWithOwnCookie(" =x=1", []), true, "whatever the proxy owns");
+  const got = await cookiesPassed("/*path", "/x", "/x", ["=session=evil; Path=/", "theirs=1; Path=/"]);
+  assert.deepEqual(got, ["theirs=1; Path=/"]);
+});
+
+test("§8 Set-Cookie scoping (#4669): a __HOST- prefix is a __Host- one, so it is dropped under a non-root mount", async () => {
+  assert.deepEqual(await cookiesPassed("/blog/*path", "/blog/x", "/x", ["__HOST-s=1; Path=/; Secure"]), []);
+  assert.deepEqual(await cookiesPassed("/*path", "/x", "/x", ["__HOST-s=1; Path=/; Secure"]), ["__HOST-s=1; Secure; Path=/"]);
 });
 
 test("§8 Set-Cookie scoping: a cookie is dropped when the mapping can't be reversed, and the log names no value", async () => {

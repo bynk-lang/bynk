@@ -560,9 +560,10 @@ pub fn new_call_ts_expr(ns: &str, class: &str, args: Vec<bynk_ts::TsExpr>) -> by
 fn upstream_provider_args(
     inst: &bynk_check::symbols::DerivedInstance,
     workers: bool,
+    own_cookies: &[String],
 ) -> Vec<bynk_ts::TsExpr> {
     vec![
-        upstream_config(inst, workers),
+        upstream_config(inst, workers, own_cookies),
         bynk_ts::TsExpr::Ident("__upstreamForward".to_string()),
     ]
 }
@@ -571,10 +572,13 @@ fn upstream_provider_args(
 /// timeout defaulting to 30 seconds); `forwardHeaders`, the credential headers it forwards, and
 /// `forwardedFor` (D14); `propagateTrace` (D18); `responseCookies` (D14, D16). `clientIpHeader` is where the platform reports
 /// the client's address, `cf-connecting-ip` on Workers, which the edge sets and a client can't;
-/// elsewhere there is none, and no `X-Forwarded-For` is sent.
+/// elsewhere there is none, and no `X-Forwarded-For` is sent. `ownCookies` (#4669) names the
+/// cookies the proxy sets itself ([`owned_cookie_names`]), which an upstream's never replaces; it
+/// is left out when there are none.
 pub(crate) fn upstream_config(
     inst: &bynk_check::symbols::DerivedInstance,
     workers: bool,
+    own_cookies: &[String],
 ) -> bynk_ts::TsExpr {
     use bynk_check::firstparty as fp;
     use bynk_ts::{TsExpr, TsLit};
@@ -620,7 +624,29 @@ pub(crate) fn upstream_config(
     if workers {
         entries.push(("clientIpHeader".to_string(), str_("cf-connecting-ip")));
     }
+    if !own_cookies.is_empty() {
+        entries.push((
+            "ownCookies".to_string(),
+            TsExpr::Array {
+                items: own_cookies.iter().map(|c| str_(c)).collect(),
+                multiline: false,
+            },
+        ));
+    }
     TsExpr::object(entries)
+}
+
+/// #4669: the cookies the program's Workers set themselves, every `SignedCookie` actor's (a sum's
+/// cookie arm among them, since a sum's members are actors of their own), sorted and without
+/// repeats. An upstream's `Set-Cookie` of one of these names is dropped, so it never replaces a
+/// visitor's session. The whole program's are taken, not one Worker's: Workers may share a host.
+pub(crate) fn owned_cookie_names(unit_tables: &HashMap<String, UnitTable>) -> Vec<String> {
+    let names: BTreeSet<String> = unit_tables
+        .values()
+        .flat_map(|t| t.actors.values())
+        .filter_map(|a| bynk_check::actors::signed_cookie_seam_of(a, None).map(|s| s.cookie))
+        .collect();
+    names.into_iter().collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -679,7 +705,7 @@ pub fn instantiate_provider_ts_expr(
         if inst.base_unit == bynk_check::firstparty::BYNK_UNIT && inst.base_cap == "Upstream" {
             let workers = matches!(namespaces, ProviderNamespaces::Workers { .. });
             if let bynk_ts::TsExpr::New { args, .. } = &mut expr {
-                *args = upstream_provider_args(inst, workers);
+                *args = upstream_provider_args(inst, workers, &owned_cookie_names(unit_tables));
             }
             return expr;
         }
