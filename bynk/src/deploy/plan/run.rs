@@ -18,6 +18,7 @@ use crate::deploy::apply::LedgerWriter;
 use crate::deploy::apply::PlanApply;
 use crate::deploy::apply::apply_plan;
 use crate::deploy::apply::prune_plan;
+use crate::deploy::cancel_manifest;
 use crate::deploy::config::Resources;
 use crate::deploy::config::deployed_worker_name;
 use crate::deploy::config::project_resources;
@@ -344,12 +345,23 @@ fn deploy(
     let Some((build_dir, _scratch)) = build_dir_for(project_root, opts.dry_run) else {
         return Err(ExitCode::FAILURE.into());
     };
+    // #4671: a cancel the manifest no longer asks for is built from the move's record.
+    let rebuilt = cancel_manifest::reconstruct(
+        project_root,
+        &read_lock(&project_root.join(LOCK_FILE)).unwrap_or_default(),
+        opts,
+    );
+    let manifest = rebuilt.as_ref().map(|r| r.text.as_str());
+    if let Some(rebuilt) = &rebuilt {
+        colour::eprint(&rebuilt.note);
+    }
     let Some(model) = workers::compile_built(
         project_root,
         &build_dir,
         workers::Build::new(true, opts.dry_run)
             .no_install(opts.no_install)
-            .environment(&opts.environment),
+            .environment(&opts.environment)
+            .manifest(manifest.map(str::to_string)),
         bynk_driver::progress::terminal_sink(),
     ) else {
         return Err(ExitCode::FAILURE.into());
@@ -377,7 +389,17 @@ fn deploy(
             &e,
         )));
     }
-    let (graph, groups) = (service_graph(&resources), GroupNames::of(project_root));
+    if let Some(rebuilt) = &rebuilt {
+        let refused = cancel_manifest::mismatched(&rebuilt.moves, &resources);
+        if let Some(entry) = refused.into_iter().next() {
+            emsg!("bynk: error: {}", entry.line());
+            return Err(Stop::refused(entry));
+        }
+    }
+    let (graph, groups) = (
+        service_graph(&resources),
+        GroupNames::of_manifest(project_root, manifest),
+    );
     // Read before the plan: a malformed `--secrets-file` is the user's typo, and
     // it should surface as one now rather than as a missing-secret failure
     // partway through a run that has already pushed a Worker.
@@ -531,7 +553,12 @@ fn deploy(
     if opts.dry_run {
         return Ok(());
     }
-    build_move_variants(project_root, &build_dir, opts, &placed, &lock, &resources)?;
+    build_move_variants(
+        (project_root, &build_dir, manifest),
+        opts,
+        &placed,
+        (&lock, &resources),
+    )?;
     if let Some(refusal) = recreate {
         emsg!("bynk: error: {refusal}");
         return Err(ExitCode::FAILURE.into());
@@ -744,12 +771,13 @@ fn note_cancel(
 /// #3565 (slice 4b): a run that moves agents builds their phase variants beside each Worker's own
 /// files, which stay byte-identical to the plan's build.
 fn build_move_variants(
-    project_root: &Path,
-    build_dir: &Path,
+    (project_root, build_dir, manifest): (&Path, &Path, Option<&str>),
     opts: &DeployOptions,
     placed: &Option<crate::deploy::agent_move::Placed>,
-    lock: &crate::deploy::ledger::DeployLock,
-    resources: &BTreeMap<String, Resources>,
+    (lock, resources): (
+        &crate::deploy::ledger::DeployLock,
+        &BTreeMap<String, Resources>,
+    ),
 ) -> Result<(), Stop> {
     let Some(placed) = placed else {
         return Ok(());
@@ -766,6 +794,7 @@ fn build_move_variants(
         workers::Build::new(true, false)
             .no_install(opts.no_install)
             .environment(&opts.environment)
+            .manifest(manifest.map(str::to_string))
             .moves(variants),
         bynk_driver::progress::terminal_sink(),
     )

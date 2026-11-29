@@ -1779,7 +1779,7 @@ bynk deploy       # ✓ from the checkout that holds the move's record",
     },
     Explain {
         code: "bynk.deploy.move_open",
-        blurb: "An agent move is under way in this environment, and this run cannot finish it: `bynk.toml` no longer puts a moving context on its receiver, a new `--move-agent` move shares a Worker script with it, or a Worker of the move would set a secret, a deployment the move could not tell from someone else's. A move under way resumes on a plain `bynk deploy` with the manifest it started with. Put `bynk.toml` back, finish the move, then make the change.",
+        blurb: "An agent move is under way in this environment, and this run cannot finish it: `bynk.toml` no longer puts a moving context on its receiver, a new `--move-agent` move shares a Worker script with it, or a Worker of the move would set a secret, a deployment the move could not tell from someone else's. A move under way resumes on a plain `bynk deploy` with the manifest it started with. Put `bynk.toml` back, finish the move, then make the change. A `--cancel-move` does not need the manifest: it is built from the move's record.",
         example: "bynk deploy   # with `shop.orders` no longer in `core`\n\
 bynk: error: bynk.deploy.move_open: …\n\
 \n\

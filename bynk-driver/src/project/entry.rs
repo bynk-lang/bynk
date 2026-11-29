@@ -178,7 +178,13 @@ pub(super) fn sources_to_discovered(
     trees: &[(PathBuf, PathBuf)],
 ) -> (Overlay, Option<Discovered>) {
     let mut buckets: Vec<Vec<PathBuf>> = vec![Vec::new(); trees.len()];
-    let mut keys: Vec<PathBuf> = sources.keys().cloned().collect();
+    // #4671: a `bynk.toml` entry is the manifest's text, which every manifest read of the build
+    // finds through the overlay; it is not a source to discover.
+    let mut keys: Vec<PathBuf> = sources
+        .keys()
+        .filter(|p| p.file_name().is_none_or(|name| name != "bynk.toml"))
+        .cloned()
+        .collect();
     keys.sort();
     for p in keys {
         let idx = trees
