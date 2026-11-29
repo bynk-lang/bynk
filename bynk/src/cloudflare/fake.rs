@@ -75,8 +75,16 @@ impl CloudflareApi for Recording {
         self.rest(Op::QueueCreate { name }).map(drop)
     }
 
-    fn event_queue_create(&self, name: &str) -> Result<(), CloudflareError> {
-        self.rest(Op::EventQueueCreate { name }).map(drop)
+    fn event_queue_create(
+        &self,
+        name: &str,
+        retention_seconds: u64,
+    ) -> Result<(), CloudflareError> {
+        self.rest(Op::EventQueueCreate {
+            name,
+            retention_seconds,
+        })
+        .map(drop)
     }
 
     /// Logged as the `queues info` it replaced. A reply of `Ok` finds the queue (with the reply

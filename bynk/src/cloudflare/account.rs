@@ -197,9 +197,16 @@ impl CloudflareApi for Account<'_> {
             .map(drop)
     }
 
-    fn event_queue_create(&self, name: &str) -> Result<(), CloudflareError> {
-        self.send(Purpose::Queues, &rest::queues::create_event_queue(name))
-            .map(drop)
+    fn event_queue_create(
+        &self,
+        name: &str,
+        retention_seconds: u64,
+    ) -> Result<(), CloudflareError> {
+        self.send(
+            Purpose::Queues,
+            &rest::queues::create_event_queue(name, retention_seconds),
+        )
+        .map(drop)
     }
 
     /// Every page until the exact name turns up, to `total_pages` (or while full), never past

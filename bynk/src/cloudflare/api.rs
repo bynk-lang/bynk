@@ -19,8 +19,9 @@ pub(crate) trait CloudflareApi {
     /// Create the queue `name` (REST, `POST /queues`).
     fn queue_create(&self, name: &str) -> Result<(), CloudflareError>;
     /// #3898 (3c): create the event queue (or event dead-letter queue) `name` with event
-    /// delivery's 14-day message retention (REST, `POST /queues` with `settings`).
-    fn event_queue_create(&self, name: &str) -> Result<(), CloudflareError>;
+    /// delivery's message retention of `retention_seconds` (REST, `POST /queues` with `settings`).
+    fn event_queue_create(&self, name: &str, retention_seconds: u64)
+    -> Result<(), CloudflareError>;
     /// The id of the account's queue named exactly `name`, if it has one (REST, `GET /queues`,
     /// every page read: the reference has no lookup by name).
     fn queue_find(&self, name: &str) -> Result<Option<String>, CloudflareError>;
@@ -217,6 +218,7 @@ pub(crate) enum Op<'a> {
     #[cfg(test)]
     EventQueueCreate {
         name: &'a str,
+        retention_seconds: u64,
     },
     #[cfg(test)]
     QueueInfo {
@@ -326,12 +328,15 @@ impl Op<'_> {
             #[cfg(test)]
             Op::QueueCreate { name } => words(&["queues", "create", name]),
             #[cfg(test)]
-            Op::EventQueueCreate { name } => words(&[
+            Op::EventQueueCreate {
+                name,
+                retention_seconds,
+            } => words(&[
                 "queues",
                 "create",
                 name,
                 "--message-retention-period-secs",
-                "1209600",
+                &retention_seconds.to_string(),
             ]),
             #[cfg(test)]
             Op::QueueInfo { name } => words(&["queues", "info", name]),

@@ -207,7 +207,8 @@ another environment.
 
 Each service that subscribes to an event (`from Events(E)`) has its own queue,
 and a dead-letter queue beside it. `bynk deploy` creates both before the push,
-with a 14-day message retention, and the plan shows them as event delivery's:
+with a 14-day message retention (1 day on Workers Free, which allows no more),
+and the plan shows them as event delivery's:
 
 ```text
 event queue create bynk-dl-shop-ledger-onplaced-e91037e4 (event dead letters)
@@ -217,7 +218,8 @@ event queue create bynk-ev-shop-ledger-onplaced-e91037e4 (event delivery)
 You never name these queues: their names are reserved, so one already on the
 account is Bynk's and is adopted. Each environment has its own pair. An
 orphaned event queue is deleted only by `bynk deploy --prune --force`, because
-it may still hold events that haven't been delivered.
+it may still hold events that haven't been delivered: deleting drops any
+queued events, and Cloudflare doesn't refuse it.
 
 Cloudflare deletes a queue's messages without warning, so before it deletes an
 orphaned event queue Bynk reads that queue's backlog for the last 30 minutes
@@ -230,12 +232,22 @@ Analytics: Read". Wait for the queue to drain and deploy again, or add
 
 On Workers Free, Cloudflare's Queues allowance of 10,000 operations a day caps
 event delivery at about 3,300 deliveries a day. Past it, sends fail and
-deliveries wait for 00:00 UTC, and an event queue's 24-hour retention on Free
-may then drop events. Production event workloads need Workers Paid. The plan
-and `bynk doctor` say so for every project with subscribers, since Bynk doesn't
-read your account's plan. Workers Free may also refuse the 14-day retention an
-event queue is created with, and then the deploy fails with Cloudflare's
-message.
+deliveries wait for 00:00 UTC. Free also keeps undelivered events for 1 day at
+most (14 days on paid plans), so an event that waits longer is lost.
+Production event workloads need Workers Paid. The plan and `bynk doctor` say
+so for every project with subscribers, since Bynk doesn't read your account's
+plan. When Workers Free refuses the 14-day retention, the deploy creates the
+event queue with 1 day instead and says so:
+
+```text
+bynk: note: Workers Free keeps undelivered events for 1 day at most (14 days on paid plans)
+```
+
+A queue's retention is fixed when the queue is made: Bynk never changes it
+afterwards. So a queue made on Workers Free keeps its 1 day after the account
+moves to Workers Paid, and each later deploy says so. To get 14 days, let the
+queue drain, delete it on Cloudflare, and deploy again: the deploy makes it
+anew, with 14 days.
 
 ### Durable Objects
 
