@@ -8,6 +8,10 @@ compatibility_flags = ["global_fetch_strictly_public", "nodejs_als"]
 binding = "EV_LISTENER"
 service = "ev-listener"
 
+[[queues.producers]]
+binding = "__BYNK_EVQ_BYNK_EV_EV_LISTENER_ONPING_320D11DE"
+queue = "bynk-ev-ev-listener-onping-320d11de"
+
 [[durable_objects.bindings]]
 name = "___EVENTS_FANOUT"
 class_name = "__EventsFanout"

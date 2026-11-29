@@ -19,6 +19,12 @@ pub(crate) struct DeclaredBindings {
     /// #3899: the Workers of the signed consumers this Worker's queue producers send to: an edge
     /// whose key signs the messages, though no Service Binding joins the two.
     pub(crate) signs_queue_to: Vec<String>,
+    /// #3898 (4a): each event queue this Worker's producers send to, with the Worker of the
+    /// subscriber that consumes it, in queue order.
+    pub(crate) event_sends: Vec<EventSend>,
+    /// #3898: whether this Worker still delivers its events through the fan-out Durable Object (the
+    /// legacy path), rather than by sending to the subscribers' queues.
+    pub(crate) fans_out: bool,
     pub(crate) needs_kv: bool,
     pub(crate) kv_instances: Vec<String>,
     pub(crate) r2_buckets: Vec<R2Decl>,
@@ -36,6 +42,15 @@ pub(crate) struct DeclaredBindings {
     /// none). Declares no binding resource: a class is in the config's `exports`, and a
     /// jurisdiction is a property of the id, not of the config.
     pub(crate) agent_jurisdictions: BTreeMap<String, Option<String>>,
+}
+
+/// #3898 (4a): one event queue a publisher's Worker sends to, and the Worker whose subscribing
+/// service consumes it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct EventSend {
+    pub(crate) subscriber: String,
+    /// The queue's `default` name (`bynk-ev-…`), as the producer binding names it.
+    pub(crate) queue: String,
 }
 
 /// What the Worker in directory `dir` declares, from its `bindings`
@@ -84,6 +99,16 @@ pub(crate) fn declared_bindings(
                     .extend(signs_to.iter().map(|context| layout.dir(context)));
             }
             BindingSource::QueueDeadLetter { queue } => out.producer_queues.push(queue.clone()),
+            // #3898 (4a): the event queue is created before the push, and the publisher holds an
+            // edge key with the subscriber's Worker, which signs the messages sent to it.
+            BindingSource::EventQueueProducer { queue, signs_to } => {
+                out.producer_queues.push(queue.clone());
+                out.signs_queue_to.push(layout.dir(signs_to));
+                out.event_sends.push(EventSend {
+                    subscriber: layout.dir(signs_to),
+                    queue: queue.clone(),
+                });
+            }
             BindingSource::AnalyticsDataset { .. } => out.analytics_datasets.push(AnalyticsDecl {
                 name: names::analytics_dataset_name(dir, &name),
                 binding: name,
@@ -180,7 +205,8 @@ pub(crate) fn declared_bindings(
             }
             // The events fan-out is a Durable Object the config's `exports` declares, and a
             // singleton is a plain table with nothing to create or link.
-            BindingSource::Singleton { .. } | BindingSource::EventsFanout { .. } => {}
+            BindingSource::EventsFanout { .. } => out.fans_out = true,
+            BindingSource::Singleton { .. } => {}
         }
     }
     // A Worker calling itself is no edge (ADR 0874 D7).
@@ -191,6 +217,8 @@ pub(crate) fn declared_bindings(
     out.producer_queues.dedup();
     out.signs_queue_to.sort();
     out.signs_queue_to.dedup();
+    out.event_sends.sort();
+    out.event_sends.dedup();
     out.kv_instances.sort();
     out.r2_buckets.sort_by(|a, b| a.binding.cmp(&b.binding));
     out.vectorize_indexes
@@ -643,6 +671,8 @@ mod tests {
             got,
             DeclaredBindings {
                 agent_jurisdictions: BTreeMap::from([("Counter".to_string(), None)]),
+                // The fan-out declares no resource, but marks the Worker as on the legacy path.
+                fans_out: true,
                 ..DeclaredBindings::default()
             }
         );
@@ -665,5 +695,47 @@ mod tests {
             got.agent_jurisdictions,
             BTreeMap::from([("Learner".to_string(), Some("eu".to_string()))])
         );
+    }
+
+    /// #3898 (4a): an event producer binding declares its queue, the edge key to the subscriber's
+    /// Worker and the queue it sends there; the fan-out is what marks a publisher as still on the
+    /// legacy path.
+    #[test]
+    fn an_event_producer_binding_declares_its_queue_edge_key_and_send() {
+        let producer = binding(
+            "__BYNK_EVQ_BYNK_EV_X",
+            BindingSource::EventQueueProducer {
+                queue: "bynk-ev-x".into(),
+                signs_to: "ledger".into(),
+            },
+        );
+        let by_queue = declared("shop", std::slice::from_ref(&producer));
+        assert!(!by_queue.fans_out);
+        assert_eq!(by_queue.producer_queues, ["bynk-ev-x"]);
+        assert_eq!(by_queue.signs_queue_to, ["ledger"]);
+        assert!(
+            by_queue.binds_to.is_empty(),
+            "no Service Binding orders the deploy"
+        );
+        assert_eq!(
+            by_queue.event_sends,
+            [EventSend {
+                subscriber: "ledger".into(),
+                queue: "bynk-ev-x".into()
+            }]
+        );
+        let legacy = declared(
+            "shop",
+            &[
+                producer,
+                binding(
+                    "EVENTS_FANOUT",
+                    BindingSource::EventsFanout {
+                        class_name: "Fanout".into(),
+                    },
+                ),
+            ],
+        );
+        assert!(legacy.fans_out);
     }
 }

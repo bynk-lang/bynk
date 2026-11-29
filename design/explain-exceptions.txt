@@ -49,6 +49,7 @@ bynk.deploy.contracts_manifest_unreadable: needs the network, git, a registry, l
 bynk.deploy.dependency_not_deployed: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example
 bynk.deploy.email_claim_refused: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example
 bynk.deploy.env_passthrough_conflict: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example
+bynk.deploy.event_subscriber_not_ready: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example
 bynk.deploy.ledger_unreadable: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example
 bynk.deploy.preflight_failed: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example
 bynk.deploy.no_workers_built: needs the network, git, a registry, lockfile state or a live deployment: not expressible as a compiled example

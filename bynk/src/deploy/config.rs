@@ -328,6 +328,16 @@ pub(crate) struct Resources {
     /// directory. Each is an edge key's other end ([`secrets::project_edges`]), though no Service
     /// Binding joins them, so it never orders the deploy.
     pub(crate) signs_queue_to: Vec<String>,
+    /// #3898 (4a): each event queue this Worker sends to, with the Worker whose service consumes
+    /// it, in queue order. Empty for a Worker that publishes nothing.
+    pub(crate) event_sends: Vec<declared::EventSend>,
+    /// #3898 (4a): whether the Worker still delivers its events through the fan-out Durable Object.
+    /// The cut-over (4b) ends it; until then it is the legacy path, which needs no subscriber
+    /// consumer to be deployed first.
+    pub(crate) fans_out: bool,
+    /// #3898 (4a): the event queues the Worker consumes (a `from Events` service's), by `default`
+    /// name, so a publisher sending to one can rely on its messages being taken.
+    pub(crate) consumed_event_queues: BTreeSet<String>,
     /// #1796: the Durable Object classes the config declares in `exports`
     /// (each agent, plus the events fan-out class), in class-name order.
     /// **Advisory** — Cloudflare reconciles the declared set against the
@@ -510,6 +520,9 @@ impl Default for Resources {
             producer_queues: Vec::new(),
             event_queues: Vec::new(),
             signs_queue_to: Vec::new(),
+            event_sends: Vec::new(),
+            fans_out: false,
+            consumed_event_queues: BTreeSet::new(),
             durable_objects: Vec::new(),
             renamed_durable_objects: Vec::new(),
             deleted_durable_objects: Vec::new(),
@@ -679,6 +692,11 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
     // rather than an emitter detail deploy happens to inherit.
     queues.sort();
     queues.dedup();
+    let consumed_event_queues: BTreeSet<String> = queues
+        .iter()
+        .filter(|name| bynk_project::environment::reserved_queue_prefix(name).is_some())
+        .cloned()
+        .collect();
     let event_queues = take_event_queues(&mut queues, &mut producer_queues);
     // A `BTreeMap`, so already in class-name order. A live class always has
     // a backend: Wrangler's schema requires `storage` unless `state` is a
@@ -729,6 +747,9 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
         producer_queues,
         event_queues,
         signs_queue_to: declared.signs_queue_to,
+        event_sends: declared.event_sends,
+        fans_out: declared.fans_out,
+        consumed_event_queues,
         durable_objects,
         renamed_durable_objects,
         deleted_durable_objects,
@@ -1888,6 +1909,7 @@ max_batch_size = 10
                 | BindingSource::RateLimitInstance { .. }
                 | BindingSource::QueueProducer { .. }
                 | BindingSource::QueueDeadLetter { .. }
+                | BindingSource::EventQueueProducer { .. }
                 | BindingSource::AnalyticsDataset { .. }
                 | BindingSource::D1Database { .. }
                 | BindingSource::StoredSecret { .. }
@@ -2259,6 +2281,8 @@ dead_letter_queue = "outbound-email-dlq"
         let declared = parse_with("event-queues", &config, "shop", &[]);
         assert_eq!(declared.queues, names(&["jobs"]));
         assert!(declared.producer_queues.is_empty());
+        // #3898 (4a): the consumed event queue, and only it (the dead-letter queue is sent to).
+        assert_eq!(declared.consumed_event_queues, BTreeSet::from([ev.clone()]));
         let mut both = vec![ev.clone(), dl.clone()];
         both.sort();
         assert_eq!(declared.event_queues, both);

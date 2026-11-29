@@ -148,6 +148,43 @@ pub(crate) fn absent_dependencies_refusal(
     )
 }
 
+/// #3898 (4a): the refusal of a `--context` deploy of a publisher that sends its events to its
+/// subscribers' queues while a subscriber has no consumer. Pure, so the wording is goldened.
+pub(crate) fn event_subscribers_not_ready_refusal(
+    environment: &str,
+    worker: &str,
+    unready: &[String],
+) -> String {
+    format!(
+        "bynk: error: `{}` sends its events to the queues of {}, which {} no recorded consumer in this environment.\n  An event sent before its consumer exists is deleted when the queue's retention ends (14 days on Workers Paid, 24 hours on Workers Free), without trace.\n  Deploy the subscribers first, or the whole project (`{}`); `--force` sends anyway.\n",
+        deployed_worker_name(environment, worker),
+        unready
+            .iter()
+            .map(|a| format!("`{}`", deployed_worker_name(environment, a)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        if unready.len() == 1 { "has" } else { "have" },
+        deploy_command(environment)
+    )
+}
+
+/// #3898 (4a): what `--force` prints in its place.
+pub(crate) fn event_subscribers_forced_note(
+    environment: &str,
+    worker: &str,
+    unready: &[String],
+) -> String {
+    format!(
+        "bynk: warning: `{}` sends events to {} with no recorded consumer (`--force`). Deploy them within the queue's retention (14 days on Workers Paid, 24 hours on Workers Free) or the messages are deleted.\n",
+        deployed_worker_name(environment, worker),
+        unready
+            .iter()
+            .map(|a| format!("`{}`", deployed_worker_name(environment, a)))
+            .collect::<Vec<_>>()
+            .join(", "),
+    )
+}
+
 /// What the run did **not** get to, once a context failed. `rest` is the order
 /// *beyond* the failure, so the last context failing reports nothing — there was
 /// nothing left to withhold, and the failure itself has already been named.

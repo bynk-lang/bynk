@@ -23,6 +23,8 @@ function __buildHarness() {
   env___ns_shop_order.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_shop_order.BYNK_CALL_TO_SHOP__AUDIT = "bynk-local-call-key";
   env___ns_shop_order.SHOP_AUDIT = { fetch: (req: globalThis.Request) => worker___ns_shop_audit.fetch(req, env___ns_shop_audit) } as __ServiceBinding;
+  env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_AUDIT_ONPLACED_C9FCFE00 = __makeIntegrationQueue();
+  env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_AUDIT_ONTALLIED_E20D56F3 = __makeIntegrationQueue();
   env___ns_shop_order.TALLY = __makeIntegrationDoNamespace(__ns_shop_order.Tally, env___ns_shop_order);
   env___ns_shop_order.___EVENTS_FANOUT = __makeIntegrationDoNamespace(fanout___ns_shop_order.__EventsFanout, env___ns_shop_order);
   env___ns_shop_ledger.__bynkClock = __bynkClock;

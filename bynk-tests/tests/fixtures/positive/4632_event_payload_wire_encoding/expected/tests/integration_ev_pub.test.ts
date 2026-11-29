@@ -23,6 +23,12 @@ function __buildHarness() {
   env___ns_ev_pub.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_ev_pub.BYNK_CALL_TO_EV__SUB = "bynk-local-call-key";
   env___ns_ev_pub.EV_SUB = { fetch: (req: globalThis.Request) => worker___ns_ev_sub.fetch(req, env___ns_ev_sub) } as __ServiceBinding;
+  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONBYTES_989A6D62 = __makeIntegrationQueue();
+  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONDECIMAL_169D22DC = __makeIntegrationQueue();
+  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONMAP_DA3176C8 = __makeIntegrationQueue();
+  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONOPTION_E7185EBF = __makeIntegrationQueue();
+  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONPLAIN_8D94D45B = __makeIntegrationQueue();
+  env___ns_ev_pub.__BYNK_EVQ_BYNK_EV_EV_SUB_ONSET_79462526 = __makeIntegrationQueue();
   env___ns_ev_pub.___EVENTS_FANOUT = __makeIntegrationDoNamespace(fanout___ns_ev_pub.__EventsFanout, env___ns_ev_pub);
   env___ns_ev_ledger.__bynkClock = __bynkClock;
   env___ns_ev_ledger.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";

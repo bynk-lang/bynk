@@ -4066,6 +4066,207 @@ fn a_kept_worker_that_stops_consuming_a_queue_is_planned_to_detach_first() {
     assert!(plan.contexts[0].consumer_detaches.is_empty());
 }
 
+// #3898 (4a): the cut-over's refusal. A publisher that sends by queue (no fan-out) must not be
+// deployed on its own while a subscriber has no recorded consumer for the queue it sends to.
+fn queue_publisher(sends: &[(&str, &str)]) -> Resources {
+    Resources {
+        event_sends: sends
+            .iter()
+            .map(|(subscriber, queue)| crate::deploy::declared::EventSend {
+                subscriber: subscriber.to_string(),
+                queue: queue.to_string(),
+            })
+            .collect(),
+        fans_out: false,
+        ..Resources::default()
+    }
+}
+
+fn consumed(queues: &[&str]) -> BTreeSet<String> {
+    queues.iter().map(|q| q.to_string()).collect()
+}
+
+#[test]
+fn a_queue_publisher_alone_is_refused_while_a_subscriber_has_no_consumer() {
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let unready = gates::unready_event_subscribers(
+        "shop",
+        &["shop".to_string()],
+        &resources,
+        &DeployLock::default(),
+        "default",
+    );
+    assert_eq!(unready, ["ledger"]);
+    let text = event_subscribers_not_ready_refusal("default", "shop", &unready);
+    assert!(text.contains("`shop` sends its events to the queues of `ledger`"));
+    assert!(text.contains("24 hours on Workers Free") && text.contains("`--force`"));
+}
+
+#[test]
+fn a_recorded_consumer_a_fan_out_publisher_and_a_whole_deploy_are_not_refused() {
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let mut lock = DeployLock::default();
+    lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a"]));
+    let only_shop = ["shop".to_string()];
+    assert!(
+        gates::unready_event_subscribers("shop", &only_shop, &resources, &lock, "default")
+            .is_empty()
+    );
+    // Another environment has no record.
+    assert_eq!(
+        gates::unready_event_subscribers("shop", &only_shop, &resources, &lock, "staging"),
+        ["ledger"]
+    );
+    // The subscriber in the same run is not "outside" it.
+    let both = ["shop".to_string(), "ledger".to_string()];
+    assert!(
+        gates::unready_event_subscribers(
+            "shop",
+            &both,
+            &resources,
+            &DeployLock::default(),
+            "default"
+        )
+        .is_empty()
+    );
+    // The legacy path (the fan-out) needs no consumer first.
+    let legacy = BTreeMap::from([(
+        "shop".to_string(),
+        Resources {
+            fans_out: true,
+            ..queue_publisher(&[("ledger", "bynk-ev-a")])
+        },
+    )]);
+    assert!(
+        gates::unready_event_subscribers(
+            "shop",
+            &only_shop,
+            &legacy,
+            &DeployLock::default(),
+            "default"
+        )
+        .is_empty()
+    );
+}
+
+/// A Worker that already consumes one subscribing service's queue and gains a second is not ready
+/// for the second until it is pushed: the record is per queue, not per Worker.
+#[test]
+fn a_subscriber_that_gains_a_second_service_is_unready_for_its_queue() {
+    let resources = BTreeMap::from([(
+        "shop".to_string(),
+        queue_publisher(&[("ledger", "bynk-ev-a"), ("ledger", "bynk-ev-b")]),
+    )]);
+    let mut lock = DeployLock::default();
+    lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a"]));
+    assert_eq!(
+        gates::unready_event_subscribers(
+            "shop",
+            &["shop".to_string()],
+            &resources,
+            &lock,
+            "default"
+        ),
+        ["ledger"]
+    );
+    lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a", "bynk-ev-b"]));
+    assert!(
+        gates::unready_event_subscribers(
+            "shop",
+            &["shop".to_string()],
+            &resources,
+            &lock,
+            "default"
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn the_event_consumer_record_follows_the_last_push() {
+    let mut lock = DeployLock::default();
+    assert!(!lock.consumes_event_queue("default", "ledger", "bynk-ev-a"));
+    lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a"]));
+    assert!(lock.consumes_event_queue("default", "ledger", "bynk-ev-a"));
+    lock.record_event_consumer("default", "ledger", consumed(&[]));
+    assert!(!lock.consumes_event_queue("default", "ledger", "bynk-ev-a"));
+}
+
+/// The ledger learns what a push consumed from the Worker's read declarations, as `run` records it.
+#[test]
+fn a_push_records_the_event_queues_the_worker_consumed() {
+    let mut lock = DeployLock::default();
+    let pushed = Resources {
+        consumed_event_queues: consumed(&["bynk-ev-a"]),
+        ..Resources::default()
+    };
+    run::record_pushed_tombstones(&mut lock, "default", "ledger", &pushed);
+    assert!(lock.consumes_event_queue("default", "ledger", "bynk-ev-a"));
+    run::record_pushed_tombstones(&mut lock, "default", "ledger", &Resources::default());
+    assert!(!lock.consumes_event_queue("default", "ledger", "bynk-ev-a"));
+}
+
+/// `context_gate` itself: refuses with its code and the unready subscribers, and under `--force`
+/// goes on (to the next check, which fails here only because the test has no build on disk).
+#[test]
+fn the_context_gate_refuses_an_unready_queue_publisher_and_force_passes_it_on() {
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let (graph, lock) = (BTreeMap::new(), DeployLock::default());
+    let root = std::env::temp_dir().join("bynk-event-gate-nowhere");
+    let groups = GroupNames::of(&root);
+    let selected = ["shop".to_string()];
+    let run_gate = |force: bool| {
+        let opts = DeployOptions {
+            environment: "default".to_string(),
+            context: Some("shop".to_string()),
+            force,
+            ..DeployOptions::default()
+        };
+        gates::context_gate(
+            &gates::ContextGate {
+                opts: &opts,
+                project_root: &root,
+                build_dir: &root,
+                workers_dir: &root,
+                graph: &graph,
+                groups: &groups,
+                lock: &lock,
+                resources: &resources,
+                runner: "npx",
+            },
+            &selected,
+        )
+    };
+    let refused = run_gate(false).expect_err("an unready subscriber refuses");
+    assert_eq!(refused.refusals[0].code, code::EVENT_SUBSCRIBER_NOT_READY);
+    assert_eq!(
+        refused.refusals[0].subject["subscribers"],
+        serde_json::json!(["ledger"])
+    );
+    // `--force` is not this refusal: the gate goes on to its next checks.
+    if let Err(forced) = run_gate(true) {
+        assert_ne!(forced.refusals[0].code, code::EVENT_SUBSCRIBER_NOT_READY);
+    }
+}
+
 /// #4700: the plan says an edge key is `set` only where the run certainly puts it. Where both
 /// Workers are deployed and the ledger agrees on their pair, `deploy` keeps what they hold, so the
 /// line is conditional; a ledger whose record names another Worker (a move) makes it a set.

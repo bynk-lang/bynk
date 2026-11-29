@@ -717,6 +717,7 @@ refusal or warning, never as a pass.
 | `bynk.deploy.secrets_source_unreadable` | `refusals` | none: `--secrets-file` did not read. |
 | `bynk.deploy.ledger_unreadable` | `refusals` | `path`: `bynk.deploy.lock` did not read. |
 | `bynk.deploy.dependency_not_deployed` | `refusals` | `worker`, `dependencies`: a `--context` Worker binds to Workers never deployed. |
+| `bynk.deploy.event_subscriber_not_ready` | `refusals` | `worker`, `subscribers`: a `--context` publisher sends events by queue to Workers with no recorded event consumer. |
 | `bynk.deploy.contracts_manifest_unreadable` | `refusals` | `worker`: its contracts manifest did not read. |
 | `bynk.deploy.contracts_lock_unwritable` | `refusals` | `path`: the older contracts `--accept-compatible-skew` records could not be written. |
 | `bynk.deploy.rebuild_failed` | `refusals` | `path`: the rebuild after recording them failed. |
