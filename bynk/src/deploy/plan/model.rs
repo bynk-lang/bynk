@@ -315,7 +315,8 @@ struct PlanSecret {
 /// apply may skip.
 fn edge_key_lines(
     mut secrets: Vec<PlanSecret>,
-    (worker, edges, lock, environment, force): (&str, &[Edge], &DeployLock, &str, bool),
+    (worker, edges, order): (&str, &[Edge], &[String]),
+    (lock, environment, force): (&DeployLock, &str, bool),
 ) -> Vec<PlanSecret> {
     if force {
         return secrets;
@@ -331,7 +332,10 @@ fn edge_key_lines(
         };
         let new = !lock.is_deployed(environment, &edge.caller)
             || !lock.is_deployed(environment, &edge.callee)
-            || crate::deploy::edge_keyed::rekey_wanted(lock, environment, edge);
+            // A run that deploys only one end cannot re-key the edge (it keeps what is held).
+            || (order.contains(&edge.caller)
+                && order.contains(&edge.callee)
+                && crate::deploy::edge_keyed::rekey_wanted(lock, environment, edge));
         if !new {
             secret.action = "set if absent or re-keyed";
         }
@@ -1279,7 +1283,8 @@ pub(crate) fn derive_plan<'a>(
                             &declared.session_keys,
                             (force, lock.is_deployed(environment, worker)),
                         ),
-                        (worker, &edges, lock, environment, force),
+                        (worker, &edges, order),
+                        (lock, environment, force),
                     ),
                     secrets_complete: declared.reads_complete,
                     consumer_detaches: consumer_detaches(lock, environment, worker, declared),

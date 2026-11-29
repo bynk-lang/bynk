@@ -1573,8 +1573,12 @@ the move itself (the callers are rebound with the receiver's new key), and again
 `bynk.deploy.lock` records the Worker each edge key was set against, so the run sees that a
 Worker's old key is stale even though the Worker still holds a key of that name. After any move,
 forward, back, resumed or cancelled, every edge into the moved contexts authenticates with no
-`--force`. A project whose ledger was written before this record, and whose edge already answers
-401 after an earlier move back, needs one `bynk deploy --force` to repair it.
+`--force`. When a move's re-key lands on a callee still inside a rotation's 15-day window (two
+round trips within 15 days), the previous key is dropped at once, as `--revoke-previous-edge-key`
+does, because neither slot holds the caller's key. A project whose ledger was written before this
+record, and whose edge already answers 401 after an earlier move back, needs one
+`bynk deploy --force` to repair it; one that moved a context forward on an older bynk should run a
+plain `bynk deploy` once on this version before moving it back, so the ledger records the pair.
 
 **Undoing a move** is a move back, `--move-agent` the other way, which takes the data with it.
 A finished move's source stays live on its commit version until its next push, and

@@ -120,6 +120,7 @@ case "$1" in
   secret)
     w=$(basename "$PWD"); mkdir -p "$state/secrets/$w"
     if [ "$2" = put ]; then cat > "$state/secrets/$w/$3"; echo '[]'; exit 0; fi
+    if [ "$2" = delete ]; then rm -f "$state/secrets/$w/$3"; exit 0; fi
     printf '['; sep=''
     for f in "$state/secrets/$w"/*; do
       [ -f "$f" ] || continue
@@ -1071,4 +1072,29 @@ fn a_plain_deploy_rekeys_an_edge_whose_workers_changed() {
     // And the ledger agrees again, so the next plain deploy keeps it.
     assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
     assert_eq!(fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS"), to);
+}
+
+/// #4700 review: two round trips inside the 15-day window. The second move back finds the callee's
+/// slots holding one live and one retiring key, which a grace rotation refuses; leaving the edge
+/// alone would keep the caller's key (neither slot's) refused, so the move writes it as a revoke does.
+#[test]
+fn a_second_round_trip_inside_the_window_still_leaves_one_key() {
+    let fx = Fixture::new("rekey-twice");
+    fx.with_a_caller();
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    for _ in 0..2 {
+        fx.group_orders(true);
+        assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+        fx.group_orders(false);
+        assert_eq!(fx.deploy(true), ExitCode::SUCCESS);
+    }
+    let to = fx.secret("shop-web", "BYNK_CALL_TO_SHOP__ORDERS");
+    let held: Vec<Option<String>> = ["BYNK_CALL_FROM_SHOP__WEB", "BYNK_CALL_FROM2_SHOP__WEB"]
+        .iter()
+        .map(|name| fx.secret("shop-orders", name))
+        .collect();
+    assert!(
+        to.is_some() && held.contains(&to),
+        "{to:?} against {held:?}"
+    );
 }

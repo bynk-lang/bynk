@@ -4146,6 +4146,13 @@ fn a_run_that_cannot_rekey_a_moved_edge_warns_in_the_plan() {
         notes[0].contains("`orders` → `payment`") && notes[0].contains("bynk deploy"),
         "{notes:?}"
     );
+    // The line says what the run does: it cannot re-key, so it does not promise a set.
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).unwrap();
+    assert_eq!(
+        json["contexts"][0]["secrets"][0]["action"],
+        "set if absent or re-keyed"
+    );
     // The whole project re-keys it, so there is nothing to warn of.
     let both = names(&["payment", "orders"]);
     assert!(plan_of(&both, &declared, &lock).account_notes().is_empty());
