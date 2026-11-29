@@ -64,6 +64,12 @@ function world(routes: readonly EventRoute[] = [A, B]) {
 }
 
 const noSleep = async () => undefined;
+
+/** Wait until `condition` holds (polling the event loop), so a test does not depend on how fast a runner is. */
+async function until(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 2_000 && !condition(); i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(condition(), "the awaited state was reached");
+}
 const opts = { now: () => NOW, sleep: noSleep, report: () => undefined };
 
 async function commit(storage: InMemoryStorage, env: unknown, events: SendableEvent[], now = () => NOW) {
@@ -157,7 +163,7 @@ test("two overlapping flushes of one instance: the second does nothing, and the 
   let release!: () => void;
   qa.state.gate = new Promise<void>((resolve) => (release = resolve));
   const running = flushOutbox(storage as OutboxStorage, env, opts);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await until(() => qa.state.calls > 0);
   const overlapping = await flushOutbox(storage as OutboxStorage, env, opts);
   assert.deepEqual(overlapping, { skipped: true, delivered: 0, remaining: 0 });
   await commit(storage, env, [event("e-2", 1_700_000_000_001)]);
@@ -178,7 +184,7 @@ test("two isolates flushing the same rows: a row the other deleted is not brough
   qa.state.gate = new Promise<void>((resolve) => (release = resolve));
   qb.state.fail = true; // isolate 1 will reach only the first queue, and want to write `sent` back
   const one = flushOutbox(storage as OutboxStorage, env, { ...opts, guard: {} });
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await until(() => qa.state.calls > 0);
   // Isolate 2 (another guard, the same storage) completes the whole delivery and deletes the row.
   qa.state.gate = undefined;
   qb.state.fail = false;
