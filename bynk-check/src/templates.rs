@@ -442,7 +442,7 @@ pub fn check_template(
             refusal_error(r, at).with_label(e.path_span, "in this template"),
         ));
     }
-    let (holes, used) = judge_placeholders(e, &fields, &analysed, scope, &mut out);
+    let (holes, used) = judge_placeholders(e, &fields, (text, &analysed), scope, &mut out);
     for (name, _, span) in &fields {
         if !used.contains(name) {
             out.push(Located::Declaration(
@@ -639,7 +639,7 @@ fn conflicts(
 fn judge_placeholders(
     e: &EmbedDecl,
     fields: &[(String, TypeRef, Span)],
-    analysed: &html_template::TemplateAnalysis,
+    (text, analysed): (&str, &html_template::TemplateAnalysis),
     scope: &Scope<'_>,
     out: &mut Vec<Located>,
 ) -> (Vec<PlanHole>, BTreeSet<String>) {
@@ -712,7 +712,12 @@ fn judge_placeholders(
         let context = match judged {
             Some(Ok(c)) => c,
             Some(Err(r)) => {
-                out.push(Located::Template(placeholder_refusal(e, &r, span, &p.name)));
+                out.push(Located::Template(placeholder_refusal(
+                    e,
+                    &r,
+                    span,
+                    (text, &p.name),
+                )));
                 continue;
             }
             // Not judged: the markup was refused before it.
@@ -741,9 +746,20 @@ fn placeholder_refusal(
     e: &EmbedDecl,
     r: &html_template::Refusal,
     span: Span,
-    name: &str,
+    (text, name): (&str, &str),
 ) -> CompileError {
     let mut err = refusal_error(r, span).with_label(e.name.span, "in this template");
+    if r.code == html_template::tokeniser::Kind::Unquoted
+        && let Some(fix) = quoted_value(text, span)
+    {
+        // Quoting changes what the template means only by making the placeholder safe, but the
+        // value's extent is read from the text, so it is offered, never applied by fix-all.
+        err = err.with_suggestion(
+            "quote the attribute value",
+            vec![fix],
+            bynk_syntax::error::Applicability::MaybeIncorrect,
+        );
+    }
     if matches!(
         r.code,
         html_template::tokeniser::Kind::InScript
@@ -755,6 +771,30 @@ fn placeholder_refusal(
         ));
     }
     err
+}
+
+/// The edit that quotes the unquoted attribute value a placeholder at `span` is in: the value runs
+/// from after the `=` to the next blank or `>`, and is wrapped in `"`. `None` when the value holds
+/// a character a quoted value would change the meaning of (a quote, `<`, `=` or a backtick), where
+/// the author has to decide.
+fn quoted_value(text: &str, span: Span) -> Option<(Span, String)> {
+    let before = text.get(..span.start)?;
+    // The attribute starts after the last blank or `>` before the placeholder, and its value
+    // after the attribute's own first `=`: a later `=` is part of the value, which is refused.
+    let attr = before
+        .rfind(|c: char| c.is_whitespace() || c == '>')
+        .map_or(0, |i| i + 1);
+    let start = attr + before[attr..].find('=')? + 1;
+    let after = text.get(span.end..)?;
+    let len = after
+        .char_indices()
+        .find(|(i, c)| c.is_whitespace() || *c == '>' || after[*i..].starts_with("/>"))
+        .map_or(after.len(), |(i, _)| i);
+    let value = text.get(start..span.end + len)?;
+    if value.contains(['"', '\'', '<', '=', '`']) {
+        return None;
+    }
+    Some((Span::new(start, span.end + len), format!("\"{value}\"")))
 }
 
 /// `bynk.template.code_loading_not_asset` for a placeholder in a code-loading
@@ -840,7 +880,7 @@ pub(crate) fn treatment(context: &Context, kind: &FieldKind) -> Result<Treatment
         (Context::Url { whole: true, attr, .. }, _) => Err((
             CONTEXT_TYPE,
             format!("`{shown}` cannot be the whole value of `{attr}`"),
-            format!("a whole URL takes an `Href`, made with `Href.of(s)`, which refuses `javascript:` and every scheme but `http`, `https`, `mailto` and `tel`; or write a literal prefix, such as `{attr}=\"/orders/\\(id)\"`, before a scalar"),
+            format!("a whole URL takes an `Href`: change the field's type to `Href`, or build the `Href` with `Href.of(s)` (which refuses `javascript:` and every scheme but `http`, `https`, `mailto` and `tel`) and `match` on it where the template is filled; or write a literal prefix, such as `{attr}=\"/orders/\\(id)\"`, before a scalar"),
         )),
         (Context::Url { attr, .. }, _) => Err((
             CONTEXT_TYPE,
@@ -1132,5 +1172,69 @@ pub fn editor_phase(
         if !snapshots.iter().any(|(p, _)| *p == path) {
             snapshots.push((path, text));
         }
+    }
+}
+
+#[cfg(test)]
+mod quoted_value_tests {
+    use super::*;
+
+    /// The quoted text for the placeholder `\(v)` in `text`, or `None` when no fix is offered.
+    fn fixed(text: &str) -> Option<String> {
+        let at = text.find("\\(v)").expect("a placeholder");
+        let (span, quoted) = quoted_value(text, Span::new(at + 2, at + 3))?;
+        Some(format!(
+            "{}{quoted}{}",
+            &text[..span.start],
+            &text[span.end..]
+        ))
+    }
+
+    #[test]
+    fn a_bare_placeholder_is_quoted() {
+        assert_eq!(
+            fixed("<img alt=\\(v)>").as_deref(),
+            Some("<img alt=\"\\(v)\">")
+        );
+    }
+
+    #[test]
+    fn text_before_and_after_the_placeholder_is_in_the_value() {
+        assert_eq!(
+            fixed("<img alt=x\\(v)y>").as_deref(),
+            Some("<img alt=\"x\\(v)y\">")
+        );
+    }
+
+    #[test]
+    fn a_value_ends_at_a_blank_or_a_self_closing_slash() {
+        assert_eq!(
+            fixed("<img alt=\\(v) title=t>").as_deref(),
+            Some("<img alt=\"\\(v)\" title=t>")
+        );
+        assert_eq!(
+            fixed("<img alt=\\(v)/>").as_deref(),
+            Some("<img alt=\"\\(v)\"/>")
+        );
+    }
+
+    #[test]
+    fn a_value_with_an_inner_equals_gets_no_fix() {
+        // The `=` after `href`'s own is part of the value: quoting only the placeholder, or
+        // from the later `=`, would be wrong.
+        assert_eq!(fixed("<a href=/x?a=\\(v)>"), None);
+    }
+
+    #[test]
+    fn a_value_with_a_quote_or_a_backtick_gets_no_fix() {
+        assert_eq!(fixed("<a title=\\(v)'x>"), None);
+        assert_eq!(fixed("<a title=\\(v)\"x>"), None);
+        assert_eq!(fixed("<a title=`\\(v)>"), None);
+    }
+
+    #[test]
+    fn a_placeholder_that_is_not_in_a_value_gets_no_fix() {
+        // An attribute name: no `=` before it in its own attribute.
+        assert_eq!(fixed("<a \\(v)=x>"), None);
     }
 }
