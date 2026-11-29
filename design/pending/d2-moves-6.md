@@ -1,5 +1,6 @@
 ---
 level: patch
+probes: diagnostic_coverage, explained_codes
 changelog: The deploy guide now covers moving a context that hosts agents with `--move-agent`: the phases, the error window and how to live with it, and what to do when a move stops; the rollback guide warns never to roll back a moved source by hand; the CLI reference lists `--move-agent`, `--cancel-move` and the move codes, and `bynk explain` explains each of them (#3565)
 ---
 
