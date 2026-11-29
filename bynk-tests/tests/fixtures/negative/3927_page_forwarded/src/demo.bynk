@@ -1,0 +1,19 @@
+context demo
+
+// #3927 (typed HTML, slice 4): an upstream's answer is a `Forwarded`, which is opaque and has no
+// body: there is no expression that turns it into `Html`, so it cannot become a `Page`.
+uses bynk.html
+
+consumes bynk { Upstream, InboundRequest, PassThrough, UpstreamError }
+
+capability Pages = Upstream @origin("https://upstream.example")
+
+service proxy from http {
+  on ANY("/blog/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Pages {
+    let got <- Pages.forward(request, path)
+    match got {
+      Ok(response) => Respond(Page(response))
+      Err(_) => Respond(BadGateway("the upstream is unreachable"))
+    }
+  }
+}

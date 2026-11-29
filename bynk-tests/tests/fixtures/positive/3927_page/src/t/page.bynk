@@ -1,0 +1,12 @@
+// #3927 (typed HTML, slice 4): pages built from fragments, for `Page` and `PageError` to carry.
+commons t.page
+
+uses bynk.html
+
+fn home(name: String) -> Html {
+	html"<h1>Hello, \(name)</h1>"
+}
+
+fn missing(path: String) -> Html {
+	html"<p>No page at <code>\(path)</code>.</p>"
+}

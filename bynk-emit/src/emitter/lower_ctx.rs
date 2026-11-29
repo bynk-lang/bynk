@@ -1819,6 +1819,9 @@ impl<'a> LowerCtx<'a> {
                 P::RawTagged => &["body", "contentType", "etag"],
                 P::Partial => &["body", "contentType", "range"],
                 P::RawError => &["status", "body", "contentType"],
+                // #3927: a page's markup is `html`, as the runtime union names it.
+                P::Page => &["html"],
+                P::PageError => &["status", "html"],
             };
             if let Some(field) = fields.get(idx) {
                 return (*field).to_string();

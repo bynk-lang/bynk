@@ -648,7 +648,10 @@ pub fn response_body(resp: &HttpResponse, success: Option<&WireRef>) -> Option<R
         | HttpVariantPayload::RawTagged
         | HttpVariantPayload::RawStreamed
         | HttpVariantPayload::Partial
-        | HttpVariantPayload::RawError => ResponseBody::Raw,
+        | HttpVariantPayload::RawError
+        // #3927: a page is markup bytes under a fixed `text/html` type, no codec.
+        | HttpVariantPayload::Page
+        | HttpVariantPayload::PageError => ResponseBody::Raw,
         HttpVariantPayload::None => return None,
     })
 }

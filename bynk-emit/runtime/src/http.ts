@@ -128,15 +128,19 @@ export function allowUnion(base: string, path: string, extras: readonly (readonl
   return [...methods].sort().join(", ");
 }
 
+// #3927: a page's content type, fixed: not an argument of `Page` or `PageError`.
+const PAGE_CONTENT_TYPE = "text/html; charset=utf-8";
+
 // The HTTP status code each HttpResult variant maps to. Kept in sync with
 // HTTP_VARIANTS in bynk-syntax/src/ast.rs (the compiler-side source of truth).
-// `RawError` carries its own status, so it has no row.
-const HTTP_STATUS: Record<Exclude<HttpResult<unknown>["tag"], "RawError">, number> = {
+// `RawError` and `PageError` carry their own status, so they have no row.
+const HTTP_STATUS: Record<Exclude<HttpResult<unknown>["tag"], "RawError" | "PageError">, number> = {
   Ok: 200,
   Streaming: 200,
   Raw: 200,
   RawTagged: 200,
   RawStreamed: 200,
+  Page: 200,
   RawCreated: 201,
   Created: 201,
   Accepted: 202,
@@ -772,6 +776,13 @@ function baseHttpResultToResponse<T>(
       headers: { "content-type": result.contentType },
     });
   }
+  // #3927: an error page: the markup under the author's error status, always `text/html`.
+  if (result.tag === "PageError") {
+    return new Response(new TextEncoder().encode(result.html) as BodyInit, {
+      status: result.status,
+      headers: { "content-type": PAGE_CONTENT_TYPE },
+    });
+  }
   const status = HTTP_STATUS[result.tag];
   // #4389: a range or conditional answer belongs to a `GET`. The compiler refuses one named in a
   // non-`GET` handler's own body; one built in a helper `fn` and returned from such a route is
@@ -821,6 +832,17 @@ function baseHttpResultToResponse<T>(
         headers["etag"] = weakETagBytes(result.body);
       }
       return new Response(result.body as BodyInit, { status: 200, headers });
+    }
+    // #3927: 200 with a page. The content type is fixed, whatever the markup, so a page is never
+    // another type's answer. Like a small `Raw` body, it carries a weak validator on a `GET` that
+    // opts in; it sets no `Cache-Control`, so a page is no more cacheable by default than `Raw` is.
+    case "Page": {
+      const body = new TextEncoder().encode(result.html);
+      const headers: Record<string, string> = { "content-type": PAGE_CONTENT_TYPE };
+      if (opts?.weakEtag && body.byteLength <= RAW_WEAK_ETAG_MAX_BYTES) {
+        headers["etag"] = weakETagBytes(body);
+      }
+      return new Response(body as BodyInit, { status: 200, headers });
     }
     // 200 with a raw body and the handler's own validator, sent as the `ETag`
     // without hashing, whatever the body's size and method. A malformed tag throws,

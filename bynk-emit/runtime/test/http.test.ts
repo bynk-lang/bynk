@@ -989,6 +989,39 @@ test("httpResultToResponse: RawError answers its own status, body and content ty
   assert.equal(await res.text(), '{"error":"conflict"}');
 });
 
+// #3927 (L25): `Page` and `PageError` carry typed `Html`; the content type is fixed.
+const page = (text: string) => text as unknown as Parameters<typeof HttpResult.Page>[0];
+
+test("httpResultToResponse: Page answers 200 text/html with a weak ETag only on GET, and no Cache-Control", async () => {
+  const res = httpResultToResponse(HttpResult.Page(page("<p>hi</p>")), () => null);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8");
+  assert.equal(res.headers.get("etag"), null);
+  assert.equal(res.headers.get("cache-control"), null);
+  assert.equal(await res.text(), "<p>hi</p>");
+  const get = httpResultToResponse(HttpResult.Page(page("<p>hi</p>")), () => null, { weakEtag: true });
+  assert.match(get.headers.get("etag") ?? "", /^W\//);
+  assert.equal(get.headers.get("cache-control"), null);
+});
+
+test("httpResultToResponse: PageError answers its own status as text/html, with no ETag or Cache-Control", async () => {
+  const res = httpResultToResponse(HttpResult.PageError(404, page("<p>gone</p>")), () => null, { weakEtag: true });
+  assert.equal(res.status, 404);
+  assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8");
+  assert.equal(res.headers.get("etag"), null);
+  assert.equal(res.headers.get("cache-control"), null);
+  assert.equal(await res.text(), "<p>gone</p>");
+});
+
+test("Page and PageError both get the frame and referrer headers from applySecurityHeaders", () => {
+  for (const result of [HttpResult.Page(page("<p>x</p>")), HttpResult.PageError(500, page("<p>x</p>"))]) {
+    const res = applySecurityHeaders(httpResultToResponse(result, () => null), defaultSecurity);
+    assert.equal(res.headers.get("content-security-policy"), "frame-ancestors 'none'", result.tag);
+    assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin", result.tag);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff", result.tag);
+  }
+});
+
 // #2403 (L6): `RawCreated` is `Raw`'s writer at 201.
 test("httpResultToResponse: RawCreated answers 201 with its bytes and content type, and no ETag", async () => {
   const line = '{"name":"money","vers":"1.0.0"}\n';

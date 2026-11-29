@@ -3296,6 +3296,12 @@ fn check_http_variant_inner(
             let t_ty = expected_t.unwrap_or(tys.intern(Ty::Unit));
             Some(tys.intern(Ty::HttpResult(t_ty, None)))
         }
+        // #3927 (typed HTML, slice 4): `Page(html)` and `PageError(status, html)`. The body is
+        // an `Html` and nothing else: no text, no bytes, no content type to choose, so a page is
+        // never unescaped markup and never another type's answer.
+        HttpVariantPayload::Page | HttpVariantPayload::PageError => {
+            super::page::check_page_variant(span, variant, args, expected_t, ctx)
+        }
         HttpVariantPayload::None | HttpVariantPayload::Partial => {
             if !args.is_empty() {
                 ctx.errors.push(CompileError::new(

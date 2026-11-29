@@ -134,6 +134,12 @@ async function test_every_variant__no_wildcard() {
         case "RawError": {
           return __bynkExpect((false), "tests/app/web.bynk:46:32", 1684, 1689, "expect false (in the `RawError(_, _, _)` arm of `match r`)", "r", () => __bynkShow(__d));
         }
+        case "Page": {
+          return __bynkExpect((false), "tests/app/web.bynk:47:22", 1712, 1717, "expect false (in the `Page(_)` arm of `match r`)", "r", () => __bynkShow(__d));
+        }
+        case "PageError": {
+          return __bynkExpect((false), "tests/app/web.bynk:48:30", 1748, 1753, "expect false (in the `PageError(_, _)` arm of `match r`)", "r", () => __bynkShow(__d));
+        }
       }
       throw new globalThis.Error("non-exhaustive match");
     })(r));
@@ -152,7 +158,7 @@ async function test_an_is_test() {
     const deps = __makeTestDeps();
     const { api, label } = __ns_app_web;
     const r = await api.http_GET_item(deps);
-    if (!(((__c: boolean) => __c)(r.tag === "Ok"))) { throw __bynkExpectFailure("tests/app/web.bynk:52:10", 1768, 1778, "expect r is Ok(_)", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Ok"))) { throw __bynkExpectFailure("tests/app/web.bynk:54:10", 1832, 1842, "expect r is Ok(_)", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

@@ -1679,6 +1679,7 @@ pub const BUILTIN_GATED: &[(&str, &str)] = &[
     ("bynk.html.Html", "bynk.html.typed"),
     ("bynk.html.Href", "bynk.html.typed"),
     ("bynk.html.typed.literal", "bynk.html.typed"),
+    ("bynk.html.typed.page", "bynk.html.typed"),
     ("bynk.html.typed.template", "bynk.html.typed"),
 ];
 

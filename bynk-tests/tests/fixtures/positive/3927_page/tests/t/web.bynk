@@ -1,0 +1,28 @@
+// #3927 (typed HTML, slice 4): the unit suite on the Bundle target. A `Page` reads as its markup,
+// a hostile name is escaped before it reaches the body, and `PageError` carries its status.
+suite t.web {
+  case "a page carries its markup" {
+    let r <- site.GET("/")
+    match r {
+      Page(h) => expect h.toString() == "<h1>Hello, world</h1>"
+      _ => expect false
+    }
+  }
+  case "a hostile name is escaped in the page" {
+    let r <- site.GET("/hello/:name", "<script>alert(1)</script>")
+    match r {
+      Page(h) => expect h.toString() == "<h1>Hello, &lt;script&gt;alert(1)&lt;/script&gt;</h1>"
+      _ => expect false
+    }
+  }
+  case "an error page carries its status and markup" {
+    let r <- site.GET("/missing/:path", "/a&b")
+    match r {
+      PageError(status, h) => {
+        expect status == 404
+        expect h.toString() == "<p>No page at <code>/a&amp;b</code>.</p>"
+      }
+      _ => expect false
+    }
+  }
+}

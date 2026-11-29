@@ -81,6 +81,7 @@ mod list_par;
 mod list_par_with;
 pub(crate) mod nested_effect;
 pub(crate) mod nested_wrapper;
+mod page;
 mod par;
 mod partial_content;
 mod pass_through_address;
@@ -7250,6 +7251,16 @@ pub const QUEUE_UNDECODABLE: &str = "Undecodable";
 /// #4279: the warning for an `Undecodable` pattern that can never match.
 pub const UNDECODABLE_UNREACHABLE: &str = "bynk.queue.undecodable_unreachable";
 
+/// The type of a page's markup in a pattern (`Page(h)`): `bynk.html`'s `Html`, which is in scope
+/// wherever a page can be built; `String` only where it is not (such a pattern matches nothing).
+fn html_payload(types: &HashMap<String, Arc<TypeDecl>>, tys: &Types) -> TyId {
+    types
+        .values()
+        .find(|d| crate::templates::is_html_decl(d))
+        .map(|d| named_ty(d, tys))
+        .unwrap_or_else(|| tys.intern(Ty::Base(BaseType::String)))
+}
+
 /// `pub` since P6.4 (#1157, Decision A) — see [`VariantInfo`]'s own doc
 /// comment for why `bynk-emit` needs this exact function rather than a
 /// re-derived copy (R5.11, for the IR side).
@@ -7415,6 +7426,15 @@ pub fn variants_of(
                                 "contentType".to_string(),
                                 tys.intern(Ty::Base(BaseType::String)),
                             ),
+                        ],
+                        // #3927: a page's markup, as the `Html` it was built from, so a test
+                        // reads `h.toString()`; `PageError`'s status matches as its number.
+                        HttpVariantPayload::Page => {
+                            vec![("html".to_string(), html_payload(types, tys))]
+                        }
+                        HttpVariantPayload::PageError => vec![
+                            ("status".to_string(), tys.intern(Ty::Base(BaseType::Int))),
+                            ("html".to_string(), html_payload(types, tys)),
                         ],
                     },
                 })
