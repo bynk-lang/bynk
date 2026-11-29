@@ -14,3 +14,11 @@ export function image(src: string, alt: string): string {
 export function imageSingle(src: string, alt: string): string {
   return `<img src='${String(src)}' alt='${String(escapeAttr(alt))}'>`;
 }
+
+export function unescapeText(t: string): string {
+  return t.replaceAll("&lt;", () => "<").replaceAll("&gt;", () => ">").replaceAll("&amp;", () => "&");
+}
+
+export function unescapeAttr(t: string): string {
+  return unescapeText(t.replaceAll("&quot;", () => "\"").replaceAll("&#39;", () => "'").replaceAll("&#96;", () => "`"));
+}
