@@ -141,6 +141,26 @@ impl Drop for Deferred {
 #[cfg(test)]
 pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// #4708: what a test that reads this process's stop state holds while it runs.
+///
+/// A signal is process-wide, so the tests that send one (`move_e2e_tests`) and any test whose
+/// code polls [`received`] (a move's push boundary, a wrangler run) must not run at the same
+/// time: a signal sent in one is seen by the other, which then stops, interrupted, for no reason
+/// of its own. [`quiet`] takes [`TEST_LOCK`] and clears the recorded signal, so such a test starts
+/// from a clean state and runs apart from the senders, whatever filter or order it runs in.
+#[cfg(test)]
+pub(crate) struct Quiet(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+/// Take [`TEST_LOCK`] and forget any recorded signal; the lock is released when the value drops.
+#[cfg(test)]
+pub(crate) fn quiet() -> Quiet {
+    let guard = TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    RECEIVED.store(0, Ordering::SeqCst);
+    Quiet(guard)
+}
+
 /// Undo [`install`] and forget any recorded signal, so a test that installs
 /// the handler leaves nothing behind in the shared test process. It leaves the
 /// count of live [`defer`] guards alone: a guard is a value that is dropped
@@ -271,5 +291,55 @@ mod tests {
     fn a_signal_stop_exits_like_a_signalled_child() {
         assert_eq!(exit_byte(2), 0, "Ctrl-C is a clean stop");
         assert_eq!(exit_byte(15), 143);
+    }
+
+    /// #4708: a test that takes [`quiet`] starts with no signal recorded, whatever an earlier test
+    /// (or a signal sent while none held the lock) left behind.
+    #[test]
+    fn a_quiet_test_starts_with_no_signal_recorded() {
+        {
+            let _quiet = quiet();
+            RECEIVED.store(15, Ordering::SeqCst);
+            assert_eq!(received(), Some(15));
+        }
+        let _quiet = quiet();
+        assert_eq!(received(), None);
+    }
+
+    /// #4708: the tests that signal this process and those that poll [`received`] pass whatever
+    /// filter or order they run in. The three filters together are one process that is not
+    /// nextest's one-process-per-test, which is where a leaked stop state showed.
+    ///
+    /// Ignored, because it re-runs every move test, the end-to-end deploys among them: run it
+    /// after a change to the stop state or to a test that reads it, with
+    /// `cargo test -p bynk --lib -- --ignored the_stop_state_does_not_leak`.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "re-runs every move test in a child process; see the doc comment"]
+    fn the_stop_state_does_not_leak_between_tests_in_one_process() {
+        // The spawned run's filters do not match this test, but guard against it spawning itself.
+        if std::env::var_os("BYNK_STOP_ISOLATION_RUN").is_some() {
+            return;
+        }
+        let exe = std::env::current_exe().expect("the test binary");
+        let out = std::process::Command::new(exe)
+            .args(["move_apply", "move_e2e", "move_run"])
+            .env("BYNK_STOP_ISOLATION_RUN", "1")
+            .output()
+            .expect("run the test binary");
+        assert!(
+            out.status.success(),
+            "the move tests failed together in one process:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // A filter that matched nothing passes with 0 tests: be sure they ran.
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("move_apply::tests::")
+                && stdout.contains("move_e2e_tests::")
+                && stdout.contains("move_run::tests::"),
+            "the filters matched no move tests:\n{stdout}"
+        );
     }
 }

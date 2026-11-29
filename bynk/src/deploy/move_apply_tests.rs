@@ -265,10 +265,14 @@ struct Ledger {
     writes: Arc<Mutex<Vec<String>>>,
     /// The 1-based write (of all so far) that fails, if any.
     fail_at: Arc<Mutex<Option<usize>>>,
+    /// #4708: every push boundary polls the process's stop signal, which the stop tests set: a
+    /// test with a ledger runs apart from them, from a clean state.
+    _quiet: crate::stop::Quiet,
 }
 
 impl Ledger {
     fn new() -> Self {
+        let quiet = crate::stop::quiet();
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -282,6 +286,7 @@ impl Ledger {
             path,
             writes: Arc::default(),
             fail_at: Arc::default(),
+            _quiet: quiet,
         }
     }
 
