@@ -101,10 +101,15 @@ case "$1" in
   secret) if [ "$2" = put ]; then cat > /dev/null; fi; echo '[]'; exit 0 ;;
   deploy)
     {{ echo "@@ $PWD"; for a in "$@"; do echo "$a"; done; }} >> "$state/pushes"
-    case "$*" in *wrangler.commit.toml*)
+    case "$*" in *wrangler.commit.toml*) phase=commit ;; *"--config wrangler.toml"*) phase=go-live ;; *) phase=other ;; esac
+    if [ "$phase" = commit ]; then
       if [ -f "$state/s6" ]; then cp "$state/s6" "$state/s6-fired"; fi
       if [ -f "$state/interrupt-commit" ]; then rm "$state/interrupt-commit"; kill -INT $$; fi
-    esac
+    fi
+    # A terminal's Ctrl-C signals the whole foreground group: bynk, then this push.
+    if [ -f "$state/ctrl-c-$phase" ]; then rm "$state/ctrl-c-$phase"; kill -INT $PPID; kill -INT $$; fi
+    # A SIGTERM sent to bynk alone: this push still finishes.
+    if [ -f "$state/term-$phase" ]; then rm "$state/term-$phase"; kill -TERM $PPID; fi
     exit 0 ;;
   *) echo "$*" >> "$state/other"; exit 0 ;;
 esac
@@ -121,6 +126,17 @@ esac
             state,
             wrangler,
         }
+    }
+
+    /// #4682: arrange that a Ctrl-C reaches both bynk and the next `phase` push (`commit` or
+    /// `go-live`), as a terminal sends it to the whole foreground group.
+    fn ctrl_c_during(&self, phase: &str) {
+        std::fs::write(self.state.join(format!("ctrl-c-{phase}")), "").unwrap();
+    }
+
+    /// #4682: arrange that bynk alone is sent SIGTERM during the next `phase` push, which lands.
+    fn sigterm_during(&self, phase: &str) {
+        std::fs::write(self.state.join(format!("term-{phase}")), "").unwrap();
     }
 
     /// Arrange that the next commit push is cut short by a Ctrl-C once it has landed.
@@ -522,6 +538,76 @@ fn a_move_whose_commit_was_cut_short_resumes_and_finishes() {
     );
     assert_eq!(open_step(&fx.lock()), None);
     assert!(fx.lock_text().starts_with("version = 1\n"));
+}
+
+/// #4682: a Ctrl-C that reaches bynk during a push to an existing Worker (the commit on the
+/// source, the go-live on the receiver) stops the move at that step, says how to go on, exits 130,
+/// and the next plain run finishes it.
+#[test]
+fn a_ctrl_c_during_a_commit_or_go_live_push_stops_the_move_and_says_so() {
+    for (phase, step, after) in [
+        (
+            "commit",
+            MoveStep::Committing,
+            &["shop-orders wrangler.commit.toml", "core wrangler.toml"][..],
+        ),
+        ("go-live", MoveStep::GoingLive, &["core wrangler.toml"][..]),
+    ] {
+        let fx = Fixture::new(&format!("ctrl-c-{phase}"));
+        fx.ctrl_c_during(phase);
+        assert_eq!(
+            fx.deploy(true),
+            ExitCode::from(super::move_run::INTERRUPTED_EXIT),
+            "{phase}: a paused move is never a success"
+        );
+        let lock = fx.lock();
+        assert_eq!(open_step(&lock), Some(step), "{phase}: {:?}", fx.pushes());
+        assert_eq!(
+            super::move_run::paused_lines(&lock, "default").len(),
+            1,
+            "{phase}: the stop line names the move"
+        );
+        let before = fx.pushes().len();
+        assert_eq!(fx.deploy(false), ExitCode::SUCCESS, "{phase}: the resume");
+        assert_eq!(&fx.pushes()[before..], after, "{phase}");
+        assert_eq!(open_step(&fx.lock()), None, "{phase}");
+    }
+}
+
+/// #4682: a SIGTERM sent to bynk alone lets the push it is running land, records it as landed,
+/// and stops before the next step with `128 + SIGTERM`; the resume does not push it again.
+#[test]
+fn a_sigterm_during_a_commit_push_records_it_and_stops_before_going_live() {
+    let fx = Fixture::new("sigterm-commit");
+    fx.sigterm_during("commit");
+    assert_eq!(fx.deploy(true), ExitCode::from(128 + libc::SIGTERM as u8));
+    assert_eq!(
+        fx.pushes(),
+        [
+            "core wrangler.receive.toml",
+            "shop-orders wrangler.commit.toml",
+        ],
+        "no phase 3 push after the signal"
+    );
+    let lock = fx.lock();
+    let record = &lock.open_moves("default")[0];
+    assert_eq!(record.step, MoveStep::Committing);
+    assert_eq!(
+        record.done,
+        ["shop-orders"],
+        "the landed commit is recorded"
+    );
+    assert_eq!(fx.deploy(false), ExitCode::SUCCESS);
+    assert_eq!(
+        fx.pushes(),
+        [
+            "core wrangler.receive.toml",
+            "shop-orders wrangler.commit.toml",
+            "core wrangler.toml",
+        ],
+        "the commit is not pushed again"
+    );
+    assert_eq!(open_step(&fx.lock()), None);
 }
 
 /// S6: when the listing does not show the recorded namespace on the receiver after the commit
