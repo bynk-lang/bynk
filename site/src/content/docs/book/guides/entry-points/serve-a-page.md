@@ -87,7 +87,8 @@ named, and so is a field that no placeholder uses.
 
 A URL a page links to is an `Href`, never a `String`. `Href.of(s)` is the one way
 to make one from text, and it returns `None` for `javascript:`, for any scheme
-but `http`, `https`, `mailto` and `tel`, and for a leading `//`:
+but `http`, `https`, `mailto` and `tel`, for a leading `//`, and for a string with an ASCII
+control character, a space or a backslash in it (encode a raw space in a query first):
 
 ```bynk,allow=bynk.html.typed
 commons app.links
@@ -104,7 +105,9 @@ fn home() -> Href {
 ```
 
 After a fixed prefix a value is a scalar, and the compiler percent-encodes it, so
-`href="/orders/\(id)"` takes a `String` and cannot leave `/orders/`.
+`href="/orders/\(id)"` takes a `String` that cannot add a `/`, a query, a fragment or a host.
+A value of `.` or `..` is still a dot segment, a
+[known limit](/book/concepts/html/understand-html-safety/#what-it-does-not-cover).
 
 ## Markup in code
 
@@ -163,8 +166,8 @@ fn image(alt: String) -> Html {
 }
 ```
 
-Quote the value (`alt="\(alt)"`) and it compiles; the editor offers that as a quick
-fix. The same goes for a placeholder in `<script>`, in a `style` attribute, in an
+Quote the value (`alt="\(alt)"`) and it compiles; in a template file the editor offers that
+as a quick fix. The same goes for a placeholder in `<script>`, in a `style` attribute, in an
 `on*` handler, in a comment or in a tag name: the code names the rule, and
 [the reference lists every one](/reference/spec/static-semantics/#templates).
 
@@ -196,6 +199,7 @@ gives the markup as text for the body:
 ```bynk,fragment
 context app.web
 
+uses bynk.html
 uses app.page
 
 service web from http {
