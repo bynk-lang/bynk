@@ -323,6 +323,9 @@ pub(crate) fn queue_name_problem(
     environment: &str,
 ) -> Option<String> {
     for (worker, declared) in resources {
+        if let Some(problem) = consumed_queue_collision(worker, declared, environment) {
+            return Some(problem);
+        }
         for queue in declared.all_queues() {
             let physical = env_qualify(environment, &queue);
             if physical.len() > 63 {
@@ -334,6 +337,30 @@ pub(crate) fn queue_name_problem(
         }
     }
     None
+}
+
+/// #4661: a Worker that consumes queues `A` and `A-<environment>` cannot be deployed to
+/// `environment`. A Worker is built once for every environment, so its queue entry routes a
+/// batch by its exact declared name first: there `A`'s queue is named `A-<environment>`, which
+/// is `B`'s declared name, and `A`'s messages would reach `B`'s consumer. The Worker's resources
+/// span every context of a group, so a group's contexts are checked together.
+fn consumed_queue_collision(
+    worker: &str,
+    declared: &Resources,
+    environment: &str,
+) -> Option<String> {
+    if environment == "default" {
+        return None;
+    }
+    let consumed: BTreeSet<&str> = declared.queues.iter().map(String::as_str).collect();
+    consumed.iter().find_map(|queue| {
+        let deployed = env_qualify(environment, queue);
+        consumed.contains(deployed.as_str()).then(|| {
+            format!(
+                "`{worker}` consumes queues `{queue}` and `{deployed}`, which cannot be told apart in environment `{environment}`: there `{queue}` is deployed as `{deployed}`, the other queue's name, so its messages would reach the other consumer; rename one of the two queues, or deploy to another environment"
+            )
+        })
+    })
 }
 
 /// #4056 Decision E: whether the run's queue steps call the account's REST API. Every queue a
@@ -600,6 +627,29 @@ mod tests {
     use crate::cloudflare::Op;
     use crate::cloudflare::fake::Recording;
     use crate::deploy::config::tests::project;
+
+    /// #4661: queues `jobs` and `jobs-staging` in one Worker (one context, or two contexts of a
+    /// group) are refused under `--env staging`, and deploy anywhere else.
+    #[test]
+    fn a_worker_consuming_a_and_a_dash_environment_is_refused_there() {
+        for worker in ["jobs-runner", "group-of-two"] {
+            let resources = project(vec![(
+                worker,
+                Resources::default().consumes(&["jobs", "jobs-staging"]),
+            )]);
+            let problem = queue_name_problem(&resources, "staging").expect("refused");
+            assert!(problem.contains("`jobs` and `jobs-staging`"), "{problem}");
+            assert!(problem.contains("environment `staging`"), "{problem}");
+            assert_eq!(queue_name_problem(&resources, "default"), None);
+            assert_eq!(queue_name_problem(&resources, "production"), None);
+        }
+        // Across Workers the names do not meet: each Worker routes only its own queues.
+        let apart = project(vec![
+            ("a", Resources::default().consumes(&["jobs"])),
+            ("b", Resources::default().consumes(&["jobs-staging"])),
+        ]);
+        assert_eq!(queue_name_problem(&apart, "staging"), None);
+    }
 
     /// #4602: a create refused because the name was taken in the meantime, with the queue listed
     /// now, is adopted, and the run says so; a queue made cleanly or already listed says nothing.
