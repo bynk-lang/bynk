@@ -491,8 +491,9 @@ export async function deliverEventMessage(
   }
   // #4714: once the signature has held, every line of this delivery names the emission's trace, on
   // every attempt and on a redrive: it is how the lines are followed back to the emitting request.
-  // A refused message is not verified, so its lines never carry one.
-  if (admission.ok || admission.reason === "in_flight" || admission.reason === "replayed") {
+  // A message refused for any other reason did not verify, so its line never carries one; `stale` is
+  // refused only after its signature held, and its line is the only record of a dropped event.
+  if (admission.ok || admission.reason === "in_flight" || admission.reason === "replayed" || admission.reason === "stale") {
     const trace = wireTrace(msg.body);
     if (trace !== undefined) fields = { ...fields, trace };
   }

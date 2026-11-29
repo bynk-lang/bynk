@@ -425,3 +425,14 @@ test("#4714: a handler's structured Logger.log fields carry the emission's trace
   await quietly(() => deliver(w, message(env, 1), handler));
   assert.deepEqual(seen, [{ k: "v", trace: TRACE }, { k: "v", trace: TRACE }]);
 });
+
+test("#4714: a verified message refused as stale names the trace, the only record of the event it drops", async () => {
+  const old = Math.floor(Date.now() / 1000) - 16 * 86_400;
+  const env = await signQueueMessage("edge-key", { from: "shop.order", id: "evt-1", ts: old, queue: QUEUE, body: eventBody({}, { trace: TRACE }) });
+  const w = world();
+  const m = message(env);
+  const logged = await quietly(() => deliver(w, m));
+  assert.equal(traceOf(logged.find((l) => l[0] === "EventDelivery refused")), TRACE);
+  assert.equal((logged.find((l) => l[0] === "EventDelivery refused")?.[1] as { reason: string }).reason, "stale");
+  assert.equal(w.runs.length, 0, "never handled");
+});

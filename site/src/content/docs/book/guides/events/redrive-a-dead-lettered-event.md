@@ -74,5 +74,6 @@ for that `eventId`. A second send of the same message logs `EventDelivery replay
 ## Clean up
 
 To remove a project's queues, delete **the queues before the Workers**: a Worker that consumes a queue
-cannot be deleted while the queue exists. Deleting a subscriber's event queue also removes its
-dead-letter queue.
+cannot be deleted while the queue exists. Delete each subscriber's event queue and its dead-letter
+queue (`bynk-dl-…`) by name. On the account this was tried on, deleting the event queue also removed
+its dead-letter queue, but check the list, and do not rely on it.
