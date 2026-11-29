@@ -42,6 +42,7 @@
 /book/guides/actors/authenticate-with-oidc/
 /book/guides/actors/authorisation/
 /book/guides/actors/cross-context-callers/
+/book/guides/actors/issue-api-keys-to-your-customers/
 /book/guides/actors/multiple-callers/
 /book/guides/actors/public-and-authenticated/
 /book/guides/actors/verify-webhooks/
