@@ -60,6 +60,7 @@ mod collections;
 mod cookie_lints;
 mod d1;
 mod events_emit;
+mod let_shadow;
 pub mod peek;
 pub use d1::{BatchPosition, Conventions, D1DecodeSite, D1SqlSite, RowLink};
 pub(crate) mod equality;
@@ -5426,6 +5427,9 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
         {
             ctx.let_else_removals
                 .insert(l.name.name.clone(), le.remove_else.clone());
+        }
+        if let Statement::Let(l) | Statement::EffectLet(l) = stmt {
+            let_shadow::check(l, ctx);
         }
         match stmt {
             Statement::Let(l) => {
