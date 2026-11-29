@@ -186,10 +186,10 @@ pub(super) fn check_agent_outcome_call(
             "bynk.agent.handler_arity",
             op.span,
             format!(
-                "agent handler `{agent_name}.{}` expects {} argument(s), but {} were given",
+                "agent handler `{agent_name}.{}` expects {} argument(s), but {} given",
                 op.name,
                 handler.params.len(),
-                args.len()
+                crate::arity_text::count_given(args.len())
             ),
         ));
         for a in args {

@@ -60,9 +60,9 @@ pub(super) fn check_partial_content(
             "bynk.types.variant_arity",
             span,
             format!(
-                "`HttpResult.{}` expects 3 arguments (a `Stream[Bytes]` body, a `String` content-type and a `ContentRange`), but {} were given",
+                "`HttpResult.{}` expects 3 arguments (a `Stream[Bytes]` body, a `String` content-type and a `ContentRange`), but {} given",
                 variant.name,
-                args.len(),
+                crate::arity_text::count_given(args.len()),
             ),
         ));
         return None;

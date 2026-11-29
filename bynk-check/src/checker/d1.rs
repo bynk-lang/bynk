@@ -883,8 +883,8 @@ pub(crate) fn check_typed_read(
             "bynk.capability.op_arity",
             span,
             format!(
-                "capability operation `{name}` expects 2 argument(s), but {} were given",
-                args.len()
+                "capability operation `{name}` expects 2 argument(s), but {} given",
+                crate::arity_text::count_given(args.len())
             ),
         ));
         return bail(ctx);

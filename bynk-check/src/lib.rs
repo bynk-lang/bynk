@@ -43,6 +43,7 @@ pub mod annotation_consts;
 pub mod api_key;
 pub(crate) mod app_boundary;
 pub mod architecture_facts;
+pub(crate) mod arity_text;
 pub mod assets;
 pub mod ast_text;
 pub mod builtin_names;

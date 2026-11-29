@@ -34,9 +34,9 @@ pub(super) fn check_page_variant(
             "bynk.types.variant_arity",
             span,
             format!(
-                "`HttpResult.{}` expects {shape}, but {} were given",
+                "`HttpResult.{}` expects {shape}, but {} given",
                 variant.name,
-                args.len()
+                crate::arity_text::count_given(args.len())
             ),
         ));
         for (i, a) in args.iter().enumerate() {

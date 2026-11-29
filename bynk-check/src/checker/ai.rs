@@ -78,8 +78,8 @@ fn check_generate_value(
                 "bynk.capability.op_arity",
                 span,
                 format!(
-                    "capability operation `{name}` expects 2 argument(s), but {} were given",
-                    args.len()
+                    "capability operation `{name}` expects 2 argument(s), but {} given",
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_note(
