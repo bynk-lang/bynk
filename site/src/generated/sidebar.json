@@ -155,6 +155,16 @@
         ]
       },
       {
+        "label": "HTML",
+        "collapsed": true,
+        "items": [
+          {
+            "label": "Understand HTML safety",
+            "link": "/book/concepts/html/understand-html-safety/"
+          }
+        ]
+      },
+      {
         "label": "Localisation",
         "collapsed": true,
         "items": [

@@ -87,6 +87,7 @@ pub mod http_rest;
 mod http_result_extensible_tests;
 pub mod icu;
 mod implicit_uses;
+pub mod json_schema;
 pub use implicit_uses::inline_prelude_units;
 pub mod index;
 pub mod kernel_methods;

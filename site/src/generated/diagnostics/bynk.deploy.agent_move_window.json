@@ -1,10 +1,10 @@
 {
-  "blurb": "A move with `--move-agent` keeps its agents' state, but from the commit (the source's push) until the receiver goes live, calls to the moving contexts fail: a window of about 15–20 seconds under load (measured), whatever the size of the move set. Every move set is its own window. Make the callers retry with backoff on `5xx` responses and connection errors, with idempotent calls, and move at a quiet time. A warning, not a refusal.",
+  "blurb": "A move with `--move-agent` keeps its agents' state, but from the commit (the source's push) until the receiver goes live, calls to the moving contexts fail: a window of about 10–15 seconds under load (measured), whatever the size of the move set. Every move set is its own window. Make the callers retry with backoff on `5xx` responses and connection errors, with idempotent calls, and move at a quiet time. A warning, not a refusal.",
   "category": "Deployment",
   "categoryAnchor": "deployment",
   "code": "bynk.deploy.agent_move_window",
   "constructs": [],
-  "example": "bynk deploy --move-agent shop.orders --dry-run\nbynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of about 15–20 seconds under load (measured).",
+  "example": "bynk deploy --move-agent shop.orders --dry-run\nbynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of about 10–15 seconds under load (measured).",
   "severity": "warning",
-  "summary": "A `--move-agent` move keeps its agents' state, but from the commit (the source's push) until the receiver goes live again, calls to the moving contexts fail: a window of about 15–20 seconds under load. A warning, not a refusal; with `--format json` it is an entry of the plan's `warnings`, beside the plan's `moves`."
+  "summary": "A `--move-agent` move keeps its agents' state, but from the commit (the source's push) until the receiver goes live again, calls to the moving contexts fail: a window of about 10–15 seconds under load. A warning, not a refusal; with `--format json` it is an entry of the plan's `warnings`, beside the plan's `moves`."
 }

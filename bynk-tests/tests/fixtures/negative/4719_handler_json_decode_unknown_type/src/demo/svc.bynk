@@ -1,0 +1,10 @@
+context demo.svc
+
+// #712: a `Json.decode[T]` target the checker alone reports. The resolver's walk of a handler
+// body (#4719) finds nothing else wrong here, so the checker runs and reports it.
+service repro {
+  on call() -> Effect[Int] by Caller {
+    let b = Json.decode[Typo]("{}")
+    1
+  }
+}

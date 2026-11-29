@@ -1,0 +1,12 @@
+context api
+
+type Colour = | Red | Green
+
+// #4719 (a): `S.C` on a sum with no variant `C`. A handler gives the same diagnostic as a `fn`
+// (it used to be `bynk.resolve.type_in_expr`).
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by v: Visitor {
+    let c = Colour.Blue
+    Ok("hi")
+  }
+}

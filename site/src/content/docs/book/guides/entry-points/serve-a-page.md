@@ -2,40 +2,50 @@
 title: "Serve a page from an HTML file"
 ---
 **Goal:** keep a page's markup in its own `.html` file, fill in the parts that
-change, and serve it from an HTTP handler.
+change, and serve it from an HTTP handler, with every filled-in value escaped
+for the place it lands in and no escaping written by hand.
 
 A page built from string literals gets hard to read quickly: markup, escaping
-and logic share one line. An [`embed`](/reference/embeds/) reads a file
-into a `String`, so the static markup stays a real HTML file and Bynk only
-fills in the gaps.
+and logic share one line, and one forgotten escape is a cross-site scripting
+hole. A [`template`](/reference/embeds/#templates) keeps the static markup in a
+real HTML file, and the compiler reads that file the way a browser would, so it
+knows what each placeholder sits in and escapes accordingly.
+
+> **Experimental.** Typed HTML is behind `bynk.html.typed` in
+> `[unstable] allow` in `bynk.toml`, and needs `uses bynk.html`. See
+> [Understand HTML safety](/book/concepts/html/understand-html-safety/) for what
+> it guarantees.
 
 ## The page shell
 
-Put the HTML in `embeds/page.html`, with a marker wherever something is
-filled in:
+Put the HTML in `embeds/page.html`. A placeholder is `\(name)`:
 
 ```html
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <title>{{title}}</title>
-  <link rel="stylesheet" href="{{style}}">
+	<meta charset="utf-8">
+	<title>\(title)</title>
+	<link rel="stylesheet" href="\(style)">
 </head>
 <body>
-  <h1>{{title}}</h1>
-  {{content}}
+	<h1>\(title)</h1>
+	<a href="\(home)">Home</a>
+	\(content)
 </body>
 </html>
 ```
 
-The `{{ }}` markers are only a convention of this file; the language gives
-them no meaning.
+The file is ordinary HTML, so an editor highlights it and a browser can open it.
+Nothing in it is a convention of this guide: `\(name)` is the one placeholder
+form, and the compiler decides what each one may be filled with from where it
+sits.
 
-## Fill it in
+## Declare the fields and the template
 
-Declare the embed, and the stylesheet as an [asset](/reference/assets/)
-so the page links a real, content-hashed URL:
+The fields are a record. The stylesheet is an [asset](/reference/assets/), so the
+page links a real, content-hashed URL, and it is named in the placeholder
+without being a field:
 
 ```bynk,fragment
 commons app.page
@@ -44,30 +54,144 @@ uses bynk.html
 
 asset style = "assets/page.css"
 
-embed shell = "embeds/page.html"
+---
+What the page shell needs.
+---
+type PageFields = {
+	title: String,
+	home: Href,
+	content: Html,
+}
 
-fn render(title: String, content: String) -> String {
-	shell
-		.replace("{{style}}", style.url)
-		.replace("{{title}}", escapeText(title))
-		.replace("{{content}}", content)
+template shell: PageFields = "embeds/page.html"
+
+fn render(title: String, content: Html) -> Html {
+	shell.fill(PageFields { title: title, home: Href.root(), content: content })
 }
 ```
 
-`bynk.html` is the standard library's two escapes, pure and available on every target.
-`escapeText` is for text between tags, as the title is here. For a value that goes inside a
-quoted attribute, such as `<img alt="{{alt}}">`, use `escapeAttr`: it also escapes both
-`"` and `'`, so it is safe in either quote style, where a hand-written escape that covers only
-`"` is not safe in a single-quoted attribute.
+Each placeholder is judged by where it is:
 
-`content` is markup you built (a table, say), so it is not escaped here; the caller escaped
-the text inside it. Escaping is still yours to do: an embed hands you text and nothing more.
-Neither function makes a value safe in an unquoted attribute, in a URL attribute such as
-`href` or `src` (where `javascript:` passes), or inside `<script>` or `<style>`.
+- `\(title)` is in text, twice, so a `String` is accepted, and escaped as text.
+- `\(home)` is the whole value of `href`, so it takes an `Href`, a URL checked
+  once where it was made. A `String` there is a compile error, and the message
+  says how to fix it.
+- `\(content)` is element text, so it takes `Html` as it stands.
+- `\(style)` is in a stylesheet link, which loads code, so it names the asset
+  and is filled at compile time; a field is refused there.
+
+A placeholder that names nothing (`\(titel)`) is an error with the nearest field
+named, and so is a field that no placeholder uses.
+
+## Links come from `Href`
+
+A URL a page links to is an `Href`, never a `String`. `Href.of(s)` is the one way
+to make one from text, and it returns `None` for `javascript:`, for any scheme
+but `http`, `https`, `mailto` and `tel`, and for a leading `//`:
+
+```bynk,allow=bynk.html.typed
+commons app.links
+
+uses bynk.html
+
+fn nextLink(next: String) -> Option[Href] {
+	Href.of(next)
+}
+
+fn home() -> Href {
+	Href.root()
+}
+```
+
+After a fixed prefix a value is a scalar, and the compiler percent-encodes it, so
+`href="/orders/\(id)"` takes a `String` and cannot leave `/orders/`.
+
+## Markup in code
+
+For a small piece of markup, an `html"…"` fragment in code is checked the same
+way, and a hole is an expression:
+
+```bynk,allow=bynk.html.typed
+commons app.fragments
+
+uses bynk.html
+
+type Item = {
+	name: String,
+	link: Href,
+}
+
+fn row(item: Item) -> Html {
+	html"<li><a href=\"\(item.link)\">\(item.name)</a></li>"
+}
+
+fn list(items: List[Item]) -> Html {
+	if items.isEmpty() {
+		html"<p>Nothing yet.</p>"
+	} else {
+		Html.join([html"<ul>", Html.join(items.map(row)), html"</ul>"])
+	}
+}
+
+fn card(title: String, body: Html) -> Html {
+	html"""
+	<section class="card">
+		<h2>\(title)</h2>
+		\(body)
+	</section>
+	"""
+}
+```
+
+A fragment starts in element text and has to end there, so a fragment can be placed
+anywhere in a page without changing how the rest of it is read. `Html.join` puts
+fragments one after the other, `Html.text(s)` is a string as text, and
+`Html.empty()` is nothing.
+
+## What the compiler refuses
+
+A placeholder in a place where no escape is enough is an error, not a guess. An
+unquoted attribute value could be ended by a space in the value, so it is refused:
+
+```bynk,fail=bynk.template.unquoted_attribute,allow=bynk.html.typed
+commons app.refused
+
+uses bynk.html
+
+fn image(alt: String) -> Html {
+	html"<img alt=\(alt)>"
+}
+```
+
+Quote the value (`alt="\(alt)"`) and it compiles; the editor offers that as a quick
+fix. The same goes for a placeholder in `<script>`, in a `style` attribute, in an
+`on*` handler, in a comment or in a tag name: the code names the rule, and
+[the reference lists every one](/reference/spec/static-semantics/#templates).
+
+## When you have markup you cannot write out
+
+Markup that is only known when the program runs, such as rendered Markdown, cannot be a
+fragment. `Html.unsafe(markup, reason)` makes `Html` from a `String` with no escape, and
+the reason is a string literal written at the call, so it is in review:
+
+```bynk,allow=bynk.html.typed
+commons app.markdown
+
+uses bynk.html
+
+fn rendered(markup: String) -> Html {
+	Html.unsafe(markup, "markdown the editor wrote, rendered by our own renderer")
+}
+```
+
+It is the one such door, and `bynk check --unsafe-html` lists every call in the build with its
+file, line and reason. Read [Understand HTML
+safety](/book/concepts/html/understand-html-safety/) before you reach for it.
 
 ## Serve it
 
-A handler returns the page as a `Raw` result, with the page's content type:
+A handler returns the page as a `Raw` result, with the page's content type, and `toString()`
+gives the markup as text for the body:
 
 ```bynk,fragment
 context app.web
@@ -76,7 +200,10 @@ uses app.page
 
 service web from http {
 	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
-		Raw(Bytes.fromUtf8(render("Home", "<p>Hello</p>")), "text/html; charset=utf-8")
+		Raw(
+			Bytes.fromUtf8(render("Home", Html.text("Hello")).toString()),
+			"text/html; charset=utf-8"
+		)
 	}
 }
 ```
@@ -112,19 +239,19 @@ The same two defaults cover an HTML error page you return with `RawError`. See
 
 ## Test it
 
-A unit suite can name the embed, and call the page's functions, so a test can
-assert that the shell has its placeholders and that every one was filled:
+`Html` is not data, so a test asserts on a page through its text. A unit suite calls the page's
+functions and checks what came out, including that a hostile value is escaped:
 
 ```bynk,fragment
 suite app.web {
-	case "the page fills every placeholder" {
-		expect shell.contains("{{title}}")
-		let page = render("Home", "<p>Hello</p>")
-		expect page.contains("<title>Home</title>")
-		expect page.contains("{{") == false
+	case "the page escapes its title" {
+		let page = render("<b>Home</b>", Html.empty())
+		expect page.toString().contains("<title>&lt;b&gt;Home&lt;/b&gt;</title>")
 	}
 }
 ```
 
-**See also:** [Reference — Embedded text](/reference/embeds/),
+**See also:** [Understand HTML safety](/book/concepts/html/understand-html-safety/),
+[Reference — Embedded text and templates](/reference/embeds/),
+[`bynk.html`](/reference/bynk-capabilities/#html-escaping-bynkhtml),
 [Static assets](/reference/assets/).
