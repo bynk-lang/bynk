@@ -442,7 +442,7 @@ pub fn check_template(
             refusal_error(r, at).with_label(e.path_span, "in this template"),
         ));
     }
-    let (holes, used) = judge_placeholders(e, &fields, &analysed, scope, &mut out);
+    let (holes, used) = judge_placeholders(e, &fields, (text, &analysed), scope, &mut out);
     for (name, _, span) in &fields {
         if !used.contains(name) {
             out.push(Located::Declaration(
@@ -534,7 +534,7 @@ fn conflicts(
 fn judge_placeholders(
     e: &EmbedDecl,
     fields: &[(String, TypeRef, Span)],
-    analysed: &html_template::TemplateAnalysis,
+    (text, analysed): (&str, &html_template::TemplateAnalysis),
     scope: &Scope<'_>,
     out: &mut Vec<Located>,
 ) -> (Vec<PlanHole>, BTreeSet<String>) {
@@ -607,7 +607,7 @@ fn judge_placeholders(
         let context = match judged {
             Some(Ok(c)) => c,
             Some(Err(r)) => {
-                out.push(Located::Template(placeholder_refusal(e, &r, span, &p.name)));
+                out.push(Located::Template(placeholder_refusal(e, &r, span, (text, &p.name))));
                 continue;
             }
             // Not judged: the markup was refused before it.
@@ -636,9 +636,20 @@ fn placeholder_refusal(
     e: &EmbedDecl,
     r: &html_template::Refusal,
     span: Span,
-    name: &str,
+    (text, name): (&str, &str),
 ) -> CompileError {
     let mut err = refusal_error(r, span).with_label(e.name.span, "in this template");
+    if r.code == html_template::tokeniser::Kind::Unquoted
+        && let Some(fix) = quoted_value(text, span)
+    {
+        // Quoting changes what the template means only by making the placeholder safe, but the
+        // value's extent is read from the text, so it is offered, never applied by fix-all.
+        err = err.with_suggestion(
+            "quote the attribute value",
+            vec![fix],
+            bynk_syntax::error::Applicability::MaybeIncorrect,
+        );
+    }
     if matches!(
         r.code,
         html_template::tokeniser::Kind::InScript
@@ -650,6 +661,28 @@ fn placeholder_refusal(
         ));
     }
     err
+}
+
+/// The edit that quotes the unquoted attribute value a placeholder at `span` is in: the value runs
+/// from after the `=` to the next blank or `>`, and is wrapped in `"`. `None` when the value holds
+/// a character a quoted value would change the meaning of (a quote, `<`, `=` or a backtick), where
+/// the author has to decide.
+fn quoted_value(text: &str, span: Span) -> Option<(Span, String)> {
+    let before = text.get(..span.start)?;
+    let start = before
+        .rfind(|c: char| c == '=' || c.is_whitespace() || c == '>')
+        .filter(|i| before[*i..].starts_with('='))
+        .map(|i| i + 1)?;
+    let after = text.get(span.end..)?;
+    let len = after
+        .char_indices()
+        .find(|(i, c)| c.is_whitespace() || *c == '>' || after[*i..].starts_with("/>"))
+        .map_or(after.len(), |(i, _)| i);
+    let value = text.get(start..span.end + len)?;
+    if value.contains(['"', '\'', '<', '=', '`']) {
+        return None;
+    }
+    Some((Span::new(start, span.end + len), format!("\"{value}\"")))
 }
 
 /// `bynk.template.code_loading_not_asset` for a placeholder in a code-loading
