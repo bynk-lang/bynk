@@ -1074,17 +1074,7 @@ pub fn phase_integration_bodies(
 
         // -- Build the harness-root cross-context view (consumes all). --
         let harness_name = group_name.clone();
-        let mut uses_targets: Vec<String> = Vec::new();
-        for &i in indices {
-            if let Some(d) = parsed[i].integration() {
-                for u in &d.uses {
-                    let q = u.target.joined();
-                    if !uses_targets.contains(&q) {
-                        uses_targets.push(q);
-                    }
-                }
-            }
-        }
+        let uses_targets = suite_uses_targets(indices, parsed);
         // The same key is the target's own, but nothing is lost: `participants` is
         // the target's `consumes` closure (contexts only, and the view reads only
         // contexts), so it is a superset of the entry it replaces (#2832).
@@ -1115,7 +1105,13 @@ pub fn phase_integration_bodies(
         let mut body_errs: Vec<CompileError> = Vec::new();
         // #1814: the harness view every case is checked in, closed over the
         // types its declarations reach.
-        let view = integration_view(&uses_targets, &participants, unit_tables, unit_uses);
+        let view = suite_view(
+            indices,
+            parsed,
+            (&uses_targets, &participants),
+            unit_tables,
+            unit_uses,
+        );
         // Review of #1814: the harness pairs the suite's own `uses` with the
         // participants, which no unit's closure sees together, so a reached
         // name one of them already binds is reported here, at the suite's
@@ -6351,6 +6347,7 @@ fn unalias_own_declarations(
 pub fn integration_view(
     uses_targets: &[String],
     participants: &[String],
+    suite_consumes: &[(String, Option<Vec<String>>)],
     unit_tables: &HashMap<String, UnitTable>,
     unit_uses: &HashMap<String, Vec<String>>,
 ) -> SuiteView {
@@ -6447,8 +6444,83 @@ pub fn integration_view(
     }
     // #3064: a participant's actors' identity types are reached too.
     view.close(&imported, unit_tables, unit_uses, true);
+    // #4644: a type the suite itself consumes (`consumes bynk { EventEnvelope }`) is in the
+    // view, whether or not a participant consumes it. A record built from one that the view
+    // lacked was left unchecked, so a static call among its fields (`Instant.fromEpochMillis`)
+    // recorded no callee and the code generator found no receiver namespace for it.
+    for (unit, names) in suite_consumes {
+        let Some(t) = unit_tables.get(unit) else {
+            continue;
+        };
+        for (n, decl) in &t.types {
+            if names.as_ref().is_none_or(|names| names.contains(n)) {
+                view.types.entry(n.clone()).or_insert_with(|| decl.clone());
+            }
+        }
+    }
     view.reach_first_party_types(participants, unit_tables);
     view
+}
+
+/// The units the `system` suite files `indices` of `parsed` `uses`, each once, in order.
+fn suite_uses_targets(indices: &[usize], parsed: &[ParsedFile]) -> Vec<String> {
+    let mut uses_targets: Vec<String> = Vec::new();
+    for &i in indices {
+        if let Some(d) = parsed[i].integration() {
+            for u in &d.uses {
+                let q = u.target.joined();
+                if !uses_targets.contains(&q) {
+                    uses_targets.push(q);
+                }
+            }
+        }
+    }
+    uses_targets
+}
+
+/// [`integration_view`] for the suite files `indices` of `parsed`, seeded with what they consume of
+/// the first-party units (#4644). `targets` is the suite's `uses` units and its participants.
+pub fn suite_view(
+    indices: &[usize],
+    parsed: &[ParsedFile],
+    targets: (&[String], &[String]),
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_uses: &HashMap<String, Vec<String>>,
+) -> SuiteView {
+    let suite_consumes = suite_first_party_consumes(indices, parsed);
+    integration_view(
+        targets.0,
+        targets.1,
+        &suite_consumes,
+        unit_tables,
+        unit_uses,
+    )
+}
+
+/// #4644: the first-party units the suite files `indices` consume, each with the names its braces
+/// list (`None` for the whole-unit form), for [`integration_view`].
+pub fn suite_first_party_consumes(
+    indices: &[usize],
+    parsed: &[ParsedFile],
+) -> Vec<(String, Option<Vec<String>>)> {
+    let mut out: Vec<(String, Option<Vec<String>>)> = Vec::new();
+    for &i in indices {
+        let Some(d) = parsed[i].integration() else {
+            continue;
+        };
+        for c in &d.consumes {
+            let unit = c.target.joined();
+            if !crate::symbols::is_first_party_name(&unit) {
+                continue;
+            }
+            let names = c
+                .selected
+                .as_ref()
+                .map(|items| items.iter().map(|i| i.name.name.clone()).collect());
+            out.push((unit, names));
+        }
+    }
+    out
 }
 
 /// Build a [`resolver::ResolvedCommons`] backed by `owning_unit`'s
@@ -7402,6 +7474,37 @@ service check {
             !case("Cookie { name: \"a\", value: \"b\", nope: 1 }"),
             "`Cookie` is not in the view, so its record is not checked"
         );
+    }
+
+    /// #4644: a type the `system` suite itself consumes (and the target does not) is in the view,
+    /// so a record built from it is checked: a wrong field is refused, and a static call among
+    /// its fields (`Instant.fromEpochMillis`) records its callee.
+    #[test]
+    fn a_first_party_type_only_the_system_suite_consumes_is_checked() {
+        let orders = ORDERS.replace(
+            "consumes bynk { CloseInfo, Cookie }",
+            "consumes bynk { CloseInfo }",
+        );
+        let orders = orders
+            .split("service one {")
+            .next()
+            .expect("the part before `one`")
+            .to_string();
+        let suite = |fields: &str| {
+            format!(
+                "suite shop.orders as system {{\n  consumes bynk {{ EventEnvelope }}\n\n  case \"c\" {{\n    let e = EventEnvelope {{ eventId: \"e\", publisherId: \"p\", emittedAt: Instant.fromEpochMillis(0), schemaVersion: 1{fields} }}\n    expect e.schemaVersion == 1\n  }}\n}}\n"
+            )
+        };
+        crate::testkit::analyse(&[
+            ("shop/orders.bynk", &orders),
+            ("shop/tests/orders.test.bynk", &suite("")),
+        ])
+        .assert_clean();
+        crate::testkit::analyse(&[
+            ("shop/orders.bynk", &orders),
+            ("shop/tests/orders.test.bynk", &suite(", nope: 1")),
+        ])
+        .assert_reports("bynk.resolve.unknown_field");
     }
 
     /// The same holds for a consuming context: a call is typed by the callee's signature

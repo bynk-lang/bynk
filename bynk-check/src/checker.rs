@@ -6573,6 +6573,15 @@ fn peel_to_set(ty: TyId, tys: &Types) -> Option<TyId> {
     }
 }
 
+/// #4637: companion to `peel_to_list` for `Stream[T]`.
+fn peel_to_stream(ty: TyId, tys: &Types) -> Option<TyId> {
+    match &*tys.get(ty) {
+        Ty::Stream(t) => Some(*t),
+        Ty::Effect(inner) => peel_to_stream(*inner, tys),
+        _ => None,
+    }
+}
+
 /// Companion to `peel_to_list` for `Map[K, V]` (v0.20b).
 fn peel_to_map(ty: TyId, tys: &Types) -> Option<(TyId, TyId)> {
     match &*tys.get(ty) {

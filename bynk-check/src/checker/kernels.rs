@@ -1332,6 +1332,7 @@ pub(crate) fn check_stream_static(
     method: &Ident,
     args: &[Expr],
     span: Span,
+    expected: Option<TyId>,
     ctx: &mut Ctx,
 ) -> Option<TyId> {
     let tys = ctx.tys;
@@ -1353,7 +1354,18 @@ pub(crate) fn check_stream_static(
         }
         return None;
     }
-    let arg_ty = type_of(&args[0], None, ctx)?;
+    // #4637: an empty `[]` has no element type of its own, so the expected `Stream[T]` gives it
+    // one, as the expected `Set`/`Map` do for `Set.of`/`Map.of`. Only an empty literal takes it: a
+    // non-empty list keeps inferring from its elements, because `Streaming(Stream.of([...]))`
+    // is checked against `Stream[String]` and also admits `SseEvent` elements. An element still
+    // holding a type variable (a generic parameter) is no expectation yet.
+    let expected_list = matches!(&args[0].kind, ExprKind::ListLit(items, ..) if items.is_empty())
+        .then_some(expected)
+        .flatten()
+        .and_then(|t| super::peel_to_stream(t, tys))
+        .filter(|t| !super::contains_var(*t, tys))
+        .map(|t| tys.intern(Ty::List(t)));
+    let arg_ty = type_of(&args[0], expected_list, ctx)?;
     match &*tys.get(arg_ty) {
         Ty::List(elem) => Some(tys.intern(Ty::Stream(*elem))),
         _ => {
