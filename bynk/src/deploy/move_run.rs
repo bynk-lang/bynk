@@ -601,10 +601,11 @@ pub(crate) fn apply_placed(
                     .iter()
                     .position(|o| o == w)
                     .expect("a placed Worker is in the order");
-                // An ordinary push cut short reads as a clean stop to `apply_one`; mid-move it is
-                // a paused move, which must say so and never exit 0.
+                // An ordinary push cut short reads as a clean stop to `apply_one` (it returns
+                // success); mid-move it is a paused move, which must say so and never exit 0. Any
+                // other code is a real failure, which keeps its own code and message.
                 apply_one(apply, writer, i, resolved).map_err(|code| {
-                    if crate::stop::received().is_some() {
+                    if code == ExitCode::SUCCESS {
                         interrupted(writer)
                     } else {
                         code

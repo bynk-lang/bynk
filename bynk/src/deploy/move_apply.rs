@@ -788,8 +788,13 @@ impl MoveRun<'_> {
             }
         });
         // A signal sent to `bynk` alone (a SIGTERM) let the pushes finish: each landed one is
-        // recorded above, and the run stops before the next step.
-        if crate::stop::received().is_some() {
+        // recorded above, and the run stops before the next step. A last phase (go-live or
+        // cancel) whose every push landed is complete: only the record's close is left, so the
+        // run closes it, and the signal takes effect at the next boundary rather than leaving a
+        // stop line that overstates what is left.
+        let last_phase_done =
+            matches!(phase, Phase::GoLive | Phase::Cancel) && outcome.stop.is_empty();
+        if crate::stop::received().is_some() && !last_phase_done {
             outcome.stop.interrupted = true;
         }
         outcome
