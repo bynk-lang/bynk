@@ -33,7 +33,8 @@
 //!   callee's internals. The refusal is asserted both through the caller and on
 //!   the callee's own `/_bynk/call/` door;
 //! - an event delivered to its subscriber, and one whose subscriber faults: the
-//!   publisher's emit is unaffected, the fan-out logs only the status, and the
+//!   publisher sends the event to the subscriber's event queue, whose delivery drives the
+//!   subscriber's own `queue` entry; the publisher's emit is unaffected, and the
 //!   subscriber's exception stays in the subscriber's log.
 //!
 //! Needs `tsc` and `node`; skips loudly without them, and `BYNK_REQUIRE_TSC=1`
@@ -204,22 +205,21 @@ console.error = (...args) => {
   // In process there is no binding to attribute a callee's own log to: its lines
   // begin with the callee's context name (`app.b call boom faulted ...`).
   const named = Object.entries(CALLEE_LOGS).find(([prefix]) => raw.startsWith(prefix))?.[1];
-  logs.push({ owner: owner.getStore() ?? named ?? "client", text: raw.split("\n    at ")[0], raw });
+  // An event's id is fresh per emission, so a line that names it is compared without it.
+  const text = raw.split("\n    at ")[0].replace(/"eventId":"[0-9a-f-]{36}"/g, '"eventId":"<id>"');
+  logs.push({ owner: owner.getStore() ?? named ?? "client", text, raw });
 };
 console.log = () => {};
 const pending = [];
 const ctx = { waitUntil(p) { pending.push(p); } };
 
 const dir = (c) => c.replace(".", "-");
-let Fanout;
 const entries = {};
 if (grouped) {
   const core = await import("./out/out-js/workers/core/index.js");
   for (const c of CONTEXTS) entries[c] = core.default;
-  Fanout = core.__EventsFanout;
 } else {
   for (const c of CONTEXTS) entries[c] = (await import(`./out/out-js/workers/${dir(c)}/index.js`)).default;
-  Fanout = (await import("./out/out-js/workers/app-pub/index.js")).__EventsFanout;
 }
 
 // A Worker holds only the keys `bynk deploy` would provision for it, read from the
@@ -251,13 +251,54 @@ if (grouped) {
     envs[c] = shared;
   }
 }
-const fanout = new Fanout({}, envs["app.pub"]);
-envs["app.pub"].___EVENTS_FANOUT = {
-  idFromName: (n) => n,
-  // A Durable Object stub takes a URL and an init, as the runtime calls it.
-  get: () => ({ fetch: (url, init) => over("FANOUT", "app.pub", (r) => fanout.fetch(r))(new Request("http://fanout/_bynk/fanout", init)) }),
+// The publisher's routing table (its `vars`, as the build wrote it) and a producer binding per
+// subscriber queue. A send to one is delivered, as the platform would, to the subscriber's own
+// `queue` entry, under the subscriber's binding so its log lines are its own; the wire records it.
+// The subscriber's claim database (`D1_IDEMPOTENCY`): an in-memory stand-in for the four statements the
+// event queue entry issues, so a delivery is claimed once and a repeat is skipped, as deployed.
+const claims = new Map();
+const statement = (sql, args = []) => ({
+  sql,
+  args,
+  bind: (...a) => statement(sql, a),
+  first: async () => (claims.has(args[0]) ? { expires_at: claims.get(args[0]) } : null),
+});
+const claimDatabase = {
+  prepare: (sql) => statement(sql),
+  batch: async (statements) => statements.map(({ sql, args }) => {
+    if (sql.startsWith("INSERT")) {
+      const [key, expires, now] = args;
+      const held = claims.get(key);
+      const takes = held === undefined || (sql.includes("WHERE") && held <= now);
+      if (takes) claims.set(key, expires);
+      return { meta: { changes: takes ? 1 : 0 } };
+    }
+    if (sql.includes("key = ?1")) claims.delete(args[0]);
+    return { meta: { changes: 0 } };
+  }),
 };
-if (grouped) for (const c of CONTEXTS) envs[c].___EVENTS_FANOUT = envs["app.pub"].___EVENTS_FANOUT;
+const routes = readFileSync("routes.json", "utf8");
+const eventQueue = (route) => ({
+  send: async (body) => eventQueue(route).sendBatch([{ body }]),
+  sendBatch: async (messages) => {
+    for (const m of messages) {
+      const record = { to: "EVENT_QUEUE", path: "/queue" };
+      wire.push(record);
+      const message = { id: "m", timestamp: new Date(0), attempts: 1, body: JSON.parse(JSON.stringify(m.body)), ack() {}, retry() {} };
+      const batch = { queue: route.queue, messages: [message], ackAll() {}, retryAll() {} };
+      await owner.run(binding(route.context), () => entries[route.context].queue(batch, envs[route.context], ctx));
+      record.status = 204;
+    }
+  },
+});
+for (const c of grouped ? ["app.a"] : ["app.pub"]) {
+  envs[c].__BYNK_EVENT_ROUTES = routes;
+  for (const byEvent of Object.values(JSON.parse(routes))) {
+    for (const list of Object.values(byEvent)) for (const r of list) envs[c][r.binding] = eventQueue(r);
+  }
+}
+if (grouped) for (const c of CONTEXTS) envs[c] = envs["app.a"];
+envs["app.sub"].D1_IDEMPOTENCY = claimDatabase;
 
 const results = [];
 const scenario = async (label, run) => {
@@ -299,6 +340,22 @@ await scenario("event-delivered", () => viaClient("/place/5"));
 await scenario("event-faulted", () => viaClient("/place/0"));
 console.info(JSON.stringify(results));
 "#;
+
+/// The publisher Worker's routing table, as its `wrangler.toml` carries it in `vars`.
+fn publisher_routes(root: &std::path::Path, topology: &Topology) -> String {
+    let worker = if topology.in_process {
+        "core"
+    } else {
+        "app-pub"
+    };
+    let path = root.join("out/workers").join(worker).join("wrangler.toml");
+    let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let doc: toml::Table = text.parse().expect("wrangler.toml parses");
+    doc["vars"]["__BYNK_EVENT_ROUTES"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no routing table in vars:\n{text}"))
+        .to_string()
+}
 
 fn text(out: &Output) -> String {
     format!(
@@ -435,6 +492,7 @@ fn observe(topology: &Topology) -> Option<(PathBuf, Vec<Value>)> {
     )
     .unwrap();
     fs::write(root.join("provisioned.json"), provisioned_keys(&root)?).unwrap();
+    fs::write(root.join("routes.json"), publisher_routes(&root, topology)).unwrap();
     fs::write(root.join("run.mjs"), DRIVER).unwrap();
     let ran = Command::new("node")
         .arg("run.mjs")
@@ -655,7 +713,7 @@ fn assert_conforms(topology: &str, results: &[Value]) {
     );
 
     // An event reaches its subscriber, and a subscriber that faults is the
-    // fan-out's to report, not the publisher's.
+    // subscriber's to report, not the publisher's.
     let delivered = scenario(results, "event-delivered");
     assert_eq!(
         delivered["status"],
@@ -664,9 +722,7 @@ fn assert_conforms(topology: &str, results: &[Value]) {
         at("event-delivered")
     );
     assert!(
-        logs_of(delivered, "client").is_empty()
-            && logs_of(delivered, "APP_SUB").is_empty()
-            && logs_of(delivered, "FANOUT").is_empty(),
+        logs_of(delivered, "client").is_empty() && logs_of(delivered, "APP_SUB").is_empty(),
         "{}: a delivered event logs nothing: {delivered}",
         at("event-delivered")
     );
@@ -678,10 +734,15 @@ fn assert_conforms(topology: &str, results: &[Value]) {
         at("event-faulted")
     );
     assert!(
-        logs_of(faulted, "FANOUT")
+        logs_of(faulted, "APP_SUB")
             .iter()
-            .any(|l| l.contains("EventsFanout delivery failed") && l.contains("500")),
-        "{}: the fan-out reports the failed delivery: {faulted}",
+            .any(|l| l.contains("EventDelivery faulted")),
+        "{}: the subscriber's entry reports the failed delivery: {faulted}",
+        at("event-faulted")
+    );
+    assert!(
+        logs_of(faulted, "client").is_empty(),
+        "{}: the publisher's side logs nothing of it: {faulted}",
         at("event-faulted")
     );
     assert!(
@@ -774,8 +835,8 @@ fn the_wire_says_how_each_topology_travels() {
             wire(refused),
             "{name}"
         );
-        // The event: the emit is a call (in process in a group), then the fan-out
-        // and the delivery, which are not.
+        // The event: the emit is a call (in process in a group), then the send to the
+        // subscriber's queue, which is not.
         let event: Vec<_> = if topology.in_process {
             WIRE_EVENT[1..].to_vec()
         } else {
@@ -784,7 +845,7 @@ fn the_wire_says_how_each_topology_travels() {
         assert_eq!(
             wire_of(scenario(results, "event-delivered")),
             wire(&event),
-            "{name}: the emit, the fan-out and the delivery"
+            "{name}: the emit and the send to the subscriber's queue"
         );
     }
 }
@@ -794,6 +855,5 @@ type WireEntry = (&'static str, &'static str, u64);
 
 const WIRE_EVENT: &[WireEntry] = &[
     ("APP_PUB", "/_bynk/call/place", 200),
-    ("FANOUT", "/_bynk/fanout", 204),
-    ("APP_SUB", "/_bynk/event/OnPlaced", 204),
+    ("EVENT_QUEUE", "/queue", 204),
 ];

@@ -6,7 +6,7 @@
 // The plain names stay exported for the runtime's own tests.
 import { BynkSecret } from "./secret.ts";
 import { containerClass } from "./container.ts";
-import { AGENT_WIRE_PASS, agentNamespace, StateRegistry, agentBusyAfter, agentBusyResponse, callAgentOutcome, decodeAgentArgs, decodeAgentKey, dispatchToEventsFanout, encodeAgentResult, makeAgent, serialiseAgentClass, serialiseAgentKey, stubAgents, sweepAgentInstances, wakeForMigration, type AgentWire, type DurableObjectNamespace } from "./agent.ts";
+import { AGENT_WIRE_PASS, agentNamespace, StateRegistry, agentBusyAfter, agentBusyResponse, callAgentOutcome, decodeAgentArgs, decodeAgentKey, encodeAgentResult, makeAgent, serialiseAgentClass, serialiseAgentKey, stubAgents, sweepAgentInstances, wakeForMigration, type AgentWire, type DurableObjectNamespace } from "./agent.ts";
 import { bearerTrust, oidcTrust, tokenClaims, verifyBearerJwtHs256, verifyOidcJwt, verifySignatureHmacSha256 } from "./auth.ts";
 import { apiKeyEqual, apiKeyList, apiKeyLiveKidsOf, apiKeyRevoke, apiKeySweep, apiKeyBadKey, apiKeyCountCompares, apiKeyExpectCompares, apiKeyForTest, apiKeyPeppersOf, apiKeyRevokedForTest, mintApiKey, apiKeyCurrentKid, apiKeyDummyDigest, apiKeyFirstDigest, apiKeyLiveKids, apiKeyNow, apiKeyPresented, apiKeyCredentialOf, apiKeyDigests, apiKeyIdOf, formatApiKey, freshApiKey, loadApiKeyPeppers, newApiKeyHandle, newApiKeyPepper, parseApiKey, parseApiKeyId } from "./apikey.ts";
 import { currentSession, expireSessionCookie, issueSessionCookie, newSessionKey, sessionKeysOf, signSessionCookie, verifySignedCookie } from "./session.ts";
@@ -17,6 +17,7 @@ import { mysqlExecute, type MySqlEndpoint, type MySqlOutcome, type MySqlParam, t
 import { makeIntegrationPgliteBinding, makeIntegrationPostgres } from "./testing/pglite.ts";
 import { admitQueueBody, deliverEventMessage, eventQueueRoute, queueRoute, settleUnrouted } from "./queue_admit.ts";
 import { measureEvent } from "./queue_signing.ts";
+import { sendEvents, sendEventsAfterCommit } from "./event_send.ts";
 import { dmarcVerdictOf, handleEmail, type InboundMessage, type SenderIdentity } from "./email.ts";
 import { checkUnique, commitStored, committedSize, eraseStored, markErased, newErasure, moveRenamedEntries, noteClock, readStored, readsLazily, storeKey, then } from "./entries.ts";
 import { attachLazy } from "./lazy.ts";
@@ -29,7 +30,7 @@ import { historyBefore, historyRecord, inspectAgent, inspectRoute, noteAgentInst
 import { formatIcuDate, formatIcuNumber, selectPluralArm } from "./messages.ts";
 import { StoreCache, StoreLog, StoreMap, StoreSet, fillHeld, fillLog, fillMap, fillSet, wireEntries, wireHeld, wireHeldOrder, wireLog, wireMap, wirePostings, wireSet } from "./store.ts";
 import { makeTestState, type AiSearchInstance, type AnalyticsDataset, type AnalyticsSqlBinding, type D1Database, type DurableObjectState, type Hyperdrive, type KVNamespace, type QueueProducer, type R2Bucket, type RateLimiter, type SecretsStoreSecret, type SendEmail, type WorkerAiBinding, type WorkerImagesBinding, type WorkerVersionMetadata } from "./storage.ts";
-import { makeIntegrationAi, makeIntegrationImages, makeIntegrationAiSearch, makeIntegrationAnalyticsSql, makeIntegrationContainer, makeIntegrationAnalytics, makeIntegrationD1, makeIntegrationEmail, makeIntegrationHyperdrive, makeIntegrationKv, makeIntegrationMtls, makeIntegrationQueue, makeIntegrationR2, makeIntegrationRateLimit, makeIntegrationSecretsStoreSecret, makeIntegrationVersionMetadata, makeIntegrationDoNamespace, makeIntegrationVectorize } from "./testing/bindings.ts";
+import { makeIntegrationAi, makeIntegrationImages, makeIntegrationAiSearch, makeIntegrationAnalyticsSql, makeIntegrationContainer, makeIntegrationAnalytics, makeIntegrationD1, makeIntegrationEmail, makeIntegrationHyperdrive, makeIntegrationKv, makeIntegrationMtls, makeIntegrationEventQueue, makeIntegrationQueue, makeIntegrationR2, makeIntegrationRateLimit, makeIntegrationSecretsStoreSecret, makeIntegrationVersionMetadata, makeIntegrationDoNamespace, makeIntegrationVectorize } from "./testing/bindings.ts";
 import { type VectorizeIndex } from "./vectorize.ts";
 
 export {
@@ -100,11 +101,12 @@ export {
   deliverEvent as __deliverEvent,
   deserialiseEventEnvelope as __deserialiseEventEnvelope,
   measureEvent as __bynkMeasureEvent,
+  sendEvents as __bynkSendEvents,
+  sendEventsAfterCommit as __bynkSendEventsAfterCommit,
   eventEnvelopeOf as __eventEnvelopeOf,
   currentTraceId as __currentTraceId,
   enterTrace as __enterTrace,
   withTrace as __withTrace,
-  dispatchToEventsFanout as __dispatchToEventsFanout,
   edgeCacheGuard as __edgeCacheGuard,
   encodeAgentResult as __encodeAgentResult,
   faultResponse as __faultResponse,
@@ -148,6 +150,7 @@ export {
   makeIntegrationEmail as __makeIntegrationEmail,
   makeIntegrationHyperdrive as __makeIntegrationHyperdrive,
   makeIntegrationKv as __makeIntegrationKv,
+  makeIntegrationEventQueue as __makeIntegrationEventQueue,
   makeIntegrationQueue as __makeIntegrationQueue,
   makeIntegrationR2 as __makeIntegrationR2,
   makeIntegrationRateLimit as __makeIntegrationRateLimit,

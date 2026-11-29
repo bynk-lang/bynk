@@ -10,8 +10,6 @@ import * as handlers from "./handlers.js";
 
 export const Room = __serialiseAgentClass(handlers.Room);
 
-export { __EventsFanout } from "./events_fanout.js";
-
 function __bynkReportFault(ctx: { waitUntil(promise: globalThis.Promise<unknown>): void } | undefined, e: unknown): void {
   if (ctx === undefined) return;
   const fault = globalThis.Promise.reject(e);

@@ -2,20 +2,20 @@
 // composition root for `room` Worker.
 
 import { __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __serialiseAgentKey, __dispatchToEventsFanout } from "../../__bynk_runtime/agent.js";
+import { __bynkSendEvents } from "../../__bynk_runtime/event_send.js";
+import { __serialiseAgentKey } from "../../__bynk_runtime/agent.js";
 import { __verifyBearerJwtHs256 } from "../../__bynk_runtime/auth.js";
 import { __webSocketBearerOffer, __webSocketBearerRefusal } from "../../__bynk_runtime/connection.js";
 import * as handlers from "./handlers.js";
 
 export interface Env {
   ROOM: __DurableObjectNamespace;
-  ___EVENTS_FANOUT: __DurableObjectNamespace;
 }
 
 type __DurableObjectNamespace = { idFromName(name: string): { toString(): string }; idFromString(id: string): { toString(): string }; get(id: any): any };
 
 export function compose(env: Env) {
-  const deps = { env, __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => __dispatchToEventsFanout(env.___EVENTS_FANOUT, events) };
+  const deps = { env, __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => __bynkSendEvents(env, events) };
   return {
     async ws_chat_open(request: globalThis.Request, room: string) {
       if (request.headers.get("Upgrade") !== "websocket") return new globalThis.Response("Expected a WebSocket upgrade", { status: 426 });

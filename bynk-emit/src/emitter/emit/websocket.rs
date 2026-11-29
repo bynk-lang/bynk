@@ -735,14 +735,11 @@ fn unique_wake_args(unique: &[super::UniqueIndex]) -> Vec<bynk_ts::TsExpr> {
     ]
 }
 
-/// `const __eventsDeps = { __eventsDispatch: (events) => __dispatchToEventsFanout(env.EVENTS_FANOUT, events) };`
-/// — the fan-out callback is a function, so it never survives the DO wire and is
-/// rebuilt from the DO's own `env` (which must already be in scope).
+/// `const __eventsDeps = { __eventsDispatch: (events) => __bynkSendEventsAfterCommit(env, events) };`
+/// (#3898 slice 4b): the send is a function, so it never survives the DO wire and is rebuilt from the
+/// DO's own `env` (which must already be in scope: it holds the producer bindings, the routing table
+/// and the edge keys). An agent sends after its commit, still at most once: a failed send is logged.
 pub(super) fn events_deps_const_stmt() -> bynk_ts::TsStmt {
-    let bind = crate::emitter::bindings::events_fanout_binding().name;
-    // P7.2: `env` is now `Record<string, unknown>` (above), so this
-    // specific binding needs its own cast to what
-    // `dispatchToEventsFanout` actually declares.
     bynk_ts::TsStmt::const_stmt(
         bynk_ts::TsBindingName::Ident("__eventsDeps".to_string()),
         None,
@@ -764,16 +761,10 @@ pub(super) fn events_deps_const_stmt() -> bynk_ts::TsStmt {
                 body: Box::new(bynk_ts::TsArrowBody::Expr(Box::new(
                     bynk_ts::TsExpr::Call {
                         callee: Box::new(bynk_ts::TsExpr::Ident(
-                            "__dispatchToEventsFanout".to_string(),
+                            "__bynkSendEventsAfterCommit".to_string(),
                         )),
                         args: vec![
-                            bynk_ts::TsExpr::As {
-                                expr: Box::new(bynk_ts::TsExpr::Member {
-                                    object: Box::new(bynk_ts::TsExpr::Ident("env".to_string())),
-                                    property: bind,
-                                }),
-                                ty: bynk_ts::TsType::named("__DurableObjectNamespace"),
-                            },
+                            bynk_ts::TsExpr::Ident("env".to_string()),
                             bynk_ts::TsExpr::Ident("events".to_string()),
                         ],
                     },

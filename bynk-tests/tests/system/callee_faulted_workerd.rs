@@ -10,7 +10,7 @@
 //! with `BoundaryError: CalleeFaulted` rather than `Transport`.
 //!
 //! Two `wrangler dev`s, one per context, joined through wrangler's dev
-//! registry as in `events_ordering_workerd.rs`. The callee's `square` returns
+//! registry as in the other workerd smokes. The callee's `square` returns
 //! `n * n`; at `n = 100000000` the result is past the safe-integer range the
 //! wire format carries, so encoding it faults the handler. A small `n` is the
 //! control: the same path answers `200`.

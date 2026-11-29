@@ -2,25 +2,20 @@
 // composition root for `ev.pub` Worker.
 
 import type { __QueueProducer } from "../../__bynk_runtime/storage.js";
-import type { __ServiceBinding } from "../../__bynk_runtime/boundary.js";
-import { __dispatchToEventsFanout } from "../../__bynk_runtime/agent.js";
+import { __bynkSendEvents } from "../../__bynk_runtime/event_send.js";
 import * as handlers from "./handlers.js";
 
 export interface Env {
-  EV_SUB: __ServiceBinding;
   __BYNK_EVQ_BYNK_EV_EV_SUB_ONBYTES_989A6D62: __QueueProducer;
   __BYNK_EVQ_BYNK_EV_EV_SUB_ONDECIMAL_169D22DC: __QueueProducer;
   __BYNK_EVQ_BYNK_EV_EV_SUB_ONMAP_DA3176C8: __QueueProducer;
   __BYNK_EVQ_BYNK_EV_EV_SUB_ONOPTION_E7185EBF: __QueueProducer;
   __BYNK_EVQ_BYNK_EV_EV_SUB_ONPLAIN_8D94D45B: __QueueProducer;
   __BYNK_EVQ_BYNK_EV_EV_SUB_ONSET_79462526: __QueueProducer;
-  ___EVENTS_FANOUT: __DurableObjectNamespace;
 }
 
-type __DurableObjectNamespace = { idFromName(name: string): { toString(): string }; idFromString(id: string): { toString(): string }; get(id: any): any };
-
 export function compose(env: Env) {
-  const deps = { env, __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => __dispatchToEventsFanout(env.___EVENTS_FANOUT, events) };
+  const deps = { env, __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => __bynkSendEvents(env, events) };
   return {
     async fireAll(id: string) {
       return handlers.fireAll.call(id, deps);

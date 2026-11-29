@@ -22,9 +22,6 @@ pub(crate) struct DeclaredBindings {
     /// #3898 (4a): each event queue this Worker's producers send to, with the Worker of the
     /// subscriber that consumes it, in queue order.
     pub(crate) event_sends: Vec<EventSend>,
-    /// #3898: whether this Worker still delivers its events through the fan-out Durable Object (the
-    /// legacy path), rather than by sending to the subscribers' queues.
-    pub(crate) fans_out: bool,
     pub(crate) needs_kv: bool,
     pub(crate) kv_instances: Vec<String>,
     pub(crate) r2_buckets: Vec<R2Decl>,
@@ -101,7 +98,9 @@ pub(crate) fn declared_bindings(
             BindingSource::QueueDeadLetter { queue } => out.producer_queues.push(queue.clone()),
             // #3898 (4a): the event queue is created before the push, and the publisher holds an
             // edge key with the subscriber's Worker, which signs the messages sent to it.
-            BindingSource::EventQueueProducer { queue, signs_to } => {
+            BindingSource::EventQueueProducer {
+                queue, signs_to, ..
+            } => {
                 out.producer_queues.push(queue.clone());
                 out.signs_queue_to.push(layout.dir(signs_to));
                 out.event_sends.push(EventSend {
@@ -205,7 +204,6 @@ pub(crate) fn declared_bindings(
             }
             // The events fan-out is a Durable Object the config's `exports` declares, and a
             // singleton is a plain table with nothing to create or link.
-            BindingSource::EventsFanout { .. } => out.fans_out = true,
             BindingSource::Singleton { .. } => {}
         }
     }
@@ -653,12 +651,6 @@ mod tests {
                     },
                 ),
                 binding(
-                    "EVENTS_FANOUT",
-                    BindingSource::EventsFanout {
-                        class_name: "Fanout".into(),
-                    },
-                ),
-                binding(
                     "VERSION",
                     BindingSource::Singleton {
                         capability: "VersionMetadata".into(),
@@ -671,8 +663,6 @@ mod tests {
             got,
             DeclaredBindings {
                 agent_jurisdictions: BTreeMap::from([("Counter".to_string(), None)]),
-                // The fan-out declares no resource, but marks the Worker as on the legacy path.
-                fans_out: true,
                 ..DeclaredBindings::default()
             }
         );
@@ -707,10 +697,11 @@ mod tests {
             BindingSource::EventQueueProducer {
                 queue: "bynk-ev-x".into(),
                 signs_to: "ledger".into(),
+                publisher: "shop".into(),
+                event: "Placed".into(),
             },
         );
         let by_queue = declared("shop", std::slice::from_ref(&producer));
-        assert!(!by_queue.fans_out);
         assert_eq!(by_queue.producer_queues, ["bynk-ev-x"]);
         assert_eq!(by_queue.signs_queue_to, ["ledger"]);
         assert!(
@@ -724,18 +715,5 @@ mod tests {
                 queue: "bynk-ev-x".into()
             }]
         );
-        let legacy = declared(
-            "shop",
-            &[
-                producer,
-                binding(
-                    "EVENTS_FANOUT",
-                    BindingSource::EventsFanout {
-                        class_name: "Fanout".into(),
-                    },
-                ),
-            ],
-        );
-        assert!(legacy.fans_out);
     }
 }
