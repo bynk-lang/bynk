@@ -8,9 +8,7 @@ use crate::emitter::{RuntimeUse, UnitFacts, payload_prop, ts_ident};
 use crate::ts_build::{call, ident};
 use bynk_check::checker::{TyId, TypedCommons};
 use bynk_model::TypeShape;
-use bynk_syntax::ast::{
-    BaseType, CommonsItem, FnName, PredKind, Refinement, TypeDecl, TypeParam,
-};
+use bynk_syntax::ast::{BaseType, CommonsItem, FnName, PredKind, Refinement, TypeDecl, TypeParam};
 
 /// P6.x (#1188): reads `shape` — `t`'s already-lowered `bynk-emit::ir::TypeShape`
 /// — instead of walking `t.body` (the AST's own `TypeBody`) directly. (This file
@@ -1236,12 +1234,13 @@ commons envelope {
         );
         assert!(
             ts.contains(
-                "export const Age = {\n  of(value: number): Result<Age, ValidationError> {\n    \
+                "export const Age = {\n  __bynkCheck(value: number): Result<Age, ValidationError> {\n    \
                  if (!globalThis.Number.isSafeInteger(value)) {\n      \
                  return Err({ field: \"Age\", message: \"must be a safe integer\", rule: { tag: \"WellFormed\" }, value });\n    }\n    \
                  if (!(value > 0)) {\n      \
                  return Err({ field: \"Age\", message: \"must be positive\", rule: { tag: \"Positive\" }, value });\n    }\n    \
-                 return Ok(value as Age);\n  },\n};\n"
+                 return Ok(value as Age);\n  },\n  \
+                 of(value: number): Result<Age, ValidationError> {\n    return Age.__bynkCheck(value);\n  },\n};\n"
             ),
             "{ts}"
         );

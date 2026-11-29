@@ -1,5 +1,7 @@
 ---
 level: patch
+probes: ts_writes
+raises: ts_writes — the reserved `__bynkCheck` member is one more emitted member in the runtime's std output
 changelog: Codecs, path parameters and actor identities validate a refined or opaque type through a reserved built-in check, so a type's own `of` can no longer weaken or replace what decoding admits
 ---
 
