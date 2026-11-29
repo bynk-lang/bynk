@@ -7286,6 +7286,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "type Shape =\n  | Circle(radius: Int)\n  | Dot\n\nfn make() -> Shape {\n    Circle(\"big\")    // ✗ `radius` is an `Int`\n}\n\nfn make() -> Shape {\n    Circle(10)    // ✓\n}",
     },
     Explain {
+        code: "bynk.types.wire_name_shadowed",
+        blurb: "An enum has a built-in `wireName()` method and `fromWireName(text)` static, which read the wire names the codecs read (`@name` included), so they always agree with the codecs. A type that declares its own `wireName` method or `fromWireName` static keeps it: the built-in answers only where the type declares none, so no program that compiled before changes meaning. This is a warning, not an error, because the declaration is legal, but the one the type declares answers whatever its body says, which can drift from the codec the way a hand-written `match` does. Keep it if that is what you want, or rename it to get the built-in.",
+        example: "type Status = enum { @name(\"open\") Open, Closed }\n\nfn Status.wireName(self) -> String {   // ⚠ hides the built-in `wireName`\n    match self {\n        Open => \"Open\"           // the codec says \"open\"\n        Closed => \"Closed\"\n    }\n}",
+    },
+    Explain {
         code: "bynk.uses.ambiguous_name",
         blurb: "A unit that `uses` a commons gets what it declares (types, functions, constants, assets \
                 and embeds) in scope under their own names. Two commons it uses may declare the same \
@@ -12561,6 +12566,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.types.variant_payload_mismatch",
         "A variant payload has the wrong type.",
     ),
+    warn(d(
+        "bynk.types.wire_name_shadowed",
+        "An enum declares its own `wireName` method or `fromWireName` static, which hides the built-in that reads the codecs' wire names (warning, #4560).",
+    )),
     dg(
         "bynk.uses.ambiguous_name",
         "A bare name is declared by more than one commons a unit `uses` (type, function, constant, asset or embed); the qualified spellings are listed, and an alias or a braced list picks one.",

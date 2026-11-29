@@ -1830,6 +1830,7 @@ pub fn check_record_in(
     // 2. Type-check each function and method body.
     for item in &input.commons.items {
         if let CommonsItem::Fn(f) = item {
+            errors.extend(enum_wire::shadow_warning(f, &input.types));
             // #2868: `given` on a function. A refused declaration is reported
             // and its body is not checked; a context function's is checked with
             // the context's declarations (`check_given_fns`).

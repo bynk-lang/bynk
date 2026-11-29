@@ -1,0 +1,4 @@
+# #4560: the enum declares its own `wireName` method and `fromWireName` static, which hide the
+# built-ins that read the codecs' wire names; each is reported once, where it is declared.
+bynk.types.wire_name_shadowed
+bynk.types.wire_name_shadowed
