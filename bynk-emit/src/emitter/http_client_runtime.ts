@@ -139,6 +139,14 @@ export interface ClientOptions {
    */
   readonly sendContract?: boolean;
   /**
+   * The API keys of the service's `ApiKey` actors, by actor name: a key, or a function read per call. A
+   * route guarded by such an actor sends the key where the actor reads it: `Authorization: Bearer <key>`,
+   * or the actor's named `header`. The key is a credential: it is never sent over cleartext `http:` to a
+   * host that is not this machine (`CleartextCredential`), and a key that cannot be a header value is
+   * refused as `Invalid` without being printed. An API key belongs on a server, never in a browser bundle.
+   */
+  readonly apiKeys?: Readonly<Record<string, string | (() => string | globalThis.Promise<string>)>>;
+  /**
    * The `WebSocket` constructor a `connect` opens. Default: the global one (browsers, Workers, Node 22+).
    * Pass another to add what the standard one cannot, such as a Node client's `Cookie` and `Origin`
    * headers.
@@ -196,6 +204,8 @@ export interface __Route {
   readonly path: string;
   /** The hash of what this client acts on for the route (see `API_CONTRACTS`). */
   readonly contract?: string;
+  /** The `ApiKey` actors that guard the route, in declared order: the first one given a key is sent. */
+  readonly apiKeys?: readonly { readonly actor: string; readonly header?: string }[];
   readonly replies: { readonly [status: number]: readonly __Reply[] };
   /**
    * How a raw or streamed answer is read: set (to `__streamed`) only on a route that can
@@ -452,6 +462,42 @@ function __url(options: ClientOptions, route: __Route, request: __Request): stri
   return base + path + (request.query ?? "");
 }
 
+/** A configured API key that cannot be sent. Carries the actor's name, never the key. */
+class __BadApiKey extends globalThis.Error {
+  readonly actor: string;
+  constructor(actor: string) {
+    super("an API key that cannot be a header value");
+    this.name = "BadApiKey";
+    this.actor = actor;
+  }
+}
+
+/** The header names a route's `ApiKey` actors read: credentials, like `Authorization`. */
+function __apiKeyHeaders(route: __Route): readonly string[] {
+  return (route.apiKeys ?? []).map((a) => (a.header ?? "authorization").toLowerCase());
+}
+
+/**
+ * Sets the key of the first of the route's `ApiKey` actors that `options.apiKeys` names, unless the caller
+ * already set that header. A key is visible
+ * ASCII with no space (every base62 key is); anything else is refused before it reaches `Headers`, whose
+ * own error would quote it.
+ */
+async function __setApiKey(options: ClientOptions, route: __Route, headers: globalThis.Headers): Promise<void> {
+  for (const actor of route.apiKeys ?? []) {
+    const source = options.apiKeys?.[actor.actor];
+    if (source === undefined) continue;
+    // A header the caller set (options, `init` or a typed record) wins, as any per-call setting does: a
+    // sum route's `Authorization` may be a user's token, which the key must not replace.
+    if ((headers.get(actor.header ?? "authorization") ?? "") !== "") return;
+    const key = typeof source === "function" ? await source() : source;
+    if (typeof key !== "string" || !/^[\x21-\x7e]+$/.test(key)) throw new __BadApiKey(actor.actor);
+    if (actor.header === undefined) headers.set("authorization", `Bearer ${key}`);
+    else headers.set(actor.header, key);
+    return;
+  }
+}
+
 async function __headers(
   options: ClientOptions,
   init: globalThis.RequestInit | undefined,
@@ -477,6 +523,7 @@ async function __headers(
   }
   // Typed headers are the call's own: they replace a header of the same name the caller configured.
   for (const [name, value] of globalThis.Object.entries(request.headers ?? {})) headers.set(name, value);
+  await __setApiKey(options, route, headers);
   if (options.origin !== undefined) headers.set("origin", options.origin);
   if (options.sendContract === true && route.contract !== undefined) headers.set("x-bynk-contract", route.contract);
   return headers;
@@ -775,7 +822,9 @@ export async function __call(
     // page's cookie-credentialed call (`credentials: "include"`) is not affected.
     const url = __url(options, route, request);
     if (
-      ((headers.get("authorization") ?? "") !== "" || (headers.get("cookie") ?? "") !== "") &&
+      ((headers.get("authorization") ?? "") !== "" ||
+        (headers.get("cookie") ?? "") !== "" ||
+        __apiKeyHeaders(route).some((name) => (headers.get(name) ?? "") !== "")) &&
       !(options.fetch !== undefined && __bindingFetches.has(options.fetch)) &&
       __cleartextRemote(url)
     ) {
@@ -797,6 +846,18 @@ export async function __call(
   } catch (cause) {
     // The one refusal that is thrown: nothing was sent, and no `Transport` failure would say why.
     if (cause instanceof CleartextCredential) throw cause;
+    // #4647: the actor's name, never the key.
+    if (cause instanceof __BadApiKey) {
+      return {
+        kind: "Invalid",
+        error: {
+          kind: "StructuralMismatch",
+          path: `apiKeys.${cause.actor}`,
+          expected: "a key of visible ASCII characters with no space",
+          actual: "an unusable key",
+        },
+      } satisfies CallFailure;
+    }
     return { kind: "Transport", cause } satisfies CallFailure;
   }
   return streamed !== undefined ? streamed : __classify(route, response, text);

@@ -170,6 +170,16 @@ pub struct RouteInput {
     /// The declared success type; `None` when it carries no value.
     pub success: Option<TypeRef>,
     pub replies: Vec<ReplyInput>,
+    /// #3939: the `ApiKey` actors that guard the route, in declared order.
+    pub api_keys: Vec<ApiKeyInput>,
+}
+
+/// An `ApiKey` actor that guards a route: the client sends its key where the actor reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiKeyInput {
+    pub actor: String,
+    /// The named header, or `None` for `Authorization: Bearer <key>`.
+    pub header: Option<String>,
 }
 
 /// What a route takes.
@@ -1657,6 +1667,7 @@ mod tests {
                 variant: "Streaming".to_string(),
                 payload,
             }],
+            api_keys: Vec::new(),
         };
         let service = |routes| HttpClientInput {
             services: vec![ServiceInput {

@@ -402,6 +402,10 @@
             "link": "/book/guides/actors/authenticate-with-a-signed-cookie/"
           },
           {
+            "label": "Issue API keys to your customers",
+            "link": "/book/guides/actors/issue-api-keys-to-your-customers/"
+          },
+          {
             "label": "Verify an inbound webhook",
             "link": "/book/guides/actors/verify-webhooks/"
           },

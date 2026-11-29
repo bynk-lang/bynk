@@ -44,6 +44,27 @@ fn api_key_scheme(seam: &bynk_check::api_key::ApiKeySeam) -> Value {
     }
 }
 
+/// #3939 (slice 5): a route guarded by a single `ApiKey` actor needs that actor's key: its scheme
+/// ([`api_key_scheme`], so a single route and a sum member describe the key alike), with the one
+/// refusal the seam answers: `401`, whatever was wrong with the key.
+pub(super) fn api_key_security(
+    op: &mut Map<String, Value>,
+    responses: &mut Value,
+    components: &mut Components,
+    seam: &bynk_check::api_key::ApiKeySeam,
+) {
+    components
+        .security
+        .entry(seam.actor.clone())
+        .or_insert_with(|| api_key_scheme(seam));
+    op.insert("security".into(), json!([{ (seam.actor.clone()): [] }]));
+    if let Value::Object(map) = responses {
+        map.entry("401".to_string()).or_insert_with(|| {
+            json!({ "description": "No API key, or one that is malformed, unknown, revoked or expired." })
+        });
+    }
+}
+
 /// The `403` a `SignedCookie` arm answers a cross-site state-changing request with.
 const CROSS_SITE_REFUSAL: &str = "A cross-site request: its `Sec-Fetch-Site` is not `same-origin` and its `Origin` is not one of the service's credentialed CORS origins.";
 
