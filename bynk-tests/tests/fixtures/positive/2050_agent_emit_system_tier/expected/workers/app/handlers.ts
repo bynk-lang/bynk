@@ -10,6 +10,7 @@ import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout,
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 import { __bynkMeasureEvent } from "../../__bynk_runtime/queue_signing.js";
 import { __bynkSendEventsAfterCommit } from "../../__bynk_runtime/event_send.js";
+import { __bynkStageOutbox, __bynkFlushOutbox, __bynkAgentAlarm } from "../../__bynk_runtime/outbox.js";
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult } from "../../__bynk_runtime/agent.js";
 
 export interface Bumped {
@@ -80,8 +81,11 @@ export class Counter {
         __events.push(__bynkMeasureEvent({ type: "Bumped", payload: __serialise_Bumped({ n: 1 }), envelope: { eventId: globalThis.crypto.randomUUID(), publisherId: "app", emittedAt: globalThis.Date.now(), schemaVersion: 1, trace: __currentTraceId() } }));
       })();
     })();
+    __bynkStageOutbox(this, this.__env, __events);
     await this.commitState(__state);
-    if (__events.length > 0) { await deps.__eventsDispatch(__events); }
+    if (__events.length > 0) {
+      await __bynkFlushOutbox(this.state.storage, this.__env);
+    }
     return __result;
   }
 
@@ -96,6 +100,10 @@ export class Counter {
       return new globalThis.Response(globalThis.JSON.stringify(__encodeAgentResult(__CounterWire, methodName, result)), { headers: { "content-type": "application/json" } });
     }
     return new globalThis.Response("Not Found", { status: 404 });
+  }
+
+  async alarm(): globalThis.Promise<void> {
+    await __bynkAgentAlarm(this.state.storage, this.__env);
   }
 }
 

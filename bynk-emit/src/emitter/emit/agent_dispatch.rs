@@ -248,6 +248,8 @@ pub(super) fn emit_agent_handlers(
             body_emits_directly,
             bynk_model::block_uses_erase(&h.body, &commons.callees),
             history_handler(ctx, &scope_method),
+            // #3898 slice 5b: on Workers an agent's emissions go through its outbox.
+            ctx.target == BuildTarget::Workers,
         );
         // #3465: an agent handler that claimed settles its claims after the state
         // commit and the events flush, so a failure of either releases them.
@@ -263,6 +265,28 @@ pub(super) fn emit_agent_handlers(
             span: Some(h.span),
             ..bynk_ts::TsClassMethod::new(method, effectful, params, Some(ret), body.into_stmts())
         });
+    }
+}
+
+/// #3898 slice 5b: an emitting agent's Durable Object flushes its outbox when its alarm fires (the
+/// backstop for a crash or a failed send after the commit). Every alarm goes through
+/// `__bynkAgentAlarm`, the one place a later feature that schedules its own alarm shares it.
+fn agent_alarm_method(a: &AgentDecl) -> bynk_ts::TsClassMethod {
+    bynk_ts::TsClassMethod {
+        span: Some(a.span),
+        ..bynk_ts::TsClassMethod::new(
+            "alarm",
+            true,
+            Vec::new(),
+            Some(bynk_ts::TsType::named_with_args(
+                "globalThis.Promise",
+                vec![bynk_ts::TsType::named("void")],
+            )),
+            vec![await_call_stmt(
+                "__bynkAgentAlarm",
+                vec![this_storage(), this_env()],
+            )],
+        )
     }
 }
 
@@ -294,6 +318,7 @@ fn assemble_agent_body(
     body_emits_directly: bool,
     erases: bool,
     history_handler: Option<&str>,
+    outbox: bool,
 ) -> Body {
     let mut body = Body::new();
     let ident = |name: &str| bynk_ts::TsBindingName::Ident(name.to_string());
@@ -347,10 +372,16 @@ fn assemble_agent_body(
             args.push(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(h.to_string())));
         }
         let commit = bynk_ts::TsStmt::expr_stmt(this_await("commitState", args), None);
-        body.push(Item::Node(Box::new(if erases {
+        // The emissions are staged for the commit: its transaction writes their outbox rows.
+        let mut commit_stmts = Vec::new();
+        if body_emits_directly && outbox {
+            commit_stmts.push(outbox_stage_stmt());
+        }
+        commit_stmts.push(commit);
+        if erases {
             // #3931: an erased instance is deleted, not written (no invariant is checked against
             // the initial state it returns to).
-            bynk_ts::TsStmt::if_else_stmt(
+            body.push(Item::Node(Box::new(bynk_ts::TsStmt::if_else_stmt(
                 member(crate::ts_build::ident("__erasure"), "erased"),
                 bynk_ts::TsStmt::block(
                     vec![bynk_ts::TsStmt::expr_stmt(
@@ -359,18 +390,108 @@ fn assemble_agent_body(
                     )],
                     None,
                 ),
-                bynk_ts::TsStmt::block(vec![commit], None),
+                bynk_ts::TsStmt::block(commit_stmts, None),
                 None,
-            )
+            ))));
         } else {
-            commit
-        })));
+            for stmt in commit_stmts {
+                body.push(Item::Node(Box::new(stmt)));
+            }
+        }
     }
     if body_emits_directly {
-        body.push(events_flush_item(true));
+        body.push(if outbox {
+            outbox_flush_item(writes_state, erases)
+        } else {
+            events_flush_item(true)
+        });
     }
     body.push(return_result_item());
     body
+}
+
+fn this_env() -> bynk_ts::TsExpr {
+    bynk_ts::TsExpr::Member {
+        object: Box::new(bynk_ts::TsExpr::Ident("this".to_string())),
+        property: "__env".to_string(),
+    }
+}
+
+fn this_storage() -> bynk_ts::TsExpr {
+    bynk_ts::TsExpr::Ident("this.state.storage".to_string())
+}
+
+/// `__bynkStageOutbox(this, this.__env, __events);` (#3898 slice 5b): the commit that follows writes
+/// the handler's emissions as outbox rows, in the state's own transaction.
+fn outbox_stage_stmt() -> bynk_ts::TsStmt {
+    bynk_ts::TsStmt::expr_stmt(
+        call(
+            crate::ts_build::ident("__bynkStageOutbox"),
+            vec![
+                bynk_ts::TsExpr::Ident("this".to_string()),
+                this_env(),
+                crate::ts_build::ident("__events"),
+            ],
+        ),
+        None,
+    )
+}
+
+/// `await <runtime fn>(<args>);` as a statement.
+fn await_call_stmt(name: &str, args: Vec<bynk_ts::TsExpr>) -> bynk_ts::TsStmt {
+    bynk_ts::TsStmt::expr_stmt(
+        bynk_ts::TsExpr::Await(Box::new(call(crate::ts_build::ident(name), args))),
+        None,
+    )
+}
+
+/// An agent handler's release of its emissions on Workers (#3898 slice 5b), after its commit:
+/// - a handler that wrote state has its rows in the commit, so it only flushes the outbox
+///   (and one that erased the instance, whose `deleteAll` took the rows with it, still sends
+///   straight after the commit, at most once, until the erase is made atomic with them);
+/// - a handler that wrote no state through the implicit commit (a record agent's explicit
+///   `commit`, or a store handler that only emits) writes its rows in a transaction of their
+///   own, then flushes.
+fn outbox_flush_item(writes_state: bool, erases: bool) -> Item {
+    let flush = || await_call_stmt("__bynkFlushOutbox", vec![this_storage(), this_env()]);
+    let inner = if !writes_state {
+        vec![
+            await_call_stmt(
+                "__bynkCommitOutbox",
+                vec![
+                    this_storage(),
+                    this_env(),
+                    crate::ts_build::ident("__events"),
+                ],
+            ),
+            flush(),
+        ]
+    } else if erases {
+        vec![bynk_ts::TsStmt::if_else_stmt(
+            member(crate::ts_build::ident("__erasure"), "erased"),
+            bynk_ts::TsStmt::block(
+                vec![await_call_stmt(
+                    "__bynkSendEventsAfterCommit",
+                    vec![this_env(), crate::ts_build::ident("__events")],
+                )],
+                None,
+            ),
+            bynk_ts::TsStmt::block(vec![flush()], None),
+            None,
+        )]
+    } else {
+        vec![flush()]
+    };
+    let cond = bynk_ts::TsExpr::Binary {
+        op: bynk_ts::TsBinaryOp::GreaterThan,
+        left: Box::new(member(crate::ts_build::ident("__events"), "length")),
+        right: Box::new(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Num("0".to_string()))),
+    };
+    Item::Node(Box::new(bynk_ts::TsStmt::if_stmt(
+        cond,
+        bynk_ts::TsStmt::block(inner, None),
+        None,
+    )))
 }
 
 /// What an agent class's dispatch methods depend on, decided while the class
@@ -695,6 +816,9 @@ pub(super) fn emit_agent_dispatch(
             span: Some(a.span),
             ..fetch_method
         });
+        if agent_uses_emit {
+            methods.push(agent_alarm_method(a));
+        }
         // v0.106 (slice 3b-iii): the inbound/close dispatch — Cloudflare calls
         // `webSocketMessage`/`webSocketClose` on a hibernatable socket. Decode the
         // frame against `in:` (reject-and-close on failure), recover the sender

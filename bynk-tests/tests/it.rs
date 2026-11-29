@@ -317,6 +317,8 @@ mod system {
     mod adapter_flattened_capability_stub_behaviour;
     #[path = "agent_move_forward_workerd.rs"]
     mod agent_move_forward_workerd;
+    #[path = "agent_outbox_behaviour.rs"]
+    mod agent_outbox_behaviour;
     #[path = "agent_state_schema_lock.rs"]
     mod agent_state_schema_lock;
     #[path = "alias_service_workerd.rs"]

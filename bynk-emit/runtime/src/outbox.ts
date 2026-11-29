@@ -240,3 +240,56 @@ async function settleAlarm(storage: OutboxStorage, remaining: number, now: numbe
   const delay = Math.min(OUTBOX_ALARM_MAX_DELAY_MS, Math.max(OUTBOX_ALARM_DELAY_MS, Math.floor(waited / 2)));
   await storage.setAlarm(now + delay);
 }
+
+// ---- The agent's side of the outbox: staging a handler's emissions for its commit, and the flush after it.
+
+/** What a handler staged for its commit: the Worker's `env` (the routing table) and the buffered emissions. */
+interface StagedOutbox {
+  readonly env: unknown;
+  readonly events: readonly SendableEvent[];
+}
+
+const staged = new WeakMap<object, StagedOutbox>();
+
+/** The handler's emissions, to be written in the commit that follows, in its transaction (`commitStored`). */
+export function stageOutbox(self: object, env: unknown, events: readonly SendableEvent[]): void {
+  staged.set(self, { env, events });
+}
+
+/** What `commitStored` writes with the state, and forgets: nothing if the handler staged nothing. */
+export function takeStagedOutbox(self: object): ((txn: DurableObjectTransaction) => Promise<void>) | undefined {
+  const s = staged.get(self);
+  if (s === undefined) return undefined;
+  staged.delete(self);
+  const { env, events } = s;
+  return async (txn) => {
+    await writeOutbox(txn, env, events);
+  };
+}
+
+/**
+ * A handler that emits but writes no state (or whose state record commits itself): its rows go in a
+ * transaction of their own, before the flush. A crash between an explicit commit and this write loses
+ * the emission, as a crash does today; a handler that commits state through `commitStored` has no such
+ * window, because its rows are in the state's own transaction.
+ */
+export async function commitOutbox(storage: DurableObjectStorage, env: unknown, events: readonly SendableEvent[]): Promise<void> {
+  if (events.length === 0) return;
+  await storage.transaction((txn) => writeOutbox(txn, env, events));
+}
+
+/** The flush an agent's handler runs after its commit, and its `alarm()` runs: the one place either calls. */
+export async function flushAgentOutbox(storage: DurableObjectStorage, env: unknown): Promise<FlushResult> {
+  return flushOutbox(storage as OutboxStorage, env);
+}
+
+/**
+ * An agent's Durable Object `alarm()`. The outbox owns the object's single alarm: `settleAlarm` deletes
+ * it when the outbox is empty and moves it while rows remain. A later feature that schedules an agent's
+ * own alarm (the agent alarms track, #3990) must share that one alarm, through a scheduler that
+ * dispatches here for the outbox's due time and elsewhere for its own, so one never cancels the other.
+ * Every emitted `alarm()` calls this function, the one place such a scheduler hooks in.
+ */
+export async function agentAlarm(storage: DurableObjectStorage, env: unknown): Promise<void> {
+  await flushAgentOutbox(storage, env);
+}
