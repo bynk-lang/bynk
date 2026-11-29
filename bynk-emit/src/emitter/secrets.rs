@@ -98,8 +98,12 @@ pub(crate) fn declared_secrets(table: &UnitTable) -> BTreeSet<String> {
                     names.insert(seam.secret);
                 }
                 // #3936: an `Oidc` member names no secret, and a `SignedCookie` member's key
-                // is minted by `deploy` (`session_keys`), not declared.
-                SumMemberSeam::None | SumMemberSeam::Oidc(_) | SumMemberSeam::SignedCookie(_) => {}
+                // is minted by `deploy` (`session_keys`), not declared. #3939: nor is an `ApiKey`
+                // member's pepper, listed with the session keys from its actor.
+                SumMemberSeam::None
+                | SumMemberSeam::Oidc(_)
+                | SumMemberSeam::SignedCookie(_)
+                | SumMemberSeam::ApiKey(_) => {}
             }
         }
     }

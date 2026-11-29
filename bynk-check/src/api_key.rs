@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bynk_syntax::CompileError;
-use bynk_syntax::ast::{ActorDecl, ByClause, Handler, Ident, ServiceProtocol, TypeDecl, TypeRef};
+use bynk_syntax::ast::{ActorDecl, ByClause, Handler, Ident, TypeDecl, TypeRef};
 use bynk_syntax::span::Span;
 
 use crate::actors::Scheme;
@@ -410,28 +410,6 @@ fn check_header(actor: &ActorDecl, errors: &mut Vec<CompileError>) {
     }
 }
 
-/// #3939: an `ApiKey` actor as an HTTP actor-sum member, not admissible yet (track §14, slice 4).
-/// `None` when `scheme` is not `ApiKey` or the handler admits it.
-pub(crate) fn by_member_refusal(
-    protocol: &ServiceProtocol,
-    by: &ByClause,
-    scheme: Scheme,
-    member: Span,
-) -> Option<CompileError> {
-    if scheme != Scheme::ApiKey {
-        return None;
-    }
-    // A WebSocket refuses the scheme itself (`scheme_admissible`), with [`WEBSOCKET_NOTE`].
-    let (message, note) = match protocol {
-        ServiceProtocol::Http if by.is_sum() => (
-            "an `ApiKey` actor is not admissible as a member of an actor sum yet",
-            "guard the route with the `ApiKey` actor alone (`by c: Client`); `ApiKey` members of an actor sum arrive in a later release",
-        ),
-        _ => return None,
-    };
-    Some(CompileError::new("bynk.actor.scheme_not_admissible", member, message).with_note(note))
-}
-
 /// #3939 (track §3): why an `ApiKey` actor is not admissible on a WebSocket.
 pub(crate) const WEBSOCKET_NOTE: &str = "a WebSocket upgrade does not ask the key store, so a revoked key would keep its socket; authenticate the upgrade with a `Bearer`, `Oidc` or `SignedCookie` actor";
 
@@ -502,12 +480,17 @@ fn is_generated_doc(doc: Option<&bynk_syntax::ast::Doc>) -> bool {
 /// actor guards that applies no rate limit before authentication. A well-formed fabricated key
 /// is cheap to make (its checksum is public) and each one reaches the key store, so the defence,
 /// `@rateLimit(Limiter, key: clientIp)`, must not be opt-in. `key: identity` does not count: a
-/// fabricated key never verifies, so it never reaches that limiter.
+/// fabricated key never verifies, so it never reaches that limiter. On an actor sum (slice 4) the
+/// first `ApiKey` member is named: any of them reaches its store.
 pub(crate) fn unlimited_warning(handler: &Handler, table: &UnitTable) -> Option<CompileError> {
     if !matches!(handler.kind, bynk_syntax::ast::HandlerKind::Http { .. }) {
         return None;
     }
-    let seam = api_key_seam_for(handler, &table.actors)?;
+    let seam = api_key_seam_for(handler, &table.actors).or_else(|| {
+        crate::actors::sum_members_for(handler, &table.actors)?
+            .iter()
+            .find_map(|m| m.api_key().cloned())
+    })?;
     let by = handler.by_clause.as_ref()?;
     // #4614: a `clientIp` limit beside an `identity` one is the defence too.
     if crate::http_rate_limit::route_rate_limits(handler, table)
@@ -591,6 +574,15 @@ pub fn remote_unsupported_api_key(
                 "drives `by {}` at a route an `ApiKey` actor guards",
                 b.name()
             )),
+            // #3939 (slice 4): a bare principal the checker resolved to a sum's `ApiKey` member.
+            crate::checker::Callee::Principal(CallSitePrincipal::BadCredentialArm(b, arm))
+                if table.actors.get(arm).is_some_and(is_api_key_actor) =>
+            {
+                Some(format!(
+                    "drives `by {}` at the `ApiKey` member `{arm}`",
+                    b.name()
+                ))
+            }
             _ => None,
         })
         .collect();
@@ -615,7 +607,7 @@ pub fn remote_unsupported_api_key(
 }
 
 /// Whether any address the case calls is an http route of the target that an `ApiKey` actor
-/// guards. The case's principals are not tied to their calls in the callee map, so a case that also
+/// guards, alone or (slice 4) as a member of its sum. The case's principals are not tied to their calls in the callee map, so a case that also
 /// drives `by Forged` at another kind of route is refused with it, the conservative answer.
 fn calls_an_api_key_route(
     callees: &HashMap<bynk_syntax::ast::ExprId, crate::checker::Callee>,
@@ -639,9 +631,12 @@ fn calls_an_api_key_route(
             svc.handlers.iter().any(|h| {
                 matches!(&h.kind, bynk_syntax::ast::HandlerKind::Http { method, path: p }
                     if method == verb && p == path)
-                    && h.by_clause
-                        .as_ref()
-                        .is_some_and(|by| by_clause_is_api_key(by, &table.actors))
+                    && h.by_clause.as_ref().is_some_and(|by| {
+                        // #3939 (slice 4): or a sum with an `ApiKey` member.
+                        by.actors
+                            .iter()
+                            .any(|a| table.actors.get(&a.name).is_some_and(is_api_key_actor))
+                    })
             })
         })
     })

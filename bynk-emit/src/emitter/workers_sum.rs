@@ -167,6 +167,7 @@ pub(super) fn emit_http_sum_wrapper(
             None,
         ));
     }
+    let key_prefixes = bearer_key_prefixes(members);
     for member_seam in members {
         let tag = crate::emitter::escape_ts_string(&member_seam.actor_name);
         let mut inner: Vec<TsStmt> = Vec::new();
@@ -182,8 +183,15 @@ pub(super) fn emit_http_sum_wrapper(
                 secret,
                 identity_type,
                 claims,
-            } => inner.extend(sum_bearer_arm(&tag, secret, identity_type, claims)),
-            SumMemberSeam::Oidc(seam) => inner.extend(sum_oidc_arm(&tag, seam)),
+            } => inner.extend(sum_bearer_arm(
+                &tag,
+                secret,
+                identity_type,
+                claims,
+                &key_prefixes,
+            )),
+            SumMemberSeam::Oidc(seam) => inner.extend(sum_oidc_arm(&tag, seam, &key_prefixes)),
+            SumMemberSeam::ApiKey(seam) => inner.push(sum_api_key_arm(&tag, seam)),
             SumMemberSeam::SignedCookie(seam) => inner.extend(sum_cookie_arm(
                 &tag,
                 seam,
@@ -290,6 +298,7 @@ fn sum_bearer_arm(
     secret: &str,
     identity_type: &str,
     claims: &bynk_check::actors::BearerClaims,
+    key_prefixes: &[String],
 ) -> Vec<TsStmt> {
     let tag = tag.to_string();
     let mut inner: Vec<TsStmt> = Vec::new();
@@ -351,15 +360,60 @@ fn sum_bearer_arm(
         strict_eq(typeof_expr(ident("__secret")), str_lit("string")),
         block(secret_body),
     ));
-    inner.push(if_(
-        and_expr(
-            strict_neq(ident("__authz"), null_lit()),
-            method_call(ident("__authz"), "startsWith", vec![str_lit("Bearer ")]),
-        ),
-        block(authz_body),
-    ));
+    inner.push(if_(bearer_token_present(key_prefixes), block(authz_body)));
 
     inner
+}
+
+/// #3939 (slice 4, track §16 Q8): the `Bearer <prefix>_` openings of the sum's `ApiKey` members that
+/// read `Authorization`. A token arm on that header skips a credential with one of them, whatever
+/// the declared order, so an API key never reaches a JWT verifier.
+fn bearer_key_prefixes(members: &[bynk_check::actors::SumMember]) -> Vec<String> {
+    members
+        .iter()
+        .filter_map(|m| m.api_key())
+        .filter(|s| s.header.is_none())
+        .map(|s| ["Bearer ", &s.prefix, "_"].concat())
+        .collect()
+}
+
+/// `__authz !== null && __authz.startsWith("Bearer ")`, and (#3939) not an API key of a peer.
+fn bearer_token_present(key_prefixes: &[String]) -> TsExpr {
+    let mut test = and_expr(
+        strict_neq(ident("__authz"), null_lit()),
+        method_call(ident("__authz"), "startsWith", vec![str_lit("Bearer ")]),
+    );
+    for opening in key_prefixes {
+        test = and_expr(
+            test,
+            crate::ts_build::not_expr(method_call(
+                ident("__authz"),
+                "startsWith",
+                vec![str_lit(opening.clone())],
+            )),
+        );
+    }
+    test
+}
+
+/// #3939 (slice 4): an `ApiKey` member. The single-actor seam runs in its own async scope, every
+/// refusal leaving it `undefined` so the next arm is tried. A key without the member's prefix is
+/// refused by the parse, before any digest or lookup. A store fault is not a refusal: the call is
+/// awaited with no `catch`, so it faults the request and never reaches a later arm or `Visitor`.
+fn sum_api_key_arm(tag: &str, seam: &bynk_check::api_key::ApiKeySeam) -> TsStmt {
+    let (mut stmts, _) = super::workers_api_key::api_key_seam_stmts(seam, &|_| return_(None));
+    stmts.push(return_(Some(TsExpr::object(vec![
+        ("tag".to_string(), str_lit(tag.to_string())),
+        ("identity".to_string(), member(ident("__id"), "value")),
+    ]))));
+    TsStmt::assign(
+        ident("__who"),
+        await_expr(call(
+            crate::ts_build::paren(crate::ts_build::block_arrow(Vec::new(), true, stmts)),
+            Vec::new(),
+        )),
+        None,
+    )
 }
 
 /// A `Signature` sum member: the HMAC over the body bytes (`signed`) under the actor's secret.
@@ -442,7 +496,11 @@ fn sum_has_csrf_check(
 /// `trustFrom` replacing the declared roots), and whose `sub` constructs the identity, the arm
 /// resolves `__who` to `{ tag, identity }`. Any failure leaves `__who` unset, so the next member
 /// is tried.
-fn sum_oidc_arm(tag: &str, seam: &bynk_check::actors::OidcSeam) -> Vec<TsStmt> {
+fn sum_oidc_arm(
+    tag: &str,
+    seam: &bynk_check::actors::OidcSeam,
+    key_prefixes: &[String],
+) -> Vec<TsStmt> {
     let issuer = crate::emitter::escape_ts_string(&seam.issuer);
     let audience = crate::emitter::escape_ts_string(&seam.audience);
     let jwks = crate::emitter::escape_ts_string(&seam.jwks);
@@ -534,13 +592,7 @@ fn sum_oidc_arm(tag: &str, seam: &bynk_check::actors::OidcSeam) -> Vec<TsStmt> {
             vec![str_lit("Authorization")],
         ),
     ));
-    body.push(if_(
-        and_expr(
-            strict_neq(ident("__authz"), null_lit()),
-            method_call(ident("__authz"), "startsWith", vec![str_lit("Bearer ")]),
-        ),
-        block(verify),
-    ));
+    body.push(if_(bearer_token_present(key_prefixes), block(verify)));
     body
 }
 

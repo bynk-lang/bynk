@@ -409,6 +409,186 @@ assert((pre.headers.get("access-control-allow-headers") ?? "").toLowerCase().inc
 console.log("ALL OK");
 "#;
 
+const SUM_DRIVER_TS: &str = r#"
+// #3939 (slice 4, track §16 Q8): two `ApiKey` members, a `Bearer` and a `SignedCookie` member in one
+// actor sum, driven through the emitted Worker's `fetch`.
+import worker from "./workers/shop-api/index.js";
+import * as handlers from "./workers/shop-api/handlers.js";
+import { makeTestState } from "./__bynk_runtime/storage.js";
+import { serialiseAgentClass } from "./__bynk_runtime/agent.js";
+import { apiKeyCountCompares, formatApiKey, parseApiKey } from "./__bynk_runtime/apikey.js";
+import { signSessionCookie } from "./__bynk_runtime/session.js";
+
+function assert(cond: boolean, msg: string): void {
+  if (!cond) throw new Error(`assertion failed: ${msg}`);
+}
+
+type Fetcher = { fetch(input: string, init?: unknown): Promise<Response> };
+type Namespace = { idFromName(n: string): unknown; get(id: unknown): Fetcher };
+function namespace(cls: unknown, env: unknown): Namespace {
+  const instances = new Map<string, { fetch(r: Request): Promise<Response> }>();
+  return {
+    idFromName: (n: string) => n,
+    get(id: unknown): Fetcher {
+      const k = String(id);
+      let inst = instances.get(k);
+      if (inst === undefined) {
+        const C = serialiseAgentClass(cls as never, {}) as unknown as new (s: unknown, e: unknown) => { fetch(r: Request): Promise<Response> };
+        inst = new C(makeTestState(k), env);
+        instances.set(k, inst);
+      }
+      const target = inst;
+      return { fetch: (input: string, init?: unknown) => target.fetch(new Request(input, init as RequestInit)) };
+    },
+  };
+}
+
+const env: Record<string, unknown> = {
+  CLIENT_KEY_PEPPER: "Ynluay10ZXN0LWFwaS1rZXktcGVwcGVyLTAxMjM0NTY",
+  ROBOT_KEY_PEPPER: "Ynluay10ZXN0LWFwaS1rZXktcGVwcGVyLTk4NzY1NDM",
+  PARTNER_KEY: "partner-secret",
+  SESSION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  RATELIMIT_PER_IP: { limit: async () => ({ success: true }) },
+};
+env.CLIENT_KEYS = namespace(handlers.ClientKeys, env);
+env.CLIENT_KEY_OWNER = namespace(handlers.ClientKeyOwner, env);
+env.ROBOT_KEYS = namespace(handlers.RobotKeys, env);
+env.ROBOT_KEY_OWNER = namespace(handlers.RobotKeyOwner, env);
+
+async function req(method: string, path: string, headers: Record<string, string>, body?: unknown, e = env): Promise<Response> {
+  const init: RequestInit = { method, headers: { "content-type": "application/json", ...headers } };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  return worker.fetch(new Request(`https://api.example${path}`, init), e as never);
+}
+const bearer = (k: string) => ({ authorization: `Bearer ${k}` });
+async function mint(path: string): Promise<string> {
+  const r = await req("POST", path, {}, { label: "ci" });
+  assert(r.status === 201, `${path} mints, got ${r.status}`);
+  return ((await r.json()) as { key: string }).key;
+}
+const clientKey = await mint("/clients/acct-1/keys");
+const robotKey = await mint("/robots/bot-1/keys");
+assert(clientKey.startsWith("acme_") && robotKey.startsWith("beta_"), "each actor mints under its own prefix");
+
+// §16 Q8: each `ApiKey` arm resolves its own key.
+const asClient = await req("GET", "/whoami", bearer(clientKey));
+assert(asClient.status === 200 && (await asClient.json()) === "client acct-1", "an acme key resolves the Client arm");
+const asRobot = await req("GET", "/whoami", { "x-api-key": robotKey });
+assert(asRobot.status === 200 && (await asRobot.json()) === "robot bot-1", "a beta key in X-Api-Key resolves the Robot arm");
+
+// §16 Q8: an arm whose prefix does not match is skipped without a lookup. Counted by raw request.
+const compares = apiKeyCountCompares();
+let calls = { client: 0, robot: 0 };
+const countedNs = (ns: unknown, which: "client" | "robot"): Namespace => ({
+  idFromName: (n: string) => n,
+  get: (id: unknown) => {
+    calls[which] += 1;
+    return (ns as Namespace).get(id);
+  },
+});
+const counted = { ...env, CLIENT_KEYS: countedNs(env.CLIENT_KEYS, "client"), ROBOT_KEYS: countedNs(env.ROBOT_KEYS, "robot") };
+async function work(headers: Record<string, string>): Promise<string> {
+  const before = { ...compares };
+  calls = { client: 0, robot: 0 };
+  const r = await req("GET", "/whoami", headers, undefined, counted);
+  return JSON.stringify({ status: r.status, all: compares.all - before.all, dummy: compares.dummy - before.dummy, ...calls });
+}
+const want = (status: number, all: number, dummy: number, client: number, robot: number) => JSON.stringify({ status, all, dummy, client, robot });
+const real = parseApiKey(clientKey, "acme")!;
+const forgedClient = formatApiKey("acme", real.handle, real.keyNo, new Uint8Array(32).fill(3));
+const robotReal = parseApiKey(robotKey, "beta")!;
+const forgedRobot = formatApiKey("beta", robotReal.handle, robotReal.keyNo, new Uint8Array(32).fill(3));
+let w = await work(bearer(robotKey));
+assert(w === want(401, 0, 0, 0, 0), `a beta key in Authorization is skipped by the Client arm with no lookup: ${w}`);
+w = await work({ "x-api-key": clientKey });
+assert(w === want(401, 0, 0, 0, 0), `an acme key in X-Api-Key is skipped by the Robot arm with no lookup: ${w}`);
+w = await work(bearer(forgedClient));
+assert(w === want(401, 1, 0, 1, 0), `a forged acme key is one record compare in the Client store, and the Robot store is not asked: ${w}`);
+w = await work({ "x-api-key": forgedRobot });
+assert(w === want(401, 1, 0, 0, 1), `a forged beta key is one record compare in the Robot store only: ${w}`);
+w = await work(bearer(clientKey));
+assert(JSON.parse(w).status === 200, `the real key still resolves: ${w}`);
+
+// D3 B: every refusal is one byte-identical 401, whichever arm refused it, among requests that send
+// the same header. A credential in `Authorization` adds RFC 6750's `error="invalid_token"` to the
+// `Bearer` challenges; one only in `X-Api-Key` does not, as on a route with no sum.
+async function refusal(headers: Record<string, string>): Promise<string> {
+  const r = await req("GET", "/whoami", headers);
+  const hs = [...r.headers.entries()].sort().map(([k, v]) => `${k}: ${v}`).join("\n");
+  return `${r.status}\n${hs}\n\n${await r.text()}`;
+}
+const flip = (k: string) => k.slice(0, -1) + (k.at(-1) === "0" ? "1" : "0");
+const ref = await refusal(bearer(forgedClient));
+const refKey = await refusal({ "x-api-key": forgedRobot });
+assert(ref.includes('error="invalid_token"') && !refKey.includes("error="), "only an Authorization credential names the token error");
+for (const [what, headers, against] of [
+  ["a malformed acme key", bearer(flip(clientKey)), ref],
+  ["a beta key in Authorization", bearer(robotKey), ref],
+  ["a JWT signed with a wrong secret", bearer("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJwMSJ9.AAAA"), ref],
+  ["a malformed beta key", { "x-api-key": flip(robotKey) }, refKey],
+  ["an acme key in X-Api-Key", { "x-api-key": clientKey }, refKey],
+] as [string, Record<string, string>, string][]) {
+  const got = await refusal(headers);
+  assert(got === against, `${what} is the same 401 as the other refusals in its header:\n${got}\n---\n${against}`);
+}
+
+// §8: a key refused at its arm leaves the sum to its later members; here `Visitor` admits the caller.
+const fellThrough = await req("GET", "/maybe", bearer(forgedClient));
+assert(fellThrough.status === 200 && (await fellThrough.json()) === "visitor", "a refused key falls through to Visitor");
+// §8, D3 C: a key store fault faults the request: never an admit, never Visitor, never a 401.
+const down = { ...env, CLIENT_KEYS: { idFromName: (n: string) => n, get: () => ({ fetch: async () => { throw new Error("unreachable"); } }) } };
+const fault = await req("GET", "/maybe", bearer(clientKey), undefined, down);
+assert(fault.status === 500, `an unreachable key store faults the request (500), not Visitor: got ${fault.status}`);
+const busy = {
+  ...env,
+  CLIENT_KEYS: {
+    idFromName: (n: string) => n,
+    get: () => ({ fetch: async () => new Response("AgentBusy: agent ClientKeys busy: waited 30 s behind 1 queued call", { status: 503, headers: { "x-bynk-agent-busy": "ClientKeys" } }) }),
+  },
+};
+const queued = await req("GET", "/maybe", bearer(clientKey), undefined, busy);
+assert(queued.status === 503 && queued.headers.get("retry-after") === "1", `AgentBusy answers 503 with Retry-After: 1, not Visitor: got ${queued.status}`);
+// A fault on a prefix the arm does not take is never reached: a beta key on `/maybe` is Visitor.
+const other = await req("GET", "/maybe", bearer(robotKey), undefined, down);
+assert(other.status === 200 && (await other.json()) === "visitor", "a key of another prefix never reaches the faulty store");
+
+// §11, CORS: the preflight allows every member's key header.
+const pre = await worker.fetch(new Request("https://api.example/whoami", { method: "OPTIONS", headers: { origin: "https://console.example.com", "access-control-request-method": "GET", "access-control-request-headers": "x-api-key" } }), env as never);
+const allowed = (pre.headers.get("access-control-allow-headers") ?? "").toLowerCase();
+assert(allowed.includes("authorization") && allowed.includes("x-api-key"), `the preflight allows both keys' headers: ${allowed}`);
+
+// Q1 (ruled): a refused key declines like any refused arm, and is not observable beyond what a
+// single-actor route shows. A revoked `acme_` key beside a valid session cookie resolves as the
+// cookie's actor; a revoked key alone is the byte-identical 401 of a key never minted, after the
+// same work (one compare, against the dummy digest).
+const revokedOwner = await req("POST", "/clients/acct-9/keys", {}, { label: "old" });
+const revoked = (await revokedOwner.json()) as { id: string; key: string };
+const gone = await req("DELETE", `/clients/acct-9/keys/${revoked.id}`, {});
+assert(gone.status === 204, `the key is revoked, got ${gone.status}`);
+const cookie = `__Host-session=${await signSessionCookie({ secret: env.SESSION_KEY as string }, "Browser", "ada", 3600)}`;
+const both = await req("GET", "/session", { ...bearer(revoked.key), cookie });
+assert(both.status === 200 && (await both.json()) === "browser ada", "a revoked key beside a valid cookie resolves as the cookie's actor");
+const alone = async (key: string): Promise<string> => {
+  const r = await req("GET", "/session", bearer(key));
+  const hs = [...r.headers.entries()].sort().map(([k, v]) => `${k}: ${v}`).join("\n");
+  return `${r.status}\n${hs}\n\n${await r.text()}`;
+};
+const neverMinted = formatApiKey("acme", "000000000000000000000000000000bb", real.keyNo, new Uint8Array(32).fill(5));
+const revokedAlone = await alone(revoked.key);
+assert(revokedAlone.startsWith("401\n"), `a revoked key alone is refused: ${revokedAlone}`);
+assert(revokedAlone === (await alone(neverMinted)), "a revoked key alone is the byte-identical 401 of a key never minted");
+assert(revokedAlone === (await alone(forgedClient)), "and of a forged key");
+const before = { ...compares };
+await req("GET", "/session", bearer(revoked.key));
+assert(compares.all - before.all === 1 && compares.dummy - before.dummy === 1, "a revoked key is one compare, against the dummy digest, as a key never minted is");
+
+// §8 step 6: every member's header is hidden from the handler, whichever arm resolves.
+const seen = await req("GET", "/headers", { ...bearer(clientKey), "x-api-key": robotKey });
+assert(seen.status === 200 && (await seen.json()) === "none none", "the Client arm resolved, and neither key header reaches the handler");
+
+console.log("ALL OK");
+"#;
+
 const TSCONFIG_JSON: &str = r#"{
   "compilerOptions": {
     "module": "Node16",
@@ -426,7 +606,7 @@ const TSCONFIG_JSON: &str = r#"{
 "#;
 
 /// Compile `fixture` (a Workers fixture) and run `driver` against its emitted Worker under Node.
-fn drive(fixture_name: &str, driver: &str) {
+fn drive(fixture_name: &str, driver: &str, post: &dyn Fn(&Path)) {
     let runner = match discover_tsc() {
         Some(r) => r,
         None => {
@@ -484,6 +664,18 @@ fn drive(fixture_name: &str, driver: &str) {
         ok,
         "the API key seam driver must type-check + compile:\n{log}"
     );
+    post(&tmp);
+    let (ran, log) = run("node", &[], &["js/driver.js"], &tmp);
+    assert!(
+        ran && log.contains("ALL OK"),
+        "the API key seam driver must run green:\n{log}"
+    );
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+/// The emitted `3939_api_key` Worker's own checks, before its driver runs.
+fn single_actor_checks(tmp: &Path) {
     // D2 B: the pepper never reaches agent code. The generated key-store agents, as emitted, name no
     // pepper variable, no `deps.__apiKey`, and read no environment secret.
     let handlers = fs::read_to_string(tmp.join("workers/acme-api/handlers.ts")).unwrap();
@@ -520,18 +712,34 @@ fn drive(fixture_name: &str, driver: &str) {
             &call[..call.len().min(60)]
         );
     }
-    let (ran, log) = run("node", &[], &["js/driver.js"], &tmp);
-    assert!(
-        ran && log.contains("ALL OK"),
-        "the API key seam driver must run green:\n{log}"
-    );
-
-    let _ = fs::remove_dir_all(&tmp);
 }
 
 #[test]
 fn the_api_key_seam_refuses_alike_and_faults_closed() {
-    drive("3939_api_key", DRIVER_TS);
+    drive("3939_api_key", DRIVER_TS, &single_actor_checks);
+}
+
+/// #3939 (slice 4, track §16 Q8): the token arms of the `3939_api_key_sum` route skip a credential
+/// with the `Client` member's prefix, whatever their order, so a key never reaches a JWT verifier.
+fn sum_checks(tmp: &Path) {
+    let compose = fs::read_to_string(tmp.join("workers/shop-api/compose.ts")).unwrap();
+    let guard = r#"__authz.startsWith("Bearer ") && !__authz.startsWith("Bearer acme_")"#;
+    let bearer_arms = compose.matches("__verifyBearerJwtHs256(").count();
+    assert!(bearer_arms > 0, "the sum routes have a `Bearer` arm");
+    assert_eq!(
+        compose.matches(guard).count(),
+        bearer_arms,
+        "every `Bearer` arm skips an `acme_` key"
+    );
+    assert!(
+        !compose.contains(r#"!__authz.startsWith("Bearer beta_")"#),
+        "`Robot` reads `X-Api-Key`, so a `Bearer beta_` credential is no business of the token arms"
+    );
+}
+
+#[test]
+fn an_api_key_sum_member_skips_other_prefixes_and_faults_closed() {
+    drive("3939_api_key_sum", SUM_DRIVER_TS, &sum_checks);
 }
 
 /// Copy `from` into `to`, recursively.
@@ -554,9 +762,64 @@ fn copy_tree(from: &Path, to: &Path) {
 /// for `Revoked` revoked, in process, and its compare count is taken in process). `--skip-unsupported` skips them with that reason.
 #[test]
 fn a_remote_run_refuses_every_case_that_needs_the_in_process_key_store() {
-    let root: PathBuf =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/positive/3939_api_key");
-    let dir = std::env::temp_dir().join(format!("bynk-api-key-remote-{}", std::process::id()));
+    let (diagnostics, doc) = remote_diagnostics("3939_api_key", "acme-api");
+    for want in [
+        "acts as the `ApiKey` actor `Client`",
+        "drives `by Malformed`",
+        "drives `by Unknown`",
+        "drives `by Forged` at a route an `ApiKey` actor guards",
+        "drives `by Revoked` at a route an `ApiKey` actor guards",
+    ] {
+        assert!(
+            diagnostics.contains("bynk.test.remote_unsupported_api_key")
+                && diagnostics.contains(want),
+            "`{want}` is refused: {doc:#}"
+        );
+    }
+    // `by Nobody` sends no key, so the deployed seam can refuse it: it is not refused.
+    assert!(!diagnostics.contains("no key is refused"), "{doc:#}");
+}
+
+/// #3939 (slice 4): on an actor sum, acting as either `ApiKey` member, or driving one's refusals,
+/// is refused under `--against` too; acting as the `Bearer` or cookie member is not.
+#[test]
+fn a_remote_run_refuses_the_key_cases_of_an_api_key_sum() {
+    let (diagnostics, doc) = remote_diagnostics("3939_api_key_sum", "shop-api");
+    for want in [
+        "acts as the `ApiKey` actor `Client`",
+        "acts as the `ApiKey` actor `Robot`",
+        "drives `by Malformed`",
+        "drives `by Unknown`",
+        "drives `by Expired` at a route an `ApiKey` actor guards",
+    ] {
+        assert!(
+            diagnostics.contains("bynk.test.remote_unsupported_api_key")
+                && diagnostics.contains(want),
+            "`{want}` is refused: {doc:#}"
+        );
+    }
+    for allowed in [
+        "a Bearer token resolves the Partner arm",
+        "a session cookie resolves the Browser arm",
+        "no credential is refused",
+    ] {
+        assert!(
+            !diagnostics.contains(allowed),
+            "`{allowed}` is not refused: {doc:#}"
+        );
+    }
+}
+
+/// The compile diagnostics of `bynk test --against` over the positive fixture `fixture`, whose
+/// Worker is `worker`, against a target nothing listens on.
+fn remote_diagnostics(fixture: &str, worker: &str) -> (String, serde_json::Value) {
+    let root: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/positive")
+        .join(fixture);
+    let dir = std::env::temp_dir().join(format!(
+        "bynk-api-key-remote-{fixture}-{}",
+        std::process::id()
+    ));
     let _ = fs::remove_dir_all(&dir);
     let proj = dir.join("proj");
     copy_tree(&root, &proj);
@@ -565,7 +828,7 @@ fn a_remote_run_refuses_every_case_that_needs_the_in_process_key_store() {
     // A target nothing listens on: the refusal is a compile error, before any request.
     fs::write(
         proj.join("bynk.toml"),
-        format!("{manifest}\n[test.targets.local]\nurl.acme-api = \"http://127.0.0.1:9\"\n"),
+        format!("{manifest}\n[test.targets.local]\nurl.{worker} = \"http://127.0.0.1:9\"\n"),
     )
     .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
@@ -586,20 +849,6 @@ fn a_remote_run_refuses_every_case_that_needs_the_in_process_key_store() {
     });
     assert_eq!(doc["error"]["kind"], "compile", "{doc:#}");
     let diagnostics = doc["error"]["diagnostics"].to_string();
-    for want in [
-        "acts as the `ApiKey` actor `Client`",
-        "drives `by Malformed`",
-        "drives `by Unknown`",
-        "drives `by Forged` at a route an `ApiKey` actor guards",
-        "drives `by Revoked` at a route an `ApiKey` actor guards",
-    ] {
-        assert!(
-            diagnostics.contains("bynk.test.remote_unsupported_api_key")
-                && diagnostics.contains(want),
-            "`{want}` is refused: {doc:#}"
-        );
-    }
-    // `by Nobody` sends no key, so the deployed seam can refuse it: it is not refused.
-    assert!(!diagnostics.contains("no key is refused"), "{doc:#}");
     let _ = fs::remove_dir_all(&dir);
+    (diagnostics, doc)
 }
