@@ -341,39 +341,53 @@ pub(super) fn effective_max_body(
 }
 
 /// #4670: the wire name (its `@name`, else its own) of each field of every handler's `cookies`
-/// record, the record found in any unit's types, since a commons may declare it.
+/// record. The record is the handler's own unit's type of that name, else, for a commons it
+/// `uses`, the first record of that name in unit-name order, so the result never depends on map
+/// order and a same-named type that isn't a record never stands in for it.
 pub(crate) fn cookies_record_names(
     unit_tables: &std::collections::HashMap<String, UnitTable>,
 ) -> Vec<String> {
-    use bynk_syntax::ast::TypeBody;
-    let record = |name: &str| {
-        unit_tables
-            .values()
-            .find_map(|t| t.types.get(name))
-            .and_then(|d| {
-                if let TypeBody::Record(rec) = &d.body {
-                    Some(rec)
-                } else {
-                    None
-                }
-            })
-    };
-    unit_tables
-        .values()
-        .flat_map(|t| t.services.values())
-        .flat_map(|svc| svc.handlers.iter())
-        .flat_map(|h| h.params.iter().filter(|p| p.name.name == "cookies"))
-        .filter_map(|p| {
-            if let TypeRef::Named(id) = &p.type_ref {
-                record(&id.name)
-            } else {
-                None
-            }
-        })
-        .flat_map(|rec| {
-            rec.fields
+    use bynk_syntax::ast::{RecordBody, TypeBody, TypeDecl};
+    fn as_record(d: &std::sync::Arc<TypeDecl>) -> Option<&RecordBody> {
+        if let TypeBody::Record(rec) = &d.body {
+            Some(rec)
+        } else {
+            None
+        }
+    }
+    /// The handler's own unit's record `name`, else the first in unit-name order.
+    fn record<'a>(
+        own: &'a UnitTable,
+        units: &[(&String, &'a UnitTable)],
+        name: &str,
+    ) -> Option<&'a RecordBody> {
+        own.types.get(name).and_then(as_record).or_else(|| {
+            units
                 .iter()
-                .map(|f| f.wire_name().unwrap_or_else(|| f.name.name.clone()))
+                .find_map(|(_, t)| t.types.get(name).and_then(as_record))
         })
-        .collect()
+    }
+    let mut units: Vec<(&String, &UnitTable)> = unit_tables.iter().collect();
+    units.sort_by(|a, b| a.0.cmp(b.0));
+    let mut names = Vec::new();
+    for table in unit_tables.values() {
+        let params = table
+            .services
+            .values()
+            .flat_map(|svc| svc.handlers.iter())
+            .flat_map(|h| h.params.iter().filter(|p| p.name.name == "cookies"));
+        for p in params {
+            let TypeRef::Named(id) = &p.type_ref else {
+                continue;
+            };
+            if let Some(rec) = record(table, &units, &id.name) {
+                names.extend(
+                    rec.fields
+                        .iter()
+                        .map(|f| f.wire_name().unwrap_or_else(|| f.name.name.clone())),
+                );
+            }
+        }
+    }
+    names
 }

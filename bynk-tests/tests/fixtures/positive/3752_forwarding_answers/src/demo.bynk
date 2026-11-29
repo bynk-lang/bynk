@@ -1,5 +1,8 @@
 context demo
 
+// #4670: the `cookies` record comes from a commons; `other` declares a `Prefs` that isn't one.
+uses shared
+
 consumes bynk { Upstream, InboundRequest, PassThrough, UpstreamError }
 
 type UserId = String where NonEmpty
@@ -8,12 +11,6 @@ actor User { auth = Bearer(secret = "AUTH_SECRET"), identity = UserId }
 
 --- #4669: the proxy's own session cookie, `__Host-sid`, which an upstream's `Set-Cookie` never replaces.
 actor Member { auth = SignedCookie(secret = "SESSION_KEY", ttl = 1.hour, cookie = "__Host-sid"), identity = UserId }
-
---- #4670: cookies the program reads and writes from a record, which an upstream's never replaces.
-type Prefs = {
-  theme: String = "light",
-  @name("__Host-basket") basket: Int = 0,
-}
 
 --- The blog: its cookies are its own, so none reaches the proxy.
 capability Pages = Upstream @origin("https://upstream.example")
