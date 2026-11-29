@@ -847,6 +847,7 @@ mod tests {
                         Path::new("/nonexistent"),
                     )),
                     project_root: Path::new("/nonexistent"),
+                    visibility: crate::deploy::visible::VISIBILITY_PACING,
                 },
             },
             &step,
@@ -939,6 +940,7 @@ mod tests {
             tools: Tools {
                 api: &api,
                 project_root: Path::new("/nonexistent"),
+                visibility: crate::deploy::visible::VISIBILITY_PACING,
             },
         };
         let pinned = D1Decl {

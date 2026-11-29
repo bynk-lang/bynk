@@ -740,6 +740,7 @@ mod tests {
         let tools = Tools {
             api: &api,
             project_root: Path::new("/nonexistent"),
+            visibility: crate::deploy::visible::VISIBILITY_PACING,
         };
         let resources = project(vec![("shop", Resources::default().needs_kv())]);
         let live = BTreeSet::from(["kv-other".to_string()]);
@@ -1176,6 +1177,7 @@ mod tests {
                 Path::new("/nonexistent"),
             )),
             project_root: Path::new("/nonexistent"),
+            visibility: crate::deploy::visible::VISIBILITY_PACING,
         };
         let resources = project(vec![("shop", Resources::default().needs_kv())]);
         // Unchecked (no live ids) and checked against an account that has it alike.
@@ -1221,6 +1223,7 @@ mod tests {
                         Path::new("/nonexistent"),
                     )),
                     project_root: Path::new("/nonexistent"),
+                    visibility: crate::deploy::visible::VISIBILITY_PACING,
                 },
             },
             &OrphanKv {

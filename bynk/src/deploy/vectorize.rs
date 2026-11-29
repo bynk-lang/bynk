@@ -633,7 +633,11 @@ pub(crate) fn provision_vectorize_indexes_paced(
 ) -> Result<(), DeployFailure> {
     let project = BTreeMap::new();
     let site = Site {
-        tools: Tools { api, project_root },
+        tools: Tools {
+            api,
+            project_root,
+            visibility: crate::deploy::visible::VISIBILITY_PACING,
+        },
         environment,
         worker,
         project: &project,

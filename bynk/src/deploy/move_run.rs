@@ -92,6 +92,9 @@ pub(crate) fn variants(
 /// The pushes of a run's move set: each Worker's prepared push, with a phase's config and facts.
 pub(crate) struct LivePusher<'a> {
     pub(crate) api: &'a crate::cloudflare::Account<'a>,
+    /// #4098: how a new receiver's first push waits for its Worker to be visible before the
+    /// triggers of a forgiven upload, as a first deploy does (the run's own pacing).
+    pub(crate) visibility: crate::deploy::vectorize::Pacing,
     pub(crate) environment: &'a str,
     pub(crate) wrangler_args: &'a [String],
     pub(crate) workers_dir: &'a Path,
@@ -164,8 +167,14 @@ impl MovePusher for LivePusher<'_> {
         } else {
             None
         };
-        let pushed = push(
+        // `push` reads only the account and the visibility wait from its tools.
+        let tools = Tools {
             api,
+            project_root: self.workers_dir,
+            visibility: self.visibility,
+        };
+        let pushed = push(
+            tools,
             &dir,
             worker,
             &args,
@@ -455,6 +464,7 @@ fn live_pusher<'a>(
         api: apply
             .move_api
             .expect("a run that moves agents pushes through the account"),
+        visibility: apply.tools.visibility,
         environment,
         wrangler_args: &apply.opts.wrangler_args,
         workers_dir: apply.workers_dir,
@@ -687,6 +697,9 @@ mod tests {
         let resources = BTreeMap::new();
         let pusher = LivePusher {
             api: &api,
+            // No first upload is forgiven without a REST token, so nothing waits here; and if
+            // one ever is, the test looks once instead of sleeping.
+            visibility: crate::deploy::visible::NO_WAIT,
             environment: "default",
             wrangler_args: &[],
             workers_dir: &dir,
@@ -759,6 +772,9 @@ mod tests {
         )]);
         let pusher = LivePusher {
             api: &api,
+            // No first upload is forgiven without a REST token, so nothing waits here; and if
+            // one ever is, the test looks once instead of sleeping.
+            visibility: crate::deploy::visible::NO_WAIT,
             environment: "default",
             wrangler_args: &[],
             workers_dir: &dir,

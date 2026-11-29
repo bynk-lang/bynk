@@ -230,12 +230,27 @@ pub(crate) struct OrphanCx<'l> {
 }
 
 /// The tools a kind's account calls go through: the account operations ([`CloudflareApi`], 1D.3)
-/// and the project root.
+/// the project root, and how long to wait for what the run creates to be visible.
 #[derive(Clone, Copy)]
 pub(crate) struct Tools<'a> {
     /// The account operations (1D.3, #4043): every call the apply makes to Cloudflare.
     pub(crate) api: &'a dyn CloudflareApi,
     pub(crate) project_root: &'a Path,
+    /// #4098: how a created queue, and a new Worker whose upload was forgiven, are waited for:
+    /// [`crate::deploy::visible::VISIBILITY_PACING`] in a real run, and no wait at all in a test
+    /// that reaches the give-up path ([`crate::deploy::visible::NO_WAIT`]).
+    pub(crate) visibility: crate::deploy::vectorize::Pacing,
+}
+
+impl<'a> Tools<'a> {
+    /// The tools of a real run: `api`, `project_root`, and the real visibility wait.
+    pub(crate) fn new(api: &'a dyn CloudflareApi, project_root: &'a Path) -> Self {
+        Tools {
+            api,
+            project_root,
+            visibility: crate::deploy::visible::VISIBILITY_PACING,
+        }
+    }
 }
 
 /// What a kind's provisioning and pruning act in: one Worker of one environment, the ledger as it

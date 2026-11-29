@@ -1024,7 +1024,7 @@ fn push_worker(
         apply_secrets(api, worker_dir, worker, &prepared, environment)?;
         apply_edge_deletes(api, run.secrets, worker, environment)?;
         return push(
-            api,
+            run.tools,
             worker_dir,
             worker,
             wrangler_args,
@@ -1034,7 +1034,7 @@ fn push_worker(
     }
     if prepared.is_empty() {
         return push(
-            api,
+            run.tools,
             worker_dir,
             worker,
             wrangler_args,
@@ -1049,7 +1049,7 @@ fn push_worker(
             "bynk: warning: this wrangler is older than {SECRETS_FILE_MIN}, which cannot upload secrets with a new Worker, so `{deployed}` will be live for a moment before its secrets are set. Upgrade wrangler to close that window."
         );
         let pushed = push(
-            api,
+            run.tools,
             worker_dir,
             worker,
             wrangler_args,
@@ -1067,7 +1067,7 @@ fn push_worker(
         ))
     })?;
     let pushed = push(
-        api,
+        run.tools,
         worker_dir,
         worker,
         wrangler_args,
@@ -1232,6 +1232,7 @@ mod tests {
             Tools {
                 api: &api,
                 project_root: &dir,
+                visibility: crate::deploy::visible::VISIBILITY_PACING,
             },
             &mut LedgerWriter::new(&mut lock, &path),
             "default",

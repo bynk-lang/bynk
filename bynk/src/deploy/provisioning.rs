@@ -164,13 +164,14 @@ impl Drop for SecretsFile {
 /// the run stops, as an interrupt for SIGINT and as a failure with the signal's
 /// exit code otherwise.
 pub(crate) fn push(
-    api: &dyn CloudflareApi,
+    tools: super::kind::Tools<'_>,
     worker_dir: &Path,
     worker: &str,
     wrangler_args: &[String],
     environment: &str,
     (secrets_file, first_deploy): (Option<&Path>, bool),
 ) -> Result<Pushed, DeployFailure> {
+    let api = tools.api;
     let deployed = deployed_worker_name(environment, worker);
     // #3562 (G4-2): a first deploy is watched for wrangler's `10007` race, which
     // needs wrangler's own output (copied through as it arrives).
@@ -211,7 +212,16 @@ pub(crate) fn push(
         (pushed, _) => pushed,
     };
     // A forgiven failure left wrangler's triggers step unrun (see `Watch::forgave`).
-    if pushed == Pushed::Ok && watch.as_ref().is_some_and(first_deploy::Watch::forgave) {
+    if let Some(watch) = watch
+        .as_ref()
+        .filter(|w| pushed == Pushed::Ok && w.forgave())
+    {
+        // #4098: not against the lag that made wrangler skip them.
+        watch
+            .wait_until_visible(tools.visibility, &mut std::thread::sleep)
+            .map_err(|e| {
+                DeployFailure::driver(e.replace("{rerun}", &deploy_command(environment)))
+            })?;
         deploy_forgiven_triggers(api, worker_dir, worker, environment)?;
     }
     Ok(pushed)
@@ -999,6 +1009,7 @@ mod tests {
                 tools: Tools {
                     api: &api,
                     project_root: &root,
+                    visibility: crate::deploy::visible::VISIBILITY_PACING,
                 },
                 workers_dir: &workers_dir,
                 project: &project,
@@ -1727,6 +1738,7 @@ mod tests {
                 tools: Tools {
                     api,
                     project_root: &root,
+                    visibility: crate::deploy::visible::VISIBILITY_PACING,
                 },
                 workers_dir: &workers_dir,
                 project: &project,
