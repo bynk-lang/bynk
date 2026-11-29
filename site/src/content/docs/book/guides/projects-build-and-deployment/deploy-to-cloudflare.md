@@ -178,6 +178,15 @@ hasn't appeared, the deploy stops and says the platform is lagging; run
 `bynk deploy` again to finish. What was created is already recorded, so nothing
 is created twice.
 
+When the deploy did have to wait, it says for how long, so a slow platform is
+visible in the output:
+
+```text
+bynk: note: Cloudflare showed the queue `jobs` after 3 s
+```
+
+A queue or Worker that was there at once prints nothing.
+
 ### Durable Objects
 
 Each agent compiles to a Durable Object class, and so does the events fan-out

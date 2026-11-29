@@ -217,11 +217,15 @@ pub(crate) fn push(
         .filter(|w| pushed == Pushed::Ok && w.forgave())
     {
         // #4098: not against the lag that made wrangler skip them.
-        watch
+        let slept = watch
             .wait_until_visible(tools.visibility, &mut std::thread::sleep)
             .map_err(|e| {
                 DeployFailure::driver(e.replace("{rerun}", &deploy_command(environment)))
             })?;
+        let what = format!("the new Worker `{deployed}`");
+        if let Some(note) = super::visible::shown(&what, slept) {
+            bynk_driver::emsg!("{note}");
+        }
         deploy_forgiven_triggers(api, worker_dir, worker, environment)?;
     }
     Ok(pushed)
