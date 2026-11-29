@@ -200,7 +200,10 @@ uses app.page
 
 service web from http {
 	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
-		Raw(Bytes.fromUtf8(render("Home", Html.text("Hello")).toString()), "text/html; charset=utf-8")
+		Raw(
+			Bytes.fromUtf8(render("Home", Html.text("Hello")).toString()),
+			"text/html; charset=utf-8"
+		)
 	}
 }
 ```
