@@ -369,6 +369,8 @@ mod system {
     mod compile_strips_suites;
     #[path = "computed_csp.rs"]
     mod computed_csp;
+    #[path = "computed_csp_browser.rs"]
+    mod computed_csp_browser;
     #[path = "consumed_construction_workers.rs"]
     mod consumed_construction_workers;
     #[path = "container_workerd.rs"]

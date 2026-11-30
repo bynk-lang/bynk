@@ -1507,8 +1507,9 @@ on GET("/feed") (headers: FeedHeaders) -> Effect[HttpResult[()]] by v: Visitor g
 [`Bytes`](/reference/types/#bytes), written straight into the response under
 the `content-type` you give — **no codec runs**. This is the service-tier escape
 hatch for non-JSON bodies: `robots.txt`, `sitemap.xml`, `.well-known` documents,
-RSS/Atom feeds, a CSV download, a QR-code PNG. Bynk serves *bytes with a
-content-type*; it does **not** template HTML (that is the frontend tier).
+RSS/Atom feeds, a CSV download, a QR-code PNG. `Raw` serves *bytes with a
+content-type* and does not read them: it escapes nothing and checks no markup. A page whose markup the compiler
+should check and escape is a [`Page`](#pages), built from a `template` or an `html"…"` fragment.
 
 `Bytes` is binary-first, so a PNG flows in directly and text goes through
 `Bytes.fromUtf8` — which makes the UTF-8 charset an explicit author decision
@@ -2377,7 +2378,7 @@ shop.web.site
 | Inline `<script type="speculationrules">` | A browser applies `script-src` to it, and the policy lists no hash for it. Load the rules from a file. |
 | `Html.unsafe` markup | The compiler does not read it, so any script, style or handler in it has no hash. |
 
-The list names these kinds only. A `<script src>` or a stylesheet link to another origin is blocked as well, since `script-src` and `style-src` allow `'self'` and the hashes, and it is not listed. A position in a template is the tag; in a fragment it is the literal, so two constructs in one fragment share it. A construct in a commons that no
+The list names these kinds only. A `<script src>` or a stylesheet link to another origin is blocked as well, since `script-src` and `style-src` allow `'self'` and the hashes, and it is not listed yet ([#4744](https://github.com/bynk-lang/bynk/issues/4744)). A position in a template is the tag; in a fragment it is the literal, so two constructs in one fragment share it. A construct in a commons that no
 computed service uses is not listed. `--format short` prints one `path:line:col: …` line per site (an
 `unsafe-html` line for a call, a `csp-blocked[kind]` line for a construct), and `--format json` prints one
 document with `unsafe_html` and `csp_blocked` lists (`--format ndjson` is refused). A construct is listed whether or not a browser would

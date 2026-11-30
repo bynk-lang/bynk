@@ -1,0 +1,17 @@
+// #3927 (typed HTML, closing audit): a page for a real browser to load under `csp: computed`.
+commons t.page
+
+uses bynk.html
+
+---
+The page: a hashed style and script, and a style attribute and an event handler the policy blocks.
+---
+template shell = "embeds/page.html"
+
+fn home() -> Html {
+	Html.join([shell, html"<script>document.documentElement.dataset.fragment = 'yes';</script>"])
+}
+
+fn injected() -> Html {
+	Html.unsafe("<p>injected</p><script>window.__pwned = 1;</script>", "markup the compiler does not read, as if a user wrote it")
+}
