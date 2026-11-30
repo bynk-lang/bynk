@@ -28,8 +28,58 @@ pub struct TailOptions {
     pub context: Option<String>,
     /// `--env NAME` (default `"default"`): the `bynk deploy --env` environment.
     pub environment: String,
+    /// Whether stdout is human text or one structured event per line.
+    pub format: TailFormat,
     /// Arguments after `--`, forwarded to `wrangler tail`.
     pub wrangler_args: Vec<String>,
+}
+
+/// `bynk tail --format` output.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TailFormat {
+    #[default]
+    Human,
+    Json,
+}
+
+/// A line-delimited `bynk tail --format json` event.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum TailEvent {
+    /// The tail started. Filter flags passed through to Wrangler are reported.
+    TailStarted {
+        worker: String,
+        context: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sampling_rate: Option<f64>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        status: Vec<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        method: Vec<String>,
+    },
+    /// One Worker log line.
+    Log {
+        worker: String,
+        context: String,
+        outcome: Option<String>,
+        method: Option<String>,
+        route: Option<String>,
+        status: Option<u16>,
+        level: crate::logs::LogLevel,
+        text: String,
+    },
+    /// One uncaught or reported exception.
+    Exception {
+        worker: String,
+        context: String,
+        outcome: Option<String>,
+        method: Option<String>,
+        route: Option<String>,
+        status: Option<u16>,
+        name: Option<String>,
+        message: String,
+        frames: Vec<String>,
+    },
 }
 
 /// The one worker to tail: the requested context, or the only one built.
@@ -50,16 +100,302 @@ fn pick_worker(available: &[String], requested: Option<&str>) -> Result<String, 
 /// ours is a pipe, so one JSON object per event would pass through with its
 /// stack on a single escaped line, never matching a frame. `pretty` is asked
 /// for unless the caller chose a format.
-fn tail_args(deployed: &str, extra: &[String]) -> Vec<String> {
+fn tail_args(deployed: &str, format: TailFormat, extra: &[String]) -> Vec<String> {
     let mut args = vec![deployed.to_string()];
     args.extend(extra.iter().cloned());
     if !extra
         .iter()
         .any(|a| a == "--format" || a.starts_with("--format="))
     {
-        args.extend(["--format".into(), "pretty".into()]);
+        args.extend([
+            "--format".into(),
+            match format {
+                TailFormat::Human => "pretty",
+                TailFormat::Json => "json",
+            }
+            .into(),
+        ]);
     }
     args
+}
+
+fn tail_event_line(event: &TailEvent) -> String {
+    serde_json::to_string(event).expect("a tail event serialises")
+}
+
+fn emit_tail_event(event: &TailEvent) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{}", tail_event_line(event));
+    let _ = out.flush();
+}
+
+fn passthrough_values(args: &[String], name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == name {
+            if let Some(value) = args.get(i + 1) {
+                out.push(value.clone());
+                i += 1;
+            }
+        } else if let Some(value) = args[i].strip_prefix(&format!("{name}=")) {
+            out.push(value.to_string());
+        }
+        i += 1;
+    }
+    out
+}
+
+fn passthrough_sampling_rate(args: &[String]) -> Option<f64> {
+    args.iter().enumerate().find_map(|(i, arg)| {
+        if arg == "--sampling-rate" {
+            args.get(i + 1).and_then(|v| v.parse().ok())
+        } else {
+            arg.strip_prefix("--sampling-rate=")
+                .and_then(|v| v.parse().ok())
+        }
+    })
+}
+
+fn resolved_context(
+    worker: &str,
+    opts_context: Option<&str>,
+    build_dir: &std::path::Path,
+) -> String {
+    if let Some(context) = opts_context {
+        return context.replace('-', ".");
+    }
+    let members = crate::dev_inspect::inspect_members(&build_dir.join("workers").join(worker));
+    if let [only] = members.as_slice() {
+        only.context.clone()
+    } else {
+        worker.replace('-', ".")
+    }
+}
+
+/// The `from http` routes the project declares, as `(METHOD, pattern)` (`/orders/:id`,
+/// `/files/*key`): what a request's path is reported as, so an id never reaches the output.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RouteShapes(Vec<(String, String)>);
+
+/// What a request that matches no declared route is reported as (never its raw path).
+const UNMATCHED_ROUTE: &str = "(unmatched)";
+
+impl RouteShapes {
+    /// The routes of the project at `root`, read from the same analysis `bynk openapi` uses
+    /// (keys are `<context> <service> <METHOD> <path>`).
+    pub(crate) fn of_project(root: &Path) -> Self {
+        Self::from_keys(
+            crate::openapi::declared_statuses(root)
+                .keys()
+                .map(String::as_str),
+        )
+    }
+
+    fn from_keys<'k>(keys: impl Iterator<Item = &'k str>) -> Self {
+        let mut routes: Vec<(String, String)> = keys
+            .filter_map(|key| {
+                let mut words = key.rsplitn(3, ' ');
+                let path = words.next()?;
+                let method = words.next()?;
+                Some((method.to_string(), path.to_string()))
+            })
+            .collect();
+        routes.sort();
+        routes.dedup();
+        RouteShapes(routes)
+    }
+
+    /// The declared pattern `method` `path` matches, the most specific when several do (static
+    /// segments before `:param` before `*rest`), else [`UNMATCHED_ROUTE`].
+    fn shape(&self, method: &str, path: &str) -> String {
+        let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        let mut best: Option<(Vec<u8>, &str)> = None;
+        for (m, pattern) in &self.0 {
+            if !m.eq_ignore_ascii_case(method) {
+                continue;
+            }
+            let Some(rank) = match_rank(pattern, &segments) else {
+                continue;
+            };
+            if best.as_ref().is_none_or(|(r, _)| rank > *r) {
+                best = Some((rank, pattern));
+            }
+        }
+        best.map_or_else(|| UNMATCHED_ROUTE.to_string(), |(_, p)| p.to_string())
+    }
+}
+
+/// Whether `pattern` matches `segments`; the rank orders matches (a static segment 2, a `:param`
+/// 1, a `*rest` 0, compared segment by segment).
+fn match_rank(pattern: &str, segments: &[&str]) -> Option<Vec<u8>> {
+    let mut rank = Vec::new();
+    let mut rest = segments.iter();
+    for pat in pattern.trim_start_matches('/').split('/') {
+        if pat.starts_with('*') {
+            rank.push(0);
+            return Some(rank);
+        }
+        let seg = rest.next()?;
+        if pat.starts_with(':') {
+            rank.push(1);
+        } else if pat == *seg {
+            rank.push(2);
+        } else {
+            return None;
+        }
+    }
+    rest.next().is_none().then_some(rank)
+}
+
+fn request_parts(
+    raw: &serde_json::Value,
+    routes: &RouteShapes,
+) -> (Option<String>, Option<String>, Option<u16>) {
+    let event = raw.get("event");
+    let request = event
+        .and_then(|e| e.get("request"))
+        .or_else(|| raw.get("request"));
+    let method = request
+        .and_then(|r| r.get("method"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let url = request.and_then(|r| r.get("url")).and_then(|v| v.as_str());
+    let path = url.map(|url| {
+        let rest = url
+            .split_once("://")
+            .map_or(url, |(_, rest)| rest)
+            .split_once('/')
+            .map_or("/", |(_, rest)| {
+                rest.split_once('?').map_or(rest, |(path, _)| path)
+            });
+        format!("/{rest}")
+    });
+    let route = match (&method, path) {
+        (Some(method), Some(path)) => Some(routes.shape(method, &path)),
+        _ => None,
+    };
+    let status = raw
+        .get("status")
+        .and_then(|v| v.as_u64())
+        .or_else(|| {
+            raw.get("event")
+                .and_then(|e| e.get("response"))
+                .and_then(|r| r.get("status"))
+                .and_then(|v| v.as_u64())
+        })
+        .and_then(|v| u16::try_from(v).ok());
+    (method, route, status)
+}
+
+fn trace_context(text: &str) -> Option<String> {
+    let at = text.find("__bynk_trace:")?;
+    let raw = text.get(at + "__bynk_trace:".len()..)?.trim();
+    serde_json::from_str::<serde_json::Value>(raw)
+        .ok()?
+        .get("context")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+}
+
+fn message_text(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Array(items) => {
+            items.iter().map(message_text).collect::<Vec<_>>().join(" ")
+        }
+        serde_json::Value::Object(_) => serde_json::to_string(value).unwrap_or_default(),
+        other => other.as_str().unwrap_or(&other.to_string()).to_string(),
+    }
+}
+
+fn parse_tail_json(
+    line: &str,
+    worker: &str,
+    fallback_context: &str,
+    rewriter: &Rewriter,
+    routes: &RouteShapes,
+) -> Vec<TailEvent> {
+    let Ok(raw) = serde_json::from_str::<serde_json::Value>(line) else {
+        return Vec::new();
+    };
+    let outcome = raw
+        .get("outcome")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let (method, route, status) = request_parts(&raw, routes);
+    let mut events = Vec::new();
+
+    if let Some(logs) = raw.get("logs").and_then(|v| v.as_array()) {
+        for log in logs {
+            let text = log
+                .get("message")
+                .map(message_text)
+                .unwrap_or_else(|| message_text(log));
+            let level = match log.get("level").and_then(|v| v.as_str()).unwrap_or("log") {
+                "warn" | "warning" => crate::logs::LogLevel::Warn,
+                "error" => crate::logs::LogLevel::Error,
+                _ => crate::logs::LogLevel::Info,
+            };
+            let context = trace_context(&text).unwrap_or_else(|| fallback_context.to_string());
+            events.push(TailEvent::Log {
+                worker: worker.to_string(),
+                context,
+                outcome: outcome.clone(),
+                method: method.clone(),
+                route: route.clone(),
+                status,
+                level,
+                text,
+            });
+        }
+    }
+
+    if let Some(exceptions) = raw.get("exceptions").and_then(|v| v.as_array()) {
+        for exception in exceptions {
+            let text = if let Some(stack) = exception.get("stack").and_then(|v| v.as_str()) {
+                stack.to_string()
+            } else if let Some(text) = exception.get("text").and_then(|v| v.as_str()) {
+                text.to_string()
+            } else if let Some(message) = exception.get("message").and_then(|v| v.as_str()) {
+                message.to_string()
+            } else {
+                message_text(exception)
+            };
+            let mut lines = text.lines();
+            let headline = lines.next().unwrap_or("").to_string();
+            let named = exception
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let (name, message) = headline.split_once(": ").map_or(
+                (named.clone(), headline.clone()),
+                |(name, message)| {
+                    (
+                        named.clone().or_else(|| Some(name.to_string())),
+                        message.to_string(),
+                    )
+                },
+            );
+            let frames = lines
+                .map(|line| rewriter.rewrite(worker, line).trim().to_string())
+                .collect();
+            let context = trace_context(&text).unwrap_or_else(|| fallback_context.to_string());
+            events.push(TailEvent::Exception {
+                worker: worker.to_string(),
+                context,
+                outcome: outcome.clone(),
+                method: method.clone(),
+                route: route.clone(),
+                status,
+                name,
+                message,
+                frames,
+            });
+        }
+    }
+    events
 }
 
 /// Compile, resolve the Worker's deployed name, and stream `wrangler tail`.
@@ -104,7 +440,7 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
         return ExitCode::FAILURE;
     };
     cmd.current_dir(workers_dir.join(&worker))
-        .args(tail_args(&deployed, &opts.wrangler_args))
+        .args(tail_args(&deployed, opts.format, &opts.wrangler_args))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // Piped, wrangler can't see our terminal: it colours as `--color` says.
@@ -122,15 +458,56 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     );
 
     let rewriter = Arc::new(Rewriter::new(&build_dir));
+    // Only the JSON output reports routes, so only it pays for the analysis.
+    let routes = Arc::new(if opts.format == TailFormat::Json {
+        RouteShapes::of_project(project_root)
+    } else {
+        RouteShapes::default()
+    });
     let classifier = Arc::new(Mutex::new(Classifier::default()));
+    let context = resolved_context(&worker, opts.context.as_deref(), &build_dir);
+    if opts.format == TailFormat::Json {
+        emit_tail_event(&TailEvent::TailStarted {
+            worker: worker.clone(),
+            context: context.clone(),
+            sampling_rate: passthrough_sampling_rate(&opts.wrangler_args),
+            status: passthrough_values(&opts.wrangler_args, "--status"),
+            method: passthrough_values(&opts.wrangler_args, "--method"),
+        });
+    }
     let mut pumps = Vec::new();
     if let Some(out) = child.stdout.take() {
-        let (rw, cl, w) = (rewriter.clone(), classifier.clone(), worker.clone());
+        let (rw, cl, w, ctx, format, routes) = (
+            rewriter.clone(),
+            classifier.clone(),
+            worker.clone(),
+            context.clone(),
+            opts.format,
+            routes.clone(),
+        );
         pumps.push(std::thread::spawn(move || {
             use std::io::Write;
-            forward_lines(out, &w, &rw, &cl, |line, _| {
-                let _ = writeln!(std::io::stdout().lock(), "{line}");
-            });
+            if format == TailFormat::Json {
+                use std::io::BufRead;
+                let mut reader = std::io::BufReader::new(out);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {}
+                    }
+                    for event in parse_tail_json(line.trim(), &w, &ctx, &rw, &routes) {
+                        let mut out = std::io::stdout().lock();
+                        let _ = writeln!(out, "{}", tail_event_line(&event));
+                        let _ = out.flush();
+                    }
+                }
+            } else {
+                forward_lines(out, &w, &rw, &cl, |line, _| {
+                    let _ = writeln!(std::io::stdout().lock(), "{line}");
+                });
+            }
         }));
     }
     if let Some(err) = child.stderr.take() {
@@ -176,11 +553,24 @@ mod tests {
 
     #[test]
     fn pretty_is_asked_for_unless_a_format_is_given() {
-        assert_eq!(tail_args("w", &[]), ["w", "--format", "pretty"]);
+        assert_eq!(
+            tail_args("w", TailFormat::Human, &[]),
+            ["w", "--format", "pretty"]
+        );
         let json = names(&["--format", "json"]);
-        assert_eq!(tail_args("w", &json), ["w", "--format", "json"]);
+        assert_eq!(
+            tail_args("w", TailFormat::Human, &json),
+            ["w", "--format", "json"]
+        );
         let eq = names(&["--format=json"]);
-        assert_eq!(tail_args("w", &eq), ["w", "--format=json"]);
+        assert_eq!(
+            tail_args("w", TailFormat::Human, &eq),
+            ["w", "--format=json"]
+        );
+        assert_eq!(
+            tail_args("w", TailFormat::Json, &[]),
+            ["w", "--format", "json"]
+        );
     }
 
     #[test]
@@ -209,6 +599,153 @@ mod tests {
     fn an_unknown_context_is_named() {
         let err = pick_worker(&names(&["a"]), Some("zzz")).unwrap_err();
         assert!(err.contains("zzz"), "{err}");
+    }
+
+    #[test]
+    fn wrangler_filters_are_reported() {
+        let args = names(&[
+            "--sampling-rate",
+            "0.25",
+            "--status",
+            "error",
+            "--method=POST",
+        ]);
+        assert_eq!(passthrough_sampling_rate(&args), Some(0.25));
+        assert_eq!(passthrough_values(&args, "--status"), ["error"]);
+        assert_eq!(passthrough_values(&args, "--method"), ["POST"]);
+    }
+
+    /// `fixtures/wrangler_tail.jsonl`: `wrangler tail --format json` lines, one per tail message.
+    /// There is no live capture; the shapes come from (#3788):
+    /// - `@cloudflare/workers-types` 5.20261129.1, `TraceItem` (`outcome`, `eventTimestamp`,
+    ///   `scriptName`, `logs: TraceLog[]` with `level` and an array `message`,
+    ///   `exceptions: TraceException[]` with `name`, `message`, `stack`), and
+    ///   `TraceItemFetchEventInfo` (`request.url/method/headers/cf`, an optional `response.status`),
+    ///   `TraceItemQueueEventInfo` (`queue`, `batchSize`);
+    /// - wrangler 4.169.1 `src/tail/printing.ts`: `jsonPrintLogs` prints each message as it
+    ///   arrived, `prettyPrintLogs` reads `event.request`, `logs[].message` (an array) and
+    ///   `exceptions[].name/message/stack`; the tail-info message `{type: "overload", message}`;
+    ///   `outcome` values `ok`, `exception`, `exceededCpu`, `unknown` (`prettifyOutcome`).
+    const WRANGLER_TAIL: &str = include_str!("fixtures/wrangler_tail.jsonl");
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("bynk-tail-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("workers").join("shop-orders")).unwrap();
+        dir
+    }
+
+    fn shapes() -> RouteShapes {
+        RouteShapes::from_keys(
+            [
+                "shop.orders Orders POST /orders/:id",
+                "shop.orders Orders GET /orders/:id",
+                "shop.orders Orders GET /orders/recent",
+                "shop.orders Orders GET /files/*key",
+            ]
+            .into_iter(),
+        )
+    }
+
+    fn fixture_events(dir: &std::path::Path, context: &str) -> Vec<Vec<TailEvent>> {
+        std::fs::write(
+            dir.join("workers/shop-orders/handlers.ts.map"),
+            r#"{"version":3,"file":"h.ts","sources":["/p/src/a.bynk"],"mappings":";AASA"}"#,
+        )
+        .unwrap();
+        let rewriter = Rewriter::new(dir);
+        WRANGLER_TAIL
+            .lines()
+            .map(|line| parse_tail_json(line, "shop-orders", context, &rewriter, &shapes()))
+            .collect()
+    }
+
+    #[test]
+    fn recorded_wrangler_json_becomes_log_and_exception_events() {
+        let dir = scratch("fixture");
+        let events = fixture_events(&dir, "shop.orders");
+        let _ = std::fs::remove_dir_all(&dir);
+        let lines = |i: usize| events[i].iter().map(tail_event_line).collect::<Vec<_>>();
+        // A thrown handler: two logs, then the exception whose top frame is the `.bynk` line;
+        // the query and the id never appear, only the declared pattern.
+        assert_eq!(
+            lines(0),
+            [
+                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"level":"info","text":"saved"}"#,
+                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"level":"error","text":"failed {\"id\":42}"}"#,
+                r#"{"event":"exception","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"name":"Error","message":"boom","frames":["at http_POST (/p/src/a.bynk:10:1)","at index.js:9:9"]}"#,
+            ]
+        );
+        // `exceededCpu` with no response: a log without a status.
+        assert_eq!(
+            lines(1),
+            [
+                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exceededCpu","method":"GET","route":"/orders/:id","status":null,"level":"warn","text":"slow"}"#
+            ]
+        );
+        // A path no route declares is a fixed placeholder, never the raw path.
+        let unmatched = &lines(2)[0];
+        assert!(
+            unmatched.contains(r#""route":"(unmatched)""#),
+            "{unmatched}"
+        );
+        assert!(!unmatched.contains("abc123"), "{unmatched}");
+        // A queue event has no request, so no method or route.
+        let queue = &lines(3)[0];
+        assert!(queue.contains(r#""method":null,"route":null"#), "{queue}");
+        // A tail-info message carries nothing to report.
+        assert!(events[4].is_empty());
+    }
+
+    #[test]
+    fn a_trace_marker_names_the_member_context_of_a_group() {
+        let dir = scratch("group-marker");
+        let events = fixture_events(&dir, "shop.orders");
+        let _ = std::fs::remove_dir_all(&dir);
+        let TailEvent::Log { context, .. } = &events[2][0] else {
+            panic!("a log event");
+        };
+        assert_eq!(context, "shop.billing", "the marker names the member");
+        let TailEvent::Log { context, .. } = &events[0][0] else {
+            panic!("a log event");
+        };
+        assert_eq!(context, "shop.orders", "no marker keeps the run's context");
+    }
+
+    #[test]
+    fn without_a_requested_context_a_group_is_named_by_its_worker() {
+        let dir = scratch("group-context");
+        let worker = dir.join("workers").join("shop-orders");
+        std::fs::write(
+            worker.join(bynk_emit::INSPECT_MEMBERS_FILE),
+            r#"{"members":[{"context":"shop.orders","classes":["Cart"]},{"context":"shop.billing","classes":["Ledger"]}]}"#,
+        )
+        .unwrap();
+        // Two members and no `--context`: the Worker's own name, not one member's.
+        assert_eq!(resolved_context("shop-orders", None, &dir), "shop.orders");
+        std::fs::write(
+            worker.join(bynk_emit::INSPECT_MEMBERS_FILE),
+            r#"{"members":[{"context":"shop.billing","classes":["Ledger"]}]}"#,
+        )
+        .unwrap();
+        // A lone member names the context; a requested one always wins.
+        assert_eq!(resolved_context("shop-orders", None, &dir), "shop.billing");
+        assert_eq!(
+            resolved_context("shop-orders", Some("shop-orders"), &dir),
+            "shop.orders"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_route_is_reported_as_its_most_specific_declared_pattern() {
+        let routes = shapes();
+        assert_eq!(routes.shape("GET", "/orders/recent"), "/orders/recent");
+        assert_eq!(routes.shape("get", "/orders/9"), "/orders/:id");
+        assert_eq!(routes.shape("GET", "/files/a/b/c"), "/files/*key");
+        assert_eq!(routes.shape("GET", "/files"), "/files/*key");
+        assert_eq!(routes.shape("DELETE", "/orders/9"), UNMATCHED_ROUTE);
+        assert_eq!(routes.shape("GET", "/orders/9/extra"), UNMATCHED_ROUTE);
     }
 
     #[test]

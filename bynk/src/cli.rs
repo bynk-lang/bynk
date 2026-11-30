@@ -245,13 +245,17 @@ pub enum Command {
     /// Runs `wrangler tail` with stack frames rewritten to `.bynk` locations,
     /// as `bynk dev` does for the local server (#2546). The project is
     /// compiled so the frames can be mapped through the emitter's source maps,
-    /// but nothing is deployed or provisioned. Everything after `--` is forwarded to `wrangler tail`.
+    /// but nothing is deployed or provisioned. `--format json` emits structured
+    /// log and exception events. Everything after `--` is forwarded to `wrangler tail`.
     Tail {
         /// Project directory (anywhere inside the project). Defaults to `.`.
         #[arg(default_value = ".")]
         path: PathBuf,
         #[command(flatten)]
         lock: LockArgs,
+        /// Human-readable text or one structured JSON event per line.
+        #[arg(long, value_enum, default_value_t = TailFormatArg::Human)]
+        format: TailFormatArg,
         /// Which context's Worker to tail. Optional when the project has one
         /// context. Accepts the dotted name or its dasherised worker-dir form.
         #[arg(long = "context", value_name = "NAME")]
@@ -1222,6 +1226,16 @@ pub enum DevFormatArg {
     #[default]
     Human,
     /// Also one JSON lifecycle event per line on stdout.
+    Json,
+}
+
+/// Output choices for `bynk tail`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default, ValueEnum)]
+pub enum TailFormatArg {
+    /// Wrangler's readable tail output.
+    #[default]
+    Human,
+    /// One structured JSON event per line.
     Json,
 }
 
