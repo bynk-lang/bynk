@@ -172,6 +172,8 @@ pub struct BuildArgs {
     pub profile: Option<CliProfile>,
     /// #3941: see [`CompileArgs::environment`]; empty reads as `default`.
     pub environment: String,
+    /// Print JSON instead of the normal build summary.
+    pub format_json: bool,
 }
 
 /// Run `build` (#3054): resolve each setting as flag, else `[build]`, else the
@@ -186,6 +188,7 @@ pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
         emit,
         profile,
         environment,
+        format_json,
     } = args;
     if !input.is_dir() {
         emsg!(
@@ -255,6 +258,9 @@ pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
         crate::progress::terminal_sink(),
     );
     if code == ExitCode::SUCCESS {
+        if format_json {
+            return code;
+        }
         let target = match target {
             CliTarget::Bundle => "bundle",
             CliTarget::Workers => "workers",

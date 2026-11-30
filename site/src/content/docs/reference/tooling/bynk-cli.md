@@ -686,6 +686,8 @@ refused run has none). A run refused at a gate in the table below stops before i
 derived and prints `environment`, `refusals`, `warnings` and the upload `order`; a run that
 gets as far as the plan prints the whole plan (`orphans`, `order`, `contexts`, …) with the
 arrays beside it. The human `bynk: …` line is still written to stderr.
+Each context in the plan carries `"size": { "raw_bytes", "gzip_bytes",
+"largest_modules" }`.
 
 **A refusal that is not in the table yet leaves no entry** (the account checks and confirmations of a run that applies, which `--plan` never reaches, still fall here): the run exits non-zero and writes
 its reason to stderr alone, and stdout can be empty, or hold a plan whose `refusals` is `[]`
@@ -1075,7 +1077,7 @@ Build a project into its output directory, taking its settings from
 equals `bynk compile . -o out` for a project with no `[build]` table.
 
 ```text
-bynk build [INPUT] [--out DIR] [--target bundle|workers] [--platform cloudflare|node|browser] [--emit ts|js] [--profile dev|release] [--env NAME] [--locked] [--offline]
+bynk build [INPUT] [--out DIR] [--target bundle|workers] [--platform cloudflare|node|browser] [--emit ts|js] [--profile dev|release] [--env NAME] [--format short|json] [--locked] [--offline]
 ```
 
 | Argument | Default | Meaning |
@@ -1087,6 +1089,7 @@ bynk build [INPUT] [--out DIR] [--target bundle|workers] [--platform cloudflare|
 | `--emit` | `[build] emit`, else `ts` | `ts` or `js`. |
 | `--profile` | `release` | `release` builds without contract checks, the same bytes `compile` writes; `dev` builds with them. [`[profile.<name>]`](/reference/tooling/manifest/#profilename) overrides a profile's `contracts`. |
 | `--env NAME` | `default` | The environment whose `[env.<name>.vars]` values the project's [`env(…)` constants](/reference/constants/#values-that-differ-per-environment) take: its own table, then `[vars]`, then each constant's default. |
+| `--format` | `short` | `short` prints the normal success line; `json` prints one document whose `workers` entries carry each Worker bundle's `size`, with `raw_bytes`, `gzip_bytes`, optional `limit_bytes`, and up to five `largest_modules`. |
 
 Each setting is the flag, else the `[build]` key, else the default. On success
 `build` prints one line, `bynk: built <target> -> <out>` (a build that is not the plain release one adds its profile: `built bundle (dev profile, contracts on) -> out`); warnings print as

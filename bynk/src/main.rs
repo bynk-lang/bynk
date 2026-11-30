@@ -195,6 +195,7 @@ fn run() -> ExitCode {
             profile,
             env,
             lock,
+            format,
         } => run_build_command(
             bynk_driver::BuildArgs {
                 input,
@@ -204,6 +205,7 @@ fn run() -> ExitCode {
                 emit,
                 profile,
                 environment: env,
+                format_json: matches!(format, Some(bynk::cli::DeployFormatArg::Json)),
             },
             lock.options(),
         ),
@@ -546,9 +548,30 @@ fn run_build_command(args: bynk_driver::BuildArgs, lock: bynk::fetch::FetchOptio
         return ExitCode::FAILURE;
     }
     let input = args.input.clone();
+    let format_json = args.format_json;
+    let report_args = args.clone();
     let code = bynk_driver::run_build("bynk", args);
     match find_project_root(&input) {
-        Some(root) if code == ExitCode::SUCCESS => bynk::http_client::write_configured(&root),
+        Some(root) if code == ExitCode::SUCCESS => {
+            bynk::http_client::write_configured(&root);
+            if format_json {
+                let config = bynk_project::try_read_build_config(&root)
+                    .unwrap_or_else(|_| panic!("build config validated by run_build"));
+                let out = report_args
+                    .out
+                    .unwrap_or_else(|| root.join(config.out.as_deref().unwrap_or("out")));
+                let target_workers =
+                    matches!(report_args.target, Some(bynk_driver::CliTarget::Workers))
+                        || (report_args.target.is_none()
+                            && matches!(config.target.as_deref(), Some("workers")));
+                let report = bynk::bundle_size::build_report(&root, &out, target_workers);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).expect("bundle report serialises")
+                );
+            }
+            code
+        }
         _ => code,
     }
 }

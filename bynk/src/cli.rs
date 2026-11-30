@@ -532,6 +532,9 @@ pub enum Command {
         /// (contract checks on). `[profile.<name>]` overrides its defaults.
         #[arg(long, value_enum)]
         profile: Option<bynk_driver::CliProfile>,
+        /// Print a JSON document containing each Worker bundle's size.
+        #[arg(long, value_enum)]
+        format: Option<DeployFormatArg>,
         /// The environment whose `[env.<name>.vars]` values `env(…)` constants
         /// take (#3941): its own table, then `[vars]`, then each constant's
         /// default. Omit it for `default`.

@@ -518,7 +518,8 @@ fn deploy(
     .checked_against_account()
     .noting_unchecked_kv(!opts.dry_run)
     .with_report(Vec::new(), warnings.clone())
-    .with_moves(planned_moves);
+    .with_moves(planned_moves)
+    .with_worker_sizes(project_root, &workers_dir, &order);
     let own_scripts: BTreeSet<String> =
         script_names(&workers_dir, &available).into_keys().collect();
     let shared = shared_with_default(project_root, opts, &model, &own_scripts)
