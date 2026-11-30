@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use bynk_syntax::ast::{CommonsItem, SourceUnit, StoreKind, TypeBody, TypeRef};
+use bynk_syntax::ast::{CommonsItem, SourceUnit, TypeBody, TypeRef};
 use bynk_syntax::span::Span;
 
 use crate::ContextBoundaryInfo;
@@ -115,24 +115,28 @@ fn rendered_refs(t: &TypeRef) -> Vec<String> {
     refs
 }
 
-fn qualify(owner: &str, name: &str, type_info: &HashMap<String, UnitTypeInfo>) -> String {
-    if type_info
-        .get(owner)
-        .is_some_and(|info| info.types.contains_key(name))
-    {
-        return format!("{owner}.{name}");
+/// The id of the type `name` means where `unit` writes it, or `None` for one of the declaration's
+/// own type parameters. Resolved through the checker's own scope for the unit (`UnitTypeInfo::scope`:
+/// its types and what `uses` and `consumes` bring in, under the alias or rename they are read by),
+/// then the unit's own table; a name the project does not declare (a built-in or a package type)
+/// stays as written.
+fn resolve(
+    unit: &str,
+    name: &str,
+    params: &[String],
+    type_info: &HashMap<String, UnitTypeInfo>,
+) -> Option<String> {
+    if params.iter().any(|p| p == name) {
+        return None;
     }
-    let mut matches = Vec::new();
-    for (unit, info) in type_info {
-        if info.types.contains_key(name) {
-            matches.push(format!("{unit}.{name}"));
-        }
+    let info = type_info.get(unit);
+    if let Some(id) = info.and_then(|i| i.scope.get(name)) {
+        return Some(id.clone());
     }
-    if matches.len() == 1 {
-        matches.remove(0)
-    } else {
-        name.to_string()
+    if info.is_some_and(|i| i.types.contains_key(name)) {
+        return Some(format!("{unit}.{name}"));
     }
+    Some(name.to_string())
 }
 
 fn first_doc(doc: Option<&bynk_syntax::ast::Doc>) -> Option<String> {
@@ -144,13 +148,15 @@ fn first_doc(doc: Option<&bynk_syntax::ast::Doc>) -> Option<String> {
         .or_else(|| (!text.is_empty()).then(|| text.to_string()))
 }
 
-fn declaration_location(
+/// Where each type and event of `unit` is declared, by name: the name's span and the whole
+/// declaration's. Each file of the unit is parsed once, however many types it declares.
+fn unit_declarations(
     unit: &str,
     unit_sources: &HashMap<String, Vec<PathBuf>>,
     snapshots: &HashMap<PathBuf, String>,
-    name: &str,
-) -> Option<(Located, Located)> {
-    for file in unit_sources.get(unit)?.iter() {
+) -> HashMap<String, (Located, Located)> {
+    let mut found = HashMap::new();
+    for file in unit_sources.get(unit).into_iter().flatten() {
         let (snapshot_file, text) = if let Some(text) = snapshots.get(file) {
             (file.clone(), text)
         } else {
@@ -173,38 +179,35 @@ fn declaration_location(
             Some(SourceUnit::Adapter(a)) => a.items,
             _ => continue,
         };
-        for item in items {
-            if let CommonsItem::Type(decl) = &item
-                && decl.name.name == name
-            {
-                return Some((
-                    Located {
-                        file: snapshot_file.clone(),
-                        span: decl.name.span,
-                    },
-                    Located {
-                        file: snapshot_file.clone(),
-                        span: decl.span,
-                    },
-                ));
-            }
-            if let CommonsItem::Event(event) = &item
-                && event.name.name == name
-            {
-                return Some((
-                    Located {
-                        file: snapshot_file.clone(),
-                        span: event.name.span,
-                    },
-                    Located {
-                        file: snapshot_file.clone(),
-                        span: event.span,
-                    },
-                ));
+        let located = |name: Span, extent: Span| {
+            (
+                Located {
+                    file: snapshot_file.clone(),
+                    span: name,
+                },
+                Located {
+                    file: snapshot_file.clone(),
+                    span: extent,
+                },
+            )
+        };
+        for item in &items {
+            match item {
+                CommonsItem::Type(decl) => {
+                    found
+                        .entry(decl.name.name.clone())
+                        .or_insert_with(|| located(decl.name.span, decl.span));
+                }
+                CommonsItem::Event(event) => {
+                    found
+                        .entry(event.name.name.clone())
+                        .or_insert_with(|| located(event.name.span, event.span));
+                }
+                _ => {}
             }
         }
     }
-    None
+    found
 }
 
 fn type_ref_text(t: &TypeRef) -> String {
@@ -227,65 +230,132 @@ fn fields_from_record(record: &bynk_syntax::ast::RecordBody) -> Vec<TypeField> {
         .collect()
 }
 
-fn wire_names(
-    unit_type_info: &HashMap<String, UnitTypeInfo>,
-    boundary_info: &HashMap<String, ContextBoundaryInfo>,
-) -> HashSet<String> {
-    let mut wire = HashSet::new();
-    for (unit, info) in boundary_info {
-        for name in info.types.keys() {
-            let id = if unit_type_info
-                .get(unit)
-                .is_some_and(|own| own.types.contains_key(name))
-            {
-                format!("{unit}.{name}")
-            } else {
-                qualify(unit, name, unit_type_info)
-            };
-            wire.insert(id);
+/// The ids a closure over `graph` reaches from `roots`, the roots included.
+fn closure(roots: &[String], graph: &HashMap<String, Vec<String>>) -> HashSet<String> {
+    let mut seen = HashSet::new();
+    let mut stack: Vec<String> = roots.to_vec();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id.clone()) {
+            continue;
         }
-        for service in info.services.values() {
-            for handler in &service.handlers {
-                for param in &handler.params {
-                    for name in rendered_refs(&param.type_ref) {
-                        wire.insert(qualify(unit, &name, unit_type_info));
-                    }
-                }
-                for name in rendered_refs(&handler.return_type) {
-                    wire.insert(qualify(unit, &name, unit_type_info));
-                }
-            }
+        if let Some(next) = graph.get(&id) {
+            stack.extend(next.iter().cloned());
         }
     }
-    wire
+    seen
 }
 
-fn store_names(unit_type_info: &HashMap<String, UnitTypeInfo>) -> HashMap<String, Vec<String>> {
-    let mut stores: HashMap<String, Vec<String>> = HashMap::new();
-    for (unit, info) in unit_type_info {
+/// The ids of the types a context's service handlers and events put on the wire: the roots of
+/// `bynk/wireContract`'s own walk (`bynk_check::wire::collect_boundary_types`, over the context's
+/// own table) plus each event the context declares, an event being a queue message.
+fn wire_roots(
+    type_info: &HashMap<String, UnitTypeInfo>,
+    boundary_info: &HashMap<String, ContextBoundaryInfo>,
+) -> Vec<String> {
+    let mut roots = Vec::new();
+    for (unit, info) in boundary_info {
+        let own = type_info.get(unit);
+        let events: Vec<TypeRef> = own
+            .map(|o| o.events.keys())
+            .into_iter()
+            .flatten()
+            .map(|name| {
+                TypeRef::Named(bynk_syntax::ast::Ident {
+                    name: name.clone(),
+                    span: Span::new(0, 0),
+                })
+            })
+            .collect();
+        let names = bynk_check::wire::collect_boundary_types(
+            &info.types,
+            &info.services,
+            &HashMap::new(),
+            &events,
+        );
+        roots.extend(
+            names
+                .iter()
+                .filter_map(|name| resolve(unit, name, &[], type_info)),
+        );
+    }
+    roots
+}
+
+/// The ids a unit's agents store, by agent and field: each store field's element types, resolved
+/// in the declaring unit.
+fn store_roots(type_info: &HashMap<String, UnitTypeInfo>) -> Vec<(String, String, Vec<String>)> {
+    let mut out = Vec::new();
+    for (unit, info) in type_info {
         for agent in info.agents.values() {
             for field in &agent.store_fields {
-                for name in store_kind_refs(&field.kind) {
-                    let id = qualify(unit, &name, unit_type_info);
-                    stores
-                        .entry(id)
-                        .or_default()
-                        .push(format!("{unit}.{}.{}", agent.name.name, field.name.name));
-                }
+                let ids = field
+                    .kind
+                    .args
+                    .iter()
+                    .flat_map(rendered_refs)
+                    .filter_map(|name| resolve(unit, &name, &[], type_info))
+                    .collect();
+                out.push((
+                    format!("{unit}.{}", agent.name.name),
+                    format!("{unit}.{}.{}", agent.name.name, field.name.name),
+                    ids,
+                ));
             }
         }
     }
-    stores
+    out
 }
 
-fn store_kind_refs(kind: &StoreKind) -> Vec<String> {
-    let mut refs = Vec::new();
-    for arg in &kind.args {
-        for name in rendered_refs(arg) {
-            refs.push(name);
+/// Where each type stands at the boundary, each flag computed over the types reached from its
+/// roots, so a type nested in a wire-reached, locked or stored type has it too (`Line` inside a
+/// wire `Order` is `wire`). `wire`: reached from a service handler or an event. `locked`: reached
+/// from a locked event (`"event"`) or a locked agent's store (`"agent"`); a type reached both
+/// ways reports `"event"`, the stronger, as an event's lock also pins what it carries over the
+/// wire. `store`: the agent store fields it is reached from.
+fn set_boundaries(
+    types: &mut [DeclaredType],
+    type_info: &HashMap<String, UnitTypeInfo>,
+    boundary_info: &HashMap<String, ContextBoundaryInfo>,
+    contract_diff: &ContractDiff,
+) {
+    let graph: HashMap<String, Vec<String>> = types
+        .iter()
+        .map(|ty| (ty.id.clone(), ty.references.clone()))
+        .collect();
+    let wire = closure(&wire_roots(type_info, boundary_info), &graph);
+    let event_roots: Vec<String> = contract_diff.locked_events.iter().cloned().collect();
+    let locked_events = closure(&event_roots, &graph);
+    let mut locked_agents = HashSet::new();
+    let mut stores: HashMap<String, Vec<String>> = HashMap::new();
+    for (agent, field, roots) in store_roots(type_info) {
+        let reached = closure(&roots, &graph);
+        if contract_diff.locked_agents.contains(&agent) {
+            locked_agents.extend(reached.iter().cloned());
+        }
+        for id in reached {
+            stores.entry(id).or_default().push(field.clone());
         }
     }
-    refs
+    for ty in types {
+        ty.boundary = TypeBoundary {
+            wire: wire.contains(&ty.id),
+            locked: if locked_events.contains(&ty.id) {
+                Some("event")
+            } else if locked_agents.contains(&ty.id) {
+                Some("agent")
+            } else {
+                None
+            },
+            store: stores
+                .remove(&ty.id)
+                .map(|mut fields| {
+                    fields.sort();
+                    fields.dedup();
+                    fields
+                })
+                .unwrap_or_default(),
+        };
+    }
 }
 
 /// Build the project-wide IDE type model from retained checker tables.
@@ -298,12 +368,11 @@ pub fn type_model(
 ) -> TypeModel {
     let mut units: Vec<String> = type_info.keys().cloned().collect();
     units.sort();
-    let wire = wire_names(type_info, boundary_info);
-    let stores = store_names(type_info);
 
     let mut types = Vec::new();
     for unit in &units {
         let info = &type_info[unit];
+        let declarations = unit_declarations(unit, unit_sources, snapshots);
         let mut names: Vec<String> = info.types.keys().cloned().collect();
         names.sort();
         for name in names {
@@ -311,8 +380,7 @@ pub fn type_model(
                 continue;
             };
             let id = format!("{unit}.{name}");
-            let Some((loc, extent)) = declaration_location(unit, unit_sources, snapshots, &name)
-            else {
+            let Some((loc, extent)) = declarations.get(&name).cloned() else {
                 continue;
             };
 
@@ -381,21 +449,27 @@ pub fn type_model(
                 ),
             };
 
+            let params: Vec<String> = decl
+                .type_params
+                .iter()
+                .map(|param| param.name.name.clone())
+                .collect();
             let mut references = Vec::new();
+            let mut note = |t: &TypeRef| {
+                for name in rendered_refs(t) {
+                    references.extend(resolve(unit, &name, &params, type_info));
+                }
+            };
             match &decl.body {
                 TypeBody::Record(record) => {
                     for field in &record.fields {
-                        for name in rendered_refs(&field.type_ref) {
-                            references.push(qualify(unit, &name, type_info));
-                        }
+                        note(&field.type_ref);
                     }
                 }
                 TypeBody::Sum(sum) => {
                     for variant in &sum.variants {
                         for field in &variant.payload {
-                            for name in rendered_refs(&field.type_ref) {
-                                references.push(qualify(unit, &name, type_info));
-                            }
+                            note(&field.type_ref);
                         }
                     }
                 }
@@ -403,22 +477,6 @@ pub fn type_model(
             }
             references.sort();
             references.dedup();
-
-            let locked = if contract_diff.locked_events.contains(&id) {
-                Some("event")
-            } else if stores.get(&id).is_some_and(|paths| {
-                paths.iter().any(|path| {
-                    path.rsplit_once('.')
-                        .and_then(|(prefix, _)| {
-                            contract_diff.locked_agents.contains(prefix).then_some(true)
-                        })
-                        .unwrap_or(false)
-                })
-            }) {
-                Some("agent")
-            } else {
-                None
-            };
 
             types.push(DeclaredType {
                 id: id.clone(),
@@ -430,9 +488,9 @@ pub fn type_model(
                 refines,
                 references,
                 boundary: TypeBoundary {
-                    wire: wire.contains(&id) || info.events.contains_key(&decl.name.name),
-                    locked,
-                    store: stores.get(&id).cloned().unwrap_or_default(),
+                    wire: false,
+                    locked: None,
+                    store: Vec::new(),
                 },
                 doc: first_doc(decl.documentation.as_ref()),
                 loc,
@@ -441,6 +499,7 @@ pub fn type_model(
         }
     }
     types.sort_by(|a, b| a.id.cmp(&b.id));
+    set_boundaries(&mut types, type_info, boundary_info, contract_diff);
     TypeModel { types, units }
 }
 
@@ -456,7 +515,8 @@ mod tests {
         let text = "commons shop.catalog\n\ntype Line = { sku: String }\n";
         let sources = HashMap::from([("shop.catalog".to_string(), vec![gap, real.clone()])]);
         let snapshots = HashMap::from([(real.clone(), text.to_string())]);
-        let (loc, extent) = declaration_location("shop.catalog", &sources, &snapshots, "Line")
+        let (loc, extent) = unit_declarations("shop.catalog", &sources, &snapshots)
+            .remove("Line")
             .expect("the type is declared in real.bynk");
         assert_eq!(loc.file, real);
         assert_eq!(extent.file, real);

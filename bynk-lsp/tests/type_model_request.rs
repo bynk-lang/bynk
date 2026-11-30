@@ -203,26 +203,18 @@ version = 1
 additive = false
 
 [[agents."shop.orders.Cart".shapes.fields]]
-name = "order"
+name = "draft"
 kind = "Cell"
-type = "{id: String, line: {sku: String}}"
-refinement = "{id: String, line: {sku: String}}"
+type = "{n: Int}"
+refinement = "{n: Int}"
 
 [[agents."shop.orders.Cart".shapes.fields.paths]]
-path = "order"
+path = "draft"
 type = "{}"
 
 [[agents."shop.orders.Cart".shapes.fields.paths]]
-path = "order.id"
-type = "String"
-
-[[agents."shop.orders.Cart".shapes.fields.paths]]
-path = "order.line"
-type = "{}"
-
-[[agents."shop.orders.Cart".shapes.fields.paths]]
-path = "order.line.sku"
-type = "String"
+path = "draft.n"
+type = "Int"
 "#;
 
 const LOCKED_UNITS: [(&str, &str); 3] = [
@@ -243,13 +235,14 @@ uses shop.catalog
 type Age = Int where Positive
 type Note = String where MaxLength(10)
 type Order = { id: String, line: Line }
+type Draft = { n: Int }
 type Unused = { n: Int }
 
 event CartChanged = { order: Order }
 
 agent Cart {
   key id: String
-  store order: Cell[Order]
+  store draft: Cell[Draft]
 
   on call ping() -> Effect[Int] { 1 }
 }
@@ -298,38 +291,42 @@ fn model_under_lock(
     (model, snaps, root)
 }
 
-/// #3785: a type's lock membership comes from a real `bynk.schema.lock` handed to the analysis,
-/// not from a table built by hand: the event is `locked: "event"`, the agent's store type reaches
-/// the agent's entry, and with no lock at all nothing is locked.
+/// #3785: lock membership comes from a real `bynk.schema.lock` handed to the analysis, not from a
+/// table built by hand, and the flags are transitive: a type nested in a locked event's payload
+/// (`Order`, and `Line` in it) is `locked: "event"`, an agent's stored type is `locked: "agent"`
+/// and lists the field it is stored in, and with no lock at all nothing is locked.
 #[test]
-fn lock_membership_comes_from_a_real_schema_lock() {
+fn lock_membership_comes_from_a_real_schema_lock_and_reaches_nested_types() {
     let (model, _, _) = model_under_lock("locked", Some(REAL_LOCK));
+    for id in [
+        "shop.orders.CartChanged",
+        "shop.orders.Order",
+        "shop.catalog.Line",
+    ] {
+        assert_eq!(type_of(&model, id).boundary.locked, Some("event"), "{id}");
+    }
+    let draft = type_of(&model, "shop.orders.Draft");
+    assert_eq!(draft.boundary.locked, Some("agent"));
     assert_eq!(
-        type_of(&model, "shop.orders.CartChanged").boundary.locked,
-        Some("event")
+        draft.boundary.store,
+        vec!["shop.orders.Cart.draft".to_string()]
     );
-    // An agent's own state type is `locked: "agent"`: `Cart`'s store is a `Cell[Order]`.
-    assert_eq!(
-        type_of(&model, "shop.orders.Order").boundary.locked,
-        Some("agent")
-    );
-    assert_eq!(
-        type_of(&model, "shop.orders.Order").boundary.store,
-        vec!["shop.orders.Cart.order".to_string()]
+    assert!(
+        type_of(&model, "shop.orders.Order")
+            .boundary
+            .store
+            .is_empty()
     );
     assert_eq!(type_of(&model, "shop.orders.Unused").boundary.locked, None);
 
     let (unlocked, _, _) = model_under_lock("unlocked", None);
-    assert_eq!(
-        type_of(&unlocked, "shop.orders.CartChanged")
-            .boundary
-            .locked,
-        None
-    );
-    assert_eq!(
-        type_of(&unlocked, "shop.orders.Order").boundary.locked,
-        None
-    );
+    for id in [
+        "shop.orders.CartChanged",
+        "shop.orders.Order",
+        "shop.orders.Draft",
+    ] {
+        assert_eq!(type_of(&unlocked, id).boundary.locked, None, "{id}");
+    }
 }
 
 /// #3785: a refined type reports its base and its predicates, and a commons type no context uses is
@@ -431,4 +428,98 @@ fn the_wire_form_locates_each_declaration_inside_its_own_file() {
     );
     // `Order` is the 7th line (0-based 6) of `orders.bynk`.
     assert_eq!(order["loc"]["range"]["start"]["line"], 6);
+}
+
+/// A context whose handlers put `Order` on the wire; `Line` is nested inside it, and `Note` only
+/// in `Unreached`, which no handler or event reaches. `Page[T]` is generic, with a type named `T`
+/// declared in the project too, which its parameter must not resolve to.
+const WIRE_UNITS: [(&str, &str); 4] = [
+    (
+        "billing.bynk",
+        "commons shop.billing\n\nuses shop.catalog { Status as Stat }\n\ntype Invoice = { status: Stat }\n",
+    ),
+    ("t.bynk", "commons shop.t\n\ntype T = { stray: Int }\n"),
+    (
+        "catalog.bynk",
+        "commons shop.catalog\n\ntype Line = { sku: String }\ntype Status = | Open | Shut\n",
+    ),
+    (
+        "orders.bynk",
+        r#"context shop.orders
+
+uses shop.catalog as Cat
+uses shop.t
+
+type Order = { id: String, line: Cat.Line }
+type Page[T] = { items: List[T], next: Option[Page[T]] }
+type Unreached = { line: Cat.Line, note: String }
+
+service api from http {
+  on GET("/order") () -> Effect[HttpResult[Order]] by Visitor {
+    Ok(Order { id: "a", line: Cat.Line { sku: "s" } })
+  }
+}
+"#,
+    ),
+];
+
+/// #3785: `wire` is "reaches a wire contract": what a handler's signature mentions and everything
+/// nested in it (`Line` inside `Order`), not every type in the context's table.
+#[test]
+fn wire_is_what_a_handler_reaches_and_what_is_nested_in_it() {
+    let root = setup_project("wire-reach", &WIRE_UNITS);
+    let sources =
+        bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::SingleTree(root.clone()));
+    let diag = bynk_ide::diagnose_project(&root, &sources);
+    let model = bynk_ide::types::type_model(
+        &diag.unit_sources,
+        &snapshots(&diag),
+        &diag.type_info,
+        &diag.boundary_info,
+        &diag.contract_diff,
+    );
+    assert!(type_of(&model, "shop.orders.Order").boundary.wire);
+    assert!(
+        type_of(&model, "shop.catalog.Line").boundary.wire,
+        "Line is nested in the wire-reached Order"
+    );
+    assert!(!type_of(&model, "shop.orders.Unreached").boundary.wire);
+    assert!(!type_of(&model, "shop.catalog.Status").boundary.wire);
+}
+
+/// #3785: references resolve through the checker's own scope: an alias (`Cat.Line`) resolves to
+/// the declaring type, and a generic parameter is no reference, even where the project declares a
+/// type of the same name.
+#[test]
+fn references_resolve_aliases_and_leave_out_generic_parameters() {
+    let root = setup_project("references", &WIRE_UNITS);
+    let sources =
+        bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::SingleTree(root.clone()));
+    let diag = bynk_ide::diagnose_project(&root, &sources);
+    let model = bynk_ide::types::type_model(
+        &diag.unit_sources,
+        &snapshots(&diag),
+        &diag.type_info,
+        &diag.boundary_info,
+        &diag.contract_diff,
+    );
+    assert_eq!(
+        type_of(&model, "shop.orders.Order").references,
+        vec!["shop.catalog.Line".to_string()]
+    );
+    let page = type_of(&model, "shop.orders.Page");
+    assert!(
+        !page
+            .references
+            .iter()
+            .any(|r| r == "T" || r.ends_with(".T")),
+        "a type parameter is not a reference: {:?}",
+        page.references
+    );
+    assert_eq!(page.references, vec!["shop.orders.Page".to_string()]);
+    // A renamed import (`Status as Stat`) resolves to the type it renames.
+    assert_eq!(
+        type_of(&model, "shop.billing.Invoice").references,
+        vec!["shop.catalog.Status".to_string()]
+    );
 }
