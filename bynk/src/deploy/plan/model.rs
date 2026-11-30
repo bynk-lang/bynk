@@ -99,11 +99,40 @@ pub(crate) struct Plan<'a> {
     trace_sample: Option<f64>,
 }
 
+/// #3786: a Worker's triggers. The crons, the `workers_dev` setting and the queue consumers are
+/// what the emitted `wrangler.toml` declares; the routes and custom domains are the group's own
+/// `[deploy.workers.<key>]` entry, which the push attaches after the upload. All lists are
+/// present, empty when there is none, so a client reads one shape.
+#[derive(Debug, Default, Serialize)]
+pub(crate) struct PlanTriggers {
+    /// Cron schedules (`[triggers] crons`), sorted.
+    pub(crate) crons: Vec<String>,
+    /// Route patterns the Worker is attached to (`pay.example.com/*`).
+    pub(crate) routes: Vec<String>,
+    /// Custom domains the Worker is attached to.
+    pub(crate) custom_domains: Vec<String>,
+    /// `workers_dev`, when the config sets it; left out when it does not, which leaves it to
+    /// Wrangler's default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) workers_dev: Option<bool>,
+    /// The queues the Worker consumes, as their account names (environment-qualified), sorted.
+    pub(crate) queue_consumers: Vec<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct ContextPlan<'a> {
     /// The Worker this context deploys as: its [`deployed_worker_name`] in
     /// this environment, the name the push hands Wrangler (#2028).
     pub(crate) worker: String,
+    /// #3786: the contexts this Worker holds: a `[deploy.workers.<key>]` group's members in the
+    /// manifest's order, or the one context of a Worker that is its own.
+    pub(crate) contexts: Vec<String>,
+    /// #3786: what makes the Worker run, as the push will configure it.
+    pub(crate) triggers: PlanTriggers,
+    /// #3786: this Worker is a `[deploy.workers.<key>]` group (even of one context), so its name
+    /// does not say which contexts it holds. Not serialised: `contexts` says.
+    #[serde(skip)]
+    grouped: bool,
     /// Size of the bundle Wrangler would upload for this Worker.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) size: Option<crate::bundle_size::BundleSize>,
@@ -891,6 +920,7 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
                         )
                     });
                 }
+                short_triggers(context, &mut out);
                 // Before the lines it qualifies, not after: a reader who takes
                 // the list for the whole story is the failure this increment
                 // exists to prevent (ADR 0196 D2).
@@ -971,6 +1001,38 @@ fn percent(rate: f64) -> String {
     format!("{}%", text.trim_end_matches('0').trim_end_matches('.'))
 }
 
+/// #3786: what a Worker holds and what makes it run, as advisory lines before its push line: its
+/// contexts when it is a group, then each cron, route, custom domain, `workers_dev` setting and
+/// queue consumer.
+fn short_triggers(context: &ContextPlan<'_>, out: &mut String) {
+    if context.grouped {
+        out.push_str(&format!(
+            "contexts {} ({})\n",
+            context.contexts.join(", "),
+            context.worker
+        ));
+    }
+    let triggers = &context.triggers;
+    for cron in &triggers.crons {
+        out.push_str(&format!("trigger cron {cron}\n"));
+    }
+    for route in &triggers.routes {
+        out.push_str(&format!("trigger route {route}\n"));
+    }
+    for domain in &triggers.custom_domains {
+        out.push_str(&format!("trigger custom domain {domain}\n"));
+    }
+    if let Some(on) = triggers.workers_dev {
+        out.push_str(&format!(
+            "trigger workers.dev {}\n",
+            if on { "on" } else { "off" }
+        ));
+    }
+    for queue in &triggers.queue_consumers {
+        out.push_str(&format!("trigger queue consumer {queue}\n"));
+    }
+}
+
 pub(in crate::deploy) fn print_plan(plan: &Plan<'_>, format: DeployFormat) {
     print!("{}", plan_report(plan, format));
 }
@@ -1047,6 +1109,40 @@ fn consumer_detaches(
 }
 
 impl<'a> Plan<'a> {
+    /// What the plan says about each Worker beyond its resources: the routes and custom domains
+    /// it is attached to (#3786) and, for a JSON dry run, its bundle size.
+    pub(crate) fn with_worker_facts(
+        self,
+        tb: &dyn crate::probe::Toolbox,
+        opts: &DeployOptions,
+        project_root: &std::path::Path,
+        workers_dir: &std::path::Path,
+        workers: &[String],
+    ) -> Self {
+        self.with_attachments(project_root, workers)
+            .with_worker_sizes(tb, opts, project_root, workers_dir, workers)
+    }
+
+    /// #3786: the routes and custom domains a `[deploy.workers.<key>]` group attaches its Worker
+    /// to, from the manifest (the push applies them after the upload; they are not in the
+    /// emitted config). `workers` is the upload order's Worker names, which the plan's contexts
+    /// follow one for one.
+    pub(crate) fn with_attachments(
+        mut self,
+        project_root: &std::path::Path,
+        workers: &[String],
+    ) -> Self {
+        let groups =
+            bynk_project::worker_groups::try_read_worker_groups(project_root).unwrap_or_default();
+        for (context, worker) in self.contexts.iter_mut().zip(workers) {
+            if let Some(group) = groups.get(worker) {
+                context.triggers.routes = group.routes.clone();
+                context.triggers.custom_domains = group.custom_domains.clone();
+            }
+        }
+        self
+    }
+
     /// Attach the bundle Wrangler would upload for each Worker in the plan.
     pub(crate) fn with_worker_sizes(
         mut self,
@@ -1300,6 +1396,33 @@ pub(crate) fn derive_plan<'a>(
                 let declared = &resources[worker];
                 let mut context = ContextPlan {
                     worker: deployed_worker_name(environment, worker),
+                    contexts: if declared.members.is_empty() {
+                        vec![bynk_project::paths::context_of_worker_dir(worker)]
+                    } else {
+                        declared.members.clone()
+                    },
+                    grouped: !declared.members.is_empty(),
+                    triggers: PlanTriggers {
+                        crons: declared.crons.clone(),
+                        routes: Vec::new(),
+                        custom_domains: Vec::new(),
+                        workers_dev: declared.workers_dev,
+                        queue_consumers: declared
+                            .queues
+                            .iter()
+                            .chain(&declared.consumed_event_queues)
+                            .map(|queue| {
+                                // As the push and the plan's `event_queues` name it: an event
+                                // queue keeps its hash and cuts its slug to fit.
+                                bynk_project::environment::qualify_event_queue(environment, queue)
+                                    .unwrap_or_else(|| {
+                                        crate::deploy::config::env_qualify(environment, queue)
+                                    })
+                            })
+                            .collect::<BTreeSet<_>>()
+                            .into_iter()
+                            .collect(),
+                    },
                     size: None,
                     kv: Vec::new(),
                     r2: Vec::new(),

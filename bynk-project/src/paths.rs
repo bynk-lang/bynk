@@ -1546,6 +1546,12 @@ pub fn worker_dir_name(context: &str) -> String {
     context.replace('.', "-")
 }
 
+/// The context a Worker directory built for, the inverse of [`worker_dir_name`]: a context name
+/// has no `-` of its own, so the dots it became turn back.
+pub fn context_of_worker_dir(dir: &str) -> String {
+    dir.replace('-', ".")
+}
+
 /// v0.8: project-relative synthetic source path of the workers-mode
 /// handlers file for a given context. Used so the emitter's relative-import
 /// machinery resolves correctly against the workers layout.
