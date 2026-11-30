@@ -173,10 +173,10 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
     // (`[test] postgres = "pglite"`), so only a project that opts in carries
     // the package, and only into a test build: the harness is the one place
     // that references the module. ADR 0799 I's measurements ran against 0.5.16;
-    // #4765 moved the pin to 0.6.0 (PostgreSQL 19).
+    // #4765 moved the pin to 0.6.0 (PostgreSQL 19); it is now 0.6.1.
     FirstPartyNpm {
         package: "@electric-sql/pglite",
-        version: "0.6.0",
+        version: "0.6.1",
         runtime_module: "testing/pglite",
         reached_by: Reach::TestPostgresDouble,
     },
