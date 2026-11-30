@@ -712,7 +712,7 @@ jobs:
         run: cargo audit
       - name: Supply chain (cargo-deny)
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.all == 'true') }}
-        uses: EmbarkStudios/cargo-deny-action@70f81531115945ba6eb6b941ec9d39d063438eb9 # v2
+        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2
         with:
           command: check
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
