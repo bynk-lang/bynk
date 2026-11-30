@@ -171,6 +171,36 @@ as a quick fix. The same goes for a placeholder in `<script>`, in a `style` attr
 `on*` handler, in a comment or in a tag name: the code names the rule, and
 [the reference lists every one](/reference/spec/static-semantics/#templates).
 
+## Data for a script
+
+A script cannot take a placeholder, but a page often needs to hand its script some data. Put
+the data in a JSON data block, a `<script>` whose type is `application/json` (or
+`application/ld+json`, for structured data a search engine reads), and let the script read it.
+The block's whole body is one placeholder, and its value is any value with a JSON codec: a
+record, a list, a scalar. It is written as JSON, with `<`, `>`, `&` and the line separators
+written as `\u` escapes, so a string such as `</script><script>` stays one string:
+
+```bynk,allow=bynk.html.typed
+commons app.data
+
+uses bynk.html
+
+type Product = {
+	name: String,
+	price: Int,
+}
+
+fn productData(p: Product) -> Html {
+	html"<script type=\"application/json\" id=\"product\">\(p)</script>"
+}
+```
+
+The script reads it with `JSON.parse(document.getElementById("product").textContent)`. The type
+must be exactly `application/json` or `application/ld+json`, the body only the placeholder, and a
+value with no JSON codec, such as an `Html`, is refused with
+[`bynk.template.json_not_codable`](/reference/diagnostics/bynk.template.json_not_codable/). A
+script with any other type, a `module` or an import map say, is code, and takes no placeholder.
+
 ## When you have markup you cannot write out
 
 Markup that is only known when the program runs, such as rendered Markdown, cannot be a

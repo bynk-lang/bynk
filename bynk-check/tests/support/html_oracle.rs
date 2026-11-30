@@ -43,6 +43,28 @@ pub fn escape_attr(s: &str) -> String {
         .replace('`', "&#96;")
 }
 
+/// A JSON data block's value, as the compiler writes it (C9): the text `Json.encode` makes of a
+/// `String`, with `<`, `>`, `&`, U+2028 and U+2029 as `\u` escapes (`__bynkJsonForHtml`).
+pub fn json_for_html(s: &str) -> String {
+    let json = serde_json::to_string(s).expect("a string encodes");
+    let mut out = String::new();
+    for c in json.chars() {
+        match c {
+            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => {
+                out.push_str(&format!("\\u{:04x}", c as u32))
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// What a JSON data block's value of text `s` looks like in the page, without its quotes.
+fn json_inner(s: &str) -> String {
+    let all = json_for_html(s);
+    all[1..all.len() - 1].to_string()
+}
+
 /// `percentEncode()`, as `bynk.url` writes it: every byte but `A–Z a–z 0–9 - . _ ~`
 /// as `%XX`.
 pub fn percent_encode(s: &str) -> String {
@@ -66,6 +88,9 @@ pub const ADVERSARIAL: &[&str] = &[
     "&amp; &lt; &#60; &x",
     "` onfocus=`x`",
     "</p></div></select><svg><script>x</script>",
+    // In script data, `<!--` then `<script ` leaves a browser in the double-escaped state, where the
+    // block's own `</script>` is not an end tag, so the rest of the page would become script text.
+    "<!--<script ",
 ];
 
 fn parse(html: &str) -> RcDom {
@@ -238,6 +263,8 @@ fn expected_place(found: &Found, context: &Context) -> bool {
         | Context::CodeLoading { element, attr } => {
             found.html_ns && found.element == *element && found.attr.as_deref() == Some(attr)
         }
+        // A data block's value is the text of its `<script>`, and nowhere else.
+        Context::JsonData => found.attr.is_none() && found.html_ns && found.element == "script",
     }
 }
 
@@ -287,6 +314,7 @@ fn fill(text: &str, value: &dyn Fn(usize) -> String, mode: Mode) -> Option<(Stri
                 | Context::Url { whole: true, .. }
                 | Context::CodeLoading { .. } => escape_attr(&v),
                 Context::Url { whole: false, .. } => escape_attr(&percent_encode(&v)),
+                Context::JsonData => json_for_html(&v),
                 _ => escape_text(&v),
             });
         }
@@ -371,6 +399,8 @@ fn check_in(text: &str, mode: Mode) -> Result<bool, String> {
             // A value after a URL prefix is percent-encoded before it is escaped.
             let whole = match context {
                 Context::Url { whole: false, .. } => percent_encode(&whole),
+                // A JSON value is written escaped, so look for it as written, inside its quotes.
+                Context::JsonData => json_inner(&whole),
                 _ => whole,
             };
             let mut found = Vec::new();

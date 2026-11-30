@@ -19,7 +19,7 @@ use super::runtime_use::RuntimeUse;
 use super::ts_ident;
 use super::ts_types::ts_type_of;
 use crate::emit_model::EmitProjectCtx;
-use crate::ts_build::{call, ident};
+use crate::ts_build::{call, ident, member};
 
 /// The parameter a template's function takes its fields record as.
 const FIELDS: &str = "__fields";
@@ -61,6 +61,32 @@ pub(super) fn emit_embed(e: &EmbedDecl, commons: &TypedCommons, ctx: &EmitProjec
         })),
         Some(e.span),
     )
+}
+
+/// The declared types of template `e`'s fields that a JSON data block takes, which the module needs a
+/// codec for (C9).
+pub(super) fn json_block_types(
+    e: &EmbedDecl,
+    commons: &TypedCommons,
+    ctx: &EmitProjectCtx,
+) -> Vec<bynk_syntax::ast::TypeRef> {
+    let key = bynk_project::assets::normalise_asset_path(&e.path);
+    let Some(text) = ctx.embed_text.get(&key) else {
+        return Vec::new();
+    };
+    let assets = checked_asset_names(e, text, &commons.types);
+    let scope = Scope {
+        types: &commons.types,
+        assets: &assets,
+    };
+    let Some(plan) = check_template(e, text, &scope).0 else {
+        return Vec::new();
+    };
+    plan.holes
+        .iter()
+        .filter(|h| matches!(h.treatment, Treatment::Json))
+        .filter_map(|h| bynk_check::templates::field_type(e, &commons.types, &h.field))
+        .collect()
 }
 
 /// The exported declaration of template `e`, from its file's `text`.
@@ -108,6 +134,21 @@ fn emit_template(
                         vec![text_of(value, *b, runtime_use)],
                     )],
                 ),
+                // A JSON data block (C9): the value's `Json.encode` text, its markup characters escaped.
+                Treatment::Json => {
+                    let ty = bynk_check::templates::field_type(e, &commons.types, &h.field)
+                        .unwrap_or_else(|| {
+                            panic!(
+                                "bynk internal error: template `{}`'s field `{}` has no declared type",
+                                e.name.name, h.field
+                            )
+                        });
+                    let encoded = super::serialisation::serialise_expr(&ty, &value, runtime_use);
+                    call(
+                        ident("__bynkJsonForHtml"),
+                        vec![call(member(member(ident("globalThis"), "JSON"), "stringify"), vec![encoded])],
+                    )
+                }
                 // An asset is the unit's or an imported constant holding its served URL.
                 Treatment::Asset => call(
                     ident("escapeAttr"),

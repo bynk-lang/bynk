@@ -112,6 +112,94 @@ fn c8_script() {
     );
 }
 
+/// Each placeholder's outcome in `text`, with the refusal itself.
+fn script_holes(text: &str) -> Vec<Option<Result<Context, tokeniser::Refusal>>> {
+    analyse_template(text).analysis.holes
+}
+
+#[test]
+fn c9_json_data_block() {
+    // The two types, ASCII case aside and trimmed, and the whole body one placeholder.
+    for t in [
+        "<script type=\"application/json\">\\(a)</script>",
+        "<script type=\"application/ld+json\">\\(a)</script>",
+        "<SCRIPT TYPE=\"Application/JSON\">\\(a)</SCRIPT >",
+        "<script type=' application/json\t'>\\(a)</script>",
+        "<script id=d type=application/json>\\(a)</script>",
+        "<script type=\"application/json\">\n\t\\(a)\r\n</script>",
+        "<script type=\"application/json\">\\(a)</script\t>",
+    ] {
+        assert_eq!(only(t), Ok(Context::JsonData), "{t}");
+    }
+}
+
+#[test]
+fn c9_refuses_all_but_a_whole_body_of_a_json_data_block() {
+    for t in [
+        // Not a data block: no `type`, another type, or a type with more in it.
+        "<script>\\(a)</script>",
+        "<script type=\"module\">\\(a)</script>",
+        "<script type=\"importmap\">\\(a)</script>",
+        "<script type=\"speculationrules\">\\(a)</script>",
+        "<script type=\"text/javascript\">\\(a)</script>",
+        "<script type=\"application/json x\">\\(a)</script>",
+        "<script type=\"application/json; charset=utf-8\">\\(a)</script>",
+        "<script type=\"application/vnd.api+json\">\\(a)</script>",
+        "<script type=\"application&#47;json\">\\(a)</script>",
+        "<script type=\"\">\\(a)</script>",
+        // A `src` loads a resource, so the body is not the data.
+        "<script type=\"application/json\" src=\"a.json\">\\(a)</script>",
+        // A placeholder in the `type`, so what the script is cannot be known.
+        "<script type=\"\\(t)\">\\(a)</script>",
+        // Not the whole body.
+        "<script type=\"application/json\">x\\(a)</script>",
+        "<script type=\"application/json\">\\(a)x</script>",
+        "<script type=\"application/json\">\\(a)\\(b)</script>",
+        "<script type=\"application/json\">{\"a\":\\(a)}</script>",
+        "<script type=\"application/json\"><\\(a)</script>",
+        "<script type=\"application/json\">\\(a)<!-- </script>",
+    ] {
+        let hs = script_holes(t);
+        assert!(
+            hs.iter()
+                .any(|h| matches!(h, Some(Err(r)) if r.code == Kind::InScript)),
+            "{t}: {hs:?}"
+        );
+    }
+}
+
+/// A second `type` is a repeated attribute, which the tokeniser refuses wherever it is: a browser reads
+/// only the first, so a `<script type="application/json" type="module">` would be read two ways.
+#[test]
+fn c9_refuses_a_second_type() {
+    for t in [
+        "<script type=\"application/json\" type=\"module\">\\(a)</script>",
+        "<script type=\"module\" type=\"application/json\">\\(a)</script>",
+        "<script TYPE=\"application/json\" type=\"module\">x</script>",
+    ] {
+        let a = analyse_template(t);
+        let first = a.analysis.markup.first();
+        assert!(
+            first.is_some_and(|r| r.code == Kind::Unsupported && r.message.contains("is repeated")),
+            "{t}: {first:?}"
+        );
+    }
+}
+
+#[test]
+fn c9_says_why_a_script_is_not_a_json_data_block() {
+    let why = |t: &str| match script_holes(t).into_iter().flatten().next() {
+        Some(Err(r)) => r.note.unwrap_or_default(),
+        other => panic!("{t}: {other:?}"),
+    };
+    assert!(why("<script>\\(a)</script>").contains("no `type`"));
+    assert!(
+        why("<script type=\"application/json x\">\\(a)</script>").contains("application/json x")
+    );
+    assert!(why("<script type=\"application/json\" src=\"x\">\\(a)</script>").contains("`src`"));
+    assert!(why("<script type=\"application/json\">x\\(a)</script>").contains("whole body"));
+}
+
 #[test]
 fn c10_style() {
     assert_eq!(

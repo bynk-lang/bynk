@@ -137,7 +137,8 @@ fn render(title: String) -> Html {
   | A code-loading attribute (`<script src>`, a stylesheet `<link href>`, `<object data>`, `<embed src>`, an unisolated `<iframe src>`) | an asset, as the whole value | the asset's URL; anything else is `bynk.template.code_loading_not_asset` |
   | `srcset` or `imagesrcset` | nothing | `bynk.template.srcset` |
   | An unquoted attribute value | nothing | `bynk.template.unquoted_attribute`: quote it |
-  | Inside `<script>` | nothing | `bynk.template.placeholder_in_script` |
+  | The whole body of a JSON data block, `<script type="application/json">` or `application/ld+json` | a value with a JSON codec (a scalar, a record, a list, an option and so on) | its `Json.encode` text, with `<`, `>`, `&`, U+2028 and U+2029 written as `\u` escapes; `Html`, `Href` and `Asset` are `bynk.template.json_not_codable` |
+  | Any other place inside `<script>` | nothing | `bynk.template.placeholder_in_script` |
   | Inside `<style>`, or a `style` attribute | nothing | `bynk.template.placeholder_in_style` |
   | An `on*` handler, `srcdoc`, `<meta content>` beside `http-equiv`, or an attribute that decides how the element is read (`<script type>`, `<link rel>`, `<iframe sandbox>`) | nothing | `bynk.template.placeholder_in_code_attribute` |
   | A tag or attribute name, a comment, a doctype, an attribute of `<base>`, or anywhere inside `<svg>` or `<math>` | nothing | `bynk.template.placeholder_position` |

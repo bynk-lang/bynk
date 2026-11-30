@@ -39,9 +39,14 @@ state, together with the element and attribute names around it, is the placehold
   it was made; after a fixed safe prefix such as `/orders/`, a scalar is percent-encoded.
 - In an attribute that **loads code**, such as `<script src>`, only an asset the service ships
   may be used.
+- As the whole body of a **JSON data block**, `<script type="application/json">` or
+  `application/ld+json`, a value that has a JSON codec is written as JSON, with `<`, `>`, `&`
+  and the line separators U+2028 and U+2029 written as `\u` escapes. A data block is not
+  executed, and no string in it can end the block or open a comment.
 
-Everywhere else the compiler refuses rather than guesses: an unquoted attribute value, a
-`<script>` or `<style>` body, a `style` or `on*` attribute, a comment, a tag or attribute
+Everywhere else the compiler refuses rather than guesses: an unquoted attribute value, any
+other `<script>` body (a module, an import map or speculation rules are JSON a browser acts
+on, so they count as code), a `<style>` body, a `style` or `on*` attribute, a comment, a tag or attribute
 name, `srcdoc`, `<noscript>`, whose reading depends on a browser setting, and the other raw-text elements. A
 placeholder in one of those is a compile error that names the rule. The complete list of
 contexts, with the code each refusal carries, is in
@@ -77,7 +82,9 @@ These are limits, not bugs, and the reference says so wherever they matter:
   HTML. If you pass `Html.unsafe` markup that a user wrote, it is yours to have made safe.
 - **Script the page itself loads is outside what the compiler sees.** An asset that reads
   `location.hash` and writes it into the page can be an injection (DOM-based XSS) that no
-  template check can find.
+  template check can find. The same goes for a script that reads a JSON data block and writes
+  what it finds into the page with `innerHTML`: the block is safe data, and what the script
+  does with it is yours.
 - **An attacker-chosen `id` or `name` can clobber DOM globals.** Escaping does not prevent it.
   It is noted here, not solved.
 - **`Href` allows any `http` or `https` host.** A link to a hostile site is possible when a

@@ -4087,9 +4087,19 @@ item `bynk.html.typed.template`, and `bynk.html.Html` for the type).
     an asset in scope, which is written as the asset's URL
     (`bynk.template.code_loading_not_asset`); a name that is not an asset there is
     `bynk.template.unknown_placeholder` only when it names no field;
+  - the whole body of a JSON data block (C9) takes one value with a JSON codec, written as
+    `Json.encode` writes it with `<`, `>`, `&`, U+2028 and U+2029 replaced by `\u003c`,
+    `\u003e`, `\u0026`, `\u2028` and `\u2029`, so no string in it can end the block or start a
+    comment. A `<script>` is a data block when it has exactly one `type` attribute whose
+    value, trimmed and ASCII case aside, is `application/json` or `application/ld+json`, no
+    placeholder in it, and no `src`; its body MUST be one placeholder with only white space
+    around it. A value with no JSON codec (`Html`, `Href`, an `Asset`, a function) is
+    `bynk.template.json_not_codable`, and a secret is `bynk.template.secret_placeholder`;
   - every other context takes nothing: an unquoted value (C4,
-    `bynk.template.unquoted_attribute`), `<script>` (C8,
-    `bynk.template.placeholder_in_script`), `<style>` or a `style` attribute (C10,
+    `bynk.template.unquoted_attribute`), any other place in `<script>` (C8,
+    `bynk.template.placeholder_in_script`), including a `<script>` whose `type` is `module`,
+    `importmap`, `speculationrules` or anything else, a script with no `type` or with a `src`,
+    and a body that is more than the one placeholder, `<style>` or a `style` attribute (C10,
     `bynk.template.placeholder_in_style`), an `on*` attribute, `srcdoc`, `<meta content>`
     beside `http-equiv`, or an attribute whose literal value decides how its element is read
     (`<script type>`, `<script language>`, `<meta http-equiv>`, `<meta charset>`,

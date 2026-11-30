@@ -3432,7 +3432,8 @@ An `html"…"` literal is markup written in code, checked as a template is. It i
 the program compiles, as a browser would read it, and each `\(hole)` is an expression the
 compiler escapes for the place it sits: element text, the text of `<title>` and `<textarea>`, a
 quoted attribute value, a whole URL (an `Href`), a URL after a safe prefix such as `/orders/`
-(percent-encoded), or the `src` of a script or stylesheet (an asset). A hole in any other place
+(percent-encoded), the `src` of a script or stylesheet (an asset), or the whole body of a JSON data
+block (a value with a JSON codec, written as JSON). A hole in any other place
 is refused with the template's codes (`bynk.template.placeholder_in_script`,
 `bynk.template.unquoted_attribute` and the rest of
 [the list](/reference/spec/static-semantics/#templates)), and so is a secret in any of them

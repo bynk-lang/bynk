@@ -1,0 +1,11 @@
+// #3927 (typed HTML, slice 7): a placeholder in `type` leaves what the script is unknown, so its body takes none (C8)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	t: String,
+	v: String,
+}
+
+template shell: F = "embeds/page.html"

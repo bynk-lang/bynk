@@ -1,0 +1,11 @@
+// #3927 (typed HTML, slice 7): a JSON data block takes one placeholder, not two (C9)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	a: String,
+	b: String,
+}
+
+template shell: F = "embeds/page.html"

@@ -61,6 +61,17 @@ fn near(text: &str, at: usize) -> String {
     text[from..to].replace('\n', " ")
 }
 
+/// A type with a JSON codec is data a JSON data block can take (C9); any other is refused wherever it is.
+fn data_or_other(ty: TyId, ctx: &Ctx) -> FieldKind {
+    let shown = ty.display(ctx.tys);
+    let vars = std::collections::HashSet::new();
+    if super::codable::json_codable(ty, &ctx.input.types, ctx.tys, &vars) {
+        FieldKind::Data(shown)
+    } else {
+        FieldKind::Other(shown)
+    }
+}
+
 /// How the type of a hole's expression meets a context.
 fn hole_kind(ty: TyId, ctx: &Ctx) -> FieldKind {
     let types = &ctx.input.types;
@@ -76,10 +87,10 @@ fn hole_kind(ty: TyId, ctx: &Ctx) -> FieldKind {
             }
             _ => match kind {
                 NamedKind::Refined(b) if templates::is_scalar(*b) => FieldKind::Scalar(*b),
-                _ => FieldKind::Other(ty.display(ctx.tys)),
+                _ => data_or_other(ty, ctx),
             },
         },
-        _ => FieldKind::Other(ty.display(ctx.tys)),
+        _ => data_or_other(ty, ctx),
     }
 }
 

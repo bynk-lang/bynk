@@ -1,0 +1,23 @@
+// #3927 (typed HTML, slice 7): the unit suite. A value that spells `</script><script>` stays one JSON
+// string; `<`, `>`, `&`, U+2028 and U+2029 are written as `\u` escapes in a template and a fragment.
+suite t.page {
+  case "a template's block is the value as JSON, with `</script>` inert" {
+    let page = render("</script><script>alert(1)</script>", "n")
+    expect page.contains("{\"name\":\"\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e\",\"price\":3,\"tags\":[\"a\\u0026b\"]}")
+    expect !page.contains("</script><script>")
+    expect page.contains("<SCRIPT TYPE=\"Application/LD+JSON\">\"n\"</SCRIPT >")
+  }
+  case "U+2028 and U+2029 are escaped" {
+    let page = render("a\u{2028}b\u{2029}c", "n")
+    expect page.contains("a\\u2028b\\u2029c")
+    expect !page.contains("\u{2028}")
+    expect !page.contains("\u{2029}")
+  }
+  case "a fragment's block is the same encoding" {
+    let h = fragment(product("<!--<script>"))
+    expect h.toString() == "<script type=\"application/json\" id=\"p\">{\"name\":\"\\u003c!--\\u003cscript\\u003e\",\"price\":1,\"tags\":[]}</script>"
+  }
+  case "a fragment's block takes a list, with the white space around it kept" {
+    expect fragmentList([1, 2]).toString() == "<script type=\"application/ld+json\">\n\t[1,2]\n</script>"
+  }
+}
