@@ -4441,3 +4441,32 @@ fn a_recorded_event_queue_is_checked_against_the_account_or_noted_unchecked() {
         checked.account_notes()
     );
 }
+
+/// #3790: the plan reports the sample rate an environment's Workers record requests at, and says
+/// nothing (text or JSON) for one that records none.
+#[test]
+fn the_plan_reports_the_trace_sample_rate_only_when_there_is_one() {
+    let order = names(&["shop"]);
+    let declared = project(vec![("shop", Resources::default())]);
+    let plan = |ppm: Option<u32>| {
+        plan_of(&order, &declared, &DeployLock::default()).with_trace_sample(ppm)
+    };
+    let short = plan_report(&plan(Some(10_000)), DeployFormat::Short);
+    assert!(
+        short.contains("request traces sampled at 1% of requests (`trace_sample`); read them with `bynk tail --format json`"),
+        "{short}"
+    );
+    let json = plan_report(&plan(Some(10_000)), DeployFormat::Json);
+    assert!(json.contains("\"trace_sample\": 0.01"), "{json}");
+    assert!(
+        plan_report(&plan(Some(500)), DeployFormat::Short).contains("sampled at 0.05% of"),
+        "a fraction of a percent keeps its digits"
+    );
+    for format in [DeployFormat::Short, DeployFormat::Json] {
+        let off = plan_report(&plan(None), format);
+        assert!(
+            !off.contains("trace_sample") && !off.contains("request traces"),
+            "{off}"
+        );
+    }
+}

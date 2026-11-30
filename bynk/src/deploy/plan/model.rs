@@ -92,6 +92,11 @@ pub(crate) struct Plan<'a> {
     /// the Workers each phase pushes. Present only when there is one.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     moves: Vec<crate::deploy::move_sets::PlannedSet>,
+    /// #3790: the fraction of requests the environment's deployed Workers record a request trace
+    /// for (`[deploy.environments.<env>] trace_sample`). Present only when it is above zero, so a
+    /// plan for an environment that traces nothing is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace_sample: Option<f64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -934,6 +939,13 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
                     out.push('\n');
                 }
             }
+            // #3790: what the deployed Workers record, and where it is read.
+            if let Some(rate) = plan.trace_sample {
+                out.push_str(&format!(
+                    "request traces sampled at {} of requests (`trace_sample`); read them with `bynk tail --format json`\n",
+                    percent(rate)
+                ));
+            }
             // #3943: advisory, after the plan it qualifies.
             for shared in &plan.shared_with_default {
                 out.push_str(&shared.line(plan.environment));
@@ -948,6 +960,12 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
             )
         }
     }
+}
+
+/// A rate in `0..=1` as a percentage without trailing zeros (`0.01` is `1%`, `0.0005` `0.05%`).
+fn percent(rate: f64) -> String {
+    let text = format!("{:.4}", rate * 100.0);
+    format!("{}%", text.trim_end_matches('0').trim_end_matches('.'))
 }
 
 pub(in crate::deploy) fn print_plan(plan: &Plan<'_>, format: DeployFormat) {
@@ -1169,6 +1187,14 @@ impl<'a> Plan<'a> {
         self
     }
 
+    /// #3790: the sample rate (parts per million) the environment's Workers record requests at,
+    /// reported in the plan; `None` for an environment that records none.
+    pub(crate) fn with_trace_sample(mut self, ppm: Option<u32>) -> Self {
+        self.trace_sample =
+            ppm.map(|p| f64::from(p) / f64::from(bynk_project::trace_sample::ALWAYS));
+        self
+    }
+
     /// #3943: what the environment takes from `default`, listed after the plan.
     pub(crate) fn with_shared(mut self, shared: Vec<super::shared::SharedWithDefault>) -> Self {
         self.shared_with_default = shared;
@@ -1226,6 +1252,7 @@ pub(crate) fn derive_plan<'a>(
         account_notes: unrepaired_edge_notes(&edges, order, lock, environment),
         shared_with_default: Vec::new(),
         moves: Vec::new(),
+        trace_sample: None,
         shown_orphans: orphans.as_named_in(environment),
         orphans,
         order: order

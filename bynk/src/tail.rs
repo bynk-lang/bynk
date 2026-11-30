@@ -68,6 +68,21 @@ pub enum TailEvent {
         level: crate::logs::LogLevel,
         text: String,
     },
+    /// #3790: one request a deployed Worker recorded a trace for (`trace_sample`), in exactly the
+    /// shape of `bynk dev --trace-events`'s `request` event: steps carry no argument values, the
+    /// `route` is `<METHOD> <declared pattern>` (never the raw path) and the fault's frames are
+    /// mapped to `.bynk` locations.
+    Request {
+        context: String,
+        id: String,
+        parent: Option<String>,
+        route: String,
+        status: u16,
+        duration_ms: f64,
+        steps: Vec<crate::trace::TraceStep>,
+        truncated: bool,
+        fault: Option<crate::trace::TraceFault>,
+    },
     /// One uncaught or reported exception.
     Exception {
         worker: String,
@@ -289,6 +304,14 @@ fn request_parts(
     (method, route, status)
 }
 
+/// A trace's `<METHOD> <path>` with the path as the declared route it matches (never the raw
+/// path, which can carry an id), or [`UNMATCHED_ROUTE`].
+fn trace_route(route: &str, routes: &RouteShapes) -> String {
+    let (method, path) = route.split_once(' ').unwrap_or(("", route));
+    let path = path.split_once('?').map_or(path, |(path, _)| path);
+    format!("{method} {}", routes.shape(method, path))
+}
+
 fn trace_context(text: &str) -> Option<String> {
     let at = text.find("__bynk_trace:")?;
     let raw = text.get(at + "__bynk_trace:".len()..)?.trim();
@@ -333,6 +356,25 @@ fn parse_tail_json(
                 .get("message")
                 .map(message_text)
                 .unwrap_or_else(|| message_text(log));
+            // #3790: a sampled request's trace line is its `request` event, not a log line.
+            if let Some(trace) = crate::trace::parse(&text) {
+                let fault = trace
+                    .fault
+                    .as_deref()
+                    .map(|stack| crate::trace::fault(stack, |l| rewriter.rewrite(worker, l)));
+                events.push(TailEvent::Request {
+                    context: worker.to_string(),
+                    id: trace.id,
+                    parent: trace.parent,
+                    route: trace_route(&trace.route, routes),
+                    status: trace.status,
+                    duration_ms: trace.duration_ms,
+                    steps: trace.steps,
+                    truncated: trace.truncated,
+                    fault,
+                });
+                continue;
+            }
             let level = match log.get("level").and_then(|v| v.as_str()).unwrap_or("log") {
                 "warn" | "warning" => crate::logs::LogLevel::Warn,
                 "error" => crate::logs::LogLevel::Error,
@@ -695,6 +737,14 @@ mod tests {
         assert!(queue.contains(r#""method":null,"route":null"#), "{queue}");
         // A tail-info message carries nothing to report.
         assert!(events[4].is_empty());
+        // #3790: a sampled request's trace line is its `request` event, in `bynk dev`'s shape,
+        // with the declared route for the path and the fault's top frame at the `.bynk` line.
+        assert_eq!(
+            lines(5),
+            [
+                r#"{"event":"request","context":"shop-orders","id":"5d5e","parent":null,"route":"POST /orders/:id","status":500,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"fault","request":"9a41"}],"truncated":false,"fault":{"message":"Error: boom","frames":["at http_POST (/p/src/a.bynk:10:1)"]}}"#
+            ]
+        );
     }
 
     #[test]

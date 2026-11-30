@@ -774,6 +774,26 @@ Routing can match (`bynk.email.invalid_address`'s rule), and no address may be c
 by two environments or by both the source and an environment. See
 [Receiving mail](/book/guides/projects-build-and-deployment/deploy-to-cloudflare/#receiving-mail-email-routing).
 
+### Tracing a sample of requests
+
+```toml
+[deploy.environments.staging]
+trace_sample = 0.01
+```
+
+`trace_sample` is the fraction of an environment's requests whose deployed
+Worker records a request trace, from `0` to `1`: `0.01` is one in a hundred and
+`1` is every request. It is **off by default**: an environment with no entry, or
+`0`, deploys the Worker exactly as it is built without it. `bynk deploy --env
+staging` builds the Worker for that environment, so another environment is
+unaffected, and `bynk deploy --plan` reports the rate (`request traces sampled
+at 1% of requests`, and `trace_sample` in `--format json`).
+
+Each sampled request prints one `__bynk_trace:` line, and `bynk tail --format
+json` reports it as a `request` event ([Request traces](/reference/tooling/bynk-cli/#request-traces-on-a-deployed-worker)).
+A key other than `trace_sample` is an error. `bynk dev` ignores the table: its
+`--trace-events` records every request.
+
 ### Containers
 
 A `Container` instance's image is built from its Dockerfile by `wrangler deploy`,
