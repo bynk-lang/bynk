@@ -1025,7 +1025,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 first,
                 cx,
                 a,
-                format!("expect {src} matches snapshot \"{}\"", clause.name),
+                ["expect ", &src, " matches snapshot \"", &clause.name, "\""].concat(),
             );
         }
         Statement::Expect(a) => {
@@ -1129,7 +1129,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                     (span_start, span_end),
                 )),
             }
-            soften_expect(body, first, cx, a, format!("expect {src}"));
+            soften_expect(body, first, cx, a, ["expect ", &src].concat());
             // #3981: the names a statement-form `is` binds stay in scope to the end of the block.
             if cx.expect_is_bindings {
                 body.extend(
