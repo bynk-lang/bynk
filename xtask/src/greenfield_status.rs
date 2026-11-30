@@ -4945,6 +4945,22 @@ const UNUSED_DEPS_ALLOWED: &[(&str, &str, &str)] = &[
          include!, so no identifier appears in this crate's source. Goes with the \
          `bynk-under-test` binary if the corpus stops spawning `bynk`.",
     ),
+    (
+        "bynk-tests",
+        "bynk-project",
+        "used by bynk/src/main.rs (`bynk build --format json`), which \
+         bynk-tests/src/bin/bynk-under-test.rs includes via include!, so no identifier \
+         appears in this crate's source. Goes with the `bynk-under-test` binary if the \
+         corpus stops spawning `bynk`.",
+    ),
+    (
+        "bynk-tests",
+        "serde_json",
+        "used by bynk/src/main.rs (`bynk build --format json`), which \
+         bynk-tests/src/bin/bynk-under-test.rs includes via include!, so no identifier \
+         appears in this crate's source. Goes with the `bynk-under-test` binary if the \
+         corpus stops spawning `bynk`.",
+    ),
 ];
 
 /// One declared edge with no use: `(crate label, dependency key, table kind)`.

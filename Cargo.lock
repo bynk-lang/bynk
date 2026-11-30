@@ -229,6 +229,7 @@ dependencies = [
  "clap",
  "getrandom 0.4.3",
  "libc",
+ "miniz_oxide",
  "ring",
  "rustls",
  "rustls-native-certs",
