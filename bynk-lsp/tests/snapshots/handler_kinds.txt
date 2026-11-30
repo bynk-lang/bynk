@@ -139,6 +139,14 @@
       "to": 1,
       "kind": "Return",
       "label": "Ok(id)",
+      "head": "Ok",
+      "args": [
+        {
+          "text": "id",
+          "param": "value",
+          "simple": true
+        }
+      ],
       "range": {
         "start": {
           "line": 20,
@@ -231,6 +239,14 @@
       "to": 1,
       "kind": "Return",
       "label": "Ok(body)",
+      "head": "Ok",
+      "args": [
+        {
+          "text": "body",
+          "param": "value",
+          "simple": true
+        }
+      ],
       "range": {
         "start": {
           "line": 24,
@@ -398,6 +414,8 @@
       "to": 1,
       "kind": "Return",
       "label": "Ack",
+      "head": "Ack",
+      "args": [],
       "range": {
         "start": {
           "line": 40,
@@ -504,6 +522,19 @@
       "to": 2,
       "kind": "Call",
       "label": "join(c.identity, connection)",
+      "head": "join",
+      "args": [
+        {
+          "text": "c.identity",
+          "param": "u",
+          "simple": true
+        },
+        {
+          "text": "connection",
+          "param": "conn",
+          "simple": true
+        }
+      ],
       "range": {
         "start": {
           "line": 46,
