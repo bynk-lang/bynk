@@ -227,17 +227,36 @@ fn a_value_that_selects_nothing_fails_the_run_after_its_output() {
         r.stderr
     );
 
-    // The same in the rich format. Here the emitted test runner prints the
-    // line itself, without the driver's `error:` label (#3814 left the runner
-    // unchanged; labelling it is #3846).
+    // The rich format is printed and labelled by the driver, just like JSON.
     let r = run("sf-typo-rich", &["--case", "one", "--case", "typo"]);
     assert!(!r.success);
     assert!(r.stdout.contains("1 passed, 0 failed."), "{}", r.stdout);
     assert!(
         r.stderr
-            .contains("bynk test: no case matched --case \"typo\""),
+            .contains("bynk test: error: no case matched --case \"typo\""),
         "{}",
         r.stderr
+    );
+
+    let out_root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("sf-typo-rich-colour")
+        .join("out");
+    let r = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+        .arg("test")
+        .arg(fixture())
+        .arg("--output")
+        .arg(&out_root)
+        .arg("--case")
+        .arg("typo")
+        .arg("--color")
+        .arg("always")
+        .output()
+        .expect("run coloured rich test");
+    let stderr = String::from_utf8_lossy(&r.stderr);
+    assert!(!r.status.success());
+    assert!(
+        stderr.contains("\x1b[31merror:\x1b[39m"),
+        "the rich unmatched line has a red error label: {stderr}"
     );
 }
 
