@@ -524,7 +524,8 @@ fn deploy(
         project_root,
         &std::collections::HashMap::new(),
         &opts.environment,
-    ));
+    ))
+    .with_worker_sizes(tb, opts, project_root, &workers_dir, &order);
     let own_scripts: BTreeSet<String> =
         script_names(&workers_dir, &available).into_keys().collect();
     let shared = shared_with_default(project_root, opts, &model, &own_scripts)

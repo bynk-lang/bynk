@@ -58,6 +58,7 @@ toml.workspace = true
 getrandom.workspace = true
 # #2240: the canonical-tree checksum of a fetched git dependency.
 sha2.workspace = true
+miniz_oxide.workspace = true
 # #2274: registry version selection and signatures (ed25519 via ring,
 # already in the build through rustls).
 semver.workspace = true

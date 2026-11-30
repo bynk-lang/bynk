@@ -104,6 +104,9 @@ pub(crate) struct ContextPlan<'a> {
     /// The Worker this context deploys as: its [`deployed_worker_name`] in
     /// this environment, the name the push hands Wrangler (#2028).
     pub(crate) worker: String,
+    /// Size of the bundle Wrangler would upload for this Worker.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) size: Option<crate::bundle_size::BundleSize>,
     /// One line per KV namespace the Worker binds: the bare `KV` first, then
     /// each derived instance in binding order (S4b, #1967). Empty for a
     /// context with no KV. Filled by [`Kv`](crate::deploy::kind::Kv) (1D.1a, #3929).
@@ -1044,6 +1047,33 @@ fn consumer_detaches(
 }
 
 impl<'a> Plan<'a> {
+    /// Attach the bundle Wrangler would upload for each Worker in the plan.
+    pub(crate) fn with_worker_sizes(
+        mut self,
+        tb: &dyn crate::probe::Toolbox,
+        opts: &DeployOptions,
+        project_root: &std::path::Path,
+        workers_dir: &std::path::Path,
+        workers: &[String],
+    ) -> Self {
+        // The sizes are only in the JSON plan, so only a JSON dry run pays for bundling.
+        if !(opts.dry_run && opts.format == DeployFormat::Json) {
+            return self;
+        }
+        for context in &mut self.contexts {
+            if let Some(worker) = workers.iter().find(|name| {
+                crate::deploy::deployed_worker_name(self.environment, name) == context.worker
+            }) {
+                context.size = crate::bundle_size::measure_or_warn(
+                    tb,
+                    project_root,
+                    worker,
+                    &workers_dir.join(worker),
+                );
+            }
+        }
+        self
+    }
     /// #3494: the listings the account is asked for: one per kind (and R2
     /// jurisdiction) of which this plan would create something.
     pub(crate) fn account_listings(&self) -> BTreeSet<super::on_account::Listing> {
@@ -1265,6 +1295,7 @@ pub(crate) fn derive_plan<'a>(
                 let declared = &resources[worker];
                 let mut context = ContextPlan {
                     worker: deployed_worker_name(environment, worker),
+                    size: None,
                     kv: Vec::new(),
                     r2: Vec::new(),
                     vectorize: Vec::new(),
