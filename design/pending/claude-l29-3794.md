@@ -1,5 +1,5 @@
 ---
-level: patch
+level: minor
 changelog: `bynk-lsp` offers **Add migration from version N** on `bynk.agent.non_additive_state_change`, writing the agent's `migrate from N` step from the shape `bynk.schema.lock` recorded (#3794)
 ---
 
