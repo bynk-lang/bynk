@@ -82,6 +82,14 @@ fn gzip_bytes(data: &[u8]) -> u64 {
 
 fn run_wrangler(project_root: &Path, worker_dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let (_, probe) = detect_in_project(&SystemToolbox, "wrangler", project_root);
+    // Only an installed Wrangler is used: a package-manager runner would
+    // download and run code, which a plan or dry run must never do.
+    if !matches!(
+        probe.provenance,
+        bynk_driver::probe::Provenance::Path(_) | bynk_driver::probe::Provenance::ProjectLocal(_)
+    ) {
+        return None;
+    }
     let mut command = bynk_driver::tools::wrangler::command(&probe.provenance, "deploy")?;
     let scratch = std::env::temp_dir().join(format!(
         "bynk-bundle-size-{}-{}",
