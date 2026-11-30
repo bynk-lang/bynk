@@ -32,8 +32,8 @@ use std::sync::Arc;
 
 use bynk_project::{ParsedFile, UnitKind};
 use bynk_syntax::ast::{
-    CapRef, CommonsItem, ExprKind, Handler, HandlerKind, ServiceDecl, ServiceProtocol, SourceUnit,
-    TypeRef, expr_children, statement_exprs,
+    CapRef, CommonsItem, Handler, HandlerKind, ServiceDecl, ServiceProtocol, SourceUnit, TypeRef,
+    expr_children, statement_exprs,
 };
 use bynk_syntax::span::Span;
 
@@ -476,117 +476,16 @@ impl<'a> UnitCx<'a> {
         }
         stack.push(&body.tail);
         while let Some(expr) = stack.pop() {
-            if let ExprKind::MethodCall {
-                receiver,
-                method,
-                args,
-                type_args,
-                ..
-            } = &expr.kind
-            {
-                let receiver_name = match &receiver.kind {
-                    ExprKind::Ident(id) => Some(id.name.as_str()),
-                    ExprKind::FieldAccess {
-                        receiver: base,
-                        field,
-                    } => match &base.kind {
-                        ExprKind::Ident(id) => Some(id.name.as_str()),
-                        _ => Some(field.name.as_str()),
-                    },
-                    _ => None,
-                };
-                if let Some(cap) = receiver_name {
-                    let derived_base = table
-                        .and_then(|t| t.derived.get(cap))
-                        .map(|d| d.base_cap.as_str());
-                    if matches!(
-                        method.name.as_str(),
-                        "put" | "putTtl" | "putWith" | "putBytes" | "putValue"
-                    ) && (cap == "Kv" || derived_base == Some("Kv"))
-                    {
-                        let value_type = match method.name.as_str() {
-                            "putBytes" => Some("Bytes".to_string()),
-                            "putValue" => args.first().and_then(|a| match &a.kind {
-                                ExprKind::RecordConstruction { type_name, .. } => {
-                                    Some(type_name.name.clone())
-                                }
-                                _ => None,
-                            }),
-                            _ => Some("String".to_string()),
-                        };
-                        found.push(WriteFact {
-                            kind: "kv.put".to_string(),
-                            capability: Some(cap.to_string()),
-                            queue: None,
-                            event: None,
-                            value_type,
-                            site: site(expr.span),
-                        });
-                    } else if matches!(
-                        method.name.as_str(),
-                        "send"
-                            | "sendWith"
-                            | "sendBatch"
-                            | "sendValue"
-                            | "sendValueWith"
-                            | "sendValueBatch"
-                    ) && (cap == "Queue" || derived_base == Some("Queue"))
-                    {
-                        let queue = table
-                            .and_then(|t| t.derived.get(cap))
-                            .and_then(|d| d.queue())
-                            .map(str::to_string);
-                        let value_type = if method.name.as_str().starts_with("sendValue") {
-                            args.first().and_then(|a| match &a.kind {
-                                ExprKind::RecordConstruction { type_name, .. } => {
-                                    Some(type_name.name.clone())
-                                }
-                                _ => type_args
-                                    .first()
-                                    .map(bynk_syntax::print::type_ref_to_string),
-                            })
-                        } else {
-                            Some("String".to_string())
-                        };
-                        found.push(WriteFact {
-                            kind: "queue.send".to_string(),
-                            capability: Some(cap.to_string()),
-                            queue,
-                            event: None,
-                            value_type,
-                            site: site(expr.span),
-                        });
-                    } else if method.name.as_str() == "emit" && cap == "Events" {
-                        let event = type_args
-                            .first()
-                            .map(bynk_syntax::print::type_ref_to_string)
-                            .or_else(|| {
-                                args.first().and_then(|a| match &a.kind {
-                                    ExprKind::RecordConstruction { type_name, .. } => {
-                                        Some(type_name.name.clone())
-                                    }
-                                    _ => None,
-                                })
-                            });
-                        found.push(WriteFact {
-                            kind: "emit".to_string(),
-                            capability: None,
-                            queue: None,
-                            event: event.clone(),
-                            value_type: event,
-                            site: site(expr.span),
-                        });
-                    }
-                }
-            }
-            if let Some(crate::checker::Callee::Capability {
-                cap,
-                op,
-                wire,
-                event: _,
-                type_args,
-                ..
-            }) = callees.get(&expr.id)
+            if let Some(
+                callee @ crate::checker::Callee::Capability {
+                    cap,
+                    op,
+                    wire,
+                    event,
+                    type_args,
+                    ..
+                },
+            ) = callees.get(&expr.id)
             {
                 let derived_base = table
                     .and_then(|t| t.derived.get(cap))
@@ -597,14 +496,9 @@ impl<'a> UnitCx<'a> {
                     .as_ref()
                     .and_then(|w| w.encode.iter().flatten().copied().next());
 
-                if cap == "Kv"
-                    || derived_base == Some("Kv")
-                    || table
-                        .and_then(|t| t.derived.get(cap))
-                        .is_some_and(|d| d.base_cap == "Kv")
-                {
+                if cap == "Kv" || derived_base == Some("Kv") {
                     let value_type = match op.as_str() {
-                        "putBytes" | "getBytes" => Some("Bytes".to_string()),
+                        "putBytes" => Some("Bytes".to_string()),
                         "putValue" => encoded_type
                             .map(|id| id.display(self.inp.tys))
                             .or_else(|| value_type(type_args)),
@@ -624,11 +518,7 @@ impl<'a> UnitCx<'a> {
                             site: site(expr.span),
                         });
                     }
-                } else if (cap == "Queue"
-                    || derived_base == Some("Queue")
-                    || table
-                        .and_then(|t| t.derived.get(cap))
-                        .is_some_and(|d| d.base_cap == "Queue"))
+                } else if (cap == "Queue" || derived_base == Some("Queue"))
                     && matches!(
                         op.as_str(),
                         "send"
@@ -670,19 +560,20 @@ impl<'a> UnitCx<'a> {
                         value_type,
                         site: site(expr.span),
                     });
+                } else if let Some(event) = event.as_ref().filter(|_| is_events_emit(callee)) {
+                    found.push(WriteFact {
+                        kind: "emit".to_string(),
+                        capability: None,
+                        queue: None,
+                        event: Some(event.clone()),
+                        value_type: Some(event.clone()),
+                        site: site(expr.span),
+                    });
                 }
             }
             stack.extend(expr_children(expr));
         }
         found.sort_by_key(|w| w.site.span.start);
-        found.dedup_by(|a, b| {
-            a.kind == b.kind
-                && a.capability == b.capability
-                && a.queue == b.queue
-                && a.event == b.event
-                && a.site.file == b.site.file
-                && a.site.span == b.site.span
-        });
         found
     }
 
@@ -749,38 +640,6 @@ impl<'a> UnitCx<'a> {
         }
         stack.push(&body.tail);
         while let Some(e) = stack.pop() {
-            if let ExprKind::MethodCall {
-                receiver,
-                method,
-                args,
-                type_args,
-                ..
-            } = &e.kind
-                && method.name.as_str() == "emit"
-                && matches!(&receiver.kind, ExprKind::Ident(id) if id.name == "Events")
-                && !callees.get(&e.id).is_some_and(is_events_emit)
-            {
-                let event = type_args
-                    .first()
-                    .map(bynk_syntax::print::type_ref_to_string)
-                    .or_else(|| {
-                        args.first().and_then(|a| match &a.kind {
-                            ExprKind::RecordConstruction { type_name, .. } => {
-                                Some(type_name.name.clone())
-                            }
-                            _ => None,
-                        })
-                    });
-                if let Some(name) = event
-                    && let Some(owner) = self.event_owner(&name)
-                    && let Some(fact) = events.get_mut(&(owner, name.clone()))
-                {
-                    fact.emitters.push(EmitterFact {
-                        member: member.clone(),
-                        site: site(e.span),
-                    });
-                }
-            }
             if let Some(crate::checker::Callee::Capability {
                 event: Some(name), ..
             }) = callees.get(&e.id)
