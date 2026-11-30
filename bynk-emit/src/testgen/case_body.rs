@@ -155,6 +155,9 @@ pub fn lower_integration_case_body(
     // #2138 (track §3.6): a remote build wraps each replayable segment in a
     // `__bynkSettle` retry ([`settle_segments`]).
     settle: bool,
+    // #3798: a `bynk eval --tier system` snippet's case: its tail's value is reported and each
+    // `expect` records its outcome, as in a unit-tier eval.
+    eval: bool,
 ) -> LoweredCaseBody {
     let kinds: Vec<SettleKind> = block
         .statements
@@ -189,6 +192,7 @@ pub fn lower_integration_case_body(
             },
         );
         cx.harness_bound = harness_bound;
+        cx.soft_expect = eval;
         for stmt in &block.statements {
             let mut sink = StatementSink::new();
             sink.statement(stmt, &mut cx);
@@ -234,8 +238,14 @@ pub fn lower_integration_case_body(
         let mut sink = StatementSink::new();
         sink.mark(block.tail.span);
         let mut pre = Pre::new();
-        let tail = pre.lower_node(&block.tail, &mut cx);
-        sink.nodes(discarded_tail(&pre, tail));
+        if eval && let Some(line) = eval_value_line(&mut pre, &block.tail, &mut cx) {
+            let mut stmts = pre.ts_stmts();
+            stmts.push(line);
+            sink.nodes(stmts);
+        } else {
+            let tail = pre.lower_node(&block.tail, &mut cx);
+            sink.nodes(discarded_tail(&pre, tail));
+        }
         sink.finish()
     };
     let mut stmts = if settle {

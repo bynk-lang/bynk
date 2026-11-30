@@ -42,3 +42,21 @@ export function __bynkEvalResult(
   }
   return out;
 }
+
+// #3798: the outcome of a `system`-tier address (`HttpOutcome`): what the handler answered, shaped as
+// above, or the router's refusal before it ran, `{ variant: "Rejected", status, rejection, detail }`.
+// `statuses` holds the status each kind of refusal is answered with (`400` for a refinement violation).
+export function __bynkEvalOutcome(
+  o: { tag: string; value: { tag: string; detail?: string; [field: string]: unknown } },
+  table: Record<string, [number, string[]]>,
+  statuses: Record<string, number>,
+  payload?: (value: unknown) => unknown,
+): unknown {
+  if (o.tag === "Handled") return __bynkEvalResult(o.value, table, payload);
+  const out: Record<string, unknown> = { variant: "Rejected" };
+  const status = statuses[o.value.tag];
+  if (status !== undefined) out.status = status;
+  out.rejection = o.value.tag;
+  out.detail = o.value.detail ?? "";
+  return out;
+}
