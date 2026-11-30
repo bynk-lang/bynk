@@ -4,8 +4,8 @@
 //! the header. This proves what only a browser can: that Chromium, given that header, **runs** the
 //! hashed inline script and fragment script and applies the hashed style, and **refuses** what the
 //! policy does not list: a static `style="…"` attribute, a static `onclick`, and a `<script>` inside
-//! `Html.unsafe` markup. The template is checked out with CRLF line endings, so the hashes it checks
-//! are the LF ones a browser computes.
+//! `Html.unsafe` markup. The test rewrites the template with CRLF line endings, as a user's file on
+//! Windows may have, so the page runs only if the hashes are the LF ones a browser computes.
 //!
 //! Skips loudly when there is no `tsc`, `node` or Playwright, and `BYNK_REQUIRE_BROWSER=1` (set in
 //! CI) turns the skip into a failure, as `sse_browser` does. Playwright finds its Chromium through
@@ -158,8 +158,9 @@ fn a_browser_runs_what_a_computed_policy_lists_and_refuses_the_rest() {
     let fixture: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/behaviour/3927_computed_csp_browser");
     copy_tree(&fixture, &project);
-    // A template checked out on Windows has CRLF line endings. The policy hashes what a browser reads,
-    // which is the LF text, so the page must still run.
+    // The repository stores the template with LF (`.gitattributes`), so rewrite it to CRLF here, as a
+    // user's file on Windows may be. The policy hashes what a browser reads, which is the LF text, so
+    // the page must still run.
     let page = project.join("embeds/page.html");
     let lf = fs::read_to_string(&page).unwrap();
     assert!(!lf.contains('\r'), "the fixture is stored with LF endings");
@@ -231,11 +232,20 @@ fn a_browser_runs_what_a_computed_policy_lists_and_refuses_the_rest() {
         serde_json::json!(["script-src-attr", "style-src-attr"]),
         "exactly the handler and the attribute are refused, and no hashed script or style is: {log}"
     );
-    assert_eq!(
-        home["consoleErrors"].as_array().map(Vec::len),
-        Some(2),
-        "the console reports those two refusals and nothing else: {log}"
-    );
+    // Only CSP refusals count: an unrelated console error (a favicon 404, say) is not this test's.
+    let refusals = home["consoleErrors"]
+        .as_array()
+        .map(|errors| {
+            errors
+                .iter()
+                .filter(|e| {
+                    e.as_str()
+                        .is_some_and(|m| m.contains("Content Security Policy"))
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(refusals, 2, "the console reports the two refusals: {log}");
 
     // Markup passed to `Html.unsafe` carries a script with no hash, so it does not run.
     assert_eq!(
