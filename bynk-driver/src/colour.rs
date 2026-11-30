@@ -356,7 +356,9 @@ pub fn eprint_message(text: &str) {
 }
 
 /// Print `line` as an error message when it is the test runner's report of a `--case` or `--suite`
-/// filter that matched nothing, and say whether it was one.
+/// filter that matched nothing, and say whether it was one. The wording it matches is the
+/// runner's own, `reportUnmatched` in `test_filter.ts` (three synced copies; #3846): rewording
+/// it there stops the colouring here.
 pub fn eprint_unmatched_filter(line: &str) -> bool {
     let line = line.trim_end_matches(&['\r', '\n'][..]);
     let unmatched = line.contains(" test: error: no case matched ")
