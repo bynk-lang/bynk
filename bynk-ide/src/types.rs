@@ -120,7 +120,7 @@ fn rendered_refs(t: &TypeRef) -> Vec<String> {
 /// its types and what `uses` and `consumes` bring in, under the alias or rename they are read by),
 /// then the unit's own table; a name the project does not declare (a built-in or a package type)
 /// stays as written.
-fn resolve(
+pub(crate) fn resolve(
     unit: &str,
     name: &str,
     params: &[String],

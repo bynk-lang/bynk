@@ -367,6 +367,12 @@ pub fn own_accepted<'a>(
 
 // ---- building ---------------------------------------------------------------
 
+/// #3688: the shape of one type in `types`' namespace, the walk a contract's hash is made from, for
+/// a tool that asks which declared types a boundary entry reaches.
+pub fn shape_of_type(t: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> Shape {
+    shape_of(t, types, &mut Vec::new(), &HashMap::new())
+}
+
 /// The tree twin of `contract::canon_type_in` in `Mode::Contract`. Keep the two
 /// in step: [`ServiceShape::normal_form`] is tested against the real normal
 /// form over every type former, which fails if they drift.

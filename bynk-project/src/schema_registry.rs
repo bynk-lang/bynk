@@ -165,6 +165,22 @@ impl SchemaRegistry {
         self.agents.keys().cloned().collect()
     }
 
+    /// #3688: the schema version the lock records for each event, by key.
+    pub fn event_versions(&self) -> BTreeMap<String, i64> {
+        self.events
+            .iter()
+            .map(|(key, entry)| (key.clone(), entry.schema))
+            .collect()
+    }
+
+    /// #3688: the state version the lock records for each agent class, by key.
+    pub fn agent_versions(&self) -> BTreeMap<String, i64> {
+        self.agents
+            .iter()
+            .map(|(key, entry)| (key.clone(), entry.version))
+            .collect()
+    }
+
     /// Record agent class `entry` under `key`, overwriting any prior entry.
     pub fn insert_agent(&mut self, key: String, entry: AgentEntry) {
         self.agents.insert(key, entry);
