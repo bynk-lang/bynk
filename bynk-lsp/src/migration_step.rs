@@ -24,9 +24,11 @@
 //! - a `Set`, `Log` or `Cache` field cannot be read or assigned, so a changed
 //!   one gets the one thing a step can do with it, `drop`.
 //!
-//! The step therefore does not parse until the `_` holes are filled, so there
-//! is no re-check on the way out (unlike the `refactor` actions): it checks
-//! once they are, and the reconcile then accepts the change. The action is
+//! A step with a `_` hole does not parse until the holes are filled, and one
+//! with only commented `drop`s (a removed field) fails `migrate_incomplete`
+//! until the author reads or drops it, so there is no re-check on the way out
+//! (unlike the `refactor` actions): it checks once they are done, and the
+//! reconcile then accepts the change. The action is
 //! read-only on the lock, like the rest of the editor.
 
 use std::collections::BTreeMap;
@@ -129,14 +131,15 @@ fn agent_at(text: &str, span: Span) -> Option<AgentDecl> {
 }
 
 /// `base`, or `base2`, … — the first that is not a word of `text`.
-fn fresh_name(text: &str, base: &str) -> String {
+fn fresh_name(text: &str, declared: &dyn Fn(&str) -> bool, base: &str) -> String {
     let taken = |name: &str| {
-        text.match_indices(name).any(|(i, _)| {
-            let before = text[..i].chars().next_back();
-            let after = text[i + name.len()..].chars().next();
-            !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
-                && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
-        })
+        declared(name)
+            || text.match_indices(name).any(|(i, _)| {
+                let before = text[..i].chars().next_back();
+                let after = text[i + name.len()..].chars().next();
+                !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+                    && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+            })
     };
     if !taken(base) {
         return base.to_string();
@@ -156,10 +159,17 @@ pub fn plan(
     agent_name: Span,
     unit: &str,
     lock: &SchemaRegistry,
+    types: &std::collections::HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
     current: impl FnOnce(&AgentDecl) -> Vec<StoreShape>,
 ) -> Option<Plan> {
     let agent = agent_at(text, agent_name)?;
-    let entry = lock.get_agent(&format!("{unit}.{}", agent.name.name))?;
+    // `agent New replaces Old` reads the recorded history under `Old`.
+    let entry = lock
+        .get_agent(&format!("{unit}.{}", agent.name.name))
+        .or_else(|| {
+            let old = agent.replaces.as_ref()?;
+            lock.get_agent(&format!("{unit}.{}", old.name))
+        })?;
     let n = entry.version;
     let stored = &entry.shape(n)?.fields;
     if agent.migrations.iter().any(|m| m.from == n) {
@@ -222,7 +232,11 @@ pub fn plan(
     let mut edits = Vec::new();
     let mut header = format!("migrate from {n}");
     if !old_fields.is_empty() {
-        let ty = fresh_name(text, &format!("{}V{n}", agent.name.name));
+        let ty = fresh_name(
+            text,
+            &|n| types.contains_key(n),
+            &format!("{}V{n}", agent.name.name),
+        );
         edits.push((
             Span::new(agent.span.end, agent.span.end),
             format!("\n\ntype {ty} = {{\n  {}\n}}", old_fields.join(",\n  ")),
@@ -236,7 +250,9 @@ pub fn plan(
         .chain(agent.invariants.iter().map(|i| i.span.end))
         .chain(agent.transitions.iter().map(|t| t.span.end))
         .chain(agent.migrations.iter().map(|m| m.span.end))
-        .max()?;
+        .max()
+        // Every store field removed: the step still goes ahead of the handlers.
+        .unwrap_or_else(|| agent.key_type.span().end);
     edits.push((
         Span::new(at, at),
         format!("\n\n  {header} {{\n    {}\n  }}", body.join("\n    ")),
@@ -300,7 +316,7 @@ pub fn actions(
                 && requested.start <= d.error.span.end
         })
         .filter_map(|d| {
-            plan(text, d.error.span, unit, lock, |agent| {
+            plan(text, d.error.span, unit, lock, types, |agent| {
                 bynk_check::schema_registry::agent_snapshot(agent, types)
             })
         })
@@ -325,13 +341,19 @@ mod tests {
     }
 
     fn lock(fields: &[(&str, &str)]) -> String {
+        let kinded: Vec<(&str, &str, &str)> =
+            fields.iter().map(|(n, t)| (*n, "Cell", *t)).collect();
+        lock_kinds(&kinded)
+    }
+
+    fn lock_kinds(fields: &[(&str, &str, &str)]) -> String {
         let mut s = String::from(
             "version = 2\n\n[events]\n\n[agents.\"shop.Cart\"]\nversion = 1\nfloor = 1\n\n\
              [[agents.\"shop.Cart\".shapes]]\nversion = 1\nadditive = false\n",
         );
-        for (name, ty) in fields {
+        for (name, kind, ty) in fields {
             s.push_str(&format!(
-                "\n[[agents.\"shop.Cart\".shapes.fields]]\nname = \"{name}\"\nkind = \"Cell\"\n\
+                "\n[[agents.\"shop.Cart\".shapes.fields]]\nname = \"{name}\"\nkind = \"{kind}\"\n\
                  type = \"{ty}\"\nrefinement = \"{ty}\"\n"
             ));
         }
@@ -393,9 +415,14 @@ mod tests {
             .find(|d| d.error.category == CATEGORY)
             .and_then(|d| {
                 let info = result.boundary_info.get("shop")?;
-                plan(&file.text, d.error.span, "shop", &registry, |a| {
-                    bynk_check::schema_registry::agent_snapshot(a, &info.types)
-                })
+                plan(
+                    &file.text,
+                    d.error.span,
+                    "shop",
+                    &registry,
+                    &info.types,
+                    |a| bynk_check::schema_registry::agent_snapshot(a, &info.types),
+                )
             });
         let _ = std::fs::remove_dir_all(&dir);
         Round {
@@ -417,7 +444,16 @@ mod tests {
         stores: &str,
         fills: &[(&str, &str)],
     ) -> String {
-        let (lock_text, src) = (lock(stored), source(stores));
+        assert_fills_lock(tag, &lock(stored), stores, fills)
+    }
+
+    fn assert_fills_lock(
+        tag: &str,
+        lock_text: &str,
+        stores: &str,
+        fills: &[(&str, &str)],
+    ) -> String {
+        let (lock_text, src) = (lock_text.to_string(), source(stores));
         let before = round(tag, &src, &lock_text);
         assert!(
             before.categories.contains(&CATEGORY),
@@ -497,5 +533,51 @@ mod tests {
                 .plan
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_removed_map_is_read_with_its_recorded_kind() {
+        let lock_text = lock_kinds(&[("owner", "Cell", "String"), ("items", "Map", "String, Int")]);
+        let written = assert_fills_lock(
+            "map",
+            &lock_text,
+            "  store owner: Cell[String]",
+            &[("// drop items", "drop items")],
+        );
+        assert!(written.contains("items: Map[String, Int]"), "{written}");
+    }
+
+    #[test]
+    fn a_changed_set_is_dropped_and_a_new_field_gets_a_hole() {
+        let lock_text = lock_kinds(&[("tags", "Set", "String"), ("total", "Cell", "Int")]);
+        let written = assert_fills_lock(
+            "set_new",
+            &lock_text,
+            "  store tags: Cell[String]\n  store note: Cell[String]",
+            &[
+                ("note := _", "note := \"n/a\""),
+                ("// drop total", "drop total"),
+            ],
+        );
+        assert!(written.contains("\n    drop tags"), "{written}");
+    }
+
+    #[test]
+    fn a_stored_record_is_left_as_a_placeholder_type() {
+        let lock_text = lock_kinds(&[
+            ("owner", "Cell", "String"),
+            ("profile", "Cell", "{name: String}"),
+        ]);
+        let r = round("record", &source("  store owner: Cell[String]"), &lock_text);
+        let written = apply(&source("  store owner: Cell[String]"), &r.plan.unwrap());
+        assert!(
+            written.contains("profile: _ /* declare as version stored it"),
+            "{written}"
+        );
+    }
+
+    #[test]
+    fn a_name_the_context_declares_elsewhere_is_not_reused() {
+        assert_eq!(fresh_name("", &|n| n == "CartV1", "CartV1"), "CartV12");
     }
 }

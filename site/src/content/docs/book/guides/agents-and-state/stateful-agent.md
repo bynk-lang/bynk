@@ -270,8 +270,9 @@ you: the `CartV1` type below the agent, and a `migrate from N` step after its
 change is left out, since it is carried over. A retyped or new field gets
 `field := _` with a comment, a removed field is listed in a comment to read or
 `drop`, and a `Set`, `Log` or `Cache` field that changed gets its `drop`. The
-step doesn't parse until you replace each `_`, because the action never invents a
-value, and it checks once you have.
+step isn't finished until you replace each `_` (it doesn't parse before) and read or
+`drop` each removed field, because the action never invents a value. It checks once
+you have.
 
 A stored record is migrated when it next loads, and written back in the new shape
 the next time a handler changes it. A version that no step covers and that can't be
