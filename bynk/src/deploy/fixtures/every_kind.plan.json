@@ -103,6 +103,17 @@
   "contexts": [
     {
       "worker": "shop-cart",
+      "contexts": [
+        "shop.cart"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": [
+          "shared-feed"
+        ]
+      },
       "kv": [
         {
           "binding": "KV_SESSIONS",
@@ -119,7 +130,8 @@
       "queues": [
         {
           "action": "reuse",
-          "queue": "shared-feed"
+          "queue": "shared-feed",
+          "role": "consume"
         }
       ],
       "durable_objects": [],
@@ -137,6 +149,17 @@
     },
     {
       "worker": "shop",
+      "contexts": [
+        "shop"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": [
+          "intake"
+        ]
+      },
       "kv": [
         {
           "binding": "KV",
@@ -238,15 +261,18 @@
       "queues": [
         {
           "action": "reuse",
-          "queue": "intake"
+          "queue": "intake",
+          "role": "consume"
         },
         {
           "action": "reuse",
-          "queue": "outbound"
+          "queue": "outbound",
+          "role": "produce"
         },
         {
           "action": "reuse",
-          "queue": "shared-feed"
+          "queue": "shared-feed",
+          "role": "produce"
         }
       ],
       "datasets": [
@@ -364,6 +390,17 @@ bynk: warning: the KV namespace `shop-cart` (`KV_CART` of `shop`) is already on 
   "contexts": [
     {
       "worker": "shop-cart-staging",
+      "contexts": [
+        "shop.cart"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": [
+          "shared-feed-staging"
+        ]
+      },
       "kv": [
         {
           "binding": "KV_SESSIONS",
@@ -380,7 +417,8 @@ bynk: warning: the KV namespace `shop-cart` (`KV_CART` of `shop`) is already on 
       "queues": [
         {
           "action": "create",
-          "queue": "shared-feed-staging"
+          "queue": "shared-feed-staging",
+          "role": "consume"
         }
       ],
       "durable_objects": [],
@@ -398,6 +436,17 @@ bynk: warning: the KV namespace `shop-cart` (`KV_CART` of `shop`) is already on 
     },
     {
       "worker": "shop-staging",
+      "contexts": [
+        "shop"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": [
+          "intake-staging"
+        ]
+      },
       "kv": [
         {
           "binding": "KV",
@@ -499,15 +548,18 @@ bynk: warning: the KV namespace `shop-cart` (`KV_CART` of `shop`) is already on 
       "queues": [
         {
           "action": "create",
-          "queue": "intake-staging"
+          "queue": "intake-staging",
+          "role": "consume"
         },
         {
           "action": "create",
-          "queue": "outbound-staging"
+          "queue": "outbound-staging",
+          "role": "produce"
         },
         {
           "action": "create",
-          "queue": "shared-feed-staging"
+          "queue": "shared-feed-staging",
+          "role": "produce"
         }
       ],
       "datasets": [
