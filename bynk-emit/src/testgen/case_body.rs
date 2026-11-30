@@ -99,6 +99,8 @@ pub fn lower_test_case_stmts(
         cx.local_agents = test_agents;
         cx.harness_bound = harness_bound;
         cx.expect_is_bindings = expect_is_bindings;
+        // #3776: a `bynk eval` snippet reports every `expect`'s outcome.
+        cx.soft_expect = report_value;
         for stmt in &block.statements {
             sink.statement(stmt, &mut cx);
         }

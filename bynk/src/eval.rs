@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use crate::cli::EvalCommand;
-use bynk_driver::eval::{DEFAULT_TIMEOUT, EvalReport, EvalRequest, evaluate};
+use bynk_driver::eval::{DEFAULT_TIMEOUT, EvalReport, EvalRequest, evaluate_report};
 
 /// The seconds `--timeout` defaults to.
 pub fn default_timeout_secs() -> u64 {
@@ -17,7 +17,7 @@ pub fn default_timeout_secs() -> u64 {
 }
 
 /// Print `report` as the document on stdout. The exit code says whether there
-/// was a value.
+/// was a value and every `expect` held.
 fn print(report: &EvalReport) -> ExitCode {
     match serde_json::to_string(report) {
         Ok(text) => println!("{text}"),
@@ -26,7 +26,7 @@ fn print(report: &EvalReport) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    if report.succeeded() {
+    if report.passed() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -72,15 +72,12 @@ pub fn run(args: EvalCommand) -> ExitCode {
         return refuse("there is nothing to evaluate: give `--expr`, or a snippet on stdin");
     }
     let timeout = Duration::from_secs(timeout);
-    print(
-        &evaluate(&EvalRequest {
-            input,
-            unit,
-            snippet,
-            buffers,
-            suites: suite.into_iter().collect(),
-            timeout,
-        })
-        .into(),
-    )
+    print(&evaluate_report(&EvalRequest {
+        input,
+        unit,
+        snippet,
+        buffers,
+        suites: suite.into_iter().collect(),
+        timeout,
+    }))
 }
