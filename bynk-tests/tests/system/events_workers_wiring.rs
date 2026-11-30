@@ -201,7 +201,7 @@ fn workers_events_queue_wiring() {
     );
     // #3898 slice 5b: the agent's emissions go through its outbox. They are `commitState`'s argument
     // (never state kept on the instance, so a commit that throws leaves nothing for the next one);
-    // the flush follows the commit and sends only the rows this handler committed; the Durable
+    // the flush follows the commit, after the reply, and sends only the rows this handler committed; the Durable
     // Object's `alarm()` runs the full flush through the one alarm function.
     let order_handlers = find("workers/commerce-order/handlers.ts");
     let commit = order_handlers
@@ -211,8 +211,8 @@ fn workers_events_queue_wiring() {
         });
     assert!(
         order_handlers[commit..]
-            .contains("await __bynkFlushOutbox(this.state.storage, this.__env, __events)"),
-        "the flush of this handler's rows follows the commit:\n{order_handlers}"
+            .contains("__bynkFlushAfterReply(this.state, this.__env, __events);"),
+        "the flush of this handler's rows follows the commit, after the reply, not awaited:\n{order_handlers}"
     );
     assert!(
         order_handlers.contains("__outbox?: __OutboxStage")
