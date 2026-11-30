@@ -1211,10 +1211,15 @@ impl<'a> Plan<'a> {
         self
     }
 
-    /// #3565: the agent move sets the run plans, listed in the plan.
-    pub(crate) fn with_moves(mut self, moves: Vec<crate::deploy::move_sets::PlannedSet>) -> Self {
+    /// #3565: the agent move sets the run plans, listed in the plan; #3790: and the sample rate
+    /// (parts per million) the environment's Workers record requests at, `None` for none.
+    pub(crate) fn with_moves(
+        mut self,
+        moves: Vec<crate::deploy::move_sets::PlannedSet>,
+        trace_sample: Option<u32>,
+    ) -> Self {
         self.moves = moves;
-        self
+        self.with_trace_sample(trace_sample)
     }
 
     /// #3790: the sample rate (parts per million) the environment's Workers record requests at,

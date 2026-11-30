@@ -76,6 +76,15 @@ fn build_dir_for(
         .ok()
 }
 
+/// #3790: the environment's `trace_sample` (parts per million) as `bynk.toml` names it.
+fn trace_sample_of(project_root: &Path, opts: &DeployOptions) -> Option<u32> {
+    bynk_project::trace_sample::sample_for(
+        project_root,
+        &std::collections::HashMap::new(),
+        &opts.environment,
+    )
+}
+
 /// The rebuild after recording older contracts: the same build as the first,
 /// so `--no-install` and `--dry-run` apply to it as well (#3350).
 pub(crate) fn rebuild(project_root: &Path, build_dir: &Path, opts: &DeployOptions) -> bool {
@@ -519,12 +528,7 @@ fn deploy(
     .checked_against_account()
     .noting_unchecked_kv(!opts.dry_run)
     .with_report(Vec::new(), warnings.clone())
-    .with_moves(planned_moves)
-    .with_trace_sample(bynk_project::trace_sample::sample_for(
-        project_root,
-        &std::collections::HashMap::new(),
-        &opts.environment,
-    ))
+    .with_moves(planned_moves, trace_sample_of(project_root, opts))
     .with_worker_sizes(tb, opts, project_root, &workers_dir, &order);
     let own_scripts: BTreeSet<String> =
         script_names(&workers_dir, &available).into_keys().collect();

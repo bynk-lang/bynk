@@ -66,6 +66,12 @@ pub(crate) use wire::{deserialise_call, wire_ident};
 
 /// What `fetch`'s catch does with a fault (#1825): log it, report it, and answer
 /// the bare 500. #3580: a traced build also hands the fault to the request's record.
+/// #3790: whether and at what rate the entry records requests, and each subscriber's event owner.
+type TraceAndOwners<'a> = (
+    (bool, Option<u32>),
+    &'a std::collections::BTreeMap<String, String>,
+);
+
 fn fault_handler(context: &str, trace: bool) -> Vec<TsStmt> {
     // #3932: `AgentBusy` is load, not a fault: it answers `503` with `Retry-After` and is neither
     // logged here (the queue logged it where it gave up) nor reported as a fault.
@@ -257,10 +263,7 @@ pub fn emit_worker_entry(
     // wire kind rather than falling through to `string`.
     visible_types: &std::collections::HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
     // #3580: wrap `fetch` in the request recorder (`bynk dev --trace-events` only); #3898: each subscriber's event owner.
-    ((trace, trace_sample), event_owners): (
-        (bool, Option<u32>),
-        &std::collections::BTreeMap<String, String>,
-    ),
+    ((trace, trace_sample), event_owners): TraceAndOwners<'_>,
     // #3581: the dev inspect route's agent classes (else empty), and if this member lists them.
     inspect: (&[String], bool),
     // #3927 (§12): the inline scripts and styles of this context's pages, for `csp: computed`.

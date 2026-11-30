@@ -173,7 +173,12 @@ type DerivedInputs<'a> = (
 /// context alone.
 fn resolve_derived(
     target: BuildTarget,
-    (project_root, overlay): (&Path, &HashMap<PathBuf, String>),
+    (project_root, overlay, environment, sample_traces): (
+        &Path,
+        &HashMap<PathBuf, String>,
+        &str,
+        bool,
+    ),
     (groups, kinds, parsed): DerivedInputs<'_>,
     unit_tables: &mut HashMap<String, UnitTable>,
     errors: &mut ErrorSink,
@@ -181,7 +186,14 @@ fn resolve_derived(
     let layout = match target {
         BuildTarget::Workers => WorkerLayout::for_project(project_root, overlay),
         _ => WorkerLayout::identity(),
-    };
+    }
+    // #3790: a deploy build records the environment's `trace_sample` of requests; `bynk dev`,
+    // which names no rate, records every request.
+    .with_trace_sample(
+        sample_traces
+            .then(|| bynk_project::trace_sample::sample_for(project_root, overlay, environment))
+            .flatten(),
+    );
     bynk_check::project_model::phase_resolve_derived(
         groups,
         kinds,
@@ -685,17 +697,10 @@ pub(super) fn run_checks(
     );
     let layout = resolve_derived(
         target,
-        (project_root, overlay),
+        (project_root, overlay, environment, sample_traces),
         (&groups, &kinds, &parsed),
         &mut unit_tables,
         &mut errors,
-    )
-    // #3790: a traced build records the environment's `trace_sample` of requests; `bynk dev`,
-    // which names no environment's rate, records every request.
-    .with_trace_sample(
-        sample_traces
-            .then(|| bynk_project::trace_sample::sample_for(project_root, overlay, environment))
-            .flatten(),
     );
     // #4045: `uses` views: selection, renames, aliases, qualified names, shared names.
     uses_view::phase_use_views(&unit_uses, &parsed, &groups, &mut unit_tables, &mut errors);
