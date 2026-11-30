@@ -1351,6 +1351,174 @@ suite demo {
         );
     }
 
+    const ANSWERS_UNIT: &str = "\
+context demo
+
+capability Mailer {
+  fn send(to: String) -> Effect[Bool]
+  fn notify(to: String, count: Int, urgent: Bool) -> Effect[()]
+}
+
+type Job = { id: String }
+
+service api from http {
+  on POST(\"/todos\") (body: String) -> Effect[HttpResult[String]] by v: Visitor given Mailer {
+    let sent <- Mailer.send(\"bob\")
+    if sent { Created(body) } else { BadRequest(\"no mail\") }
+  }
+
+  on GET(\"/ok\") () -> Effect[HttpResult[String]] by v: Visitor {
+    Ok(\"fine\")
+  }
+
+  on GET(\"/none\") () -> Effect[HttpResult[String]] by v: Visitor {
+    NoContent
+  }
+
+  on GET(\"/moved\") () -> Effect[HttpResult[String]] by v: Visitor {
+    Found(\"/elsewhere\")
+  }
+
+  on GET(\"/text\") () -> Effect[HttpResult[String]] by v: Visitor {
+    Raw(Bytes.fromUtf8(\"hi\\n\"), \"text/plain\")
+  }
+
+  on GET(\"/binary\") () -> Effect[HttpResult[String]] by v: Visitor {
+    match Bytes.fromHex(\"ff00\") {
+      Some(b) => Raw(b, \"application/octet-stream\")
+      None => NoContent
+    }
+  }
+
+  on GET(\"/stream\") () -> Effect[HttpResult[String]] by v: Visitor {
+    Streaming(Stream.of([\"a\", \"b\"]))
+  }
+
+  on GET(\"/teapot\") () -> Effect[HttpResult[String]] by v: Visitor given Mailer {
+    let _ <- Mailer.notify(\"amy\", 3, true)
+    TooManyRequests(\"slow down\")
+  }
+}
+
+service q from queue(\"jobs\") {
+  on message(job: Job) -> Effect[QueueResult] by Producer {
+    match job.id {
+      \"a\" => Ack
+      \"b\" => Retry(\"slow\")
+      _ => RetryAfter(\"later\", 5.seconds)
+    }
+  }
+}
+";
+
+    /// #3700: what a handler answers is reported as a value: `{variant, status, …}` with the
+    /// fields the variant carries, for each family of `HttpResult`, and for `QueueResult`.
+    #[test]
+    fn a_handlers_answer_is_reported_as_a_value() {
+        let root = project_with("answers", ANSWERS_UNIT);
+        let stubs = "stub Mailer.send(_) returns true\nstub Mailer.notify(_, _, _) returns ()\n";
+        let answer = |call: &str| {
+            let (v, ty) = value(eval(&root, &format!("{stubs}let r <- {call}\nr")));
+            (v, ty)
+        };
+        // A value: the payload is in its own wire shape.
+        let (v, ty) = answer("api.POST(\"/todos\", \"x\") by Visitor");
+        assert_eq!(
+            (v, ty.as_str()),
+            (
+                serde_json::json!({"variant": "Created", "status": 201, "payload": "x"}),
+                "HttpResult[String]"
+            )
+        );
+        assert_eq!(
+            answer("api.GET(\"/ok\") by Visitor").0,
+            serde_json::json!({"variant": "Ok", "status": 200, "payload": "fine"})
+        );
+        // No body at all.
+        assert_eq!(
+            answer("api.GET(\"/none\") by Visitor").0,
+            serde_json::json!({"variant": "NoContent", "status": 204})
+        );
+        // A message.
+        assert_eq!(
+            answer("api.GET(\"/teapot\") by Visitor").0,
+            serde_json::json!({"variant": "TooManyRequests", "status": 429, "message": "slow down"})
+        );
+        // A redirect carries where it goes.
+        assert_eq!(
+            answer("api.GET(\"/moved\") by Visitor").0,
+            serde_json::json!({"variant": "Found", "status": 302, "location": "/elsewhere"})
+        );
+        // A raw body is its text, or its bytes in base64 when they are not UTF-8.
+        assert_eq!(
+            answer("api.GET(\"/text\") by Visitor").0,
+            serde_json::json!({"variant": "Raw", "status": 200, "body": "hi\n", "contentType": "text/plain"})
+        );
+        assert_eq!(
+            answer("api.GET(\"/binary\") by Visitor").0,
+            serde_json::json!({"variant": "Raw", "status": 200, "bodyBase64": "/wA=", "contentType": "application/octet-stream"})
+        );
+        // A stream is never drained.
+        assert_eq!(
+            answer("api.GET(\"/stream\") by Visitor").0,
+            serde_json::json!({"variant": "Streaming", "status": 200, "stream": true})
+        );
+        // And a queue handler's verdict.
+        let verdict = |id: &str| {
+            value(eval(
+                &root,
+                &format!("let r <- q.message(Job {{ id: \"{id}\" }})\nr"),
+            ))
+            .0
+        };
+        assert_eq!(verdict("a"), serde_json::json!({"variant": "Ack"}));
+        assert_eq!(
+            verdict("b"),
+            serde_json::json!({"variant": "Retry", "reason": "slow"})
+        );
+        assert_eq!(
+            verdict("c"),
+            serde_json::json!({"variant": "RetryAfter", "reason": "later", "delay": 5000})
+        );
+    }
+
+    /// #3700: the same answers with `--suite`, whose stubs apply.
+    #[test]
+    fn a_handlers_answer_is_reported_with_a_suite() {
+        let root = project_with("answers_suite", ANSWERS_UNIT);
+        with_suite(
+            &root,
+            "suite demo {\n  stub Mailer.send(_) returns true\n\n  case \"one\" {\n    expect 1 == 1\n  }\n}\n",
+        );
+        let snippet = "let r <- api.POST(\"/todos\", \"x\") by Visitor\nr";
+        let report = report(&root, snippet, &["demo"]);
+        assert_eq!(
+            report["value"],
+            serde_json::json!({"variant": "Created", "status": 201, "payload": "x"}),
+            "{report}"
+        );
+    }
+
+    /// #3700: a trace of a capability's calls: none, several, and an operation with several
+    /// parameters, each a record of the operation's parameters.
+    #[test]
+    fn a_trace_reports_each_call_with_its_parameters() {
+        let root = project_with("trace_shapes", ANSWERS_UNIT);
+        let stubs = "stub Mailer.send(_) returns true\nstub Mailer.notify(_, _, _) returns ()\n";
+        let trace = |run: &str, tail: &str| value(eval(&root, &format!("{stubs}{run}{tail}"))).0;
+        assert_eq!(trace("", "trace(Mailer.send)"), serde_json::json!([]));
+        let twice = "let a <- api.POST(\"/todos\", \"x\") by Visitor\nlet b <- api.POST(\"/todos\", \"y\") by Visitor\n";
+        assert_eq!(
+            trace(twice, "trace(Mailer.send)"),
+            serde_json::json!([{"to": "bob"}, {"to": "bob"}])
+        );
+        let notify = "let a <- api.GET(\"/teapot\") by Visitor\n";
+        assert_eq!(
+            trace(notify, "trace(Mailer.notify)"),
+            serde_json::json!([{"to": "amy", "count": 3, "urgent": true}])
+        );
+    }
+
     /// The exit status says an expectation failed, though there is a value.
     #[test]
     fn a_failed_expectation_is_not_a_pass() {

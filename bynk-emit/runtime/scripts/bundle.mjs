@@ -137,6 +137,7 @@ const TEST_MODULES = [
   "asset_get",
   "case_timing",
   "clock",
+  "eval_value",
   "expectation",
   "history",
   "hmac_signer",

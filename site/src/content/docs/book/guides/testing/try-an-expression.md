@@ -197,6 +197,24 @@ apply. A suite whose own file doesn't compile is reported. Without `--suite`, th
 project's suites are left out of the build altogether, so a broken suite elsewhere
 doesn't stop you evaluating.
 
+### What a handler answers
+
+A snippet can drive a handler and end in its answer. `HttpResult`, which has no
+`Json.encode` shape of its own, is reported as its variant, its status and what the
+variant carries:
+
+```sh
+bynk eval --unit shop.orders --expr $'stub Mailer.send(_) returns true\nlet r <- api.POST("/orders", "x") by Visitor\nr'
+```
+
+```json
+{"value":{"variant":"Created","status":201,"payload":"x"},"type":"HttpResult[String]","diagnostics":[]}
+```
+
+A queue handler's `QueueResult` is `{"variant":"Ack"}` or `{"variant":"Retry","reason":"…"}`,
+and `trace(Mailer.send)` lists the calls the stub received, each a record of the operation's
+parameters. The [reference](/reference/tooling/bynk-cli/#bynk-eval) lists every shape.
+
 ### `expect` in a snippet
 
 A snippet may hold `expect` lines. One run reports the value and the outcome of

@@ -353,6 +353,14 @@ pub(super) fn emit_test_module(
     // helpers, or — if this module has none of those — the deps factory,
     // always last in that chain and so the guaranteed fallback).
     stmts.push(TestRuntimeModule::Expectation.splice());
+    // #3700: a `bynk eval` snippet's case reports a handler's answer.
+    if indices.iter().any(|&i| {
+        parsed[i]
+            .test()
+            .is_some_and(|t| t.cases.iter().any(|c| c.name == super::EVAL_CASE))
+    }) {
+        stmts.push(TestRuntimeModule::EvalValue.splice());
+    }
     // #1883, slice 3: the embedded files and `__bynkAssetGet`, for an asset
     // fetch in a case.
     if let Some(assets) = &asset_harness {
