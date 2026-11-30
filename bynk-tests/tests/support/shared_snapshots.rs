@@ -44,6 +44,14 @@
 //!   retries `NotFound` and nothing else, at most [`READ_RETRIES`] times, [`READ_RETRY_PAUSE`]
 //!   apart (about 100 ms in all, far longer than a replace). A snapshot that really is missing
 //!   still fails, after that wait. There is no retry on Unix.
+//!
+//! `NotFound` is the one error the retry covers because it is the one that was observed (the
+//! Windows leg of #4769, a reader finding the snapshot missing). Another transient error is
+//! possible in principle (a delete-pending name, or a filter driver, answering
+//! `PermissionDenied`, and the writer's own `rename` failing the same way while a reader has the
+//! destination open), but none has been seen, and retrying `PermissionDenied` would also delay
+//! a genuinely unreadable snapshot. If the Windows leg shows one, it is added here with its own
+//! evidence, not guessed at.
 
 // Each file that includes this module uses a part of it (see `it.rs` on `#[path]` helpers).
 #![allow(dead_code)]
@@ -73,12 +81,17 @@ const READ_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(5
 /// [`READ_RETRIES`] times (Windows only; see the module doc), any other error, and a snapshot
 /// still missing after the last retry, is returned as it is.
 pub fn read_snapshot(path: &Path) -> std::io::Result<String> {
-    let mut left = READ_RETRIES;
+    read_retrying(path, READ_RETRIES, READ_RETRY_PAUSE)
+}
+
+/// [`read_snapshot`] with its bound given, so a test can check the retry on every platform.
+fn read_retrying(path: &Path, retries: u32, pause: std::time::Duration) -> std::io::Result<String> {
+    let mut left = retries;
     loop {
         match fs::read_to_string(path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && left > 0 => {
                 left -= 1;
-                std::thread::sleep(READ_RETRY_PAUSE);
+                std::thread::sleep(pause);
             }
             other => return other,
         }
@@ -393,8 +406,9 @@ mod write_tests {
 
     /// Readers in parallel with repeated blesses never find a snapshot missing, and never read a
     /// partly written one. They read through `read_snapshot`, as the real readers do (#4769: on
-    /// Windows a read can fail with `NotFound` at the instant of a replace, which it retries). The old `write`, which deleted the tree and rewrote it, fails this
-    /// within its first few rewrites, so fifty are enough.
+    /// Windows a read can fail with `NotFound` at the instant of a replace, which it retries).
+    /// The old `write`, which deleted the tree and rewrote it, fails this within its first few
+    /// rewrites, so fifty are enough.
     #[test]
     fn a_bless_never_hides_a_snapshot_from_a_parallel_reader() {
         let root = scratch("race");
@@ -444,6 +458,33 @@ mod write_tests {
             let reads = reader.join().expect("a reader failed during the blesses");
             assert!(reads > 0, "a reader never ran");
         }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The retry itself, on every platform: a snapshot that appears while the read is retrying is
+    /// read, and one that appears after the last retry is not (#4769).
+    #[test]
+    fn a_notfound_that_clears_is_retried_to_success() {
+        let root = scratch("clears");
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("late.ts");
+        let pause = std::time::Duration::from_millis(5);
+        let writer = {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                fs::write(&path, "late\n").unwrap();
+            })
+        };
+        // Far more retries than the 30 ms the file takes to appear.
+        assert_eq!(read_retrying(&path, 200, pause).unwrap(), "late\n");
+        writer.join().unwrap();
+        // With no retries, a missing file is an error at once.
+        let gone = root.join("never.ts");
+        assert_eq!(
+            read_retrying(&gone, 0, pause).unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
