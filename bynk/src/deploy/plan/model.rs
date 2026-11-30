@@ -1038,7 +1038,7 @@ impl<'a> Plan<'a> {
     ) -> Self {
         for context in &mut self.contexts {
             if let Some(worker) = workers.iter().find(|name| {
-                crate::deploy::deployed_worker_name(&self.environment, name) == context.worker
+                crate::deploy::deployed_worker_name(self.environment, name) == context.worker
             }) {
                 context.size = Some(crate::bundle_size::measure(
                     project_root,
