@@ -40,6 +40,7 @@ mod control;
 mod expect;
 pub(super) mod expect_bindings;
 pub(super) mod expect_narrowing;
+pub(super) mod expect_soft;
 pub(super) mod expect_was;
 mod html_literal;
 mod ident;

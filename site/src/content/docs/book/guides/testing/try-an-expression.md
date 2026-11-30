@@ -197,6 +197,22 @@ apply. A suite whose own file doesn't compile is reported. Without `--suite`, th
 project's suites are left out of the build altogether, so a broken suite elsewhere
 doesn't stop you evaluating.
 
+### `expect` in a snippet
+
+A snippet may hold `expect` lines. One run reports the value and the outcome of
+every `expect`, each at its own line in the snippet, passed or failed:
+
+```sh
+bynk eval --unit shop.orders --expr $'let a = total(bulk(5), 10)\nexpect a == 1\nexpect a > 99999\nexpect a == 450\na'
+```
+
+```json
+{"value":450,"type":"Int","diagnostics":[],"expectations":[{"line":2,"col":1,"text":"expect a == 1","passed":false,"expected":"a == 1","actual":"450 == 1"},{"line":3,"col":1,"text":"expect a > 99999","passed":false,"expected":"a > 99999","actual":"450 > 99999"},{"line":4,"col":1,"text":"expect a == 450","passed":true}]}
+```
+
+A failed `expect` does not stop the snippet, as it stops a `case` under `bynk test`.
+The exit code is `1` when any of them failed, though the value is there.
+
 ## 6. Unsaved edits
 
 With `--sources-stdin`, the buffers on standard input win over the files on disk,

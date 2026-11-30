@@ -62,6 +62,9 @@ pub(crate) struct LowerCtx<'a> {
     /// #3981: whether a statement-form `expect … is P(x)` declares `x` for the statements after
     /// it: a case body, not a `property` body (mirrors the checker's `expect_is_bindings`).
     pub(crate) expect_is_bindings: bool,
+    /// #3776: a `bynk eval` snippet's `expect` records its outcome and goes on, instead of ending
+    /// the case at the first failure (`lower_stmt::soften_expect`).
+    pub(crate) soft_expect: bool,
     /// #3775, #4520: reads TypeScript has narrowed to a literal here (an earlier `expect`, or an
     /// enclosing `if` condition or literal `match` arm, scoped to it); a comparison of one is widened
     /// to its base type (`expect_narrowing::widen_narrowed`), so it is not TS2367.
@@ -193,6 +196,7 @@ impl<'a> LowerCtx<'a> {
             shadow_scopes: vec![HashMap::new()],
             scrutinee_frames: Vec::new(),
             expect_is_bindings: false,
+            soft_expect: false,
             narrowed_reads: HashSet::new(),
             harness_bound: HashSet::new(),
             is_receiver_temps: HashMap::new(),

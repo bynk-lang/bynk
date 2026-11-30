@@ -42,11 +42,14 @@ use bynk_syntax::ast::{
 use bynk_syntax::error::CompileError;
 use bynk_syntax::span::Span;
 
-use bynk_project::schema_registry::{
+pub use bynk_project::schema_registry::{
     AgentEntry, AgentShape, EventEntry, FieldShape, PathShape, SchemaRegistry, StoreShape,
 };
 
 use crate::symbols::UnitTable;
+
+/// #3794: the lock's types the editor's migration-step action reads, and its parser.
+pub use bynk_project::schema_registry::parse as parse_lock;
 
 /// Parse `bynk.schema.lock`'s content, diagnosing a corrupt file as
 /// `bynk.project.schema_registry_corrupt` rather than handing the caller a
@@ -562,7 +565,9 @@ fn non_additive_error(
 /// sorted by name (stored state is a JSON object, so order is invisible).
 /// Each type is rendered twice by `contract.rs`'s canonical walk (track
 /// §3.1, #2204 Decision A): structurally, and with refinements.
-fn agent_snapshot(
+/// The shapes the lock would record for `agent`'s `store` fields now, sorted by name (#3794: the
+/// editor's migration-step action compares them with a locked version).
+pub fn agent_snapshot(
     agent: &AgentDecl,
     types: &std::collections::HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
 ) -> Vec<StoreShape> {
