@@ -1,5 +1,5 @@
 ---
-level: patch
+level: minor
 changelog: `bynk eval --tier system` runs a snippet as a `system` case, so `Wire(…)` reaches a route's own HTTP boundary and reports its refusal (`400 RefinementViolation`) or the handler's answer (#3798)
 ---
 
