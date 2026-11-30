@@ -600,7 +600,7 @@ any other key as JSON.
 ## `bynk tail`
 
 ```text
-bynk tail [PATH] [--context NAME] [--env NAME] [-- <wrangler args>]
+bynk tail [PATH] [--context NAME] [--env NAME] [--format human|json] [-- <wrangler args>]
 ```
 
 Streams a deployed Worker's logs (`wrangler tail`) with stack frames rewritten
@@ -612,6 +612,7 @@ maps are available; nothing is deployed, provisioned or written to the lock.
 |---|---|---|
 | `--context NAME` | the only context | Which context's Worker to tail. Required when the project has several. |
 | `--env NAME` | `default` | Which `bynk deploy --env` environment's Worker to tail. |
+| `--format human\|json` | `human` | `human` keeps Wrangler's readable output. `json` makes Wrangler emit JSON and converts each invocation into line-delimited `tail_started`, `log` and `exception` events. |
 | `-- <wrangler args>` | — | Forwarded to `wrangler tail` (e.g. `-- --status error`). `--format pretty` is added unless you pass `--format`, because wrangler prints JSON when its output is piped. |
 
 Wrangler's pretty output may print an uncaught exception without its stack; the
@@ -619,6 +620,29 @@ frames that can be mapped are then those in a handler's own `console.*` output.
 A frame that names the deployed bundle rather than a module, or a module the
 build has no map for, is printed as wrangler gave it. The frames are mapped
 through the current checkout, so tail a Worker deployed from the same sources.
+
+Under `--format json`, stdout contains only one JSON object per line. A
+`tail_started` event names the tailed worker and context and reports
+`sampling_rate`, `status` and `method` passthrough filters. A `log` event
+carries the worker, context, outcome, request method, route and status, level,
+and text. An `exception` event carries the same request metadata plus the
+exception name, message and `.bynk`-mapped frames. Consumers should ignore
+unknown events and fields.
+
+Nothing from the request's headers or body is read. The `route` is the
+**declared route** the request's path matches (`/orders/:id`, `/files/*key`),
+the most specific when several match, so an id in the path never appears; a
+path no `from http` route declares is `(unmatched)`. A request that carries no
+route (a queue batch or a scheduled run) has a `null` `method` and `route`, and
+a response that never completed has a `null` `status`.
+
+The `context` of an event is the context the Worker runs. A Worker that hosts
+several contexts (a Worker group) has no single answer from Wrangler's output:
+a log line that carries a request trace (the `__bynk_trace:` line a Worker built
+with request tracing prints, see [Request traces](#request-traces)) names its
+own member context, and any other event is named after the Worker
+(`shop-orders` is `shop.orders`), which may not be the member that handled the
+request. Pass `--context NAME` to name the member you are tailing.
 
 ## `bynk deploy`
 
@@ -1399,8 +1423,9 @@ bynk test --suite commerce.money --case "accepts positive"   # that case, only i
 - **A value that selects nothing fails the run.** Each value is judged on its
   own, so `--case a --case typo` fails although `a` matches. The run prints its
   usual output first, then names each unmatched value on stderr
-  (`bynk test: no case matched --case "typo"`, `no suite named --suite "x"`) and
-  exits non-zero. Before this, a filter that matched nothing passed with
+  (`bynk test: error: no case matched --case "typo"`,
+  `bynk test: error: no suite named --suite "x"`; each is labelled `error:` and
+  coloured as one) and exits non-zero. Before this, a filter that matched nothing passed with
   `0 passed, 0 failed`.
 - `--inspect`, `--coverage` and `--against` (`--against dev` included) honour the
   selection. `--no-run` discovery lists every case regardless. Under

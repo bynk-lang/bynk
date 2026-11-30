@@ -1645,6 +1645,7 @@ fn run_aliased(
         mut out: impl Write,
         report: Option<&mut Option<crate::snapshots::Report>>,
         colour: bool,
+        stderr: bool,
     ) {
         let mut report = report;
         let mut lines = crate::colour::TestLines::default();
@@ -1657,6 +1658,9 @@ fn run_aliased(
                 Ok(_) => {}
             }
             let line = String::from_utf8_lossy(&buffer);
+            if stderr && crate::colour::eprint_unmatched_filter(&line) {
+                continue;
+            }
             // #2842: the runner's snapshot report is for the driver, not the terminal.
             if let Some(found) = report.as_deref_mut()
                 && let Some(parsed) = crate::snapshots::Report::from_marked_line(&line)
@@ -1684,7 +1688,14 @@ fn run_aliased(
     let err_aliases = aliases.to_vec();
     let errors = std::thread::spawn(move || {
         if let Some(pipe) = stderr_pipe {
-            forward(pipe, &err_aliases, std::io::stderr().lock(), None, false);
+            forward(
+                pipe,
+                &err_aliases,
+                std::io::stderr().lock(),
+                None,
+                false,
+                true,
+            );
         }
     });
     let mut report = None;
@@ -1695,6 +1706,7 @@ fn run_aliased(
             std::io::stdout().lock(),
             Some(&mut report),
             colour,
+            false,
         );
     }
     let status = child.wait()?;
