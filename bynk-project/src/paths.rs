@@ -174,6 +174,9 @@ pub enum ProjectPathsError {
     /// #3883: a `[deploy.email."<address>"]` entry that is not well formed. An empty
     /// `address` names the table itself.
     BadEmailDeploy { address: String, reason: String },
+    /// #3790: a `[deploy.environments.<env>]` entry that is not well formed. An empty
+    /// `environment` names the table itself.
+    BadDeployEnvironment { environment: String, reason: String },
     /// #3562: a `[deploy.workers.<key>]` group that is not well formed, or
     /// that breaks a rule across groups. The reason may lead with the
     /// `bynk.deploy.*` code it is.
@@ -262,7 +265,14 @@ pub const MANIFEST_TABLES: &[(&str, &[&str])] = &[
     ),
     (
         "deploy",
-        &["hyperdrive", "vectorize", "containers", "workers", "email"],
+        &[
+            "hyperdrive",
+            "vectorize",
+            "containers",
+            "workers",
+            "email",
+            "environments",
+        ],
     ),
     (
         "dev",
@@ -468,6 +478,18 @@ impl std::fmt::Display for ProjectPathsError {
             ProjectPathsError::BadEmailDeploy { address, reason } => {
                 write!(f, "`[deploy.email.\"{address}\"]` {reason}")
             }
+            ProjectPathsError::BadDeployEnvironment {
+                environment,
+                reason,
+            } if environment.is_empty() => {
+                write!(f, "`[deploy.environments]` {reason}")
+            }
+            ProjectPathsError::BadDeployEnvironment {
+                environment,
+                reason,
+            } => {
+                write!(f, "`[deploy.environments.{environment}]` {reason}")
+            }
             ProjectPathsError::BadWorkers { reason } => write!(f, "`[workers]` {reason}"),
             ProjectPathsError::BadVars { reason } => write!(f, "{reason}"),
             ProjectPathsError::BadObservability { reason } => {
@@ -670,6 +692,7 @@ pub fn check_manifest_str(content: &str) -> Result<(), ProjectPathsError> {
                 drop(crate::hyperdrive::deploy_hyperdrive_from(entries)?);
                 drop(crate::vectorize::deploy_vectorize_from(entries)?);
                 drop(crate::email_deploy::deploy_email_from(entries)?);
+                drop(crate::trace_sample::deploy_trace_sample_from(entries)?);
                 drop(crate::containers::deploy_containers_from(entries)?);
                 drop(crate::worker_groups::deploy_workers_from(entries)?);
             }

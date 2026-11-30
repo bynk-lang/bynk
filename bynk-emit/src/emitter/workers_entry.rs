@@ -101,7 +101,7 @@ fn fault_handler(context: &str, trace: bool) -> Vec<TsStmt> {
 /// prints one `__bynk_trace:` line as the response is ready. Returns `fetch`'s
 /// new body.
 fn traced_fetch(
-    context: &str,
+    (context, trace_sample): (&str, Option<u32>),
     header_decls: &mut Vec<TsStmt>,
     fetch_params: &[TsParam],
     fetch_return: &Option<TsType>,
@@ -119,16 +119,19 @@ fn traced_fetch(
         },
         None,
     ));
-    vec![return_(Some(call(
-        ident("__traceFetch"),
-        vec![
-            str_lit(context.to_string()),
-            ident("__bynkTracedFetch"),
-            ident("request"),
-            ident("env"),
-            ident("ctx"),
-        ],
-    )))]
+    let mut args = vec![
+        str_lit(context.to_string()),
+        ident("__bynkTracedFetch"),
+        ident("request"),
+        ident("env"),
+        ident("ctx"),
+    ];
+    // #3790: a deployed Worker records a sample of its requests, the rate in parts per million; `bynk dev`
+    // (no rate) records every one, as it always has.
+    if let Some(ppm) = trace_sample {
+        args.push(crate::ts_build::num_lit(ppm));
+    }
+    vec![return_(Some(call(ident("__traceFetch"), args)))]
 }
 
 /// #3386: the cookie a route's `SignedCookie` seam reads, if it has one.
@@ -254,7 +257,10 @@ pub fn emit_worker_entry(
     // wire kind rather than falling through to `string`.
     visible_types: &std::collections::HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
     // #3580: wrap `fetch` in the request recorder (`bynk dev --trace-events` only); #3898: each subscriber's event owner.
-    (trace, event_owners): (bool, &std::collections::BTreeMap<String, String>),
+    ((trace, trace_sample), event_owners): (
+        (bool, Option<u32>),
+        &std::collections::BTreeMap<String, String>,
+    ),
     // #3581: the dev inspect route's agent classes (else empty), and if this member lists them.
     inspect: (&[String], bool),
     // #3927 (§12): the inline scripts and styles of this context's pages, for `csp: computed`.
@@ -631,7 +637,7 @@ pub fn emit_worker_entry(
     };
     let fetch_body = if trace {
         traced_fetch(
-            context,
+            (context, trace_sample),
             &mut header_decls,
             &fetch_params,
             &fetch_return,

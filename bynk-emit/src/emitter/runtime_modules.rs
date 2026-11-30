@@ -330,6 +330,7 @@ pub(crate) const RUNTIME_EXPORTS: &[(&str, &str)] = &[
     ("TRACE_PARENT_HEADER", "trace"),
     ("TRACE_PREFIX", "trace"),
     ("TRACE_REQUEST_HEADER", "trace"),
+    ("TRACE_SAMPLE_ALWAYS", "trace"),
     ("TRACE_STEP_LIMIT", "trace"),
     ("TestConnection", "connection"),
     ("TestWebSocket", "testing/websocket"),

@@ -507,7 +507,7 @@ pub(super) fn run_checks(
     // `bynk-emit` disk-free (and so path-blind) for this file.
     // The project's directory, and the environment whose `bynk.toml` values the
     // build resolves `env(…)` constants from (#3941).
-    (project_root, environment): (&Path, &str),
+    (project_root, environment, sample_traces): (&Path, &str, bool),
     // #1883, slice 1b: the listed `assets/` folder
     // (`CompileOptions::asset_files`). `None` when no filesystem was
     // consulted: a check then skips the existence check, a build treats it as
@@ -689,6 +689,13 @@ pub(super) fn run_checks(
         (&groups, &kinds, &parsed),
         &mut unit_tables,
         &mut errors,
+    )
+    // #3790: a traced build records the environment's `trace_sample` of requests; `bynk dev`,
+    // which names no environment's rate, records every request.
+    .with_trace_sample(
+        sample_traces
+            .then(|| bynk_project::trace_sample::sample_for(project_root, overlay, environment))
+            .flatten(),
     );
     // #4045: `uses` views: selection, renames, aliases, qualified names, shared names.
     uses_view::phase_use_views(&unit_uses, &parsed, &groups, &mut unit_tables, &mut errors);

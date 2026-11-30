@@ -53,6 +53,7 @@ pub mod roots;
 pub mod schema_registry;
 pub mod session_agents;
 pub mod snapshots;
+pub mod trace_sample;
 pub mod vars;
 pub mod vectorize;
 pub mod worker_groups;

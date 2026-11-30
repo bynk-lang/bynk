@@ -50,6 +50,9 @@ pub struct Build {
     no_install: bool,
     /// #3580: record per-request traces (`bynk dev --trace-events`).
     trace_requests: bool,
+    /// #3790: a deploy build records the sample of requests its environment's `trace_sample`
+    /// names, and none without one.
+    sampled_traces: bool,
     /// #3581: record agent instances and answer the inspect route (`bynk dev`).
     inspect_agents: bool,
     /// #3565: the phase variants of the agent moves `bynk deploy` applies.
@@ -67,6 +70,7 @@ impl Build {
             dry_run,
             no_install: false,
             trace_requests: false,
+            sampled_traces: false,
             inspect_agents: false,
             moves: Default::default(),
             manifest: None,
@@ -95,6 +99,15 @@ impl Build {
 
     /// `bynk dev --trace-events` (#3580): build the Workers with per-request
     /// trace recording, and the compatibility flag its request scope needs.
+    /// #3790: build for `bynk deploy`: record a sample of requests where the environment's
+    /// `[deploy.environments.<env>] trace_sample` asks, and build exactly as before otherwise.
+    pub fn sampled_traces(self) -> Self {
+        Build {
+            sampled_traces: true,
+            ..self
+        }
+    }
+
     pub fn trace_requests(self, trace_requests: bool) -> Self {
         Build {
             trace_requests,
@@ -148,6 +161,30 @@ fn with_trace(
         flags.push("nodejs_als".to_string());
     }
     options.compatibility_flags(flags).trace_requests(true)
+}
+
+/// #3790: whether a deploy `build` records a sample of requests: its environment names a
+/// `trace_sample` above zero. Without one the Worker is built exactly as before.
+fn records_sample(build: &Build, project_root: &Path) -> bool {
+    build.sampled_traces
+        && bynk_project::trace_sample::sample_for(
+            project_root,
+            &manifest_overlay(project_root, build.manifest.as_deref()),
+            &build.environment,
+        )
+        .is_some()
+}
+
+/// The overlay that has the build read `manifest` as `project_root`'s `bynk.toml`: empty without one.
+fn manifest_overlay(
+    project_root: &Path,
+    manifest: Option<&str>,
+) -> std::collections::HashMap<std::path::PathBuf, String> {
+    manifest
+        .map(|text| {
+            std::collections::HashMap::from([(project_root.join("bynk.toml"), text.to_string())])
+        })
+        .unwrap_or_default()
 }
 
 /// #4671: `options` reading `manifest` as `bynk.toml`, through the sources overlay every manifest
@@ -217,7 +254,10 @@ pub fn compile_built(
         }
     };
     let options = with_manifest(options, project_root, build.manifest.as_deref());
-    let options = with_trace(options, build.trace_requests).inspect_agents(build.inspect_agents);
+    let sampled = records_sample(&build, project_root);
+    let options = with_trace(options, build.trace_requests || sampled)
+        .sample_traces(sampled)
+        .inspect_agents(build.inspect_agents);
     let output = match bynk_driver::project::compile_project(&options) {
         Ok(out) => out,
         Err(failure) => {
@@ -446,5 +486,46 @@ mod trace_flag_tests {
     #[test]
     fn an_untraced_build_is_untouched() {
         assert!(flags(&[], false).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod sampled_trace_tests {
+    use super::{Build, records_sample};
+
+    fn deploy(environment: &str, manifest: &str) -> bool {
+        let build = Build::new(true, false)
+            .environment(environment)
+            .sampled_traces()
+            .manifest(Some(manifest.to_string()));
+        records_sample(&build, std::path::Path::new("/nowhere"))
+    }
+
+    const STAGING: &str =
+        "[project]\nname = \"shop\"\n[deploy.environments.staging]\ntrace_sample = 0.01\n";
+
+    /// #3790 (a): a deploy build records requests only for an environment that names a rate
+    /// above zero; every other build is the Worker built as before.
+    #[test]
+    fn only_an_environment_with_a_rate_records_a_sample() {
+        assert!(deploy("staging", STAGING));
+        assert!(!deploy("prod", STAGING), "another environment");
+        assert!(!deploy("default", STAGING), "the default environment");
+        assert!(
+            !deploy("staging", "[project]\nname = \"shop\"\n"),
+            "no entry"
+        );
+        assert!(!deploy(
+            "staging",
+            "[project]\nname = \"shop\"\n[deploy.environments.staging]\ntrace_sample = 0\n"
+        ));
+    }
+
+    #[test]
+    fn a_build_that_is_not_a_deploy_build_never_samples() {
+        let build = Build::new(true, false)
+            .environment("staging")
+            .manifest(Some(STAGING.to_string()));
+        assert!(!records_sample(&build, std::path::Path::new("/nowhere")));
     }
 }

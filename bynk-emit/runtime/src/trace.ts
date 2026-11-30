@@ -176,9 +176,19 @@ export function traceFault(error: unknown): void {
   if (record !== undefined) traceFaultOn(record, error);
 }
 
+/** `sample` is in parts per million: `1_000_000` records every request. */
+export const TRACE_SAMPLE_ALWAYS = 1_000_000;
+
 /**
  * Serve one request under a record and print it as a `__bynk_trace:` line when
  * the response is ready. A rejection from `inner` is recorded and rethrown.
+ *
+ * #3790: a deployed Worker passes `sample` (parts per million), and a request
+ * is recorded only when it is drawn, or when it is an internal call from a
+ * Worker that recorded its own request (the callee joins its caller's trace via
+ * the parent header, so a sampled call tree is whole). An unsampled request is
+ * `inner` itself: the work added is the draw and a branch. Without `sample`
+ * (`bynk dev --trace-events`) every request is recorded.
  */
 export async function traceFetch<E, C>(
   context: string,
@@ -186,12 +196,20 @@ export async function traceFetch<E, C>(
   request: Request,
   env: E,
   ctx: C,
+  sample?: number,
 ): Promise<Response> {
-  const als = requestScope();
   const url = new globalThis.URL(request.url);
   // The ids ride only on an internal call between Workers, so a request from
   // outside cannot choose its own id or claim a parent.
   const internal = url.pathname.startsWith("/_bynk/call/");
+  if (
+    sample !== undefined &&
+    !(internal && request.headers.get(TRACE_PARENT_HEADER) !== null) &&
+    !(globalThis.Math.random() * TRACE_SAMPLE_ALWAYS < sample)
+  ) {
+    return inner(request, env, ctx);
+  }
+  const als = requestScope();
   const started = now();
   const record: TraceRecord = {
     id: (internal ? request.headers.get(TRACE_REQUEST_HEADER) : null) ?? globalThis.crypto.randomUUID(),
