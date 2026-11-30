@@ -109,10 +109,11 @@ fn run() -> ExitCode {
         Command::Tail {
             path,
             lock,
+            format,
             context,
             env,
             wrangler_args,
-        } => run_tail_command(path, lock, context, env, wrangler_args),
+        } => run_tail_command(path, lock, format, context, env, wrangler_args),
         command @ Command::Deploy { .. } => run_deploy_command(command),
         Command::New { path, name } => new::run(&NewOptions { path, name }),
         Command::Check {
@@ -1074,6 +1075,7 @@ fn run_dev(path: PathBuf, opts: DevOptions) -> ExitCode {
 fn run_tail_command(
     path: PathBuf,
     lock: bynk::cli::LockArgs,
+    format: bynk::cli::TailFormatArg,
     context: Option<String>,
     env: String,
     wrangler_args: Vec<String>,
@@ -1084,6 +1086,10 @@ fn run_tail_command(
     let opts = bynk::tail::TailOptions {
         context,
         environment: env,
+        format: match format {
+            bynk::cli::TailFormatArg::Human => bynk::tail::TailFormat::Human,
+            bynk::cli::TailFormatArg::Json => bynk::tail::TailFormat::Json,
+        },
         wrangler_args,
     };
     run_tail(path, opts)
