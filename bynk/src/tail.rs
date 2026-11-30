@@ -174,7 +174,85 @@ fn resolved_context(
     }
 }
 
-fn request_parts(raw: &serde_json::Value) -> (Option<String>, Option<String>, Option<u16>) {
+/// The `from http` routes the project declares, as `(METHOD, pattern)` (`/orders/:id`,
+/// `/files/*key`): what a request's path is reported as, so an id never reaches the output.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RouteShapes(Vec<(String, String)>);
+
+/// What a request that matches no declared route is reported as (never its raw path).
+const UNMATCHED_ROUTE: &str = "(unmatched)";
+
+impl RouteShapes {
+    /// The routes of the project at `root`, read from the same analysis `bynk openapi` uses
+    /// (keys are `<context> <service> <METHOD> <path>`).
+    pub(crate) fn of_project(root: &Path) -> Self {
+        Self::from_keys(
+            crate::openapi::declared_statuses(root)
+                .keys()
+                .map(String::as_str),
+        )
+    }
+
+    fn from_keys<'k>(keys: impl Iterator<Item = &'k str>) -> Self {
+        let mut routes: Vec<(String, String)> = keys
+            .filter_map(|key| {
+                let mut words = key.rsplitn(3, ' ');
+                let path = words.next()?;
+                let method = words.next()?;
+                Some((method.to_string(), path.to_string()))
+            })
+            .collect();
+        routes.sort();
+        routes.dedup();
+        RouteShapes(routes)
+    }
+
+    /// The declared pattern `method` `path` matches, the most specific when several do (static
+    /// segments before `:param` before `*rest`), else [`UNMATCHED_ROUTE`].
+    fn shape(&self, method: &str, path: &str) -> String {
+        let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+        let mut best: Option<(Vec<u8>, &str)> = None;
+        for (m, pattern) in &self.0 {
+            if !m.eq_ignore_ascii_case(method) {
+                continue;
+            }
+            let Some(rank) = match_rank(pattern, &segments) else {
+                continue;
+            };
+            if best.as_ref().is_none_or(|(r, _)| rank > *r) {
+                best = Some((rank, pattern));
+            }
+        }
+        best.map_or_else(|| UNMATCHED_ROUTE.to_string(), |(_, p)| p.to_string())
+    }
+}
+
+/// Whether `pattern` matches `segments`; the rank orders matches (a static segment 2, a `:param`
+/// 1, a `*rest` 0, compared segment by segment).
+fn match_rank(pattern: &str, segments: &[&str]) -> Option<Vec<u8>> {
+    let mut rank = Vec::new();
+    let mut rest = segments.iter();
+    for pat in pattern.trim_start_matches('/').split('/') {
+        if pat.starts_with('*') {
+            rank.push(0);
+            return Some(rank);
+        }
+        let seg = rest.next()?;
+        if pat.starts_with(':') {
+            rank.push(1);
+        } else if pat == *seg {
+            rank.push(2);
+        } else {
+            return None;
+        }
+    }
+    rest.next().is_none().then_some(rank)
+}
+
+fn request_parts(
+    raw: &serde_json::Value,
+    routes: &RouteShapes,
+) -> (Option<String>, Option<String>, Option<u16>) {
     let event = raw.get("event");
     let request = event
         .and_then(|e| e.get("request"))
@@ -184,7 +262,7 @@ fn request_parts(raw: &serde_json::Value) -> (Option<String>, Option<String>, Op
         .and_then(|v| v.as_str())
         .map(str::to_string);
     let url = request.and_then(|r| r.get("url")).and_then(|v| v.as_str());
-    let route = url.map(|url| {
+    let path = url.map(|url| {
         let rest = url
             .split_once("://")
             .map_or(url, |(_, rest)| rest)
@@ -194,6 +272,10 @@ fn request_parts(raw: &serde_json::Value) -> (Option<String>, Option<String>, Op
             });
         format!("/{rest}")
     });
+    let route = match (&method, path) {
+        (Some(method), Some(path)) => Some(routes.shape(method, &path)),
+        _ => None,
+    };
     let status = raw
         .get("status")
         .and_then(|v| v.as_u64())
@@ -233,6 +315,7 @@ fn parse_tail_json(
     worker: &str,
     fallback_context: &str,
     rewriter: &Rewriter,
+    routes: &RouteShapes,
 ) -> Vec<TailEvent> {
     let Ok(raw) = serde_json::from_str::<serde_json::Value>(line) else {
         return Vec::new();
@@ -241,7 +324,7 @@ fn parse_tail_json(
         .get("outcome")
         .and_then(|v| v.as_str())
         .map(str::to_string);
-    let (method, route, status) = request_parts(&raw);
+    let (method, route, status) = request_parts(&raw, routes);
     let mut events = Vec::new();
 
     if let Some(logs) = raw.get("logs").and_then(|v| v.as_array()) {
@@ -375,6 +458,12 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     );
 
     let rewriter = Arc::new(Rewriter::new(&build_dir));
+    // Only the JSON output reports routes, so only it pays for the analysis.
+    let routes = Arc::new(if opts.format == TailFormat::Json {
+        RouteShapes::of_project(project_root)
+    } else {
+        RouteShapes::default()
+    });
     let classifier = Arc::new(Mutex::new(Classifier::default()));
     let context = resolved_context(&worker, opts.context.as_deref(), &build_dir);
     if opts.format == TailFormat::Json {
@@ -388,12 +477,13 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
     }
     let mut pumps = Vec::new();
     if let Some(out) = child.stdout.take() {
-        let (rw, cl, w, ctx, format) = (
+        let (rw, cl, w, ctx, format, routes) = (
             rewriter.clone(),
             classifier.clone(),
             worker.clone(),
             context.clone(),
             opts.format,
+            routes.clone(),
         );
         pumps.push(std::thread::spawn(move || {
             use std::io::Write;
@@ -407,7 +497,7 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
                         Ok(0) | Err(_) => break,
                         Ok(_) => {}
                     }
-                    for event in parse_tail_json(line.trim(), &w, &ctx, &rw) {
+                    for event in parse_tail_json(line.trim(), &w, &ctx, &rw, &routes) {
                         let mut out = std::io::stdout().lock();
                         let _ = writeln!(out, "{}", tail_event_line(&event));
                         let _ = out.flush();
@@ -525,29 +615,137 @@ mod tests {
         assert_eq!(passthrough_values(&args, "--method"), ["POST"]);
     }
 
-    #[test]
-    fn wrangler_json_becomes_log_and_exception_events() {
-        let dir = std::env::temp_dir().join(format!("bynk-tail-json-{}", std::process::id()));
-        let worker = dir.join("workers").join("shop");
-        std::fs::create_dir_all(&worker).unwrap();
+    /// `fixtures/wrangler_tail.jsonl`: `wrangler tail --format json` lines, one per tail message.
+    /// There is no live capture; the shapes come from (#3788):
+    /// - `@cloudflare/workers-types` 5.20261129.1, `TraceItem` (`outcome`, `eventTimestamp`,
+    ///   `scriptName`, `logs: TraceLog[]` with `level` and an array `message`,
+    ///   `exceptions: TraceException[]` with `name`, `message`, `stack`), and
+    ///   `TraceItemFetchEventInfo` (`request.url/method/headers/cf`, an optional `response.status`),
+    ///   `TraceItemQueueEventInfo` (`queue`, `batchSize`);
+    /// - wrangler 4.169.1 `src/tail/printing.ts`: `jsonPrintLogs` prints each message as it
+    ///   arrived, `prettyPrintLogs` reads `event.request`, `logs[].message` (an array) and
+    ///   `exceptions[].name/message/stack`; the tail-info message `{type: "overload", message}`;
+    ///   `outcome` values `ok`, `exception`, `exceededCpu`, `unknown` (`prettifyOutcome`).
+    const WRANGLER_TAIL: &str = include_str!("fixtures/wrangler_tail.jsonl");
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("bynk-tail-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("workers").join("shop-orders")).unwrap();
+        dir
+    }
+
+    fn shapes() -> RouteShapes {
+        RouteShapes::from_keys(
+            [
+                "shop.orders Orders POST /orders/:id",
+                "shop.orders Orders GET /orders/:id",
+                "shop.orders Orders GET /orders/recent",
+                "shop.orders Orders GET /files/*key",
+            ]
+            .into_iter(),
+        )
+    }
+
+    fn fixture_events(dir: &std::path::Path, context: &str) -> Vec<Vec<TailEvent>> {
         std::fs::write(
-            worker.join("handlers.ts.map"),
+            dir.join("workers/shop-orders/handlers.ts.map"),
             r#"{"version":3,"file":"h.ts","sources":["/p/src/a.bynk"],"mappings":";AASA"}"#,
         )
         .unwrap();
-        let rewriter = Rewriter::new(&dir);
-        let raw = r#"{"outcome":"exception","event":{"request":{"url":"https://example.com/orders?private=1","method":"POST"},"response":{"status":500}},"logs":[{"message":["saved"],"level":"log"}],"exceptions":[{"name":"Error","message":"boom","stack":"Error: boom\n    at http_GET (handlers.ts:2:1)"}]}"#;
-        let events = parse_tail_json(raw, "shop", "shop", &rewriter);
+        let rewriter = Rewriter::new(dir);
+        WRANGLER_TAIL
+            .lines()
+            .map(|line| parse_tail_json(line, "shop-orders", context, &rewriter, &shapes()))
+            .collect()
+    }
+
+    #[test]
+    fn recorded_wrangler_json_becomes_log_and_exception_events() {
+        let dir = scratch("fixture");
+        let events = fixture_events(&dir, "shop.orders");
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(events.len(), 2);
+        let lines = |i: usize| events[i].iter().map(tail_event_line).collect::<Vec<_>>();
+        // A thrown handler: two logs, then the exception whose top frame is the `.bynk` line;
+        // the query and the id never appear, only the declared pattern.
         assert_eq!(
-            tail_event_line(&events[0]),
-            r#"{"event":"log","worker":"shop","context":"shop","outcome":"exception","method":"POST","route":"/orders","status":500,"level":"info","text":"saved"}"#
+            lines(0),
+            [
+                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"level":"info","text":"saved"}"#,
+                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"level":"error","text":"failed {\"id\":42}"}"#,
+                r#"{"event":"exception","worker":"shop-orders","context":"shop.orders","outcome":"exception","method":"POST","route":"/orders/:id","status":500,"name":"Error","message":"boom","frames":["at http_POST (/p/src/a.bynk:10:1)","at index.js:9:9"]}"#,
+            ]
         );
+        // `exceededCpu` with no response: a log without a status.
         assert_eq!(
-            tail_event_line(&events[1]),
-            r#"{"event":"exception","worker":"shop","context":"shop","outcome":"exception","method":"POST","route":"/orders","status":500,"name":"Error","message":"boom","frames":["at http_GET (/p/src/a.bynk:10:1)"]}"#
+            lines(1),
+            [
+                r#"{"event":"log","worker":"shop-orders","context":"shop.orders","outcome":"exceededCpu","method":"GET","route":"/orders/:id","status":null,"level":"warn","text":"slow"}"#
+            ]
         );
+        // A path no route declares is a fixed placeholder, never the raw path.
+        let unmatched = &lines(2)[0];
+        assert!(
+            unmatched.contains(r#""route":"(unmatched)""#),
+            "{unmatched}"
+        );
+        assert!(!unmatched.contains("abc123"), "{unmatched}");
+        // A queue event has no request, so no method or route.
+        let queue = &lines(3)[0];
+        assert!(queue.contains(r#""method":null,"route":null"#), "{queue}");
+        // A tail-info message carries nothing to report.
+        assert!(events[4].is_empty());
+    }
+
+    #[test]
+    fn a_trace_marker_names_the_member_context_of_a_group() {
+        let dir = scratch("group-marker");
+        let events = fixture_events(&dir, "shop.orders");
+        let _ = std::fs::remove_dir_all(&dir);
+        let TailEvent::Log { context, .. } = &events[2][0] else {
+            panic!("a log event");
+        };
+        assert_eq!(context, "shop.billing", "the marker names the member");
+        let TailEvent::Log { context, .. } = &events[0][0] else {
+            panic!("a log event");
+        };
+        assert_eq!(context, "shop.orders", "no marker keeps the run's context");
+    }
+
+    #[test]
+    fn without_a_requested_context_a_group_is_named_by_its_worker() {
+        let dir = scratch("group-context");
+        let worker = dir.join("workers").join("shop-orders");
+        std::fs::write(
+            worker.join(bynk_emit::INSPECT_MEMBERS_FILE),
+            r#"{"members":[{"context":"shop.orders","classes":["Cart"]},{"context":"shop.billing","classes":["Ledger"]}]}"#,
+        )
+        .unwrap();
+        // Two members and no `--context`: the Worker's own name, not one member's.
+        assert_eq!(resolved_context("shop-orders", None, &dir), "shop.orders");
+        std::fs::write(
+            worker.join(bynk_emit::INSPECT_MEMBERS_FILE),
+            r#"{"members":[{"context":"shop.billing","classes":["Ledger"]}]}"#,
+        )
+        .unwrap();
+        // A lone member names the context; a requested one always wins.
+        assert_eq!(resolved_context("shop-orders", None, &dir), "shop.billing");
+        assert_eq!(
+            resolved_context("shop-orders", Some("shop-orders"), &dir),
+            "shop.orders"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_route_is_reported_as_its_most_specific_declared_pattern() {
+        let routes = shapes();
+        assert_eq!(routes.shape("GET", "/orders/recent"), "/orders/recent");
+        assert_eq!(routes.shape("get", "/orders/9"), "/orders/:id");
+        assert_eq!(routes.shape("GET", "/files/a/b/c"), "/files/*key");
+        assert_eq!(routes.shape("GET", "/files"), "/files/*key");
+        assert_eq!(routes.shape("DELETE", "/orders/9"), UNMATCHED_ROUTE);
+        assert_eq!(routes.shape("GET", "/orders/9/extra"), UNMATCHED_ROUTE);
     }
 
     #[test]

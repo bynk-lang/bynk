@@ -629,6 +629,21 @@ and text. An `exception` event carries the same request metadata plus the
 exception name, message and `.bynk`-mapped frames. Consumers should ignore
 unknown events and fields.
 
+Nothing from the request's headers or body is read. The `route` is the
+**declared route** the request's path matches (`/orders/:id`, `/files/*key`),
+the most specific when several match, so an id in the path never appears; a
+path no `from http` route declares is `(unmatched)`. A request that carries no
+route (a queue batch or a scheduled run) has a `null` `method` and `route`, and
+a response that never completed has a `null` `status`.
+
+The `context` of an event is the context the Worker runs. A Worker that hosts
+several contexts (a Worker group) has no single answer from Wrangler's output:
+a log line that carries a request trace (the `__bynk_trace:` line a Worker built
+with request tracing prints, see [Request traces](#request-traces)) names its
+own member context, and any other event is named after the Worker
+(`shop-orders` is `shop.orders`), which may not be the member that handled the
+request. Pass `--context NAME` to name the member you are tailing.
+
 ## `bynk deploy`
 
 Provision the Cloudflare resources each context declares — KV namespaces, queues,
