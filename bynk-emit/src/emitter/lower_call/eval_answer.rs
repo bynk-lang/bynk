@@ -28,8 +28,9 @@ fn row(variant: &HttpVariant) -> TsExpr {
 /// handler's answer. `value` is the tail, lowered.
 pub(super) fn answer(pre: &mut Pre, tail: &Expr, ty: TyId, cx: &mut LowerCtx) -> Option<TsExpr> {
     let tys = cx.ty_render();
-    let (table, payload) = match &*tys.get(ty) {
-        Ty::HttpResult(value, _) => {
+    let answer_ty = tys.get(ty);
+    let (table, payload) = if let Ty::HttpResult(value, _) = &*answer_ty {
+        {
             let table = TsExpr::object(
                 HTTP_VARIANTS
                     .iter()
@@ -49,10 +50,12 @@ pub(super) fn answer(pre: &mut Pre, tail: &Expr, ty: TyId, cx: &mut LowerCtx) ->
             });
             (table, payload)
         }
+    } else if matches!(&*answer_ty, Ty::QueueResult) {
         // `QueueResult` carries no payload, and is not in the table: each of its variants is
         // reported with the fields it has.
-        Ty::QueueResult => (TsExpr::object(Vec::new()), None),
-        _ => return None,
+        (TsExpr::object(Vec::new()), None)
+    } else {
+        return None;
     };
     let value = pre.lower_node(tail, cx);
     Some(call(
