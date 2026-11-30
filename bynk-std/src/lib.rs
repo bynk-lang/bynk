@@ -176,7 +176,7 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
     // measurements ran.
     FirstPartyNpm {
         package: "@electric-sql/pglite",
-        version: "0.5.16",
+        version: "0.6.0",
         runtime_module: "testing/pglite",
         reached_by: Reach::TestPostgresDouble,
     },

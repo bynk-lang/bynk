@@ -1954,7 +1954,7 @@ what a single connection cannot make happen:
 - **`PgSerialization` (SQLSTATE `40001`) cannot arise.** It needs two concurrent
   transactions, and the double has one session. Stub the operation to test a retry.
 - **`PgConnection` cannot arise** for the same reason: there is no network.
-- The server is PGlite's PostgreSQL (PGlite 0.5 runs PostgreSQL 18), which is
+- The server is PGlite's PostgreSQL (PGlite 0.6 runs PostgreSQL 19), which is
   not the version your database runs. A behaviour that changed between the two
   versions differs, and so do extensions: the managed service's may be missing
   here.
