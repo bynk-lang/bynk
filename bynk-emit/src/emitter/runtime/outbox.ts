@@ -336,7 +336,14 @@ export async function commitOutbox(storage: DurableObjectStorage, env: unknown, 
  * it is the full sweep the alarm runs.
  */
 export async function flushAgentOutbox(storage: DurableObjectStorage, env: unknown, events?: readonly SendableEvent[]): Promise<FlushResult> {
-  if (events === undefined) return flushOutbox(storage as OutboxStorage, env);
+  if (events === undefined) {
+    const result = await flushOutbox(storage as OutboxStorage, env);
+    if (!result.skipped) return result;
+    // Turned away because another flush of this instance is running (the alarm's, or one after a reply): it
+    // knows nothing of what is left, so the wake's report counts the stored rows instead of saying none.
+    const left = (await storage.list({ prefix: OUTBOX_PREFIX })).size;
+    return { ...result, remaining: left };
+  }
   return flushRows(storage as OutboxStorage, env, events);
 }
 

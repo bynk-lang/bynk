@@ -1,7 +1,7 @@
 ---
 level: minor
-changelog: An agent's event emissions on Workers are written to its outbox in the same transaction as its state and flushed to the subscribers' queues after the commit, with the Durable Object alarm as the backstop, so an emission from a committed handler is delivered at least once (a repeat is skipped by the subscriber's claim); two cases stay at most once
-breaking: An emitting agent's Durable Object gains outbox rows (`o/…` keys, part of its stored data), a Durable Object alarm and an `alarm()` entry, and a subscriber can now see a repeat of an agent's event (its handler still runs once per `eventId`). An emission from a `from websocket` handler of an agent is still sent at most once (a failed send after the commit is logged, not retried); an erasing handler\'s emissions are at least once from slice 5c on.
+changelog: An agent's event emissions on Workers are written to its outbox in the same transaction as its state and flushed to the subscribers' queues after the commit, with the Durable Object alarm as the backstop, so an emission from a committed handler is delivered at least once (a repeat is skipped by the subscriber's claim); one case, a `from websocket` handler of an agent, stays at most once
+breaking: An emitting agent's Durable Object gains outbox rows (`o/…` keys, part of its stored data), a Durable Object alarm and an `alarm()` entry, and a subscriber can now see a repeat of an agent's event (its handler still runs once per `eventId`). An emission from a `from websocket` handler of an agent is still sent at most once (a failed send after the commit is logged, not retried); an erasing handler's emissions are at least once from slice 5c on.
 ---
 
 ## ADR: an-agents-emissions-are-written-in-its-commit

@@ -613,3 +613,19 @@ test("rows a moved agent's namespace carries are delivered by the receiving Work
   assert.deepEqual(source.qa.sent, []);
   assert.equal(await source.storage.getAlarm(), null);
 });
+
+test("the wake's flush counts the stored rows when another flush is running, rather than reporting none (#3898 5c)", async () => {
+  const { env, storage, qa } = world([A]);
+  await commit(storage, env, [event("e-1"), event("e-2")]);
+  let release: () => void = () => undefined;
+  qa.state.gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const running = flushOutbox(storage as OutboxStorage, env, opts);
+  await until(() => qa.state.calls > 0);
+  const wake = await flushAgentOutbox(storage as never, env);
+  assert.equal(wake.skipped, true);
+  assert.equal(wake.remaining, 2, "two rows still stored");
+  release();
+  await running;
+});
