@@ -9,7 +9,7 @@ The page shell, with markup a computed policy refuses.
 template shell = "embeds/page.html"
 
 fn banner() -> Html {
-	html"<p style=\"color: red\">careful</p>"
+	html"<p style=\"color: red\">careful</p><p style=\"color: blue\">very</p>"
 }
 
 fn note(markup: String) -> Html {

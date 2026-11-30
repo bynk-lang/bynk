@@ -1198,6 +1198,12 @@ fn run_check_command(
     if matches!(prepared, Prepared::Stop) {
         return ExitCode::FAILURE;
     }
+    if unsafe_html && matches!(format, CheckFormatArg::Ndjson) {
+        emsg!(
+            "bynk: error: `--format ndjson` is not available with `--unsafe-html`; use `--format json`, which prints one document"
+        );
+        return ExitCode::FAILURE;
+    }
     if unsafe_html {
         let target = bynk_driver::check_target(&input, each);
         let form = match format {

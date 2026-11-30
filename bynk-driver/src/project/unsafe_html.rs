@@ -193,7 +193,7 @@ fn render_blocked(
     display_root: &std::path::Path,
 ) -> String {
     if blocked.is_empty() {
-        return "no construct in this build is blocked by `csp: computed`\n".to_string();
+        return "no `style` attribute, event handler, `<base href>`, plugin element, inline speculation rules or `Html.unsafe` call in the pages of a `csp: computed` service\n".to_string();
     }
     let mut by_service: BTreeMap<&str, Vec<&super::csp_blocked::CspBlockedSite>> = BTreeMap::new();
     for b in blocked {

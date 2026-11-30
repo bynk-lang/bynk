@@ -215,7 +215,7 @@ fn the_listing_names_what_a_computed_policy_blocks() {
     let (ok, stdout, stderr) = run_blocked_text(&[]);
     assert!(ok, "the fixture checks clean:\n{stderr}");
     assert!(
-        stdout.contains("7 constructs blocked by `csp: computed` in this build"),
+        stdout.contains("8 constructs blocked by `csp: computed` in this build"),
         "{stdout}"
     );
     let group = stdout.find("\nt.web.site\n").expect("the service's group");
@@ -226,6 +226,10 @@ fn the_listing_names_what_a_computed_policy_blocks() {
         ("embeds/page.html:9:1", "a `style` attribute"),
         ("embeds/page.html:10:2", "the event handler `onclick`"),
         ("embeds/page.html:11:2", "an `<object>` element"),
+        (
+            "src/t/page.bynk:12:2",
+            "a `style` attribute in an `html\"…\"` fragment",
+        ),
         (
             "src/t/page.bynk:12:2",
             "a `style` attribute in an `html\"…\"` fragment",
@@ -256,8 +260,8 @@ fn the_blocked_section_has_a_short_form() {
     let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(
         lines.len(),
-        8,
-        "one Html.unsafe call and seven blocked: {stdout}"
+        9,
+        "one Html.unsafe call and eight blocked: {stdout}"
     );
     assert!(
         lines[0].contains("src/t/page.bynk:16:2: unsafe-html: "),
@@ -289,7 +293,7 @@ fn the_blocked_section_has_a_json_form() {
         "{stdout}"
     );
     let blocked = doc["csp_blocked"].as_array().expect("a list");
-    assert_eq!(blocked.len(), 7, "{stdout}");
+    assert_eq!(blocked.len(), 8, "{stdout}");
     let kinds: std::collections::BTreeSet<&str> =
         blocked.iter().filter_map(|b| b["kind"].as_str()).collect();
     for kind in [
@@ -314,13 +318,40 @@ fn the_blocked_section_has_a_json_form() {
     );
 }
 
+/// Two constructs of one kind in one fragment share the literal's position and are still two
+/// constructs: the fixture's fragment holds two `style` attributes, and both are listed.
+#[test]
+fn two_constructs_in_one_fragment_are_two_rows() {
+    let (ok, stdout, stderr) = run_blocked_text(&[]);
+    assert!(ok, "{stderr}");
+    let rows = stdout
+        .lines()
+        .filter(|l| {
+            l.contains("src/t/page.bynk:12:2: a `style` attribute in an `html\"…\"` fragment")
+        })
+        .count();
+    assert_eq!(rows, 2, "{stdout}");
+}
+
+/// `--format ndjson` is refused with `--unsafe-html`: the listing is one document.
+#[test]
+fn ndjson_is_refused_with_the_listing() {
+    let (ok, stdout, stderr) = run_blocked(&["--format", "ndjson"]);
+    assert!(!ok);
+    assert!(stdout.is_empty(), "{stdout}");
+    assert!(
+        stderr.contains("`--format ndjson` is not available with `--unsafe-html`"),
+        "{stderr}"
+    );
+}
+
 /// A project with no `csp: computed` service has nothing blocked, and says so.
 #[test]
 fn a_project_with_no_computed_policy_lists_nothing_blocked() {
     let (ok, stdout, stderr) = run(&["--unsafe-html"]);
     assert!(ok, "{stderr}");
     assert!(
-        stdout.contains("no construct in this build is blocked by `csp: computed`"),
+        stdout.contains("no `style` attribute, event handler, `<base href>`, plugin element, inline speculation rules or `Html.unsafe` call in the pages of a `csp: computed` service"),
         "{stdout}"
     );
 }

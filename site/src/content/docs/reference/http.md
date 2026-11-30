@@ -2377,10 +2377,10 @@ shop.web.site
 | Inline `<script type="speculationrules">` | A browser applies `script-src` to it, and the policy lists no hash for it. Load the rules from a file. |
 | `Html.unsafe` markup | The compiler does not read it, so any script, style or handler in it has no hash. |
 
-A position in a template is the tag; in a fragment it is the literal. A construct in a commons that no
+The list names these kinds only. A `<script src>` or a stylesheet link to another origin is blocked as well, since `script-src` and `style-src` allow `'self'` and the hashes, and it is not listed. A position in a template is the tag; in a fragment it is the literal, so two constructs in one fragment share it. A construct in a commons that no
 computed service uses is not listed. `--format short` prints one `path:line:col: …` line per site (an
 `unsafe-html` line for a call, a `csp-blocked[kind]` line for a construct), and `--format json` prints one
-document with `unsafe_html` and `csp_blocked` lists. A construct is listed whether or not a browser would
+document with `unsafe_html` and `csp_blocked` lists (`--format ndjson` is refused). A construct is listed whether or not a browser would
 reach it, so the list may name an element that a parser drops.
 
 ### What is deliberately excluded

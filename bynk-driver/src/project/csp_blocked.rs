@@ -8,7 +8,7 @@
 //! each service that has a computed policy, in the pages that service can serve: the templates and
 //! `html"…"` fragments of its unit and of the commons it `uses`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use bynk_check::checker::Callee;
@@ -56,7 +56,13 @@ fn fragments_of(items: &[CommonsItem], f: &mut impl FnMut(&Expr)) {
                 .iter()
                 .for_each(|o| bynk_model::vocabulary::walk_block_exprs(&o.body, f)),
             CommonsItem::Const(c) => bynk_model::vocabulary::walk_exprs(&c.init, f),
-            _ => {}
+            CommonsItem::Type(_)
+            | CommonsItem::Capability(_)
+            | CommonsItem::Actor(_)
+            | CommonsItem::Messages(_)
+            | CommonsItem::Event(_)
+            | CommonsItem::Asset(_)
+            | CommonsItem::Embed(_) => {}
         }
     }
 }
@@ -148,7 +154,7 @@ pub fn csp_blocked_sites(
         .map(|(p, t)| (p.clone(), t.as_str()))
         .collect();
     let mut per_unit: HashMap<String, Vec<Found>> = HashMap::new();
-    let mut out: BTreeSet<CspBlockedSite> = BTreeSet::new();
+    let mut out: Vec<CspBlockedSite> = Vec::new();
     for pf in parsed {
         for item in pf.items() {
             let CommonsItem::Service(s) = item else {
@@ -167,7 +173,7 @@ pub fn csp_blocked_sites(
                     found_in_unit(indices, parsed, &texts, unit_callees.get(&u))
                 });
                 for (package, file, line, column, kind, what) in found.iter().cloned() {
-                    out.insert(CspBlockedSite {
+                    out.push(CspBlockedSite {
                         service: service.clone(),
                         package,
                         file,
@@ -180,5 +186,8 @@ pub fn csp_blocked_sites(
             }
         }
     }
-    out.into_iter().collect()
+    // Every row stays: two constructs of one kind in one fragment share a position (the literal's),
+    // and are two constructs. Sorted, so the listing is the same on every run.
+    out.sort();
+    out
 }
