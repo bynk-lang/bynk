@@ -143,12 +143,25 @@ pub struct Message {
     pub to: u32,
     pub kind: MessageKind,
     pub label: String,
+    /// The call or constructor name, when this message represents an
+    /// expression rather than a route, state write, or paired return.
+    pub head: Option<String>,
+    /// Source arguments for a call or constructor. `None` means this message
+    /// has no structured arguments; an empty vector represents a zero-arg call.
+    pub args: Option<Vec<MessageArgument>>,
     pub span: Span,
     pub block: Option<u32>,
     /// Model-diagrams slice 3: the handler a boundary call reaches, for a
     /// `Call` or `Send` to an agent or a consumed context — what a client
     /// needs to open the callee's own diagram. `None` for every other message.
     pub callee: Option<Callee>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MessageArgument {
+    pub text: String,
+    pub param: Option<String>,
+    pub simple: bool,
 }
 
 /// The handler a boundary-stop call reaches, named rather than walked
@@ -292,7 +305,12 @@ pub fn sequence_model(
         &handler.given
     };
     let by = handler.by_clause.as_ref().or(default_by);
-    let mut b = Builder::new(entry_label(handler, owner, by.is_some()), given, info);
+    let mut b = Builder::new(
+        entry_label(handler, owner, by.is_some()),
+        given,
+        info,
+        &handler.return_type,
+    );
     if let HandlerOwner::Agent(name) = owner
         && let Some(agent) = info.and_then(|i| i.agents.get(name))
     {
@@ -381,6 +399,7 @@ fn entry_label(handler: &Handler, owner: HandlerOwner<'_>, has_actor: bool) -> S
 struct Builder<'a> {
     given: &'a [CapRef],
     info: Option<&'a ContextSequenceInfo>,
+    return_type: &'a TypeRef,
     participants: Vec<Participant>,
     messages: Vec<Message>,
     blocks: Vec<AltBlock>,
@@ -402,10 +421,12 @@ impl<'a> Builder<'a> {
         entry_label: String,
         given: &'a [CapRef],
         info: Option<&'a ContextSequenceInfo>,
+        return_type: &'a TypeRef,
     ) -> Self {
         Builder {
             given,
             info,
+            return_type,
             participants: vec![Participant {
                 id: ENTRY_ID,
                 kind: ParticipantKind::Entry,
@@ -451,6 +472,8 @@ impl<'a> Builder<'a> {
             to: ENTRY_ID,
             kind: MessageKind::Call,
             label,
+            head: None,
+            args: None,
             span: handler_span,
             block: None,
             callee: None,
@@ -460,13 +483,22 @@ impl<'a> Builder<'a> {
     /// A return-position outcome replied to the principal — a `Return` message
     /// from the entry to the actor. A no-op when there is no actor (the outcome
     /// stays a branch note instead).
-    fn emit_reply(&mut self, outcome: String, span: Span, current_block: Option<BlockCtx>) {
+    fn emit_reply(
+        &mut self,
+        outcome: String,
+        head: Option<String>,
+        args: Option<Vec<MessageArgument>>,
+        span: Span,
+        current_block: Option<BlockCtx>,
+    ) {
         let Some(actor) = self.actor else { return };
         self.messages.push(Message {
             from: ENTRY_ID,
             to: actor,
             kind: MessageKind::Return,
             label: outcome,
+            head,
+            args,
             span,
             block: current_block.map(|c| c.id),
             callee: None,
@@ -645,7 +677,96 @@ impl<'a> Builder<'a> {
             return;
         }
         if let Some(outcome) = branch_outcome(expr) {
-            self.emit_reply(outcome, expr.span, current_block);
+            let (head, args) = self.structured_outcome(expr);
+            self.emit_reply(outcome, head, args, expr.span, current_block);
+        }
+    }
+
+    fn structured_outcome(&self, expr: &Expr) -> (Option<String>, Option<Vec<MessageArgument>>) {
+        match &peel_paren(expr).kind {
+            ExprKind::Call { name, args, .. } => (
+                Some(name.name.clone()),
+                Some(self.message_arguments(args, &self.variant_signature(&name.name))),
+            ),
+            ExprKind::Ok(value) => (
+                Some("Ok".to_string()),
+                Some(self.message_arguments(
+                    std::slice::from_ref(value.as_ref()),
+                    &self.variant_signature("Ok"),
+                )),
+            ),
+            ExprKind::Err(value) => (
+                Some("Err".to_string()),
+                Some(self.message_arguments(
+                    std::slice::from_ref(value.as_ref()),
+                    &self.variant_signature("Err"),
+                )),
+            ),
+            ExprKind::Some(value) => (
+                Some("Some".to_string()),
+                Some(self.message_arguments(
+                    std::slice::from_ref(value.as_ref()),
+                    &self.variant_signature("Some"),
+                )),
+            ),
+            ExprKind::None => (Some("None".to_string()), Some(Vec::new())),
+            ExprKind::MethodCall { method, args, .. } => (
+                Some(method.name.clone()),
+                Some(self.message_arguments(args, "")),
+            ),
+            ExprKind::RecordConstruction {
+                type_name, fields, ..
+            } => (
+                Some(type_name.name.clone()),
+                Some(
+                    fields
+                        .iter()
+                        .map(|field| {
+                            let text = field
+                                .value
+                                .as_ref()
+                                .map(bynk_fmt::expr_to_string)
+                                .unwrap_or_else(|| field.name.name.clone());
+                            let simple = field.value.as_ref().is_none_or(is_simple_argument);
+                            MessageArgument {
+                                text,
+                                param: Some(field.name.name.clone()),
+                                simple,
+                            }
+                        })
+                        .collect(),
+                ),
+            ),
+            _ => (None, None),
+        }
+    }
+
+    fn message_arguments(&self, args: &[Expr], signature: &str) -> Vec<MessageArgument> {
+        let names = self
+            .info
+            .and_then(|info| info.argument_names.get(signature));
+        args.iter()
+            .enumerate()
+            .map(|(index, arg)| MessageArgument {
+                text: bynk_fmt::expr_to_string(arg),
+                param: names.and_then(|names| names.get(index)).cloned(),
+                simple: is_simple_argument(arg),
+            })
+            .collect()
+    }
+
+    fn variant_signature(&self, variant: &str) -> String {
+        let Some(info) = self.info else {
+            return format!("variant:{variant}");
+        };
+        let Some(type_name) = constructor_type_name(self.return_type) else {
+            return format!("variant:{variant}");
+        };
+        let typed = format!("variant:{type_name}:{variant}");
+        if info.argument_names.contains_key(&typed) {
+            typed
+        } else {
+            format!("variant:{variant}")
         }
     }
 
@@ -826,6 +947,8 @@ impl<'a> Builder<'a> {
             to: ENTRY_ID,
             kind: MessageKind::StateWrite,
             label,
+            head: None,
+            args: None,
             span,
             block: current_block.map(|c| c.id),
             callee: None,
@@ -874,6 +997,8 @@ impl<'a> Builder<'a> {
         let start = self.messages.len();
         self.emit_reply(
             EARLY_RETURN.to_string(),
+            None,
+            None,
             question.span,
             Some(BlockCtx { id, branch: 0 }),
         );
@@ -888,7 +1013,7 @@ impl<'a> Builder<'a> {
 
     fn classify_call(&mut self, expr: &Expr, arrow: Arrow, current_block: Option<BlockCtx>) {
         let callee = self.callee_of(expr);
-        let Some((target, label)) = self.classify_target(expr) else {
+        let Some((target, label, head, args)) = self.classify_target(expr) else {
             // Local computation (commons/context-local fn, plain method,
             // constructor) — folds into the entry activation, no message.
             return;
@@ -901,6 +1026,8 @@ impl<'a> Builder<'a> {
                     to: target,
                     kind: MessageKind::Send,
                     label,
+                    head: Some(head),
+                    args: Some(args),
                     span: expr.span,
                     block,
                     callee,
@@ -912,6 +1039,8 @@ impl<'a> Builder<'a> {
                     to: target,
                     kind: MessageKind::Call,
                     label,
+                    head: Some(head),
+                    args: Some(args),
                     span: expr.span,
                     block,
                     callee,
@@ -921,6 +1050,8 @@ impl<'a> Builder<'a> {
                     to: ENTRY_ID,
                     kind: MessageKind::Return,
                     label: String::new(),
+                    head: None,
+                    args: None,
                     span: expr.span,
                     block,
                     callee: None,
@@ -976,7 +1107,10 @@ impl<'a> Builder<'a> {
     /// `cross_context` instead). `Agent(key).method(args)` is the one
     /// receiver shape that differs structurally: the receiver is itself an
     /// `ExprKind::Call` (the agent construction), not a bare `Ident`.
-    fn classify_target(&mut self, expr: &Expr) -> Option<(u32, String)> {
+    fn classify_target(
+        &mut self,
+        expr: &Expr,
+    ) -> Option<(u32, String, String, Vec<MessageArgument>)> {
         match &expr.kind {
             ExprKind::MethodCall {
                 receiver,
@@ -995,9 +1129,24 @@ impl<'a> Builder<'a> {
                     if !key.is_empty() {
                         self.note_key(id, key.join(", "));
                     }
-                    Some((id, call_label(&method.name, args)))
+                    let signature = format!("agent:{}.{}", name.name, method.name);
+                    Some((
+                        id,
+                        call_label(&method.name, args),
+                        method.name.clone(),
+                        self.message_arguments(args, &signature),
+                    ))
                 }
-                ExprKind::Ident(id) => self.classify_static(&id.name, &method.name, args, id.span),
+                ExprKind::Ident(id) => self
+                    .classify_static(&id.name, &method.name, args, id.span)
+                    .map(|(target, label, signature)| {
+                        (
+                            target,
+                            label,
+                            method.name.clone(),
+                            self.message_arguments(args, &signature),
+                        )
+                    }),
                 _ => None,
             },
             _ => None,
@@ -1015,10 +1164,14 @@ impl<'a> Builder<'a> {
         method: &str,
         args: &[Expr],
         span: Span,
-    ) -> Option<(u32, String)> {
+    ) -> Option<(u32, String, String)> {
         if self.given.iter().any(|c| c.key() == name) {
             let id = self.participant_id(ParticipantKind::Capability, name, span);
-            return Some((id, call_label(method, args)));
+            return Some((
+                id,
+                call_label(method, args),
+                format!("capability:{name}.{method}"),
+            ));
         }
         self.classify_cross_context(name, method, args, span)
     }
@@ -1029,10 +1182,44 @@ impl<'a> Builder<'a> {
         method: &str,
         args: &[Expr],
         span: Span,
-    ) -> Option<(u32, String)> {
+    ) -> Option<(u32, String, String)> {
         let ctx_name = self.info?.cross_context.resolve_prefix(prefix)?;
         let id = self.participant_id(ParticipantKind::Context, &ctx_name, span);
-        Some((id, call_label(method, args)))
+        Some((
+            id,
+            call_label(method, args),
+            format!("service:{ctx_name}.{method}"),
+        ))
+    }
+}
+
+fn is_simple_argument(expr: &Expr) -> bool {
+    fn field_path(expr: &Expr) -> bool {
+        match &peel_paren(expr).kind {
+            ExprKind::Ident(_) => true,
+            ExprKind::FieldAccess { receiver, .. } => field_path(receiver),
+            _ => false,
+        }
+    }
+    matches!(
+        &peel_paren(expr).kind,
+        ExprKind::IntLit { .. }
+            | ExprKind::FloatLit { .. }
+            | ExprKind::DecimalLit { .. }
+            | ExprKind::DurationLit { .. }
+            | ExprKind::StrLit(_)
+            | ExprKind::BoolLit(_)
+    ) || field_path(expr)
+}
+
+fn constructor_type_name(type_ref: &TypeRef) -> Option<&str> {
+    match type_ref {
+        TypeRef::Effect(inner, _) => constructor_type_name(inner),
+        TypeRef::Result(..) => Some("Result"),
+        TypeRef::Option(..) => Some("Option"),
+        TypeRef::HttpResult(..) => Some("HttpResult"),
+        TypeRef::Named(name) => Some(&name.name),
+        _ => None,
     }
 }
 

@@ -131,6 +131,7 @@ pub fn canonical_report(analysis: &ProjectAnalysis) -> String {
             let ContextSequenceInfo {
                 cross_context: cc,
                 agents,
+                ..
             } = info;
             format!(
                 "{name:?} => cross_context[{}] agents[{}]",

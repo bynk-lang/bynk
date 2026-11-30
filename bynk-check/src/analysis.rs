@@ -147,6 +147,10 @@ use bynk_syntax::ast::{AgentDecl, ServiceDecl, TypeDecl};
 pub struct ContextSequenceInfo {
     pub cross_context: crate::resolver::CrossContextInfo,
     pub agents: HashMap<String, Arc<AgentDecl>>,
+    /// Parameter names for the calls and constructors the sequence model can
+    /// classify. Keys are private to the IDE model; unresolved or ambiguous
+    /// names are intentionally absent.
+    pub argument_names: HashMap<String, Vec<String>>,
 }
 
 /// #855: the per-unit slice of resolution the wire-contract peek needs —
@@ -539,15 +543,17 @@ fn per_unit_infos(
         cross_context.flattened_caps = unit_flattened.get(name).cloned().unwrap_or_default();
         // Both infos share the table's `Arc`'d agents (#3243: no deep clone per info).
         let agents: HashMap<String, Arc<AgentDecl>> = table.agents.clone();
+        let contract_types =
+            crate::symbols::contract_types_for(name, unit_tables, unit_uses, unit_consumes).0;
+        let argument_names = sequence_argument_names(table, &cross_context, &contract_types);
         sequence_info.insert(
             name.clone(),
             ContextSequenceInfo {
                 cross_context,
                 agents: agents.clone(),
+                argument_names,
             },
         );
-        let contract_types =
-            crate::symbols::contract_types_for(name, unit_tables, unit_uses, unit_consumes).0;
         // Recorded even when empty: a context that dropped its last `on call`
         // service still has a Worker whose live contracts it no longer provides.
         contract_diff.services.insert(
@@ -570,6 +576,140 @@ fn per_unit_infos(
         );
     }
     (sequence_info, boundary_info)
+}
+
+fn sequence_argument_names(
+    table: &crate::symbols::UnitTable,
+    cross_context: &crate::resolver::CrossContextInfo,
+    types: &HashMap<String, Arc<TypeDecl>>,
+) -> HashMap<String, Vec<String>> {
+    let mut names = HashMap::new();
+    let mut ambiguous_variants = std::collections::HashSet::new();
+    let mut variants = HashMap::<String, Vec<String>>::new();
+
+    for (capability, declaration) in &table.capabilities {
+        let base = declaration
+            .derived
+            .as_ref()
+            .and_then(|derived| table.capabilities.get(&derived.base.name))
+            .unwrap_or(declaration);
+        for op in &base.ops {
+            names.insert(
+                format!("capability:{capability}.{}", op.name.name),
+                op.params
+                    .iter()
+                    .map(|param| param.name.name.clone())
+                    .collect(),
+            );
+        }
+    }
+    for (unit, capabilities) in &cross_context.consumed_capabilities {
+        for (capability, declaration) in capabilities {
+            for op in &declaration.ops {
+                let params: Vec<String> = op.params.iter().map(|(name, _)| name.clone()).collect();
+                names.insert(
+                    format!("capability:{unit}.{capability}.{}", op.name),
+                    params.clone(),
+                );
+                names
+                    .entry(format!("capability:{capability}.{}", op.name))
+                    .or_insert(params);
+            }
+        }
+    }
+    for (agent, declaration) in &table.agents {
+        for handler in &declaration.handlers {
+            if let Some(method) = &handler.method_name {
+                names.insert(
+                    format!("agent:{agent}.{}", method.name),
+                    handler
+                        .params
+                        .iter()
+                        .map(|param| param.name.name.clone())
+                        .collect(),
+                );
+            }
+        }
+    }
+    for (service, declaration) in &table.services {
+        for handler in &declaration.handlers {
+            if handler.method_name.is_none()
+                && matches!(handler.kind, bynk_syntax::ast::HandlerKind::Call)
+            {
+                names.insert(
+                    format!("service:{service}.call"),
+                    handler
+                        .params
+                        .iter()
+                        .map(|param| param.name.name.clone())
+                        .collect(),
+                );
+            }
+        }
+    }
+    for (unit, services) in &cross_context.consumed_services {
+        for (service, declaration) in services {
+            names.insert(
+                format!("service:{unit}.{service}"),
+                declaration
+                    .params
+                    .iter()
+                    .map(|(name, _)| name.clone())
+                    .collect(),
+            );
+        }
+    }
+    for (type_name, declaration) in types {
+        if let bynk_syntax::ast::TypeBody::Sum(sum) = &declaration.body {
+            for variant in &sum.variants {
+                let params: Vec<String> = variant
+                    .payload
+                    .iter()
+                    .map(|field| field.name.name.clone())
+                    .collect();
+                names.insert(
+                    format!("variant:{type_name}:{}", variant.name.name),
+                    params.clone(),
+                );
+                names.insert(
+                    format!("variant:{}:{}", declaration.name.name, variant.name.name),
+                    params.clone(),
+                );
+                let key = format!("variant:{}", variant.name.name);
+                if variants.contains_key(&key) {
+                    variants.remove(&key);
+                    ambiguous_variants.insert(key);
+                } else if !ambiguous_variants.contains(&key) {
+                    variants.insert(key, params);
+                }
+            }
+        }
+    }
+    for variant in bynk_syntax::ast::HTTP_VARIANTS {
+        let params: Vec<String> = variant
+            .payload
+            .field_names()
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
+        names.insert(
+            format!("variant:HttpResult:{}", variant.name),
+            params.clone(),
+        );
+        let key = format!("variant:{}", variant.name);
+        if variants.contains_key(&key) {
+            variants.remove(&key);
+            ambiguous_variants.insert(key);
+        } else if !ambiguous_variants.contains(&key) {
+            variants.insert(key, params);
+        }
+    }
+    names.insert("variant:Result:Ok".to_string(), vec!["value".to_string()]);
+    names.insert("variant:Result:Err".to_string(), vec!["error".to_string()]);
+    variants.insert("variant:Some".to_string(), vec!["value".to_string()]);
+    names.insert("variant:Option:Some".to_string(), vec!["value".to_string()]);
+    names.extend(variants);
+    names
 }
 
 /// The lock's registry as read, and as the round reconciled it so far; neither is written anywhere.

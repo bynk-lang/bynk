@@ -168,10 +168,25 @@ pub struct WireMessage {
     pub to: u32,
     pub kind: &'static str,
     pub label: String,
+    /// The method or constructor name, omitted when the message has no
+    /// structured call expression.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// Full argument source text, with resolved parameter names when known.
+    /// Omitted when the message has no structured call expression.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<WireMessageArgument>>,
     pub range: tower_lsp::lsp_types::Range,
     pub block: Option<u32>,
     /// The handler a boundary call reaches; `null` for every other message.
     pub callee: Option<WireCallee>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WireMessageArgument {
+    pub text: String,
+    pub param: Option<String>,
+    pub simple: bool,
 }
 
 /// The handler a boundary call reaches: by name, and where it is when the
@@ -330,6 +345,16 @@ pub fn to_wire(
                 to: m.to,
                 kind: message_kind_str(m.kind),
                 label: m.label.clone(),
+                head: m.head.clone(),
+                args: m.args.as_ref().map(|args| {
+                    args.iter()
+                        .map(|arg| WireMessageArgument {
+                            text: arg.text.clone(),
+                            param: arg.param.clone(),
+                            simple: arg.simple,
+                        })
+                        .collect()
+                }),
                 range: crate::position::span_to_range(text, m.span),
                 block: m.block,
                 callee: m.callee.as_ref().map(|c| WireCallee {
@@ -485,6 +510,12 @@ mod tests {
                 to: 1,
                 kind: MessageKind::Call,
                 label: "hit(now)".into(),
+                head: Some("hit".into()),
+                args: Some(vec![bynk_ide::sequence::MessageArgument {
+                    text: "now".into(),
+                    param: Some("now".into()),
+                    simple: true,
+                }]),
                 span: Span::from(0..1),
                 block: Some(0),
                 callee: Some(callee),
