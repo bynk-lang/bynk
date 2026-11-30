@@ -554,8 +554,13 @@ fn host_suite(
     }
     Err(if other_tier {
         format!(
-            "`{unit}` has no {name} suite for a snippet to be built into: its suites are of another tier, and this snippet is evaluated at the {name} tier",
-            name = tier.name()
+            "`{unit}` has no {name} suite for a snippet to be built into: its suites are of another tier, and this snippet is evaluated at the {name} tier (pass `--tier {other}` to use one of them)",
+            name = tier.name(),
+            other = if tier == EvalTier::System {
+                "unit"
+            } else {
+                "system"
+            }
         )
     } else {
         format!("there is no suite for `{unit}` to build the snippet into")

@@ -53,8 +53,10 @@ function __bynkEvalOutcome(
   payload?: (value: unknown) => unknown,
 ): unknown {
   if (o.tag === "Handled") return __bynkEvalResult(o.value, table, payload);
-  const out: Record<string, unknown> = { variant: "Rejected", rejection: o.value.tag, detail: o.value.detail ?? "" };
+  const out: Record<string, unknown> = { variant: "Rejected" };
   const status = statuses[o.value.tag];
   if (status !== undefined) out.status = status;
+  out.rejection = o.value.tag;
+  out.detail = o.value.detail ?? "";
   return out;
 }

@@ -116,4 +116,23 @@ mod tests {
         theirs.sort_unstable();
         assert_eq!(ours, theirs);
     }
+
+    /// The statuses are a copy of what the router answers with (`bynk-emit/runtime/src/http.ts`); the
+    /// router's rejected value carries only the kind, so there is no table to share. Pin the ones that
+    /// are not 400 so a change to one of them is a failing test here and not a quiet misreport.
+    #[test]
+    fn the_non_400_statuses_are_the_routers() {
+        let status = |kind: &str| {
+            REJECTION_STATUSES
+                .iter()
+                .find(|(k, _)| *k == kind)
+                .map(|(_, s)| *s)
+        };
+        assert_eq!(status("Unauthorized"), Some(401));
+        assert_eq!(status("MethodNotAllowed"), Some(405));
+        assert_eq!(status("PayloadTooLarge"), Some(413));
+        assert_eq!(status("UnsupportedMediaType"), Some(415));
+        assert_eq!(status("RateLimited"), Some(429));
+        assert_eq!(status("RefinementViolation"), Some(400));
+    }
 }
