@@ -866,7 +866,6 @@ pub(super) fn classify_agent_store<'a>(
     // this lookup at every one of its four sites.
     let store_field_ty: HashMap<&str, &StoreKindIr> =
         state.iter().map(|f| (f.field.as_str(), &f.kind)).collect();
-    let is_store_agent = true;
     // v0.81 (storage track, ADR 0109): an agent's `Cell` fields ARE its state
     // record, so the whole state machinery (interface, zero factory, load/commit,
     // invariant gate) derives the record fields from the cells. Each `Cell[T]`
@@ -970,21 +969,18 @@ pub(super) fn classify_agent_store<'a>(
         .collect();
     // P6.53 (design/tracks/the-ir.md §6b): typed membership, same reasoning
     // as `effective_fields` above.
-    let store_map_fields: Vec<(&Ident, &TypeRef)> = if is_store_agent {
-        a.store_fields
-            .iter()
-            .filter(|f| {
-                matches!(
-                    store_field_ty.get(f.name.name.as_str()),
-                    Some(StoreKindIr::Map(..))
-                )
-            })
-            .filter(|f| !held_map_names.contains(&f.name.name))
-            .map(|f| (&f.name, &f.kind.args[1]))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let store_map_fields: Vec<(&Ident, &TypeRef)> = a
+        .store_fields
+        .iter()
+        .filter(|f| {
+            matches!(
+                store_field_ty.get(f.name.name.as_str()),
+                Some(StoreKindIr::Map(..))
+            )
+        })
+        .filter(|f| !held_map_names.contains(&f.name.name))
+        .map(|f| (&f.name, &f.kind.args[1]))
+        .collect();
     let map_names: HashSet<String> = store_map_fields
         .iter()
         .map(|(n, _)| n.name.clone())
@@ -1020,15 +1016,11 @@ pub(super) fn classify_agent_store<'a>(
     // downstream Workers-mode concern, applied separately to `store_map_fields`
     // above), so a held map's own indexes are still emitted here exactly as
     // before.
-    let store_map_indexes: HashMap<String, Vec<String>> = if is_store_agent {
-        state
-            .iter()
-            .filter(|f| matches!(f.kind, StoreKindIr::Map(..)) && !f.indexed.is_empty())
-            .map(|f| (f.field.clone(), f.indexed.clone()))
-            .collect()
-    } else {
-        HashMap::new()
-    };
+    let store_map_indexes: HashMap<String, Vec<String>> = state
+        .iter()
+        .filter(|f| matches!(f.kind, StoreKindIr::Map(..)) && !f.indexed.is_empty())
+        .map(|f| (f.field.clone(), f.indexed.clone()))
+        .collect();
     // v0.83 (ADR 0110): `store Set[T]` fields are state-record fields too,
     // persisted as a JSON-serialisable `Record<string, boolean>` (a JS `Set`
     // does not serialise). `(name, T)`; the element type is unused in the TS
@@ -1038,20 +1030,17 @@ pub(super) fn classify_agent_store<'a>(
     // slice's scope).
     // P6.53 (design/tracks/the-ir.md §6b): typed membership, same reasoning
     // as `effective_fields` above.
-    let store_set_fields: Vec<(&Ident, &TypeRef)> = if is_store_agent {
-        a.store_fields
-            .iter()
-            .filter(|f| {
-                matches!(
-                    store_field_ty.get(f.name.name.as_str()),
-                    Some(StoreKindIr::Set(_))
-                )
-            })
-            .map(|f| (&f.name, &f.kind.args[0]))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let store_set_fields: Vec<(&Ident, &TypeRef)> = a
+        .store_fields
+        .iter()
+        .filter(|f| {
+            matches!(
+                store_field_ty.get(f.name.name.as_str()),
+                Some(StoreKindIr::Set(_))
+            )
+        })
+        .map(|f| (&f.name, &f.kind.args[0]))
+        .collect();
     // #1187's Agent state-field slice 2b: which fields are Sets, IR-sourced
     // (declaration order preserved — `state` is built from `a.store_fields`
     // in order) — every consumer below except the rehydration check, which
@@ -1075,20 +1064,16 @@ pub(super) fn classify_agent_store<'a>(
     // defensive drop (an internal-consistency signal, not a real-world
     // case: every `Cache`-kind field in `a.store_fields` has a matching
     // `StoreKindIr::Cache` entry by construction).
-    let store_cache_fields: Vec<(&Ident, &TypeRef, i64)> = if is_store_agent {
-        a.store_fields
-            .iter()
-            .filter_map(|f| {
-                let StoreKindIr::Cache(_, _, ttl) = store_field_ty.get(f.name.name.as_str())?
-                else {
-                    return None;
-                };
-                Some((&f.name, &f.kind.args[1], *ttl))
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let store_cache_fields: Vec<(&Ident, &TypeRef, i64)> = a
+        .store_fields
+        .iter()
+        .filter_map(|f| {
+            let StoreKindIr::Cache(_, _, ttl) = store_field_ty.get(f.name.name.as_str())? else {
+                return None;
+            };
+            Some((&f.name, &f.kind.args[1], *ttl))
+        })
+        .collect();
     let cache_ttls: HashMap<String, i64> = store_cache_fields
         .iter()
         .map(|(n, _, ttl)| (n.name.clone(), *ttl))
@@ -1103,19 +1088,16 @@ pub(super) fn classify_agent_store<'a>(
     // construction; `.and_then` (not `?`) preserves the original's own
     // per-field presence (every filtered field stays, `retain` is simply
     // `None` when the field has no `@retain`).
-    let store_log_fields: Vec<(&Ident, &TypeRef, Option<i64>)> = if is_store_agent {
-        a.store_fields
-            .iter()
-            .filter_map(|f| {
-                let StoreKindIr::Log(_, retain) = store_field_ty.get(f.name.name.as_str())? else {
-                    return None;
-                };
-                Some((&f.name, &f.kind.args[0], *retain))
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let store_log_fields: Vec<(&Ident, &TypeRef, Option<i64>)> = a
+        .store_fields
+        .iter()
+        .filter_map(|f| {
+            let StoreKindIr::Log(_, retain) = store_field_ty.get(f.name.name.as_str())? else {
+                return None;
+            };
+            Some((&f.name, &f.kind.args[0], *retain))
+        })
+        .collect();
     let log_retains: HashMap<String, Option<i64>> = store_log_fields
         .iter()
         .map(|(n, _, r)| (n.name.clone(), *r))
