@@ -1,5 +1,6 @@
 ---
 level: minor
+probes: ast_importers
 changelog: `bynk eval` reports a handler's `HttpResult` and `QueueResult` as values, `{variant, status, …}` from the compiler's own variant table, and `trace(Cap.op)` is covered for none, several and multi-parameter calls (#3700)
 ---
 

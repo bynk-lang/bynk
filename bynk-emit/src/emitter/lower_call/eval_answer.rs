@@ -57,9 +57,7 @@ pub(super) fn answer(pre: &mut Pre, tail: &Expr, ty: TyId, cx: &mut LowerCtx) ->
     } else {
         return None;
     };
-    let value = pre.lower_node(tail, cx);
-    Some(call(
-        ident("__bynkEvalResult"),
-        vec![value, table, payload.unwrap_or_else(|| ident("undefined"))],
-    ))
+    let mut args = vec![pre.lower_node(tail, cx), table];
+    args.extend(payload);
+    Some(call(ident("__bynkEvalResult"), args))
 }

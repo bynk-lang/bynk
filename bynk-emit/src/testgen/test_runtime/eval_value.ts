@@ -11,7 +11,7 @@
 function __bynkEvalResult(
   r: { tag: string; [field: string]: unknown },
   table: Record<string, [number, string[]]>,
-  payload: ((value: unknown) => unknown) | undefined,
+  payload?: (value: unknown) => unknown,
 ): unknown {
   const out: Record<string, unknown> = { variant: r.tag };
   const [status, fields] = table[r.tag] ?? [0, Object.keys(r).filter((k) => k !== "tag")];
