@@ -164,3 +164,271 @@ agent Cart {
         vec!["shop.catalog".to_string(), "shop.orders".to_string()]
     );
 }
+
+/// The `bynk.schema.lock` `bynk build` writes for the two units of
+/// [`LOCKED_UNITS`], so the lock's membership reaches the model the way it does in the editor: the
+/// LSP pre-reads the file and hands it to the analysis.
+const REAL_LOCK: &str = r#"version = 2
+
+[events."shop.orders.CartChanged"]
+schema = 1
+
+[[events."shop.orders.CartChanged".fields]]
+name = "order"
+type = "Order"
+default = false
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order"
+type = "{}"
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order.id"
+type = "String"
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order.line"
+type = "{}"
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order.line.sku"
+type = "String"
+
+[agents."shop.orders.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.orders.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.orders.Cart".shapes.fields]]
+name = "order"
+kind = "Cell"
+type = "{id: String, line: {sku: String}}"
+refinement = "{id: String, line: {sku: String}}"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order"
+type = "{}"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order.id"
+type = "String"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order.line"
+type = "{}"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order.line.sku"
+type = "String"
+"#;
+
+const LOCKED_UNITS: [(&str, &str); 3] = [
+    (
+        "lonely.bynk",
+        "commons shop.lonely\n\ntype Orphan = { n: Int }\n",
+    ),
+    (
+        "catalog.bynk",
+        "commons shop.catalog\n\ntype Line = { sku: String }\n",
+    ),
+    (
+        "orders.bynk",
+        r#"context shop.orders
+
+uses shop.catalog
+
+type Age = Int where Positive
+type Note = String where MaxLength(10)
+type Order = { id: String, line: Line }
+type Unused = { n: Int }
+
+event CartChanged = { order: Order }
+
+agent Cart {
+  key id: String
+  store order: Cell[Order]
+
+  on call ping() -> Effect[Int] { 1 }
+}
+"#,
+    ),
+];
+
+fn type_of<'a>(
+    model: &'a bynk_ide::types::TypeModel,
+    id: &str,
+) -> &'a bynk_ide::types::DeclaredType {
+    model
+        .types
+        .iter()
+        .find(|ty| ty.id == id)
+        .unwrap_or_else(|| panic!("type {id} in the model"))
+}
+
+fn model_under_lock(
+    test_name: &str,
+    lock: Option<&str>,
+) -> (
+    bynk_ide::types::TypeModel,
+    HashMap<PathBuf, String>,
+    PathBuf,
+) {
+    let root = setup_project(test_name, &LOCKED_UNITS);
+    let sources =
+        bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::SingleTree(root.clone()));
+    let schema_lock = bynk_ide::SchemaLock::On {
+        existing: lock.map(str::to_string),
+    };
+    let diag = bynk_ide::diagnose_project_with(
+        &bynk_ide::AnalysisRoots::SingleTree(root.clone()),
+        &sources,
+        &schema_lock,
+    );
+    let snaps = snapshots(&diag);
+    let model = bynk_ide::types::type_model(
+        &diag.unit_sources,
+        &snaps,
+        &diag.type_info,
+        &diag.boundary_info,
+        &diag.contract_diff,
+    );
+    (model, snaps, root)
+}
+
+/// #3785: a type's lock membership comes from a real `bynk.schema.lock` handed to the analysis,
+/// not from a table built by hand: the event is `locked: "event"`, the agent's store type reaches
+/// the agent's entry, and with no lock at all nothing is locked.
+#[test]
+fn lock_membership_comes_from_a_real_schema_lock() {
+    let (model, _, _) = model_under_lock("locked", Some(REAL_LOCK));
+    assert_eq!(
+        type_of(&model, "shop.orders.CartChanged").boundary.locked,
+        Some("event")
+    );
+    // An agent's own state type is `locked: "agent"`: `Cart`'s store is a `Cell[Order]`.
+    assert_eq!(
+        type_of(&model, "shop.orders.Order").boundary.locked,
+        Some("agent")
+    );
+    assert_eq!(
+        type_of(&model, "shop.orders.Order").boundary.store,
+        vec!["shop.orders.Cart.order".to_string()]
+    );
+    assert_eq!(type_of(&model, "shop.orders.Unused").boundary.locked, None);
+
+    let (unlocked, _, _) = model_under_lock("unlocked", None);
+    assert_eq!(
+        type_of(&unlocked, "shop.orders.CartChanged")
+            .boundary
+            .locked,
+        None
+    );
+    assert_eq!(
+        type_of(&unlocked, "shop.orders.Order").boundary.locked,
+        None
+    );
+}
+
+/// #3785: a refined type reports its base and its predicates, and a commons type no context uses is
+/// not on the wire.
+#[test]
+fn a_refined_type_reports_its_base_and_predicates_and_an_unused_commons_type_is_not_on_the_wire() {
+    let (model, _, _) = model_under_lock("refined", Some(REAL_LOCK));
+    let age = type_of(&model, "shop.orders.Age");
+    assert_eq!(age.kind, "refined");
+    let info = age
+        .refines
+        .as_ref()
+        .expect("a refined type carries its base");
+    assert_eq!(info.base, "Int");
+    assert_eq!(info.predicates, vec!["Positive".to_string()]);
+
+    let note = type_of(&model, "shop.orders.Note");
+    let info = note
+        .refines
+        .as_ref()
+        .expect("a refined type carries its base");
+    assert_eq!(info.base, "String");
+    assert_eq!(info.predicates, vec!["MaxLength(10)".to_string()]);
+
+    assert!(type_of(&model, "shop.orders.CartChanged").boundary.wire);
+    // A commons no context `uses` is on no contract.
+    assert!(!type_of(&model, "shop.lonely.Orphan").boundary.wire);
+}
+
+/// The text's `(line, character)` is a real position: the line exists and the character is within it.
+fn in_text(text: &str, pos: tower_lsp::lsp_types::Position) -> bool {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let Some(line) = lines.get(pos.line as usize) else {
+        return false;
+    };
+    (pos.character as usize) <= line.encode_utf16().count()
+}
+
+/// #3785: the wire form (`bynk/typeModel`'s result, serialised) gives every type a `loc` and an
+/// `extent` that lie in the text of the file their URI names, the `loc` inside the `extent`, so
+/// click-to-code never lands on a bogus location.
+#[test]
+fn the_wire_form_locates_each_declaration_inside_its_own_file() {
+    let (model, snaps, root) = model_under_lock("wire", Some(REAL_LOCK));
+    let wire = bynk_lsp::type_model_request::to_wire(&model, &root, &snaps);
+    // Nothing is dropped for want of a location.
+    assert_eq!(wire.types.len(), model.types.len());
+    assert!(!wire.types.is_empty());
+    let json = serde_json::to_value(&wire).expect("serialise");
+    for ty in json["types"].as_array().expect("types") {
+        let id = ty["id"].as_str().expect("id");
+        let path = |loc: &str| -> PathBuf {
+            let uri = tower_lsp::lsp_types::Url::parse(
+                ty[loc]["uri"].as_str().expect("a location has a uri"),
+            )
+            .expect("a url");
+            uri.to_file_path().expect("a file url")
+        };
+        for which in ["loc", "extent"] {
+            let file = path(which);
+            let text = snaps
+                .iter()
+                .find(|(rel, _)| root.join(rel) == file)
+                .map(|(_, text)| text)
+                .unwrap_or_else(|| panic!("{id}: {which} names a file of the project"));
+            let range: tower_lsp::lsp_types::Range =
+                serde_json::from_value(ty[which]["range"].clone()).expect("a range");
+            assert!(
+                in_text(text, range.start),
+                "{id}: {which} starts in the file"
+            );
+            assert!(in_text(text, range.end), "{id}: {which} ends in the file");
+            assert!(
+                (range.start.line, range.start.character) < (range.end.line, range.end.character),
+                "{id}: {which} is not empty"
+            );
+        }
+        let (loc, extent): (tower_lsp::lsp_types::Range, tower_lsp::lsp_types::Range) = (
+            serde_json::from_value(ty["loc"]["range"].clone()).expect("a range"),
+            serde_json::from_value(ty["extent"]["range"].clone()).expect("a range"),
+        );
+        assert!(
+            (extent.start.line, extent.start.character) <= (loc.start.line, loc.start.character)
+                && (loc.end.line, loc.end.character) <= (extent.end.line, extent.end.character),
+            "{id}: the name lies inside the declaration"
+        );
+        assert_eq!(path("loc"), path("extent"), "{id}: both in one file");
+    }
+    let order = json["types"]
+        .as_array()
+        .expect("types")
+        .iter()
+        .find(|ty| ty["id"] == "shop.orders.Order")
+        .expect("Order");
+    assert!(
+        order["loc"]["uri"]
+            .as_str()
+            .is_some_and(|u| u.ends_with("orders.bynk"))
+    );
+    // `Order` is the 7th line (0-based 6) of `orders.bynk`.
+    assert_eq!(order["loc"]["range"]["start"]["line"], 6);
+}
