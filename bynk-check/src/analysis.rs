@@ -604,7 +604,7 @@ fn analytics_round(
         .collect()
 }
 
-/// The callees of a unit's checked files that later passes read (events emits, cross-context
+/// The callees later project passes read (KV writes, queue sends, event emits, cross-context
 /// service calls and agent calls), merged into the project-wide accumulator.
 fn retain_unit_callees(
     unit_callees: &mut project_model::UnitCallees,
@@ -618,6 +618,14 @@ fn retain_unit_callees(
             .filter(|(_, c)| {
                 project_model::is_events_emit(c)
                     || crate::queue_producers::is_queue_send(c)
+                    || matches!(
+                        c,
+                        crate::checker::Callee::Capability { op, .. }
+                            if matches!(
+                                op.as_str(),
+                                "put" | "putTtl" | "putWith" | "putBytes" | "putValue"
+                            )
+                    )
                     || matches!(
                         c,
                         crate::checker::Callee::Cross { .. }
@@ -1238,6 +1246,7 @@ fn analyse_project_inner(
             unit_consumes_aliases: &unit_consumes_aliases,
             unit_flattened: &unit_flattened,
             callees: &unit_callees,
+            tys,
         });
 
     let mut doc_scope: HashMap<String, Vec<String>> = HashMap::new();
