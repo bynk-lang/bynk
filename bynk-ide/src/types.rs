@@ -154,9 +154,13 @@ fn declaration_location(
         let (snapshot_file, text) = if let Some(text) = snapshots.get(file) {
             (file.clone(), text)
         } else {
-            let (snapshot, text) = snapshots.iter().find(|(snapshot, _)| {
+            // A file of the unit with no snapshot is skipped, not the whole unit: the type may
+            // be declared in another file of it.
+            let Some((snapshot, text)) = snapshots.iter().find(|(snapshot, _)| {
                 snapshot.ends_with(file) || file.ends_with(snapshot.as_path())
-            })?;
+            }) else {
+                continue;
+            };
             (snapshot.clone(), text)
         };
         let Ok(tokens) = bynk_syntax::lexer::tokenize(text) else {
@@ -224,7 +228,6 @@ fn fields_from_record(record: &bynk_syntax::ast::RecordBody) -> Vec<TypeField> {
 }
 
 fn wire_names(
-    owner: &str,
     unit_type_info: &HashMap<String, UnitTypeInfo>,
     boundary_info: &HashMap<String, ContextBoundaryInfo>,
 ) -> HashSet<String> {
@@ -254,7 +257,6 @@ fn wire_names(
             }
         }
     }
-    let _ = owner;
     wire
 }
 
@@ -296,7 +298,7 @@ pub fn type_model(
 ) -> TypeModel {
     let mut units: Vec<String> = type_info.keys().cloned().collect();
     units.sort();
-    let wire = wire_names("", type_info, boundary_info);
+    let wire = wire_names(type_info, boundary_info);
     let stores = store_names(type_info);
 
     let mut types = Vec::new();
@@ -440,4 +442,23 @@ pub fn type_model(
     }
     types.sort_by(|a, b| a.id.cmp(&b.id));
     TypeModel { types, units }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A file of a unit with no snapshot is skipped: a type declared in another file of the unit is
+    /// still located (it was dropped from the model when the lookup returned at the first gap).
+    #[test]
+    fn a_unit_file_without_a_snapshot_does_not_hide_a_type_of_its_other_files() {
+        let (gap, real) = (PathBuf::from("gap.bynk"), PathBuf::from("real.bynk"));
+        let text = "commons shop.catalog\n\ntype Line = { sku: String }\n";
+        let sources = HashMap::from([("shop.catalog".to_string(), vec![gap, real.clone()])]);
+        let snapshots = HashMap::from([(real.clone(), text.to_string())]);
+        let (loc, extent) = declaration_location("shop.catalog", &sources, &snapshots, "Line")
+            .expect("the type is declared in real.bynk");
+        assert_eq!(loc.file, real);
+        assert_eq!(extent.file, real);
+    }
 }
