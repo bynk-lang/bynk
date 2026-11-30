@@ -594,7 +594,8 @@ pub(super) fn wake_and_inspect_branches(
     let mut branches = Vec::new();
     if let Some(v) = agent_versions {
         let unique = super::unique_store_indexes(a, &commons.types);
-        branches.push(migrate_wake_branch_stmt(v.version, &unique));
+        let outbox = super::agent_dispatch::agent_has_outbox(a, commons, ctx);
+        branches.push(migrate_wake_branch_stmt(v.version, &unique, outbox));
     }
     if ctx.inspect_agents {
         branches.push(inspect_branch_stmt(a, agent_versions));
@@ -668,7 +669,11 @@ fn inspect_branch_stmt(
 /// #4390: a class with `@unique(by:)` indexes passes them as the wake's last argument, `[["map", "field"], …]`
 /// (after `undefined` for the layout, which the runtime defaults), so the answer reports the values more than one
 /// key already holds.
-fn migrate_wake_branch_stmt(version: i64, unique: &[super::UniqueIndex]) -> bynk_ts::TsStmt {
+fn migrate_wake_branch_stmt(
+    version: i64,
+    unique: &[super::UniqueIndex],
+    outbox: bool,
+) -> bynk_ts::TsStmt {
     let arrow = |params: Vec<bynk_ts::TsParam>, body: bynk_ts::TsExpr| bynk_ts::TsExpr::Arrow {
         params,
         is_async: false,
@@ -700,7 +705,7 @@ fn migrate_wake_branch_stmt(version: i64, unique: &[super::UniqueIndex]) -> bynk
             ),
         ]
         .into_iter()
-        .chain(unique_wake_args(unique))
+        .chain(unique_wake_args(unique, outbox))
         .collect(),
     }));
     bynk_ts::TsStmt::if_stmt(
@@ -720,8 +725,10 @@ fn migrate_wake_branch_stmt(version: i64, unique: &[super::UniqueIndex]) -> bynk
 }
 
 /// #4390: the wake's trailing `undefined, [["map", "field"], …]`, empty for a class with no `@unique(by:)`.
-fn unique_wake_args(unique: &[super::UniqueIndex]) -> Vec<bynk_ts::TsExpr> {
-    if unique.is_empty() {
+/// #3898 slice 5c: an agent with an outbox adds the flush the wake runs, `() => __bynkFlushOutbox(storage, env)`,
+/// whose rows-left count the wake reports as `pending`.
+fn unique_wake_args(unique: &[super::UniqueIndex], outbox: bool) -> Vec<bynk_ts::TsExpr> {
+    if unique.is_empty() && !outbox {
         return Vec::new();
     }
     let str_lit = |s: &str| bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(s.to_string()));
@@ -729,10 +736,28 @@ fn unique_wake_args(unique: &[super::UniqueIndex]) -> Vec<bynk_ts::TsExpr> {
         .iter()
         .map(|u| bynk_ts::TsExpr::array(vec![str_lit(&u.map), str_lit(&u.field)]))
         .collect();
-    vec![
+    let mut args = vec![
         bynk_ts::TsExpr::Ident("undefined".to_string()),
         bynk_ts::TsExpr::array(pairs),
-    ]
+    ];
+    if outbox {
+        args.push(bynk_ts::TsExpr::Arrow {
+            params: Vec::new(),
+            is_async: false,
+            generics: Vec::new(),
+            return_type: None,
+            body: Box::new(bynk_ts::TsArrowBody::Expr(Box::new(
+                bynk_ts::TsExpr::Call {
+                    callee: Box::new(bynk_ts::TsExpr::Ident("__bynkFlushOutbox".to_string())),
+                    args: vec![
+                        bynk_ts::TsExpr::Ident("this.state.storage".to_string()),
+                        bynk_ts::TsExpr::Ident("this.__env".to_string()),
+                    ],
+                },
+            ))),
+        });
+    }
+    args
 }
 
 /// `const __eventsDeps = { __eventsDispatch: (events) => __bynkSendEventsAfterCommit(env, events) };`
@@ -1454,5 +1479,17 @@ pub(super) fn ws_arg_cast(holder: &str, i: usize, ty: &TypeRef) -> bynk_ts::TsEx
             index: Box::new(num_lit(i)),
         }),
         ty: ts_type_ref_to_ts_type(ty, None),
+    }
+}
+
+#[cfg(test)]
+mod wake_args_tests {
+    use super::unique_wake_args;
+
+    #[test]
+    fn a_wake_passes_the_outbox_flush_only_for_an_agent_with_an_outbox() {
+        assert!(unique_wake_args(&[], false).is_empty());
+        // #3898 slice 5c: `undefined, [], () => flush(storage, env)` after the four fixed arguments.
+        assert_eq!(unique_wake_args(&[], true).len(), 3);
     }
 }

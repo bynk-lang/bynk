@@ -5,4 +5,11 @@ suite shop as system {
     let n <- api.GET("/seen") by Visitor
     expect n is Ok(1)
   }
+
+  case "an agent that emits and erases still delivers the emission, and a bare erase afterwards is harmless" {
+    let r <- api.POST("/erase") by Visitor
+    expect r is Ok(_)
+    let n <- api.GET("/seen") by Visitor
+    expect n is Ok(1)
+  }
 }

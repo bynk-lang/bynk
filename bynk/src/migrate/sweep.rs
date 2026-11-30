@@ -238,6 +238,11 @@ pub(crate) struct ClassResult {
     /// The `@unique(by:)` values more than one key already holds, found in the woken instances
     /// (#4390). Information only: it never fails the sweep or holds a floor.
     pub duplicates: super::duplicates::Duplicates,
+    /// The woken instances still holding outbox rows after the wake's flush, and the rows (#3898 slice 5c).
+    /// Information only, like `duplicates`: a queue that is down leaves rows, it never fails the sweep or
+    /// holds a floor; the rows and the instance's alarm stay for the next flush.
+    pub pending_instances: usize,
+    pub pending_rows: u64,
     /// Why the target could not be swept at all.
     pub error: Option<String>,
 }
@@ -291,6 +296,8 @@ pub(crate) fn execute(
             layout_moved: 0,
             layout_already: 0,
             duplicates: Default::default(),
+            pending_instances: 0,
+            pending_rows: 0,
             error: Some(error),
         };
         let key = match mint() {
@@ -375,6 +382,16 @@ fn summary_line(r: &ClassResult) -> String {
     for (id, fault) in &r.failed {
         line.push_str(&format!("\n    {id}: {fault}"));
     }
+    if r.pending_rows > 0 {
+        line.push_str(&format!(
+            "\n    pending: {} event{} undelivered in {} instance{} (the flush on wake could not send them; \
+             they stay stored and the instance's alarm retries)",
+            r.pending_rows,
+            if r.pending_rows == 1 { "" } else { "s" },
+            r.pending_instances,
+            if r.pending_instances == 1 { "" } else { "s" },
+        ));
+    }
     for duplicates in r.duplicates.lines() {
         line.push('\n');
         line.push_str(&duplicates);
@@ -415,6 +432,8 @@ fn wake_class(
         layout_moved: 0,
         layout_already: 0,
         duplicates: Default::default(),
+        pending_instances: 0,
+        pending_rows: 0,
         error: None,
     };
     let mut ready = Err("not tried".to_string());
@@ -453,6 +472,10 @@ fn wake_class(
         let mut retry = retry;
         for w in answer.results {
             result.duplicates.absorb(w.unique);
+            if w.pending > 0 {
+                result.pending_instances += 1;
+                result.pending_rows += w.pending;
+            }
             match w.outcome {
                 Outcome::Woke {
                     after,
@@ -526,6 +549,8 @@ struct Woken {
     outcome: Outcome,
     /// The `@unique(by:)` duplicates this instance holds (#4390).
     unique: Vec<super::duplicates::Reported>,
+    /// The outbox rows still stored after the instance's flush on wake (#3898 slice 5c).
+    pending: u64,
 }
 
 enum Outcome {
@@ -567,6 +592,10 @@ fn parse_answer(text: &str) -> Result<Answer, String> {
                 id,
                 outcome,
                 unique: super::duplicates::parse(r),
+                pending: r
+                    .get("pending")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0),
             }
         })
         .collect();
@@ -1350,6 +1379,8 @@ mod tests {
             layout_moved: 0,
             layout_already: 0,
             duplicates: Default::default(),
+            pending_instances: 0,
+            pending_rows: 0,
             error: None,
         }
     }
@@ -1378,6 +1409,39 @@ mod tests {
         let (clean, out) = run(&one_plan(2), &secrets, &FakeWorker::new(3, 3), false);
         assert!(clean[0].duplicates.lines().is_empty());
         assert!(!out.contains("@unique"), "{out}");
+    }
+
+    #[test]
+    fn undelivered_outbox_rows_are_reported_per_class_without_failing_or_holding_the_sweep() {
+        let secrets = FakeSecrets::default();
+        let mut worker = FakeWorker::new(3, 3);
+        worker.answers = vec![
+            (
+                "id0".to_string(),
+                serde_json::json!({ "id": "id0", "before": 3, "after": 3, "pending": 2 }),
+            ),
+            // An erased instance (no record) can still hold rows.
+            (
+                "id1".to_string(),
+                serde_json::json!({ "id": "id1", "before": null, "after": null, "pending": 1 }),
+            ),
+        ];
+        let (results, out) = run(&one_plan(2), &secrets, &worker, false);
+        assert!(
+            results[0].complete(),
+            "a queue that is down never fails a sweep"
+        );
+        assert_eq!(
+            (results[0].pending_instances, results[0].pending_rows),
+            (2, 3)
+        );
+        assert!(
+            out.contains("pending: 3 events undelivered in 2 instances"),
+            "{out}"
+        );
+        let (clean, out) = run(&one_plan(2), &secrets, &FakeWorker::new(3, 3), false);
+        assert_eq!(clean[0].pending_rows, 0);
+        assert!(!out.contains("pending:"), "{out}");
     }
 
     #[test]

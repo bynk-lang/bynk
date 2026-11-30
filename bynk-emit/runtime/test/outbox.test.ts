@@ -7,6 +7,8 @@ import {
   OUTBOX_ALARM_MAX_DELAY_MS,
   OUTBOX_PREFIX,
   OUTBOX_ROW_VERSION,
+  ERASING_KEY,
+  eraseInstance,
   flushOutbox,
   outboxKey,
   outboxRow,
@@ -518,4 +520,96 @@ test("#4750: a flush a WebSocket frame's handler left running after its reply is
   assert.deepEqual(qa.sent, ["e-1"], "quiet means the emission has been sent");
   assert.deepEqual(qb.sent, ["e-1"]);
   assert.equal((await rows(storage)).length, 0);
+});
+
+// ---- Erase (#3898 slice 5c): two phases when rows are pending.
+
+async function keysOf(storage: InMemoryStorage): Promise<string[]> {
+  return [...(await storage.list({})).keys()];
+}
+
+test("erase with no pending row and no emission is a plain deleteAll", async () => {
+  const { env, storage } = world();
+  await storage.put({ state: { n: 1 }, "m/a": 1 });
+  await eraseInstance(storage, outboxStage(env, []));
+  assert.deepEqual(await keysOf(storage), []);
+  assert.equal(await storage.getAlarm(), null);
+});
+
+test("erase with pending rows deletes every entry key in phase 1, keeps the rows, writes the erasing handler's own, sets the marker and the alarm", async () => {
+  const { env, storage } = world([A]);
+  await commit(storage, env, [event("old-1")]);
+  await storage.put({ state: { n: 1 }, "m/a": 1, "s/x": 2, "i/y": 3 });
+  for (let b = 0; b < 3; b++) {
+    await storage.put(Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`x/${String(b * 100 + i).padStart(4, "0")}`, i])));
+  }
+  await eraseInstance(storage, outboxStage(env, [event("own-1", 1_700_000_001_000)]));
+  const keys = await keysOf(storage);
+  assert.deepEqual(
+    keys,
+    [ERASING_KEY, outboxKey(event("old-1")), outboxKey(event("own-1", 1_700_000_001_000))].sort(),
+    "only the marker and the outbox rows are left",
+  );
+  assert.ok((await storage.getAlarm()) !== null, "an alarm is set to deliver them");
+});
+
+test("phase 2: the flush that empties the outbox removes the marker and the alarm, leaving the storage empty", async () => {
+  const { env, storage, qa } = world([A]);
+  await commit(storage, env, [event("old-1")]);
+  await storage.put({ state: { n: 1 } });
+  await eraseInstance(storage, outboxStage(env, [event("own-1", 1_700_000_001_000)]));
+  await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.deepEqual(qa.sent.sort(), ["old-1", "own-1"]);
+  assert.deepEqual(await keysOf(storage), []);
+  assert.equal(await storage.getAlarm(), null);
+});
+
+test("an erased instance whose queue is down keeps its rows and marker until the retry succeeds", async () => {
+  const { env, storage, qa } = world([A]);
+  qa.state.fail = true;
+  await storage.put({ state: { n: 1 } });
+  await eraseInstance(storage, outboxStage(env, [event("own-1")]));
+  const first = await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.equal(first.remaining, 1);
+  assert.deepEqual(await keysOf(storage), [ERASING_KEY, outboxKey(event("own-1"))].sort());
+  qa.state.fail = false;
+  await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.deepEqual(await keysOf(storage), []);
+  assert.deepEqual(qa.sent, ["own-1"]);
+});
+
+test("an instance used again before phase 2 keeps its new state; the marker goes when the outbox drains", async () => {
+  const { env, storage, qa } = world([A]);
+  qa.state.fail = true;
+  await eraseInstance(storage, outboxStage(env, [event("own-1")]));
+  await storage.put({ state: { n: 2 } });
+  qa.state.fail = false;
+  await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.deepEqual(await keysOf(storage), ["state"], "the new state survives; only the marker went");
+});
+
+test("a sweep wake that upgrades an instance's schema or layout leaves its outbox rows and its alarm in place (#3898 5c)", async () => {
+  const { env, storage } = world([A]);
+  // An instance on an old layout, with a row and the alarm it set.
+  await storage.put({ state: { n: 1, __v: 1 } });
+  await commit(storage, env, [event("e-1")]);
+  const alarm = await storage.getAlarm();
+  assert.ok(alarm !== null);
+  // What the wake's `commitState` does when the schema or layout is older: a commit with no emissions.
+  const self = {};
+  await commitStored(self, storage as never, { n: 1, __v: 2, __layout: 2 }, []);
+  assert.deepEqual(await rows(storage), [[outboxKey(event("e-1")), outboxRow(event("e-1"))]], "the row is untouched");
+  assert.equal(await storage.getAlarm(), alarm, "and so is the alarm");
+});
+
+test("rows a moved agent's namespace carries are delivered by the receiving Worker's own producer bindings (#3898 5c)", async () => {
+  const source = world([A]);
+  await commit(source.storage, source.env, [event("e-1")]);
+  // A move transfers the namespace: the rows and the alarm go with it; the source's bindings do not.
+  const receiver = world([A]);
+  const result = await flushOutbox(source.storage as OutboxStorage, receiver.env, opts);
+  assert.deepEqual(result, { skipped: false, delivered: 1, remaining: 0 });
+  assert.deepEqual(receiver.qa.sent, ["e-1"], "sent through the receiver's binding");
+  assert.deepEqual(source.qa.sent, []);
+  assert.equal(await source.storage.getAlarm(), null);
 });

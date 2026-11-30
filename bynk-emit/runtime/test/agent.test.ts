@@ -306,6 +306,26 @@ test("wakeForMigration: a current record is read, not written; absent __v is ver
   assert.equal(commits, 2);
 });
 
+test("wakeForMigration: an agent with an outbox flushes on wake and reports the rows left as pending (#3898 5c)", async () => {
+  let flushes = 0;
+  const flush = (remaining: number) => async () => {
+    flushes++;
+    return { remaining };
+  };
+  const stuck = await wakeForMigration({ __v: 3, __layout: 2 }, 3, async () => ({}), async () => {}, 2, [], flush(4));
+  assert.deepEqual(await stuck.json(), { before: 3, after: 3, layoutBefore: 2, layoutAfter: 2, pending: 4 });
+  const clear = await wakeForMigration({ __v: 3, __layout: 2 }, 3, async () => ({}), async () => {}, 2, [], flush(0));
+  assert.equal("pending" in ((await clear.json()) as object), false, "nothing left: nothing reported");
+  const erased = await wakeForMigration(undefined, 3, async () => ({}), async () => {}, 2, [], flush(1));
+  assert.deepEqual(await erased.json(), { before: null, after: null, pending: 1 }, "an erased instance may still hold rows");
+  // A flush that throws is not a fault of the wake: the sweep never fails over a queue that is down.
+  const broken = await wakeForMigration({ __v: 3, __layout: 2 }, 3, async () => ({}), async () => {}, 2, [], async () => {
+    throw new Error("queue down");
+  });
+  assert.deepEqual(await broken.json(), { before: 3, after: 3, layoutBefore: 2, layoutAfter: 2 });
+  assert.equal(flushes, 3);
+});
+
 test("wakeForMigration: no record, and a fault reported by kind only", async () => {
   const none = await wakeForMigration(undefined, 3, async () => ({}), async () => {});
   assert.deepEqual(await none.json(), { before: null, after: null });
