@@ -9,7 +9,9 @@
 //! and a value after a URL prefix chooses neither the scheme nor the host, even when every other
 //! value is empty.
 
-use bynk_check::html_template::{Context, TemplateAnalysis, analyse_fragment, analyse_template};
+use bynk_check::html_template::{
+    Context, InlineCode, TemplateAnalysis, analyse_fragment, analyse_template, inline_code,
+};
 use html5ever::tendril::TendrilSink;
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
 
@@ -359,11 +361,110 @@ fn fragment_ends_in_text(filled: &str, what: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// One `<script>` or `<style>` in the tree, whatever its namespace: its name, its attributes (local
+/// names) and its own text, which is what a browser runs or applies.
+struct CodeElement {
+    name: String,
+    html_ns: bool,
+    attrs: Vec<(String, String)>,
+    text: String,
+}
+
+fn code_elements(handle: &Handle, out: &mut Vec<CodeElement>) {
+    if let NodeData::Element {
+        name,
+        attrs,
+        template_contents,
+        ..
+    } = &handle.data
+    {
+        let local = name.local.to_string();
+        if local == "script" || local == "style" {
+            let mut text = String::new();
+            for c in handle.children.borrow().iter() {
+                if let NodeData::Text { contents } = &c.data {
+                    text.push_str(&contents.borrow());
+                }
+            }
+            out.push(CodeElement {
+                name: local,
+                html_ns: name.ns == html5ever::ns!(html),
+                attrs: attrs
+                    .borrow()
+                    .iter()
+                    .map(|a| (a.name.local.to_string(), a.value.to_string()))
+                    .collect(),
+                text,
+            });
+        }
+        if let Some(t) = template_contents.borrow().as_ref() {
+            code_elements(t, out);
+        }
+    }
+    for c in handle.children.borrow().iter() {
+        code_elements(c, out);
+    }
+}
+
+/// Whether the browser runs (or applies) this element's text: a style always, a script when it has no
+/// `src` and its type is absent, empty, a JavaScript type, a module or an import map. This restates
+/// the rule rather than calling the compiler's, so the two are held to each other.
+fn applies(e: &CodeElement) -> bool {
+    if e.name == "style" {
+        return true;
+    }
+    // `src` loads an HTML script; `href` loads an SVG one, and is an unknown attribute in HTML.
+    let loads = if e.html_ns { "src" } else { "href" };
+    if e.attrs.iter().any(|(n, _)| n == loads) {
+        return false;
+    }
+    match e.attrs.iter().find(|(n, _)| n == "type") {
+        None => true,
+        Some((_, t)) => matches!(
+            t.trim().to_ascii_lowercase().as_str(),
+            "" | "module" | "importmap" | "text/javascript" | "application/javascript"
+        ),
+    }
+}
+
+/// The computed CSP's two halves, held to the browser's parse of `html` (§12): every inline script
+/// and style the browser applies is in the set, text for text, and every text in the set is the
+/// text of an element in the page.
+pub fn inline_code_agrees(set: &InlineCode, html: &str) -> Result<(), String> {
+    let dom = parse(html);
+    let mut elements = Vec::new();
+    code_elements(&dom.document, &mut elements);
+    for e in elements.iter().filter(|e| applies(e) && !e.text.is_empty()) {
+        let list = if e.name == "style" {
+            &set.styles
+        } else {
+            &set.scripts
+        };
+        if !list.contains(&e.text) {
+            return Err(format!(
+                "the browser applies this inline <{}>, which the computed policy would block:\n{:?}\n--- page ---\n{html}",
+                e.name, e.text
+            ));
+        }
+    }
+    for (kind, list) in [("script", &set.scripts), ("style", &set.styles)] {
+        for text in list {
+            if !elements.iter().any(|e| e.name == kind && &e.text == text) {
+                return Err(format!(
+                    "the policy hashes a <{kind}> text that is in no element of the page:\n{text:?}\n--- page ---\n{html}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check_in(text: &str, mode: Mode) -> Result<bool, String> {
     let marker = |n: usize| format!("zqmark{n}q");
     let Some((benign, contexts)) = fill(text, &marker, mode) else {
         return Ok(false);
     };
+    inline_code_agrees(&inline_code(&analyse(text, mode).analysis.tokens), &benign)?;
     let dom = parse(&benign);
     for (n, context) in contexts.iter().enumerate() {
         let mut found = Vec::new();

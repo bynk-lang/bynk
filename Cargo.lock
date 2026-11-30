@@ -293,6 +293,7 @@ dependencies = [
  "bynk-syntax",
  "bynk-ts",
  "serde_json",
+ "sha2",
  "toml",
  "toml_edit",
 ]

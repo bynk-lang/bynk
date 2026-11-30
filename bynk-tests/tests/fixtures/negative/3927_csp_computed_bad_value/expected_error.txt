@@ -1,0 +1,2 @@
+# exact
+bynk.http.security_invalid_field `security` `csp` must be a non-empty string literal with no line break, or `computed`

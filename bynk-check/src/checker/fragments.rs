@@ -176,6 +176,13 @@ pub(super) fn check_html_literal(expr: &Expr, parts: &[InterpPart], ctx: &mut Ct
     Some(html)
 }
 
+/// The inline code of an `html"…"` fragment (§12), read from the same tokens the checker judged it by.
+pub fn fragment_inline_code(parts: &[InterpPart]) -> html_template::InlineCode {
+    let (units, _, _) = units_of(parts);
+    let analysis = html_template::tokeniser::analyse_fragment(&units);
+    html_template::inline_code(&analysis.tokens)
+}
+
 /// The codes of a hole-free fragment's markup refusals, for the hint on `Html.unsafe` and for
 /// tests of the tokeniser's fragment rule on its own.
 pub fn fragment_codes(text: &str) -> Vec<&'static str> {

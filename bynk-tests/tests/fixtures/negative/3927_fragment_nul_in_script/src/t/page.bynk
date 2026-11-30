@@ -1,0 +1,9 @@
+// #3927 (typed HTML, slice 8): a browser reads a NUL in script text as U+FFFD, so the text it runs
+// is not the text written, and a computed policy could not list it.
+commons t.page
+
+uses bynk.html
+
+fn home() -> Html {
+	html"<script>a\0b</script>"
+}

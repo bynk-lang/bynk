@@ -1,0 +1,2 @@
+# exact
+bynk.stability.experimental `bynk.html.typed.computedCsp` is experimental: it may change or disappear in any release

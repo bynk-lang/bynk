@@ -1,0 +1,12 @@
+// #3927 (typed HTML, slice 8): `csp` is a string literal or `computed`, and nothing else.
+context t.web
+
+service site from http {
+	security {
+		csp: strict,
+	}
+
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Raw(Bytes.fromUtf8("hello"), "text/plain")
+	}
+}

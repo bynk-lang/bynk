@@ -51,6 +51,7 @@
 // Pipeline-driving types (`diagnostics`'s `Mode`/`ErrorSink`/
 // `ProjectAnalysis`/`ProjectFailure`) stay here too.
 mod agent_deps;
+mod computed_csp;
 mod diagnostics;
 mod entry;
 #[cfg(test)]

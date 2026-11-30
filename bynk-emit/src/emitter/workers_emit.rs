@@ -58,6 +58,8 @@ pub struct WorkersEmit<'a> {
     pub kinds: &'a BTreeMap<String, UnitKind>,
     pub layout: &'a WorkerLayout,
     pub parsed: &'a [ParsedFile],
+    /// #3927 (§12): each unit's own inline scripts and styles, from its templates and fragments.
+    pub inline_code: &'a HashMap<String, bynk_check::html_template::InlineCode>,
     pub trace_requests: bool,
     pub unit_callees: &'a HashMap<String, HashMap<ExprId, bynk_check::checker::Callee>>,
     pub unit_consumed_context_types: &'a HashMap<String, HashSet<String>>,
@@ -107,6 +109,7 @@ impl WorkersEmit<'_> {
             kinds,
             layout,
             parsed,
+            inline_code,
             trace_requests,
             unit_callees,
             unit_consumed_context_types,
@@ -258,6 +261,7 @@ impl WorkersEmit<'_> {
             ),
             (trace_requests, &compose_plan.events.owners_of(ctx_name)),
             (&inspect_classes, inspect_lists),
+            &super::computed_csp::closure_inline_code(ctx_name, unit_uses, inline_code),
         );
         // P6.x cutover slice 2 (#1191): collected here, not inside
         // `emit_wrangler_toml` itself, so that function's own file

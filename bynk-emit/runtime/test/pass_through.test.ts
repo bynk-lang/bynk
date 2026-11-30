@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   applyPassThroughSecurity,
+  applySecurityHeaders,
   collidesWithOwnCookie,
   forwarded,
   forwardedOf,
@@ -252,6 +253,30 @@ test("D9 (§8 an upstream serving script): HTML security headers are filled, not
   assert.equal(own.headers.get("referrer-policy"), "no-referrer");
   const none = applyPassThroughSecurity(new Response("x", { headers: { "content-type": "text/html; charset=utf-8" } }), policy);
   assert.equal(none.headers.get("content-security-policy"), "default-src 'self'");
+});
+
+test("§12: a computed policy is not what a forwarded page without one is given", () => {
+  const policy = {
+    nosniff: true,
+    hstsMaxAgeSecs: null,
+    htmlCsp: "script-src 'self' 'sha256-abc='; frame-ancestors 'none'",
+    htmlCspForward: "frame-ancestors 'none'",
+    htmlReferrerPolicy: "no-referrer",
+  };
+  const none = applyPassThroughSecurity(new Response("x", { headers: { "content-type": "text/html" } }), policy);
+  assert.equal(none.headers.get("content-security-policy"), "frame-ancestors 'none'");
+  // A page the route answered itself (`Respond`) is the service's own: it is given the computed policy.
+  const answered = applyPassThroughSecurity(
+    passThroughResponse(
+      { tag: "Respond", result: { tag: "Raw", status: 200, body: new Uint8Array(), contentType: "text/html" } as never },
+      new Request("https://p.example/"),
+    ),
+    policy,
+  );
+  assert.equal(answered.headers.get("content-security-policy"), policy.htmlCsp);
+  // The service's own page is still given the computed policy.
+  const own = applySecurityHeaders(new Response("x", { headers: { "content-type": "text/html" } }), policy);
+  assert.equal(own.headers.get("content-security-policy"), policy.htmlCsp);
 });
 
 test("§7.4: an upstream 101 is answered 502", () => {

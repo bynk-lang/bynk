@@ -3948,7 +3948,7 @@ fn check_service_decls(
     // validated here.)
     for service in table.services.values() {
         if let Some(policy) = &service.security {
-            validate_security_policy(service, policy, errors);
+            validate_security_policy(service, policy, &typed.stability, errors);
         }
     }
 
@@ -6005,8 +6005,19 @@ fn is_header_token(s: &str) -> bool {
 fn validate_security_policy(
     service: &ServiceDecl,
     policy: &SecurityPolicy,
+    stability: &crate::stability::UnitStability,
     errors: &mut Vec<CompileError>,
 ) {
+    // #3927 (§12): `csp: computed` is part of typed HTML, behind its gate.
+    if policy.csp_computed()
+        && let Some(expr) = policy.field("csp")
+    {
+        errors.extend(
+            stability
+                .policy
+                .check(crate::templates::COMPUTED_CSP_ITEM, expr.span),
+        );
+    }
     // Security headers are a browser-facing HTTP concern; they are meaningless on
     // any other protocol (mirrors the `cors_not_http` gate).
     if !matches!(service.protocol, ServiceProtocol::Http) {
@@ -6159,13 +6170,14 @@ fn validate_scalar_html_fields(policy: &SecurityPolicy, errors: &mut Vec<Compile
     if let Some(expr) = policy.field("csp") {
         match &expr.kind {
             ExprKind::StrLit(s) if !s.contains(['\r', '\n']) && !s.trim().is_empty() => {}
+            ExprKind::Ident(id) if id.name == "computed" => {}
             _ => errors.push(
                 CompileError::new(
                     "bynk.http.security_invalid_field",
                     expr.span,
-                    "`security` `csp` must be a non-empty string literal with no line break",
+                    "`security` `csp` must be a non-empty string literal with no line break, or `computed`",
                 )
-                .with_note("the policy is sent verbatim as one header value"),
+                .with_note("a string is sent verbatim as one header value; `computed` makes the policy from the inline scripts and styles of the service's pages"),
             ),
         }
     }

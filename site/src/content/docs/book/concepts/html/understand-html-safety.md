@@ -94,6 +94,22 @@ These are limits, not bugs, and the reference says so wherever they matter:
 - **`Html.unsafe` in a dependency is trusted** once your project allows the gate. The listing
   below makes it visible, not safe.
 
+A [computed Content-Security-Policy](/reference/http/#a-computed-policy) (`csp: computed`) adds
+a second layer, and it has limits of its own:
+
+- **`'self'` allows any script served from your own origin.** If a route of the same origin
+  serves a file a user uploaded, a script tag can point at it. The policy does not know which
+  files are yours.
+- **A hash allows that text on every page of the service.** The same inline script text is
+  listed once, so a script you meant for one page runs on another page that carries it, or
+  that an attacker can get it into.
+- **DOM-based XSS is not covered.** A listed script that writes attacker-chosen text into the
+  page with `innerHTML` is allowed to run, since it is a script you wrote.
+- **Inline code the compiler did not see is blocked, not allowed.** A `<script>` in markup made
+  with `Html.unsafe`, or in a page returned as `Raw`, has no hash, so a browser refuses it.
+  That is the policy working; it is also a page that stops working until the script moves to a
+  file.
+
 ## `Html.unsafe` and the listing
 
 Some markup is only known when the program runs, such as rendered Markdown or a field from a

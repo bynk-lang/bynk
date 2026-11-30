@@ -305,15 +305,10 @@ fn csp_has_frame_ancestors(csp: &str) -> bool {
     })
 }
 
-/// #3923: the `Content-Security-Policy` and `Referrer-Policy` an HTML response gets.
-///
-/// With no `csp`, the policy is `frame-ancestors` alone: `'none'` by default, or the
-/// declared `frameAncestors` (`"self"` as `'self'`). A declared `csp` is sent verbatim,
-/// except that when it names no `frame-ancestors` of its own, the framing source list is
-/// appended, so the framing default cannot be lost by writing a policy. The referrer
-/// policy is the declared one, or `strict-origin-when-cross-origin`.
-pub(super) fn html_security_values(policy: Option<&SecurityPolicy>) -> (String, String) {
-    let sources = match policy.and_then(SecurityPolicy::frame_ancestors) {
+/// The `frame-ancestors` source list of a policy: `'none'` by default, or the declared
+/// `frameAncestors` (`"self"` as `'self'`).
+pub fn framing_sources(policy: Option<&SecurityPolicy>) -> String {
+    match policy.and_then(SecurityPolicy::frame_ancestors) {
         Some(list) if !list.is_empty() => list
             .iter()
             .map(|s| {
@@ -326,8 +321,18 @@ pub(super) fn html_security_values(policy: Option<&SecurityPolicy>) -> (String, 
             .collect::<Vec<_>>()
             .join(" "),
         _ => "'none'".to_string(),
-    };
-    let framing = format!("frame-ancestors {sources}");
+    }
+}
+
+/// #3923: the `Content-Security-Policy` and `Referrer-Policy` an HTML response gets.
+///
+/// With no `csp`, the policy is `frame-ancestors` alone: `'none'` by default, or the
+/// declared `frameAncestors` (`"self"` as `'self'`). A declared `csp` is sent verbatim,
+/// except that when it names no `frame-ancestors` of its own, the framing source list is
+/// appended, so the framing default cannot be lost by writing a policy. The referrer
+/// policy is the declared one, or `strict-origin-when-cross-origin`.
+pub(super) fn html_security_values(policy: Option<&SecurityPolicy>) -> (String, String) {
+    let framing = format!("frame-ancestors {}", framing_sources(policy));
     let csp = match policy.and_then(SecurityPolicy::csp) {
         Some(csp) if csp_has_frame_ancestors(csp) => csp.to_string(),
         Some(csp) => format!(
@@ -353,6 +358,7 @@ pub(super) fn build_security_services(
     service_names: &[&String],
     table: &UnitTable,
     http_routes: &[HttpRoute],
+    inline_code: &bynk_check::html_template::InlineCode,
 ) -> Vec<SecurityService> {
     let mut out = Vec::new();
     for sname in service_names {
@@ -373,12 +379,31 @@ pub(super) fn build_security_services(
             None => null_lit(),
         };
         let (html_csp, html_referrer) = html_security_values(service.security.as_ref());
-        let literal = TsExpr::object(vec![
+        // #3927 (§12): `csp: computed` sends the policy made from the service's pages. What a
+        // pass-through answer is given where the upstream sent none stays the framing policy, since
+        // the proxied page is not one of ours and its scripts are not in the set.
+        let (served_csp, forward_csp) = match service.security.as_ref().filter(|p| p.csp_computed())
+        {
+            Some(p) => (
+                crate::emitter::computed_csp::computed_policy(
+                    inline_code,
+                    &framing_sources(Some(p)),
+                ),
+                html_csp,
+            ),
+            None => (html_csp.clone(), html_csp),
+        };
+        let mut fields = vec![
             ("nosniff".to_string(), bool_lit(nosniff)),
             ("hstsMaxAgeSecs".to_string(), hsts_expr),
-            ("htmlCsp".to_string(), str_lit(html_csp)),
-            ("htmlReferrerPolicy".to_string(), str_lit(html_referrer)),
-        ]);
+            ("htmlCsp".to_string(), str_lit(served_csp.clone())),
+        ];
+        // Said only where it differs from `htmlCsp`, so a service with no computed policy is as it was.
+        if forward_csp != served_csp {
+            fields.push(("htmlCspForward".to_string(), str_lit(forward_csp)));
+        }
+        fields.push(("htmlReferrerPolicy".to_string(), str_lit(html_referrer)));
+        let literal = TsExpr::object(fields);
         out.push(SecurityService {
             service: (*sname).clone(),
             const_name: format!("__security_{sname}"),

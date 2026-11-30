@@ -367,6 +367,8 @@ mod system {
     mod compile_sources_stdin;
     #[path = "compile_strips_suites.rs"]
     mod compile_strips_suites;
+    #[path = "computed_csp.rs"]
+    mod computed_csp;
     #[path = "consumed_construction_workers.rs"]
     mod consumed_construction_workers;
     #[path = "container_workerd.rs"]

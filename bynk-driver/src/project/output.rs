@@ -129,6 +129,7 @@ pub(super) fn finish_build(
             inspect_agents,
             schema_registry,
             asset_bytes,
+            inline_code,
             agent_versions,
             d1_migrations,
             layout,
@@ -175,6 +176,7 @@ pub(super) fn finish_build(
                 workers,
                 &container_root,
                 asset_bytes.as_ref(),
+                &inline_code,
                 &agent_versions,
                 &contracts_lock,
                 &d1_migrations,
@@ -339,6 +341,7 @@ pub(super) fn build_output(
     // #1883, slice 1b: the declared asset files' bytes; each Worker ships
     // the files its `uses` closure declares.
     asset_files: Option<&BTreeMap<String, Vec<u8>>>,
+    inline_code: &HashMap<String, bynk_check::html_template::InlineCode>,
     // State-migrations S4 (#2259): each agent class's lock version, keyed
     // `<unit>.<Agent>`, for its Worker's `/_bynk/migrate/` route.
     agent_versions: &HashMap<String, bynk_check::schema_registry::AgentVersions>,
@@ -357,9 +360,7 @@ pub(super) fn build_output(
     // #2554: the lock's warnings, returned on `ProjectOutput::warnings` for
     // `finish_build` to merge with the checker's.
     let mut lock_warnings: Vec<AttributedError> = Vec::new();
-    // #1883, slice 1b: each declared asset's served path, and the files the
-    // Workers below stage into their assets directories (empty for a Bundle
-    // build: only a Worker serves files).
+    // #1883: each declared asset's served path (empty for a Bundle build).
     let asset_served = asset_files
         .map(|files| bynk_check::assets::declared_served_paths(&parsed, files))
         .unwrap_or_default();
@@ -479,6 +480,7 @@ pub(super) fn build_output(
                 kinds: &kinds,
                 layout,
                 parsed: &parsed,
+                inline_code,
                 trace_requests,
                 unit_callees: &unit_callees,
                 unit_consumed_context_types,

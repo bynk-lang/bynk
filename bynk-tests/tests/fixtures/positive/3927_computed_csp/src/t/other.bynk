@@ -1,0 +1,8 @@
+// A commons the service does not use: its inline script is not in the policy.
+commons t.other
+
+uses bynk.html
+
+fn unused() -> Html {
+	html"<script>unused();</script>"
+}

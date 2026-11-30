@@ -2243,7 +2243,7 @@ The wire behaviour, for any response of the service:
 | `hsts` | Opt in to `Strict-Transport-Security`, as a [`Duration`](/reference/types/#duration) — sent as `max-age` seconds. Omit to send no HSTS. | omitted |
 | `frameAncestors` | Who may frame an HTML page, as a list of exact origins or `"self"`. Sent as `Content-Security-Policy: frame-ancestors …` on a `text/html` response. | `'none'`: no site |
 | `referrerPolicy` | The `Referrer-Policy` of an HTML page, one of `noReferrer`, `noReferrerWhenDowngrade`, `origin`, `originWhenCrossOrigin`, `sameOrigin`, `strictOrigin`, `strictOriginWhenCrossOrigin` or `unsafeUrl`. | `strictOriginWhenCrossOrigin` |
-| `csp` | A whole `Content-Security-Policy`, a string sent verbatim on an HTML page. | none |
+| `csp` | A whole `Content-Security-Policy`, a string sent verbatim on an HTML page, or `computed` ([below](#a-computed-policy)). | none |
 
 The headers are stamped uniformly across every response family — the `Ok`/`Raw`/
 redirect/error/stream variants, and the synthesised preflight, `405`/`OPTIONS`,
@@ -2293,19 +2293,65 @@ service site from http by Visitor {
 - **`csp`** is the whole policy, sent as written; Bynk does not parse or validate it beyond
   refusing a line break. If it has no `frame-ancestors` directive, the `frameAncestors`
   value (or `'none'`) is appended, so the framing default cannot be lost by declaring a
-  policy. A policy built from the page itself (nonces, hashes) is for a typed-HTML feature,
-  not this section.
+  policy. A policy the compiler builds from the page itself is `csp: computed`, [below](#a-computed-policy).
 - Each field is **independent**: `nosniff: false` does not turn the HTML headers off. To
   open framing, name the origins; to drop the referrer policy, name a different one.
 
 A value that is not one of these shapes is `bynk.http.security_invalid_field`.
 
+### A computed policy
+
+> **Experimental.** `csp: computed` is part of [typed HTML](/reference/embeds/#templates) and is
+> behind `bynk.html.typed` in `[unstable] allow`.
+
+A page built from [templates and `html"…"` fragments](/book/concepts/html/understand-html-safety/)
+holds its inline scripts and styles in markup the compiler has read, so it can list them by hash
+instead of allowing inline code wholesale. `security { csp: computed }` does that:
+
+```bynk,ignore
+service site from http by Visitor {
+  security { csp: computed }
+  …
+}
+```
+
+sends, on every HTML response of the service:
+
+```
+Content-Security-Policy: script-src 'self' 'sha256-…' 'sha256-…'; style-src 'self' 'sha256-…';
+  object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+```
+
+- **What is listed.** The SHA-256 of the text of each inline `<script>` a browser runs (no `type`,
+  a JavaScript type, `module` or `importmap`, and no `src`) and of each `<style>`, in the templates
+  and fragments of the service's unit and of the commons it `uses`, directly or through another
+  commons. The same text in two pages is listed once; the hashes are sorted, so the header is the
+  same on every build. A template with CRLF line endings is hashed as with LF, which is how a
+  browser reads it.
+- **What is not.** A [JSON data block](/book/guides/entry-points/serve-a-page/#data-for-a-script),
+  a `<script>` of any other type (`speculationrules` included), and a script with a `src`. A
+  script loaded from a file is covered by `'self'`, so it needs no hash, and a stylesheet in a
+  file likewise.
+- **What it blocks.** There is no `'unsafe-inline'`, so inline code that is not hashed does not
+  run: an event handler (`onclick`), a `style` attribute, a script in markup passed to
+  `Html.unsafe`, and a script in a page returned as `Raw`. `bynk check --unsafe-html` lists the
+  calls that make such markup.
+- **What it does not set.** Only scripts, styles, plugins, `<base>` and framing. There is no
+  `default-src`, so images, fonts, `fetch` and frames are not restricted. A script from another
+  origin is blocked, since only `'self'` and the hashes are allowed; a page that needs one writes
+  its own `csp` as a string.
+- **Size.** A policy over 8 192 bytes, about 150 distinct inline scripts and styles, is
+  `bynk.http.csp_too_large`: a header that large may be refused or dropped by a platform, which
+  would send no policy at all. Move code to files, which need no hash.
+- **Pass-through.** On a [pass-through](#pass-through-routes) route, `Respond(Page(h))`
+  is the service's own page and gets the computed policy. A forwarded page that the upstream sent
+  with no policy gets `frame-ancestors` alone, since the upstream's scripts are not the service's
+  and are not in the set; one that sent its own policy keeps it.
+
 ### What is deliberately excluded
 
 A header that would have nothing to govern is not offered: `X-Frame-Options`
-(superseded by `frame-ancestors`), `includeSubDomains` and `preload` on HSTS, and a
-generated `Content-Security-Policy` for scripts and styles, which needs knowledge of the
-page's own markup that Bynk does not have.
+(superseded by `frame-ancestors`), and `includeSubDomains` and `preload` on HSTS.
 
 A `security { }` block is only valid on a `from http` service
 (`bynk.http.security_not_http`), and a service declares at most one.
