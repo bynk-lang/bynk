@@ -131,7 +131,8 @@ export const Href = {
  * Safe between tags, as in `<p>{{text}}</p>`. It is **not** safe in a quoted attribute (use
  * `escapeAttr`), an unquoted attribute, a URL attribute such as `href` or `src` (where
  * `javascript:` passes), or inside `<script>` or `<style>`. A missing or incomplete escape
- * around request data is a cross-site scripting hole.
+ * around request data is a cross-site scripting hole. A `template` escapes each placeholder for
+ * its context instead.
  */
 export function escapeText(s: string): string {
   return s.replaceAll("&", () => "&amp;").replaceAll("<", () => "&lt;").replaceAll(">", () => "&gt;");
