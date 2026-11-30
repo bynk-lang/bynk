@@ -52,6 +52,7 @@ mod inlay_hints;
 pub mod inline;
 mod inline_values;
 mod locals_nav;
+pub mod migration_step;
 pub mod organise;
 pub mod position;
 mod project;
@@ -4746,6 +4747,32 @@ impl LanguageServer for Backend {
                     version,
                 ));
             }
+        }
+        // #3794: the migration step for a non-additive agent state change,
+        // written from the lock's recorded shape.
+        if diags
+            .iter()
+            .any(|d| d.error.category == crate::migration_step::CATEGORY)
+            && let Some((unit, _)) = bynk_ide::symbols::own_declaration_name(text)
+            && let Some(info) = analysis.boundary_info.get(&unit)
+        {
+            let lock =
+                std::fs::read_to_string(crate::schema_lock::lock_path(&analysis.project_root))
+                    .ok()
+                    .and_then(|t| {
+                        bynk_check::schema_registry::parse_lock(Some(&t), &analysis.project_root)
+                            .ok()
+                    });
+            actions.extend(crate::migration_step::actions(
+                text,
+                diags,
+                span,
+                &uri,
+                version,
+                lock.as_ref(),
+                &unit,
+                &info.types,
+            ));
         }
         // #2459: did-you-mean fixes for unresolved doc links, carried on the
         // published diagnostics the client echoes back.
