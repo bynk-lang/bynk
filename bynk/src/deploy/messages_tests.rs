@@ -1065,6 +1065,13 @@ fn every_wrangler_operation_of_the_resource_kinds_keeps_its_messages() {
     let _lock = crate::stop::TEST_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    // #4754: the `deploy · interrupted by SIGINT` case has its stand-in wrangler signal itself
+    // with `kill -INT $$`, which does nothing when SIGINT is ignored, and a child inherits an
+    // ignored SIGINT from a test binary started in the background (`... &`, or `trap '' INT`):
+    // it then reaches its `exit 99` and the case shows `exit 99`, not `Interrupted`. So the
+    // stand-ins start from SIGINT and SIGTERM at their default, under the lock above, however
+    // the test binary was launched (as `move_e2e_tests` does).
+    crate::stop::reset();
     for (operation, _, _) in SPECIAL_B {
         assert!(
             OPERATIONS_B.iter().any(|(op, _)| op == operation),
