@@ -48,12 +48,12 @@ Track slice T0.0 (#999); `ts_writes`/`ts_any` added by P7.0 (#1296); `verbatim_o
 
 | Probe | Gated | Reads |
 |---|---|---|
-| `wildcard_arms` | no (trend) | 747 |
-| `keep_in_sync` | no (trend) | 222 |
-| `test_density` | no (trend) | bynk=35.9%, bynk-check=14.5%, bynk-driver=31.5%, bynk-emit=16.6%, bynk-fmt=21.2%, bynk-ide=41.4%, bynk-lsp=40.9%, bynk-model=52.6%, bynk-project=25.8%, bynk-registry-core=16.8%, bynk-std=43.2%, bynk-strip=44.5%, bynk-syntax=14.1%, bynk-testkit=0.0%, bynk-tests=0.0%, bynk-ts=54.1%, bynk-wasm=52.5%, xtask=37.5% |
-| `fixture_kinds` | no (trend) | contains=5, absent=2, diagnostics=17, error=1492, warnings=24, run=377 |
+| `wildcard_arms` | no (trend) | 762 |
+| `keep_in_sync` | no (trend) | 217 |
+| `test_density` | no (trend) | bynk=30.8%, bynk-check=13.7%, bynk-driver=27.5%, bynk-emit=14.4%, bynk-fmt=21.3%, bynk-ide=38.4%, bynk-lsp=39.2%, bynk-model=51.0%, bynk-project=25.9%, bynk-registry-core=16.8%, bynk-std=40.6%, bynk-strip=45.5%, bynk-syntax=13.5%, bynk-testkit=0.0%, bynk-tests=0.0%, bynk-ts=11.3%, bynk-wasm=52.2%, xtask=37.2% |
+| `fixture_kinds` | no (trend) | contains=5, absent=2, diagnostics=173, error=2157, warnings=75, run=543 |
 | `keystroke_latency` | no (trend) | edit-to-diagnostics median: 10 contexts 5.8 ms, 50 contexts 20 ms, 200 contexts 90.5 ms, 500 contexts 262.4 ms; debounce excluded; budget p95 < 100 ms at 50 contexts: met (24.4 ms); scheduler yardstick p95 > 250 ms at 200 contexts: not reached (independent 103.1 ms, linked 220.3 ms) (v0.537.0, design/benchmarks/v0.537.0.json) |
-| `module_lines` | no (trend) | ≥2000: 29 (≥3000: 25, ≥5000: 11); largest: bynk-syntax/src/diagnostics.rs 10949; back half: bynk-emit/src/emitter/emit.rs 10717, bynk-emit/src/emitter/lower.rs 4884, bynk-driver/src/project.rs 4312; back half ≥3000: 8; ceilings: 10 |
+| `module_lines` | no (trend) | ≥2000: 21 (≥3000: 17, ≥5000: 12); largest: bynk-syntax/src/diagnostics.rs 13138; back half: bynk-emit/src/emitter/lower_ctx.rs 1988, bynk-driver/src/test_runner.rs 1986, bynk-emit/src/emitter/wrangler.rs 1978; back half ≥3000: 0; ceilings: 0 |
 
 ## Rules closed
 
