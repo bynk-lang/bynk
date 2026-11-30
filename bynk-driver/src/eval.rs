@@ -1732,7 +1732,7 @@ service api from http {
             "suite demo as system {\n  case \"one\" {\n    let r <- api.POST(\"/discounts\", Discount { name: \"z\", pct: 1 }) by Visitor\n    expect r is Created(_)\n  }\n}\n",
         )
         .unwrap();
-        let report = system_report(&root, &format!("{snippet}"), &["demo"]);
+        let report = system_report(&root, snippet, &["demo"]);
         assert_eq!(
             report["value"]["rejection"], "RefinementViolation",
             "{report}"
