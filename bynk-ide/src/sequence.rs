@@ -34,7 +34,9 @@
 //! the call, inside an [`AltKind::Loop`] block, and marks each message with a [`Repetition`] (the
 //! innermost traversal, when they nest). It is syntactic and conservative: the count is never
 //! bounded, a traversal given a function by name has no body to see, and a call inside a
-//! self-recursive helper is not marked because helper bodies are not walked (#4768).
+//! self-recursive helper is not marked because helper bodies are not walked (#4768). The closure's
+//! value is awaited by the traversal, so the tails of the `if`/`match` branches that make it up are
+//! walked as awaited; a `?` in it returns from the closure, not the handler, and is not drawn.
 //!
 //! Model-diagrams slice 3 (ADR 0858): the model is complete. Nesting is
 //! walked to [`MAX_BLOCK_DEPTH`], a safety cap far beyond real code, and each
@@ -474,6 +476,13 @@ struct Builder<'a> {
     /// #2194: names bound in scope (handler parameters, `let`s, match-arm
     /// bindings) — a store field shadowed by one is not a store operation.
     bound: Vec<String>,
+    /// #3791: how many traversal closures the walk is inside. A `?` there returns from the
+    /// closure, not the handler, so it is not drawn as the handler's early return.
+    in_closure: u32,
+    /// #3791: whether the value position being walked is a traversal closure's value, which the
+    /// traversal awaits: so are the tails of the `if`/`match` branches and blocks that make it up.
+    /// Reset for a block's statements, which are walked as in a handler.
+    awaited_tail: bool,
 }
 
 impl<'a> Builder<'a> {
@@ -499,6 +508,8 @@ impl<'a> Builder<'a> {
             actor: None,
             store: HashMap::new(),
             bound: Vec::new(),
+            in_closure: 0,
+            awaited_tail: false,
         }
     }
 
@@ -622,10 +633,13 @@ impl<'a> Builder<'a> {
     ) {
         // A `let` binds for the rest of its own block only.
         let scope = self.bound.len();
+        let awaited = std::mem::replace(&mut self.awaited_tail, false);
         for stmt in &block.statements {
             self.walk_stmt(stmt, current_block, depth);
         }
-        self.walk_value(&block.tail, current_block, depth, None, ret);
+        self.awaited_tail = awaited;
+        let tail_arrow = awaited.then_some(Arrow::Awaited);
+        self.walk_value(&block.tail, current_block, depth, tail_arrow, ret);
         self.bound.truncate(scope);
     }
 
@@ -707,12 +721,15 @@ impl<'a> Builder<'a> {
             ExprKind::Block(b) => self.walk_block(b, current_block, depth, ret),
             // Model-diagrams slice 3: `x?` returns early when `x` is `None` or
             // `Err`. Only a `?` at the top of a statement's value (or a tail)
-            // is seen, as for calls; one inside a lambda returns from the
-            // lambda, and lambdas are not walked.
+            // is seen, as for calls. One inside a lambda returns from the lambda: lambdas are
+            // not walked, except a traversal's closure (#3791), where it is not the handler's
+            // early return and is not drawn.
             ExprKind::Question(operand) => {
                 self.walk_value(operand, current_block, depth, arrow, false);
-                self.push_break(inner, peel_paren(operand), current_block, depth);
-                self.maybe_reply(inner, current_block, ret);
+                if self.in_closure == 0 {
+                    self.push_break(inner, peel_paren(operand), current_block, depth);
+                    self.maybe_reply(inner, current_block, ret);
+                }
             }
             ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
                 // A write to the agent's own store is a note, not a lifeline —
@@ -992,7 +1009,8 @@ impl<'a> Builder<'a> {
             );
             let reply = match &arm.body {
                 MatchBody::Expr(e) => {
-                    self.walk_value(e, branch_ctx, depth + 1, None, ret);
+                    let arrow = self.awaited_tail.then_some(Arrow::Awaited);
+                    self.walk_value(e, branch_ctx, depth + 1, arrow, ret);
                     self.branch_reply(e)
                 }
                 MatchBody::Block(b) => {
@@ -1060,7 +1078,9 @@ impl<'a> Builder<'a> {
         let scope = self.bound.len();
         self.bound
             .extend(lambda.params.iter().map(|p| p.name.name.clone()));
+        self.in_closure += 1;
         self.walk_closure_body(&lambda.body, Some(BlockCtx { id, branch: 0 }), depth + 1);
+        self.in_closure -= 1;
         self.bound.truncate(scope);
         for m in &mut self.messages[start..] {
             // An inner traversal marked its own messages first: the innermost wins.
@@ -1079,20 +1099,16 @@ impl<'a> Builder<'a> {
     }
 
     /// A traversal closure's body. Its value is the effect the traversal runs for each element, so
-    /// a body that is a call is awaited, as under `do`; a block's own `<-` and `do` statements
-    /// are walked as in a handler.
+    /// a value that is a call is awaited, as under `do`, and so is the tail of each `if` or `match`
+    /// branch and block that makes it up; a block's own `<-` and `do` statements are walked as in
+    /// a handler.
     fn walk_closure_body(&mut self, body: &Expr, current_block: Option<BlockCtx>, depth: u32) {
+        let saved = std::mem::replace(&mut self.awaited_tail, true);
         match &peel_paren(body).kind {
-            ExprKind::Block(b) => {
-                let scope = self.bound.len();
-                for stmt in &b.statements {
-                    self.walk_stmt(stmt, current_block, depth);
-                }
-                self.walk_value(&b.tail, current_block, depth, Some(Arrow::Awaited), false);
-                self.bound.truncate(scope);
-            }
+            ExprKind::Block(b) => self.walk_block(b, current_block, depth, false),
             _ => self.walk_value(body, current_block, depth, Some(Arrow::Awaited), false),
         }
+        self.awaited_tail = saved;
     }
 
     /// #2194: a `:=` in an agent handler is a state write. The checker only
@@ -2833,6 +2849,32 @@ service byName {
     Effect.pure(())
   }
 }
+
+fn parse(n: Int) -> Result[Int, String] {
+  Ok(n)
+}
+
+service tried {
+  on call(ns: List[Int]) -> Effect[Result[List[Instant], String]] by Visitor given Clock {
+    let out <- ns.traverseTry((n) => {
+      let v = parse(n)?
+      let at <- Clock.now()
+      Effect.pure(Ok(at))
+    })
+    out
+  }
+}
+
+service branchy {
+  on call(ns: List[Int]) -> Effect[()] given Logger {
+    do ns.forEach((n) => if n > 0 { Logger.info("pos") } else { Logger.info("neg") })
+    do ns.forEach((n) => match n {
+      0 => Logger.info("zero"),
+      _ => Logger.info("other"),
+    })
+    Effect.pure(())
+  }
+}
 "#;
 
     fn loops_model(test: &str, service: &str) -> SequenceModel {
@@ -2970,16 +3012,80 @@ service byName {
                 op.name()
             );
         }
-        // And nothing else a `List` has takes an effectful closure: the signature says so.
-        for m in ListOp::TABLE {
-            let takes_effect = m.signature.contains("-> Effect[");
+        // And nothing else a `List` or `Query` has takes an effectful closure: the signature says
+        // so (the closure is in the parameters, so a `Query.fold` that only returns an `Effect`
+        // over a pure step does not count).
+        let takes_effect = |signature: &str| {
+            let params = signature
+                .rsplit_once(") -> ")
+                .map_or(signature, |(params, _)| params);
+            params.contains("-> Effect[")
+        };
+        let methods = ListOp::TABLE.iter().map(|m| ("List", m)).chain(
+            bynk_check::kernel_op::QueryOp::TABLE
+                .iter()
+                .map(|m| ("Query", m)),
+        );
+        for (receiver, m) in methods {
             assert_eq!(
-                takes_effect,
+                takes_effect(m.signature),
                 traversal_kind(m.name).is_some(),
-                "`{}`: {}",
+                "{receiver}.{}: {}",
                 m.name,
                 m.signature
             );
+        }
+    }
+
+    /// A `?` in a traversal closure returns from the closure, not the handler: it is not drawn
+    /// as the handler's early return to its caller, and the calls around it are still marked.
+    #[test]
+    fn a_question_mark_in_a_traversal_closure_is_not_the_handlers_early_return() {
+        let model = loops_model("loops-question", "tried");
+        assert!(
+            model.blocks.iter().all(|b| b.kind == AltKind::Loop),
+            "{:?}",
+            model.blocks.iter().map(|b| b.kind).collect::<Vec<_>>()
+        );
+        assert!(
+            model.messages.iter().all(|m| m.label != EARLY_RETURN),
+            "no early-return reply to the actor"
+        );
+        let call = calls(&model)
+            .into_iter()
+            .find(|m| m.label.contains("now"))
+            .expect("Clock.now");
+        assert_eq!(
+            call.repeated.as_ref().expect("marked").kind,
+            RepeatKind::Map
+        );
+    }
+
+    /// The tails of the `if` and `match` branches that make up a closure's value are awaited too,
+    /// so the calls in them are in the model, each inside its branch block inside the loop.
+    #[test]
+    fn calls_in_an_if_or_match_in_a_closure_are_walked_inside_the_loop() {
+        let model = loops_model("loops-branchy", "branchy");
+        let calls = calls(&model);
+        assert_eq!(
+            calls.len(),
+            4,
+            "{:?}",
+            calls.iter().map(|m| &m.label).collect::<Vec<_>>()
+        );
+        for call in &calls {
+            assert_eq!(
+                call.repeated.as_ref().expect("marked").kind,
+                RepeatKind::Loop
+            );
+            let branch = &model.blocks[call.block.expect("in a block") as usize];
+            assert!(
+                matches!(branch.kind, AltKind::If | AltKind::Match),
+                "{:?}",
+                branch.kind
+            );
+            let outer = &model.blocks[branch.parent.expect("nested in the loop") as usize];
+            assert_eq!(outer.kind, AltKind::Loop);
         }
     }
 
