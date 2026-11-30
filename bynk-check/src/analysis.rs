@@ -618,6 +618,7 @@ fn retain_unit_callees(
             .filter(|(_, c)| {
                 project_model::is_events_emit(c)
                     || crate::queue_producers::is_queue_send(c)
+                    || matches!(c, crate::checker::Callee::Capability { .. })
                     || matches!(
                         c,
                         crate::checker::Callee::Cross { .. }
@@ -1238,6 +1239,7 @@ fn analyse_project_inner(
             unit_consumes_aliases: &unit_consumes_aliases,
             unit_flattened: &unit_flattened,
             callees: &unit_callees,
+            tys,
         });
 
     let mut doc_scope: HashMap<String, Vec<String>> = HashMap::new();

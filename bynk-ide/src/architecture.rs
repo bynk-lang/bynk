@@ -204,11 +204,22 @@ pub struct ArchStub {
 pub struct ArchHandlerUses {
     pub member: ArchMember,
     pub uses: Vec<ArchUse>,
+    pub writes: Vec<ArchWrite>,
     /// Model-diagrams slice 5: the services and agents the handler calls.
     pub calls: Vec<ArchCall>,
     /// #3959: the instance each call binds to a commons function's capability
     /// parameter, so a diagram draws which instance a library reaches.
     pub bindings: Vec<ArchBinding>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchWrite {
+    pub kind: String,
+    pub capability: Option<String>,
+    pub queue: Option<String>,
+    pub event: Option<String>,
+    pub value_type: Option<String>,
+    pub loc: Located,
 }
 
 /// #3959: one `given Param = Instance` binding of a call to a commons function.
@@ -603,6 +614,18 @@ fn node_uses(unit: &str, facts: &ArchitectureFacts) -> Vec<ArchHandlerUses> {
                     inherited: u.inherited,
                     loc: located(&u.site),
                     stubbed_in: stubbed_in(&u.capability),
+                })
+                .collect(),
+            writes: h
+                .writes
+                .iter()
+                .map(|w| ArchWrite {
+                    kind: w.kind.clone(),
+                    capability: w.capability.clone(),
+                    queue: w.queue.clone(),
+                    event: w.event.clone(),
+                    value_type: w.value_type.clone(),
+                    loc: located(&w.site),
                 })
                 .collect(),
             calls: h

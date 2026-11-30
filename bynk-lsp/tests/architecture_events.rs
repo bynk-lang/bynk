@@ -17,9 +17,15 @@ const EMITTER: &str = r#"context ev.emitter
 
 uses ev.values
 consumes bynk { Clock, Events }
+consumes bynk.cloudflare { Kv, Queue }
 exports transparent { Pinged }
 
 event Pinged = { n: Qty }
+
+type Job = { id: String }
+
+capability Cache = Kv
+capability OrderEvents = Queue @name("order-events")
 
 capability Audit {
   fn note() -> Effect[()]
@@ -33,9 +39,11 @@ provides Audit = Ledger given Clock, Events {
   }
 }
 
-service api from http by Visitor given Clock, Events {
+service api from http by Visitor given Clock, Events, Cache, OrderEvents {
   on POST("/ping") () -> Effect[HttpResult[String]] {
     let _ <- Clock.now()
+    let _ <- Cache.put("job", "cached")
+    let _ <- OrderEvents.sendValue(Job { id: "x" })
     let _ <- Events.emit[Pinged](Pinged { n: 7 })
     Created("sent")
   }
@@ -207,7 +215,9 @@ fn service_default_given_is_each_handlers_resolved_given_and_marked_inherited() 
         caps,
         vec![
             ("Clock", true, Some("bynk")),
-            ("Events", true, Some("bynk"))
+            ("Events", true, Some("bynk")),
+            ("Cache", true, Some("ev.emitter")),
+            ("OrderEvents", true, Some("ev.emitter"))
         ]
     );
 
@@ -215,6 +225,55 @@ fn service_default_given_is_each_handlers_resolved_given_and_marked_inherited() 
     assert_eq!(quiet.uses.len(), 1);
     assert_eq!(quiet.uses[0].capability, "Clock");
     assert!(!quiet.uses[0].inherited);
+}
+
+#[test]
+fn handler_writes_report_kv_queue_and_event_payload_types() {
+    let (root, diag, snaps) = project("writes");
+    let model = architecture_request::architecture_model_for(
+        &diag.unit_sources,
+        &snaps,
+        &diag.sequence_info,
+        &diag.architecture_facts,
+    );
+    let wire = architecture_request::to_wire(&model, &root, &snaps);
+    let json = serde_json::to_value(&wire).unwrap();
+    let node = wire.nodes.iter().find(|n| n.name == "ev.emitter").unwrap();
+    let ping = node
+        .uses
+        .iter()
+        .find(|h| h.member.handler == "POST /ping")
+        .unwrap();
+
+    assert_eq!(ping.writes.len(), 3);
+    let kinds: Vec<&str> = ping.writes.iter().map(|w| w.kind.as_str()).collect();
+    assert_eq!(kinds, vec!["kv.put", "queue.send", "emit"]);
+
+    assert_eq!(ping.writes[0].capability.as_deref(), Some("Cache"));
+    assert_eq!(ping.writes[0].value_type.as_deref(), Some("String"));
+    assert_eq!(ping.writes[1].queue.as_deref(), Some("order-events"));
+    assert_eq!(ping.writes[1].value_type.as_deref(), Some("Job"));
+    assert_eq!(ping.writes[2].event.as_deref(), Some("Pinged"));
+    assert_eq!(ping.writes[2].value_type.as_deref(), Some("Pinged"));
+
+    let quiet = node
+        .uses
+        .iter()
+        .find(|h| h.member.handler == "GET /quiet")
+        .unwrap();
+    assert!(quiet.writes.is_empty());
+    let ping_json = json["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["name"] == "ev.emitter")
+        .unwrap()["uses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["member"]["handler"] == "POST /ping")
+        .unwrap();
+    assert_eq!(ping_json["writes"].as_array().unwrap().len(), 3);
 }
 
 #[test]

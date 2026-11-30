@@ -95,6 +95,8 @@ pub struct WireArchMember {
 pub struct WireArchHandlerUses {
     pub member: WireArchMember,
     pub uses: Vec<WireArchUse>,
+    /// Capability write sites: KV puts, queue sends and event emissions.
+    pub writes: Vec<WireArchWrite>,
     /// Model-diagrams slice 5: the services and agents the handler calls.
     pub calls: Vec<WireArchCall>,
     /// #3959: the instance each call binds to a commons function's capability
@@ -112,6 +114,20 @@ pub struct WireArchBinding {
     pub parameter: String,
     /// The handler's capability bound to it.
     pub capability: String,
+    pub loc: WireLoc,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WireArchWrite {
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capability: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub queue: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+    #[serde(rename = "valueType", skip_serializing_if = "Option::is_none")]
+    pub value_type: Option<String>,
     pub loc: WireLoc,
 }
 
@@ -408,6 +424,20 @@ fn wire_uses(
                                     })
                                 })
                                 .collect(),
+                        })
+                    })
+                    .collect(),
+                writes: h
+                    .writes
+                    .iter()
+                    .filter_map(|w| {
+                        Some(WireArchWrite {
+                            kind: w.kind.clone(),
+                            capability: w.capability.clone(),
+                            queue: w.queue.clone(),
+                            event: w.event.clone(),
+                            value_type: w.value_type.clone(),
+                            loc: wire_loc(project_root, snapshots, &w.loc)?,
                         })
                     })
                     .collect(),
