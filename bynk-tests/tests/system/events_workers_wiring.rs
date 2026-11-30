@@ -199,6 +199,35 @@ fn workers_events_queue_wiring() {
         !order_index.contains("__EventsFanout"),
         "index.ts must not re-export a fan-out class:\n{order_index}"
     );
+    // #3898 slice 5b: the agent's emissions go through its outbox. They are `commitState`'s argument
+    // (never state kept on the instance, so a commit that throws leaves nothing for the next one);
+    // the flush follows the commit and sends only the rows this handler committed; the Durable
+    // Object's `alarm()` runs the full flush through the one alarm function.
+    let order_handlers = find("workers/commerce-order/handlers.ts");
+    let commit = order_handlers
+        .find("await this.commitState(__state, __bynkOutboxStage(this.__env, __events))")
+        .unwrap_or_else(|| {
+            panic!("the agent hands its emissions to the commit:\n{order_handlers}")
+        });
+    assert!(
+        order_handlers[commit..]
+            .contains("await __bynkFlushOutbox(this.state.storage, this.__env, __events)"),
+        "the flush of this handler's rows follows the commit:\n{order_handlers}"
+    );
+    assert!(
+        order_handlers.contains("__outbox?: __OutboxStage")
+            && !order_handlers.contains("__bynkStageOutbox"),
+        "`commitState` takes the emissions as an argument:\n{order_handlers}"
+    );
+    assert!(
+        order_handlers.contains("async alarm(): globalThis.Promise<void> {\n    await __bynkAgentAlarm(this.state.storage, this.__env);"),
+        "an emitting agent's alarm entry flushes its outbox through the one alarm function:\n{order_handlers}"
+    );
+    assert!(
+        !order_handlers.contains("__bynkSendEventsAfterCommit(this"),
+        "an agent that commits state no longer sends after its commit, at most once:\n{order_handlers}"
+    );
+
     // The subscriber is still served over the legacy route during the overlap release (D8), and
     // consumes its own event queue.
     let notif_wrangler_text = find("workers/commerce-notifications/wrangler.toml");

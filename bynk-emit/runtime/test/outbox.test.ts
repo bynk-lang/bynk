@@ -15,6 +15,8 @@ import {
   type OutboxStorage,
 } from "../src/outbox.ts";
 import { verifyQueueMessage } from "../src/queue_signing.ts";
+import { commitStored } from "../src/entries.ts";
+import { agentAlarm, commitOutbox, flushAgentOutbox, outboxStage } from "../src/outbox.ts";
 import { InMemoryStorage } from "../src/storage.ts";
 
 const A: EventRoute = { binding: "__BYNK_EVQ_A", queue: "bynk-ev-shop-ledger-onplaced-aaaaaaaa", context: "shop.ledger" };
@@ -342,4 +344,102 @@ test("a reporter that throws does not make a flush throw", async () => {
   const result = await flushOutbox(storage as OutboxStorage, env, { ...opts, report: () => { throw new Error("reporter down"); } });
   assert.equal(result.remaining, 1);
   assert.ok((await storage.getAlarm()) !== null);
+});
+
+test("a handler's commit writes its state and its outbox rows in one transaction, and the alarm with them", async () => {
+  const { env, storage, qa, qb } = world();
+  const self = {};
+  const stage = outboxStage(env, [event("e-1"), event("e-2")]);
+  storage.resetStats();
+  await commitStored(self, storage, { total: 1 }, [], undefined, stage);
+  assert.equal(storage.stats.transactions, 1, "state and rows share the commit's one transaction");
+  assert.equal(((await storage.get("state")) as { total: number }).total, 1);
+  assert.equal((await rows(storage)).length, 2);
+  assert.ok((await storage.getAlarm()) !== null, "an alarm is set with the rows");
+  assert.equal(qa.sent.length + qb.sent.length, 0, "nothing is sent by the commit itself");
+  // The flush after the reply delivers every row and clears the alarm.
+  const result = await flushAgentOutbox(storage, env, [event("e-1"), event("e-2")]);
+  assert.equal(result.delivered, 2);
+  assert.deepEqual(qa.sent, ["e-1", "e-2"]);
+  assert.deepEqual(qb.sent, ["e-1", "e-2"]);
+  assert.equal((await rows(storage)).length, 0);
+  assert.equal(await storage.getAlarm(), null);
+});
+
+test("a commit that fails leaves neither the state nor an outbox row nor an alarm", async () => {
+  const { env, storage } = world();
+  const self = {};
+  const stage = outboxStage(env, [event("e-1")]);
+  const broken = Object.create(storage) as InMemoryStorage;
+  broken.transaction = async (closure) =>
+    storage.transaction(async (txn) => {
+      await closure(txn);
+      throw new Error("the commit fails after its writes");
+    });
+  await assert.rejects(commitStored(self, broken, { total: 1 }, [], undefined, stage));
+  assert.equal(await storage.get("state"), undefined);
+  assert.equal((await rows(storage)).length, 0);
+  assert.equal(await storage.getAlarm(), null);
+  // A later commit that succeeds (from a handler that emits nothing) writes none of the failed handler's emissions.
+  await commitStored(self, storage, { total: 2 }, []);
+  assert.equal((await rows(storage)).length, 0, "the faulted handler's emission was not kept for the next commit");
+  assert.equal(await storage.getAlarm(), null);
+});
+
+test("a commit that carries no emissions writes no row, and nothing is kept on the instance for a later commit to write", async () => {
+  const { env, storage } = world();
+  const self = {};
+  await commitStored(self, storage, { total: 1 }, []);
+  assert.equal((await rows(storage)).length, 0);
+  // A handler built its stage, but its commit threw before reaching the write (an invariant, say):
+  const abandoned = outboxStage(env, [event("e-faulted")]);
+  void abandoned;
+  // The next commit, from a handler that emits nothing, writes nothing: the stage was an argument, not state.
+  await commitStored(self, storage, { total: 2 }, []);
+  await commitStored(self, storage, { total: 3 }, [], undefined, outboxStage(env, [event("e-1")]));
+  assert.deepEqual((await rows(storage)).map(([k]) => k), [outboxKey(event("e-1"))], "only the commit that carried an emission wrote one");
+});
+
+test("a handler that wrote no state commits its rows in a transaction of its own, and the alarm entry flushes what a crash left", async () => {
+  const { env, storage, qa, qb } = world();
+  await commitOutbox(storage, env, [event("e-1")]);
+  assert.equal((await rows(storage)).length, 1);
+  // The isolate died before the flush; the alarm fires and the object's `alarm()` runs.
+  await agentAlarm(storage, env);
+  assert.deepEqual(qa.sent, ["e-1"]);
+  assert.deepEqual(qb.sent, ["e-1"]);
+  assert.equal((await rows(storage)).length, 0);
+  assert.equal(await storage.getAlarm(), null);
+  await commitOutbox(storage, env, []);
+  assert.equal(await storage.getAlarm(), null, "no emissions, no alarm");
+});
+
+test("a handler's flush sends only the rows it just committed; an older backlog is left to the alarm", async () => {
+  const { env, storage, qa, qb } = world();
+  // A backlog from earlier handlers, behind a queue that was down.
+  qb.state.fail = true;
+  await commit(storage, env, Array.from({ length: 120 }, (_, i) => event(`old-${i}`, 1_700_000_000_000 + i)));
+  const backlog = await flushOutbox(storage as OutboxStorage, env, opts);
+  assert.equal(backlog.remaining, 120);
+  const callsBefore = qa.state.calls + qb.state.calls;
+  qb.state.fail = false;
+  // A new handler commits one emission and flushes it alone.
+  await commit(storage, env, [event("new-1", 1_700_000_001_000)]);
+  const result = await flushAgentOutbox(storage, env, [event("new-1", 1_700_000_001_000)]);
+  assert.deepEqual(result, { skipped: false, delivered: 1, remaining: 0 });
+  assert.equal(qa.state.calls + qb.state.calls - callsBefore, 2, "one send to each queue, for the one row; the 120 old rows were not re-sent");
+  assert.equal((await rows(storage)).length, 120, "the backlog is untouched");
+  assert.ok((await storage.getAlarm()) !== null, "and the alarm stays for it");
+});
+
+test("a targeted flush of a row the alarm already delivered does nothing, and the last row's flush deletes the alarm", async () => {
+  const { env, storage, qa } = world([A]);
+  await commit(storage, env, [event("e-1")]);
+  await flushOutbox(storage as OutboxStorage, env, opts); // the alarm got there first
+  const result = await flushAgentOutbox(storage, env, [event("e-1")]);
+  assert.deepEqual(result, { skipped: false, delivered: 0, remaining: 0 });
+  assert.deepEqual(qa.sent, ["e-1"], "not sent twice");
+  await commit(storage, env, [event("e-2")]);
+  await flushAgentOutbox(storage, env, [event("e-2")]);
+  assert.equal(await storage.getAlarm(), null, "the outbox is empty, so the alarm goes");
 });

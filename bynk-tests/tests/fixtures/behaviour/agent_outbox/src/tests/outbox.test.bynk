@@ -1,0 +1,8 @@
+suite shop as system {
+  case "an agent's emission reaches its subscriber through the outbox" {
+    let r <- api.POST("/bump") by Visitor
+    expect r is Ok(_)
+    let n <- api.GET("/seen") by Visitor
+    expect n is Ok(1)
+  }
+}
