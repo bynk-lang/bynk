@@ -2,10 +2,10 @@
 
 use miniz_oxide::deflate::compress_to_vec;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::probe::{SystemToolbox, detect_in_project};
+use crate::probe::{Toolbox, detect_in_project};
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 pub struct BundleSize {
@@ -22,10 +22,13 @@ pub struct LargestModule {
     pub bytes: u64,
 }
 
+/// One Worker's measurement. `size` is left out when Wrangler could not bundle the Worker
+/// (a warning on stderr says why), so a consumer never reads a failure as a zero-byte bundle.
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkerBundleSize {
     pub worker: String,
-    pub size: BundleSize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<BundleSize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -35,9 +38,15 @@ pub struct BuildBundleReport {
     pub workers: Vec<WorkerBundleSize>,
 }
 
-pub fn build_report(project_root: &Path, out: &Path, target_workers: bool) -> BuildBundleReport {
+/// The report for a build of `target_workers` into `out`: one entry per built Worker, none for a
+/// single bundle.
+pub fn build_report(
+    tb: &dyn Toolbox,
+    project_root: &Path,
+    out: &Path,
+    target_workers: bool,
+) -> BuildBundleReport {
     let workers_dir = out.join("workers");
-    let names = crate::workers::discover_workers(&workers_dir);
     BuildBundleReport {
         target: if target_workers {
             "workers".into()
@@ -46,51 +55,38 @@ pub fn build_report(project_root: &Path, out: &Path, target_workers: bool) -> Bu
         },
         out: out.display().to_string(),
         workers: if target_workers {
-            measure_workers(project_root, &workers_dir, &names)
+            let names = crate::workers::discover_workers(&workers_dir);
+            measure_workers(tb, project_root, &workers_dir, &names)
         } else {
             Vec::new()
         },
     }
 }
 
-fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xffff_ffffu32;
-    for &byte in data {
-        crc ^= byte as u32;
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 {
-                (crc >> 1) ^ 0xedb8_8320
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
-}
-
-/// GNU-compatible gzip framing around raw DEFLATE. This gives the script's
-/// upload-compressed size without an external `gzip` executable.
+/// Gzip's length for `data`: the DEFLATE stream plus the 10-byte header and 8-byte trailer, so
+/// no external `gzip` and no checksum of bytes only counted.
 fn gzip_bytes(data: &[u8]) -> u64 {
-    let deflate = compress_to_vec(data, 6);
-    let mut gzip = Vec::with_capacity(18 + deflate.len());
-    gzip.extend_from_slice(&[0x1f, 0x8b, 0x08, 0, 0, 0, 0, 0, 0, 0xff]);
-    gzip.extend_from_slice(&deflate);
-    gzip.extend_from_slice(&crc32(data).to_le_bytes());
-    gzip.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    gzip.len() as u64
+    compress_to_vec(data, 6).len() as u64 + 18
 }
 
-fn run_wrangler(project_root: &Path, worker_dir: &Path) -> Option<(PathBuf, PathBuf)> {
-    let (_, probe) = detect_in_project(&SystemToolbox, "wrangler", project_root);
+/// Bundle `worker_dir` with `wrangler deploy --dry-run` into a scratch directory (no account, no
+/// credentials, nothing uploaded). The scratch directory is removed on every failure path.
+fn run_wrangler(
+    tb: &dyn Toolbox,
+    project_root: &Path,
+    worker_dir: &Path,
+) -> Result<(PathBuf, PathBuf), String> {
+    let (_, probe) = detect_in_project(tb, "wrangler", project_root);
     // Only an installed Wrangler is used: a package-manager runner would
     // download and run code, which a plan or dry run must never do.
     if !matches!(
         probe.provenance,
         bynk_driver::probe::Provenance::Path(_) | bynk_driver::probe::Provenance::ProjectLocal(_)
     ) {
-        return None;
+        return Err("no installed `wrangler` was found".into());
     }
-    let mut command = crate::cloudflare::spawn_command(&probe.provenance, "deploy")?;
+    let mut command = crate::cloudflare::spawn_command(&probe.provenance, "deploy")
+        .ok_or_else(|| "no installed `wrangler` was found".to_string())?;
     let scratch = std::env::temp_dir().join(format!(
         "bynk-bundle-size-{}-{}",
         std::process::id(),
@@ -99,19 +95,32 @@ fn run_wrangler(project_root: &Path, worker_dir: &Path) -> Option<(PathBuf, Path
             .map_or(0, |d| d.as_nanos())
     ));
     let meta = scratch.join("bundle-meta.json");
-    std::fs::create_dir_all(&scratch).ok()?;
+    std::fs::create_dir_all(&scratch)
+        .map_err(|e| format!("could not make a scratch directory: {e}"))?;
     command
         .current_dir(worker_dir)
         .args(["--dry-run", "--outdir"])
         .arg(&scratch)
         .arg("--metafile")
         .arg(&meta);
-    let output = command.output().ok()?;
+    let output = match command.output() {
+        Ok(output) => output,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&scratch);
+            return Err(format!("could not run `wrangler`: {e}"));
+        }
+    };
     if !output.status.success() {
         let _ = std::fs::remove_dir_all(&scratch);
-        return None;
+        let said = String::from_utf8_lossy(&output.stderr);
+        let said = said.trim();
+        return Err(if said.is_empty() {
+            format!("`wrangler deploy --dry-run` exited with {}", output.status)
+        } else {
+            format!("`wrangler deploy --dry-run` failed: {said}")
+        });
     }
-    Some((scratch, meta))
+    Ok((scratch, meta))
 }
 
 fn metafile_largest_modules(meta_path: &Path) -> Vec<LargestModule> {
@@ -162,43 +171,45 @@ fn collect_bundle_files(dir: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-pub fn measure(project_root: &Path, worker_dir: &Path) -> BundleSize {
-    let Some((outdir, meta)) = run_wrangler(project_root, worker_dir) else {
-        return BundleSize::default();
-    };
-    let mut raw = 0u64;
-    let mut content = Vec::new();
+/// The bundle Wrangler would upload for the Worker in `worker_dir`. `raw_bytes` is the size of
+/// every file it writes (modules, Wasm, data) and `gzip_bytes` the gzip of those same files
+/// joined in name order, an approximation of the compressed upload that Cloudflare limits.
+/// `Err` says why it could not be measured.
+pub fn measure(
+    tb: &dyn Toolbox,
+    project_root: &Path,
+    worker_dir: &Path,
+) -> Result<BundleSize, String> {
+    let (outdir, meta) = run_wrangler(tb, project_root, worker_dir)?;
     let mut files = Vec::new();
     collect_bundle_files(&outdir, &mut files);
     files.sort();
-    let mut seen = HashSet::new();
-    for path in files {
-        if !seen.insert(path.clone()) {
-            continue;
-        }
-        if let Ok(bytes) = std::fs::read(&path) {
-            raw = raw.saturating_add(bytes.len() as u64);
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            if name.ends_with(".js") || name.ends_with(".mjs") {
-                content.extend_from_slice(&bytes);
+    let mut content = Vec::new();
+    for path in &files {
+        match std::fs::read(path) {
+            Ok(bytes) => content.extend_from_slice(&bytes),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&outdir);
+                return Err(format!("could not read {}: {e}", path.display()));
             }
         }
     }
     let largest_modules = metafile_largest_modules(&meta);
     let _ = std::fs::remove_dir_all(&outdir);
-    BundleSize {
-        raw_bytes: raw,
-        gzip_bytes: if content.is_empty() {
-            0
-        } else {
-            gzip_bytes(&content)
-        },
+    if content.is_empty() {
+        return Err("`wrangler deploy --dry-run` wrote no bundle".into());
+    }
+    Ok(BundleSize {
+        raw_bytes: content.len() as u64,
+        gzip_bytes: gzip_bytes(&content),
         limit_bytes: None,
         largest_modules,
-    }
+    })
 }
 
+/// [`measure`] for each of `workers`, warning on stderr for one that could not be measured.
 pub fn measure_workers(
+    tb: &dyn Toolbox,
     project_root: &Path,
     workers_dir: &Path,
     workers: &[String],
@@ -207,9 +218,25 @@ pub fn measure_workers(
         .iter()
         .map(|worker| WorkerBundleSize {
             worker: worker.clone(),
-            size: measure(project_root, &workers_dir.join(worker)),
+            size: measure_or_warn(tb, project_root, worker, &workers_dir.join(worker)),
         })
         .collect()
+}
+
+/// [`measure`], with the reason on stderr when it fails.
+pub fn measure_or_warn(
+    tb: &dyn Toolbox,
+    project_root: &Path,
+    worker: &str,
+    worker_dir: &Path,
+) -> Option<BundleSize> {
+    match measure(tb, project_root, worker_dir) {
+        Ok(size) => Some(size),
+        Err(why) => {
+            eprintln!("bynk: warning: no bundle size for Worker `{worker}`: {why}");
+            None
+        }
+    }
 }
 
 #[cfg(test)]

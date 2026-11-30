@@ -180,6 +180,19 @@ pub struct BuildArgs {
 /// built-in default, then run [`run_compile`]. `compile` itself never reads
 /// `[build]`.
 pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
+    run_build_resolved(prog, args).0
+}
+
+/// What a successful `build` resolved: the directory it wrote and whether it built Workers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltOutput {
+    pub out: PathBuf,
+    pub workers: bool,
+}
+
+/// [`run_build`], also returning what it built (`None` unless it succeeded), so a caller reports
+/// on the output the build used rather than working it out again.
+pub fn run_build_resolved(prog: &str, args: BuildArgs) -> (ExitCode, Option<BuiltOutput>) {
     let BuildArgs {
         input,
         out,
@@ -194,13 +207,13 @@ pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
         emsg!(
             "{prog}: error: `build` takes a project directory; use `{prog} compile` for a single file"
         );
-        return ExitCode::FAILURE;
+        return (ExitCode::FAILURE, None);
     }
     let config = match bynk_project::try_read_build_config(&input) {
         Ok(c) => c,
         Err(e) => {
             emsg!("{prog}: error: {e}");
-            return ExitCode::FAILURE;
+            return (ExitCode::FAILURE, None);
         }
     };
     // The manifest's strings were checked against the same sets in
@@ -230,7 +243,7 @@ pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
         Ok(r) => r,
         Err(e) => {
             emsg!("{prog}: error: {e}");
-            return ExitCode::FAILURE;
+            return (ExitCode::FAILURE, None);
         }
     };
     // CLI flag > `[profile.<name>]` > `[build]` > built-in default. `contracts`
@@ -241,7 +254,7 @@ pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
     let output = out.unwrap_or_else(|| input.join(config.out.as_deref().unwrap_or("out")));
     if let Err(e) = check_output_dir(&input, &output) {
         emsg!("{prog}: error: {e}");
-        return ExitCode::FAILURE;
+        return (ExitCode::FAILURE, None);
     }
     let code = run_compile_reporting(
         prog,
@@ -258,10 +271,14 @@ pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
         crate::progress::terminal_sink(),
     );
     if code == ExitCode::SUCCESS {
+        let built = Some(BuiltOutput {
+            out: output.clone(),
+            workers: matches!(target, CliTarget::Workers),
+        });
         if format_json {
-            return code;
+            return (code, built);
         }
-        let target = match target {
+        let target_name = match target {
             CliTarget::Bundle => "bundle",
             CliTarget::Workers => "workers",
         };
@@ -273,9 +290,13 @@ pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
                 if c { "on" } else { "off" }
             ),
         };
-        emsg!("{prog}: built {target}{profile} -> {}", output.display());
+        emsg!(
+            "{prog}: built {target_name}{profile} -> {}",
+            output.display()
+        );
+        return (code, built);
     }
-    code
+    (code, None)
 }
 
 /// `path` with symlinks resolved as far as it exists, the rest appended as

@@ -1032,6 +1032,7 @@ impl<'a> Plan<'a> {
     /// Attach the bundle Wrangler would upload for each Worker in the plan.
     pub(crate) fn with_worker_sizes(
         mut self,
+        tb: &dyn crate::probe::Toolbox,
         project_root: &std::path::Path,
         workers_dir: &std::path::Path,
         workers: &[String],
@@ -1040,10 +1041,12 @@ impl<'a> Plan<'a> {
             if let Some(worker) = workers.iter().find(|name| {
                 crate::deploy::deployed_worker_name(self.environment, name) == context.worker
             }) {
-                context.size = Some(crate::bundle_size::measure(
+                context.size = crate::bundle_size::measure_or_warn(
+                    tb,
                     project_root,
+                    worker,
                     &workers_dir.join(worker),
-                ));
+                );
             }
         }
         self
