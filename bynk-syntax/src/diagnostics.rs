@@ -2880,6 +2880,11 @@ agent Cart {
         example: "service proxy from http {\n    cors { origins: [\"https://app.example.com\"] }   // ✗\n    on ANY(\"/blog/*path\") (path: String) -> Effect[PassThrough] by Visitor { … }\n}\n\nservice proxy from http {\n    on ANY(\"/blog/*path\") (path: String) -> Effect[PassThrough] by Visitor { … }   // ✓\n}",
     },
     Explain {
+        code: "bynk.http.csp_too_large",
+        blurb: "A service with `security { csp: computed }` sends a `Content-Security-Policy` that lists, by SHA-256 hash, every inline `<script>` and `<style>` in the templates and `html\"…\"` fragments of its unit and of the commons it uses. Each distinct text adds about 54 bytes, and a header larger than 8 KiB (about 150 of them) is one a platform may refuse or drop, which would send no policy at all, so a larger policy is a build error. Move code into a file served from the page's own origin (`script-src` and `style-src` allow `'self'`, so a file needs no hash), or share one script between pages, since the same text is listed once.",
+        example: "service site from http {\n    security { csp: computed }   // ✗ the pages hold more than 8 KiB of hashes\n    on GET(\"/\") () -> Effect[HttpResult[()]] by v: Visitor { … }\n}\n\nservice site from http {\n    security { csp: computed }   // ✓ a few inline scripts, the rest in files\n    on GET(\"/\") () -> Effect[HttpResult[()]] by v: Visitor { … }\n}",
+    },
+    Explain {
         code: "bynk.http.duplicate_rejected",
         blurb: "`on rejected` renders every refusal the router makes for a service's routes, so a service has one and it must handle every case: a second would leave the router choosing between them. Merge the two into one that matches on `why`. Its required shape is `bynk.http.rejected_signature`.",
         example: "on rejected(why: BoundaryRejection) -> Effect[HttpResult[()]] { … }\non rejected(why: BoundaryRejection) -> Effect[HttpResult[()]] { … }   // ✗ already declared above\n\non rejected(why: BoundaryRejection) -> Effect[HttpResult[()]] {\n    match why {\n        MethodNotAllowed => RawError(MethodNotAllowed, Bytes.empty(), \"text/plain\")   // ✓ one hook, all cases\n        _ => RawError(BadRequest, Bytes.empty(), \"text/plain\")\n    }\n}",
@@ -3215,7 +3220,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.http.security_invalid_field",
-        blurb: "The fields of a `security { }` section are fixed at compile time and become response headers. `hsts` must be a positive `Duration` literal such as `180.days`, because it is written as a `max-age` and a zero would clear the browser's HTTPS pin; a bare number has no unit. `nosniff` must be `true` or `false`. `frameAncestors` must be a list of exact origins (`\"https://partner.example\"`) or `\"self\"`, with no wildcard, except `[\"*\"]`, which stands alone and needs an explicit `csp` beside it so that opening framing to every site is never an accident. `referrerPolicy` must be one of the standard values written in camel case (`noReferrer`, `sameOrigin`, `strictOriginWhenCrossOrigin`, and so on). `csp` must be a non-empty string literal with no line break. Write the value out. A field other than these is `bynk.http.security_unknown_field`.",
+        blurb: "The fields of a `security { }` section are fixed at compile time and become response headers. `hsts` must be a positive `Duration` literal such as `180.days`, because it is written as a `max-age` and a zero would clear the browser's HTTPS pin; a bare number has no unit. `nosniff` must be `true` or `false`. `frameAncestors` must be a list of exact origins (`\"https://partner.example\"`) or `\"self\"`, with no wildcard, except `[\"*\"]`, which stands alone and needs an explicit `csp` beside it so that opening framing to every site is never an accident. `referrerPolicy` must be one of the standard values written in camel case (`noReferrer`, `sameOrigin`, `strictOriginWhenCrossOrigin`, and so on). `csp` must be a non-empty string literal with no line break, or `computed` (typed HTML, behind its `[unstable]` gate), which the compiler makes from the inline code of the service's pages. Write the value out. A field other than these is `bynk.http.security_unknown_field`.",
         example: "service api from http {\n    security { hsts: 180 }         // ✗ a `Duration`, not a number\n    on GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n}\n\nservice api from http {\n    security { hsts: 180.days }    // ✓\n    on GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
     },
     Explain {
@@ -9822,6 +9827,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.http.cors_with_pass_through",
         "A service that declares an `on ANY` pass-through route also declares `cors { }`.",
         &["http_handler"],
+    ),
+    d(
+        "bynk.http.csp_too_large",
+        "A service with `csp: computed` would send a Content-Security-Policy over 8 KiB, listing too many distinct inline scripts and styles.",
     ),
     dg(
         "bynk.http.duplicate_rejected",

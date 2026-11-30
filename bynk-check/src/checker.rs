@@ -73,6 +73,7 @@ pub mod enum_wire;
 mod erase;
 mod expressions;
 mod fragments;
+pub use fragments::fragment_inline_code;
 mod kernels;
 mod linearity;
 mod list_basics;

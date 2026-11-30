@@ -2460,6 +2460,10 @@ export interface SecurityPolicy {
   // #3923: the `Content-Security-Policy` and `Referrer-Policy` an HTML response gets,
   // both resolved at compile time (the `security { }` fields or their defaults).
   readonly htmlCsp: string;
+  // #3927 (§12): what a forwarded pass-through answer is given where its upstream sent no policy. Absent, it is
+  // `htmlCsp`. A service with `csp: computed` sets it to the framing policy alone, because the
+  // computed `htmlCsp` lists the hashes of this service's own pages, which the proxied page is not.
+  readonly htmlCspForward?: string;
   readonly htmlReferrerPolicy: string;
 }
 
@@ -2845,6 +2849,11 @@ const HOP_BY_HOP = ["connection", "keep-alive", "proxy-connection", "te", "trail
  *  `proxy-authenticate`, `set-cookie` (slice 4 adds the opt-in) and the upstream's
  *  own `strict-transport-security` (the proxy's policy is stamped after) never
  *  pass. A `Respond` is an ordinary `HttpResult[()]` answer. */
+/** #3927 (§12): the answers a pass-through route made itself (`Respond`), as opposed to forwarded. A
+ *  page of the service's own is given its `htmlCsp`, which a computed policy makes from its own pages;
+ *  a forwarded page is not one of them and is given `htmlCspForward`. */
+const ownAnswers = new WeakSet<Response>();
+
 export function passThroughResponse(
   result:
     | { readonly tag: "Forward"; readonly response: ForwardedView }
@@ -2861,7 +2870,9 @@ export function passThroughResponse(
 ): Response {
   if (result.tag === "Respond") {
     const answer = httpResultToResponse(result.result, () => null, { problem: opts?.problem });
-    return request.method.toUpperCase() === "HEAD" ? headResponse(answer) : answer;
+    const own = request.method.toUpperCase() === "HEAD" ? headResponse(answer) : answer;
+    ownAnswers.add(own);
+    return own;
   }
   const upstream = forwardedResponse(result.response);
   if (upstream.status === 101) {
@@ -2935,7 +2946,8 @@ export function applyPassThroughSecurity(response: Response, policy: SecurityPol
   }
   const mediaType = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
   if (mediaType === "text/html") {
-    if (!response.headers.has("content-security-policy")) response.headers.set("content-security-policy", policy.htmlCsp);
+    const csp = ownAnswers.has(response) ? policy.htmlCsp : (policy.htmlCspForward ?? policy.htmlCsp);
+    if (!response.headers.has("content-security-policy")) response.headers.set("content-security-policy", csp);
     if (!response.headers.has("referrer-policy")) response.headers.set("referrer-policy", policy.htmlReferrerPolicy);
   }
   return response;

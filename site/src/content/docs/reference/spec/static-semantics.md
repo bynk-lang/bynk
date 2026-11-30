@@ -2358,8 +2358,11 @@ checker enforces the closed field set — an unknown field is
   `noReferrerWhenDowngrade`, `origin`, `originWhenCrossOrigin`, `sameOrigin`,
   `strictOrigin`, `strictOriginWhenCrossOrigin`, `unsafeUrl`
   (`bynk.http.security_invalid_field`). Absent ⇒ `strictOriginWhenCrossOrigin`.
-- **`csp`** — OPTIONAL; a non-empty string literal with no CR or LF
-  (`bynk.http.security_invalid_field`), the whole `Content-Security-Policy`.
+- **`csp`** — OPTIONAL; a non-empty string literal with no CR or LF, the whole
+  `Content-Security-Policy`, or the identifier **`computed`**, the policy the compiler
+  makes from the service's pages (below); any other value is
+  `bynk.http.security_invalid_field`. `computed` is part of typed HTML and is
+  experimental, behind `bynk.html.typed` in `[unstable] allow`.
 
 Unlike `cors`, the safe header is **on by default**: a `from http` service with no
 `security { }` policy (or one that omits `nosniff`) still stamps
@@ -2378,6 +2381,25 @@ other, apply to every response of the service whatever built it, and overwrite a
 of the same name set earlier. A response of any other media type carries neither.
 `X-Frame-Options` is **not** emitted, `frame-ancestors` superseding it. See
 [§7.4.3](/reference/spec/runtime-library/#743-httpresult) for the runtime lowering.
+
+With **`csp: computed`**, the `Content-Security-Policy` of an HTML response is
+`script-src 'self' H…; style-src 'self' H…; object-src 'none'; base-uri 'none'; frame-ancestors S`,
+where `S` is the framing sources as above and each `H` is `'sha256-<base64>'`, the standard
+base64 of the SHA-256 of the text of one inline element, the hashes of each directive sorted
+and without repeats. The elements are the `<script>` elements a browser runs, those with no
+`src` and a `type` that is absent, empty, a JavaScript MIME type, `module` or `importmap`
+(`script-src`), and every `<style>` element (`style-src`), in the templates and `html"…"`
+fragments of the service's unit and of the commons it `uses`, directly or through another
+commons. A JSON data block, a `<script>` of any other type, including `speculationrules`, and
+a `<script>` with a `src` are not hashed. The text hashed is the text a browser puts in the
+element, that is, as the markup is read once its line breaks are normalised (§10), and a NUL
+character in the text of a `<script>` or `<style>` is refused
+(`bynk.template.unsupported_markup`), since a browser reads it as U+FFFD. The policy has no
+`'unsafe-inline'`, so inline code that is not hashed, such as an event handler, a `style`
+attribute or a script in markup made with `Html.unsafe`, is blocked by a browser. A policy of
+more than 8 192 bytes is `bynk.http.csp_too_large`. On a pass-through route, `Respond(Page(h))`
+is the service's own page and is sent the computed policy, and a forwarded page with no
+`Content-Security-Policy` of its own is sent `frame-ancestors S` alone.
 
 ### §5.7.4 Request body-size limits (v0.142) {#body-limits}
 

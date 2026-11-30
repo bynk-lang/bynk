@@ -42,7 +42,51 @@ enum Piece {
         &'static str,
         &'static str,
     ),
+    /// Inline code (§12): an open tag of a `<script>` or `<style>`, a static body, and an end tag.
+    Code(&'static str, &'static str, &'static str),
 }
+
+/// The open tags of inline code: scripts a browser runs, scripts it does not, and styles.
+const CODE_OPEN: &[&str] = &[
+    "<script>",
+    "<script type=\"module\">",
+    "<script type=\"text/javascript\">",
+    "<SCRIPT TYPE='Application/JavaScript'>",
+    "<script type=\"importmap\">",
+    "<script type=\"application/json\">",
+    "<script type=\"speculationrules\">",
+    "<script src=\"a.js\">",
+    "<script type=\"text/plain\">",
+    "<style>",
+    "<STYLE>",
+    "<style media=\"print\">",
+    "<svg><script>",
+    "<svg><style>",
+];
+
+/// The static text of inline code, in the shapes a parser treats with care.
+const CODE_BODY: &[&str] = &[
+    "",
+    "run();",
+    "a\r\nb\rc",
+    " \n x = 1 \n ",
+    "if (a < b && c > d) {}",
+    "<!-- x",
+    "<!--<script> y </script> z -->",
+    "var s = \"<\\/script>\";",
+    "a { color: red } b > c {}",
+    "<b>not an element</b>",
+    "&amp; &lt;",
+];
+
+/// The end tags of inline code.
+const CODE_END: &[&str] = &[
+    "</script>",
+    "</style>",
+    "</SCRIPT >",
+    "</script\t>",
+    "</svg>",
+];
 
 /// The open tags of a script that is, or nearly is, a JSON data block.
 const SCRIPT_OPEN: &[&str] = &[
@@ -220,6 +264,12 @@ fn piece() -> impl Strategy<Value = Piece> {
             prop::sample::select(SCRIPT_END),
         )
             .prop_map(|(o, w1, b, w2, e)| Piece::Script(o, w1, b, w2, e)),
+        1 => (
+            prop::sample::select(CODE_OPEN),
+            prop::sample::select(CODE_BODY),
+            prop::sample::select(CODE_END),
+        )
+            .prop_map(|(o, b, e)| Piece::Code(o, b, e)),
     ]
 }
 
@@ -275,6 +325,11 @@ fn render(pieces: &[Piece]) -> String {
                 out.push_str(w1);
                 parts(&mut out, body, &mut hole);
                 out.push_str(w2);
+                out.push_str(end);
+            }
+            Piece::Code(open, body, end) => {
+                out.push_str(open);
+                out.push_str(body);
                 out.push_str(end);
             }
             Piece::Raw(e, v, end) => {
@@ -468,4 +523,31 @@ fn the_generator_reaches_accepted_templates_with_placeholders() {
         accepted * 10 >= total,
         "only {accepted} of {total} generated templates were accepted with a placeholder"
     );
+}
+
+/// The oracle bites (§12): a byte changed in a hashed text, a text dropped from the set, and a
+/// text added that is in no element each make the inline-code property fail, so it is not vacuous.
+#[test]
+fn the_inline_code_property_bites() {
+    use bynk_check::html_template::{analyse_template, inline_code};
+    let page = "<p>x</p><script>run(1);</script><style>p{color:red}</style>";
+    let set = inline_code(&analyse_template(page).analysis.tokens);
+    assert_eq!(html_oracle::inline_code_agrees(&set, page), Ok(()));
+
+    let mut changed = set.clone();
+    changed.scripts[0] = "run(2);".to_string();
+    assert!(html_oracle::inline_code_agrees(&changed, page).is_err());
+
+    let mut dropped = set.clone();
+    dropped.styles.clear();
+    assert!(html_oracle::inline_code_agrees(&dropped, page).is_err());
+
+    let mut extra = set.clone();
+    extra.scripts.push("other()".to_string());
+    assert!(html_oracle::inline_code_agrees(&extra, page).is_err());
+
+    // CRLF in the template is LF in the page the browser parses.
+    let crlf = page.replace("run(1);", "a\r\nb");
+    let set = inline_code(&analyse_template(&crlf).analysis.tokens);
+    assert_eq!(set.scripts, vec!["a\nb"]);
 }

@@ -9,6 +9,7 @@
 //! Nothing here runs at run time: a template compiles to string concatenation
 //! and escape calls (§8).
 
+pub mod inline_code;
 pub mod placeholders;
 pub mod tokeniser;
 mod urls;
@@ -16,6 +17,7 @@ mod urls;
 #[cfg(test)]
 mod tests;
 
+pub use inline_code::{InlineCode, inline_code};
 pub use placeholders::{Placeholder, Split};
 pub use tokeniser::{Analysis, At, Context, Judgement, Refusal, Unit};
 

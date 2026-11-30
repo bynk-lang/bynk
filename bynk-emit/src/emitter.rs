@@ -106,7 +106,7 @@ pub use observability::{observability_block, tuning_blocks};
 pub use secrets::emit_secrets_manifest;
 pub use toml_doc::print_toml_document;
 pub use workers_entry::{
-    emit_worker_entry, field_spec_source, form_body_specs, renamed_specs_source,
+    emit_worker_entry, field_spec_source, form_body_specs, framing_sources, renamed_specs_source,
     table_has_plain_json,
 };
 pub use workers_group::{GroupEntry, GroupForward, GroupMember, emit_group_entry};
@@ -116,6 +116,7 @@ mod boundary;
 mod claim_predicate;
 mod cmp;
 mod codec;
+pub mod computed_csp;
 mod consumed;
 pub mod ctx;
 mod default_value;

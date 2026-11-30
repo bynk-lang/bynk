@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 8): the same for the text of a `<style>`.
+commons t.page
+
+uses bynk.html
+
+fn home() -> Html {
+	html"<style>p { color: red\0 }</style>"
+}

@@ -811,6 +811,16 @@ impl<'a> Tok<'a> {
                 self.i += 1;
             }
             Unit::Char('<', _) => self.raw_lt(),
+            Unit::Char('\0', _) if self.state == State::ScriptData || self.raw == "style" => {
+                // A browser reads a NUL in script or style text as U+FFFD, so the text the page
+                // runs is not the text written, and the computed CSP could not hash it (§12).
+                self.refuse_at(
+                    self.i,
+                    Kind::Unsupported,
+                    format!("a NUL character cannot be in the text of `<{}>`", self.raw),
+                );
+                self.i += 1;
+            }
             Unit::Char(c, _) => {
                 if self.state == State::Rcdata {
                     self.track_charref(c);

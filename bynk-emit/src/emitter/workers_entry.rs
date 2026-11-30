@@ -49,6 +49,7 @@ pub use field_specs::{
     field_spec_source, form_body_specs, renamed_specs_source, table_has_plain_json,
 };
 use http::{collect_http_routes, emit_http_route_dispatch};
+pub use http_policy::framing_sources;
 use http_policy::{
     CorsService, PathMethods, SecurityService, build_cors_services, build_path_method_table,
     build_security_services, cors_preflight, method_fall_through,
@@ -256,6 +257,8 @@ pub fn emit_worker_entry(
     (trace, event_owners): (bool, &std::collections::BTreeMap<String, String>),
     // #3581: the dev inspect route's agent classes (else empty), and if this member lists them.
     inspect: (&[String], bool),
+    // #3927 (§12): the inline scripts and styles of this context's pages, for `csp: computed`.
+    inline_code: &bynk_check::html_template::InlineCode,
 ) -> TsProgram {
     let member_mode = layout.is_member(context);
     let mut program = TsProgram::new();
@@ -366,7 +369,7 @@ pub fn emit_worker_entry(
     // stamps the defaults. Its responses (and the synthesised preflight / `405` /
     // `304`) carry `applySecurityHeaders`, composing with `applyCors`.
     let security_services: Vec<SecurityService> =
-        build_security_services(&service_names, table, &http_routes);
+        build_security_services(&service_names, table, &http_routes, inline_code);
 
     // v0.139 (ADR 0162): the per-path method table driving the method-aware
     // router fall-through — a wrong method to a live path is a `405 + Allow`, a

@@ -30,6 +30,9 @@ use bynk_project::ParsedFile;
 pub const GATE: &str = "bynk.html.typed";
 /// The synthetic path a `template` declaration is checked under (§14).
 pub const TEMPLATE_ITEM: &str = "bynk.html.typed.template";
+
+/// The synthetic path `security { csp: computed }` is checked under (§12): behind `bynk.html.typed`.
+pub const COMPUTED_CSP_ITEM: &str = "bynk.html.typed.computedCsp";
 /// `bynk.html`'s `Html`, as an item path.
 pub const HTML_ITEM: &str = "bynk.html.Html";
 /// `bynk.html`'s `Href`, as an item path.

@@ -1548,6 +1548,12 @@ impl SecurityPolicy {
         }
     }
 
+    /// #3927 (§12): whether `csp` is the identifier `computed`, the policy the compiler makes from
+    /// the inline code of the service's pages.
+    pub fn csp_computed(&self) -> bool {
+        matches!(self.field("csp").map(|e| &e.kind), Some(ExprKind::Ident(id)) if id.name == "computed")
+    }
+
     /// #3923: the verbatim `csp` policy, if the field is a string literal.
     pub fn csp(&self) -> Option<&str> {
         match &self.field("csp")?.kind {

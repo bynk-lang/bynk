@@ -131,6 +131,9 @@ pub(super) enum RunChecks {
         // normalised path ([`bynk_check::assets::read_declared_files`]), for
         // the Workers' files. `None` when no folder was listed.
         asset_bytes: Option<BTreeMap<String, Vec<u8>>>,
+        // #3927 (§12): each unit's own inline scripts and styles, from its templates and
+        // fragments, which a service with `csp: computed` lists by hash.
+        inline_code: HashMap<String, bynk_check::html_template::InlineCode>,
         // P4b (#2608): each `D1` database's migrations, copied beside its
         // Worker's `wrangler.toml`.
         d1_migrations: bynk_check::d1_migrations::D1Migrations,
@@ -1365,6 +1368,8 @@ pub(super) fn run_checks(
         &mut errors,
     );
 
+    let inline_code = super::computed_csp::unit_inline_codes(&groups, &parsed, &embed_text);
+    super::computed_csp::check_policy_size(&parsed, &unit_uses, &inline_code, &mut errors);
     RunChecks::Checked {
         errors,
         snapshots,
@@ -1391,6 +1396,7 @@ pub(super) fn run_checks(
         inspect_agents,
         schema_registry: schema_registry_doc,
         asset_bytes,
+        inline_code,
         agent_versions: schema_effective_versions.agents,
         d1_migrations,
         layout,

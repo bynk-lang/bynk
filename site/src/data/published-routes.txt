@@ -1817,6 +1817,7 @@
 /reference/diagnostics/bynk.http.cors_wildcard_credentials/
 /reference/diagnostics/bynk.http.cors_wildcard_expose_credentials/
 /reference/diagnostics/bynk.http.cors_with_pass_through/
+/reference/diagnostics/bynk.http.csp_too_large/
 /reference/diagnostics/bynk.http.duplicate_rejected/
 /reference/diagnostics/bynk.http.duplicate_route/
 /reference/diagnostics/bynk.http.error_status_position/
