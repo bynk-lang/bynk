@@ -89,6 +89,9 @@ address = { staging = "support@staging.shop.example" }   # claimed for that envi
 [deploy.containers.Renderer]   # no default: a `Container` instance's prebuilt image
 image = { production = "registry.cloudflare.com/<ACCOUNT_ID>/renderer@sha256:<DIGEST>" }   # run for that environment, never built
 
+[deploy.environments.staging]   # no default: an environment's deploy settings
+trace_sample = 0.01         # the fraction of requests its deployed Workers trace; default: 0 (off)
+
 [deploy.workers.core]       # no default: contexts that share one Worker
 contexts = ["shop.orders", "shop.pricing"]   # qualified names, each context in one group only
 

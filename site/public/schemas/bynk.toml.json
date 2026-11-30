@@ -194,6 +194,25 @@
           "description": "Inbound-email addresses per environment, keyed by an address a\n`from email` service names (`from email(\"support@shop.example\")` is\n`support@shop.example`). A named environment claims no address unless\nit is mapped here.",
           "type": "object"
         },
+        "environments": {
+          "additionalProperties": {
+            "additionalProperties": false,
+            "description": "One deployment environment's settings.",
+            "properties": {
+              "trace_sample": {
+                "default": 0,
+                "description": "The fraction of this environment's requests whose deployed Worker\nrecords a request trace, from `0` to `1`: `0.01` traces one request in a\nhundred. Each sampled request prints one `__bynk_trace:` line that\n`bynk tail --format json` reports as a `request` event. Off by default:\nwithout it (or at `0`) the Worker is built exactly as before.",
+                "format": "double",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "description": "Per-environment deploy settings, keyed by the `--env` name (`default`\nwhen none is given).",
+          "type": "object"
+        },
         "hyperdrive": {
           "additionalProperties": {
             "additionalProperties": false,
