@@ -8,7 +8,7 @@
 //! says it is data, so a browser never runs it; hashing text a browser ignores costs bytes in the
 //! header and grants nothing, and leaving out text it runs would block a working page.
 
-use super::tokeniser::Token;
+use super::tokeniser::{Analysis, Token};
 
 /// The inline code of one template or fragment, each text as written, in source order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -144,6 +144,122 @@ pub fn inline_code(tokens: &[Token]) -> InlineCode {
     out
 }
 
+/// A construct the computed policy blocks (§12): markup that runs or loads something a policy with
+/// no `'unsafe-inline'` does not allow, and that the compiler cannot hash.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BlockedKind {
+    /// A `style` attribute.
+    StyleAttribute,
+    /// An event handler attribute, `onclick` and the rest.
+    EventHandler(String),
+    /// A `<base href>`, which `base-uri 'none'` refuses.
+    BaseHref,
+    /// An `<object>`, `<embed>` or `<applet>`, which `object-src 'none'` refuses.
+    Plugin(String),
+    /// An inline `<script type="speculationrules">`: a browser applies `script-src` to it, and the
+    /// policy lists no hash for it.
+    SpeculationRules,
+}
+
+impl BlockedKind {
+    /// A stable word for the construct, for the JSON form and the short one.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::StyleAttribute => "style_attribute",
+            Self::EventHandler(_) => "event_handler",
+            Self::BaseHref => "base_href",
+            Self::Plugin(_) => "plugin",
+            Self::SpeculationRules => "speculation_rules",
+        }
+    }
+
+    /// The construct as a reader would name it.
+    pub fn describe(&self) -> String {
+        match self {
+            Self::StyleAttribute => "a `style` attribute".to_string(),
+            Self::EventHandler(n) => format!("the event handler `{n}`"),
+            Self::BaseHref => "a `<base href>`".to_string(),
+            Self::Plugin(n) => format!("an `<{n}>` element"),
+            Self::SpeculationRules => "inline speculation rules".to_string(),
+        }
+    }
+}
+
+/// Where in the text a [`BlockedKind`] was found: the offset of the `<` of its tag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocked {
+    pub kind: BlockedKind,
+    pub at: usize,
+}
+
+/// The constructs of one analysed template or fragment that a computed policy blocks, in source
+/// order. A `style` or `on*` attribute counts in any namespace; `<base>`, the plugin elements and
+/// speculation rules only in HTML.
+pub fn blocked_constructs(analysis: &Analysis) -> Vec<Blocked> {
+    let mut out = Vec::new();
+    let mut foreign: Vec<String> = Vec::new();
+    let mut starts = analysis.start_tag_offsets.iter();
+    for token in &analysis.tokens {
+        match token {
+            Token::StartTag {
+                name,
+                attrs,
+                self_closing,
+            } => {
+                let at = *starts.next().unwrap_or(&0);
+                for (attr, _) in attrs {
+                    if attr == "style" {
+                        out.push(Blocked {
+                            kind: BlockedKind::StyleAttribute,
+                            at,
+                        });
+                    } else if attr.starts_with("on") && attr.len() > 2 {
+                        out.push(Blocked {
+                            kind: BlockedKind::EventHandler(attr.clone()),
+                            at,
+                        });
+                    }
+                }
+                let html = foreign.is_empty();
+                let has = |n: &str| attrs.iter().any(|(a, _)| a == n);
+                if html && name == "base" && has("href") {
+                    out.push(Blocked {
+                        kind: BlockedKind::BaseHref,
+                        at,
+                    });
+                } else if html && matches!(name.as_str(), "object" | "embed" | "applet") {
+                    out.push(Blocked {
+                        kind: BlockedKind::Plugin(name.clone()),
+                        at,
+                    });
+                } else if html
+                    && name == "script"
+                    && !has("src")
+                    && attrs.iter().any(|(a, v)| {
+                        a == "type"
+                            && v.trim_matches(is_ws)
+                                .eq_ignore_ascii_case("speculationrules")
+                    })
+                {
+                    out.push(Blocked {
+                        kind: BlockedKind::SpeculationRules,
+                        at,
+                    });
+                }
+                if !self_closing && (!foreign.is_empty() || matches!(name.as_str(), "svg" | "math"))
+                {
+                    foreign.push(name.clone());
+                }
+            }
+            Token::EndTag(_) => {
+                foreign.pop();
+            }
+            Token::Chars(_) | Token::Comment(_) | Token::Doctype(_) => {}
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,6 +267,28 @@ mod tests {
 
     fn of(markup: &str) -> InlineCode {
         inline_code(&analyse_template(markup).analysis.tokens)
+    }
+
+    #[test]
+    fn blocked_constructs_are_found_with_their_offsets() {
+        use super::{BlockedKind as K, blocked_constructs};
+        let text = "<p style=\"x:y\" onclick=\"go()\">a</p><base href=\"/\"><object data=\"a\"></object><embed src=\"b\"><script type=\"speculationrules\">{}</script><svg><g onload=\"f()\"></g></svg><script>ok()</script><base target=\"_top\">";
+        let found = blocked_constructs(&analyse_template(text).analysis);
+        let kinds: Vec<_> = found.iter().map(|b| b.kind.clone()).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                K::StyleAttribute,
+                K::EventHandler("onclick".into()),
+                K::BaseHref,
+                K::Plugin("object".into()),
+                K::Plugin("embed".into()),
+                K::SpeculationRules,
+                K::EventHandler("onload".into()),
+            ]
+        );
+        assert_eq!(&text[found[0].at..found[0].at + 2], "<p");
+        assert_eq!(&text[found[2].at..found[2].at + 5], "<base");
     }
 
     #[test]

@@ -156,6 +156,9 @@ pub struct Analysis {
     pub(super) holes: Vec<Option<Result<Context, Refusal>>>,
     pub markup: Vec<Refusal>,
     pub tokens: Vec<Token>,
+    /// The byte offset of the `<` of each [`Token::StartTag`], in token order, as an offset into the
+    /// text as given. Kept beside the tokens so a token is what a browser tokenises and nothing more.
+    pub start_tag_offsets: Vec<usize>,
 }
 
 /// One hole's judgement: its context, or why it was refused, or `None` when the
@@ -1280,6 +1283,7 @@ impl<'a> Tok<'a> {
                 attrs: tag.attrs.clone(),
                 self_closing: tag.self_closing,
             });
+            self.out.start_tag_offsets.push(tag.start);
         }
         if !tag.end {
             self.judge_attr_holes(&tag);

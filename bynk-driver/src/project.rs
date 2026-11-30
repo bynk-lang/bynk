@@ -52,6 +52,7 @@
 // `ProjectAnalysis`/`ProjectFailure`) stay here too.
 mod agent_deps;
 mod computed_csp;
+pub mod csp_blocked;
 mod diagnostics;
 mod entry;
 #[cfg(test)]

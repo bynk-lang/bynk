@@ -13,3 +13,5 @@ cc 353bd914bb9bf8a9bad08d6e1988fbc887fd65b4c5fadf6441fab0132849a1e7 # shrinks to
 cc 786a8d1aa8a8fe33b7c658b66d11da0a3688a1ea1d34fa85f707d0d87fb18910 # shrinks to pieces = [Script("<script type=\"application/json\">", " ", [None], " ", "</script>"), Raw("script", [], "</{}>")]
 cc 3594e37345b40f78556c6fcf91b1204d3ca792483bfaa19548acb62c888f11d5 # shrinks to pieces = [Code("<script href=\"a.js\">", "run();", "</script>")]
 cc 8d84c1ab42df976fa7b9bab0638bae30fccd94a65b584530c3278ca10299749a # shrinks to pieces = [Code("<script href=\"a.js\">", "run();", "</script>")]
+cc 0032bc8a6b64bb7ec3ffdffed9e517282f34eaa60f9af6e62a3f88bb4bfd09de # shrinks to pieces = [Open("tr", Lower, [(" ", "style", [], '"')])]
+cc 66524b106251a7b809d66cc72ba0981f1e25368d34ee72eb0e1ef30602e8186d # shrinks to pieces = [Open("tr", Lower, [(" ", "style", [], '"')])]

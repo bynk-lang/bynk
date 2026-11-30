@@ -82,6 +82,12 @@ const CODE_OPEN: &[&str] = &[
     "<svg><script href=\"a.js\">",
     "<svg><script src=\"a.js\">",
     "<svg><script/>",
+    "<p style=\"a:b\" onclick=\"go()\">x</p>",
+    "<svg><g style=\"a:b\" onload=\"f()\"></g></svg><div style=\"c:d\"></div>",
+    "<base href=\"/\"><base target=\"_top\">",
+    "<object data=\"a\"></object><embed src=\"b\"><applet code=\"c\"></applet>",
+    "<script type=\"speculationrules\">{}</script><script type=\"speculationrules\" src=\"a\"></script>",
+    "<svg><object></object><base href=\"x\"></svg>",
 ];
 
 /// The static text of inline code, in the shapes a parser treats with care.
@@ -582,4 +588,20 @@ fn mixed_html_and_foreign_inline_code_agrees_with_a_browser() {
     for text in MIXED {
         assert_eq!(html_oracle::check(text), Ok(true), "{text}");
     }
+}
+
+/// The listing's own oracle bites (§12): a construct dropped from what the compiler lists makes the
+/// property fail, so it is not vacuous.
+#[test]
+fn the_blocked_listing_property_bites() {
+    use bynk_check::html_template::analyse_template;
+    let page = "<p style=\"a:b\" onclick=\"go()\">x</p><base href=\"/\"><embed src=\"b\">";
+    let a = analyse_template(page);
+    assert_eq!(html_oracle::blocked_agrees(&a, page, &|_| {}), Ok(()));
+    assert!(
+        html_oracle::blocked_agrees(&a, page, &|f| {
+            f.pop();
+        })
+        .is_err()
+    );
 }

@@ -74,6 +74,16 @@ so an `Html` value placed anywhere in a page cannot change how the rest of the p
 Even a fragment that ends in a `<` is refused, since the text after it in a composed page
 could complete it into a tag.
 
+## A second layer: the computed policy
+
+The checks above stop a value becoming code. A [`Content-Security-Policy`](/reference/http/#a-computed-policy)
+is the net under them: if a script does reach a page some other way, a browser refuses to run it.
+Because the compiler has read every inline script and style it may emit, `security { csp: computed }`
+can list them by hash, and allow nothing else inline. Two things follow. A script a template author
+adds shows up in the policy with no step to remember. And inline code the compiler did not see, in
+`Html.unsafe` markup or a `Raw` page, does not run, which is the policy doing its job. `bynk check
+--unsafe-html` lists those places, so a service that turns the policy on can see what it has to move.
+
 ## What it does not cover
 
 These are limits, not bugs, and the reference says so wherever they matter:

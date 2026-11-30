@@ -10,7 +10,8 @@
 //! value is empty.
 
 use bynk_check::html_template::{
-    Context, InlineCode, TemplateAnalysis, analyse_fragment, analyse_template, inline_code,
+    BlockedKind, Context, InlineCode, TemplateAnalysis, analyse_fragment, analyse_template,
+    blocked_constructs, inline_code,
 };
 use html5ever::tendril::TendrilSink;
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
@@ -459,12 +460,108 @@ pub fn inline_code_agrees(set: &InlineCode, html: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// What the browser's DOM holds that a computed policy blocks, counted by kind: `style` attributes
+/// and `on*` handler attributes on any element, and in HTML only `<base href>`, the plugin elements
+/// and inline speculation rules.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct BlockedCounts {
+    style: usize,
+    handlers: usize,
+    base: usize,
+    plugins: usize,
+    rules: usize,
+}
+
+fn count_blocked(handle: &Handle, out: &mut BlockedCounts) {
+    if let NodeData::Element {
+        name,
+        attrs,
+        template_contents,
+        ..
+    } = &handle.data
+    {
+        let local = name.local.to_string();
+        let html = name.ns == html5ever::ns!(html);
+        let attrs: Vec<(String, String)> = attrs
+            .borrow()
+            .iter()
+            .map(|a| (a.name.local.to_string(), a.value.to_string()))
+            .collect();
+        let has = |n: &str| attrs.iter().any(|(a, _)| a == n);
+        for (a, _) in &attrs {
+            if a == "style" {
+                out.style += 1;
+            } else if a.starts_with("on") && a.len() > 2 {
+                out.handlers += 1;
+            }
+        }
+        if html && local == "base" && has("href") {
+            out.base += 1;
+        } else if html && matches!(local.as_str(), "object" | "embed" | "applet") {
+            out.plugins += 1;
+        } else if html
+            && local == "script"
+            && !has("src")
+            && attrs
+                .iter()
+                .any(|(a, v)| a == "type" && v.trim().eq_ignore_ascii_case("speculationrules"))
+        {
+            out.rules += 1;
+        }
+        if let Some(t) = template_contents.borrow().as_ref() {
+            count_blocked(t, out);
+        }
+    }
+    for c in handle.children.borrow().iter() {
+        count_blocked(c, out);
+    }
+}
+
+/// The constructs the compiler lists as blocked by a computed policy cover the ones the browser finds
+/// in the page, kind for kind (§12, the `--unsafe-html` listing). `tamper` lets a test change what
+/// the compiler found, to show the property fails when it should.
+pub fn blocked_agrees(
+    analysis: &TemplateAnalysis,
+    html: &str,
+    tamper: &dyn Fn(&mut Vec<bynk_check::html_template::Blocked>),
+) -> Result<(), String> {
+    let mut found = blocked_constructs(&analysis.analysis);
+    tamper(&mut found);
+    let mut got = BlockedCounts::default();
+    for b in &found {
+        match b.kind {
+            BlockedKind::StyleAttribute => got.style += 1,
+            BlockedKind::EventHandler(_) => got.handlers += 1,
+            BlockedKind::BaseHref => got.base += 1,
+            BlockedKind::Plugin(_) => got.plugins += 1,
+            BlockedKind::SpeculationRules => got.rules += 1,
+        }
+    }
+    let mut want = BlockedCounts::default();
+    count_blocked(&parse(html).document, &mut want);
+    // Nothing the browser finds may be missing from the listing. The listing may hold more: the tree
+    // builder drops an element that is not allowed where it is (a `<tr style>` in the body), and the
+    // listing, read from the tokens, still names it, which does no harm to a reader.
+    let covered = got.style >= want.style
+        && got.handlers >= want.handlers
+        && got.base >= want.base
+        && got.plugins >= want.plugins
+        && got.rules >= want.rules;
+    if !covered {
+        return Err(format!(
+            "the compiler lists {got:?} as blocked, the browser finds more: {want:?}\n--- page ---\n{html}"
+        ));
+    }
+    Ok(())
+}
+
 fn check_in(text: &str, mode: Mode) -> Result<bool, String> {
     let marker = |n: usize| format!("zqmark{n}q");
     let Some((benign, contexts)) = fill(text, &marker, mode) else {
         return Ok(false);
     };
     inline_code_agrees(&inline_code(&analyse(text, mode).analysis.tokens), &benign)?;
+    blocked_agrees(&analyse(text, mode), &benign, &|_| {})?;
     let dom = parse(&benign);
     for (n, context) in contexts.iter().enumerate() {
         let mut found = Vec::new();

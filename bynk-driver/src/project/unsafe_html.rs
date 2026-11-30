@@ -98,3 +98,124 @@ pub fn render(sites: &[UnsafeHtmlSite], display_root: &std::path::Path) -> Strin
     }
     out
 }
+
+/// How `bynk check --unsafe-html` prints its two sections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    /// Headed sections, grouped, as a reader scans them.
+    Text,
+    /// One `path:line:col: …` line per site, for a problem matcher or a script.
+    Short,
+    /// One JSON document on stdout.
+    Json,
+}
+
+fn shown(display_root: &std::path::Path, file: &std::path::Path) -> String {
+    display_root.join(file).display().to_string()
+}
+
+/// The `Html.unsafe` calls, and the constructs a computed policy blocks, in `form`.
+pub fn render_listing(
+    sites: &[UnsafeHtmlSite],
+    blocked: &[super::csp_blocked::CspBlockedSite],
+    display_root: &std::path::Path,
+    form: Form,
+) -> String {
+    match form {
+        Form::Text => {
+            let mut out = render(sites, display_root);
+            out.push('\n');
+            out.push_str(&render_blocked(blocked, display_root));
+            out
+        }
+        Form::Short => {
+            let mut out = String::new();
+            for s in sites {
+                out.push_str(&format!(
+                    "{}:{}:{}: unsafe-html: {:?}\n",
+                    shown(display_root, &s.file),
+                    s.line,
+                    s.column,
+                    s.reason
+                ));
+            }
+            for b in blocked {
+                out.push_str(&format!(
+                    "{}:{}:{}: csp-blocked[{}]: {} ({})\n",
+                    shown(display_root, &b.file),
+                    b.line,
+                    b.column,
+                    b.kind,
+                    b.what,
+                    b.service
+                ));
+            }
+            out
+        }
+        Form::Json => {
+            let unsafe_html: Vec<_> = sites
+                .iter()
+                .map(|s| {
+                    serde_json::json!({
+                        "package": s.package,
+                        "file": shown(display_root, &s.file),
+                        "line": s.line,
+                        "column": s.column,
+                        "reason": s.reason,
+                    })
+                })
+                .collect();
+            let csp_blocked: Vec<_> = blocked
+                .iter()
+                .map(|b| {
+                    serde_json::json!({
+                        "service": b.service,
+                        "package": b.package,
+                        "file": shown(display_root, &b.file),
+                        "line": b.line,
+                        "column": b.column,
+                        "kind": b.kind,
+                        "what": b.what,
+                    })
+                })
+                .collect();
+            let doc = serde_json::json!({ "unsafe_html": unsafe_html, "csp_blocked": csp_blocked });
+            let mut out = serde_json::to_string_pretty(&doc).unwrap_or_default();
+            out.push('\n');
+            out
+        }
+    }
+}
+
+/// The second section: what each `csp: computed` service's policy blocks, grouped by service.
+fn render_blocked(
+    blocked: &[super::csp_blocked::CspBlockedSite],
+    display_root: &std::path::Path,
+) -> String {
+    if blocked.is_empty() {
+        return "no construct in this build is blocked by `csp: computed`\n".to_string();
+    }
+    let mut by_service: BTreeMap<&str, Vec<&super::csp_blocked::CspBlockedSite>> = BTreeMap::new();
+    for b in blocked {
+        by_service.entry(b.service.as_str()).or_default().push(b);
+    }
+    let mut out = format!(
+        "{} construct{} blocked by `csp: computed` in this build\n\
+         (the policy allows no inline code the compiler did not hash, so a browser refuses these)\n",
+        blocked.len(),
+        if blocked.len() == 1 { "" } else { "s" }
+    );
+    for (service, group) in by_service {
+        out.push_str(&format!("\n{service}\n"));
+        for b in group {
+            out.push_str(&format!(
+                "  {}:{}:{}: {}\n",
+                shown(display_root, &b.file),
+                b.line,
+                b.column,
+                b.what
+            ));
+        }
+    }
+    out
+}

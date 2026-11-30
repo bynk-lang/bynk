@@ -1,0 +1,21 @@
+// #3927 (typed HTML, slice 8b): pages whose markup a computed policy blocks in places.
+commons t.page
+
+uses bynk.html
+
+---
+The page shell, with markup a computed policy refuses.
+---
+template shell = "embeds/page.html"
+
+fn banner() -> Html {
+	html"<p style=\"color: red\">careful</p>"
+}
+
+fn note(markup: String) -> Html {
+	Html.unsafe(markup, "a note the editor wrote, sanitised upstream")
+}
+
+fn home() -> Html {
+	Html.join([shell, banner(), html"<script>fine();</script>"])
+}
