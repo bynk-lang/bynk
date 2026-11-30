@@ -272,8 +272,7 @@ pub(crate) struct TestShared {
 }
 
 /// The `store`-agent sub-state of an [`BodyMode::AgentHandler`] body: present
-/// only when the hosting agent is a `store` agent, absent for a plain
-/// state-record agent (whose handler reads `currentState`/`self.state` instead).
+/// whenever the hosting agent is one (every agent is a `store` agent now).
 pub(crate) struct AgentStoreState {
     /// v0.81 (storage track): the name of the mutable working-state variable
     /// (`__state`) and the set of `Cell` field names. A bare `Cell` read lowers

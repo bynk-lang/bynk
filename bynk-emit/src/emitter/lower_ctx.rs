@@ -760,7 +760,7 @@ impl<'a> LowerCtx<'a> {
 
     /// v0.81: the mutable working-state variable a `store`-agent handler stages
     /// its writes into. `__state` is the name every real site uses; the fallback
-    /// keeps the (defensive) non-store paths rendering as they did before.
+    /// serves a body lowered outside an agent handler.
     pub(crate) fn agent_store_var(&self) -> &str {
         self.agent_store().map_or("__state", |s| s.state.0.as_str())
     }
