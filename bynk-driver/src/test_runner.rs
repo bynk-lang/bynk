@@ -1658,14 +1658,8 @@ fn run_aliased(
                 Ok(_) => {}
             }
             let line = String::from_utf8_lossy(&buffer);
-            if stderr {
-                let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
-                if trimmed.contains(" test: error: no case matched ")
-                    || trimmed.contains(" test: error: no suite named ")
-                {
-                    crate::colour::eprint_message(trimmed);
-                    continue;
-                }
+            if stderr && crate::colour::eprint_unmatched_filter(&line) {
+                continue;
             }
             // #2842: the runner's snapshot report is for the driver, not the terminal.
             if let Some(found) = report.as_deref_mut()

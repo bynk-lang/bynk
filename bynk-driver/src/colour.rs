@@ -355,6 +355,18 @@ pub fn eprint_message(text: &str) {
     eprintln!("{}", stderr_message(text));
 }
 
+/// Print `line` as an error message when it is the test runner's report of a `--case` or `--suite`
+/// filter that matched nothing, and say whether it was one.
+pub fn eprint_unmatched_filter(line: &str) -> bool {
+    let line = line.trim_end_matches(&['\r', '\n'][..]);
+    let unmatched = line.contains(" test: error: no case matched ")
+        || line.contains(" test: error: no suite named ");
+    if unmatched {
+        eprint_message(line);
+    }
+    unmatched
+}
+
 /// `eprint!("{text}")`, coloured as [`stderr_message`] has it.
 pub fn eprint(text: &str) {
     eprint!("{}", stderr_message(text));
