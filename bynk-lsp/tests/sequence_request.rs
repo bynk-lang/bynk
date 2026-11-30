@@ -619,3 +619,53 @@ fn params_deserialize_from_the_camelcase_wire_shape() {
     assert_eq!(params.position.line, 3);
     assert_eq!(params.position.character, 5);
 }
+
+const TARGETS_SRC: &str = r#"context uptime
+
+consumes bynk { Logger }
+
+type Target = { name: String, url: String }
+
+service checks {
+  on call(targets: List[Target]) -> Effect[()] given Logger {
+    do Logger.info("start")
+    do targets.forEach((t: Target) => Logger.info(t.name))
+    Effect.pure(())
+  }
+}
+"#;
+
+/// #3791: a call in a `forEach` closure crosses the wire marked `repeated` — kind, the collection
+/// as written and the traversal's own range — inside a `Loop` block; a call beside it carries
+/// `null`.
+#[test]
+fn a_call_in_a_traversal_closure_crosses_the_wire_as_repeated_inside_a_loop() {
+    let root = scratch("repeated", &[("uptime.bynk", TARGETS_SRC)]);
+    let roots = bynk_ide::AnalysisRoots::SingleTree(root.0.clone());
+    let sources = bynk_testkit::read_project_sources(&roots);
+    let diag = bynk_ide::diagnose_project_with(&roots, &sources, &bynk_ide::SchemaLock::Off);
+    let info = diag.sequence_info.get("uptime").expect("sequence_info");
+    let offset = TARGETS_SRC.find("targets.forEach").expect("fixture shape");
+
+    let model = bynk_lsp::sequence_request::sequence_model_at(TARGETS_SRC, offset, Some(info))
+        .expect("the handler encloses this offset");
+    let wire = bynk_lsp::sequence_request::to_wire(&model, TARGETS_SRC, |_| None);
+    let json = serde_json::to_value(&wire).expect("serializes");
+
+    let calls: Vec<&serde_json::Value> = json["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["kind"] == "Call")
+        .collect();
+    assert_eq!(calls.len(), 2);
+    assert!(calls[0]["repeated"].is_null() && calls[0]["block"].is_null());
+    let repeated = &calls[1]["repeated"];
+    assert_eq!(repeated["kind"], "loop");
+    assert_eq!(repeated["over"], "targets");
+    let line = TARGETS_SRC[..offset].matches('\n').count() as u64;
+    assert_eq!(repeated["range"]["start"]["line"], line);
+    let block = &json["blocks"][calls[1]["block"].as_u64().unwrap() as usize];
+    assert_eq!(block["kind"], "Loop");
+    assert_eq!(block["branches"][0]["label"], "each of targets");
+}
