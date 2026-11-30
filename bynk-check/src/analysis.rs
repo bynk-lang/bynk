@@ -117,7 +117,7 @@
 //!   (`target == BuildTarget::Workers`) can never pass against this entry
 //!   point's hardcoded `BuildTarget::Bundle`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -170,6 +170,21 @@ pub struct ContextBoundaryInfo {
     pub agents: HashMap<String, Arc<AgentDecl>>,
     /// #3386: the unit's actors, so a document can describe the credential a route needs.
     pub actors: HashMap<String, bynk_syntax::ast::ActorDecl>,
+}
+
+/// Project-wide declared types, for tooling that builds a domain model.
+/// Unlike `ContextBoundaryInfo::types`, this table contains only declarations
+/// owned by the unit: imported types and synthetic consumed types are absent.
+#[derive(Debug, Clone, Default)]
+pub struct UnitTypeInfo {
+    pub types: HashMap<String, Arc<TypeDecl>>,
+    pub events: HashMap<String, bynk_syntax::ast::EventDecl>,
+    pub agents: HashMap<String, Arc<AgentDecl>>,
+    /// Each type name this unit can write (its own, those `uses` and `consumes` bring in, under
+    /// the spelling it reads them by: an alias `Y.Status` or a rename `YStatus`) to the id
+    /// (`unit.Name`) of the type that spelling resolves to. The checker's own resolution, kept
+    /// so a model never re-derives it from text. Empty for a unit that did not check.
+    pub scope: HashMap<String, String>,
 }
 
 /// v0.24: the analyse-mode result — every discovered file's analysed text
@@ -245,6 +260,8 @@ pub struct ProjectAnalysis {
     pub doc_scope: HashMap<String, Vec<String>>,
     /// #2467: what the contract-diff view lists. See [`ContractDiff`].
     pub contract_diff: ContractDiff,
+    /// Qualified unit name -> the declarations owned by that unit.
+    pub type_info: HashMap<String, UnitTypeInfo>,
 }
 
 /// #2467: the boundary changes since `bynk.schema.lock`, and the contract
@@ -265,8 +282,22 @@ pub struct ContractDiff {
     /// What reading `bynk.schema.lock` gave.
     pub lock: LockState,
     pub changes: Vec<crate::schema_registry::BoundaryChange>,
+    /// Live event and agent keys that exist in `bynk.schema.lock`, independent
+    /// of whether their shape changed in this round.
+    pub locked_events: BTreeSet<String>,
+    pub locked_agents: BTreeSet<String>,
     /// Qualified context name → what it provides now.
     pub services: std::collections::BTreeMap<String, ProvidedContracts>,
+}
+
+impl ContractDiff {
+    /// The lock was read: note it, and which events and agents it holds, whether or not their
+    /// shape changed this round.
+    fn record_lock(&mut self, lock: &bynk_project::schema_registry::SchemaRegistry) {
+        self.lock = LockState::Read;
+        self.locked_events = lock.event_keys().into_iter().collect();
+        self.locked_agents = lock.agent_keys().into_iter().collect();
+    }
 }
 
 /// What the analysis found when it read `bynk.schema.lock`.
@@ -329,6 +360,7 @@ fn bailed(
         analytics: Default::default(),
         doc_scope: HashMap::new(),
         contract_diff: ContractDiff::default(),
+        type_info: HashMap::new(),
     }
 }
 
@@ -774,6 +806,64 @@ type LockRegistries = (
     bynk_project::schema_registry::SchemaRegistry,
 );
 
+/// What each unit declares itself, for [`ProjectAnalysis::type_info`], with the names it can
+/// write for types (`scopes`, from the composed tables the unit was checked against).
+fn unit_type_info(
+    unit_tables: &HashMap<String, crate::symbols::UnitTable>,
+    mut scopes: HashMap<String, TypeScope>,
+) -> HashMap<String, UnitTypeInfo> {
+    unit_tables
+        .iter()
+        .map(|(unit, table)| {
+            // The id of a provider's type: its own name for it, which a rename or an alias spelling
+            // (`YStatus`, `Y.Status`) does not change; found by the declaration's span.
+            let scope = scopes.remove(unit).unwrap_or_default();
+            let scope = scope
+                .into_iter()
+                .map(|(written, (owner, span))| {
+                    let own = unit_tables
+                        .get(&owner)
+                        .and_then(|t| t.types.iter().find(|(_, d)| d.span == span).map(|(n, _)| n));
+                    let id = format!("{owner}.{}", own.unwrap_or(&written));
+                    (written, id)
+                })
+                .collect();
+            (
+                unit.clone(),
+                UnitTypeInfo {
+                    types: table.types.clone(),
+                    events: table.events.clone(),
+                    agents: table.agents.clone(),
+                    scope,
+                },
+            )
+        })
+        .collect()
+}
+
+/// Each name a unit can write for a type, with its provider and the declaration's span.
+type TypeScope = HashMap<String, (String, bynk_syntax::span::Span)>;
+
+/// Record, for each name `unit` can write for a type, its provider (`imported_from`, which
+/// `consumes` fills too; a name with none is the unit's own, as a local declaration shadows an
+/// imported one) and the declaration's span, under the spelling the composed table keys it by,
+/// so an alias or a rename resolves as the checker resolved it.
+fn scope_types(
+    scopes: &mut HashMap<String, TypeScope>,
+    unit: &str,
+    combined_types: &HashMap<String, Arc<TypeDecl>>,
+    imported_from: &HashMap<String, String>,
+) {
+    let scope = combined_types
+        .iter()
+        .map(|(written, decl)| {
+            let owner = imported_from.get(written).map_or(unit, String::as_str);
+            (written.clone(), (owner.to_string(), decl.span))
+        })
+        .collect();
+    scopes.insert(unit.to_string(), scope);
+}
+
 /// #4502: the Analytics column mappings the checked units write, for the editor, and the lock's
 /// check of them (which needs the checked units, so it runs after them and not with the
 /// declaration-only passes). The registry is the scratch copy the round already reconciled; the
@@ -1156,7 +1246,7 @@ fn analyse_project_inner(
         match crate::schema_registry::parse_or_diagnose(existing.as_deref(), roots.project_root()) {
             Ok(existing_reg) => {
                 // #2467: the same registry, reported as a diff (read-only).
-                contract_diff.lock = LockState::Read;
+                contract_diff.record_lock(&existing_reg);
                 contract_diff.changes = crate::schema_registry::diff_against_lock(
                     &existing_reg,
                     &unit_tables,
@@ -1237,6 +1327,7 @@ fn analyse_project_inner(
     // service and agent calls, for the architecture facts (model-diagrams
     // slice 5).
     let mut unit_callees = project_model::UnitCallees::new();
+    let mut type_scopes = HashMap::new();
     for name in project_model::uses_first_order(unit_info.keys(), &unit_uses) {
         let info = &unit_info[name];
         let kind = info.kind;
@@ -1279,6 +1370,7 @@ fn analyse_project_inner(
         }
 
         let local_names: HashSet<String> = local_table.types.keys().cloned().collect();
+        scope_types(&mut type_scopes, name, &combined_types, &imported_from);
         let local_methods_for_type = collect_unit_methods(indices, &parsed);
         let mut ctx = prepare_unit_check_ctx(
             name,
@@ -1454,6 +1546,7 @@ fn analyse_project_inner(
     }
 
     let analytics = analytics_round(lock_state, &unit_callees, &parsed, &mut errors);
+    let type_info = unit_type_info(&unit_tables, type_scopes);
     crate::phase_timing::finish();
     ProjectAnalysis {
         snapshots,
@@ -1472,6 +1565,7 @@ fn analyse_project_inner(
         analytics,
         doc_scope,
         contract_diff,
+        type_info,
     }
 }
 
