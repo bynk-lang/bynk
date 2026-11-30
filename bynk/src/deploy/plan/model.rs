@@ -124,6 +124,10 @@ pub(crate) struct ContextPlan<'a> {
     pub(crate) contexts: Vec<String>,
     /// #3786: what makes the Worker run, as the push will configure it.
     pub(crate) triggers: PlanTriggers,
+    /// #3786: this Worker is a `[deploy.workers.<key>]` group (even of one context), so its name
+    /// does not say which contexts it holds. Not serialised: `contexts` says.
+    #[serde(skip)]
+    grouped: bool,
     /// Size of the bundle Wrangler would upload for this Worker.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) size: Option<crate::bundle_size::BundleSize>,
@@ -983,7 +987,7 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
 /// contexts when it is a group, then each cron, route, custom domain, `workers_dev` setting and
 /// queue consumer.
 fn short_triggers(context: &ContextPlan<'_>, out: &mut String) {
-    if context.contexts.len() > 1 {
+    if context.grouped {
         out.push_str(&format!(
             "contexts {} ({})\n",
             context.contexts.join(", "),
@@ -1361,10 +1365,11 @@ pub(crate) fn derive_plan<'a>(
                 let mut context = ContextPlan {
                     worker: deployed_worker_name(environment, worker),
                     contexts: if declared.members.is_empty() {
-                        vec![worker.replace('-', ".")]
+                        vec![bynk_project::paths::context_of_worker_dir(worker)]
                     } else {
                         declared.members.clone()
                     },
+                    grouped: !declared.members.is_empty(),
                     triggers: PlanTriggers {
                         crons: declared.crons.clone(),
                         routes: Vec::new(),
@@ -1374,7 +1379,14 @@ pub(crate) fn derive_plan<'a>(
                             .queues
                             .iter()
                             .chain(&declared.consumed_event_queues)
-                            .map(|queue| crate::deploy::config::env_qualify(environment, queue))
+                            .map(|queue| {
+                                // As the push and the plan's `event_queues` name it: an event
+                                // queue keeps its hash and cuts its slug to fit.
+                                bynk_project::environment::qualify_event_queue(environment, queue)
+                                    .unwrap_or_else(|| {
+                                        crate::deploy::config::env_qualify(environment, queue)
+                                    })
+                            })
                             .collect::<BTreeSet<_>>()
                             .into_iter()
                             .collect(),

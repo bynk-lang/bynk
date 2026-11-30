@@ -4441,3 +4441,64 @@ fn a_recorded_event_queue_is_checked_against_the_account_or_noted_unchecked() {
         checked.account_notes()
     );
 }
+
+/// #3786: an event queue the Worker consumes is listed under the name the push gives it, which
+/// keeps its hash and cuts a long slug to fit, the same name the Worker's `event_queues` entry
+/// carries, not `<default name>-<environment>`.
+#[test]
+fn a_consumed_event_queue_is_listed_under_its_environment_qualified_name() {
+    let long = format!("bynk-ev-{}-0a1b2c3d", "shop-orders-".repeat(5));
+    let declared = BTreeMap::from([(
+        "shop".to_string(),
+        Resources {
+            consumed_event_queues: consumed(&[&long]),
+            ..Resources::default()
+        },
+    )]);
+    let order = vec!["shop".to_string()];
+    let plan = derive_plan(
+        &order,
+        &declared,
+        &DeployLock::default(),
+        &SecretSource::default(),
+        false,
+        "staging",
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).expect("a JSON plan");
+    let listed = &json["contexts"][0]["triggers"]["queue_consumers"][0];
+    let pushed = bynk_project::environment::qualify_event_queue("staging", &long)
+        .expect("the name fits in `staging`");
+    assert_eq!(listed, &serde_json::Value::from(pushed.clone()));
+    assert!(
+        pushed.len() <= 63 && pushed.ends_with("-staging"),
+        "{pushed}"
+    );
+    assert_ne!(pushed, format!("{long}-staging"), "the slug was cut");
+}
+
+/// #3786: a group of one context still says which context its Worker holds.
+#[test]
+fn a_group_of_one_context_still_lists_its_context() {
+    let declared = BTreeMap::from([(
+        "payments".to_string(),
+        Resources {
+            members: vec!["shop.payment".to_string()],
+            ..Resources::default()
+        },
+    )]);
+    let order = vec!["payments".to_string()];
+    let plan = derive_plan(
+        &order,
+        &declared,
+        &DeployLock::default(),
+        &SecretSource::default(),
+        false,
+        "default",
+    );
+    let text = plan_report(&plan, DeployFormat::Short);
+    assert!(
+        text.contains("contexts shop.payment (payments)\n"),
+        "{text}"
+    );
+}
