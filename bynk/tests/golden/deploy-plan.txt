@@ -32,12 +32,14 @@ order commerce-payment → commerce-orders
 kv create jobs
 queue create job-intake
 durable object JobLedger (sqlite; advisory — Cloudflare reconciles it)
+trigger queue consumer job-intake
 deploy jobs
 
 # slice 1: the same context, already provisioned
 kv reuse jobs
 queue reuse job-intake
 durable object JobLedger (sqlite; advisory — Cloudflare reconciles it)
+trigger queue consumer job-intake
 redeploy jobs
 
 # slice 3: a declared auth secret, and one the user supplied
@@ -83,6 +85,15 @@ deploy api
   "contexts": [
     {
       "worker": "commerce-payment",
+      "contexts": [
+        "commerce.payment"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": []
+      },
       "kv": [
         {
           "binding": "KV",
@@ -106,6 +117,15 @@ deploy api
     },
     {
       "worker": "commerce-orders",
+      "contexts": [
+        "commerce.orders"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": []
+      },
       "kv": [],
       "queues": [],
       "durable_objects": [],
@@ -142,6 +162,15 @@ deploy api
   "contexts": [
     {
       "worker": "api",
+      "contexts": [
+        "api"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": []
+      },
       "kv": [],
       "queues": [],
       "durable_objects": [],
@@ -176,6 +205,15 @@ deploy api
   "contexts": [
     {
       "worker": "api",
+      "contexts": [
+        "api"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": []
+      },
       "kv": [],
       "queues": [],
       "durable_objects": [],
@@ -225,11 +263,23 @@ deploy api
   "contexts": [
     {
       "worker": "jobs",
+      "contexts": [
+        "jobs"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": [
+          "job-intake"
+        ]
+      },
       "kv": [],
       "queues": [
         {
           "action": "create",
-          "queue": "job-intake"
+          "queue": "job-intake",
+          "role": "consume"
         }
       ],
       "durable_objects": [
@@ -282,6 +332,15 @@ redeploy shop-cart-staging
   "contexts": [
     {
       "worker": "shop-cart-staging",
+      "contexts": [
+        "shop.cart"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": []
+      },
       "kv": [
         {
           "binding": "KV",
@@ -315,6 +374,7 @@ kv create commerce-payment-staging
 secret set BYNK_CALL_FROM_COMMERCE__ORDERS (managed)
 deploy commerce-payment-staging
 queue create job-intake-staging
+trigger queue consumer job-intake-staging
 secret set BYNK_CALL_TO_COMMERCE__PAYMENT (managed)
 deploy commerce-orders-staging
 order commerce-payment-staging → commerce-orders-staging
@@ -336,6 +396,15 @@ order commerce-payment-staging → commerce-orders-staging
   "contexts": [
     {
       "worker": "commerce-payment-staging",
+      "contexts": [
+        "commerce.payment"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": []
+      },
       "kv": [
         {
           "binding": "KV",
@@ -359,11 +428,23 @@ order commerce-payment-staging → commerce-orders-staging
     },
     {
       "worker": "commerce-orders-staging",
+      "contexts": [
+        "commerce.orders"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": [
+          "job-intake-staging"
+        ]
+      },
       "kv": [],
       "queues": [
         {
           "action": "create",
-          "queue": "job-intake-staging"
+          "queue": "job-intake-staging",
+          "role": "consume"
         }
       ],
       "durable_objects": [],
@@ -408,6 +489,15 @@ order shop-ledger → shop-order
   "contexts": [
     {
       "worker": "shop-ledger",
+      "contexts": [
+        "shop.ledger"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": []
+      },
       "kv": [],
       "queues": [],
       "event_queues": [
@@ -431,6 +521,15 @@ order shop-ledger → shop-order
     },
     {
       "worker": "shop-order",
+      "contexts": [
+        "shop.order"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": []
+      },
       "kv": [],
       "queues": [],
       "durable_objects": [],
@@ -467,6 +566,15 @@ order shop-ledger-staging → shop-order-staging
   "contexts": [
     {
       "worker": "shop-ledger-staging",
+      "contexts": [
+        "shop.ledger"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": []
+      },
       "kv": [],
       "queues": [],
       "event_queues": [
@@ -490,6 +598,15 @@ order shop-ledger-staging → shop-order-staging
     },
     {
       "worker": "shop-order-staging",
+      "contexts": [
+        "shop.order"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": []
+      },
       "kv": [],
       "queues": [],
       "durable_objects": [],

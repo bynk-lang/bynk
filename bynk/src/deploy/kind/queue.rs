@@ -167,6 +167,7 @@ impl ResourceKind for Queue {
                 "create or reuse"
             },
             queue: env_qualify(cx.ledger.environment, decl.name),
+            role: if decl.consumed { "consume" } else { "produce" },
         }
     }
 
@@ -573,6 +574,10 @@ pub(crate) struct PlanQueue {
     /// The queue's account name, [`env_qualify`]d as the provision step
     /// creates it (#2028).
     pub(crate) queue: String,
+    /// #3786: `consume` when the Worker has a queue handler for it (a `[[queues.consumers]]`
+    /// binding), `produce` when it only sends to it. A queue the Worker both consumes and sends
+    /// to is `consume`: the entry is one per queue.
+    pub(crate) role: &'static str,
 }
 
 /// #4683: the queues `worker` stops consuming with this push, by logical name: those its last

@@ -26,6 +26,19 @@ struct WorkerSettings {
     /// Email Routing rules wrangler reconciles on every deploy.
     #[serde(default)]
     addresses: Vec<String>,
+    /// #3786: the cron schedules, from `[triggers] crons`.
+    #[serde(default)]
+    triggers: TriggerSettings,
+    /// #3786: `workers_dev`, when the emitter wrote it.
+    #[serde(default)]
+    workers_dev: Option<bool>,
+}
+
+/// #3786: the `[triggers]` table of an emitted config.
+#[derive(Debug, Default, Deserialize)]
+struct TriggerSettings {
+    #[serde(default)]
+    crons: Vec<String>,
 }
 
 /// #3302: one `Email` instance's sender restriction, as the emitted config
@@ -334,6 +347,11 @@ pub(crate) struct Resources {
     /// #3898 (4a): the event queues the Worker consumes (a `from Events` service's), by `default`
     /// name, so a publisher sending to one can rely on its messages being taken.
     pub(crate) consumed_event_queues: BTreeSet<String>,
+    /// #3786: the cron schedules the config declares (`[triggers] crons`), sorted, each once.
+    pub(crate) crons: Vec<String>,
+    /// #3786: the config's `workers_dev`; `None` when the emitter left the key out, which leaves
+    /// it to Wrangler's default.
+    pub(crate) workers_dev: Option<bool>,
     /// #1796: the Durable Object classes the config declares in `exports`
     /// (each agent, plus the events fan-out class), in class-name order.
     /// **Advisory** — Cloudflare reconciles the declared set against the
@@ -518,6 +536,8 @@ impl Default for Resources {
             signs_queue_to: Vec::new(),
             event_sends: Vec::new(),
             consumed_event_queues: BTreeSet::new(),
+            crons: Vec::new(),
+            workers_dev: None,
             durable_objects: Vec::new(),
             renamed_durable_objects: Vec::new(),
             deleted_durable_objects: Vec::new(),
@@ -735,6 +755,10 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
     }
     let mut addresses = parsed.addresses;
     addresses.sort();
+    let mut crons = parsed.triggers.crons;
+    crons.sort();
+    crons.dedup();
+    let workers_dev = parsed.workers_dev;
     Ok(Resources {
         binds_to: declared.binds_to,
         foreign_services: declared.foreign_services,
@@ -744,6 +768,8 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
         signs_queue_to: declared.signs_queue_to,
         event_sends: declared.event_sends,
         consumed_event_queues,
+        crons,
+        workers_dev,
         durable_objects,
         renamed_durable_objects,
         deleted_durable_objects,
