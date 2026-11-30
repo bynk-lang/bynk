@@ -44,7 +44,21 @@ enum Piece {
     ),
     /// Inline code (§12): an open tag of a `<script>` or `<style>`, a static body, and an end tag.
     Code(&'static str, &'static str, &'static str),
+    /// Whole markup that mixes HTML and foreign content, so the namespace rules meet each other.
+    Mixed(&'static str),
 }
+
+/// HTML and SVG or MathML side by side: the self-closing flag and `href` mean one thing in HTML and
+/// another in foreign content, and a rule applied to the wrong namespace is caught only here.
+const MIXED: &[&str] = &[
+    "<svg><script>a()</script></svg><script/>b()</script>",
+    "<script/>b()</script><svg><style>p{}</style></svg><style/>q{}</style>",
+    "<svg><script/></svg><script>after()</script>",
+    "<svg><script href=\"a.js\">x()</script></svg><script href=\"b\">y()</script>",
+    "<math><script>m()</script></math><script/>n()</script>",
+    "<math><script href=\"a\">m()</script></math><script src=\"b\">n()</script>",
+    "<svg><g><script>in_g()</script></g></svg><script>top()</script>",
+];
 
 /// The open tags of inline code: scripts a browser runs, scripts it does not, and styles.
 const CODE_OPEN: &[&str] = &[
@@ -277,6 +291,7 @@ fn piece() -> impl Strategy<Value = Piece> {
             prop::sample::select(CODE_END),
         )
             .prop_map(|(o, b, e)| Piece::Code(o, b, e)),
+        1 => prop::sample::select(MIXED).prop_map(Piece::Mixed),
     ]
 }
 
@@ -334,6 +349,7 @@ fn render(pieces: &[Piece]) -> String {
                 out.push_str(w2);
                 out.push_str(end);
             }
+            Piece::Mixed(m) => out.push_str(m),
             Piece::Code(open, body, end) => {
                 out.push_str(open);
                 out.push_str(body);
@@ -557,4 +573,13 @@ fn the_inline_code_property_bites() {
     let crlf = page.replace("run(1);", "a\r\nb");
     let set = inline_code(&analyse_template(&crlf).analysis.tokens);
     assert_eq!(set.scripts, vec!["a\nb"]);
+}
+
+/// Each mixed shape, on its own, agrees with the browser (the property above reaches them only by
+/// chance among the other pieces).
+#[test]
+fn mixed_html_and_foreign_inline_code_agrees_with_a_browser() {
+    for text in MIXED {
+        assert_eq!(html_oracle::check(text), Ok(true), "{text}");
+    }
 }

@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 8): a browser decodes a character reference in SVG script text, so the text it runs is not the text written and a computed policy could not hash it.
+commons t.page
+
+uses bynk.html
+
+fn home() -> Html {
+	html"<svg><script>if (a &lt; b) go();</script></svg>"
+}

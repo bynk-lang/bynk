@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 8): the same for SVG style text, so the text it runs is not the text written and a computed policy could not hash it.
+commons t.page
+
+uses bynk.html
+
+fn home() -> Html {
+	html"<svg><style>a &amp; b { color: red }</style></svg>"
+}
