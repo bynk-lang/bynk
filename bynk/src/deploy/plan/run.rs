@@ -518,13 +518,8 @@ fn deploy(
     .checked_against_account()
     .noting_unchecked_kv(!opts.dry_run)
     .with_report(Vec::new(), warnings.clone())
-    .with_moves(planned_moves);
-    // The bundle sizes are only in the JSON plan, so only a JSON dry run pays for bundling.
-    let plan = if opts.dry_run && opts.format == DeployFormat::Json {
-        plan.with_worker_sizes(tb, project_root, &workers_dir, &order)
-    } else {
-        plan
-    };
+    .with_moves(planned_moves)
+    .with_worker_sizes(tb, opts, project_root, &workers_dir, &order);
     let own_scripts: BTreeSet<String> =
         script_names(&workers_dir, &available).into_keys().collect();
     let shared = shared_with_default(project_root, opts, &model, &own_scripts)

@@ -1033,10 +1033,15 @@ impl<'a> Plan<'a> {
     pub(crate) fn with_worker_sizes(
         mut self,
         tb: &dyn crate::probe::Toolbox,
+        opts: &DeployOptions,
         project_root: &std::path::Path,
         workers_dir: &std::path::Path,
         workers: &[String],
     ) -> Self {
+        // The sizes are only in the JSON plan, so only a JSON dry run pays for bundling.
+        if !(opts.dry_run && opts.format == DeployFormat::Json) {
+            return self;
+        }
         for context in &mut self.contexts {
             if let Some(worker) = workers.iter().find(|name| {
                 crate::deploy::deployed_worker_name(self.environment, name) == context.worker
