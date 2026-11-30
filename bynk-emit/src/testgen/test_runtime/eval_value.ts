@@ -32,6 +32,10 @@ function __bynkEvalResult(
       }
     } else if (field === "stream") {
       out.stream = true;
+    } else if (field === "range") {
+      // A `ContentRange`: its `total` is an `Option` at run time, reported as the number or left out.
+      const range = v as { start: number; end: number; total: { tag: string; value?: number } };
+      out.range = { start: range.start, end: range.end, ...(range.total.tag === "Some" ? { total: range.total.value } : {}) };
     } else {
       out[field] = v;
     }

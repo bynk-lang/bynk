@@ -1861,8 +1861,10 @@ is reported as `{ "variant", "status", … }` with the fields its variant carrie
 | A message variant (`BadRequest("no mail")`, `Conflict`, `ServerError`, …) | `{"variant":"BadRequest","status":400,"message":"no mail"}` |
 | A redirect (`Found("/next")`, …) | `{"variant":"Found","status":302,"location":"/next"}` |
 | `Raw(body, contentType)` and the other raw answers | `{"variant":"Raw","status":200,"body":"text","contentType":"…"}`, or `"bodyBase64"` for bytes that are not UTF-8 |
-| `Streaming(…)`, `RawStreamed`, `PartialContent` | `{"variant":"Streaming","status":200,"stream":true}`: a stream is never read |
-| `Page(html)` | `{"variant":"Page","status":200,"html":"…"}` |
+| `Streaming(…)`, `RawStreamed` | `{"variant":"Streaming","status":200,"stream":true}`: a stream is never read (`RawStreamed` adds `contentType`) |
+| `PartialContent(body, contentType, range)` | `{"variant":"PartialContent","status":206,"stream":true,"contentType":"…","range":{"start":3,"end":8,"total":12}}`, with `total` left out when it is not known |
+| `RawError(status, body, contentType)` | as `Raw`, under the status the handler chose: `{"variant":"RawError","status":409,"body":"…","contentType":"…"}` |
+| `Page(html)`, `PageError(status, html)` | `{"variant":"Page","status":200,"html":"…"}`, and `PageError` under its own status |
 | `NoContent`, `NotFound`, `Unauthorized`, … | `{"variant":"NoContent","status":204}` |
 | `Ack` | `{"variant":"Ack"}` |
 | `Retry(reason)`, `RetryAfter(reason, delay)` | `{"variant":"Retry","reason":"…"}`, and with `"delay"` in milliseconds |

@@ -1354,6 +1354,8 @@ suite demo {
     const ANSWERS_UNIT: &str = "\
 context demo
 
+consumes bynk { ContentRange }
+
 capability Mailer {
   fn send(to: String) -> Effect[Bool]
   fn notify(to: String, count: Int, urgent: Bool) -> Effect[()]
@@ -1392,6 +1394,26 @@ service api from http {
 
   on GET(\"/stream\") () -> Effect[HttpResult[String]] by v: Visitor {
     Streaming(Stream.of([\"a\", \"b\"]))
+  }
+
+  on GET(\"/partial\") () -> Effect[HttpResult[String]] by v: Visitor {
+    PartialContent(
+      Stream.of([Bytes.fromUtf8(\"lo\")]),
+      \"text/plain\",
+      ContentRange { start: 3, end: 8, total: Some(12) }
+    )
+  }
+
+  on GET(\"/open\") () -> Effect[HttpResult[String]] by v: Visitor {
+    PartialContent(
+      Stream.of([Bytes.fromUtf8(\"hello\")]),
+      \"text/plain\",
+      ContentRange { start: 0, end: 4 }
+    )
+  }
+
+  on GET(\"/problem\") () -> Effect[HttpResult[String]] by v: Visitor {
+    RawError(Conflict, Bytes.fromUtf8(\"nope\"), \"text/plain\")
   }
 
   on GET(\"/teapot\") () -> Effect[HttpResult[String]] by v: Visitor given Mailer {
@@ -1463,6 +1485,20 @@ service q from queue(\"jobs\") {
             answer("api.GET(\"/stream\") by Visitor").0,
             serde_json::json!({"variant": "Streaming", "status": 200, "stream": true})
         );
+        // A part of a representation names its range, with the total when it is known.
+        assert_eq!(
+            answer("api.GET(\"/partial\") by Visitor").0,
+            serde_json::json!({"variant": "PartialContent", "status": 206, "stream": true, "contentType": "text/plain", "range": {"start": 3, "end": 8, "total": 12}})
+        );
+        assert_eq!(
+            answer("api.GET(\"/open\") by Visitor").0["range"],
+            serde_json::json!({"start": 0, "end": 4})
+        );
+        // An error under a status the author chose carries that status.
+        assert_eq!(
+            answer("api.GET(\"/problem\") by Visitor").0,
+            serde_json::json!({"variant": "RawError", "status": 409, "body": "nope", "contentType": "text/plain"})
+        );
         // And a queue handler's verdict.
         let verdict = |id: &str| {
             value(eval(
@@ -1479,6 +1515,27 @@ service q from queue(\"jobs\") {
         assert_eq!(
             verdict("c"),
             serde_json::json!({"variant": "RetryAfter", "reason": "later", "delay": 5000})
+        );
+    }
+
+    /// #3700: a page, and a page under an error status the author chose, carry their markup.
+    #[test]
+    fn a_page_is_reported_with_its_markup() {
+        let unit = "context demo\n\nuses bynk.html\n\nservice api from http {\n  on GET(\"/page\") () -> Effect[HttpResult[()]] by v: Visitor {\n    Page(html\"<p>hi</p>\")\n  }\n\n  on GET(\"/gone\") () -> Effect[HttpResult[()]] by v: Visitor {\n    PageError(NotFound, html\"<h1>Gone</h1>\")\n  }\n}\n";
+        let root = project_with("pages", unit);
+        std::fs::write(
+            root.join("bynk.toml"),
+            "[project]\nname = \"p\"\n\n[unstable]\nallow = [\"bynk.html.typed\"]\n",
+        )
+        .unwrap();
+        let answer = |call: &str| value(eval(&root, &format!("let r <- {call}\nr"))).0;
+        assert_eq!(
+            answer("api.GET(\"/page\") by Visitor"),
+            serde_json::json!({"variant": "Page", "status": 200, "html": "<p>hi</p>"})
+        );
+        assert_eq!(
+            answer("api.GET(\"/gone\") by Visitor"),
+            serde_json::json!({"variant": "PageError", "status": 404, "html": "<h1>Gone</h1>"})
         );
     }
 
