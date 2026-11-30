@@ -1847,10 +1847,19 @@ evaluates a hover (ADR 0638).
 | `value` | The wire shape of the snippet's last expression; `null` when the snippet did not check (see `diagnostics`). Absent when `error` is present. |
 | `type` | That expression's type; `null` when the snippet did not check. Absent when `error` is present. |
 | `diagnostics` | When the snippet or the project does not check: one entry each of `line`, `col` (1-based, in the snippet), `severity`, `code` and `message`. An entry in another file adds its `file`, with that file's own line and column. Empty otherwise. |
-| `error` | Present only when the snippet checked, or could not be set up, and produced no value: `kind` is `runtime` (a failed `expect`, an unstubbed capability, a value with no wire shape such as a bare effect), `timeout`, or `setup` (no such unit, a bad flag combination, no suite to build the snippet into), and `message` says why. With an `error`, `value` and `type` are left out: `{"diagnostics": [], "error": {"kind": "runtime", "message": "…"}}`. |
+| `expectations` | Present when the snippet ran an `expect` statement: one entry for each, in the order they ran, passed or failed. Each has `line` and `col` (1-based, in the snippet; the column is the `e` of `expect`), `text` (the statement as written) and `passed`. A failed comparison adds `expected` (the operands as written) and `actual` (their values, with the operator): `{"line":2,"col":1,"text":"expect a == 1","passed":false,"expected":"a == 1","actual":"1500 == 1"}`. Another failed `expect`, an `is`, adds `message`, its own report (`o was None`). Left out when the snippet has no `expect`. |
+| `error` | Present only when the snippet checked, or could not be set up, and produced no value: `kind` is `runtime` (a fault: an unstubbed capability, a value with no wire shape such as a bare effect), `timeout`, or `setup` (no such unit, a bad flag combination, no suite to build the snippet into), and `message` says why. With an `error`, `value` and `type` are left out: `{"diagnostics": [], "error": {"kind": "runtime", "message": "…"}}`. |
 
-**Exit code** — `0` when there is a value (a refused refined-type construction,
-`{"kind":"Err",…}`, is a value), `1` otherwise.
+**`expect` in a snippet.** An `expect` statement does not end the run: it records its
+outcome and the snippet goes on, so one run reports the value and every `expect`
+(#3776). `bynk test` is unchanged: there a case still stops at its first failed
+`expect`. A fault that is not an `expect` (an unstubbed capability, say) still ends
+the run, reported as an `error` with the `expectations` recorded before it, and so does a failed `expect … is P(x)` that binds names (`x` would be read off a value that did not match). An `expect`
+written as an expression, a `match` arm's `expect false`, is not recorded: it still ends
+the run at its first failure.
+
+**Exit code** — `0` when there is a value and every `expect` held (a refused
+refined-type construction, `{"kind":"Err",…}`, is a value), `1` otherwise.
 
 **Timing.** An evaluation is a build and a run of the project, in process, so its
 cost is that of a one-case `bynk test`. It is not incremental: each evaluation

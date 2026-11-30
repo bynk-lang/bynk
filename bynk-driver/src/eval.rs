@@ -88,8 +88,31 @@ pub struct EvalDiagnostic {
     pub message: String,
 }
 
+/// One `expect` the snippet ran (#3776), at its place in the snippet.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct EvalExpectation {
+    /// The line of the `expect`, in the snippet as sent (1-based).
+    pub line: u32,
+    /// Its column: the `e` of `expect`.
+    pub col: u32,
+    /// The statement as written, `expect a == 1`.
+    pub text: String,
+    pub passed: bool,
+    /// What a failed comparison expected, as written: the operands' source.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
+    /// What it found: the operands' values, joined by the operator.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actual: Option<String>,
+    /// A failed expectation's own report, after the first line (`x was None`), when it has more
+    /// than a comparison's `expected` and `actual`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
 /// The result document `bynk eval` prints: `{"value", "type", "diagnostics"}`,
-/// and an `error` when the snippet ran to no value.
+/// `expectations` when the snippet ran any `expect`, and an `error` when the
+/// snippet ran to no value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EvalReport {
     /// The wire shape of the snippet's last expression; `null` when there is
@@ -103,6 +126,10 @@ pub struct EvalReport {
     pub diagnostics: Vec<EvalDiagnostic>,
     /// Absent when there is a value or `diagnostics` says why not.
     pub error: Option<EvalError>,
+    /// The outcome of each `expect` the snippet ran, in order: all of them, not the first failure
+    /// (#3776). Left out of the document when there are none, and reported with the value, or with
+    /// the fault that ended the run after them.
+    pub expectations: Vec<EvalExpectation>,
 }
 
 impl serde::Serialize for EvalReport {
@@ -116,6 +143,9 @@ impl serde::Serialize for EvalReport {
             map.serialize_entry("type", &self.ty)?;
         }
         map.serialize_entry("diagnostics", &self.diagnostics)?;
+        if !self.expectations.is_empty() {
+            map.serialize_entry("expectations", &self.expectations)?;
+        }
         if let Some(error) = &self.error {
             map.serialize_entry("error", error)?;
         }
@@ -137,6 +167,20 @@ impl EvalReport {
     pub fn succeeded(&self) -> bool {
         self.ty.is_some()
     }
+
+    /// Whether the snippet produced a value and every `expect` it ran held: what the exit status
+    /// of `bynk eval` says.
+    pub fn passed(&self) -> bool {
+        self.succeeded() && self.expectations.iter().all(|e| e.passed)
+    }
+
+    /// The report of `outcome`, with the outcome of each `expect` the snippet ran.
+    pub fn with_expectations(outcome: EvalOutcome, expectations: Vec<EvalExpectation>) -> Self {
+        EvalReport {
+            expectations,
+            ..EvalReport::from(outcome)
+        }
+    }
 }
 
 impl From<EvalOutcome> for EvalReport {
@@ -146,6 +190,7 @@ impl From<EvalOutcome> for EvalReport {
             ty: None,
             diagnostics,
             error,
+            expectations: Vec::new(),
         };
         let error = |kind, message| none(Vec::new(), Some(EvalError { kind, message }));
         match outcome {
@@ -154,6 +199,7 @@ impl From<EvalOutcome> for EvalReport {
                 ty: Some(ty),
                 diagnostics: Vec::new(),
                 error: None,
+                expectations: Vec::new(),
             },
             EvalOutcome::Diagnostics(diagnostics) => none(diagnostics, None),
             EvalOutcome::Failed(message) => error("runtime", message),
@@ -191,6 +237,35 @@ impl Placement {
         path.file_name() == self.file.file_name()
             && canonical(path.parent()) == canonical(self.file.parent())
     }
+
+    /// The snippet's own line and column of `line:col` in `path`, when that is in the snippet.
+    fn locate(&self, path: &Path, line: u32, col: u32) -> Option<(u32, u32)> {
+        self.holds(path).then(|| self.place(line, col)).flatten()
+    }
+
+    /// The same for a path the runner names from the project's root (`src/demo.eval.bynk`): the
+    /// location a failed `expect` carries.
+    fn locate_in_project(&self, path: &Path, line: u32, col: u32) -> Option<(u32, u32)> {
+        self.file
+            .ends_with(path)
+            .then(|| self.place(line, col))
+            .flatten()
+    }
+
+    /// The snippet's line and column of the file's, when that is in the snippet. The first line
+    /// carries any generated opening, which the column leaves out.
+    fn place(&self, line: u32, col: u32) -> Option<(u32, u32)> {
+        if line <= self.line_offset || line > self.line_offset + self.lines {
+            return None;
+        }
+        let line = line - self.line_offset;
+        let col = if line == 1 {
+            col.saturating_sub(self.prefix as u32).max(1)
+        } else {
+            col
+        };
+        Some((line, col))
+    }
 }
 
 /// The `--format short` line `line` as a diagnostic. A line with no location
@@ -216,17 +291,9 @@ fn parse_diagnostic(line: &str, at: &Placement) -> Option<EvalDiagnostic> {
         col = parts.next()?.parse().ok()?;
         line_no = parts.next()?.parse().ok()?;
         let path = parts.next()?;
-        let in_snippet = at.holds(Path::new(path))
-            && line_no > at.line_offset
-            && line_no <= at.line_offset + at.lines;
-        if in_snippet {
-            // The snippet's own line; the first carries any generated opening.
-            line_no -= at.line_offset;
-            if line_no == 1 {
-                col = col.saturating_sub(at.prefix as u32).max(1);
-            }
-        } else {
-            file = Some(path.to_string());
+        match at.locate(Path::new(path), line_no, col) {
+            Some((l, c)) => (line_no, col) = (l, c),
+            None => file = Some(path.to_string()),
         }
     }
     Some(EvalDiagnostic {
@@ -460,6 +527,18 @@ fn host_suite(
 
 /// Run `request`: the snippet's value, or why there is none.
 pub fn evaluate(request: &EvalRequest) -> EvalOutcome {
+    evaluate_with(request, &mut Vec::new())
+}
+
+/// Run `request` and report it whole: the value or why there is none, and the outcome of each
+/// `expect` the snippet ran (#3776). The document `bynk eval` prints.
+pub fn evaluate_report(request: &EvalRequest) -> EvalReport {
+    let mut expectations = Vec::new();
+    let outcome = evaluate_with(request, &mut expectations);
+    EvalReport::with_expectations(outcome, expectations)
+}
+
+fn evaluate_with(request: &EvalRequest, expectations: &mut Vec<EvalExpectation>) -> EvalOutcome {
     // Absolute, so the synthetic file's key is inside the root an overlay is
     // judged against, however the project was named.
     // (Not `canonicalize`, which gives a `\\?\` path on Windows that `tsc` refuses.)
@@ -555,14 +634,65 @@ pub fn evaluate(request: &EvalRequest) -> EvalOutcome {
         ..TestArgs::discovery(input)
     };
     let (code, text) = crate::test_stream::capture(|| run_test("bynk", args));
-    interpret(code, &text, &placement)
+    interpret(code, &text, &placement, expectations)
+}
+
+/// The `expect` the run's record `e` describes, at its place in the snippet: `location` is the
+/// file the snippet was built into, and a failed comparison's message is split into what it
+/// expected and what it found (the runner writes them as `  expected: …` and `  actual:   …`).
+fn expectation(e: &Value, at: &Placement) -> Option<EvalExpectation> {
+    let mut parts = e["location"].as_str()?.rsplitn(3, ':');
+    let col = parts.next()?.parse().ok()?;
+    let line = parts.next()?.parse().ok()?;
+    let path = parts.next()?;
+    let (line, col) = at
+        .locate_in_project(Path::new(path), line, col)
+        .unwrap_or((line, col));
+    let (mut expected, mut actual, mut rest) = (None, None, Vec::new());
+    if let Some(message) = e["message"].as_str() {
+        let mut lines: Vec<&str> = message.lines().collect();
+        // The runner ends a failure's message with its own position, which is the synthetic
+        // file's: the record's `line` and `col` say it in the snippet's.
+        if lines.last().is_some_and(|l| l.starts_with("  at ")) {
+            lines.pop();
+        }
+        for line in lines.into_iter().skip(1) {
+            if let Some(text) = line.strip_prefix("  expected: ") {
+                expected = Some(text.to_string());
+            } else if let Some(text) = line.strip_prefix("  actual:   ") {
+                actual = Some(text.to_string());
+            } else {
+                rest.push(line.strip_prefix("  ").unwrap_or(line));
+            }
+        }
+    }
+    Some(EvalExpectation {
+        line,
+        col,
+        text: e["text"].as_str()?.to_string(),
+        passed: e["passed"].as_bool() == Some(true),
+        expected,
+        actual,
+        message: (!rest.is_empty()).then(|| rest.join("\n")),
+    })
 }
 
 /// What the `bynk test --format json` document `text` says about the snippet.
-fn interpret(code: ExitCode, text: &str, at: &Placement) -> EvalOutcome {
+fn interpret(
+    code: ExitCode,
+    text: &str,
+    at: &Placement,
+    expectations: &mut Vec<EvalExpectation>,
+) -> EvalOutcome {
     let Ok(doc) = serde_json::from_str::<Value>(text) else {
         return EvalOutcome::Error(format!("the test run said: {}", text.trim()));
     };
+    *expectations = doc["expectations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| expectation(e, at))
+        .collect();
     let lines = |key: &str| -> Vec<String> {
         doc["error"][key]
             .as_array()
@@ -1034,6 +1164,201 @@ suite demo {
             suites: suites.iter().map(|s| s.to_string()).collect(),
             timeout: Duration::from_secs(120),
         }
+    }
+
+    fn report(root: &Path, snippet: &str, suites: &[&str]) -> Value {
+        serde_json::to_value(evaluate_report(&request(root, snippet, suites))).unwrap()
+    }
+
+    /// (line, col, passed) of each of a report's expectations.
+    fn places(report: &Value) -> Vec<(u64, u64, bool)> {
+        report["expectations"]
+            .as_array()
+            .map(|all| {
+                all.iter()
+                    .map(|e| {
+                        (
+                            e["line"].as_u64().unwrap(),
+                            e["col"].as_u64().unwrap(),
+                            e["passed"].as_bool().unwrap(),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// #3776: the value and every `expect`'s outcome, in one run, at the snippet's own positions:
+    /// the issue's example, passing and failing and `is` and duplicate expectations together,
+    /// with and without a suite (whose own lines shift the synthetic file's).
+    #[test]
+    fn every_expectation_is_reported_beside_the_value() {
+        let root = project("expectations");
+        let snippet = "let a = double(750)\nexpect a == 1\nexpect a > 99999\nexpect a == 1500\nlet o: Option[Int] = None\nexpect o is Some(_)\nexpect a == 1\na";
+        for suites in [&[][..], &["demo"][..]] {
+            if !suites.is_empty() {
+                with_suite(
+                    &root,
+                    "suite demo {\n  case \"one\" {\n    expect 1 == 1\n  }\n}\n",
+                );
+            }
+            let report = report(&root, snippet, suites);
+            assert_eq!(report["value"], 1500, "{suites:?}: {report}");
+            assert_eq!(report["type"], "Int");
+            assert_eq!(
+                places(&report),
+                vec![
+                    (2, 1, false),
+                    (3, 1, false),
+                    (4, 1, true),
+                    (6, 1, false),
+                    (7, 1, false),
+                ],
+                "{suites:?}: {report}"
+            );
+            let all = report["expectations"].as_array().unwrap();
+            // A failed comparison says what it expected and what it found.
+            assert_eq!(all[0]["text"], "expect a == 1");
+            assert_eq!(all[0]["expected"], "a == 1");
+            assert_eq!(all[0]["actual"], "1500 == 1");
+            assert_eq!(all[1]["expected"], "a > 99999");
+            assert_eq!(all[1]["actual"], "1500 > 99999");
+            // A passing one says nothing more.
+            assert!(all[2].get("expected").is_none() && all[2].get("message").is_none());
+            // An `is` has no expected and actual, and its own report is kept.
+            assert_eq!(all[3]["text"], "expect o is Some(_)");
+            assert!(all[3].get("expected").is_none() && all[3].get("actual").is_none());
+            assert!(
+                all[3]["message"]
+                    .as_str()
+                    .is_some_and(|m| m.contains("None")),
+                "{}",
+                all[3]
+            );
+            // The same `expect` on another line is its own outcome, at its own line.
+            assert_eq!(all[4]["text"], all[0]["text"]);
+            // The failed expectations are the document's, not an error.
+            assert!(report.get("error").is_none(), "{report}");
+        }
+    }
+
+    /// Every expectation holding, and a snippet with none, report as they did: the document has
+    /// `expectations` only when the snippet ran an `expect`.
+    #[test]
+    fn a_passing_snippet_lists_its_expectations_and_a_plain_one_has_none() {
+        let root = project("expect_pass");
+        let report = report(
+            &root,
+            "expect double(2) == 4\nexpect double(3) == 6\ndouble(4)",
+            &[],
+        );
+        assert_eq!(report["value"], 8, "{report}");
+        assert_eq!(
+            places(&report),
+            vec![(1, 1, true), (2, 1, true)],
+            "{report}"
+        );
+        let plain = report_of(&root, "double(4)");
+        assert!(plain.get("expectations").is_none(), "{plain}");
+    }
+
+    fn report_of(root: &Path, snippet: &str) -> Value {
+        report(root, snippet, &[])
+    }
+
+    /// A fault after a failed expectation ends the run as a fault does, with the expectations
+    /// recorded so far.
+    #[test]
+    fn a_fault_after_a_failed_expectation_keeps_the_expectations_so_far() {
+        let root = project("expect_fault");
+        let (consumes, send) = FETCH.split_once('\n').unwrap();
+        let snippet = format!("{consumes}\nexpect double(1) == 3\n{send}res");
+        let report = report(&root, &snippet, &[]);
+        assert_eq!(report["error"]["kind"], "runtime", "{report}");
+        assert!(report.get("value").is_none(), "{report}");
+        assert_eq!(places(&report), vec![(2, 1, false)], "{report}");
+    }
+
+    /// A failed `expect … is P(x)` that binds ends the run: `x` would be read off a value that
+    /// did not match. The failure is recorded, then reported as the run's error.
+    #[test]
+    fn a_failed_is_that_binds_ends_the_run() {
+        let root = project("expect_binds");
+        let report = report(
+            &root,
+            "let o: Option[Int] = None\nexpect o is Some(x)\nx + 1",
+            &[],
+        );
+        assert_eq!(report["error"]["kind"], "runtime", "{report}");
+        assert!(report.get("value").is_none(), "{report}");
+        assert_eq!(places(&report), vec![(2, 1, false)], "{report}");
+        // And one that holds binds, and the snippet goes on.
+        let held = report_of(
+            &root,
+            "let o: Option[Int] = Some(4)\nexpect o is Some(x)\nx + 1",
+        );
+        assert_eq!(held["value"], 5, "{held}");
+        assert_eq!(places(&held), vec![(2, 1, true)], "{held}");
+    }
+
+    /// The other forms that throw are recorded as the comparison is: a snapshot with nothing to
+    /// match, and an `expect` nested in a block.
+    #[test]
+    fn a_snapshot_and_a_nested_expect_are_recorded() {
+        let root = project("expect_forms");
+        let snippet = "let a = double(2)\nexpect a matches snapshot \"none\"\nlet n = if a > 0 {\n  expect a == 3\n  1\n} else {\n  0\n}\na";
+        let report = report(&root, snippet, &[]);
+        assert_eq!(report["value"], 4, "{report}");
+        assert_eq!(
+            places(&report),
+            vec![(2, 1, false), (4, 3, false)],
+            "{report}"
+        );
+        assert_eq!(
+            report["expectations"][0]["text"],
+            "expect a matches snapshot \"none\""
+        );
+    }
+
+    /// A `violates` claim throws from a runtime helper, inside the check: each way it fails is
+    /// recorded, and the one that holds passes.
+    #[test]
+    fn a_violates_claim_is_recorded_each_way_it_fails() {
+        let unit = "context demo\n\nagent Account {\n  key id: String\n\n  store balance: Cell[Int] = 0\n  store entries: Cell[Int] = 0\n\n  invariant non_negative:\n    balance >= 0\n\n  invariant few_entries:\n    entries <= 3\n\n  on call withdraw(n: Int) -> Effect[()] {\n    balance.update((b) => b - n)\n  }\n\n  on call noop() -> Effect[()] {\n    Effect.pure(())\n  }\n}\n";
+        let root = project_with("expect_violates", unit);
+        let snippet = "expect Account(\"a\").withdraw(5) violates non_negative\nexpect Account(\"b\").noop() violates non_negative\nexpect Account(\"c\").withdraw(5) violates few_entries\n7";
+        let report = report(&root, snippet, &[]);
+        assert_eq!(report["value"], 7, "{report}");
+        assert_eq!(
+            places(&report),
+            vec![(1, 1, true), (2, 1, false), (3, 1, false)],
+            "{report}"
+        );
+        let all = report["expectations"].as_array().unwrap();
+        assert!(
+            all[1]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("without faulting")),
+            "{}",
+            all[1]
+        );
+        assert!(
+            all[2]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("not few_entries")),
+            "{}",
+            all[2]
+        );
+    }
+
+    /// The exit status says an expectation failed, though there is a value.
+    #[test]
+    fn a_failed_expectation_is_not_a_pass() {
+        let root = project("expect_exit");
+        let failed = evaluate_report(&request(&root, "let a = double(1)\nexpect a == 3\n7", &[]));
+        assert!(failed.succeeded() && !failed.passed());
+        let held = evaluate_report(&request(&root, "let a = double(1)\nexpect a == 2\n7", &[]));
+        assert!(held.passed());
     }
 
     #[test]
