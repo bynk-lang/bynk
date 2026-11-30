@@ -187,13 +187,12 @@ fn resolve_derived(
         BuildTarget::Workers => WorkerLayout::for_project(project_root, overlay),
         _ => WorkerLayout::identity(),
     }
-    // #3790: a deploy build records the environment's `trace_sample` of requests; `bynk dev`,
-    // which names no rate, records every request.
-    .with_trace_sample(
-        sample_traces
-            .then(|| bynk_project::trace_sample::sample_for(project_root, overlay, environment))
-            .flatten(),
-    );
+    // #3790: a deploy build records the environment's `trace_sample` of requests, and none when
+    // it names none (a rate of 0 draws nothing: a build that asked for a sample never fails open
+    // into recording every request); `bynk dev`, which names no rate, records every request.
+    .with_trace_sample(sample_traces.then(|| {
+        bynk_project::trace_sample::sample_for(project_root, overlay, environment).unwrap_or(0)
+    }));
     bynk_check::project_model::phase_resolve_derived(
         groups,
         kinds,

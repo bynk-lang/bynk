@@ -176,7 +176,7 @@ fn records_sample(build: &Build, project_root: &Path) -> bool {
 }
 
 /// The overlay that has the build read `manifest` as `project_root`'s `bynk.toml`: empty without one.
-fn manifest_overlay(
+pub(crate) fn manifest_overlay(
     project_root: &Path,
     manifest: Option<&str>,
 ) -> std::collections::HashMap<std::path::PathBuf, String> {

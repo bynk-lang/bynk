@@ -1,8 +1,10 @@
 // `bynk dev --trace-events` (#3580, ADR 0640): per-request step recording.
 //
-// This module is reached only by a dev build that asked for traces, so a deploy
-// build never emits it (ADR 0615: a runtime module is emitted only when emitted
-// code imports it). The existing runtime modules are not edited: the emitter
+// This module is reached only by a build that asked for traces: `bynk dev
+// --trace-events`, or a `bynk deploy` for an environment whose `trace_sample` is
+// above zero (#3790). A deploy build that asks for none never emits it (ADR 0615:
+// a runtime module is emitted only when emitted code imports it). The existing
+// runtime modules are not edited: the emitter
 // wraps the three sites it traces (a cross-context call, an agent call, a
 // capability op) in `traceStep`, and wraps the generated `fetch` in
 // `traceFetch`.
@@ -176,6 +178,9 @@ export function traceFault(error: unknown): void {
   if (record !== undefined) traceFaultOn(record, error);
 }
 
+/** What the call gate answers a request it refuses before any handler runs (method, size, signature). */
+const CALL_GATE_REFUSALS: ReadonlySet<number> = new globalThis.Set([401, 405, 413]);
+
 /** `sample` is in parts per million: `1_000_000` records every request. */
 export const TRACE_SAMPLE_ALWAYS = 1_000_000;
 
@@ -183,12 +188,17 @@ export const TRACE_SAMPLE_ALWAYS = 1_000_000;
  * Serve one request under a record and print it as a `__bynk_trace:` line when
  * the response is ready. A rejection from `inner` is recorded and rethrown.
  *
- * #3790: a deployed Worker passes `sample` (parts per million), and a request
- * is recorded only when it is drawn, or when it is an internal call from a
- * Worker that recorded its own request (the callee joins its caller's trace via
- * the parent header, so a sampled call tree is whole). An unsampled request is
- * `inner` itself: the work added is the draw and a branch. Without `sample`
- * (`bynk dev --trace-events`) every request is recorded.
+ * #3790: a deployed Worker passes `sample` (parts per million). Only a request
+ * from outside draws against it; an internal call between Workers never draws,
+ * and is recorded only when it joins its caller's trace (it carries the parent
+ * header), so the rate holds at the entry Worker and a sampled call tree is whole.
+ * An unsampled request is `inner` itself: the work added is the draw and a branch.
+ * Without `sample` (`bynk dev --trace-events`) every request is recorded.
+ *
+ * The prefix `/_bynk/call/` is reachable from outside, and this runs before the
+ * call's signature is verified, so a joined record is printed only if the request
+ * was not refused by the call gate (`401`, `405`, `413`): an unsigned sender
+ * cannot write a trace line, choose an id or claim a parent.
  */
 export async function traceFetch<E, C>(
   context: string,
@@ -204,8 +214,9 @@ export async function traceFetch<E, C>(
   const internal = url.pathname.startsWith("/_bynk/call/");
   if (
     sample !== undefined &&
-    !(internal && request.headers.get(TRACE_PARENT_HEADER) !== null) &&
-    !(globalThis.Math.random() * TRACE_SAMPLE_ALWAYS < sample)
+    !(internal
+      ? request.headers.get(TRACE_PARENT_HEADER) !== null
+      : globalThis.Math.random() * TRACE_SAMPLE_ALWAYS < sample)
   ) {
     return inner(request, env, ctx);
   }
@@ -221,6 +232,7 @@ export async function traceFetch<E, C>(
     fault: null,
   };
   const flush = (status: number): void => {
+    if (internal && CALL_GATE_REFUSALS.has(status)) return;
     globalThis.console.log(
       TRACE_PREFIX +
         JSON.stringify({

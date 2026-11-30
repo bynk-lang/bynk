@@ -345,14 +345,16 @@ test("no rate records every request, as `bynk dev` does", async () => {
   assert.equal(lines.length, 1);
 });
 
-test("an internal call from a recording Worker joins its trace whatever the draw", async () => {
-  const joined = await sampled(
-    1,
-    new Request("http://x/_bynk/call/ledger", { headers: { [TRACE_PARENT_HEADER]: "p1" } }),
-    0.9,
-  );
+test("an internal call joins its caller's trace and never draws for itself", async () => {
+  const call = (headers: Record<string, string>) =>
+    new Request("http://x/_bynk/call/ledger", { method: "POST", headers });
+  const joined = await sampled(1, call({ [TRACE_PARENT_HEADER]: "p1" }), 0.9);
   assert.equal(joined.lines.length, 1);
   assert.equal(JSON.parse(joined.lines[0]!.slice(TRACE_PREFIX.length)).parent, "p1");
+  // No parent header: the caller was not sampled, so this does not draw, even on a winning draw.
+  const orphan = await sampled(TRACE_SAMPLE_ALWAYS, call({}), 0);
+  assert.deepEqual(orphan.lines, []);
+  assert.equal(orphan.innerRan, true);
   // A request from outside cannot claim a parent to be traced.
   const outside = await sampled(
     1,
@@ -360,4 +362,29 @@ test("an internal call from a recording Worker joins its trace whatever the draw
     0.9,
   );
   assert.deepEqual(outside.lines, []);
+});
+
+test("an unsigned /_bynk/call/ request that claims a parent is never printed", async () => {
+  for (const status of [401, 405, 413]) {
+    const lines: string[] = [];
+    const log = globalThis.console.log;
+    globalThis.console.log = (...a: unknown[]) => void lines.push(String(a[0]));
+    try {
+      const response = await traceFetch(
+        "shop",
+        async () => new Response("refused", { status }),
+        new Request("http://x/_bynk/call/ledger", {
+          method: "POST",
+          headers: { [TRACE_PARENT_HEADER]: "attacker", [TRACE_REQUEST_HEADER]: "chosen" },
+        }),
+        {},
+        {},
+        1,
+      );
+      assert.equal(response.status, status);
+    } finally {
+      globalThis.console.log = log;
+    }
+    assert.deepEqual(lines, [], `a ${status} from the call gate prints no trace line`);
+  }
 });

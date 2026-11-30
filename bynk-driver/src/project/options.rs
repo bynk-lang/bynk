@@ -49,8 +49,9 @@ pub struct CompileOptions {
     pub contracts: bool,
     /// #3580 (the dev request-traces track): emit the per-request trace recording
     /// (`__bynk_runtime/trace`) into a Workers build, for `bynk dev
-    /// --trace-events`. `false` for every other build, so a deploy build's
-    /// output is byte-identical. Dev-only by construction: only `bynk dev` sets it.
+    /// --trace-events`, and (#3790) for a `bynk deploy` of an environment whose `trace_sample`
+    /// is above zero. `false` for every other build, so a deploy build that asks for no traces
+    /// is byte-identical.
     pub trace_requests: bool,
     /// #3790: a traced build records the sample of requests the environment's
     /// `[deploy.environments.<env>] trace_sample` names (a deployed Worker), not every request

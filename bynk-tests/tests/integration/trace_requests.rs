@@ -186,3 +186,15 @@ fn a_deploy_build_without_a_rate_is_byte_identical_to_a_plain_build() {
         assert_eq!(plain, build(options), "{manifest}");
     }
 }
+
+/// A build that asked for a sample but whose environment names no rate records nothing: it never
+/// fails open into recording every request.
+#[test]
+fn a_sampled_build_with_no_rate_draws_nothing() {
+    let files = build(sampled_options("[project]\nname = \"shop\"\n", "staging"));
+    let entry = find(&files, "shop-orders/index.ts");
+    assert!(
+        entry.contains("__traceFetch(\"shop.orders\", __bynkTracedFetch, request, env, ctx, 0)"),
+        "{entry}"
+    );
+}

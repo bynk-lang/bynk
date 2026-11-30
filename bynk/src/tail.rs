@@ -309,6 +309,11 @@ fn request_parts(
 fn trace_route(route: &str, routes: &RouteShapes) -> String {
     let (method, path) = route.split_once(' ').unwrap_or(("", route));
     let path = path.split_once('?').map_or(path, |(path, _)| path);
+    // An internal call's path names the service it calls (`/_bynk/call/<service>`), not an id,
+    // so it is reported as it is: a joined callee says which service it served.
+    if path.starts_with("/_bynk/call/") {
+        return format!("{method} {path}");
+    }
     format!("{method} {}", routes.shape(method, path))
 }
 
@@ -744,6 +749,20 @@ mod tests {
             [
                 r#"{"event":"request","context":"shop-orders","id":"5d5e","parent":null,"route":"POST /orders/:id","status":500,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"fault","request":"9a41"}],"truncated":false,"fault":{"message":"Error: boom","frames":["at http_POST (/p/src/a.bynk:10:1)"]}}"#
             ]
+        );
+    }
+
+    /// A joined callee's `request` event keeps its parent and names the service it served.
+    #[test]
+    fn a_joined_callees_request_names_its_parent_and_the_service() {
+        let dir = scratch("joined");
+        let events = fixture_events(&dir, "shop.payment");
+        let _ = std::fs::remove_dir_all(&dir);
+        let line = tail_event_line(&events[6][0]);
+        assert!(line.contains(r#""parent":"5d5e""#), "{line}");
+        assert!(
+            line.contains(r#""route":"POST /_bynk/call/payment""#),
+            "{line}"
         );
     }
 

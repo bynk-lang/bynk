@@ -77,10 +77,16 @@ fn build_dir_for(
 }
 
 /// #3790: the environment's `trace_sample` (parts per million) as `bynk.toml` names it.
-fn trace_sample_of(project_root: &Path, opts: &DeployOptions) -> Option<u32> {
+/// `manifest` is the text the build read when a cancel is rebuilt from the move's record (#4671),
+/// so the plan reports the rate the build used.
+fn trace_sample_of(
+    project_root: &Path,
+    opts: &DeployOptions,
+    manifest: Option<&str>,
+) -> Option<u32> {
     bynk_project::trace_sample::sample_for(
         project_root,
-        &std::collections::HashMap::new(),
+        &workers::manifest_overlay(project_root, manifest),
         &opts.environment,
     )
 }
@@ -528,7 +534,7 @@ fn deploy(
     .checked_against_account()
     .noting_unchecked_kv(!opts.dry_run)
     .with_report(Vec::new(), warnings.clone())
-    .with_moves(planned_moves, trace_sample_of(project_root, opts))
+    .with_moves(planned_moves, trace_sample_of(project_root, opts, manifest))
     .with_worker_sizes(tb, opts, project_root, &workers_dir, &order);
     let own_scripts: BTreeSet<String> =
         script_names(&workers_dir, &available).into_keys().collect();

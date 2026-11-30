@@ -473,12 +473,15 @@ A `bynk deploy` build records requests only where the environment asks, with
 [`[deploy.environments.<env>] trace_sample`](/reference/tooling/manifest/#tracing-a-sample-of-requests).
 Without it the Worker is built exactly as it was. With it, the Worker is built
 with the recorder (and the `nodejs_als` compatibility flag, as above) and draws
-each request against the rate at the entry Worker: a request that is not drawn
-is served as before, and one that is prints the `__bynk_trace:` line described
-above. A call between two Workers joins its caller's trace, so a sampled request
-is whole: the callee records its own `request` with the caller's `id` as `parent`
-whatever its own draw, and a request from outside cannot claim a parent to be
-traced.
+each request that comes from outside against the rate at the entry Worker: a
+request that is not drawn is served as before, and one that is prints the
+`__bynk_trace:` line described above. A call between two Workers never draws for
+itself: it is recorded only when its caller recorded its own request (the call
+carries the caller's `id` as its parent), so the rate holds at the entry and a
+sampled request is whole, the callee's own `request` having the caller's `id` as
+`parent`. The `/_bynk/call/` paths are reachable from outside, so a call the call
+gate refuses before its handler runs (`401`, `405` or `413`) prints nothing: an
+unsigned sender cannot write a trace line, choose an id or claim a parent.
 
 `bynk tail --format json` reads the line from the Worker's logs and writes it as a
 `request` event, in exactly the shape `bynk dev --trace-events` writes, with these
@@ -488,7 +491,8 @@ differences for a deployed Worker:
   `tail` name the worker and the context separately.
 - `route` is `<METHOD> <declared route>` (`POST /orders/:id`), never the raw
   path, so an id in a path is not reported; a path no `from http` route declares
-  is `(unmatched)`. The Worker itself prints the path as requested, as the
+  is `(unmatched)`, and a call from another Worker is `POST /_bynk/call/<service>`,
+  naming the service it served. The Worker itself prints the path as requested, as the
   platform's own request log does.
 - A fault's frames are mapped to `.bynk` locations from the current checkout, as
   for `exception` events.
