@@ -30,6 +30,20 @@
 //! - **Test-runtime fragments** are spliced verbatim with no emitter-written delimiter. They
 //!   are found by exact match of the current `testgen/test_runtime/<name>.ts` text. A fixture
 //!   carrying a changed or partial copy is not elided, so it fails the byte comparison.
+//!
+//! # What a reader sees while a bless runs (#4769)
+//!
+//! A bless (`write_snapshots`) renames a temporary file over each changed snapshot, and never
+//! deletes the tree, so a concurrent reader never reads a partly written snapshot on any
+//! platform. Whether the destination stays *openable* at the instant of the rename differs:
+//!
+//! - **Unix**: `rename(2)` replaces atomically, so a reader gets the old bytes or the new ones.
+//! - **Windows**: replacing an existing file is not guaranteed to leave the destination
+//!   openable for a concurrent opener, so a read can fail with `NotFound` for the moment of the
+//!   replace. Every reader of a snapshot therefore reads through [`read_snapshot`], which
+//!   retries `NotFound` and nothing else, at most [`READ_RETRIES`] times, [`READ_RETRY_PAUSE`]
+//!   apart (about 100 ms in all, far longer than a replace). A snapshot that really is missing
+//!   still fails, after that wait. There is no retry on Unix.
 
 // Each file that includes this module uses a part of it (see `it.rs` on `#[path]` helpers).
 #![allow(dead_code)]
@@ -48,6 +62,27 @@ pub fn shared_root() -> PathBuf {
         .join("tests")
         .join("fixtures")
         .join("shared")
+}
+
+/// How many times [`read_snapshot`] retries a `NotFound` on Windows (none elsewhere).
+const READ_RETRIES: u32 = if cfg!(windows) { 20 } else { 0 };
+/// The pause between those retries.
+const READ_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// #4769: read a shared snapshot that a bless may be replacing. A `NotFound` is retried up to
+/// [`READ_RETRIES`] times (Windows only; see the module doc), any other error, and a snapshot
+/// still missing after the last retry, is returned as it is.
+pub fn read_snapshot(path: &Path) -> std::io::Result<String> {
+    let mut left = READ_RETRIES;
+    loop {
+        match fs::read_to_string(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && left > 0 => {
+                left -= 1;
+                std::thread::sleep(READ_RETRY_PAUSE);
+            }
+            other => return other,
+        }
+    }
 }
 
 fn marker(id: &str) -> String {
@@ -195,7 +230,7 @@ pub fn check_regions(regions: &[(String, String)]) -> Vec<String> {
     let mut failures = Vec::new();
     for (id, region) in regions {
         let path = snapshot_path(id);
-        match fs::read_to_string(&path) {
+        match read_snapshot(&path) {
             Ok(want) if want == *region => {}
             Ok(want) => failures.push(format!(
                 "shared `{id}` differs from {}\n--- shared snapshot ---\n{want}\n--- emitted ---\n{region}\n",
@@ -314,7 +349,7 @@ pub fn expand(text: &str) -> String {
         match t.strip_prefix(OPEN).and_then(|r| r.strip_suffix(CLOSE)) {
             Some(id) => {
                 let p = snapshot_path(id);
-                out.push_str(&fs::read_to_string(&p).unwrap_or_else(|e| {
+                out.push_str(&read_snapshot(&p).unwrap_or_else(|e| {
                     panic!("shared snapshot {} for `{id}` is missing: {e}", p.display())
                 }));
             }
@@ -357,7 +392,8 @@ mod write_tests {
     }
 
     /// Readers in parallel with repeated blesses never find a snapshot missing, and never read a
-    /// partly written one. The old `write`, which deleted the tree and rewrote it, fails this
+    /// partly written one. They read through `read_snapshot`, as the real readers do (#4769: on
+    /// Windows a read can fail with `NotFound` at the instant of a replace, which it retries). The old `write`, which deleted the tree and rewrote it, fails this
     /// within its first few rewrites, so fifty are enough.
     #[test]
     fn a_bless_never_hides_a_snapshot_from_a_parallel_reader() {
@@ -375,7 +411,7 @@ mod write_tests {
                     let mut reads = 0usize;
                     while !done.load(Ordering::Relaxed) {
                         for p in &paths {
-                            let text = fs::read_to_string(p).unwrap_or_else(|e| {
+                            let text = read_snapshot(p).unwrap_or_else(|e| {
                                 panic!("{} is missing during a bless: {e}", p.display())
                             });
                             let first = text.lines().next().unwrap_or_default();
@@ -408,6 +444,27 @@ mod write_tests {
             let reads = reader.join().expect("a reader failed during the blesses");
             assert!(reads > 0, "a reader never ran");
         }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A snapshot that really is missing is an error, not an endless or silent retry (#4769), and
+    /// an error that is not `NotFound` is never retried.
+    #[test]
+    fn a_snapshot_that_stays_missing_is_still_an_error() {
+        let root = scratch("missing");
+        let started = std::time::Instant::now();
+        let err = read_snapshot(&root.join("no-such.ts")).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "the retry is bounded"
+        );
+        fs::create_dir_all(&root).unwrap();
+        // A directory read as a file is an error that is not `NotFound`.
+        assert_ne!(
+            read_snapshot(&root).unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
