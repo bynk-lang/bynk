@@ -658,7 +658,9 @@ impl<'a> UnitCx<'a> {
 }
 
 /// The request descriptor of a handler, as the sequence diagram labels it.
-fn handler_label(h: &Handler) -> String {
+/// Public so the architecture model's per-member handler list (#3784) names a
+/// handler exactly as its `uses` and `calls` do.
+pub fn handler_label(h: &Handler) -> String {
     match &h.kind {
         HandlerKind::Call => h
             .method_name
