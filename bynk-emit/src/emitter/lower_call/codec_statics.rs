@@ -492,6 +492,16 @@ pub(crate) fn eval_value_line(
     // A value with no wire shape (a function, say) still reports its type, and
     // no value.
     let Some(json) = json_encode(pre, tail, cx, false) else {
+        // #3700: a handler's answer has no `Json.encode` shape, and is reported as the runtime
+        // gives it.
+        if let Some(answer) = super::eval_answer::answer(pre, tail, ty, cx) {
+            let shape = binary(
+                TsBinaryOp::Add,
+                binary(TsBinaryOp::Add, head, raw_lit("',\"value\":'")),
+                json_stringify(answer),
+            );
+            return Some(log(binary(TsBinaryOp::Add, shape, raw_lit("'}'"))));
+        }
         let _ = pre.lower_node(tail, cx);
         return Some(log(binary(TsBinaryOp::Add, head, raw_lit("'}'"))));
     };

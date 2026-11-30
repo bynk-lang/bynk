@@ -7,6 +7,7 @@ pub(crate) const TEST_RUNTIME_MODULES: &[(&str, &[&str], &[&str], &str)] = &[
     ("asset_get", &[], &["HttpResult"], include_str!("test_runtime/asset_get.ts")),
     ("case_timing", &[], &[], include_str!("test_runtime/case_timing.ts")),
     ("clock", &[], &[], include_str!("test_runtime/clock.ts")),
+    ("eval_value", &[], &[], include_str!("test_runtime/eval_value.ts")),
     ("expectation", &[], &[], include_str!("test_runtime/expectation.ts")),
     ("history", &["expectation", "property"], &[], include_str!("test_runtime/history.ts")),
     ("hmac_signer", &[], &[], include_str!("test_runtime/hmac_signer.ts")),

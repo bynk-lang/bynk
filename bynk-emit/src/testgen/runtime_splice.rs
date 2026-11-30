@@ -34,6 +34,8 @@ pub(super) enum TestRuntimeModule {
     CaseTiming,
     /// #2137: the harness clock (`__bynkClockNow`, `__bynkAdvanceClock`) and the `Clock` that reads it.
     Clock,
+    /// #3700: `__bynkEvalResult`, how `bynk eval` reports a handler's `HttpResult` or `QueueResult`.
+    EvalValue,
     /// `ExpectationError` and the `expect` helpers every test module carries.
     Expectation,
     /// v0.119: the history-property runtime (`for all run: History[Agent]`).
@@ -78,10 +80,11 @@ pub(super) enum TestRuntimeModule {
 
 impl TestRuntimeModule {
     /// Every module, in the table's order.
-    pub(super) const ALL: [TestRuntimeModule; 23] = [
+    pub(super) const ALL: [TestRuntimeModule; 24] = [
         TestRuntimeModule::AssetGet,
         TestRuntimeModule::CaseTiming,
         TestRuntimeModule::Clock,
+        TestRuntimeModule::EvalValue,
         TestRuntimeModule::Expectation,
         TestRuntimeModule::History,
         TestRuntimeModule::HmacSigner,
@@ -110,6 +113,7 @@ impl TestRuntimeModule {
             TestRuntimeModule::AssetGet => "asset_get",
             TestRuntimeModule::CaseTiming => "case_timing",
             TestRuntimeModule::Clock => "clock",
+            TestRuntimeModule::EvalValue => "eval_value",
             TestRuntimeModule::Expectation => "expectation",
             TestRuntimeModule::History => "history",
             TestRuntimeModule::HmacSigner => "hmac_signer",

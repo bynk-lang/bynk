@@ -1852,6 +1852,33 @@ evaluates a hover (ADR 0638).
 | `expectations` | Present when the snippet ran an `expect` statement: one entry for each, in the order they ran, passed or failed. Each has `line` and `col` (1-based, in the snippet; the column is the `e` of `expect`), `text` (the statement as written) and `passed`. A failed comparison adds `expected` (the operands as written) and `actual` (their values, with the operator): `{"line":2,"col":1,"text":"expect a == 1","passed":false,"expected":"a == 1","actual":"1500 == 1"}`. Another failed `expect`, an `is`, adds `message`, its own report (`o was None`). Left out when the snippet has no `expect`. |
 | `error` | Present only when the snippet checked, or could not be set up, and produced no value: `kind` is `runtime` (a fault: an unstubbed capability, a value with no wire shape such as a bare effect), `timeout`, or `setup` (no such unit, a bad flag combination, no suite to build the snippet into), and `message` says why. With an `error`, `value` and `type` are left out: `{"diagnostics": [], "error": {"kind": "runtime", "message": "…"}}`. |
 
+**A handler's answer and a capability's trace.** A snippet that drives a handler at the unit
+tier (`let r <- api.POST("/todos", "x") by Visitor`) can end in the answer (#3700). An `HttpResult`
+is reported as `{ "variant", "status", … }` with the fields its variant carries, and a
+`QueueResult` as `{ "variant", … }`:
+
+| Answer | Reported as |
+|---|---|
+| `Ok(x)`, `Created(x)`, `Accepted(x)` | `{"variant":"Created","status":201,"payload":<x, in its wire shape>}` |
+| A message variant (`BadRequest("no mail")`, `Conflict`, `ServerError`, …) | `{"variant":"BadRequest","status":400,"message":"no mail"}` |
+| A redirect (`Found("/next")`, …) | `{"variant":"Found","status":302,"location":"/next"}` |
+| `Raw(body, contentType)` and the other raw answers | `{"variant":"Raw","status":200,"body":"text","contentType":"…"}`, or `"bodyBase64"` for bytes that are not UTF-8 |
+| `Streaming(…)`, `RawStreamed` | `{"variant":"Streaming","status":200,"stream":true}`: a stream is never read (`RawStreamed` adds `contentType`) |
+| `PartialContent(body, contentType, range)` | `{"variant":"PartialContent","status":206,"stream":true,"contentType":"…","range":{"start":3,"end":8,"total":12}}`, with `total` left out when it is not known |
+| `RawError(status, body, contentType)` | as `Raw`, under the status the handler chose: `{"variant":"RawError","status":409,"body":"…","contentType":"…"}` |
+| `Page(html)`, `PageError(status, html)` | `{"variant":"Page","status":200,"html":"…"}`, and `PageError` under its own status |
+| `NoContent`, `NotFound`, `Unauthorized`, … | `{"variant":"NoContent","status":204}` |
+| `Ack` | `{"variant":"Ack"}` |
+| `Retry(reason)`, `RetryAfter(reason, delay)` | `{"variant":"Retry","reason":"…"}`, and with `"delay"` in milliseconds |
+
+The variants and their statuses are the compiler's own table, so a variant added to `HttpResult`
+is reported with no change to a client. `type` is the answer's type, `HttpResult[String]`. The
+shape is for `bynk eval` only: it is not a deployed service's wire format.
+
+`trace(Cap.op)` is a list of the calls a capability's operation received, each a record of the
+operation's parameters: `[{"to":"bob"}]`, or `[]` when it was not called. `type` names its element
+`__Mailer_send_Call`.
+
 **`expect` in a snippet.** An `expect` statement does not end the run: it records its
 outcome and the snippet goes on, so one run reports the value and every `expect`
 (#3776). `bynk test` is unchanged: there a case still stops at its first failed
