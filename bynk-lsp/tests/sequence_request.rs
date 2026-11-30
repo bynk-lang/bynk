@@ -66,6 +66,12 @@ service api from http {
     }
   }
 }
+
+service direct_reply {
+  on call(client: ClientId) -> Effect[RateView] by Visitor {
+    Limiter(client).hit(1, client)
+  }
+}
 "#;
 
 /// The enclosing-handler lookup must resolve for a cursor anywhere in the
@@ -226,6 +232,10 @@ capability Notifier {
 
 type Outcome = | OrderAccepted(orderId: String, count: Int) | Failed(reason: String)
 type Summary = { title: String, count: Int }
+type LeftOutcome = | Shared(leftValue: String)
+type RightOutcome = | Shared(rightValue: Int)
+type CustomBadRequest = | BadRequest(details: String)
+type PendingOutcome = | Pending
 
 service create {
   on call() -> Effect[Outcome] by Visitor given Notifier {
@@ -239,6 +249,37 @@ service summary {
     Summary { title: "today", count: 1 }
   }
 }
+
+service left {
+  on call() -> Effect[LeftOutcome] by Visitor {
+    Shared("left")
+  }
+}
+
+service right {
+  on call() -> Effect[RightOutcome] by Visitor {
+    Shared(1)
+  }
+}
+
+service http_bad_request {
+  on call() -> Effect[HttpResult[()]] by Visitor {
+    BadRequest("http")
+  }
+}
+
+service custom_bad_request {
+  on call() -> Effect[CustomBadRequest] by Visitor {
+    BadRequest("custom")
+  }
+}
+
+service pending {
+  on call() -> Effect[PendingOutcome] by Visitor {
+    Pending
+  }
+}
+
 "#;
 
 #[test]
@@ -307,6 +348,128 @@ fn sum_and_record_constructors_expose_parameter_names() {
 }
 
 #[test]
+fn variant_signatures_are_type_qualified_and_nullary_variants_are_structured() {
+    let root = scratch(
+        "variant_signatures",
+        &[("constructors.bynk", CONSTRUCTOR_SRC)],
+    );
+    let roots = bynk_ide::AnalysisRoots::SingleTree(root.0.clone());
+    let sources = bynk_testkit::read_project_sources(&roots);
+    let diag = bynk_ide::diagnose_project_with(&roots, &sources, &bynk_ide::SchemaLock::Off);
+    let info = diag
+        .sequence_info
+        .get("constructors")
+        .expect("sequence_info");
+    assert!(!info.argument_names.contains_key("variant:Shared"));
+    assert!(!info.argument_names.contains_key("variant:BadRequest"));
+
+    for (needle, variant, expected_param) in [
+        ("Shared(\"left\")", "Shared", "leftValue"),
+        ("Shared(1)", "Shared", "rightValue"),
+        ("BadRequest(\"http\")", "BadRequest", "message"),
+        ("BadRequest(\"custom\")", "BadRequest", "details"),
+    ] {
+        let offset = CONSTRUCTOR_SRC.find(needle).expect("fixture shape");
+        let model =
+            bynk_lsp::sequence_request::sequence_model_at(CONSTRUCTOR_SRC, offset, Some(info))
+                .expect("handler lookup");
+        let wire = bynk_lsp::sequence_request::to_wire(&model, CONSTRUCTOR_SRC, |_| None);
+        let reply = wire
+            .messages
+            .iter()
+            .find(|message| message.kind == "Return" && message.head.as_deref() == Some(variant))
+            .expect("structured reply");
+        assert_eq!(
+            reply.args.as_ref().unwrap()[0].param.as_deref(),
+            Some(expected_param),
+            "{needle}"
+        );
+    }
+
+    let offset = CONSTRUCTOR_SRC
+        .find("    Pending\n")
+        .expect("fixture shape");
+    let model = bynk_lsp::sequence_request::sequence_model_at(CONSTRUCTOR_SRC, offset, Some(info))
+        .expect("handler lookup");
+    let wire = bynk_lsp::sequence_request::to_wire(&model, CONSTRUCTOR_SRC, |_| None);
+    let reply = wire
+        .messages
+        .iter()
+        .find(|message| message.kind == "Return" && message.head.as_deref() == Some("Pending"))
+        .expect("nullary reply");
+    assert!(reply.args.as_ref().unwrap().is_empty());
+}
+
+#[test]
+fn agent_method_reply_uses_the_declared_parameter_names() {
+    let root = scratch("agent_reply", &[("ratelimit.bynk", RATELIMIT_SRC)]);
+    let roots = bynk_ide::AnalysisRoots::SingleTree(root.0.clone());
+    let sources = bynk_testkit::read_project_sources(&roots);
+    let diag = bynk_ide::diagnose_project_with(&roots, &sources, &bynk_ide::SchemaLock::Off);
+    let info = diag.sequence_info.get("ratelimit").expect("sequence_info");
+    let offset = RATELIMIT_SRC
+        .match_indices("Limiter(client).hit")
+        .nth(1)
+        .map(|(offset, _)| offset)
+        .expect("direct reply fixture");
+    let model = bynk_lsp::sequence_request::sequence_model_at(RATELIMIT_SRC, offset, Some(info))
+        .expect("handler lookup");
+    let wire = bynk_lsp::sequence_request::to_wire(&model, RATELIMIT_SRC, |_| None);
+    let reply = wire
+        .messages
+        .iter()
+        .find(|message| {
+            message.kind == "Return" && message.head.as_deref() == Some("hit") && message.to == 1
+        })
+        .expect("structured reply to actor");
+    assert_eq!(
+        reply
+            .args
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|arg| arg.param.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("now"), Some("client")]
+    );
+}
+
+#[test]
+fn derived_capability_argument_names_follow_consumed_and_chained_bases() {
+    const SRC: &str = r#"context derived_cache
+
+consumes bynk.cloudflare { Kv }
+
+capability Store = Kv
+capability FastStore = Store
+
+service cache {
+  on call(key: String) -> Effect[Option[String]] by Visitor given FastStore {
+    FastStore.get(key)
+  }
+}
+"#;
+    let root = scratch("derived_capability_args", &[("derived_cache.bynk", SRC)]);
+    let roots = bynk_ide::AnalysisRoots::SingleTree(root.0.clone());
+    let sources = bynk_testkit::read_project_sources(&roots);
+    let diag = bynk_ide::diagnose_project_with(&roots, &sources, &bynk_ide::SchemaLock::Off);
+    let info = diag
+        .sequence_info
+        .get("derived_cache")
+        .expect("sequence_info");
+    let offset = SRC.find("FastStore.get").expect("fixture shape");
+    let model = bynk_lsp::sequence_request::sequence_model_at(SRC, offset, Some(info))
+        .expect("handler lookup");
+    let wire = bynk_lsp::sequence_request::to_wire(&model, SRC, |_| None);
+    let call = wire
+        .messages
+        .iter()
+        .find(|message| message.head.as_deref() == Some("get"))
+        .expect("derived capability call");
+    assert_eq!(call.args.as_ref().unwrap()[0].param.as_deref(), Some("key"));
+}
+
+#[test]
 fn consumed_service_call_uses_the_callee_parameter_names() {
     const PLATFORM: &str = r#"context platform
 
@@ -324,6 +487,12 @@ service api {
   on call() -> Effect[Int] by Visitor {
     let reply <- platform.Pinger(1, "check")
     reply
+  }
+}
+
+service direct_api {
+  on call() -> Effect[Int] by Visitor {
+    platform.Pinger(1, "check")
   }
 }
 "#;
@@ -349,6 +518,30 @@ service api {
         .expect("consumed service call");
     assert_eq!(
         call.args
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|arg| arg.param.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("n"), Some("label")]
+    );
+
+    let offset = CONSUMER
+        .match_indices("platform.Pinger")
+        .nth(1)
+        .map(|(offset, _)| offset)
+        .expect("direct reply fixture");
+    let model = bynk_lsp::sequence_request::sequence_model_at(CONSUMER, offset, Some(info))
+        .expect("handler lookup");
+    let wire = bynk_lsp::sequence_request::to_wire(&model, CONSUMER, |_| None);
+    let reply = wire
+        .messages
+        .iter()
+        .find(|message| message.kind == "Return" && message.head.as_deref() == Some("Pinger"))
+        .expect("structured reply to actor");
+    assert_eq!(
+        reply
+            .args
             .as_ref()
             .unwrap()
             .iter()
@@ -409,7 +602,7 @@ fn sequence_model_at_is_none_outside_any_handler() {
 #[test]
 fn handler_lens_sites_covers_both_agent_and_service_handlers() {
     let sites = bynk_lsp::sequence_request::handler_lens_sites(RATELIMIT_SRC);
-    assert_eq!(sites.len(), 2, "one agent handler + one service handler");
+    assert_eq!(sites.len(), 3, "one agent handler + two service handlers");
 }
 
 /// #847: the params must deserialize from the **camelCase** wire shape the

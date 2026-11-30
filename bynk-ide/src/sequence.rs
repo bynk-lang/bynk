@@ -710,10 +710,30 @@ impl<'a> Builder<'a> {
                 )),
             ),
             ExprKind::None => (Some("None".to_string()), Some(Vec::new())),
-            ExprKind::MethodCall { method, args, .. } => (
-                Some(method.name.clone()),
-                Some(self.message_arguments(args, "")),
-            ),
+            ExprKind::Ident(name) => {
+                let signature = self.variant_signature(&name.name);
+                let is_nullary_variant = self
+                    .info
+                    .and_then(|info| info.argument_names.get(&signature))
+                    .is_some_and(Vec::is_empty);
+                if is_nullary_variant {
+                    (Some(name.name.clone()), Some(Vec::new()))
+                } else {
+                    (None, None)
+                }
+            }
+            ExprKind::MethodCall {
+                receiver,
+                method,
+                args,
+                ..
+            } => {
+                let signature = self.method_signature(receiver, &method.name);
+                (
+                    Some(method.name.clone()),
+                    Some(self.message_arguments(args, &signature)),
+                )
+            }
             ExprKind::RecordConstruction {
                 type_name, fields, ..
             } => (
@@ -767,6 +787,26 @@ impl<'a> Builder<'a> {
             typed
         } else {
             format!("variant:{variant}")
+        }
+    }
+
+    fn method_signature(&self, receiver: &Expr, method: &str) -> String {
+        let Some(info) = self.info else {
+            return String::new();
+        };
+        match &receiver.kind {
+            ExprKind::Call { name, .. } if info.agents.contains_key(&name.name) => {
+                format!("agent:{}.{}", name.name, method)
+            }
+            ExprKind::Ident(name) if self.given.iter().any(|cap| cap.key() == name.name) => {
+                format!("capability:{}.{}", name.name, method)
+            }
+            ExprKind::Ident(name) => info
+                .cross_context
+                .resolve_prefix(&name.name)
+                .map(|unit| format!("service:{unit}.{method}"))
+                .unwrap_or_default(),
+            _ => String::new(),
         }
     }
 
