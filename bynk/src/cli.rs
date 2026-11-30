@@ -494,8 +494,13 @@ pub enum Command {
         /// List every `Html.unsafe` call the build compiles (#3927), grouped by
         /// package with the project's own first, each with its file, line and
         /// reason: the one place typed HTML's escaping stops, in the project
-        /// and in its dependencies. The check's diagnostics are reported as
-        /// usual and fail the run. A project directory only.
+        /// and in its dependencies. A second section lists, for each service
+        /// with `security { csp: computed }`, what its pages hold that the
+        /// computed policy blocks (a `style` attribute, an event handler, a
+        /// `<base href>`, a plugin element, inline speculation rules, and
+        /// `Html.unsafe` markup). `--format short` prints one line per site and
+        /// `--format json` one document. The check's diagnostics are reported
+        /// as usual and fail the run. A project directory only.
         #[arg(long, conflicts_with_all = ["fix", "emit", "each"])]
         unsafe_html: bool,
         #[command(flatten)]

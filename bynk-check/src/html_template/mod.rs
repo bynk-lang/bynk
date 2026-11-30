@@ -17,7 +17,7 @@ mod urls;
 #[cfg(test)]
 mod tests;
 
-pub use inline_code::{InlineCode, inline_code};
+pub use inline_code::{Blocked, BlockedKind, InlineCode, blocked_constructs, inline_code};
 pub use placeholders::{Placeholder, Split};
 pub use tokeniser::{Analysis, At, Context, Judgement, Refusal, Unit};
 

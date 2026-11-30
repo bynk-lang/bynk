@@ -2334,8 +2334,8 @@ Content-Security-Policy: script-src 'self' 'sha256-…' 'sha256-…'; style-src 
   file likewise.
 - **What it blocks.** There is no `'unsafe-inline'`, so inline code that is not hashed does not
   run: an event handler (`onclick`), a `style` attribute, a script in markup passed to
-  `Html.unsafe`, and a script in a page returned as `Raw`. `bynk check --unsafe-html` lists the
-  calls that make such markup.
+  `Html.unsafe`, and a script in a page returned as `Raw`. `bynk check --unsafe-html` lists, for each
+  service with a computed policy, [what its pages hold that the policy blocks](#what-the-policy-blocks).
 - **What it does not set.** Only scripts, styles, plugins, `<base>` and framing. There is no
   `default-src`, so images, fonts, `fetch` and frames are not restricted. A script from another
   origin is blocked, since only `'self'` and the hashes are allowed; a page that needs one writes
@@ -2347,6 +2347,41 @@ Content-Security-Policy: script-src 'self' 'sha256-…' 'sha256-…'; style-src 
   is the service's own page and gets the computed policy. A forwarded page that the upstream sent
   with no policy gets `frame-ancestors` alone, since the upstream's scripts are not the service's
   and are not in the set; one that sent its own policy keeps it.
+
+#### What the policy blocks {#what-the-policy-blocks}
+
+`bynk check --unsafe-html` prints two sections. The first lists every `Html.unsafe` call. The second
+lists, for each service with `csp: computed`, the constructs in the templates and fragments of its
+unit and of the commons it uses that the policy blocks, with the file, line and column:
+
+```text
+7 constructs blocked by `csp: computed` in this build
+(the policy allows no inline code the compiler did not hash, so a browser refuses these)
+
+shop.web.site
+  embeds/page.html:5:2: a `<base href>`
+  embeds/page.html:7:2: inline speculation rules
+  embeds/page.html:9:1: a `style` attribute
+  embeds/page.html:10:2: the event handler `onclick`
+  embeds/page.html:11:2: an `<object>` element
+  src/shop/page.bynk:12:2: a `style` attribute in an `html"…"` fragment
+  src/shop/page.bynk:16:2: `Html.unsafe` markup, which the compiler does not read: "…"
+```
+
+| Construct | Why it is refused |
+|---|---|
+| A `style` attribute | There is no `'unsafe-inline'` in `style-src`. Use a `<style>` element or a stylesheet file. |
+| An event handler (`onclick`, …) | There is no `'unsafe-inline'` in `script-src`. Add the listener from a script. |
+| `<base href>` | `base-uri` is `'none'`. |
+| `<object>`, `<embed>`, `<applet>` | `object-src` is `'none'`. |
+| Inline `<script type="speculationrules">` | A browser applies `script-src` to it, and the policy lists no hash for it. Load the rules from a file. |
+| `Html.unsafe` markup | The compiler does not read it, so any script, style or handler in it has no hash. |
+
+The list names these kinds only. A `<script src>` or a stylesheet link to another origin is blocked as well, since `script-src` and `style-src` allow `'self'` and the hashes, and it is not listed. A position in a template is the tag; in a fragment it is the literal, so two constructs in one fragment share it. A construct in a commons that no
+computed service uses is not listed. `--format short` prints one `path:line:col: …` line per site (an
+`unsafe-html` line for a call, a `csp-blocked[kind]` line for a construct), and `--format json` prints one
+document with `unsafe_html` and `csp_blocked` lists (`--format ndjson` is refused). A construct is listed whether or not a browser would
+reach it, so the list may name an element that a parser drops.
 
 ### What is deliberately excluded
 

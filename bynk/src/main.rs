@@ -1198,10 +1198,22 @@ fn run_check_command(
     if matches!(prepared, Prepared::Stop) {
         return ExitCode::FAILURE;
     }
+    if unsafe_html && matches!(format, CheckFormatArg::Ndjson) {
+        emsg!(
+            "bynk: error: `--format ndjson` is not available with `--unsafe-html`; use `--format json`, which prints one document"
+        );
+        return ExitCode::FAILURE;
+    }
     if unsafe_html {
         let target = bynk_driver::check_target(&input, each);
-        let short = matches!(format, CheckFormatArg::Short);
-        let listed = bynk_driver::unsafe_html_cmd::run("bynk", &target, short, &env);
+        let form = match format {
+            CheckFormatArg::Rich => bynk_driver::project::unsafe_html::Form::Text,
+            CheckFormatArg::Short => bynk_driver::project::unsafe_html::Form::Short,
+            CheckFormatArg::Json | CheckFormatArg::Ndjson => {
+                bynk_driver::project::unsafe_html::Form::Json
+            }
+        };
+        let listed = bynk_driver::unsafe_html_cmd::run("bynk", &target, form, &env);
         return prepared.finish(listed);
     }
     prepared.finish(run_check(input, format, fix, emit, each, env))

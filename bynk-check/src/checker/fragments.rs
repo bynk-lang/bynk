@@ -176,6 +176,16 @@ pub(super) fn check_html_literal(expr: &Expr, parts: &[InterpPart], ctx: &mut Ct
     Some(html)
 }
 
+/// The analysis of an `html"…"` fragment, for the constructs a computed policy blocks (§12).
+pub fn fragment_analysis(parts: &[InterpPart]) -> html_template::TemplateAnalysis {
+    let (units, _, text) = units_of(parts);
+    let analysis = html_template::tokeniser::analyse_fragment(&units);
+    html_template::TemplateAnalysis {
+        split: html_template::placeholders::split(&text),
+        analysis,
+    }
+}
+
 /// The inline code of an `html"…"` fragment (§12), read from the same tokens the checker judged it by.
 pub fn fragment_inline_code(parts: &[InterpPart]) -> html_template::InlineCode {
     let (units, _, _) = units_of(parts);

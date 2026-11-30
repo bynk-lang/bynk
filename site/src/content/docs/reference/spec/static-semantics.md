@@ -4180,7 +4180,11 @@ text is the literal's chunks, with escapes resolved, and each `\(e)` hole is an 
 (`bynk.html.unsafe_reason_not_literal`), and it is not evaluated. A `markup` that is a string
 literal is the hint `bynk.html.unsafe_literal`. The call is permitted in every unit, a dependency's
 too, and `bynk check --unsafe-html` lists each one the build compiles with its package, file,
-line and reason. `Html.text(s)` is `s` escaped as element text, `Html.join(xs)` the markup of
+line and reason; with a `csp: computed` service ([§5.7.3](#security)), it also lists, for each such
+service, the constructs in the templates and fragments of its unit and the commons it `uses` that the
+computed policy blocks: a `style` attribute, an event handler attribute, a `<base href>`, an `<object>`,
+`<embed>` or `<applet>`, inline speculation rules, and each `Html.unsafe` call, with the file, line and
+column (the tag of a construct in a template, the literal of one in a fragment). `Html.text(s)` is `s` escaped as element text, `Html.join(xs)` the markup of
 each of `xs: List[Html]` in order, and `Html.empty()` no markup.
 
 ## §5.12b Named constants {#constants}

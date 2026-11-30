@@ -291,6 +291,9 @@ pub struct ProjectCheck {
     /// #3927: every `Html.unsafe` call the units hold, for `bynk check --unsafe-html`. Empty when
     /// the check stopped before the units ran.
     pub unsafe_html_sites: Vec<super::unsafe_html::UnsafeHtmlSite>,
+    /// #3927 (§12): what each `csp: computed` service's pages hold that its policy blocks, for the
+    /// second section of `bynk check --unsafe-html`. Empty when the check stopped before the units ran.
+    pub csp_blocked_sites: Vec<super::csp_blocked::CspBlockedSite>,
 }
 
 /// #3355: one `Forward(to)` verdict in a `from email` handler's body.
@@ -388,70 +391,88 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
         tys,
         None,
     );
-    let (errors, snapshots, agent_versions, d1_sql_sites, email_forwards, unsafe_html_sites) =
-        match run {
-            RunChecks::Bailed {
-                errors, snapshots, ..
-            } => (
-                errors,
-                snapshots,
-                HashMap::new(),
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-            ),
-            RunChecks::Checked {
+    let (
+        errors,
+        snapshots,
+        agent_versions,
+        d1_sql_sites,
+        email_forwards,
+        unsafe_html_sites,
+        blocked,
+    ) = match run {
+        RunChecks::Bailed {
+            errors, snapshots, ..
+        } => (
+            errors,
+            snapshots,
+            HashMap::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        ),
+        RunChecks::Checked {
+            errors,
+            snapshots,
+            agent_versions,
+            unit_callees,
+            parsed,
+            groups,
+            unit_uses,
+            ..
+        } => {
+            // #3142: a site's span carries the durable `FileId` its file's
+            // absolute path interns to.
+            let paths: HashMap<_, _> = parsed
+                .iter()
+                .filter_map(|pf| {
+                    let abs = pf.abs_path()?;
+                    Some((bynk_project::parse_cache::file_id_for(&abs), abs))
+                })
+                .collect();
+            let mut lits: Vec<D1SqlRef> = unit_callees
+                .iter()
+                .flat_map(|(unit, m)| m.values().map(move |c| (unit, c)))
+                .filter_map(|(unit, c)| {
+                    let (site, konst) = match c {
+                        bynk_check::checker::Callee::D1Sql(site) => (site, None),
+                        bynk_check::checker::Callee::Const(name, Some(site)) => {
+                            (&**site, Some(name.clone()))
+                        }
+                        _ => return None,
+                    };
+                    let path = paths.get(&site.span.file)?;
+                    Some(D1SqlRef {
+                        unit: unit.clone(),
+                        path: path.clone(),
+                        start: site.span.start,
+                        end: site.span.end,
+                        konst,
+                    })
+                })
+                .collect();
+            lits.sort();
+            lits.dedup();
+            let forwards = email_forwards_of(&parsed, &unit_callees);
+            let unsafe_html = super::unsafe_html::unsafe_html_sites(&parsed, &unit_callees);
+            let blocked = super::csp_blocked::csp_blocked_sites(
+                &parsed,
+                &groups,
+                &unit_uses,
+                &snapshots,
+                &unit_callees,
+            );
+            (
                 errors,
                 snapshots,
                 agent_versions,
-                unit_callees,
-                parsed,
-                ..
-            } => {
-                // #3142: a site's span carries the durable `FileId` its file's
-                // absolute path interns to.
-                let paths: HashMap<_, _> = parsed
-                    .iter()
-                    .filter_map(|pf| {
-                        let abs = pf.abs_path()?;
-                        Some((bynk_project::parse_cache::file_id_for(&abs), abs))
-                    })
-                    .collect();
-                let mut lits: Vec<D1SqlRef> = unit_callees
-                    .iter()
-                    .flat_map(|(unit, m)| m.values().map(move |c| (unit, c)))
-                    .filter_map(|(unit, c)| {
-                        let (site, konst) = match c {
-                            bynk_check::checker::Callee::D1Sql(site) => (site, None),
-                            bynk_check::checker::Callee::Const(name, Some(site)) => {
-                                (&**site, Some(name.clone()))
-                            }
-                            _ => return None,
-                        };
-                        let path = paths.get(&site.span.file)?;
-                        Some(D1SqlRef {
-                            unit: unit.clone(),
-                            path: path.clone(),
-                            start: site.span.start,
-                            end: site.span.end,
-                            konst,
-                        })
-                    })
-                    .collect();
-                lits.sort();
-                lits.dedup();
-                let forwards = email_forwards_of(&parsed, &unit_callees);
-                let unsafe_html = super::unsafe_html::unsafe_html_sites(&parsed, &unit_callees);
-                (
-                    errors,
-                    snapshots,
-                    agent_versions,
-                    lits,
-                    forwards,
-                    unsafe_html,
-                )
-            }
-        };
+                lits,
+                forwards,
+                unsafe_html,
+                blocked,
+            )
+        }
+    };
     ProjectCheck {
         // #1890: the manifest's duplicate-flag warnings, as a build reports.
         errors: errors
@@ -465,6 +486,7 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
         d1_sql_sites,
         email_forwards,
         unsafe_html_sites,
+        csp_blocked_sites: blocked,
     }
 }
 

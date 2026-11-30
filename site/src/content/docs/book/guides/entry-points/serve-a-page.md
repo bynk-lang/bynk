@@ -273,7 +273,7 @@ you to write:
 `Page` and `PageError` get them like any `text/html` answer, and so does a page you return as
 `Raw`. A JSON response from the same service is not touched. If a page is meant to be embedded,
 name the embedder in a `security { }` section on the service; `referrerPolicy` and a whole
-`csp` go there too:
+`csp` go there too (and `csp: computed`, [below](#lock-scripts-down-with-a-computed-policy)):
 
 ```bynk,fragment
 service site from http by Visitor {
@@ -290,6 +290,50 @@ service site from http by Visitor {
 
 The same two defaults cover an HTML error page you return with `PageError` or `RawError`. See
 [HTTP — Security headers](/reference/http/#security-headers) for every field.
+
+## Lock scripts down with a computed policy
+
+A page's inline scripts and styles are in markup the compiler has read, so it can write the
+`Content-Security-Policy` for you. Name it in the service's `security` section:
+
+```bynk,fragment
+service web from http {
+	security { csp: computed }
+
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Page(home())
+	}
+}
+```
+
+The service now sends `script-src 'self'` and `style-src 'self'` with the SHA-256 of each inline
+`<script>` and `<style>` in its templates and fragments, and the commons it uses. A browser runs those
+and refuses any other inline code. It also sends `object-src 'none'` and `base-uri 'none'`, and the
+framing rule from the previous section. Nothing is listed by hand: change a script and the hash changes
+with it. A [JSON data block](#data-for-a-script) is not code and needs no hash.
+
+A few things stop working under it, because they are inline code the compiler cannot hash: a `style`
+attribute, an `onclick` and the other event handlers, a `<base href>`, an `<object>` or `<embed>`, an
+inline `speculationrules` script, and any script or style inside `Html.unsafe` markup or a `Raw` page.
+Move them out: a `<style>` or stylesheet file for a `style` attribute, an `addEventListener` call in a
+script for a handler. `bynk check --unsafe-html` finds them for you:
+
+```text
+$ bynk check --unsafe-html
+…
+3 constructs blocked by `csp: computed` in this build
+
+shop.web.site
+  embeds/page.html:9:1: a `style` attribute
+  embeds/page.html:10:2: the event handler `onclick`
+  src/shop/page.bynk:16:2: `Html.unsafe` markup, which the compiler does not read: "…"
+```
+
+The policy covers scripts and styles, not the rest of the page: images, `fetch` and frames are
+unrestricted, and a script from another origin is blocked. If a page needs one, write the whole `csp`
+as a string instead. See [HTTP: a computed policy](/reference/http/#a-computed-policy) for every rule,
+and [Understand HTML safety](/book/concepts/html/understand-html-safety/#what-it-does-not-cover) for
+what the policy does not protect against.
 
 ## Caching a page
 

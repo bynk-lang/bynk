@@ -4,12 +4,14 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use crate::project::unsafe_html::Form;
 use crate::project::{self, unsafe_html};
 
 /// Check `target` (a project directory) and print its `Html.unsafe` call sites to stdout: the
 /// project's own first, then each dependency by name, with the file, line and reason. The check's
-/// own diagnostics are reported as `bynk check` reports them, on stderr, and fail the run.
-pub fn run(prog: &str, target: &Path, short: bool, environment: &str) -> ExitCode {
+/// own diagnostics are reported as `bynk check` reports them, on stderr, and fail the run. A second
+/// section lists what each `csp: computed` service's policy blocks in its pages (§12).
+pub fn run(prog: &str, target: &Path, form: Form, environment: &str) -> ExitCode {
     if !target.is_dir() {
         crate::emsg!("{prog}: error: `--unsafe-html` takes a project directory, not a single file");
         return ExitCode::FAILURE;
@@ -29,14 +31,19 @@ pub fn run(prog: &str, target: &Path, short: bool, environment: &str) -> ExitCod
         }
     };
     let check = project::check_project(&options);
-    if short {
+    if form == Form::Short {
         crate::print_project_check_short(&check);
     } else {
         crate::print_project_check(&check);
     }
     print!(
         "{}",
-        unsafe_html::render(&check.unsafe_html_sites, &check.display_root)
+        unsafe_html::render_listing(
+            &check.unsafe_html_sites,
+            &check.csp_blocked_sites,
+            &check.display_root,
+            form
+        )
     );
     if check.has_errors() {
         ExitCode::FAILURE

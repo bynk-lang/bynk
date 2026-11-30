@@ -3479,6 +3479,9 @@ checking at the call, and the markup is outside the guarantee: it is yours to ha
 - **It is allowed in a dependency**, and every use is listed: `bynk check --unsafe-html` prints each
   call the build compiles, grouped by package with the project's own first, with its file, line and
   reason. A dependency that uses it compiles only in a project that allows `bynk.html.typed`.
+  When a service has [`csp: computed`](/reference/http/#a-computed-policy), the listing has a second
+  section: what that service's pages hold that the computed policy blocks, `Html.unsafe` markup
+  included, since the compiler does not read it.
 
 ```text
 2 `Html.unsafe` calls in this build

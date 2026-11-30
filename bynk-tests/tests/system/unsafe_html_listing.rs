@@ -180,3 +180,178 @@ fn a_dependency_that_uses_it_needs_the_projects_gate() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn blocked_fixture() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/behaviour/3927_csp_blocked_listing")
+}
+
+fn run_blocked(extra: &[&str]) -> (bool, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+        .arg("check")
+        .arg(blocked_fixture())
+        .arg("--unsafe-html")
+        .args(extra)
+        .output()
+        .expect("run bynk check");
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// [`run_blocked`], with the platform's path separators written as `/`, for the text forms. (Not for
+/// JSON, where a backslash is an escape.)
+fn run_blocked_text(extra: &[&str]) -> (bool, String, String) {
+    let (ok, stdout, stderr) = run_blocked(extra);
+    (ok, stdout.replace('\\', "/"), stderr)
+}
+
+/// #3927 (slice 8b): the second section lists what a `csp: computed` service's pages hold that its
+/// policy blocks, in the pages of its unit and the commons it uses, grouped by service.
+#[test]
+fn the_listing_names_what_a_computed_policy_blocks() {
+    let (ok, stdout, stderr) = run_blocked_text(&[]);
+    assert!(ok, "the fixture checks clean:\n{stderr}");
+    assert!(
+        stdout.contains("8 constructs blocked by `csp: computed` in this build"),
+        "{stdout}"
+    );
+    let group = stdout.find("\nt.web.site\n").expect("the service's group");
+    let section = &stdout[group..];
+    for (place, what) in [
+        ("embeds/page.html:5:2", "a `<base href>`"),
+        ("embeds/page.html:7:2", "inline speculation rules"),
+        ("embeds/page.html:9:1", "a `style` attribute"),
+        ("embeds/page.html:10:2", "the event handler `onclick`"),
+        ("embeds/page.html:11:2", "an `<object>` element"),
+        (
+            "src/t/page.bynk:12:2",
+            "a `style` attribute in an `html\"…\"` fragment",
+        ),
+        (
+            "src/t/page.bynk:12:2",
+            "a `style` attribute in an `html\"…\"` fragment",
+        ),
+        (
+            "src/t/page.bynk:16:2",
+            "`Html.unsafe` markup, which the compiler does not read",
+        ),
+    ] {
+        let line = section
+            .lines()
+            .find(|l| l.contains(place))
+            .unwrap_or_else(|| panic!("{place} is listed:\n{stdout}"));
+        assert!(line.contains(what), "{place}: {line}");
+    }
+    // The commons no computed service uses, and the service with no computed policy, add nothing.
+    assert!(!stdout.contains("other.bynk"), "{stdout}");
+    assert!(!stdout.contains("t.plain"), "{stdout}");
+    // What the compiler hashes is not blocked: the page's own script and style are not listed.
+    assert!(!stdout.contains("<script>"), "{stdout}");
+}
+
+/// The same sites in the `--format short` form: one `path:line:col: …` line each, no headings.
+#[test]
+fn the_blocked_section_has_a_short_form() {
+    let (ok, stdout, stderr) = run_blocked_text(&["--format", "short"]);
+    assert!(ok, "{stderr}");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(
+        lines.len(),
+        9,
+        "one Html.unsafe call and eight blocked: {stdout}"
+    );
+    assert!(
+        lines[0].contains("src/t/page.bynk:16:2: unsafe-html: "),
+        "{}",
+        lines[0]
+    );
+    assert!(
+        lines.iter().any(
+            |l| l.contains("embeds/page.html:10:2: csp-blocked[event_handler]: ")
+                && l.ends_with("(t.web.site)")
+        ),
+        "{stdout}"
+    );
+    assert!(
+        lines.iter().all(|l| !l.is_empty() && !l.ends_with(':')),
+        "{stdout}"
+    );
+}
+
+/// And as one JSON document, both lists in it.
+#[test]
+fn the_blocked_section_has_a_json_form() {
+    let (ok, stdout, stderr) = run_blocked(&["--format", "json"]);
+    assert!(ok, "{stderr}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).expect("one JSON document");
+    assert_eq!(
+        doc["unsafe_html"].as_array().map(Vec::len),
+        Some(1),
+        "{stdout}"
+    );
+    let blocked = doc["csp_blocked"].as_array().expect("a list");
+    assert_eq!(blocked.len(), 8, "{stdout}");
+    let kinds: std::collections::BTreeSet<&str> =
+        blocked.iter().filter_map(|b| b["kind"].as_str()).collect();
+    for kind in [
+        "base_href",
+        "speculation_rules",
+        "style_attribute",
+        "event_handler",
+        "plugin",
+        "unsafe_html",
+    ] {
+        assert!(kinds.contains(kind), "{kind}: {stdout}");
+    }
+    assert!(
+        blocked.iter().all(|b| b["service"] == "t.web.site"),
+        "{stdout}"
+    );
+    assert!(
+        blocked
+            .iter()
+            .all(|b| b["line"].as_u64().is_some_and(|l| l > 0)),
+        "{stdout}"
+    );
+}
+
+/// Two constructs of one kind in one fragment share the literal's position and are still two
+/// constructs: the fixture's fragment holds two `style` attributes, and both are listed.
+#[test]
+fn two_constructs_in_one_fragment_are_two_rows() {
+    let (ok, stdout, stderr) = run_blocked_text(&[]);
+    assert!(ok, "{stderr}");
+    let rows = stdout
+        .lines()
+        .filter(|l| {
+            l.contains("src/t/page.bynk:12:2: a `style` attribute in an `html\"…\"` fragment")
+        })
+        .count();
+    assert_eq!(rows, 2, "{stdout}");
+}
+
+/// `--format ndjson` is refused with `--unsafe-html`: the listing is one document.
+#[test]
+fn ndjson_is_refused_with_the_listing() {
+    let (ok, stdout, stderr) = run_blocked(&["--format", "ndjson"]);
+    assert!(!ok);
+    assert!(stdout.is_empty(), "{stdout}");
+    assert!(
+        stderr.contains("`--format ndjson` is not available with `--unsafe-html`"),
+        "{stderr}"
+    );
+}
+
+/// A project with no `csp: computed` service has nothing blocked, and says so.
+#[test]
+fn a_project_with_no_computed_policy_lists_nothing_blocked() {
+    let (ok, stdout, stderr) = run(&["--unsafe-html"]);
+    assert!(ok, "{stderr}");
+    assert!(
+        stdout.contains("no `style` attribute, event handler, `<base href>`, plugin element, inline speculation rules or `Html.unsafe` call in the pages of a `csp: computed` service"),
+        "{stdout}"
+    );
+}
