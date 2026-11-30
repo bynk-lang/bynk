@@ -8,7 +8,9 @@
 //! (`bynk_check::contract_compat::shape_of_type`, the walk a contract's hash is made from, so
 //! refinements, generics, recursion and the callee's namespace are as the checker sees them), and
 //! reports each position the type sits at in the lock's own path syntax (`.field`, `|Variant`,
-//! `[]`, `?`, `{}`, `|Ok`/`|Err`; a map's key is `{key}`). Names resolve through the same
+//! `[]`, `?`, `{}`, `|Ok`/`|Err`; a store field with several type arguments numbers them,
+//! `lines#0`, `lines#1`, as the lock does; a map type's key, which the lock does not record, is
+//! `{key}`). Names resolve through the same
 //! per-unit scope [`crate::types`] uses, so a name means the type the checker resolved it to.
 //!
 //! Standing against the lock is computed here from the round's [`ContractDiff`]; a service's
@@ -81,75 +83,115 @@ pub struct BoundaryUses {
     pub services: Vec<ServiceUse>,
 }
 
-/// Every position in `shape` where a type `is_target` names. `path` is the position so far.
-fn walk(shape: &Shape, path: &str, is_target: &dyn Fn(&str) -> bool, out: &mut Vec<String>) {
-    let hit = |name: &str, out: &mut Vec<String>| {
-        if is_target(name) && !out.iter().any(|p| p == path) {
-            out.push(path.to_string());
-        }
-    };
-    match shape {
-        Shape::Base(_) | Shape::Unit | Shape::Ref(_) => {}
-        Shape::List(a) | Shape::Set(a) => walk(a, &format!("{path}[]"), is_target, out),
-        Shape::Option(a) => walk(a, &format!("{path}?"), is_target, out),
-        Shape::Result(ok, err) => {
-            walk(ok, &format!("{path}|Ok"), is_target, out);
-            walk(err, &format!("{path}|Err"), is_target, out);
-        }
-        Shape::Map(k, v) => {
-            walk(k, &format!("{path}{{key}}"), is_target, out);
-            walk(v, &format!("{path}{{}}"), is_target, out);
-        }
-        Shape::HttpResult(a) => walk(a, path, is_target, out),
-        Shape::Named(name) | Shape::Refined { name, .. } | Shape::Opaque { name, .. } => {
-            hit(name, out)
-        }
-        Shape::Record { name, fields } => {
-            hit(name, out);
-            for f in fields {
-                walk(&f.ty, &format!("{path}.{}", f.name), is_target, out);
+/// What a walk matches names against, for one boundary entry's context.
+struct Matcher<'a> {
+    /// The declared type asked about, as its model id.
+    target: &'a str,
+    /// Its declaration's span, which carries its file.
+    target_span: bynk_syntax::span::Span,
+    /// The context's contract table, the one the shape was expanded from.
+    info: &'a ContextBoundaryInfo,
+    type_info: &'a HashMap<String, UnitTypeInfo>,
+    /// Which unit declared each type, by declaration span.
+    owner_of: &'a HashMap<bynk_syntax::span::Span, String>,
+}
+
+impl Matcher<'_> {
+    /// Whether `name`, read in unit `cur`, is the target: the context's table gives its
+    /// declaration, or `cur`'s own scope resolves it to the target.
+    fn hit(&self, cur: &str, name: &str) -> bool {
+        self.info
+            .types
+            .get(name)
+            .is_some_and(|d| d.span == self.target_span)
+            || resolve(cur, name, &[], self.type_info).as_deref() == Some(self.target)
+    }
+
+    /// The unit whose scope the names inside the declaration `name` are written in: where the
+    /// shape expanded a type from another unit (a commons the context uses, or one that commons
+    /// uses), its fields' names are that unit's, not the context's.
+    fn enter<'b>(&'b self, cur: &'b str, name: &str) -> &'b str {
+        self.info
+            .types
+            .get(name)
+            .and_then(|d| self.owner_of.get(&d.span))
+            .map_or(cur, String::as_str)
+    }
+
+    /// Every position in `shape` (read in unit `cur`) where the target sits. `path` is the
+    /// position so far.
+    fn walk(&self, shape: &Shape, path: &str, cur: &str, out: &mut Vec<String>) {
+        let hit = |name: &str, out: &mut Vec<String>| {
+            if self.hit(cur, name) && !out.iter().any(|p| p == path) {
+                out.push(path.to_string());
             }
-        }
-        Shape::Sum { name, variants, .. } => {
-            hit(name, out);
-            for v in variants {
-                for f in &v.payload {
-                    walk(
-                        &f.ty,
-                        &format!("{path}|{}.{}", v.name, f.name),
-                        is_target,
-                        out,
-                    );
+        };
+        match shape {
+            Shape::Base(_) | Shape::Unit | Shape::Ref(_) => {}
+            Shape::List(a) | Shape::Set(a) => self.walk(a, &format!("{path}[]"), cur, out),
+            Shape::Option(a) => self.walk(a, &format!("{path}?"), cur, out),
+            Shape::Result(ok, err) => {
+                self.walk(ok, &format!("{path}|Ok"), cur, out);
+                self.walk(err, &format!("{path}|Err"), cur, out);
+            }
+            Shape::Map(k, v) => {
+                self.walk(k, &format!("{path}{{key}}"), cur, out);
+                self.walk(v, &format!("{path}{{}}"), cur, out);
+            }
+            Shape::HttpResult(a) => self.walk(a, path, cur, out),
+            Shape::Named(name) | Shape::Refined { name, .. } | Shape::Opaque { name, .. } => {
+                hit(name, out)
+            }
+            Shape::Record { name, fields } => {
+                hit(name, out);
+                let inner = self.enter(cur, name);
+                for f in fields {
+                    self.walk(&f.ty, &format!("{path}.{}", f.name), inner, out);
                 }
             }
+            Shape::Sum { name, variants, .. } => {
+                hit(name, out);
+                let inner = self.enter(cur, name);
+                for v in variants {
+                    for f in &v.payload {
+                        let at = format!("{path}|{}.{}", v.name, f.name);
+                        self.walk(&f.ty, &at, inner, out);
+                    }
+                }
+            }
+            Shape::App { head, .. } => self.walk(head, path, cur, out),
         }
-        Shape::App { head, .. } => walk(head, path, is_target, out),
+    }
+
+    /// The positions the target sits at under each field of a record-shaped value, rooted at the
+    /// field.
+    fn field_paths(&self, shape: &Shape, unit: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Shape::Record { name, fields } = shape {
+            let inner = self.enter(unit, name);
+            for f in fields {
+                self.walk(&f.ty, &f.name, inner, &mut out);
+            }
+        }
+        out
     }
 }
 
-/// The positions the type sits at under each field of a record-shaped value, rooted at the field.
-fn field_paths(shape: &Shape, is_target: &dyn Fn(&str) -> bool) -> Vec<String> {
-    let mut out = Vec::new();
-    if let Shape::Record { fields, .. } = shape {
-        for f in fields {
-            walk(&f.ty, &f.name, is_target, &mut out);
-        }
-    }
-    out
-}
-
-/// The suffix a `store` kind's element positions carry: a `Cell` holds the value itself, a
-/// `List`, `Log` or `Set` its elements, a `Map` or `Cache` its keys and values.
-fn store_roots(head: &str, args: &[TypeRef]) -> Vec<(String, TypeRef)> {
-    match (head, args) {
-        ("Map" | "Cache", [k, v, ..]) => vec![
-            ("{key}".to_string(), k.clone()),
-            ("{}".to_string(), v.clone()),
-        ],
-        ("List" | "Log" | "Set", [e, ..]) => vec![("[]".to_string(), e.clone())],
-        (_, [t, ..]) => vec![(String::new(), t.clone())],
-        _ => Vec::new(),
-    }
+/// The roots a `store` field's type arguments are walked from, as the lock roots them
+/// (`agent_snapshot`): one argument (`Cell[T]`, `List[T]`, `Set[T]`, `Log[T]`) roots at the field's
+/// name, several (`Map[K, V]`, `Cache[K, V]`) number them, `name#0`, `name#1`.
+fn store_roots(args: &[TypeRef]) -> Vec<(String, TypeRef)> {
+    args.iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let suffix = if args.len() == 1 {
+                String::new()
+            } else {
+                format!("#{i}")
+            };
+            (suffix, t.clone())
+        })
+        .collect()
 }
 
 /// Where `unit`'s event or agent class `key` stands, from the round's lock read and diff.
@@ -203,6 +245,19 @@ pub fn boundary_uses(
     if !declared {
         return None;
     }
+    // The declaration asked about, by its span (which carries its file): a name in a boundary
+    // shape is this type when its context's table gives that declaration, whichever unit it was
+    // declared in and however the context spells it.
+    let target_span = type_info.iter().find_map(|(unit, info)| {
+        info.types
+            .iter()
+            .find(|(name, _)| format!("{unit}.{name}") == target)
+            .map(|(_, decl)| decl.span)
+    })?;
+    let owner_of: HashMap<bynk_syntax::span::Span, String> = type_info
+        .iter()
+        .flat_map(|(unit, info)| info.types.values().map(move |d| (d.span, unit.clone())))
+        .collect();
     let mut out = BoundaryUses {
         ty: target.to_string(),
         ..BoundaryUses::default()
@@ -211,7 +266,13 @@ pub fn boundary_uses(
     units.sort();
     for unit in units {
         let info = &boundary_info[unit];
-        let is_target = |name: &str| resolve(unit, name, &[], type_info).as_deref() == Some(target);
+        let m = Matcher {
+            target,
+            target_span,
+            info,
+            type_info,
+            owner_of: &owner_of,
+        };
         let own = type_info.get(unit);
 
         let mut events: Vec<&String> = own.map(|o| o.events.keys().collect()).unwrap_or_default();
@@ -227,7 +288,7 @@ pub fn boundary_uses(
                 }),
                 &info.types,
             );
-            let paths = field_paths(&shape, &is_target);
+            let paths = m.field_paths(&shape, unit);
             if !paths.is_empty() {
                 let (standing, locked_version) = standing(diff, ChangeKind::Event, unit, name);
                 out.events.push(EntryUse {
@@ -246,14 +307,9 @@ pub fn boundary_uses(
             let agent = &own.expect("an agent came from this unit's table").agents[class];
             let mut paths = Vec::new();
             for field in &agent.store_fields {
-                for (suffix, t) in store_roots(&field.kind.head.name, &field.kind.args) {
+                for (suffix, t) in store_roots(&field.kind.args) {
                     let root = format!("{}{suffix}", field.name.name);
-                    walk(
-                        &shape_of_type(&t, &info.types),
-                        &root,
-                        &is_target,
-                        &mut paths,
-                    );
+                    m.walk(&shape_of_type(&t, &info.types), &root, unit, &mut paths);
                 }
             }
             if !paths.is_empty() {
@@ -278,17 +334,17 @@ pub fn boundary_uses(
             };
             let mut positions = Vec::new();
             for (pname, t) in &svc.params {
-                walk(
+                m.walk(
                     &shape_of_type(t, &info.types),
                     &format!("param:{pname}"),
-                    &is_target,
+                    unit,
                     &mut positions,
                 );
             }
-            walk(
+            m.walk(
                 &shape_of_type(&svc.return_type, &info.types),
                 "return",
-                &is_target,
+                unit,
                 &mut positions,
             );
             if !positions.is_empty() {

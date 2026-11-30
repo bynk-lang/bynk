@@ -84,6 +84,10 @@ pub struct WireBoundaryUses {
 /// nothing (silence is not a match, ADR 0491), as `bynk/contractDiff` treats it. The hash alone
 /// decides: a ledger from before structures were recorded (#3112, #2485) is read the same way.
 fn deployed(use_: &ServiceUse, ledger: &Ledger) -> Vec<WireDeployed> {
+    // A service the round has no hash or Worker for was never compared with anything: no standing.
+    let Some(hash) = use_.hash.as_ref().filter(|_| !use_.worker.is_empty()) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for (environment, env) in &ledger.environments {
         let standing = match env.workers.get(&use_.worker) {
@@ -92,10 +96,10 @@ fn deployed(use_: &ServiceUse, ledger: &Ledger) -> Vec<WireDeployed> {
                 let Some(live) = worker.contracts.as_ref() else {
                     continue;
                 };
-                match (live.get(&use_.service), use_.hash.as_ref()) {
-                    (Some(l), Some(h)) if l == h => "unchanged",
-                    (Some(_), _) => "changed",
-                    (None, _) => "notDeployed",
+                match live.get(&use_.service) {
+                    Some(l) if l == hash => "unchanged",
+                    Some(_) => "changed",
+                    None => "notDeployed",
                 }
             }
         };

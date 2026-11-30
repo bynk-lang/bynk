@@ -264,7 +264,7 @@ fn a_type_is_found_under_option_list_variant_map_and_recursion_with_its_paths() 
     // A recursive type is found where it holds the type, not again through its back-reference.
     assert_eq!(
         sorted(cart.paths.clone()),
-        strings(&["lines{}", "tree?.value"])
+        strings(&["lines#1", "tree?.value"])
     );
 
     let place = r
@@ -502,4 +502,101 @@ fn the_params_take_a_position_or_a_type_name() {
         Some((12, 8))
     );
     assert!(by_position.type_name.is_none());
+}
+
+/// Analyse a project of `base`, `catalog` (which uses `base`) and an `orders` context, no lock.
+fn commons_chain(
+    test: &str,
+    orders: &str,
+) -> (
+    HashMap<String, bynk_check::analysis::UnitTypeInfo>,
+    HashMap<String, bynk_ide::ContextBoundaryInfo>,
+    ContractDiff,
+) {
+    let root = setup(
+        test,
+        &[
+            (
+                "base.bynk",
+                "commons shop.base\n\ntype Sku = { code: String }\n",
+            ),
+            (
+                "catalog.bynk",
+                "commons shop.catalog\n\nuses shop.base\n\ntype Line = { sku: Sku }\n",
+            ),
+            ("orders.bynk", orders),
+        ],
+    );
+    let roots = bynk_ide::AnalysisRoots::SingleTree(root);
+    let sources = bynk_testkit::read_project_sources(&roots);
+    let diag = bynk_ide::diagnose_project_with(&roots, &sources, &bynk_ide::SchemaLock::Off);
+    (diag.type_info, diag.boundary_info, diag.contract_diff)
+}
+
+const PLACE: &str = "service place {\n  on call(line: Line) -> Effect[Line] by Caller {\n    Effect.pure(line)\n  }\n}\n";
+
+/// A type reached through a second commons (`Sku`, inside the `Line` of a commons the context
+/// uses, which the context never names) is found: names inside an expanded declaration are read
+/// in the unit that declared it.
+#[test]
+fn a_type_reached_through_a_second_commons_is_found() {
+    let orders = format!("context shop.orders\n\nuses shop.catalog\n\n{PLACE}");
+    let (types, boundary, diff) = commons_chain("transitive", &orders);
+    let uses = |ty: &str| boundary_uses(ty, &types, &boundary, &diff).expect("declared");
+    assert_eq!(
+        sorted(uses("shop.catalog.Line").services[0].positions.clone()),
+        strings(&["param:line", "return"])
+    );
+    assert_eq!(
+        sorted(uses("shop.base.Sku").services[0].positions.clone()),
+        strings(&["param:line.sku", "return.sku"])
+    );
+}
+
+/// A context that reads the commons under an alias (`C.Line`) still has the type found. (The
+/// contract walk does not expand a qualified spelling, so a type nested inside it is not reached
+/// through it; the type itself is matched by what the checker resolved the alias to.)
+#[test]
+fn a_type_read_under_an_alias_is_found() {
+    let orders = format!(
+        "context shop.orders\n\nuses shop.catalog as C\n\n{}",
+        PLACE.replace("Line", "C.Line")
+    );
+    let (types, boundary, diff) = commons_chain("aliased", &orders);
+    let uses = boundary_uses("shop.catalog.Line", &types, &boundary, &diff).expect("declared");
+    assert_eq!(
+        sorted(uses.services[0].positions.clone()),
+        strings(&["param:line", "return"])
+    );
+}
+
+/// A service the round has no contract hash or Worker for was never compared with anything, so it
+/// has no deployed standing, rather than one that was never checked.
+#[test]
+fn a_service_with_no_hash_or_worker_has_no_deployed_standing() {
+    let ledger = "version = 1\n[environments.production.workers.core]\ndeployed = true\n\
+                  [environments.production.workers.core.contracts]\nplace = \"aaaa\"\n";
+    for (worker, hash) in [("core", None), ("", Some("aaaa"))] {
+        let uses = BoundaryUses {
+            ty: "shop.catalog.Line".to_string(),
+            events: Vec::new(),
+            agents: Vec::new(),
+            services: vec![ServiceUse {
+                context: "shop.orders".to_string(),
+                service: "place".to_string(),
+                positions: vec!["return".to_string()],
+                worker: worker.to_string(),
+                hash: hash.map(str::to_string),
+            }],
+        };
+        let w = boundary_uses_request::to_wire(
+            &uses,
+            &ContractDiff::default(),
+            (LedgerState::Read, Some(ledger)),
+            Path::new("/p"),
+            &bynk_check::index::ProjectIndex::default(),
+            &HashMap::new(),
+        );
+        assert!(w.services[0].deployed.is_empty(), "{worker:?} {hash:?}");
+    }
 }
