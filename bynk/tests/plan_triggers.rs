@@ -36,9 +36,7 @@ fn write_sources(dir: &Path) {
     );
     write(
         &dir.join("src/shop/pricing.bynk"),
-        &format!(
-            "context shop.pricing\n\nservice quote {{\n\ton call() -> Effect[Int] by Caller {{\n\t\t2\n\t}}\n}}\n"
-        ),
+        "context shop.pricing\n\nservice quote {\n\ton call() -> Effect[Int] by Caller {\n\t\t2\n\t}\n}\n",
     );
 }
 
