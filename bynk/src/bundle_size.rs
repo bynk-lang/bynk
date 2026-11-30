@@ -90,7 +90,7 @@ fn run_wrangler(project_root: &Path, worker_dir: &Path) -> Option<(PathBuf, Path
     ) {
         return None;
     }
-    let mut command = bynk_driver::tools::wrangler::command(&probe.provenance, "deploy")?;
+    let mut command = crate::cloudflare::spawn_command(&probe.provenance, "deploy")?;
     let scratch = std::env::temp_dir().join(format!(
         "bynk-bundle-size-{}-{}",
         std::process::id(),
