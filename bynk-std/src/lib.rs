@@ -172,11 +172,12 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
     // Hyperdrive H4 (#3321): `pglite.ts` is the opt-in `Postgres` test double
     // (`[test] postgres = "pglite"`), so only a project that opts in carries
     // the package, and only into a test build: the harness is the one place
-    // that references the module. ADR 0799 I's measurements ran against 0.5.16;
-    // #4765 moved the pin to 0.6.0 (PostgreSQL 19).
+    // that references the module. ADR 0816's measurements ran against 0.5.16;
+    // #4765 moved the pin to 0.6.0 (PostgreSQL 19) and #4767 to 0.6.1 (the same
+    // server).
     FirstPartyNpm {
         package: "@electric-sql/pglite",
-        version: "0.6.0",
+        version: "0.6.1",
         runtime_module: "testing/pglite",
         reached_by: Reach::TestPostgresDouble,
     },
