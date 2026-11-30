@@ -676,12 +676,7 @@ fn sequence_argument_names(
                     params.clone(),
                 );
                 let key = format!("variant:{}", variant.name.name);
-                if variants.contains_key(&key) {
-                    variants.remove(&key);
-                    ambiguous_variants.insert(key);
-                } else if !ambiguous_variants.contains(&key) {
-                    variants.insert(key, params);
-                }
+                record_variant_name(&mut variants, &mut ambiguous_variants, key, params);
             }
         }
     }
@@ -697,12 +692,7 @@ fn sequence_argument_names(
             params.clone(),
         );
         let key = format!("variant:{}", variant.name);
-        if variants.contains_key(&key) {
-            variants.remove(&key);
-            ambiguous_variants.insert(key);
-        } else if !ambiguous_variants.contains(&key) {
-            variants.insert(key, params);
-        }
+        record_variant_name(&mut variants, &mut ambiguous_variants, key, params);
     }
     names.insert("variant:Result:Ok".to_string(), vec!["value".to_string()]);
     names.insert("variant:Result:Err".to_string(), vec!["error".to_string()]);
@@ -710,6 +700,25 @@ fn sequence_argument_names(
     names.insert("variant:Option:Some".to_string(), vec!["value".to_string()]);
     names.extend(variants);
     names
+}
+
+fn record_variant_name(
+    variants: &mut HashMap<String, Vec<String>>,
+    ambiguous_variants: &mut std::collections::HashSet<String>,
+    key: String,
+    params: Vec<String>,
+) {
+    match variants.entry(key.clone()) {
+        std::collections::hash_map::Entry::Occupied(entry) => {
+            entry.remove();
+            ambiguous_variants.insert(key);
+        }
+        std::collections::hash_map::Entry::Vacant(entry) => {
+            if !ambiguous_variants.contains(&key) {
+                entry.insert(params);
+            }
+        }
+    }
 }
 
 /// The lock's registry as read, and as the round reconciled it so far; neither is written anywhere.
