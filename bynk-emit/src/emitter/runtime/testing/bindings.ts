@@ -4,7 +4,7 @@
 // project's emitted `storage` module no longer carries them; a test build imports them from here
 // through the `__` aliases. The platform interfaces they implement stay in `storage.ts`.
 
-import { makeTestState, type AiSearchInstance, type D1Database, type DurableObjectState, type AnalyticsDataset, type AnalyticsSqlBinding, type D1PreparedStatement, type D1Result, type Hyperdrive, type KVNamespace, type QueueProducer, type R2Bucket, type R2GetOptions, type R2MultipartUpload, type R2ObjectBody, type R2ObjectMeta, type R2PutOptions, type RateLimiter, type SecretsStoreSecret, type SendEmail, type WorkerAiBinding, type WorkerImagesBinding, type WorkerImagesTransformer, type WorkerVersionMetadata } from "../storage.ts";
+import { makeTestState, settleAfterReply, type AiSearchInstance, type D1Database, type DurableObjectState, type AnalyticsDataset, type AnalyticsSqlBinding, type D1PreparedStatement, type D1Result, type Hyperdrive, type KVNamespace, type QueueProducer, type R2Bucket, type R2GetOptions, type R2MultipartUpload, type R2ObjectBody, type R2ObjectMeta, type R2PutOptions, type RateLimiter, type SecretsStoreSecret, type SendEmail, type WorkerAiBinding, type WorkerImagesBinding, type WorkerImagesTransformer, type WorkerVersionMetadata } from "../storage.ts";
 import { VECTORIZE_LIMITS, type VectorizeIndex } from "../vectorize.ts";
 import { serialiseAgentClass, type DurableObjectNamespace, type DurableObjectStub } from "../agent.ts";
 import { makeHibernatableTestState, type WebSocketHost } from "./websocket.ts";
@@ -1087,6 +1087,7 @@ export function makeIntegrationDoNamespace(
   queueWaitMs?: number,
 ): DurableObjectNamespace {
   const instances = new Map<string, { fetch(request: Request): Promise<Response> }>();
+  const states = new Map<string, object>();
   const doNamespace: DurableObjectNamespace = {
     // #3819: a jurisdiction-restricted view mints its own ids, as Cloudflare's does, so an instance
     // reached through `jurisdiction("eu")` is not the one the unrestricted namespace reaches.
@@ -1106,14 +1107,21 @@ export function makeIntegrationDoNamespace(
         // #3901: the state accepts sockets for hibernation, and their frames reach this instance's own
         // `webSocketMessage` / `webSocketClose`, as the platform delivers them to a Durable Object.
         const holder: { host?: WebSocketHost } = {};
-        inst = new (serialiseAgentClass(cls, { waitMs: queueWaitMs }))(makeHibernatableTestState(k, () => holder.host), env);
+        const state = makeHibernatableTestState(k, () => holder.host);
+        states.set(k, state);
+        inst = new (serialiseAgentClass(cls, { waitMs: queueWaitMs }))(state, env);
         holder.host = inst as unknown as WebSocketHost;
         instances.set(k, inst);
       }
       const target = inst;
       return {
-        fetch: (input: string, init?: unknown): Promise<Response> =>
-          target.fetch(new Request(input, init as RequestInit)),
+        // What the handler left running after its reply (an agent's outbox flush) finishes before the call
+        // returns here, so a case that reads what the emission caused sees it, as it did when the handler waited.
+        fetch: async (input: string, init?: unknown): Promise<Response> => {
+          const response = await target.fetch(new Request(input, init as RequestInit));
+          await settleAfterReply(states.get(k) as object);
+          return response;
+        },
       };
     },
   };

@@ -55,6 +55,8 @@ export const STORAGE_BATCH_LIMIT = 128;
 export interface DurableObjectState {
   readonly storage: DurableObjectStorage;
   readonly id: { readonly name: string };
+  /** The platform's: keeps the object running for `promise`. The test doubles collect it, to be drained. */
+  waitUntil?(promise: Promise<unknown>): void;
 }
 
 /**
@@ -353,10 +355,30 @@ function listFrom<T>(data: ReadonlyMap<string, unknown>, options?: DurableObject
 }
 
 export function makeTestState(name: string): DurableObjectState {
-  return {
+  const pending = new Set<Promise<unknown>>();
+  const state: DurableObjectState = {
     storage: new InMemoryStorage(),
     id: { name },
+    // The platform keeps the object running for the promise; a test double collects it, so a call can wait
+    // for what the handler left running after its reply (`settleAfterReply`) and a case stays deterministic.
+    waitUntil(promise: Promise<unknown>): void {
+      pending.add(promise);
+      void promise.then(
+        () => pending.delete(promise),
+        () => pending.delete(promise),
+      );
+    },
   };
+  pendingOf.set(state, pending);
+  return state;
+}
+
+const pendingOf = new WeakMap<object, Set<Promise<unknown>>>();
+
+/** Wait for everything a test state's object was asked to keep running (`waitUntil`), including what that spawns. */
+export async function settleAfterReply(state: object): Promise<void> {
+  const pending = pendingOf.get(state);
+  while (pending !== undefined && pending.size > 0) await Promise.allSettled([...pending]);
 }
 
 export interface KVNamespace {

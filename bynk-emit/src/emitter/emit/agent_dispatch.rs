@@ -450,15 +450,19 @@ fn await_call_stmt(name: &str, args: Vec<bynk_ts::TsExpr>) -> bynk_ts::TsStmt {
 /// - a store handler that only emits writes no state, so it writes its rows in a transaction of
 ///   its own, then flushes.
 fn outbox_flush_item(writes_state: bool, erases: bool) -> Item {
-    // Only the rows this handler just committed: an older backlog is left to the alarm.
+    // Only the rows this handler just committed (an older backlog is left to the alarm), and after
+    // the reply: `__bynkFlushAfterReply` returns at once and the flush runs on a later turn (#4750).
     let flush = || {
-        await_call_stmt(
-            "__bynkFlushOutbox",
-            vec![
-                this_storage(),
-                this_env(),
-                crate::ts_build::ident("__events"),
-            ],
+        bynk_ts::TsStmt::expr_stmt(
+            call(
+                crate::ts_build::ident("__bynkFlushAfterReply"),
+                vec![
+                    bynk_ts::TsExpr::Ident("this.state".to_string()),
+                    this_env(),
+                    crate::ts_build::ident("__events"),
+                ],
+            ),
+            None,
         )
     };
     let inner = if !writes_state {

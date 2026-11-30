@@ -12,7 +12,7 @@
 // and is part of the stored-data promise: a later runtime flushes every earlier row version.
 
 import { deliverEvents, routesOf, type SendableEvent, type SendOptions } from "./event_send.ts";
-import { STORAGE_BATCH_LIMIT, type DurableObjectStorage, type DurableObjectTransaction } from "./storage.ts";
+import { STORAGE_BATCH_LIMIT, type DurableObjectState, type DurableObjectStorage, type DurableObjectTransaction } from "./storage.ts";
 
 /** The key prefix of every outbox row. */
 export const OUTBOX_PREFIX = "o/";
@@ -285,6 +285,27 @@ export async function commitOutbox(storage: DurableObjectStorage, env: unknown, 
 export async function flushAgentOutbox(storage: DurableObjectStorage, env: unknown, events?: readonly SendableEvent[]): Promise<FlushResult> {
   if (events === undefined) return flushOutbox(storage as OutboxStorage, env);
   return flushRows(storage as OutboxStorage, env, events);
+}
+
+/**
+ * An agent handler's flush, after its reply (#4750): returns at once, and the flush of the rows the
+ * handler just committed runs on a later turn of the event loop, so the reply is not held for the
+ * send or for each row's settle. The state's `waitUntil` keeps the object running for it. A flush
+ * cut short is no loss: the rows and the alarm were committed with the state, and the alarm
+ * delivers what is left. Never rejects.
+ */
+export function flushAfterReply(state: DurableObjectState, env: unknown, events: readonly SendableEvent[]): void {
+  const task = new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0))
+    .then(() => flushAgentOutbox(state.storage, env, events))
+    .then(
+      () => undefined,
+      () => undefined,
+    );
+  try {
+    state.waitUntil?.(task);
+  } catch {
+    // A state that refuses `waitUntil` cannot undo the flush; the alarm covers a cut-short one.
+  }
 }
 
 /** Send the rows of `events` only; the alarm stays while any row is left, and goes when the outbox is empty. */

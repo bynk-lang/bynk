@@ -16,8 +16,8 @@ import {
 } from "../src/outbox.ts";
 import { verifyQueueMessage } from "../src/queue_signing.ts";
 import { commitStored } from "../src/entries.ts";
-import { agentAlarm, commitOutbox, flushAgentOutbox, outboxStage } from "../src/outbox.ts";
-import { InMemoryStorage } from "../src/storage.ts";
+import { agentAlarm, commitOutbox, flushAfterReply, flushAgentOutbox, outboxStage } from "../src/outbox.ts";
+import { InMemoryStorage, makeTestState, settleAfterReply } from "../src/storage.ts";
 
 const A: EventRoute = { binding: "__BYNK_EVQ_A", queue: "bynk-ev-shop-ledger-onplaced-aaaaaaaa", context: "shop.ledger" };
 const B: EventRoute = { binding: "__BYNK_EVQ_B", queue: "bynk-ev-shop-audit-onplaced-bbbbbbbb", context: "shop.audit" };
@@ -442,4 +442,48 @@ test("a targeted flush of a row the alarm already delivered does nothing, and th
   await commit(storage, env, [event("e-2")]);
   await flushAgentOutbox(storage, env, [event("e-2")]);
   assert.equal(await storage.getAlarm(), null, "the outbox is empty, so the alarm goes");
+});
+
+test("#4750: the flush after the reply returns at once; the send happens later, and a case can wait for it", async () => {
+  const { env, qa, qb } = world();
+  const state = makeTestState("agent-1");
+  const storage = state.storage as InMemoryStorage;
+  await commitStored({}, storage, { total: 1 }, [], undefined, outboxStage(env, [event("e-1")]));
+  flushAfterReply(state, env, [event("e-1")]);
+  // The reply would resolve here: nothing has been sent, and the row is committed with its alarm.
+  assert.equal(qa.sent.length + qb.sent.length, 0, "the reply does not wait for the send");
+  assert.equal((await rows(storage)).length, 1);
+  assert.ok((await storage.getAlarm()) !== null);
+  await settleAfterReply(state);
+  assert.deepEqual(qa.sent, ["e-1"]);
+  assert.deepEqual(qb.sent, ["e-1"]);
+  assert.equal((await rows(storage)).length, 0);
+  assert.equal(await storage.getAlarm(), null);
+});
+
+test("#4750: a flush that fails after the reply does not reject, leaves the row, and the alarm completes it", async () => {
+  const { env, qa, qb } = world();
+  const state = makeTestState("agent-3");
+  const storage = state.storage as InMemoryStorage;
+  await commitStored({}, storage, { total: 1 }, [], undefined, outboxStage(env, [event("e-1")]));
+  qa.state.fail = true;
+  qb.state.fail = true;
+  const originalError = console.error;
+  console.error = () => undefined;
+  try {
+    flushAfterReply(state, env, [event("e-1")]);
+    await settleAfterReply(state); // resolves, never rejects
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal((await rows(storage)).length, 1, "the row stays");
+  assert.ok((await storage.getAlarm()) !== null, "and so does the alarm");
+  // The queues are back; the alarm fires and completes what the cut-short flush left.
+  qa.state.fail = false;
+  qb.state.fail = false;
+  await agentAlarm(storage, env);
+  assert.deepEqual(qa.sent, ["e-1"]);
+  assert.deepEqual(qb.sent, ["e-1"]);
+  assert.equal((await rows(storage)).length, 0);
+  assert.equal(await storage.getAlarm(), null);
 });

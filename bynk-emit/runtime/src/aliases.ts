@@ -18,7 +18,7 @@ import { makeIntegrationPgliteBinding, makeIntegrationPostgres } from "./testing
 import { admitQueueBody, deliverEventMessage, eventQueueRoute, queueRoute, settleUnrouted } from "./queue_admit.ts";
 import { measureEvent } from "./queue_signing.ts";
 import { sendEvents, sendEventsAfterCommit } from "./event_send.ts";
-import { agentAlarm, commitOutbox, flushAgentOutbox, outboxStage, type OutboxStage } from "./outbox.ts";
+import { agentAlarm, commitOutbox, flushAfterReply, flushAgentOutbox, outboxStage, type OutboxStage } from "./outbox.ts";
 import { dmarcVerdictOf, handleEmail, type InboundMessage, type SenderIdentity } from "./email.ts";
 import { checkUnique, commitStored, committedSize, eraseStored, markErased, newErasure, moveRenamedEntries, noteClock, readStored, readsLazily, storeKey, then } from "./entries.ts";
 import { attachLazy } from "./lazy.ts";
@@ -108,6 +108,7 @@ export {
   commitOutbox as __bynkCommitOutbox,
   flushAgentOutbox as __bynkFlushOutbox,
   agentAlarm as __bynkAgentAlarm,
+  flushAfterReply as __bynkFlushAfterReply,
   eventEnvelopeOf as __eventEnvelopeOf,
   currentTraceId as __currentTraceId,
   enterTrace as __enterTrace,
