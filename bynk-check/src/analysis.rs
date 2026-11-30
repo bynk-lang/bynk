@@ -286,6 +286,10 @@ pub struct ContractDiff {
     /// of whether their shape changed in this round.
     pub locked_events: BTreeSet<String>,
     pub locked_agents: BTreeSet<String>,
+    /// #3688: the version the lock records for each locked event (its `@schema`) and agent class
+    /// (its state version), by key, changed or not.
+    pub event_versions: std::collections::BTreeMap<String, i64>,
+    pub agent_versions: std::collections::BTreeMap<String, i64>,
     /// Qualified context name → what it provides now.
     pub services: std::collections::BTreeMap<String, ProvidedContracts>,
 }
@@ -297,6 +301,8 @@ impl ContractDiff {
         self.lock = LockState::Read;
         self.locked_events = lock.event_keys().into_iter().collect();
         self.locked_agents = lock.agent_keys().into_iter().collect();
+        self.event_versions = lock.event_versions();
+        self.agent_versions = lock.agent_versions();
     }
 }
 

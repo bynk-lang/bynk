@@ -65,6 +65,7 @@ pub(crate) mod binding_hover;
 pub use bynk_check::agent_state;
 pub mod analytics_tooling;
 pub mod architecture;
+pub mod boundary_uses;
 pub mod call_outcome;
 pub mod capability_path;
 pub mod completion;
