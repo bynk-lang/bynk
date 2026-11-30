@@ -1,5 +1,6 @@
 use super::run::DeployFormat;
 use super::run::DeployOptions;
+use crate::cloudflare::CloudflareError;
 use crate::deploy::agent_move::agent_state_note;
 use crate::deploy::config::DurableObject;
 use crate::deploy::config::Resources;
@@ -1051,25 +1052,39 @@ impl<'a> Plan<'a> {
 
     /// #3494: [`Plan::checked_against`] the account, when
     /// `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` say which and allow
-    /// it to be read; a plan with nothing to create asks nothing. Without them
-    /// the plan is the ledger's, and a note says so. #3898 (3c): what the account's plan allows
+    /// it to be read; a plan with nothing to create, and no recorded event queue to confirm,
+    /// asks nothing. Without them the plan is the ledger's, and a note says so. #3898 (3c): what the account's plan allows
     /// for event delivery is noted here too ([`Plan::noting_free_plan_event_delivery`]).
     pub(crate) fn checked_against_account(self) -> Self {
+        self.checked_against_listings(
+            super::on_account::RestListings::from_env()
+                .as_ref()
+                .map(|l| l as &dyn super::on_account::Listings),
+        )
+    }
+
+    /// [`Plan::checked_against_account`] over `listings`, or the reason there are none (a test's
+    /// stand-in). #4751: a recorded event queue is listed too, so one deleted out of band reads
+    /// `create`; the unchecked note therefore names `reuse` as well as `create`.
+    pub(crate) fn checked_against_listings(
+        self,
+        listings: Result<&dyn super::on_account::Listings, &CloudflareError>,
+    ) -> Self {
         let this = self.noting_free_plan_event_delivery();
         let wanted = this.account_listings();
         if wanted.is_empty() {
             return this;
         }
-        match super::on_account::RestListings::from_env() {
+        match listings {
             Ok(listings) => {
-                let on = super::on_account::OnAccount::read(&wanted, &listings);
+                let on = super::on_account::OnAccount::read(&wanted, listings);
                 this.checked_against(&on)
             }
             Err(why) => {
                 let mut plan = this;
                 plan.account_notes.push(format!(
-                    "bynk: note: `create` is what `bynk.deploy.lock` records, not checked against \
-                     the account; {why}"
+                    "bynk: note: the plan's `create` and `reuse` lines are what \
+                     `bynk.deploy.lock` records, not checked against the account; {why}"
                 ));
                 plan
             }

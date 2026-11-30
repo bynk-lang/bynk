@@ -103,7 +103,7 @@ fn forget_as_user_queue(env: &mut Environment, queue: &str) -> bool {
 /// One event queue a context's subscriber consumes, or its dead-letter queue.
 #[derive(Debug, Serialize)]
 pub(crate) struct PlanEventQueue {
-    /// `create` when this project has not provisioned it (and, checked, the account lacks it),
+    /// `create` when this project has not provisioned it or (checked) the account lacks it,
     /// `reuse` otherwise. The step looks the queue up and makes it if missing either way.
     pub(crate) action: &'static str,
     /// The queue's account name in the plan's environment ([`qualify_event_queue`]).
@@ -193,7 +193,8 @@ impl ResourceKind for EventQueue {
 
     /// Event queues are queues to the account: one listing answers both kinds.
     fn listing(queue: &PlanEventQueue) -> Option<on_account::Listing> {
-        (queue.action == "create").then_some((KindId::Queue, None))
+        // #4751: a recorded queue is listed too, as the account may have lost it.
+        matches!(queue.action, "create" | "reuse").then_some((KindId::Queue, None))
     }
 
     fn checked_against(
@@ -202,7 +203,12 @@ impl ResourceKind for EventQueue {
         on: &on_account::OnAccount,
         _notes: &mut Vec<String>,
     ) {
-        queue.action = held_verb(queue.action, on.holds(KindId::Queue, None, &queue.queue));
+        let held = on.holds(KindId::Queue, None, &queue.queue);
+        queue.action = match (queue.action, held) {
+            // #4751: recorded, but deleted out of band: the push makes it again.
+            ("reuse", Some(false)) => "create",
+            (action, held) => held_verb(action, held),
+        };
     }
 
     /// An environment too long for an event queue's name is refused before anything is made.
@@ -591,6 +597,56 @@ mod tests {
 
     fn names(queues: &[&str]) -> Vec<String> {
         queues.iter().map(|q| q.to_string()).collect()
+    }
+
+    /// #4751: a queue the ledger records but the account lacks (deleted out of band) is
+    /// `create`, as the push makes it again; one the account holds stays `reuse`; an unread
+    /// listing leaves what the ledger says.
+    #[test]
+    fn a_recorded_event_queue_the_account_lacks_is_planned_as_create() {
+        struct Account(&'static [&'static str]);
+        impl on_account::Listings for Account {
+            fn names(
+                &self,
+                _kind: KindId,
+                _jurisdiction: Option<&str>,
+            ) -> Result<BTreeSet<String>, CloudflareError> {
+                Ok(self.0.iter().map(|n| n.to_string()).collect())
+            }
+        }
+        let line = |action| PlanEventQueue {
+            action,
+            queue: "bynk-ev-shop-onplaced-0123abcd".to_string(),
+            role: "event delivery",
+        };
+        let listed = |recorded: &'static str| {
+            let wanted = EventQueue::listing(&line(recorded)).expect("a recorded queue is listed");
+            BTreeSet::from([wanted])
+        };
+        let checked = |held: &'static [&'static str], action| {
+            let on = on_account::OnAccount::read(&listed(action), &Account(held));
+            let mut queue = line(action);
+            EventQueue::checked_against(&mut queue, "shop", &on, &mut Vec::new());
+            queue.action
+        };
+        assert_eq!(checked(&[], "reuse"), "create", "deleted out of band");
+        assert_eq!(
+            checked(&["bynk-ev-shop-onplaced-0123abcd"], "reuse"),
+            "reuse"
+        );
+        assert_eq!(
+            checked(&["bynk-ev-shop-onplaced-0123abcd"], "create"),
+            "reuse",
+            "unrecorded but held is adopted"
+        );
+        assert_eq!(checked(&[], "create"), "create");
+        let unread = on_account::OnAccount::default();
+        let mut queue = line("reuse");
+        EventQueue::checked_against(&mut queue, "shop", &unread, &mut Vec::new());
+        assert_eq!(
+            queue.action, "reuse",
+            "an unread listing keeps the ledger's word"
+        );
     }
 
     /// §7: an absent event queue is made with event delivery's 14-day retention, and one the
