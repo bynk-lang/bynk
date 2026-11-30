@@ -73,15 +73,20 @@ for that `eventId`. A second send of the same message logs `EventDelivery replay
 
 ## Clean up
 
-To remove a project's queues, delete in the order Cloudflare enforces. A bound event queue cannot
-be deleted while a Worker is bound to it (error `11005`), and a Worker that consumes a queue cannot be
-deleted while the queue exists, so:
+To remove a project's queues, delete in the order Cloudflare enforces. An event queue cannot be
+deleted while a Worker is bound to it as a producer (error `11005`), and a Worker that consumes a
+queue cannot be deleted while that queue exists, so:
 
 1. the **producer Workers**, which publish to the event queues;
 2. the **event queues** (`bynk-ev-…`);
 3. the **consumer Workers**, the subscribers;
 4. the **dead-letter queues** (`bynk-dl-…`);
 5. the **D1 databases**.
+
+A Worker that both publishes and subscribes belongs to both steps, and so does a pair of contexts that
+publish to each other: each is held by a queue the other still needs. Break the cycle by removing the
+consumer first (`wrangler queues consumer remove <queue> <script>`), which lets the Worker go as a
+producer; then delete the queue, then the Worker.
 
 On the account this was tried on, deleting an event queue did not remove its dead-letter queue, so
 delete each one by name and check the list.

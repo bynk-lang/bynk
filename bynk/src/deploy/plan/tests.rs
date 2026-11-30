@@ -4385,3 +4385,59 @@ fn retiring_the_stateless_fan_out_needs_no_confirmation() {
         &lock
     ));
 }
+
+/// #4751: a recorded event queue is asked of the account, so with no credentials the plan says its
+/// `reuse` lines are the ledger's word, not a check, naming `reuse` as well as `create`; with the
+/// account read, a queue it lacks is `create` and no unchecked note is printed.
+#[test]
+fn a_recorded_event_queue_is_checked_against_the_account_or_noted_unchecked() {
+    let queue = "bynk-ev-shop-onplaced-0123abcd";
+    let resources = project(vec![("shop", Resources::default().event_queues(&[queue]))]);
+    let mut lock = DeployLock::default();
+    lock.record::<crate::deploy::kind::EventQueue>("default", "shop", queue, queue.to_string());
+    let order = vec!["shop".to_string()];
+    let plan = || {
+        derive_plan(
+            &order,
+            &resources,
+            &lock,
+            &SecretSource::default(),
+            false,
+            "default",
+        )
+    };
+    let reuse = |plan: &Plan<'_>| plan.contexts[0].event_queues[0].action;
+    assert_eq!(reuse(&plan()), "reuse", "the ledger records it");
+
+    let why = crate::cloudflare::CloudflareError::from("no credentials".to_string());
+    let unchecked = plan().checked_against_listings(Err(&why));
+    assert_eq!(
+        reuse(&unchecked),
+        "reuse",
+        "unchecked, the ledger's word stands"
+    );
+    assert!(
+        unchecked
+            .account_notes()
+            .iter()
+            .any(|n| n.contains("`create` and `reuse` lines") && n.contains("no credentials")),
+        "{:?}",
+        unchecked.account_notes()
+    );
+
+    let lacking = Account {
+        names: Vec::new(),
+        asked: Default::default(),
+        failing: Vec::new(),
+    };
+    let checked = plan().checked_against_listings(Ok(&lacking));
+    assert_eq!(reuse(&checked), "create", "the account lacks it");
+    assert!(
+        !checked
+            .account_notes()
+            .iter()
+            .any(|n| n.contains("not checked")),
+        "{:?}",
+        checked.account_notes()
+    );
+}

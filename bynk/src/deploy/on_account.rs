@@ -6,7 +6,8 @@
 //! the deploy for KV (Cloudflare refuses a second namespace of one title). With
 //! `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, the plan asks the
 //! account, `--dry-run` included, for the kinds it would otherwise call
-//! `create`, and says `reuse` for a name it finds. Without them the plan stays
+//! `create`, and says `reuse` for a name it finds; a recorded event queue is asked too, and says
+//! `create` when the account no longer has it (#4751). Without them the plan stays
 //! ledger-only, as before, and says so once. A listing that fails is named in
 //! one note and leaves that kind ledger-only: the check never fails a deploy.
 //!
