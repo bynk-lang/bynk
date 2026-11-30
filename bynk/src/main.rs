@@ -196,6 +196,7 @@ fn run() -> ExitCode {
             profile,
             env,
             lock,
+            format,
         } => run_build_command(
             bynk_driver::BuildArgs {
                 input,
@@ -205,6 +206,7 @@ fn run() -> ExitCode {
                 emit,
                 profile,
                 environment: env,
+                format_json: matches!(format, Some(bynk::cli::DeployFormatArg::Json)),
             },
             lock.options(),
         ),
@@ -547,11 +549,26 @@ fn run_build_command(args: bynk_driver::BuildArgs, lock: bynk::fetch::FetchOptio
         return ExitCode::FAILURE;
     }
     let input = args.input.clone();
-    let code = bynk_driver::run_build("bynk", args);
-    match find_project_root(&input) {
-        Some(root) if code == ExitCode::SUCCESS => bynk::http_client::write_configured(&root),
-        _ => code,
+    let format_json = args.format_json;
+    let (code, built) = bynk_driver::run_build_resolved("bynk", args);
+    let Some(built) = built else {
+        return code;
+    };
+    let root = find_project_root(&input).unwrap_or(input);
+    bynk::http_client::write_configured(&root);
+    if format_json {
+        let report = bynk::bundle_size::build_report(
+            &bynk::probe::SystemToolbox,
+            &root,
+            &built.out,
+            built.workers,
+        );
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).expect("bundle report serialises")
+        );
     }
+    code
 }
 
 /// Prepare the project's dependencies and find its root, or say why not: the

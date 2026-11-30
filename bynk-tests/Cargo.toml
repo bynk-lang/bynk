@@ -33,9 +33,12 @@ bynk-emit.workspace = true
 clap.workspace = true
 # #3458: the corpus runs the `bynk.testing` support unit, which a release does not contain.
 bynk-std = { workspace = true, features = ["test-support"] }
+# `bynk build --format json` (bundle sizes) reads the build config and writes its report in `main.rs`, so
+# the `bynk-under-test` binary needs both; the corpus uses them too.
+bynk-project.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 # 1C.3b (#4040): `binding_model_corpus` reads the rendered configs generically.
 toml.workspace = true
 # `xtask::site_page` (the generated-page transform `wire_reference` uses).
@@ -52,4 +55,3 @@ bynk-ide.workspace = true
 bynk-testkit.workspace = true
 bynk-strip.workspace = true
 bynk-ts.workspace = true
-bynk-project.workspace = true

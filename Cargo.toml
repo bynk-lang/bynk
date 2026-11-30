@@ -126,6 +126,7 @@ which = "8"
 # #2240: `bynk.lock` checksums (packaging slice 2b) — the `bynk` CLI only;
 # the compile reads checksums and never hashes.
 sha2 = "0.11"
+miniz_oxide = "0.9"
 # #2004: `bynk deploy` mints the deployment's call secret.
 getrandom = "0.4"
 # State-migrations S4 (#2259 Decision B): `bynk migrate sweep` calls
