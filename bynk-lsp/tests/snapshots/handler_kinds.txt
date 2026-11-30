@@ -414,6 +414,8 @@
       "to": 1,
       "kind": "Return",
       "label": "Ack",
+      "head": "Ack",
+      "args": [],
       "range": {
         "start": {
           "line": 40,
