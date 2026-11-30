@@ -5,6 +5,13 @@
 
 | Probe | From | To | Version | PR | Reason |
 |---|---|---|---|---|---|
+| ts_writes | 487 | 514 | v0.865.0 | #4743 | the new listing renderers and site descriptions build CLI text with `format!`, which the line scanner counts as it counts every `format!` in the crate; none of it is TypeScript |
+| ts_writes | 487 | 514 | v0.856.2 | #4703 | the publisher's producer binding adds one `__QueueProducer` entry to the generated `Env` interface, written as a typed member by the existing binding table |
+| ts_writes | 487 | 514 | v0.856.0 | #4699 | `html"…"` lowers in a new emitter module that builds the fragment's TypeScript (a template literal with each hole written through its escape) with the same `TsExpr` nodes a template's function uses |
+| ts_writes | 487 | 514 | v0.854.2 | #4694 | the reserved `__bynkCheck` member is one more emitted member in the runtime's std output |
+| ts_writes | 487 | 514 | v0.848.0 | #4658 | the event-queue entry passes two string values the runtime compares, not TypeScript text: a subscriber's qualified name (`<context>.<service>`, the D11 claim's consumer) and its queue's environment-qualified prefix (`<queue>-`); and the event driver's name `__sysdrive_event_<svc>` has one home in `harness_names`, as its siblings do; identifiers and string literals are strings in `bynk-ts`, so there is no typed node to build them from (#3898) |
+| emit_abi_shapes | 118 | 119 | v0.841.0 | #4583 | the D1 binding imports `__bynkDecimalToString` from the runtime, because a `SqlValue.Numeric` binds as its canonical decimal text |
+| ts_writes | 487 | 514 | v0.834.1 | #4617 | the agent-move variants name each forward's entry and miss test (`__fwdN`, `__fwdMissN`, as the member table already names `__mN`) and head the receive and stub entries with a comment naming the moving context and its scripts; `TsStmt::comment` takes text and identifiers are strings, so there is no typed node to build them from (#3565) |
 | ts_writes | 486 | 487 | v0.806.0 | #4519 | the test double of `Ai` carries one text write, the `generateJson` member that `Ai.generateValue[T]` is lowered over, which is not an operation of `Ai` and so cannot be a stub clause (#4099) |
 | ts_writes | 486 | 487 | v0.800.0 | #4508 | `object_key` quotes a wire name that is not an identifier as a TypeScript string literal, with one `format!` for a control character's escape; the name is data from the declaration, not authored TypeScript text |
 | ts_writes | 481 | 486 | v0.792.0 | #4503 | `checked_callees` in bynk-driver builds a refusal message with `format!`, an error-message line the text-level scanner counts as a TypeScript write (the same one-site over-count the probe documents for struct-field labels); it writes no TypeScript (#4105) |
