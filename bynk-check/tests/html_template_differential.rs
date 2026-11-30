@@ -62,6 +62,12 @@ const CODE_OPEN: &[&str] = &[
     "<style media=\"print\">",
     "<svg><script>",
     "<svg><style>",
+    "<script/>",
+    "<style/>",
+    "<script href=\"a.js\">",
+    "<svg><script href=\"a.js\">",
+    "<svg><script src=\"a.js\">",
+    "<svg><script/>",
 ];
 
 /// The static text of inline code, in the shapes a parser treats with care.
@@ -77,6 +83,7 @@ const CODE_BODY: &[&str] = &[
     "a { color: red } b > c {}",
     "<b>not an element</b>",
     "&amp; &lt;",
+    "a &lt; b && c",
 ];
 
 /// The end tags of inline code.

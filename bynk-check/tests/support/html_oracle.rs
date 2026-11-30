@@ -365,6 +365,7 @@ fn fragment_ends_in_text(filled: &str, what: &str) -> Result<(), String> {
 /// names) and its own text, which is what a browser runs or applies.
 struct CodeElement {
     name: String,
+    html_ns: bool,
     attrs: Vec<(String, String)>,
     text: String,
 }
@@ -387,6 +388,7 @@ fn code_elements(handle: &Handle, out: &mut Vec<CodeElement>) {
             }
             out.push(CodeElement {
                 name: local,
+                html_ns: name.ns == html5ever::ns!(html),
                 attrs: attrs
                     .borrow()
                     .iter()
@@ -411,7 +413,9 @@ fn applies(e: &CodeElement) -> bool {
     if e.name == "style" {
         return true;
     }
-    if e.attrs.iter().any(|(n, _)| n == "src" || n == "href") {
+    // `src` loads an HTML script; `href` loads an SVG one, and is an unknown attribute in HTML.
+    let loads = if e.html_ns { "src" } else { "href" };
+    if e.attrs.iter().any(|(n, _)| n == loads) {
         return false;
     }
     match e.attrs.iter().find(|(n, _)| n == "type") {

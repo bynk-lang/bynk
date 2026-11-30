@@ -2843,17 +2843,17 @@ export function passThroughOwns(
 /** RFC 9110 §7.6.1: hop-by-hop response headers, never passed on. */
 const HOP_BY_HOP = ["connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"];
 
+/** #3927 (§12): the answers a pass-through route made itself (`Respond`), as opposed to forwarded. A
+ *  page of the service's own is given its `htmlCsp`, which a computed policy makes from its own pages;
+ *  a forwarded page is not one of them and is given `htmlCspForward`. */
+const ownAnswers = new WeakSet<Response>();
+
 /** D9: the response an `ANY` route's `PassThrough` becomes. A `Forward` passes the
  *  upstream's status, headers and body through, streamed, never buffered: no
  *  `ETag`, `304`, `HEAD` body, `Allow` or CORS is synthesised. Hop-by-hop headers,
  *  `proxy-authenticate`, `set-cookie` (slice 4 adds the opt-in) and the upstream's
  *  own `strict-transport-security` (the proxy's policy is stamped after) never
  *  pass. A `Respond` is an ordinary `HttpResult[()]` answer. */
-/** #3927 (§12): the answers a pass-through route made itself (`Respond`), as opposed to forwarded. A
- *  page of the service's own is given its `htmlCsp`, which a computed policy makes from its own pages;
- *  a forwarded page is not one of them and is given `htmlCspForward`. */
-const ownAnswers = new WeakSet<Response>();
-
 export function passThroughResponse(
   result:
     | { readonly tag: "Forward"; readonly response: ForwardedView }

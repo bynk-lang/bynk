@@ -567,6 +567,24 @@ impl<'a> Tok<'a> {
                 self.i += 1;
             }
             Unit::Char('<', _) => self.tag_open(),
+            Unit::Char(c @ ('&' | '\0'), _) if matches!(self.foreign.last(), Some((n, _)) if n == "script" || n == "style") =>
+            {
+                // SVG script and style text is read in the data state: a browser decodes character
+                // references there and reads a NUL as U+FFFD, so the text it runs would not be the text
+                // written, and the computed policy could not hash it (§12).
+                let what = if c == '&' { "a `&`" } else { "a NUL character" };
+                let element = self
+                    .foreign
+                    .last()
+                    .map(|(n, _)| n.clone())
+                    .unwrap_or_default();
+                self.refuse_at(
+                    self.i,
+                    Kind::Unsupported,
+                    format!("{what} cannot be in the text of `<{element}>` inside `<svg>`"),
+                );
+                self.i += 1;
+            }
             Unit::Char(c, _) => {
                 self.track_charref(c);
                 self.text.push(c);

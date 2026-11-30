@@ -42,14 +42,21 @@ fn is_ws(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\x0C' | '\r' | ' ')
 }
 
-/// Whether a `<script>` with these attributes has inline text a browser runs: no `src` (or SVG
-/// `href`), and a `type` that is absent, empty, a JavaScript MIME type, `module` or `importmap`.
-/// `speculationrules` and every other type is data to the page, and a browser does not run it.
-fn script_runs(attrs: &[(String, String)]) -> bool {
-    if attrs
-        .iter()
-        .any(|(n, _)| matches!(n.as_str(), "src" | "href" | "xlink:href"))
-    {
+/// Whether a `<script>` with these attributes has inline text a browser runs: no `src` in HTML (no
+/// `href` or `xlink:href` in SVG, where those load it; in HTML they are unknown attributes), and a `type`
+/// that is absent, empty, a JavaScript MIME type, `module` or `importmap`. Every other type is data to the
+/// page, so a browser does not run it; `speculationrules` is not hashed either, but it is not left out
+/// because it is harmless: a browser applies `script-src` to it, so under a computed policy it is blocked
+/// on purpose, and the `--unsafe-html` listing reports it.
+fn script_runs(attrs: &[(String, String)], foreign: bool) -> bool {
+    let loads = |n: &str| {
+        if foreign {
+            matches!(n, "href" | "xlink:href")
+        } else {
+            n == "src"
+        }
+    };
+    if attrs.iter().any(|(n, _)| loads(n)) {
         return false;
     }
     let Some((_, ty)) = attrs.iter().find(|(n, _)| n == "type") else {
@@ -76,6 +83,9 @@ struct Open {
 pub fn inline_code(tokens: &[Token]) -> InlineCode {
     let mut out = InlineCode::default();
     let mut open: Option<Open> = None;
+    // The elements open in SVG or MathML content, where a browser reads the self-closing flag; in HTML it
+    // ignores it on `<script>` and `<style>`, which is an open element all the same.
+    let mut foreign: Vec<String> = Vec::new();
     for token in tokens {
         match token {
             Token::StartTag {
@@ -83,8 +93,10 @@ pub fn inline_code(tokens: &[Token]) -> InlineCode {
                 attrs,
                 self_closing,
             } => match &mut open {
-                None if matches!(name.as_str(), "script" | "style") && !self_closing => {
-                    let keep = name == "style" || script_runs(attrs);
+                None if matches!(name.as_str(), "script" | "style")
+                    && (foreign.is_empty() || !self_closing) =>
+                {
+                    let keep = name == "style" || script_runs(attrs, !foreign.is_empty());
                     open = Some(Open {
                         name: name.clone(),
                         keep,
@@ -92,11 +104,19 @@ pub fn inline_code(tokens: &[Token]) -> InlineCode {
                         text: String::new(),
                     });
                 }
+                None if foreign.is_empty() && matches!(name.as_str(), "svg" | "math") => {
+                    if !self_closing {
+                        foreign.push(name.clone());
+                    }
+                }
+                None if !foreign.is_empty() && !self_closing => foreign.push(name.clone()),
                 Some(o) if !self_closing => o.depth += 1,
                 _ => {}
             },
             Token::EndTag(name) => {
-                if let Some(o) = &mut open {
+                if open.is_none() {
+                    foreign.pop();
+                } else if let Some(o) = &mut open {
                     if o.depth > 0 {
                         o.depth -= 1;
                     } else if *name == o.name {
@@ -173,6 +193,53 @@ mod tests {
     fn a_fragment_is_read_the_same() {
         let a = analyse_fragment("<style>b{}</style>");
         assert_eq!(inline_code(&a.analysis.tokens).styles, vec!["b{}"]);
+    }
+
+    #[test]
+    fn html_ignores_the_self_closing_flag_on_script_and_style() {
+        let c = of("<script/>run()</script><style/>p{}</style>");
+        assert_eq!(c.scripts, vec!["run()"]);
+        assert_eq!(c.styles, vec!["p{}"]);
+        // In SVG the flag means no content, so there is nothing to read.
+        let c = of("<svg><script/><style/></svg><script>after()</script>");
+        assert_eq!(c.scripts, vec!["after()"]);
+        assert!(c.styles.is_empty());
+    }
+
+    #[test]
+    fn href_loads_a_script_only_in_svg() {
+        assert_eq!(
+            of("<script href=\"x\">run()</script>").scripts,
+            vec!["run()"]
+        );
+        assert!(of("<script src=\"x\">run()</script>").scripts.is_empty());
+        assert!(
+            of("<svg><script href=\"x\">run()</script></svg>")
+                .scripts
+                .is_empty()
+        );
+        assert_eq!(
+            of("<svg><script src=\"x\">run()</script></svg>").scripts,
+            vec!["run()"]
+        );
+    }
+
+    #[test]
+    fn a_reference_or_nul_in_svg_script_or_style_text_is_refused() {
+        for text in [
+            "<svg><script>if (a &lt; b) go();</script></svg>",
+            "<svg><style>a &amp; b {}</style></svg>",
+            "<svg><script>a\0b</script></svg>",
+        ] {
+            assert!(analyse_template(text).analysis.holes().is_err(), "{text}");
+        }
+        // Outside script and style, SVG text is as it was.
+        assert!(
+            analyse_template("<svg><text>a &lt; b</text></svg>")
+                .analysis
+                .holes()
+                .is_ok()
+        );
     }
 
     #[test]
