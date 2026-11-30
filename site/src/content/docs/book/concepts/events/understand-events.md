@@ -549,7 +549,7 @@ handler on every target too — deliver-and-filter, not a routing difference:
 |---|---|
 | **Cloudflare Workers** | Each `from Events(E)` service has its own compiler-owned event queue, and its Worker consumes it. The emitting handler sends each event to every subscriber's queue as a signed message (one per event and subscriber); the subscriber's Worker verifies the signature, claims the `eventId`, runs the handler, and retries a handler that faults, then dead-letters it. One subscriber's failure does not affect its siblings, which have queues of their own. |
 | **Delivery guarantee (Workers), service emitters** | **At least once, from completion.** A service handler that completes has sent every emission to every subscriber's queue; a handler that faults sends nothing. A send that fails is retried twice (after 100 ms and 400 ms) and then faults the handler with `EventSendFailed`. A subscriber's handler runs once per `eventId`: a repeat delivery is skipped. |
-| **Delivery guarantee (Workers), agent emitters** | **Still at most once**, until the agent's outbox lands. An agent sends after its state commits; a send that fails after the commit is logged (`EventSend failed after commit`) and not retried, so the emission is lost. |
+| **Delivery guarantee (Workers), agent emitters** | **At least once, from the commit.** An agent handler that writes its state writes each emission to the agent's **outbox** in the same storage transaction as the state, so a committed emission survives a crash or a failed send; the agent flushes the outbox to the subscribers' queues after the commit, and the Durable Object's alarm flushes what that did not. A handler that emits without writing state writes its outbox rows in a transaction of their own just before the flush. Two cases stay **at most once** for now: an emission from a handler that erases the agent (`self.erase()`, which also discards any outbox rows still pending from earlier handlers, with the alarm that would have retried them), and one from a `from websocket` handler of an agent ([#4732](https://github.com/bynk-lang/bynk/issues/4732)). A send that fails there is logged (`EventSend failed after commit`) and not retried. |
 | **Order (Workers)** | **Best effort.** Each event is its own message, and the queue does not promise order across messages, so a subscriber that needs a total order carries its own sequence number in the payload. |
 | **Publisher wait (Workers)** | The emitting handler waits only for the hand-off to the queues, never for a subscriber to run. Code that relied on a subscriber's side effects being visible when the publisher returned no longer can. |
 | **Size (Workers, Bundle)** | An event over about 127 KB as a queue message (127,000 bytes of the signed message) faults the emitting handler with `EventTooLarge` **before** it commits, on every target. Within a quarter of the limit, `EventNearLimit` is logged once per event type. |
@@ -564,7 +564,7 @@ waits in a queue only as long as its retention (14 days on Workers Paid, 24 hour
 on Free) and is then deleted; deploy the subscribers first, or the whole project.
 
 What events do **not** give you: a durable log to replay from, a guarantee that
-an agent's emission survives a failed send (until the outbox), or ordering
+an agent's emission from the two cases above surviving a failed send, or ordering
 across messages. A subscriber that needs a total order must carry its own
 sequence number in the event payload.
 

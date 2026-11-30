@@ -8,6 +8,7 @@ import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { __bynkMeasureEvent } from "../../__bynk_runtime/queue_signing.js";
 import { __bynkSendEventsAfterCommit } from "../../__bynk_runtime/event_send.js";
+import { type __OutboxStage, __bynkOutboxStage, __bynkFlushOutbox, __bynkAgentAlarm } from "../../__bynk_runtime/outbox.js";
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult } from "../../__bynk_runtime/agent.js";
 
 export interface Bumped {
@@ -58,8 +59,8 @@ export class Ledger {
     return __merged;
   }
 
-  private async commitState(s: LedgerState): globalThis.Promise<void> {
-    await __commitStored(this, this.state.storage, __encodeLedgerState(s), __entryFieldsOfLedger, s);
+  private async commitState(s: LedgerState, __outbox?: __OutboxStage): globalThis.Promise<void> {
+    await __commitStored(this, this.state.storage, __encodeLedgerState(s), __entryFieldsOfLedger, s, __outbox);
   }
 
   async bump(amount: number, deps: { __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => globalThis.Promise<void> }): globalThis.Promise<number> {
@@ -73,8 +74,10 @@ export class Ledger {
       })();
       return next;
     })();
-    await this.commitState(__state);
-    if (__events.length > 0) { await deps.__eventsDispatch(__events); }
+    await this.commitState(__state, __bynkOutboxStage(this.__env, __events));
+    if (__events.length > 0) {
+      await __bynkFlushOutbox(this.state.storage, this.__env, __events);
+    }
     return __result;
   }
 
@@ -89,6 +92,10 @@ export class Ledger {
       return new globalThis.Response(globalThis.JSON.stringify(__encodeAgentResult(__LedgerWire, methodName, result)), { headers: { "content-type": "application/json" } });
     }
     return new globalThis.Response("Not Found", { status: 404 });
+  }
+
+  async alarm(): globalThis.Promise<void> {
+    await __bynkAgentAlarm(this.state.storage, this.__env);
   }
 }
 

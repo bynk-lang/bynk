@@ -240,3 +240,105 @@ async function settleAlarm(storage: OutboxStorage, remaining: number, now: numbe
   const delay = Math.min(OUTBOX_ALARM_MAX_DELAY_MS, Math.max(OUTBOX_ALARM_DELAY_MS, Math.floor(waited / 2)));
   await storage.setAlarm(now + delay);
 }
+
+// ---- The agent's side of the outbox: a handler's emissions for its commit, and the flush after it.
+
+/** What a handler hands to its commit: the Worker's `env` (the routing table) and the buffered emissions. */
+export interface OutboxStage {
+  readonly env: unknown;
+  readonly events: readonly SendableEvent[];
+}
+
+/**
+ * The handler's emissions, passed to `commitState` and from it to `commitStored`, whose transaction
+ * writes their rows. It is an argument, never state kept on the instance, so a commit that throws
+ * before it reaches the write leaves nothing behind for the next commit to write.
+ */
+export function outboxStage(env: unknown, events: readonly SendableEvent[]): OutboxStage {
+  return { env, events };
+}
+
+/** What `commitStored` runs inside its transaction, or nothing for a commit that carries no emissions. */
+export function outboxWriter(stage: OutboxStage | undefined): ((txn: DurableObjectTransaction) => Promise<void>) | undefined {
+  if (stage === undefined) return undefined;
+  return async (txn) => {
+    await writeOutbox(txn, stage.env, stage.events);
+  };
+}
+
+/**
+ * A handler that emits but writes no state: its rows go in a transaction of their own, before the
+ * flush. There is no earlier commit of its own to be atomic with; a handler that commits state
+ * through `commitStored` has its rows in that transaction instead.
+ */
+export async function commitOutbox(storage: DurableObjectStorage, env: unknown, events: readonly SendableEvent[]): Promise<void> {
+  if (events.length === 0) return;
+  await storage.transaction((txn) => writeOutbox(txn, env, events));
+}
+
+/**
+ * The flush an agent's handler runs after its commit. With `events` it sends only the rows that handler
+ * just committed (the keys are known), so a backlog behind a down queue is not re-sent, and waited
+ * for, by every emitting request: older rows are left to the alarm, which backs off. Without `events`
+ * it is the full sweep the alarm runs.
+ */
+export async function flushAgentOutbox(storage: DurableObjectStorage, env: unknown, events?: readonly SendableEvent[]): Promise<FlushResult> {
+  if (events === undefined) return flushOutbox(storage as OutboxStorage, env);
+  return flushRows(storage as OutboxStorage, env, events);
+}
+
+/** Send the rows of `events` only; the alarm stays while any row is left, and goes when the outbox is empty. */
+async function flushRows(storage: OutboxStorage, env: unknown, events: readonly SendableEvent[]): Promise<FlushResult> {
+  const report = (message: string, detail: unknown): void => {
+    try {
+      globalThis.console.error(message, detail);
+    } catch {
+      // Reporting must not break the promise that a flush never throws.
+    }
+  };
+  let delivered = 0;
+  let remaining = 0;
+  try {
+    const keyed = events.filter((event) => routesOf(env, event).length > 0).map((event) => ({ event, key: outboxKey(event) }));
+    for (let i = 0; i < keyed.length; i += STORAGE_BATCH_LIMIT) {
+      const slice = keyed.slice(i, i + STORAGE_BATCH_LIMIT);
+      const stored = await storage.get<unknown>(slice.map((k) => k.key));
+      const pass: Array<{ key: string; event: SendableEvent; sent: readonly string[] }> = [];
+      for (const { key } of slice) {
+        const row = readOutboxRow(stored.get(key));
+        // A row already gone was delivered by the alarm's flush; one this runtime cannot read stays.
+        if (row !== undefined) pass.push({ key, ...row });
+        else if (stored.has(key)) remaining += 1;
+      }
+      if (pass.length === 0) continue;
+      const sentOf = new Map(pass.map((r) => [r.event, new Set(r.sent)]));
+      const { reached, failures } = await deliverEvents(env, pass.map((r) => r.event), {
+        alreadySent: (event, binding) => sentOf.get(event)?.has(binding) === true,
+      });
+      for (const r of pass) {
+        const sent = new Set([...r.sent, ...(reached.get(r.event) ?? [])]);
+        const complete = routesOf(env, r.event).every((route) => sent.has(route.binding));
+        if ((await settleRow(storage, r.key, complete, [...sent])) && complete) delivered += 1;
+        if (!complete) remaining += 1;
+      }
+      if (failures.length > 0) report("EventSend outbox flush incomplete", { errors: failures.map(String) });
+    }
+    // The alarm the commit set stays for a row left behind (or for older rows); it goes only with the last row.
+    if (remaining === 0 && (await storage.list({ prefix: OUTBOX_PREFIX, limit: 1 })).size === 0) await storage.deleteAlarm();
+  } catch (e) {
+    report("EventSend outbox flush failed", String(e));
+    remaining = Math.max(remaining, 1);
+  }
+  return { skipped: false, delivered, remaining };
+}
+
+/**
+ * An agent's Durable Object `alarm()`. The outbox owns the object's single alarm: `settleAlarm` deletes
+ * it when the outbox is empty and moves it while rows remain. A later feature that schedules an agent's
+ * own alarm (the agent alarms track, #3990) must share that one alarm, through a scheduler that
+ * dispatches here for the outbox's due time and elsewhere for its own, so one never cancels the other.
+ * Every emitted `alarm()` calls this function, the one place such a scheduler hooks in.
+ */
+export async function agentAlarm(storage: DurableObjectStorage, env: unknown): Promise<void> {
+  await flushAgentOutbox(storage, env);
+}

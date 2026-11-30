@@ -522,14 +522,21 @@ pub(super) fn emit_agent_load_commit_state(
                     // Cache reaping (#3189): the state object the handler's `Cache` ops
                     // noted their clock against.
                     bynk_ts::TsExpr::Ident("s".to_string()),
-                ],
+                ]
+                .into_iter()
+                .chain(
+                    super::agent_dispatch::agent_has_outbox(a, commons, ctx)
+                        .then(|| bynk_ts::TsExpr::Ident("__outbox".to_string())),
+                )
+                .collect(),
             })),
             None,
         ));
         stmts
     };
+    let outbox = super::agent_dispatch::agent_has_outbox(a, commons, ctx);
     let (commit_state_body, commit_state_params) =
-        commit_state_params(commit_state_body, &state_ty, ctx, fields_const);
+        commit_state_params(commit_state_body, &state_ty, ctx, fields_const, outbox);
     let commit_state_method = bynk_ts::TsClassMethod::new(
         "commitState",
         true,
@@ -583,11 +590,19 @@ fn commit_state_params(
     state_ty: &str,
     ctx: &EmitProjectCtx,
     fields_const: &str,
+    outbox: bool,
 ) -> (Vec<bynk_ts::TsStmt>, Vec<bynk_ts::TsParam>) {
     let mut params = vec![bynk_ts::TsParam::new(
         "s".to_string(),
         Some(bynk_ts::TsType::named(state_ty.to_string())),
     )];
+    if outbox {
+        // #3898 slice 5b: the emissions of the handler committing, written in the commit's transaction.
+        params.push(bynk_ts::TsParam::optional(
+            "__outbox".to_string(),
+            Some(bynk_ts::TsType::named("__OutboxStage")),
+        ));
+    }
     if !ctx.inspect_agents {
         return (body, params);
     }
