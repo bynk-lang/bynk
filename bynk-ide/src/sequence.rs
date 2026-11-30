@@ -28,6 +28,14 @@
 //! Model-diagrams slice 3 names the callee instead ([`Message::callee`]), so a
 //! client can open the callee's own diagram (a UML `ref`).
 //!
+//! #3791: the closure of an effectful `List`/`Query` traversal (`foldEff`, `forEach`, `traverse`
+//! and the `par…` forms) runs once per element, and each lifeline call in it is a subrequest, so a
+//! handler's subrequest count grows with its data. The walk descends into such a closure written at
+//! the call, inside an [`AltKind::Loop`] block, and marks each message with a [`Repetition`] (the
+//! innermost traversal, when they nest). It is syntactic and conservative: the count is never
+//! bounded, a traversal given a function by name has no body to see, and a call inside a
+//! self-recursive helper is not marked because helper bodies are not walked (#4768).
+//!
 //! Model-diagrams slice 3 (ADR 0858): the model is complete. Nesting is
 //! walked to [`MAX_BLOCK_DEPTH`], a safety cap far beyond real code, and each
 //! block carries its [`AltBlock::depth`]; how much to show is the client's
@@ -155,6 +163,39 @@ pub struct Message {
     /// `Call` or `Send` to an agent or a consumed context — what a client
     /// needs to open the callee's own diagram. `None` for every other message.
     pub callee: Option<Callee>,
+    /// #3791: set when the call sits inside an effectful traversal's closure,
+    /// so it may run once per element: the traversal that repeats it (the
+    /// innermost, when they nest). `None` for a call that runs once.
+    pub repeated: Option<Repetition>,
+}
+
+/// Why a message may run many times (#3791): which traversal repeats it, over
+/// what, and where that traversal is. Syntactic and conservative (ADR 0156's
+/// tooling-only scope): the model does not bound the count, so a client says
+/// "may make one subrequest per item of `targets()`", never how many.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Repetition {
+    pub kind: RepeatKind,
+    /// The traversed collection as written (`targets()`).
+    pub over: String,
+    /// The whole traversal call (`targets().forEach(…)`).
+    pub span: Span,
+}
+
+/// How a traversal repeats its closure. `Recursion` (a self-recursive helper)
+/// is part of the wire contract but not emitted yet: the model does not walk
+/// helper bodies (#4768).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepeatKind {
+    /// `foldEff`: the step runs once per element, threading an accumulator.
+    Fold,
+    /// `traverse`, `traverseAll`, `traverseTry` and the `par…` forms: the
+    /// closure runs once per element and the results are collected.
+    Map,
+    /// A self-recursive helper. Not emitted (#4768).
+    Recursion,
+    /// `forEach`, `parForEach`: the closure runs once per element for its effect.
+    Loop,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -221,6 +262,10 @@ pub enum AltKind {
     /// early return when the operand is `None` or `Err`, labelled by the
     /// operand (`stored?`); the walk carries on after it, as the code does.
     Break,
+    /// #3791: an effectful traversal (`foldEff`, `forEach`, `traverse` …) — UML
+    /// `loop`. Its one branch holds the closure's calls, which each carry a
+    /// [`Message::repeated`] naming the traversal.
+    Loop,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -266,6 +311,21 @@ enum Arrow {
     Awaited,
     /// `expr.detach()` — fire-and-forget; a Send only.
     FireAndForget,
+}
+
+/// #3791: how the effectful traversal spelt `method` repeats its closure, or `None` for any other
+/// method. By spelling, as everything in this walk is (it has no types); the spellings are
+/// `bynk_check::kernel_op`'s, which a test pins.
+fn traversal_kind(method: &str) -> Option<RepeatKind> {
+    match method {
+        "foldEff" => Some(RepeatKind::Fold),
+        "forEach" | "parForEach" | "parForEachWith" => Some(RepeatKind::Loop),
+        "traverse" | "traverseAll" | "traverseTry" | "parTraverse" | "parTraverseAll"
+        | "parTraverseTry" | "parTraverseWith" | "parTraverseAllWith" | "parTraverseTryWith" => {
+            Some(RepeatKind::Map)
+        }
+        _ => None,
+    }
 }
 
 const ENTRY_ID: u32 = 0;
@@ -477,6 +537,7 @@ impl<'a> Builder<'a> {
             span: handler_span,
             block: None,
             callee: None,
+            repeated: None,
         });
     }
 
@@ -502,6 +563,7 @@ impl<'a> Builder<'a> {
             span,
             block: current_block.map(|c| c.id),
             callee: None,
+            repeated: None,
         });
     }
 
@@ -658,6 +720,14 @@ impl<'a> Builder<'a> {
                 // handler's last expression, `Ok(a) => items.put(a, n)`). Its
                 // value is `()`, so it is not also a reply.
                 if self.emit_store_op(inner, current_block) {
+                    return;
+                }
+                // #3791: an effectful traversal's closure runs once per element, so its
+                // calls are walked, inside a `loop` block.
+                // As a handler's last expression it is the handler's own effect, so it counts
+                // without a `do`.
+                if (arrow.is_some() || ret) && self.walk_traversal(inner, current_block, depth) {
+                    self.maybe_reply(inner, current_block, ret);
                     return;
                 }
                 if let Some(arrow) = arrow {
@@ -941,6 +1011,90 @@ impl<'a> Builder<'a> {
         self.blocks[id as usize].branches = branches;
     }
 
+    /// #3791: `xs.forEach(f)`, `xs.foldEff(init, step)`, `xs.traverse(f)` and the other effectful
+    /// traversals of a `List` or `Query` run their closure once per element, and each call in it is
+    /// a subrequest, so a handler's subrequest count grows with its data. The walk descends into
+    /// the closure, inside a [`AltKind::Loop`] block, and marks each message it emits with the
+    /// traversal that repeats it. Returns whether `expr` was such a traversal with a closure to
+    /// walk; a traversal given a function by name has no body to see, and is drawn as any call.
+    fn walk_traversal(&mut self, expr: &Expr, current_block: Option<BlockCtx>, depth: u32) -> bool {
+        let ExprKind::MethodCall {
+            receiver,
+            method,
+            args,
+            ..
+        } = &expr.kind
+        else {
+            return false;
+        };
+        let Some(kind) = traversal_kind(&method.name) else {
+            return false;
+        };
+        let Some(lambda) = args.iter().find_map(|a| match &peel_paren(a).kind {
+            ExprKind::Lambda(l) => Some(l),
+            _ => None,
+        }) else {
+            return false;
+        };
+        if depth >= MAX_BLOCK_DEPTH {
+            self.push_collapsed(expr.span, current_block, depth);
+            return true;
+        }
+        let over = bynk_fmt::expr_to_string(receiver);
+        let repetition = Repetition {
+            kind,
+            over: over.clone(),
+            span: expr.span,
+        };
+        let id = self.blocks.len() as u32;
+        self.blocks.push(AltBlock {
+            id,
+            kind: AltKind::Loop,
+            branches: Vec::new(),
+            span: expr.span,
+            parent: current_block.map(|c| c.id),
+            parent_branch: current_block.map(|c| c.branch),
+            depth,
+        });
+        let start = self.messages.len();
+        let scope = self.bound.len();
+        self.bound
+            .extend(lambda.params.iter().map(|p| p.name.name.clone()));
+        self.walk_closure_body(&lambda.body, Some(BlockCtx { id, branch: 0 }), depth + 1);
+        self.bound.truncate(scope);
+        for m in &mut self.messages[start..] {
+            // An inner traversal marked its own messages first: the innermost wins.
+            m.repeated.get_or_insert_with(|| repetition.clone());
+        }
+        self.blocks[id as usize].branches = vec![Branch {
+            label: match kind {
+                RepeatKind::Fold => format!("fold over {over}"),
+                _ => format!("each of {over}"),
+            },
+            message_ids: (start..self.messages.len()).collect(),
+            reply: None,
+            span: lambda.span,
+        }];
+        true
+    }
+
+    /// A traversal closure's body. Its value is the effect the traversal runs for each element, so
+    /// a body that is a call is awaited, as under `do`; a block's own `<-` and `do` statements
+    /// are walked as in a handler.
+    fn walk_closure_body(&mut self, body: &Expr, current_block: Option<BlockCtx>, depth: u32) {
+        match &peel_paren(body).kind {
+            ExprKind::Block(b) => {
+                let scope = self.bound.len();
+                for stmt in &b.statements {
+                    self.walk_stmt(stmt, current_block, depth);
+                }
+                self.walk_value(&b.tail, current_block, depth, Some(Arrow::Awaited), false);
+                self.bound.truncate(scope);
+            }
+            _ => self.walk_value(body, current_block, depth, Some(Arrow::Awaited), false),
+        }
+    }
+
     /// #2194: a `:=` in an agent handler is a state write. The checker only
     /// admits `:=` against a `store Cell` (`bynk.cell.invalid_target`), so the
     /// target needs no resolution here.
@@ -992,6 +1146,7 @@ impl<'a> Builder<'a> {
             span,
             block: current_block.map(|c| c.id),
             callee: None,
+            repeated: None,
         });
     }
 
@@ -1071,6 +1226,7 @@ impl<'a> Builder<'a> {
                     span: expr.span,
                     block,
                     callee,
+                    repeated: None,
                 });
             }
             Arrow::Awaited => {
@@ -1084,6 +1240,7 @@ impl<'a> Builder<'a> {
                     span: expr.span,
                     block,
                     callee,
+                    repeated: None,
                 });
                 self.messages.push(Message {
                     from: target,
@@ -1095,6 +1252,7 @@ impl<'a> Builder<'a> {
                     span: expr.span,
                     block,
                     callee: None,
+                    repeated: None,
                 });
             }
         }
@@ -2624,6 +2782,249 @@ service api {
         assert_eq!(
             (last.kind, last.depth),
             (AltKind::Collapsed, MAX_BLOCK_DEPTH)
+        );
+    }
+
+    // -- #3791: calls inside an effectful traversal's closure run once per element.
+    const LOOPS_SRC: &str = r#"context loops
+
+consumes bynk { Clock, Logger }
+
+fn notify(n: Int) -> Effect[()] {
+  Effect.pure(())
+}
+
+service each {
+  on call(ns: List[Int]) -> Effect[()] given Logger {
+    do Logger.info("start")
+    do ns.forEach((n) => Logger.info("item"))
+    do Logger.info("done")
+    Effect.pure(())
+  }
+}
+
+service folded {
+  on call(ns: List[Int]) -> Effect[Int] given Clock {
+    let total <- ns.foldEff(0, (acc, n) => {
+      let at <- Clock.now()
+      Effect.pure(acc + n)
+    })
+    total
+  }
+}
+
+service mapped {
+  on call(names: List[String]) -> Effect[List[Instant]] given Clock {
+    let stamped <- names.traverse((name) => Clock.now())
+    stamped
+  }
+}
+
+service nested {
+  on call(rows: List[List[Int]]) -> Effect[()] given Logger {
+    do rows.forEach((row) => row.forEach((n) => Logger.info("cell")))
+    Effect.pure(())
+  }
+}
+
+service byName {
+  on call(ns: List[Int]) -> Effect[()] {
+    do ns.forEach(notify)
+    Effect.pure(())
+  }
+}
+"#;
+
+    fn loops_model(test: &str, service: &str) -> SequenceModel {
+        let root = setup_project(test, &[("loops.bynk", LOOPS_SRC)]);
+        let diag = crate::testkit::diagnose_project(&root);
+        let info = diag
+            .sequence_info
+            .get("loops")
+            .cloned()
+            .expect("sequence_info entry for loops");
+        let ctx = parse_context(LOOPS_SRC);
+        let svc = find_service(&ctx, service);
+        sequence_model(
+            &svc.handlers[0],
+            HandlerOwner::Service(service),
+            &svc.default_given,
+            svc.default_by.as_ref(),
+            Some(&info),
+        )
+    }
+
+    fn calls(model: &SequenceModel) -> Vec<&Message> {
+        model
+            .messages
+            .iter()
+            .filter(|m| m.kind == MessageKind::Call)
+            .collect()
+    }
+
+    /// A call inside `forEach` is marked, inside a `loop` block; a call beside it is not.
+    #[test]
+    fn a_call_in_a_for_each_closure_is_repeated_inside_a_loop_block() {
+        let model = loops_model("loops-each", "each");
+        let calls = calls(&model);
+        assert_eq!(calls.len(), 3, "start, the one in the closure, done");
+        assert!(calls[0].repeated.is_none() && calls[0].block.is_none());
+        assert!(calls[2].repeated.is_none() && calls[2].block.is_none());
+        let repeated = calls[1].repeated.as_ref().expect("marked");
+        assert_eq!(repeated.kind, RepeatKind::Loop);
+        assert_eq!(repeated.over, "ns");
+        // The traversal call, not just the closure.
+        let text = LOOPS_SRC;
+        assert!(
+            text[repeated.span.start..repeated.span.end].starts_with("ns.forEach("),
+            "{:?}",
+            &text[repeated.span.start..repeated.span.end]
+        );
+        let block = &model.blocks[calls[1].block.expect("in a block") as usize];
+        assert_eq!(block.kind, AltKind::Loop);
+        assert_eq!(block.branches.len(), 1);
+        assert_eq!(block.branches[0].label, "each of ns");
+        // The call and its return are both in the loop.
+        assert_eq!(block.branches[0].message_ids.len(), 2);
+        assert!(
+            model.messages[block.branches[0].message_ids[1]]
+                .repeated
+                .is_some(),
+            "the return is repeated too"
+        );
+    }
+
+    /// `foldEff` is a fold, its block body's `<-` calls are walked, and the label says so.
+    #[test]
+    fn a_call_in_a_fold_eff_step_is_a_fold() {
+        let model = loops_model("loops-fold", "folded");
+        let call = calls(&model)[0].clone();
+        let repeated = call.repeated.as_ref().expect("marked");
+        assert_eq!(repeated.kind, RepeatKind::Fold);
+        assert_eq!(repeated.over, "ns");
+        let block = &model.blocks[call.block.expect("in a block") as usize];
+        assert_eq!(block.kind, AltKind::Loop);
+        assert_eq!(block.branches[0].label, "fold over ns");
+    }
+
+    /// `traverse` is a map, and an expression body is the awaited effect.
+    #[test]
+    fn a_call_in_a_traverse_closure_is_a_map() {
+        let model = loops_model("loops-map", "mapped");
+        let call = calls(&model)[0].clone();
+        assert_eq!(
+            call.repeated.as_ref().expect("marked").kind,
+            RepeatKind::Map
+        );
+        assert_eq!(call.repeated.as_ref().unwrap().over, "names");
+    }
+
+    /// Traversals nest: the innermost marks the call, and its block sits in the outer's.
+    #[test]
+    fn nested_traversals_nest_their_loop_blocks_and_the_innermost_marks() {
+        let model = loops_model("loops-nested", "nested");
+        let call = calls(&model)[0].clone();
+        assert_eq!(call.repeated.as_ref().expect("marked").over, "row");
+        assert_eq!(model.blocks.len(), 2);
+        assert!(model.blocks.iter().all(|b| b.kind == AltKind::Loop));
+        let inner = &model.blocks[call.block.unwrap() as usize];
+        assert_eq!(inner.depth, 1);
+        let outer = &model.blocks[inner.parent.expect("nested") as usize];
+        assert_eq!(outer.depth, 0);
+        assert_eq!(outer.branches[0].label, "each of rows");
+        assert_eq!(inner.parent_branch, Some(0));
+    }
+
+    /// A traversal given a function by name has no closure to see: no block, no marker.
+    #[test]
+    fn a_traversal_given_a_function_by_name_is_not_a_loop() {
+        let model = loops_model("loops-byname", "byName");
+        assert!(model.blocks.is_empty());
+        assert!(model.messages.iter().all(|m| m.repeated.is_none()));
+    }
+
+    /// The spellings the walk matches are the kernel's own: every effectful traversal of a `List`
+    /// or `Query` is one of them, so a new operation cannot be missed silently.
+    #[test]
+    fn every_effectful_list_traversal_is_a_known_repetition() {
+        use bynk_check::kernel_op::ListOp;
+        let effectful = [
+            ListOp::FoldEff,
+            ListOp::ForEach,
+            ListOp::ParForEach,
+            ListOp::ParForEachWith,
+            ListOp::Traverse,
+            ListOp::TraverseAll,
+            ListOp::TraverseTry,
+            ListOp::ParTraverse,
+            ListOp::ParTraverseAll,
+            ListOp::ParTraverseTry,
+            ListOp::ParTraverseWith,
+            ListOp::ParTraverseAllWith,
+            ListOp::ParTraverseTryWith,
+        ];
+        for op in effectful {
+            assert!(
+                ListOp::from_name(op.name()).is_some() && traversal_kind(op.name()).is_some(),
+                "{}",
+                op.name()
+            );
+        }
+        // And nothing else a `List` has takes an effectful closure: the signature says so.
+        for m in ListOp::TABLE {
+            let takes_effect = m.signature.contains("-> Effect[");
+            assert_eq!(
+                takes_effect,
+                traversal_kind(m.name).is_some(),
+                "`{}`: {}",
+                m.name,
+                m.signature
+            );
+        }
+    }
+
+    /// A traversal as an agent handler's last expression (no `do`) is walked, and a store write
+    /// in its closure is a state write repeated per element.
+    #[test]
+    fn a_tail_traversal_and_a_store_write_in_its_closure_are_repeated() {
+        const BULK_SRC: &str = r#"context bulk
+
+type Order = { id: String, total: Int }
+
+agent Orders {
+  key shopId: String
+  store orders: Map[String, Order]
+
+  on call bulkAdd(items: List[Order]) -> Effect[()] {
+    items.forEach((o: Order) => orders.put(o.id, o))
+  }
+}
+"#;
+        let root = setup_project("bulk", &[("bulk.bynk", BULK_SRC)]);
+        let diag = crate::testkit::diagnose_project(&root);
+        let info = diag.sequence_info.get("bulk").expect("sequence_info");
+        let ctx = parse_context(BULK_SRC);
+        let a = find_agent(&ctx, "Orders");
+        let model = sequence_model(
+            &a.handlers[0],
+            HandlerOwner::Agent("Orders"),
+            &[],
+            None,
+            Some(info),
+        );
+        let write = model
+            .messages
+            .iter()
+            .find(|m| m.kind == MessageKind::StateWrite)
+            .expect("the put is a state write");
+        let repeated = write.repeated.as_ref().expect("marked");
+        assert_eq!(
+            (repeated.kind, repeated.over.as_str()),
+            (RepeatKind::Loop, "items")
+        );
+        assert_eq!(
+            model.blocks[write.block.unwrap() as usize].kind,
+            AltKind::Loop
         );
     }
 }
