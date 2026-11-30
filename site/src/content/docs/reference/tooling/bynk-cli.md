@@ -1852,7 +1852,7 @@ evaluates a hover (ADR 0638).
 outcome and the snippet goes on, so one run reports the value and every `expect`
 (#3776). `bynk test` is unchanged: there a case still stops at its first failed
 `expect`. A fault that is not an `expect` (an unstubbed capability, say) still ends
-the run, reported as an `error` with the `expectations` recorded before it. An `expect`
+the run, reported as an `error` with the `expectations` recorded before it, and so does a failed `expect … is P(x)` that binds names (`x` would be read off a value that did not match). An `expect`
 written as an expression, a `match` arm's `expect false`, is not recorded: it still ends
 the run at its first failure.
 

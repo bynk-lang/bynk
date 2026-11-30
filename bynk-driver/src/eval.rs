@@ -662,7 +662,7 @@ fn expectation(e: &Value, at: &Placement) -> Option<EvalExpectation> {
             } else if let Some(text) = line.strip_prefix("  actual:   ") {
                 actual = Some(text.to_string());
             } else {
-                rest.push(line.trim_start());
+                rest.push(line.strip_prefix("  ").unwrap_or(line));
             }
         }
     }
@@ -1277,6 +1277,78 @@ suite demo {
         assert_eq!(report["error"]["kind"], "runtime", "{report}");
         assert!(report.get("value").is_none(), "{report}");
         assert_eq!(places(&report), vec![(2, 1, false)], "{report}");
+    }
+
+    /// A failed `expect … is P(x)` that binds ends the run: `x` would be read off a value that
+    /// did not match. The failure is recorded, then reported as the run's error.
+    #[test]
+    fn a_failed_is_that_binds_ends_the_run() {
+        let root = project("expect_binds");
+        let report = report(
+            &root,
+            "let o: Option[Int] = None\nexpect o is Some(x)\nx + 1",
+            &[],
+        );
+        assert_eq!(report["error"]["kind"], "runtime", "{report}");
+        assert!(report.get("value").is_none(), "{report}");
+        assert_eq!(places(&report), vec![(2, 1, false)], "{report}");
+        // And one that holds binds, and the snippet goes on.
+        let held = report_of(
+            &root,
+            "let o: Option[Int] = Some(4)\nexpect o is Some(x)\nx + 1",
+        );
+        assert_eq!(held["value"], 5, "{held}");
+        assert_eq!(places(&held), vec![(2, 1, true)], "{held}");
+    }
+
+    /// The other forms that throw are recorded as the comparison is: a snapshot with nothing to
+    /// match, and an `expect` nested in a block.
+    #[test]
+    fn a_snapshot_and_a_nested_expect_are_recorded() {
+        let root = project("expect_forms");
+        let snippet = "let a = double(2)\nexpect a matches snapshot \"none\"\nlet n = if a > 0 {\n  expect a == 3\n  1\n} else {\n  0\n}\na";
+        let report = report(&root, snippet, &[]);
+        assert_eq!(report["value"], 4, "{report}");
+        assert_eq!(
+            places(&report),
+            vec![(2, 1, false), (4, 3, false)],
+            "{report}"
+        );
+        assert_eq!(
+            report["expectations"][0]["text"],
+            "expect a matches snapshot \"none\""
+        );
+    }
+
+    /// A `violates` claim throws from a runtime helper, inside the check: each way it fails is
+    /// recorded, and the one that holds passes.
+    #[test]
+    fn a_violates_claim_is_recorded_each_way_it_fails() {
+        let unit = "context demo\n\nagent Account {\n  key id: String\n\n  store balance: Cell[Int] = 0\n  store entries: Cell[Int] = 0\n\n  invariant non_negative:\n    balance >= 0\n\n  invariant few_entries:\n    entries <= 3\n\n  on call withdraw(n: Int) -> Effect[()] {\n    balance.update((b) => b - n)\n  }\n\n  on call noop() -> Effect[()] {\n    Effect.pure(())\n  }\n}\n";
+        let root = project_with("expect_violates", unit);
+        let snippet = "expect Account(\"a\").withdraw(5) violates non_negative\nexpect Account(\"b\").noop() violates non_negative\nexpect Account(\"c\").withdraw(5) violates few_entries\n7";
+        let report = report(&root, snippet, &[]);
+        assert_eq!(report["value"], 7, "{report}");
+        assert_eq!(
+            places(&report),
+            vec![(1, 1, true), (2, 1, false), (3, 1, false)],
+            "{report}"
+        );
+        let all = report["expectations"].as_array().unwrap();
+        assert!(
+            all[1]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("without faulting")),
+            "{}",
+            all[1]
+        );
+        assert!(
+            all[2]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("not few_entries")),
+            "{}",
+            all[2]
+        );
     }
 
     /// The exit status says an expectation failed, though there is a value.

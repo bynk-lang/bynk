@@ -14,7 +14,8 @@
 //!
 //! Wrapping the check, not rewriting each form that throws (a comparison, an `is`, a snapshot, a
 //! `violates` claim whose runtime helper throws), keeps one site for all of them. A fault that is
-//! not an expectation still ends the run: it is rethrown. `bynk test` never takes this path.
+//! not an expectation still ends the run: it is rethrown, and so is a failed `expect` that binds
+//! names for the statements after it. `bynk test` never takes this path.
 
 use bynk_ts::{TsBinaryOp, TsExpr, TsStmt, TsUnaryOp};
 
@@ -29,6 +30,9 @@ pub(in crate::emitter) struct Outcome {
     pub location: String,
     /// `expect <predicate>`, as written.
     pub text: String,
+    /// Whether a failure ends the run, after it is recorded: the statement binds names (`expect o
+    /// is Some(x)`), which would be read off a value that did not match.
+    pub ends_run: bool,
 }
 
 /// The `eval-expect` line, one NDJSON object on stdout, which the test runner's reader picks up.
@@ -84,10 +88,14 @@ pub(in crate::emitter) fn soften(body: &mut Body, first: usize, outcome: &Outcom
     );
     let mut failed = entries(outcome, false);
     failed.push(("message".to_string(), member(ident("__e"), "message")));
+    let mut on_failure = vec![rethrow, log_line(failed)];
+    if outcome.ends_run {
+        on_failure.push(TsStmt::throw_stmt(ident("__e"), None));
+    }
     let wrapped = TsStmt::try_catch(
         TsStmt::block(check, None),
         Some("__e"),
-        TsStmt::block(vec![rethrow, log_line(failed)], None),
+        TsStmt::block(on_failure, None),
         None,
     );
     for mark in marks {

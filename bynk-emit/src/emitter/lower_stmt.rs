@@ -1026,6 +1026,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 cx,
                 a,
                 ["expect ", &src, " matches snapshot \"", &clause.name, "\""].concat(),
+                false,
             );
         }
         Statement::Expect(a) => {
@@ -1129,15 +1130,23 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                     (span_start, span_end),
                 )),
             }
-            soften_expect(body, first, cx, a, ["expect ", &src].concat());
             // #3981: the names a statement-form `is` binds stay in scope to the end of the block.
-            if cx.expect_is_bindings {
-                body.extend(
-                    super::lower::expect_bindings::declarations(&a.value, cx)
-                        .into_iter()
-                        .map(stmt_item),
-                );
-            }
+            let declarations = if cx.expect_is_bindings {
+                super::lower::expect_bindings::declarations(&a.value, cx)
+            } else {
+                Vec::new()
+            };
+            // #3776: the names would be read off a value that did not match, so a failed `is`
+            // that binds ends a `bynk eval` run instead of going on.
+            soften_expect(
+                body,
+                first,
+                cx,
+                a,
+                ["expect ", &src].concat(),
+                !declarations.is_empty(),
+            );
+            body.extend(declarations.into_iter().map(stmt_item));
         }
         Statement::Advance(a) => {
             // #2137: move the case's harness clock (`testgen/test_runtime/clock.ts`),
@@ -1195,11 +1204,13 @@ fn soften_expect(
     cx: &LowerCtx,
     a: &bynk_syntax::ast::ExpectStmt,
     text: String,
+    ends_run: bool,
 ) {
     if cx.soft_expect {
         let outcome = super::lower::expect_soft::Outcome {
             location: expect_location_raw(cx, a.span.start),
             text,
+            ends_run,
         };
         super::lower::expect_soft::soften(body, first, &outcome, cx);
     }
