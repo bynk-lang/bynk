@@ -52,6 +52,7 @@ mod inlay_hints;
 pub mod inline;
 mod inline_values;
 mod locals_nav;
+pub mod migration_step;
 pub mod organise;
 pub mod position;
 mod project;
@@ -162,6 +163,9 @@ struct Analysis {
     contract_diff: bynk_check::analysis::ContractDiff,
     /// The declarations owned by every unit, behind `bynk/typeModel`.
     type_info: std::collections::HashMap<String, bynk_check::analysis::UnitTypeInfo>,
+    /// #3794: the lock content this round was analysed against (`None`: no lock), so the
+    /// migration-step action reads what its diagnostic came from, not the disk now.
+    schema_lock_content: Option<String>,
 }
 
 impl Analysis {
@@ -980,6 +984,10 @@ impl Backend {
         // #2081: the committed schema lock, so a non-additive event change is
         // diagnosed here as `bynk check` diagnoses it.
         let schema_lock = self.schema_lock_for(&root).await;
+        let schema_lock_content = match &schema_lock {
+            bynk_ide::SchemaLock::On { existing } => existing.clone(),
+            bynk_ide::SchemaLock::Off => None,
+        };
         let memo = self
             .state
             .read()
@@ -1098,6 +1106,7 @@ impl Backend {
                 doc_scope: result.doc_scope,
                 contract_diff: result.contract_diff,
                 type_info: result.type_info,
+                schema_lock_content,
             });
             let mut state = self.state.write().await;
             let Some(ps) = state.projects.get_mut(&root) else {
@@ -4773,6 +4782,28 @@ impl LanguageServer for Backend {
                     version,
                 ));
             }
+        }
+        // #3794: the migration step for a non-additive agent state change,
+        // written from the lock's recorded shape.
+        if diags
+            .iter()
+            .any(|d| d.error.category == crate::migration_step::CATEGORY)
+            && let Some((unit, _)) = bynk_ide::symbols::own_declaration_name(text)
+            && let Some(info) = analysis.boundary_info.get(&unit)
+        {
+            let lock = analysis.schema_lock_content.as_deref().and_then(|t| {
+                bynk_check::schema_registry::parse_lock(Some(t), &analysis.project_root).ok()
+            });
+            actions.extend(crate::migration_step::actions(
+                text,
+                diags,
+                span,
+                &uri,
+                version,
+                lock.as_ref(),
+                &unit,
+                &info.types,
+            ));
         }
         // #2459: did-you-mean fixes for unresolved doc links, carried on the
         // published diagnostics the client echoes back.
