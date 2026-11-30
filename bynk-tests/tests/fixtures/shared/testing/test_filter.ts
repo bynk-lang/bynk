@@ -69,9 +69,9 @@ function reportUnmatched(): void {
   if (left === undefined) return;
   const program = filter?.program ?? "bynk";
   for (const s of left.suites ?? []) {
-    globalThis.console.error(`${program} test: no suite named --suite ${globalThis.JSON.stringify(s)}`);
+    globalThis.console.error(`${program} test: error: no suite named --suite ${globalThis.JSON.stringify(s)}`);
   }
   for (const c of left.cases ?? []) {
-    globalThis.console.error(`${program} test: no case matched --case ${globalThis.JSON.stringify(c)}`);
+    globalThis.console.error(`${program} test: error: no case matched --case ${globalThis.JSON.stringify(c)}`);
   }
 }

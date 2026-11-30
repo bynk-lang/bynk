@@ -227,18 +227,52 @@ fn a_value_that_selects_nothing_fails_the_run_after_its_output() {
         r.stderr
     );
 
-    // The same in the rich format. Here the emitted test runner prints the
-    // line itself, without the driver's `error:` label (#3814 left the runner
-    // unchanged; labelling it is #3846).
+    // The rich format's line is labelled by the runner, as JSON's is by the
+    // driver, and the driver colours the label (#3846).
     let r = run("sf-typo-rich", &["--case", "one", "--case", "typo"]);
     assert!(!r.success);
     assert!(r.stdout.contains("1 passed, 0 failed."), "{}", r.stdout);
     assert!(
         r.stderr
-            .contains("bynk test: no case matched --case \"typo\""),
+            .contains("bynk test: error: no case matched --case \"typo\""),
         "{}",
         r.stderr
     );
+
+    // Under `--color always` the driver colours the label on the line itself, for a `--case` miss
+    // and a `--suite` miss alike.
+    for (name, filter, line) in [
+        (
+            "sf-typo-rich-colour",
+            ["--case", "typo"],
+            "bynk test: \x1b[31merror:\x1b[39m no case matched --case \"typo\"",
+        ),
+        (
+            "sf-nosuite-rich-colour",
+            ["--suite", "nope"],
+            "bynk test: \x1b[31merror:\x1b[39m no suite named --suite \"nope\"",
+        ),
+    ] {
+        let out_root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(name)
+            .join("out");
+        let r = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+            .arg("test")
+            .arg(fixture())
+            .arg("--output")
+            .arg(&out_root)
+            .args(filter)
+            .arg("--color")
+            .arg("always")
+            .output()
+            .expect("run coloured rich test");
+        let stderr = String::from_utf8_lossy(&r.stderr);
+        assert!(!r.status.success());
+        assert!(
+            stderr.contains(line),
+            "the rich unmatched line has a red error label: {stderr}"
+        );
+    }
 }
 
 #[test]
