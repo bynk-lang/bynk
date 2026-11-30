@@ -724,6 +724,16 @@ service run {
 
 type Id = String
 
+capability Clock {
+  fn now() -> Effect[Int]
+}
+
+provides Clock = SystemClock {
+  fn now() -> Effect[Int] {
+    0
+  }
+}
+
 agent Cart {
   key id: Id
 
@@ -782,6 +792,19 @@ service api from http {
             .unwrap();
         assert_eq!(agent.handlers[0].name, "add");
         assert_eq!(agent.handlers[0].extent.as_ref().unwrap().range, add.range);
+
+        // A provider and its operations (#3784 review): the same ranges
+        // `provider_symbol` gives.
+        let provider = &node.providers[0];
+        let provider_sym = sym("Clock = SystemClock");
+        assert_eq!(provider.extent.as_ref().unwrap().range, provider_sym.range);
+        let ops = provider_sym.children.as_ref().unwrap();
+        assert_eq!(provider.handlers.len(), ops.len());
+        for (h, op) in provider.handlers.iter().zip(ops) {
+            assert_eq!(h.name, op.name);
+            assert_eq!(h.extent.as_ref().unwrap().range, op.range, "{}", h.name);
+            assert_eq!(h.loc.range, op.selection_range, "{}", h.name);
+        }
     }
 
     /// #3784: a multi-file unit lowers one extent per file, each against its
