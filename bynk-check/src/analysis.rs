@@ -791,6 +791,25 @@ type LockRegistries = (
     bynk_project::schema_registry::SchemaRegistry,
 );
 
+/// What each unit declares itself, for [`ProjectAnalysis::type_info`].
+fn unit_type_info(
+    unit_tables: &HashMap<String, crate::symbols::UnitTable>,
+) -> HashMap<String, UnitTypeInfo> {
+    unit_tables
+        .iter()
+        .map(|(unit, table)| {
+            (
+                unit.clone(),
+                UnitTypeInfo {
+                    types: table.types.clone(),
+                    events: table.events.clone(),
+                    agents: table.agents.clone(),
+                },
+            )
+        })
+        .collect()
+}
+
 /// #4502: the Analytics column mappings the checked units write, for the editor, and the lock's
 /// check of them (which needs the checked units, so it runs after them and not with the
 /// declaration-only passes). The registry is the scratch copy the round already reconciled; the
@@ -1174,10 +1193,8 @@ fn analyse_project_inner(
             Ok(existing_reg) => {
                 // #2467: the same registry, reported as a diff (read-only).
                 contract_diff.lock = LockState::Read;
-                contract_diff.locked_events =
-                    existing_reg.event_keys().into_iter().collect();
-                contract_diff.locked_agents =
-                    existing_reg.agent_keys().into_iter().collect();
+                contract_diff.locked_events = existing_reg.event_keys().into_iter().collect();
+                contract_diff.locked_agents = existing_reg.agent_keys().into_iter().collect();
                 contract_diff.changes = crate::schema_registry::diff_against_lock(
                     &existing_reg,
                     &unit_tables,
@@ -1475,19 +1492,7 @@ fn analyse_project_inner(
     }
 
     let analytics = analytics_round(lock_state, &unit_callees, &parsed, &mut errors);
-    let type_info = unit_tables
-        .iter()
-        .map(|(unit, table)| {
-            (
-                unit.clone(),
-                UnitTypeInfo {
-                    types: table.types.clone(),
-                    events: table.events.clone(),
-                    agents: table.agents.clone(),
-                },
-            )
-        })
-        .collect();
+    let type_info = unit_type_info(&unit_tables);
     crate::phase_timing::finish();
     ProjectAnalysis {
         snapshots,

@@ -3,13 +3,11 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use bynk_syntax::ast::{
-    CommonsItem, SourceUnit, StoreKind, TypeBody, TypeRef,
-};
+use bynk_syntax::ast::{CommonsItem, SourceUnit, StoreKind, TypeBody, TypeRef};
 use bynk_syntax::span::Span;
 
-use bynk_check::analysis::{ContractDiff, UnitTypeInfo};
 use crate::ContextBoundaryInfo;
+use bynk_check::analysis::{ContractDiff, UnitTypeInfo};
 
 #[derive(Debug, Clone)]
 pub struct Located {
@@ -117,11 +115,7 @@ fn rendered_refs(t: &TypeRef) -> Vec<String> {
     refs
 }
 
-fn qualify(
-    owner: &str,
-    name: &str,
-    type_info: &HashMap<String, UnitTypeInfo>,
-) -> String {
+fn qualify(owner: &str, name: &str, type_info: &HashMap<String, UnitTypeInfo>) -> String {
     if type_info
         .get(owner)
         .is_some_and(|info| info.types.contains_key(name))
@@ -160,12 +154,9 @@ fn declaration_location(
         let (snapshot_file, text) = if let Some(text) = snapshots.get(file) {
             (file.clone(), text)
         } else {
-            let (snapshot, text) = snapshots
-                .iter()
-                .find(|(snapshot, _)| {
-                    snapshot.ends_with(file)
-                        || file.ends_with(snapshot.as_path())
-                })?;
+            let (snapshot, text) = snapshots.iter().find(|(snapshot, _)| {
+                snapshot.ends_with(file) || file.ends_with(snapshot.as_path())
+            })?;
             (snapshot.clone(), text)
         };
         let Ok(tokens) = bynk_syntax::lexer::tokenize(text) else {
@@ -183,16 +174,28 @@ fn declaration_location(
                 && decl.name.name == name
             {
                 return Some((
-                    Located { file: snapshot_file.clone(), span: decl.name.span },
-                    Located { file: snapshot_file.clone(), span: decl.span },
+                    Located {
+                        file: snapshot_file.clone(),
+                        span: decl.name.span,
+                    },
+                    Located {
+                        file: snapshot_file.clone(),
+                        span: decl.span,
+                    },
                 ));
             }
             if let CommonsItem::Event(event) = &item
                 && event.name.name == name
             {
                 return Some((
-                    Located { file: snapshot_file.clone(), span: event.name.span },
-                    Located { file: snapshot_file.clone(), span: event.span },
+                    Located {
+                        file: snapshot_file.clone(),
+                        span: event.name.span,
+                    },
+                    Located {
+                        file: snapshot_file.clone(),
+                        span: event.span,
+                    },
                 ));
             }
         }
@@ -208,9 +211,7 @@ fn predicate_strings(refinement: &bynk_syntax::ast::Refinement) -> Vec<String> {
     vec![bynk_fmt::refinement_to_string(refinement)]
 }
 
-fn fields_from_record(
-    record: &bynk_syntax::ast::RecordBody,
-) -> Vec<TypeField> {
+fn fields_from_record(record: &bynk_syntax::ast::RecordBody) -> Vec<TypeField> {
     record
         .fields
         .iter()
@@ -229,7 +230,7 @@ fn wire_names(
 ) -> HashSet<String> {
     let mut wire = HashSet::new();
     for (unit, info) in boundary_info {
-        for (name, _decl) in &info.types {
+        for name in info.types.keys() {
             let id = if unit_type_info
                 .get(unit)
                 .is_some_and(|own| own.types.contains_key(name))
@@ -257,19 +258,17 @@ fn wire_names(
     wire
 }
 
-fn store_names(
-    unit_type_info: &HashMap<String, UnitTypeInfo>,
-) -> HashMap<String, Vec<String>> {
+fn store_names(unit_type_info: &HashMap<String, UnitTypeInfo>) -> HashMap<String, Vec<String>> {
     let mut stores: HashMap<String, Vec<String>> = HashMap::new();
     for (unit, info) in unit_type_info {
         for agent in info.agents.values() {
             for field in &agent.store_fields {
                 for name in store_kind_refs(&field.kind) {
                     let id = qualify(unit, &name, unit_type_info);
-                    stores.entry(id).or_default().push(format!(
-                        "{unit}.{}.{}",
-                        agent.name.name, field.name.name
-                    ));
+                    stores
+                        .entry(id)
+                        .or_default()
+                        .push(format!("{unit}.{}.{}", agent.name.name, field.name.name));
                 }
             }
         }
@@ -310,14 +309,15 @@ pub fn type_model(
                 continue;
             };
             let id = format!("{unit}.{name}");
-            let Some((loc, extent)) =
-                declaration_location(unit, unit_sources, snapshots, &name)
+            let Some((loc, extent)) = declaration_location(unit, unit_sources, snapshots, &name)
             else {
                 continue;
             };
 
             let (kind, fields, variants, refines) = match &decl.body {
-                TypeBody::Refined { base, refinement, .. } => {
+                TypeBody::Refined {
+                    base, refinement, ..
+                } => {
                     if let Some(refinement) = refinement {
                         (
                             "refined",
@@ -340,12 +340,9 @@ pub fn type_model(
                         )
                     }
                 }
-                TypeBody::Record(record) => (
-                    "record",
-                    fields_from_record(&record),
-                    Vec::new(),
-                    None,
-                ),
+                TypeBody::Record(record) => {
+                    ("record", fields_from_record(record), Vec::new(), None)
+                }
                 TypeBody::Sum(sum) => (
                     "sum",
                     Vec::new(),
@@ -366,7 +363,9 @@ pub fn type_model(
                         .collect(),
                     None,
                 ),
-                TypeBody::Opaque { base, refinement, .. } => (
+                TypeBody::Opaque {
+                    base, refinement, ..
+                } => (
                     "opaque",
                     Vec::new(),
                     Vec::new(),
@@ -408,7 +407,9 @@ pub fn type_model(
             } else if stores.get(&id).is_some_and(|paths| {
                 paths.iter().any(|path| {
                     path.rsplit_once('.')
-                        .and_then(|(prefix, _)| contract_diff.locked_agents.contains(prefix).then_some(true))
+                        .and_then(|(prefix, _)| {
+                            contract_diff.locked_agents.contains(prefix).then_some(true)
+                        })
                         .unwrap_or(false)
                 })
             }) {

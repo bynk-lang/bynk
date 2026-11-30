@@ -92,12 +92,18 @@ agent Cart {
         .find(|ty| ty.id == "shop.orders.Order")
         .expect("Order type");
     assert_eq!(order.kind, "record");
-    assert!(order
-        .fields
-        .iter()
-        .any(|field| field.name == "lines" && field.type_text == "List[Line]"));
+    assert!(
+        order
+            .fields
+            .iter()
+            .any(|field| field.name == "lines" && field.type_text == "List[Line]")
+    );
     assert!(order.references.contains(&"shop.orders.Order".to_string()));
-    assert!(order.references.contains(&"shop.orders.OrderId".to_string()));
+    assert!(
+        order
+            .references
+            .contains(&"shop.orders.OrderId".to_string())
+    );
     assert!(order.references.contains(&"shop.catalog.Line".to_string()));
     assert!(order.references.contains(&"shop.orders.Box".to_string()));
 
@@ -121,10 +127,12 @@ agent Cart {
         .find(|ty| ty.id == "shop.orders.State")
         .expect("sum type");
     assert_eq!(state.kind, "sum");
-    assert!(state
-        .variants
-        .iter()
-        .any(|variant| variant.name == "Placed"));
+    assert!(
+        state
+            .variants
+            .iter()
+            .any(|variant| variant.name == "Placed")
+    );
 
     let token = model
         .types
