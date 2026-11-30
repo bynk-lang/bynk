@@ -229,10 +229,21 @@ async function settleRow(storage: OutboxStorage, key: string, complete: boolean,
   });
 }
 
+/**
+ * The emptiness check and the delete are one transaction: a handler committing a row while this flush
+ * ran (the object takes the next request while a flush runs after a reply) sees the alarm still set and
+ * sets none, so a delete that did not look in the same transaction could leave that row with no alarm.
+ */
+async function deleteAlarmIfEmpty(storage: OutboxStorage): Promise<void> {
+  await storage.transaction(async (txn) => {
+    if ((await txn.list({ prefix: OUTBOX_PREFIX, limit: 1 })).size === 0) await txn.deleteAlarm();
+  });
+}
+
 /** No rows left: the alarm goes. Rows left (a failure): the alarm waits, longer the longer the oldest row has waited. */
 async function settleAlarm(storage: OutboxStorage, remaining: number, now: number): Promise<void> {
   if (remaining === 0) {
-    await storage.deleteAlarm();
+    await deleteAlarmIfEmpty(storage);
     return;
   }
   const oldest = [...(await storage.list<OutboxRow>({ prefix: OUTBOX_PREFIX, limit: 1 })).values()][0];
@@ -345,7 +356,7 @@ async function flushRows(storage: OutboxStorage, env: unknown, events: readonly 
       if (failures.length > 0) report("EventSend outbox flush incomplete", { errors: failures.map(String) });
     }
     // The alarm the commit set stays for a row left behind (or for older rows); it goes only with the last row.
-    if (remaining === 0 && (await storage.list({ prefix: OUTBOX_PREFIX, limit: 1 })).size === 0) await storage.deleteAlarm();
+    if (remaining === 0) await deleteAlarmIfEmpty(storage);
   } catch (e) {
     report("EventSend outbox flush failed", String(e));
     remaining = Math.max(remaining, 1);
