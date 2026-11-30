@@ -479,9 +479,11 @@ request that is not drawn is served as before, and one that is prints the
 itself: it is recorded only when its caller recorded its own request (the call
 carries the caller's `id` as its parent), so the rate holds at the entry and a
 sampled request is whole, the callee's own `request` having the caller's `id` as
-`parent`. The `/_bynk/call/` paths are reachable from outside, so a call the call
-gate refuses before its handler runs (`401`, `405` or `413`) prints nothing: an
-unsigned sender cannot write a trace line, choose an id or claim a parent.
+`parent`. The `/_bynk/call/` paths are reachable from outside, so a deployed
+Worker prints an internal call's record only once the call gate has verified its
+signature: an unsigned sender, or a request no handler of the Worker takes, prints
+nothing, cannot choose an id and cannot claim a parent. A request from outside to
+any other path draws like any other, and a `parent` or id header on it is ignored.
 
 `bynk tail --format json` reads the line from the Worker's logs and writes it as a
 `request` event, in exactly the shape `bynk dev --trace-events` writes, with these

@@ -198,3 +198,22 @@ fn a_sampled_build_with_no_rate_draws_nothing() {
         "{entry}"
     );
 }
+
+/// A traced build marks the call gate's accepted requests, so a deployed Worker prints an
+/// internal call's record only once its signature held; an untraced build is unchanged.
+#[test]
+fn a_traced_build_marks_the_calls_the_gate_accepted() {
+    let traced = build(bynk_testkit::compile_options_single(fixture_src()).trace_requests(true));
+    let payment = find(&traced, "shop-payment/index.ts");
+    assert!(
+        payment.contains("const __body = __traceVerified(await __verifyCall(request, env,"),
+        "{payment}"
+    );
+    let plain = build(bynk_testkit::compile_options_single(fixture_src()));
+    let payment = find(&plain, "shop-payment/index.ts");
+    assert!(
+        payment.contains("const __body = await __verifyCall("),
+        "{payment}"
+    );
+    assert!(!payment.contains("__traceVerified"), "{payment}");
+}

@@ -56,6 +56,8 @@ interface TraceRecord {
   steps: TraceStep[];
   truncated: boolean;
   fault: string | null;
+  /** The call gate accepted this internal call's signature (`traceVerified`). */
+  verified: boolean;
 }
 
 /** The request id a caller gives its callee, so the callee's record carries it. */
@@ -178,8 +180,16 @@ export function traceFault(error: unknown): void {
   if (record !== undefined) traceFaultOn(record, error);
 }
 
-/** What the call gate answers a request it refuses before any handler runs (method, size, signature). */
-const CALL_GATE_REFUSALS: ReadonlySet<number> = new globalThis.Set([401, 405, 413]);
+/**
+ * The generated call gate passes `__verifyCall`'s answer through here: a string is the verified
+ * body, and the request's record is marked verified; a `Response` is a refusal and is returned as
+ * it is. Outside a recorded request this is the identity.
+ */
+export function traceVerified<T>(result: T): T {
+  const record = scope === null || scope === undefined ? undefined : scope.getStore();
+  if (record !== undefined && typeof result === "string") record.verified = true;
+  return result;
+}
 
 /** `sample` is in parts per million: `1_000_000` records every request. */
 export const TRACE_SAMPLE_ALWAYS = 1_000_000;
@@ -196,9 +206,10 @@ export const TRACE_SAMPLE_ALWAYS = 1_000_000;
  * Without `sample` (`bynk dev --trace-events`) every request is recorded.
  *
  * The prefix `/_bynk/call/` is reachable from outside, and this runs before the
- * call's signature is verified, so a joined record is printed only if the request
- * was not refused by the call gate (`401`, `405`, `413`): an unsigned sender
- * cannot write a trace line, choose an id or claim a parent.
+ * call's signature is verified, so on a deployed Worker an internal call's record is
+ * printed only if the call gate accepted it (`traceVerified`): an unsigned sender, or a
+ * request no handler of this Worker takes, cannot write a trace line, choose an id or
+ * claim a parent.
  */
 export async function traceFetch<E, C>(
   context: string,
@@ -230,9 +241,11 @@ export async function traceFetch<E, C>(
     steps: [],
     truncated: false,
     fault: null,
+    verified: false,
   };
   const flush = (status: number): void => {
-    if (internal && CALL_GATE_REFUSALS.has(status)) return;
+    // A deployed Worker prints an internal call's record only once its signature was verified.
+    if (sample !== undefined && internal && !record.verified) return;
     globalThis.console.log(
       TRACE_PREFIX +
         JSON.stringify({
@@ -265,5 +278,5 @@ function traceFaultOn(record: TraceRecord, error: unknown): void {
 }
 
 // #1653: the `__` aliases emitted code imports.
-export { traceBinding as __traceBinding, traceFault as __traceFault, traceFetch as __traceFetch, traceStep as __traceStep };
+export { traceBinding as __traceBinding, traceFault as __traceFault, traceFetch as __traceFetch, traceStep as __traceStep, traceVerified as __traceVerified };
 export type { TraceSpan as __TraceSpan };

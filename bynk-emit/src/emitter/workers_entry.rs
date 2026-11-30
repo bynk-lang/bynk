@@ -529,7 +529,7 @@ pub fn emit_worker_entry(
         table,
         &service_names,
         (own_contracts, accepted_contracts),
-        has_foreign,
+        (has_foreign, trace),
         &runtime_use,
     ));
     try_body.push(TsStmt::blank(None));
