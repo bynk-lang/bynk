@@ -600,7 +600,7 @@ any other key as JSON.
 ## `bynk tail`
 
 ```text
-bynk tail [PATH] [--context NAME] [--env NAME] [-- <wrangler args>]
+bynk tail [PATH] [--context NAME] [--env NAME] [--format human|json] [-- <wrangler args>]
 ```
 
 Streams a deployed Worker's logs (`wrangler tail`) with stack frames rewritten
@@ -612,6 +612,7 @@ maps are available; nothing is deployed, provisioned or written to the lock.
 |---|---|---|
 | `--context NAME` | the only context | Which context's Worker to tail. Required when the project has several. |
 | `--env NAME` | `default` | Which `bynk deploy --env` environment's Worker to tail. |
+| `--format human\|json` | `human` | `human` keeps Wrangler's readable output. `json` makes Wrangler emit JSON and converts each invocation into line-delimited `tail_started`, `log` and `exception` events. |
 | `-- <wrangler args>` | — | Forwarded to `wrangler tail` (e.g. `-- --status error`). `--format pretty` is added unless you pass `--format`, because wrangler prints JSON when its output is piped. |
 
 Wrangler's pretty output may print an uncaught exception without its stack; the
@@ -619,6 +620,14 @@ frames that can be mapped are then those in a handler's own `console.*` output.
 A frame that names the deployed bundle rather than a module, or a module the
 build has no map for, is printed as wrangler gave it. The frames are mapped
 through the current checkout, so tail a Worker deployed from the same sources.
+
+Under `--format json`, stdout contains only one JSON object per line. A
+`tail_started` event names the tailed worker and context and reports
+`sampling_rate`, `status` and `method` passthrough filters. A `log` event
+carries the worker, context, outcome, request method, route and status, level,
+and text. An `exception` event carries the same request metadata plus the
+exception name, message and `.bynk`-mapped frames. Consumers should ignore
+unknown events and fields.
 
 ## `bynk deploy`
 

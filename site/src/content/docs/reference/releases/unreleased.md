@@ -7,6 +7,7 @@ the next one. Each increment's row is added here when it merges.
 
 | Version | Highlights |
 |---|---|
+| **v0.820.2** | `bynk tail --format json` emits line-delimited `tail_started`, `log` and `exception` events; Wrangler's sampling and status/method filters are reported at start, and exception frames are mapped to `.bynk` locations |
 | **v0.820.1** | `bynk revert --format json` writes a structured `bynk.cloudflare.credentials_missing` error when the Cloudflare credentials are unset, and the reference documents the revert plan's checks, verdicts and refusal codes |
 | **v0.820.0** | A route's last segment may be a `*name` rest segment, which matches zero or more remaining segments and binds them, still percent-encoded, as a `String` (`on GET("/files/*key")`); it is the weakest segment when routes are ordered, never answers under `/_bynk/`, and is left out of `bynk client` and `bynk openapi`; experimental, behind `bynk.http.rest` in `[unstable] allow`. Two handlers of a context whose emitted names would collide (`/a-b` and `/a_b`) are now `bynk.http.handler_name_collision` |
 | **v0.819.2** | Blessing the test suite (`BYNK_BLESS=1`) no longer deletes and rebuilds the shared snapshots, so a test running in parallel can no longer find one missing; each changed snapshot is renamed into place and only unrecorded ones are removed (test harness only) |
