@@ -65,6 +65,7 @@ mod signature_help;
 mod structure;
 pub mod symbols;
 pub mod transport;
+pub mod type_model_request;
 pub mod wire_contract_request;
 
 use std::path::PathBuf;
@@ -159,6 +160,8 @@ struct Analysis {
     /// #2467: the round's boundary changes since `bynk.schema.lock` and the
     /// contract hashes provided now, behind `bynk/contractDiff`.
     contract_diff: bynk_check::analysis::ContractDiff,
+    /// The declarations owned by every unit, behind `bynk/typeModel`.
+    type_info: std::collections::HashMap<String, bynk_check::analysis::UnitTypeInfo>,
 }
 
 impl Analysis {
@@ -1094,6 +1097,7 @@ impl Backend {
                 analytics: result.analytics,
                 doc_scope: result.doc_scope,
                 contract_diff: result.contract_diff,
+                type_info: result.type_info,
             });
             let mut state = self.state.write().await;
             let Some(ps) = state.projects.get_mut(&root) else {
@@ -3025,6 +3029,29 @@ impl Backend {
             &analysis.architecture_facts,
         );
         Ok(Some(architecture_request::to_wire(
+            &model,
+            &analysis.project_root,
+            &analysis.snapshots,
+        )))
+    }
+
+    /// `bynk/typeModel` — the project-wide declared-type graph.
+    async fn type_model(
+        &self,
+        params: type_model_request::TypeModelParams,
+    ) -> JsonRpcResult<Option<type_model_request::WireTypeModel>> {
+        let uri = params.text_document.uri;
+        let Some(analysis) = self.committed_analysis(&uri).await else {
+            return Ok(None);
+        };
+        let model = bynk_ide::types::type_model(
+            &analysis.unit_sources,
+            &analysis.snapshots,
+            &analysis.type_info,
+            &analysis.boundary_info,
+            &analysis.contract_diff,
+        );
+        Ok(Some(type_model_request::to_wire(
             &model,
             &analysis.project_root,
             &analysis.snapshots,
@@ -5848,6 +5875,7 @@ custom_requests! {
     "agentStateModel" => "bynk/agentStateModel", Backend::agent_state_model;
     "documentationModel" => "bynk/documentationModel", Backend::documentation_model;
     "architectureModel" => "bynk/architectureModel", Backend::architecture_model;
+    "typeModel" => "bynk/typeModel", Backend::type_model;
     "wireContract" => "bynk/wireContract", Backend::wire_contract;
     "contractDiff" => "bynk/contractDiff", Backend::contract_diff;
     "explain" => "bynk/explain", Backend::explain;

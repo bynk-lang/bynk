@@ -117,7 +117,7 @@
 //!   (`target == BuildTarget::Workers`) can never pass against this entry
 //!   point's hardcoded `BuildTarget::Bundle`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -170,6 +170,16 @@ pub struct ContextBoundaryInfo {
     pub agents: HashMap<String, Arc<AgentDecl>>,
     /// #3386: the unit's actors, so a document can describe the credential a route needs.
     pub actors: HashMap<String, bynk_syntax::ast::ActorDecl>,
+}
+
+/// Project-wide declared types, for tooling that builds a domain model.
+/// Unlike `ContextBoundaryInfo::types`, this table contains only declarations
+/// owned by the unit: imported types and synthetic consumed types are absent.
+#[derive(Debug, Clone, Default)]
+pub struct UnitTypeInfo {
+    pub types: HashMap<String, Arc<TypeDecl>>,
+    pub events: HashMap<String, bynk_syntax::ast::EventDecl>,
+    pub agents: HashMap<String, Arc<AgentDecl>>,
 }
 
 /// v0.24: the analyse-mode result — every discovered file's analysed text
@@ -245,6 +255,8 @@ pub struct ProjectAnalysis {
     pub doc_scope: HashMap<String, Vec<String>>,
     /// #2467: what the contract-diff view lists. See [`ContractDiff`].
     pub contract_diff: ContractDiff,
+    /// Qualified unit name -> the declarations owned by that unit.
+    pub type_info: HashMap<String, UnitTypeInfo>,
 }
 
 /// #2467: the boundary changes since `bynk.schema.lock`, and the contract
@@ -265,6 +277,10 @@ pub struct ContractDiff {
     /// What reading `bynk.schema.lock` gave.
     pub lock: LockState,
     pub changes: Vec<crate::schema_registry::BoundaryChange>,
+    /// Live event and agent keys that exist in `bynk.schema.lock`, independent
+    /// of whether their shape changed in this round.
+    pub locked_events: BTreeSet<String>,
+    pub locked_agents: BTreeSet<String>,
     /// Qualified context name → what it provides now.
     pub services: std::collections::BTreeMap<String, ProvidedContracts>,
 }
@@ -329,6 +345,7 @@ fn bailed(
         analytics: Default::default(),
         doc_scope: HashMap::new(),
         contract_diff: ContractDiff::default(),
+        type_info: HashMap::new(),
     }
 }
 
@@ -1157,6 +1174,10 @@ fn analyse_project_inner(
             Ok(existing_reg) => {
                 // #2467: the same registry, reported as a diff (read-only).
                 contract_diff.lock = LockState::Read;
+                contract_diff.locked_events =
+                    existing_reg.event_keys().into_iter().collect();
+                contract_diff.locked_agents =
+                    existing_reg.agent_keys().into_iter().collect();
                 contract_diff.changes = crate::schema_registry::diff_against_lock(
                     &existing_reg,
                     &unit_tables,
@@ -1454,6 +1475,19 @@ fn analyse_project_inner(
     }
 
     let analytics = analytics_round(lock_state, &unit_callees, &parsed, &mut errors);
+    let type_info = unit_tables
+        .iter()
+        .map(|(unit, table)| {
+            (
+                unit.clone(),
+                UnitTypeInfo {
+                    types: table.types.clone(),
+                    events: table.events.clone(),
+                    agents: table.agents.clone(),
+                },
+            )
+        })
+        .collect();
     crate::phase_timing::finish();
     ProjectAnalysis {
         snapshots,
@@ -1472,6 +1506,7 @@ fn analyse_project_inner(
         analytics,
         doc_scope,
         contract_diff,
+        type_info,
     }
 }
 

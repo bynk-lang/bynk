@@ -155,6 +155,16 @@ impl SchemaRegistry {
         self.agents.get(key)
     }
 
+    /// Every event key (`<unit>.<Event>`) recorded in this registry.
+    pub fn event_keys(&self) -> Vec<String> {
+        self.events.keys().cloned().collect()
+    }
+
+    /// Every agent key (`<unit>.<Agent>`) recorded in this registry.
+    pub fn agent_keys(&self) -> Vec<String> {
+        self.agents.keys().cloned().collect()
+    }
+
     /// Record agent class `entry` under `key`, overwriting any prior entry.
     pub fn insert_agent(&mut self, key: String, entry: AgentEntry) {
         self.agents.insert(key, entry);

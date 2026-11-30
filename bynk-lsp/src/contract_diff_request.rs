@@ -329,11 +329,14 @@ fn service_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     fn diff_with(context: &str, services: &[(&str, &str)]) -> ContractDiff {
         ContractDiff {
             lock: LockState::Read,
             changes: Vec::new(),
+            locked_events: BTreeSet::new(),
+            locked_agents: BTreeSet::new(),
             services: BTreeMap::from([(
                 context.to_string(),
                 ProvidedContracts {

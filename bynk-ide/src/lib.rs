@@ -65,6 +65,7 @@ pub(crate) mod binding_hover;
 pub use bynk_check::agent_state;
 pub mod analytics_tooling;
 pub mod architecture;
+pub mod types;
 pub mod call_outcome;
 pub mod capability_path;
 pub mod completion;
@@ -272,6 +273,8 @@ pub struct ProjectDiagnostics {
     /// #2467: the boundary changes since `bynk.schema.lock` and the contract
     /// hashes provided now. See `bynk_check::analysis::ContractDiff`.
     pub contract_diff: bynk_check::analysis::ContractDiff,
+    /// Qualified unit name -> the declarations owned by that unit.
+    pub type_info: HashMap<String, bynk_check::analysis::UnitTypeInfo>,
 }
 
 /// Slice A: which trees a project's analysis walks.
@@ -445,6 +448,7 @@ fn diagnostics_of(analysis: bynk_check::analysis::ProjectAnalysis) -> ProjectDia
         analytics,
         doc_scope,
         contract_diff,
+        type_info,
     } = analysis;
     let mut by_file: HashMap<PathBuf, Vec<Diagnostic>> = HashMap::new();
     let mut unattributed = Vec::new();
@@ -489,6 +493,7 @@ fn diagnostics_of(analysis: bynk_check::analysis::ProjectAnalysis) -> ProjectDia
         analytics,
         doc_scope,
         contract_diff,
+        type_info,
     }
 }
 
