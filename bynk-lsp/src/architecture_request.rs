@@ -72,6 +72,10 @@ pub struct WireArchNode {
     pub name: String,
     pub kind: &'static str,
     pub loc: WireLoc,
+    /// #3784: the whole unit declaration, one range per file the unit spans.
+    /// Omitted when none lowers.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub extents: Vec<WireLoc>,
     pub capabilities: Vec<WireArchCapability>,
     pub providers: Vec<WireArchProvider>,
     pub services: Vec<WireArchService>,
@@ -212,6 +216,25 @@ pub struct WireArchProvider {
     pub provider_name: String,
     pub external: bool,
     pub loc: WireLoc,
+    /// #3784: the whole `provides … { … }` declaration. Omitted when it cannot
+    /// be lowered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extent: Option<WireLoc>,
+    /// #3784: the provider's operations. Omitted when it has none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub handlers: Vec<WireArchHandler>,
+}
+
+/// #3784: one handler (or provider operation) with the span of its whole
+/// declaration beside the name a click lands on.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WireArchHandler {
+    /// The request descriptor, spelled as `uses[].member.handler` spells it.
+    pub name: String,
+    pub loc: WireLoc,
+    /// Omitted when it cannot be lowered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extent: Option<WireLoc>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -220,6 +243,12 @@ pub struct WireArchService {
     #[serde(rename = "handlerCount")]
     pub handler_count: usize,
     pub loc: WireLoc,
+    /// #3784: the whole `service` declaration. Omitted when it cannot be lowered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extent: Option<WireLoc>,
+    /// #3784: each handler, in declaration order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub handlers: Vec<WireArchHandler>,
     /// Model-diagrams slice 4: `call`, `http`, `cron`, `queue`, `websocket`,
     /// `events` or `email`.
     pub protocol: &'static str,
@@ -233,6 +262,12 @@ pub struct WireArchAgent {
     #[serde(rename = "handlerCount")]
     pub handler_count: usize,
     pub loc: WireLoc,
+    /// #3784: the whole `agent` declaration. Omitted when it cannot be lowered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extent: Option<WireLoc>,
+    /// #3784: each handler, in declaration order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub handlers: Vec<WireArchHandler>,
     /// Model-diagrams slice 5: the key as written (`id: ClientId`).
     pub key: String,
     /// Model-diagrams slice 5: the `store` field names, in declaration order.
@@ -321,6 +356,11 @@ pub fn to_wire(
                     name: n.name.clone(),
                     kind: kind_str(n.kind),
                     loc: wire_loc(project_root, snapshots, &n.loc)?,
+                    extents: n
+                        .extents
+                        .iter()
+                        .filter_map(|e| wire_loc(project_root, snapshots, e))
+                        .collect(),
                     capabilities: n
                         .capabilities
                         .iter()
@@ -346,6 +386,8 @@ pub fn to_wire(
                                 provider_name: p.provider_name.clone(),
                                 external: p.external,
                                 loc: wire_loc(project_root, snapshots, &p.loc)?,
+                                extent: wire_loc(project_root, snapshots, &p.extent),
+                                handlers: wire_handlers(&p.handlers, project_root, snapshots),
                             })
                         })
                         .collect(),
@@ -357,6 +399,8 @@ pub fn to_wire(
                                 name: s.name.clone(),
                                 handler_count: s.handler_count,
                                 loc: wire_loc(project_root, snapshots, &s.loc)?,
+                                extent: wire_loc(project_root, snapshots, &s.extent),
+                                handlers: wire_handlers(&s.handlers, project_root, snapshots),
                                 protocol: s.protocol,
                                 actors: s.actors.clone(),
                             })
@@ -370,6 +414,8 @@ pub fn to_wire(
                                 name: a.name.clone(),
                                 handler_count: a.handler_count,
                                 loc: wire_loc(project_root, snapshots, &a.loc)?,
+                                extent: wire_loc(project_root, snapshots, &a.extent),
+                                handlers: wire_handlers(&a.handlers, project_root, snapshots),
                                 key: a.key.clone(),
                                 state: a.state.clone(),
                             })
@@ -393,6 +439,26 @@ pub fn to_wire(
             })
             .collect(),
     }
+}
+
+/// #3784: lower a member's handlers. A handler whose own location cannot be
+/// lowered is dropped (never sent with a guessed one); an extent that cannot be
+/// lowered is left out of an otherwise-good handler.
+fn wire_handlers(
+    handlers: &[architecture::ArchHandler],
+    project_root: &Path,
+    snapshots: &HashMap<PathBuf, String>,
+) -> Vec<WireArchHandler> {
+    handlers
+        .iter()
+        .filter_map(|h| {
+            Some(WireArchHandler {
+                name: h.name.clone(),
+                loc: wire_loc(project_root, snapshots, &h.loc)?,
+                extent: wire_loc(project_root, snapshots, &h.extent),
+            })
+        })
+        .collect()
 }
 
 fn wire_uses(
@@ -628,5 +694,147 @@ service run {
         assert_eq!(wire.edges[0].from, "ops.jobs");
         assert_eq!(wire.edges[0].to, "platformtime");
         assert!(wire.edges[0].loc.uri.as_str().ends_with("jobs.bynk"));
+    }
+
+    fn wire_of(
+        test_name: &str,
+        files: &[(&str, &str)],
+    ) -> (WireArchModel, ArchModel, PathBuf, HashMap<PathBuf, String>) {
+        let root = setup_project(test_name, files);
+        let diag = bynk_ide::diagnose_project(
+            &root,
+            &bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::SingleTree(root.clone())),
+        );
+        let snapshots: HashMap<PathBuf, String> = diag
+            .files
+            .iter()
+            .map(|f| (f.source_path.clone(), f.text.clone()))
+            .collect();
+        let model = architecture_model_for(
+            &diag.unit_sources,
+            &snapshots,
+            &diag.sequence_info,
+            &diag.architecture_facts,
+        );
+        let wire = to_wire(&model, &root, &snapshots);
+        (wire, model, root, snapshots)
+    }
+
+    const EXTENT_SRC: &str = r#"context shop
+
+type Id = String
+
+agent Cart {
+  key id: Id
+
+  store items: Cell[Int]
+
+  on call add(n: Int) -> Effect[Int] {
+    let _ <- items.update((c) => c + n)
+    n
+  }
+}
+
+service api from http {
+  on GET("/list") () -> Effect[HttpResult[Int]] by Visitor {
+    Ok(1)
+  }
+
+  on GET("/total") () -> Effect[HttpResult[Int]] by Visitor {
+    Ok(2)
+  }
+}
+"#;
+
+    /// #3784: each extent equals the range document symbols give the same
+    /// declaration, so a client may use either interchangeably.
+    #[test]
+    fn extents_match_the_document_symbol_ranges() {
+        let (wire, _, _, _) = wire_of("extent-symbols", &[("shop.bynk", EXTENT_SRC)]);
+        let node = &wire.nodes[0];
+        let outline = crate::document_symbols::outline(EXTENT_SRC);
+        let ctx = &outline[0];
+        assert_eq!(node.extents.len(), 1);
+        assert_eq!(node.extents[0].range, ctx.range);
+
+        let children = ctx.children.as_ref().unwrap();
+        let sym = |name: &str| children.iter().find(|c| c.name == name).unwrap();
+
+        let svc = &node.services[0];
+        let svc_sym = sym("api");
+        assert_eq!(svc.extent.as_ref().unwrap().range, svc_sym.range);
+        let svc_kids = svc_sym.children.as_ref().unwrap();
+        assert_eq!(svc.handlers.len(), svc_kids.len());
+        for (h, k) in svc.handlers.iter().zip(svc_kids) {
+            assert_eq!(h.extent.as_ref().unwrap().range, k.range, "{}", h.name);
+            assert_eq!(h.loc.range, k.selection_range, "{}", h.name);
+        }
+
+        let agent = &node.agents[0];
+        let agent_sym = sym("Cart");
+        assert_eq!(agent.extent.as_ref().unwrap().range, agent_sym.range);
+        let add = agent_sym
+            .children
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|c| c.name == "call add")
+            .unwrap();
+        assert_eq!(agent.handlers[0].name, "add");
+        assert_eq!(agent.handlers[0].extent.as_ref().unwrap().range, add.range);
+    }
+
+    /// #3784: a multi-file unit lowers one extent per file, each against its
+    /// own file's URI.
+    #[test]
+    fn a_multi_file_unit_lowers_one_extent_per_file() {
+        let (wire, _, _, _) = wire_of(
+            "extent-multifile",
+            &[
+                (
+                    "ops/jobs/a.bynk",
+                    "context ops.jobs\n\nservice run {\n  on call() -> Effect[Int] by Caller {\n    1\n  }\n}\n",
+                ),
+                (
+                    "ops/jobs/b.bynk",
+                    "context ops.jobs\n\nagent Box {\n  key id: String\n}\n",
+                ),
+            ],
+        );
+        let node = wire.nodes.iter().find(|n| n.name == "ops.jobs").unwrap();
+        assert_eq!(node.extents.len(), 2);
+        assert!(node.extents[0].uri.as_str().ends_with("a.bynk"));
+        assert!(node.extents[1].uri.as_str().ends_with("b.bynk"));
+    }
+
+    /// #3784: an extent that cannot be lowered is left out, never sent with a
+    /// guessed location, and the declaration's own `loc` survives; a handler
+    /// whose own location cannot be lowered is dropped.
+    #[test]
+    fn an_extent_that_cannot_be_lowered_is_omitted_not_guessed() {
+        let (_, mut model, root, snapshots) =
+            wire_of("extent-omitted", &[("shop.bynk", EXTENT_SRC)]);
+        let node = &mut model.nodes[0];
+        node.extents[0].file = PathBuf::from("missing.bynk");
+        node.services[0].extent.file = PathBuf::from("missing.bynk");
+        node.services[0].handlers[0].extent.file = PathBuf::from("missing.bynk");
+        node.services[0].handlers[1].loc.file = PathBuf::from("missing.bynk");
+
+        let wire = to_wire(&model, &root, &snapshots);
+        let n = &wire.nodes[0];
+        assert!(n.extents.is_empty());
+        let svc = &n.services[0];
+        assert!(svc.extent.is_none());
+        assert_eq!(svc.handlers.len(), 1, "the unlowerable handler is dropped");
+        assert!(svc.handlers[0].extent.is_none());
+        // The agent was untouched.
+        assert!(n.agents[0].extent.is_some());
+
+        // On the wire the omitted fields are absent, not null.
+        let json = serde_json::to_value(n).unwrap();
+        assert!(json.get("extents").is_none());
+        assert!(json["services"][0].get("extent").is_none());
+        assert!(json["services"][0]["handlers"][0].get("extent").is_none());
+        assert!(json["agents"][0].get("extent").is_some());
     }
 }
