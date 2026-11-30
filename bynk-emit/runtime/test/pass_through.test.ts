@@ -4,6 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  applyChallenge,
+  applyCors,
   applyPassThroughSecurity,
   applySecurityHeaders,
   collidesWithOwnCookie,
@@ -15,6 +17,7 @@ import {
   passThroughRefuses,
   passThroughResponse,
   passThroughYields,
+  privateByDefault,
   passThroughPlace,
   requestHeaders,
   upstreamDouble,
@@ -277,6 +280,34 @@ test("§12: a computed policy is not what a forwarded page without one is given"
   // The service's own page is still given the computed policy.
   const own = applySecurityHeaders(new Response("x", { headers: { "content-type": "text/html" } }), policy);
   assert.equal(own.headers.get("content-security-policy"), policy.htmlCsp);
+});
+
+test("§12: every wrapper between Respond's marking and the security headers returns the Response it was given", () => {
+  // `ownAnswers` is keyed by the Response object, so a wrapper that copied it would silently turn a
+  // service's own computed policy into the framing-only one. The emitted chain for an ANY route is
+  // passThroughResponse, applyChallenge, privateByDefault (credentialed routes), applyCors, then
+  // applyPassThroughSecurity.
+  const policy = {
+    nosniff: true,
+    hstsMaxAgeSecs: null,
+    htmlCsp: "script-src 'self' 'sha256-abc='; frame-ancestors 'none'",
+    htmlCspForward: "frame-ancestors 'none'",
+    htmlReferrerPolicy: "no-referrer",
+  };
+  const raw = { tag: "Respond", result: { tag: "Raw", status: 200, body: new Uint8Array(), contentType: "text/html" } as never };
+  for (const method of ["GET", "HEAD"]) {
+    const request = new Request("https://p.example/", { method });
+    const made = passThroughResponse(raw as never, request);
+    const challenged = applyChallenge(made, request, ["Bynk"]);
+    assert.equal(challenged, made, `${method}: applyChallenge returns the same Response`);
+    const priv = privateByDefault(challenged);
+    assert.equal(priv, made, `${method}: privateByDefault returns the same Response`);
+    const cors = applyCors(priv, { origins: ["https://a.example"], allowMethods: ["GET"], allowHeaders: [], exposeHeaders: [], credentials: false, maxAgeSecs: null }, "https://a.example");
+    assert.equal(cors, made, `${method}: applyCors returns the same Response`);
+    const secured = applyPassThroughSecurity(cors, policy);
+    assert.equal(secured, made, `${method}: applyPassThroughSecurity returns the same Response`);
+    assert.equal(secured.headers.get("content-security-policy"), policy.htmlCsp, `${method}: the service's own page is given the computed policy`);
+  }
 });
 
 test("§7.4: an upstream 101 is answered 502", () => {
