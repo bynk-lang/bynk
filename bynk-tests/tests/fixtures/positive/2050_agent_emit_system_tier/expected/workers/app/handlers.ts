@@ -10,7 +10,7 @@ import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout,
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 import { __bynkMeasureEvent } from "../../__bynk_runtime/queue_signing.js";
 import { __bynkSendEventsAfterCommit } from "../../__bynk_runtime/event_send.js";
-import { type __OutboxStage, __bynkOutboxStage, __bynkFlushOutbox, __bynkAgentAlarm } from "../../__bynk_runtime/outbox.js";
+import { type __OutboxStage, __bynkOutboxStage, __bynkAgentAlarm, __bynkFlushAfterReply } from "../../__bynk_runtime/outbox.js";
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult } from "../../__bynk_runtime/agent.js";
 
 export interface Bumped {
@@ -83,7 +83,7 @@ export class Counter {
     })();
     await this.commitState(__state, __bynkOutboxStage(this.__env, __events));
     if (__events.length > 0) {
-      await __bynkFlushOutbox(this.state.storage, this.__env, __events);
+      __bynkFlushAfterReply(this.state, this.__env, __events);
     }
     return __result;
   }

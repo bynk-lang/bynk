@@ -12,7 +12,7 @@
 // and is part of the stored-data promise: a later runtime flushes every earlier row version.
 
 import { deliverEvents, routesOf, type SendableEvent, type SendOptions } from "./event_send.ts";
-import { STORAGE_BATCH_LIMIT, type DurableObjectStorage, type DurableObjectTransaction } from "./storage.ts";
+import { STORAGE_BATCH_LIMIT, type DurableObjectState, type DurableObjectStorage, type DurableObjectTransaction } from "./storage.ts";
 
 /** The key prefix of every outbox row. */
 export const OUTBOX_PREFIX = "o/";
@@ -229,10 +229,21 @@ async function settleRow(storage: OutboxStorage, key: string, complete: boolean,
   });
 }
 
+/**
+ * The emptiness check and the delete are one transaction: a handler committing a row while this flush
+ * ran (the object takes the next request while a flush runs after a reply) sees the alarm still set and
+ * sets none, so a delete that did not look in the same transaction could leave that row with no alarm.
+ */
+async function deleteAlarmIfEmpty(storage: OutboxStorage): Promise<void> {
+  await storage.transaction(async (txn) => {
+    if ((await txn.list({ prefix: OUTBOX_PREFIX, limit: 1 })).size === 0) await txn.deleteAlarm();
+  });
+}
+
 /** No rows left: the alarm goes. Rows left (a failure): the alarm waits, longer the longer the oldest row has waited. */
 async function settleAlarm(storage: OutboxStorage, remaining: number, now: number): Promise<void> {
   if (remaining === 0) {
-    await storage.deleteAlarm();
+    await deleteAlarmIfEmpty(storage);
     return;
   }
   const oldest = [...(await storage.list<OutboxRow>({ prefix: OUTBOX_PREFIX, limit: 1 })).values()][0];
@@ -287,6 +298,27 @@ export async function flushAgentOutbox(storage: DurableObjectStorage, env: unkno
   return flushRows(storage as OutboxStorage, env, events);
 }
 
+/**
+ * An agent handler's flush, after its reply (#4750): returns at once, and the flush of the rows the
+ * handler just committed runs on a later turn of the event loop, so the reply is not held for the
+ * send or for each row's settle. The state's `waitUntil` keeps the object running for it. A flush
+ * cut short is no loss: the rows and the alarm were committed with the state, and the alarm
+ * delivers what is left. Never rejects.
+ */
+export function flushAfterReply(state: DurableObjectState, env: unknown, events: readonly SendableEvent[]): void {
+  const task = new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0))
+    .then(() => flushAgentOutbox(state.storage, env, events))
+    .then(
+      () => undefined,
+      () => undefined,
+    );
+  try {
+    state.waitUntil?.(task);
+  } catch {
+    // A state that refuses `waitUntil` cannot undo the flush; the alarm covers a cut-short one.
+  }
+}
+
 /** Send the rows of `events` only; the alarm stays while any row is left, and goes when the outbox is empty. */
 async function flushRows(storage: OutboxStorage, env: unknown, events: readonly SendableEvent[]): Promise<FlushResult> {
   const report = (message: string, detail: unknown): void => {
@@ -324,7 +356,7 @@ async function flushRows(storage: OutboxStorage, env: unknown, events: readonly 
       if (failures.length > 0) report("EventSend outbox flush incomplete", { errors: failures.map(String) });
     }
     // The alarm the commit set stays for a row left behind (or for older rows); it goes only with the last row.
-    if (remaining === 0 && (await storage.list({ prefix: OUTBOX_PREFIX, limit: 1 })).size === 0) await storage.deleteAlarm();
+    if (remaining === 0) await deleteAlarmIfEmpty(storage);
   } catch (e) {
     report("EventSend outbox flush failed", String(e));
     remaining = Math.max(remaining, 1);

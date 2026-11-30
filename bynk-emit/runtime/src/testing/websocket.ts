@@ -56,6 +56,19 @@ export async function webSocketQuiet(maxTurns: number = 1000): Promise<void> {
   throw new Error(`webSocketQuiet: ${inflight} WebSocket deliveries still in flight after ${maxTurns} turns`);
 }
 
+/** Count a task the object was asked to keep running (`waitUntil`) as activity, so `webSocketQuiet` waits for it. */
+function trackTask(task: Promise<unknown>): void {
+  inflight += 1;
+  void task.then(
+    () => {
+      inflight -= 1;
+    },
+    () => {
+      inflight -= 1;
+    },
+  );
+}
+
 function track<T>(work: () => T | Promise<T>): void {
   inflight += 1;
   void (async (): Promise<void> => {
@@ -304,7 +317,15 @@ export interface HibernatableTestState extends DurableObjectState {
  */
 export function makeHibernatableTestState(name: string, host: () => WebSocketHost | undefined): HibernatableTestState {
   const accepted: { ws: TestWebSocket; tags: string[] }[] = [];
-  return Object.assign(makeTestState(name), {
+  const state = makeTestState(name);
+  const collect = state.waitUntil?.bind(state);
+  return Object.assign(state, {
+    // What a handler left running after its reply (an agent's outbox flush) is activity of the server, so a
+    // case that waits for quiet after a frame also waits for the emission it caused to be sent.
+    waitUntil(task: Promise<unknown>): void {
+      collect?.(task);
+      trackTask(task);
+    },
     acceptWebSocket(ws: TestWebSocket, tags: string[] = []): void {
       ws.host = host;
       accepted.push({ ws, tags });

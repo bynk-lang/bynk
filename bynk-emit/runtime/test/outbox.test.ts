@@ -16,8 +16,9 @@ import {
 } from "../src/outbox.ts";
 import { verifyQueueMessage } from "../src/queue_signing.ts";
 import { commitStored } from "../src/entries.ts";
-import { agentAlarm, commitOutbox, flushAgentOutbox, outboxStage } from "../src/outbox.ts";
-import { InMemoryStorage } from "../src/storage.ts";
+import { agentAlarm, commitOutbox, flushAfterReply, flushAgentOutbox, outboxStage } from "../src/outbox.ts";
+import { InMemoryStorage, makeTestState, settleAfterReply } from "../src/storage.ts";
+import { makeHibernatableTestState, webSocketQuiet } from "../src/testing/websocket.ts";
 
 const A: EventRoute = { binding: "__BYNK_EVQ_A", queue: "bynk-ev-shop-ledger-onplaced-aaaaaaaa", context: "shop.ledger" };
 const B: EventRoute = { binding: "__BYNK_EVQ_B", queue: "bynk-ev-shop-audit-onplaced-bbbbbbbb", context: "shop.audit" };
@@ -320,21 +321,40 @@ test("a row committed between a flush's last listing and its alarm delete is not
   let inner: unknown;
   let done = false;
   const wrapped = Object.create(storage) as InMemoryStorage;
-  wrapped.deleteAlarm = async () => {
-    if (!done) {
+  // The transaction that deletes the alarm only if the outbox is empty: a handler commits (the alarm still
+  // exists, so it sets none) and its own flush finds this one running, just before it runs.
+  wrapped.transaction = (async (closure: (txn: never) => Promise<unknown>) => {
+    if (!done && closure.toString().includes("deleteAlarm")) {
       done = true;
-      // A handler commits (the alarm still exists, so it sets none) and its own flush finds this one running.
       await commit(storage, env, [event("e-2", 1_700_000_000_001)]);
       inner = await flushOutbox(storage as OutboxStorage, env, { ...opts, guard });
     }
-    await storage.deleteAlarm();
-  };
+    return storage.transaction(closure as never);
+  }) as typeof storage.transaction;
   const result = await flushOutbox(wrapped as OutboxStorage, env, { ...opts, guard });
   assert.deepEqual(inner, { skipped: true, delivered: 0, remaining: 0 });
   assert.deepEqual(result, { skipped: false, delivered: 2, remaining: 0 });
   assert.deepEqual([...qa.sent].sort(), ["e-1", "e-2"]);
   assert.equal((await rows(storage)).length, 0);
   assert.equal(await storage.getAlarm(), null);
+});
+
+test("the alarm is deleted only in the transaction that sees an empty outbox: a row there at that moment keeps it", async () => {
+  const { env, storage } = world([A]);
+  await commit(storage, env, [event("e-1")]);
+  const wrapped = Object.create(storage) as InMemoryStorage;
+  let injected = false;
+  wrapped.transaction = (async (closure: (txn: never) => Promise<unknown>) => {
+    if (!injected && closure.toString().includes("deleteAlarm")) {
+      injected = true;
+      // Another request's commit lands just before the emptiness check, with the alarm still set.
+      await storage.put(outboxKey(event("late", 1_700_000_000_002)), outboxRow(event("late", 1_700_000_000_002)));
+    }
+    return storage.transaction(closure as never);
+  }) as typeof storage.transaction;
+  await flushAgentOutbox(wrapped as OutboxStorage, env, [event("e-1")]);
+  assert.equal((await rows(storage)).length, 1, "the late row is there");
+  assert.ok((await storage.getAlarm()) !== null, "so the alarm stays for it");
 });
 
 test("a reporter that throws does not make a flush throw", async () => {
@@ -442,4 +462,60 @@ test("a targeted flush of a row the alarm already delivered does nothing, and th
   await commit(storage, env, [event("e-2")]);
   await flushAgentOutbox(storage, env, [event("e-2")]);
   assert.equal(await storage.getAlarm(), null, "the outbox is empty, so the alarm goes");
+});
+
+test("#4750: the flush after the reply returns at once; the send happens later, and a case can wait for it", async () => {
+  const { env, qa, qb } = world();
+  const state = makeTestState("agent-1");
+  const storage = state.storage as InMemoryStorage;
+  await commitStored({}, storage, { total: 1 }, [], undefined, outboxStage(env, [event("e-1")]));
+  flushAfterReply(state, env, [event("e-1")]);
+  // The reply would resolve here: nothing has been sent, and the row is committed with its alarm.
+  assert.equal(qa.sent.length + qb.sent.length, 0, "the reply does not wait for the send");
+  assert.equal((await rows(storage)).length, 1);
+  assert.ok((await storage.getAlarm()) !== null);
+  await settleAfterReply(state);
+  assert.deepEqual(qa.sent, ["e-1"]);
+  assert.deepEqual(qb.sent, ["e-1"]);
+  assert.equal((await rows(storage)).length, 0);
+  assert.equal(await storage.getAlarm(), null);
+});
+
+test("#4750: a flush that fails after the reply does not reject, leaves the row, and the alarm completes it", async () => {
+  const { env, qa, qb } = world();
+  const state = makeTestState("agent-3");
+  const storage = state.storage as InMemoryStorage;
+  await commitStored({}, storage, { total: 1 }, [], undefined, outboxStage(env, [event("e-1")]));
+  qa.state.fail = true;
+  qb.state.fail = true;
+  const originalError = console.error;
+  console.error = () => undefined;
+  try {
+    flushAfterReply(state, env, [event("e-1")]);
+    await settleAfterReply(state); // resolves, never rejects
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal((await rows(storage)).length, 1, "the row stays");
+  assert.ok((await storage.getAlarm()) !== null, "and so does the alarm");
+  // The queues are back; the alarm fires and completes what the cut-short flush left.
+  qa.state.fail = false;
+  qb.state.fail = false;
+  await agentAlarm(storage, env);
+  assert.deepEqual(qa.sent, ["e-1"]);
+  assert.deepEqual(qb.sent, ["e-1"]);
+  assert.equal((await rows(storage)).length, 0);
+  assert.equal(await storage.getAlarm(), null);
+});
+
+test("#4750: a flush a WebSocket frame's handler left running after its reply is waited for by webSocketQuiet", async () => {
+  const { env, qa, qb } = world();
+  const state = makeHibernatableTestState("agent-ws", () => undefined);
+  const storage = state.storage as InMemoryStorage;
+  await commitStored({}, storage, { total: 1 }, [], undefined, outboxStage(env, [event("e-1")]));
+  flushAfterReply(state, env, [event("e-1")]);
+  await webSocketQuiet();
+  assert.deepEqual(qa.sent, ["e-1"], "quiet means the emission has been sent");
+  assert.deepEqual(qb.sent, ["e-1"]);
+  assert.equal((await rows(storage)).length, 0);
 });
