@@ -148,16 +148,14 @@ fn passthrough_values(args: &[String], name: &str) -> Vec<String> {
 }
 
 fn passthrough_sampling_rate(args: &[String]) -> Option<f64> {
-    args.iter()
-        .enumerate()
-        .find_map(|(i, arg)| {
-            if arg == "--sampling-rate" {
-                args.get(i + 1).and_then(|v| v.parse().ok())
-            } else {
-                arg.strip_prefix("--sampling-rate=")
-                    .and_then(|v| v.parse().ok())
-            }
-        })
+    args.iter().enumerate().find_map(|(i, arg)| {
+        if arg == "--sampling-rate" {
+            args.get(i + 1).and_then(|v| v.parse().ok())
+        } else {
+            arg.strip_prefix("--sampling-rate=")
+                .and_then(|v| v.parse().ok())
+        }
+    })
 }
 
 fn resolved_context(
@@ -185,15 +183,15 @@ fn request_parts(raw: &serde_json::Value) -> (Option<String>, Option<String>, Op
         .and_then(|r| r.get("method"))
         .and_then(|v| v.as_str())
         .map(str::to_string);
-    let url = request
-        .and_then(|r| r.get("url"))
-        .and_then(|v| v.as_str());
+    let url = request.and_then(|r| r.get("url")).and_then(|v| v.as_str());
     let route = url.map(|url| {
         let rest = url
             .split_once("://")
             .map_or(url, |(_, rest)| rest)
             .split_once('/')
-            .map_or("/", |(_, rest)| rest.split_once('?').map_or(rest, |(path, _)| path));
+            .map_or("/", |(_, rest)| {
+                rest.split_once('?').map_or(rest, |(path, _)| path)
+            });
         format!("/{rest}")
     });
     let status = raw
@@ -222,11 +220,9 @@ fn trace_context(text: &str) -> Option<String> {
 fn message_text(value: &serde_json::Value) -> String {
     match value {
         serde_json::Value::String(text) => text.clone(),
-        serde_json::Value::Array(items) => items
-            .iter()
-            .map(message_text)
-            .collect::<Vec<_>>()
-            .join(" "),
+        serde_json::Value::Array(items) => {
+            items.iter().map(message_text).collect::<Vec<_>>().join(" ")
+        }
         serde_json::Value::Object(_) => serde_json::to_string(value).unwrap_or_default(),
         other => other.as_str().unwrap_or(&other.to_string()).to_string(),
     }
@@ -254,17 +250,12 @@ fn parse_tail_json(
                 .get("message")
                 .map(message_text)
                 .unwrap_or_else(|| message_text(log));
-            let level = match log
-                .get("level")
-                .and_then(|v| v.as_str())
-                .unwrap_or("log")
-            {
+            let level = match log.get("level").and_then(|v| v.as_str()).unwrap_or("log") {
                 "warn" | "warning" => crate::logs::LogLevel::Warn,
                 "error" => crate::logs::LogLevel::Error,
                 _ => crate::logs::LogLevel::Info,
             };
-            let context = trace_context(&text)
-                .unwrap_or_else(|| fallback_context.to_string());
+            let context = trace_context(&text).unwrap_or_else(|| fallback_context.to_string());
             events.push(TailEvent::Log {
                 worker: worker.to_string(),
                 context,
@@ -295,19 +286,19 @@ fn parse_tail_json(
                 .get("name")
                 .and_then(|v| v.as_str())
                 .map(str::to_string);
-            let (name, message) = headline
-                .split_once(": ")
-                .map_or((named.clone(), headline.clone()), |(name, message)| {
+            let (name, message) = headline.split_once(": ").map_or(
+                (named.clone(), headline.clone()),
+                |(name, message)| {
                     (
                         named.clone().or_else(|| Some(name.to_string())),
                         message.to_string(),
                     )
-                });
+                },
+            );
             let frames = lines
                 .map(|line| rewriter.rewrite(worker, line).trim().to_string())
                 .collect();
-            let context = trace_context(&text)
-                .unwrap_or_else(|| fallback_context.to_string());
+            let context = trace_context(&text).unwrap_or_else(|| fallback_context.to_string());
             events.push(TailEvent::Exception {
                 worker: worker.to_string(),
                 context,
