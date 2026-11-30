@@ -48,6 +48,42 @@ pub use bynk_emit::testgen::EVAL_CASE;
 /// limit of its own.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// The test tier a snippet runs at (#3798).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EvalTier {
+    /// A synthetic unit-tier case: the unit's own declarations and doubles.
+    #[default]
+    Unit,
+    /// A synthetic `system` case: the project's workers, with `Wire(…)` and the HTTP boundary a
+    /// route's own refusals come from. A slower evaluation.
+    System,
+}
+
+impl EvalTier {
+    /// The suite opening's tier clause: none at the unit tier.
+    fn clause(self) -> &'static str {
+        match self {
+            EvalTier::Unit => "",
+            EvalTier::System => "as system ",
+        }
+    }
+
+    /// Whether a suite of `tier` (none written means unit) is of this tier.
+    fn holds(self, tier: Option<bynk_syntax::ast::TestTier>) -> bool {
+        match self {
+            EvalTier::Unit => tier.is_none_or(|t| t == bynk_syntax::ast::TestTier::Unit),
+            EvalTier::System => tier == Some(bynk_syntax::ast::TestTier::System),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            EvalTier::Unit => "unit",
+            EvalTier::System => "system",
+        }
+    }
+}
+
 /// What to evaluate, and where.
 #[derive(Debug, Clone)]
 pub struct EvalRequest {
@@ -70,6 +106,8 @@ pub struct EvalRequest {
     /// The time limit. The evaluation is killed, and reported as timed out,
     /// after this long.
     pub timeout: Duration,
+    /// The tier the snippet runs at (#3798).
+    pub tier: EvalTier,
 }
 
 /// One diagnostic of a snippet that does not check.
@@ -456,9 +494,9 @@ fn case_lines(snippet: &str) -> (Vec<String>, usize) {
 /// lines, with the suite and case openings added to the first and last header
 /// lines and the closers after the last line. Also how many characters the
 /// generated opening adds to the first line.
-pub fn suite_text(unit: &str, snippet: &str) -> (String, usize) {
+pub fn suite_text(unit: &str, snippet: &str, tier: EvalTier) -> (String, usize) {
     let (mut lines, case_prefix) = case_lines(snippet);
-    let suite_prefix = format!("suite {unit} {{ ");
+    let suite_prefix = format!("suite {unit} {}{{ ", tier.clause());
     lines[0] = format!("{suite_prefix}{}", lines[0]);
     let mut text = lines.join("\n");
     text.push_str("\n} }\n");
@@ -487,6 +525,7 @@ fn merged_suite_text(existing: &str, close: Option<usize>, snippet: &str) -> (St
 fn host_suite(
     sources: &HashMap<PathBuf, String>,
     unit: &str,
+    tier: EvalTier,
 ) -> Result<(PathBuf, Option<usize>), String> {
     let mut keys: Vec<&PathBuf> = sources.keys().collect();
     keys.sort();
@@ -499,11 +538,8 @@ fn host_suite(
         if suite.target.joined() != unit {
             continue;
         }
-        // A suite of another tier cannot host a snippet; a unit suite can.
-        if suite
-            .tier
-            .is_some_and(|t| t != bynk_syntax::ast::TestTier::Unit)
-        {
+        // A suite of another tier cannot host a snippet; one of the snippet's tier can.
+        if !tier.holds(suite.tier) {
             other_tier = true;
             continue;
         }
@@ -518,7 +554,8 @@ fn host_suite(
     }
     Err(if other_tier {
         format!(
-            "`{unit}` has no unit suite for a snippet to be built into: its suites are of another tier, and a snippet is evaluated at the unit tier"
+            "`{unit}` has no {name} suite for a snippet to be built into: its suites are of another tier, and this snippet is evaluated at the {name} tier",
+            name = tier.name()
         )
     } else {
         format!("there is no suite for `{unit}` to build the snippet into")
@@ -598,7 +635,7 @@ fn evaluate_with(request: &EvalRequest, expectations: &mut Vec<EvalExpectation>)
         ));
     }
     let placement = if request.suites.is_empty() {
-        let (text, prefix) = suite_text(&request.unit, &request.snippet);
+        let (text, prefix) = suite_text(&request.unit, &request.snippet, request.tier);
         let lines = text.lines().count() as u32;
         let placement = Placement {
             file: synthetic.clone(),
@@ -609,7 +646,7 @@ fn evaluate_with(request: &EvalRequest, expectations: &mut Vec<EvalExpectation>)
         overlay.insert(synthetic, text);
         placement
     } else {
-        let (key, close) = match host_suite(&sources, &request.unit) {
+        let (key, close) = match host_suite(&sources, &request.unit, request.tier) {
             Ok(host) => host,
             Err(message) => return EvalOutcome::Error(message),
         };
@@ -757,7 +794,7 @@ mod tests {
     fn a_snippet_without_a_header_is_all_case_body() {
         assert_eq!(header_lines("let x = 1\nx + 1"), 0);
         assert_eq!(
-            suite_text("demo.calc", "double(21)"),
+            suite_text("demo.calc", "double(21)", EvalTier::Unit),
             (
                 "suite demo.calc { case \"bynk eval\" { double(21)\n} }\n".to_string(),
                 "suite demo.calc { case \"bynk eval\" { ".len()
@@ -771,7 +808,7 @@ mod tests {
             "consumes shop.order { Placed }\n// a stub\nstub Clock.now() returns 0\nlet x = 1\nx";
         assert_eq!(header_lines(snippet), 3);
         assert_eq!(
-            suite_text("demo.calc", snippet).0,
+            suite_text("demo.calc", snippet, EvalTier::Unit).0,
             "suite demo.calc { consumes shop.order { Placed }\n// a stub\nstub Clock.now() returns 0 case \"bynk eval\" {\nlet x = 1\nx\n} }\n"
         );
     }
@@ -864,6 +901,7 @@ let res <- Fetch.send(Request { method: Get, url: \"https://example.com\", conte
             buffers: HashMap::new(),
             suites: Vec::new(),
             timeout,
+            tier: EvalTier::Unit,
         })
     }
 
@@ -960,6 +998,7 @@ let res <- Fetch.send(Request { method: Get, url: \"https://example.com\", conte
             buffers: HashMap::from([(file, edited)]),
             suites: Vec::new(),
             timeout: Duration::from_secs(120),
+            tier: EvalTier::Unit,
         });
         assert_eq!(value(outcome).0, serde_json::json!(6));
     }
@@ -974,6 +1013,7 @@ let res <- Fetch.send(Request { method: Get, url: \"https://example.com\", conte
             buffers: HashMap::new(),
             suites: Vec::new(),
             timeout: Duration::from_secs(5),
+            tier: EvalTier::Unit,
         });
         assert!(matches!(outcome, EvalOutcome::Error(_)), "{outcome:?}");
     }
@@ -1134,6 +1174,7 @@ suite demo {
             buffers: HashMap::new(),
             suites,
             timeout: Duration::from_secs(120),
+            tier: EvalTier::Unit,
         };
         let (v, _) = value(evaluate(&request(vec!["demo".to_string()])));
         assert_eq!(v["value"]["status"], 204);
@@ -1163,6 +1204,7 @@ suite demo {
             buffers: HashMap::new(),
             suites: suites.iter().map(|s| s.to_string()).collect(),
             timeout: Duration::from_secs(120),
+            tier: EvalTier::Unit,
         }
     }
 
@@ -1574,6 +1616,137 @@ service q from queue(\"jobs\") {
             trace(notify, "trace(Mailer.notify)"),
             serde_json::json!([{"to": "amy", "count": 3, "urgent": true}])
         );
+    }
+
+    const BOUNDARY_UNIT: &str = "\
+context demo
+
+type Percent = Int where InRange(0, 100)
+
+type Discount = { name: String, pct: Percent }
+
+service api from http {
+  on POST(\"/discounts\") (body: Discount) -> Effect[HttpResult[String]] by v: Visitor {
+    Created(body.name)
+  }
+}
+";
+
+    fn system_report(root: &Path, snippet: &str, suites: &[&str]) -> Value {
+        let request = EvalRequest {
+            tier: EvalTier::System,
+            ..request(root, snippet, suites)
+        };
+        serde_json::to_value(evaluate_report(&request)).unwrap()
+    }
+
+    /// #3798: at the system tier a snippet sends a raw `Wire(…)` body through the route's own
+    /// boundary: a refused value is the router's `400 RefinementViolation` before the handler
+    /// runs, a valid one is the handler's answer, and a typed call is the answer as at any tier.
+    #[test]
+    fn a_system_tier_snippet_reaches_the_routes_boundary() {
+        let root = project_with("system_tier", BOUNDARY_UNIT);
+        let refused = system_report(
+            &root,
+            "let r <- api.POST(\"/discounts\", Wire(\"{\\\"name\\\":\\\"a\\\",\\\"pct\\\":101}\")) by Visitor\nr",
+            &[],
+        );
+        assert_eq!(refused["type"], "HttpOutcome[String]", "{refused}");
+        assert_eq!(refused["value"]["variant"], "Rejected", "{refused}");
+        assert_eq!(refused["value"]["status"], 400, "{refused}");
+        assert_eq!(
+            refused["value"]["rejection"], "RefinementViolation",
+            "{refused}"
+        );
+        assert!(
+            refused["value"]["detail"]
+                .as_str()
+                .is_some_and(|d| d.contains("pct")),
+            "{refused}"
+        );
+        let valid = system_report(
+            &root,
+            "let r <- api.POST(\"/discounts\", Wire(\"{\\\"name\\\":\\\"a\\\",\\\"pct\\\":5}\")) by Visitor\nr",
+            &[],
+        );
+        assert_eq!(
+            valid["value"],
+            serde_json::json!({"variant": "Created", "status": 201, "payload": "a"}),
+            "{valid}"
+        );
+        let typed = system_report(
+            &root,
+            "let r <- api.POST(\"/discounts\", Discount { name: \"b\", pct: 7 }) by Visitor\nr",
+            &[],
+        );
+        assert_eq!(typed["type"], "HttpResult[String]", "{typed}");
+        assert_eq!(typed["value"]["payload"], "b", "{typed}");
+        // An `expect` at this tier records its outcome too, at the snippet's own line.
+        let expecting = system_report(
+            &root,
+            "let r <- api.POST(\"/discounts\", Wire(\"{\\\"name\\\":\\\"a\\\",\\\"pct\\\":101}\")) by Visitor\nexpect r is Handled(_)\nr",
+            &[],
+        );
+        assert_eq!(places(&expecting), vec![(2, 1, false)], "{expecting}");
+        assert_eq!(expecting["value"]["variant"], "Rejected", "{expecting}");
+    }
+
+    /// #3798: `Wire(…)` is still the system tier's: the unit tier refuses it, as it did.
+    #[test]
+    fn the_unit_tier_still_refuses_wire() {
+        let root = project_with("unit_wire", BOUNDARY_UNIT);
+        match eval(
+            &root,
+            "let r <- api.POST(\"/discounts\", Wire(\"{}\")) by Visitor\nr",
+        ) {
+            EvalOutcome::Diagnostics(d) => {
+                assert!(
+                    d.iter().any(|d| d.code == "bynk.test.wire_needs_system"),
+                    "{d:?}"
+                );
+            }
+            other => panic!("expected the refusal, got {other:?}"),
+        }
+    }
+
+    /// #3798: `--suite` at the system tier builds the unit's `system` suite in and puts the
+    /// snippet inside it, and a unit with no such suite is said so.
+    #[test]
+    fn a_system_snippet_is_hosted_by_the_units_system_suite() {
+        let root = project_with("system_suite", BOUNDARY_UNIT);
+        let snippet = "let r <- api.POST(\"/discounts\", Wire(\"{\\\"name\\\":\\\"a\\\",\\\"pct\\\":101}\")) by Visitor\nr";
+        // Only a unit suite: it cannot host a system snippet.
+        with_suite(
+            &root,
+            "suite demo {\n  case \"one\" {\n    expect 1 == 1\n  }\n}\n",
+        );
+        match evaluate(&EvalRequest {
+            tier: EvalTier::System,
+            ..request(&root, snippet, &["demo"])
+        }) {
+            EvalOutcome::Error(m) => assert!(m.contains("no system suite"), "{m}"),
+            other => panic!("expected the refusal, got {other:?}"),
+        }
+        std::fs::write(
+            root.join("tests/demo.bynk"),
+            "suite demo as system {\n  case \"one\" {\n    let r <- api.POST(\"/discounts\", Discount { name: \"z\", pct: 1 }) by Visitor\n    expect r is Created(_)\n  }\n}\n",
+        )
+        .unwrap();
+        let report = system_report(&root, &format!("{snippet}"), &["demo"]);
+        assert_eq!(
+            report["value"]["rejection"], "RefinementViolation",
+            "{report}"
+        );
+        // And the snippet's own `expect` is at its line in the snippet, past the suite's.
+        let report = system_report(
+            &root,
+            &format!(
+                "{}\nexpect r is Handled(_)\nr",
+                snippet.trim_end_matches("\nr")
+            ),
+            &["demo"],
+        );
+        assert_eq!(places(&report), vec![(2, 1, false)], "{report}");
     }
 
     /// The exit status says an expectation failed, though there is a value.

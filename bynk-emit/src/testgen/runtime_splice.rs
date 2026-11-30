@@ -174,6 +174,16 @@ impl TestRuntimeModule {
     }
 }
 
+/// The expectation helpers every test module carries, and (#3700) beside them the one a `bynk eval`
+/// snippet's case reports a handler's answer with.
+pub(super) fn expectation_runtime(has_eval_case: bool) -> Vec<TsStmt> {
+    let mut stmts = vec![TestRuntimeModule::Expectation.splice()];
+    if has_eval_case {
+        stmts.push(TestRuntimeModule::EvalValue.splice());
+    }
+    stmts
+}
+
 /// Debug check (Decision C): every fragment spliced into `stmts` comes after each fragment it
 /// uses names from, and every such fragment is spliced at all. Today's order, "expectation first",
 /// was implicit in where each call sat; this makes it a checked rule.

@@ -33,6 +33,13 @@ pub struct Cli {
     pub command: Command,
 }
 
+/// `bynk eval --tier` (#3798).
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvalTierArg {
+    Unit,
+    System,
+}
+
 /// The flags of `bynk eval` (#3585).
 #[derive(clap::Args, Debug, Clone)]
 pub struct EvalCommand {
@@ -56,6 +63,10 @@ pub struct EvalCommand {
     /// named by `--unit`. By default the project's own suites are left out.
     #[arg(long, value_name = "UNIT")]
     pub suite: Option<String>,
+    /// The test tier the snippet runs at: `unit` (the default), or `system`, where `Wire(…)` and
+    /// the HTTP boundary a route's own refusals come from are available (a slower evaluation).
+    #[arg(long, value_enum, default_value_t = EvalTierArg::Unit)]
+    pub tier: EvalTierArg,
     /// Kill the evaluation after this many seconds and report it timed out.
     #[arg(long, value_name = "SECONDS", default_value_t = crate::eval::default_timeout_secs(), value_parser = clap::value_parser!(u64).range(1..))]
     pub timeout: u64,

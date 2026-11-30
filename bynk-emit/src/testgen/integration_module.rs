@@ -352,7 +352,9 @@ pub(super) fn emit_integration_module(
     // ends in a blank line, so the harness statement right after it suppresses
     // the printer's own automatic lead-in blank (`no_blank_before`) rather than
     // stacking a second one on top.
-    stmts.push(TestRuntimeModule::Expectation.splice());
+    stmts.extend(expectation_runtime(
+        cases.iter().any(|c| c.case.name == super::EVAL_CASE),
+    ));
     // #1883, slice 3: the embedded files and `__bynkAssetGet`, for an asset
     // fetch in a case.
     if let Some(assets) = &asset_harness {
@@ -805,6 +807,7 @@ pub(super) fn emit_integration_module(
             &input.rel_path,
             runtime_use,
             remote.is_some(),
+            case.name == super::EVAL_CASE,
         );
         case_out.extend(suite_late_codec_stmts(
             input.suite_fns,

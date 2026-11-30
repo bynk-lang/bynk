@@ -1806,7 +1806,7 @@ guide [Try an expression against your project](/book/guides/testing/try-an-expre
 walks through it.
 
 ```text
-bynk eval [INPUT] --unit UNIT [--expr SNIPPET] [--sources-stdin] [--suite UNIT] [--timeout SECONDS] [--locked] [--offline]
+bynk eval [INPUT] --unit UNIT [--expr SNIPPET] [--sources-stdin] [--suite UNIT] [--tier unit|system] [--timeout SECONDS] [--locked] [--offline]
 ```
 
 | Argument | Default | Meaning |
@@ -1816,6 +1816,7 @@ bynk eval [INPUT] --unit UNIT [--expr SNIPPET] [--sources-stdin] [--suite UNIT] 
 | `--expr SNIPPET` | stdin | The snippet. Without it, the snippet is read from standard input. |
 | `--sources-stdin` | off | Evaluate against unsaved buffers: a JSON object `{ "<absolute path>": "<text>" }` on stdin wins over the files on disk, as for [`bynk compile`](#bynk-compile) (ADR 0626). Stdin then holds the buffers, so the snippet must be `--expr`; asking for both is an error. |
 | `--suite UNIT` | — | Build `--unit`'s own suite into the evaluation and put the snippet inside it, so the suite's `stub`s, `fn`s and fixtures apply. `UNIT` must be the unit named by `--unit`; any other is refused. A suite that does not compile is reported. It is an error when the unit has no unit-tier suite (a suite of another tier cannot hold a snippet). |
+| `--tier unit\|system` | `unit` | The test tier the snippet runs at. `system` runs it as a `system` case over the project's workers (the runtime `bynk test` uses for that tier), where `Wire(…)` and the HTTP boundary are available; see [the system tier](#bynk-eval-system). With `--suite`, the suite that holds the snippet is the unit's suite of that tier. |
 | `--timeout SECONDS` | `60` | Kill the evaluation after this many seconds and report it as timed out. |
 
 **How it runs.** The snippet becomes the body of one `case` in a synthetic `suite`
@@ -1878,6 +1879,30 @@ shape is for `bynk eval` only: it is not a deployed service's wire format.
 `trace(Cap.op)` is a list of the calls a capability's operation received, each a record of the
 operation's parameters: `[{"to":"bob"}]`, or `[]` when it was not called. `type` names its element
 `__Mailer_send_Call`.
+
+<a id="bynk-eval-system"></a>**The system tier.** At the unit tier a route's refined inputs are
+enforced by the HTTP boundary, which a unit-tier case does not pass through: a bad value written as a
+literal is a compile error (`bynk.refine.literal_violates`), and `Wire(…)` is refused
+(`bynk.test.wire_needs_system`). `--tier system` (#3798) runs the snippet as a synthetic `system`
+case, so it can send the route a raw body and see the boundary answer:
+
+```sh
+bynk eval --unit demo --tier system --expr $'let r <- api.POST("/discounts", Wire("{\\"name\\":\\"a\\",\\"pct\\":101}")) by Visitor\nr'
+```
+
+```json
+{"value":{"variant":"Rejected","status":400,"rejection":"RefinementViolation","detail":"$.pct: must be in range [0, 100]"},"type":"HttpOutcome[String]","diagnostics":[]}
+```
+
+A call carrying `Wire(…)` has the type `HttpOutcome[T]`. The router's refusal is reported as
+`{"variant":"Rejected","status":…,"rejection":…,"detail":…}`, where `rejection` is the kind
+(`RefinementViolation`, `MalformedJson`, `StructuralMismatch`, `Unauthorized`, `MethodNotAllowed`,
+`PayloadTooLarge`, `UnsupportedMediaType`, `MalformedForm`, `MalformedPath`, `RateLimited`) and `status`
+the status it is answered with. When the handler ran, the answer is the `HttpResult` shape above. A call
+without `Wire(…)` has the type `HttpResult[T]` and is reported as it is at the unit tier. The result
+document is otherwise the same, `expectations` included. A system evaluation builds and runs the
+project's workers, so it is slower than a unit one. A snippet with `--suite` at this tier is built into
+the unit's `system` suite, so its `stub`s and `fn`s apply; a unit with no such suite is an error.
 
 **`expect` in a snippet.** An `expect` statement does not end the run: it records its
 outcome and the snippet goes on, so one run reports the value and every `expect`
