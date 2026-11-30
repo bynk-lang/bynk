@@ -28,6 +28,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use bynk_project::{ParsedFile, UnitKind};
 use bynk_syntax::ast::{
@@ -36,6 +37,7 @@ use bynk_syntax::ast::{
 };
 use bynk_syntax::span::Span;
 
+use crate::checker::Types;
 use crate::project_model::{UnitCallees, is_events_emit, resolve_consume_prefix};
 use crate::symbols::UnitTable;
 
@@ -129,12 +131,27 @@ pub struct UseFact {
 pub struct HandlerUsesFact {
     pub member: MemberFact,
     pub uses: Vec<UseFact>,
+    /// Capability writes performed by this member: KV puts, queue sends,
+    /// and event emissions. One entry per write site.
+    pub writes: Vec<WriteFact>,
     /// Model-diagrams slice 5: the services and agents the handler calls, as
     /// the checker resolved them. One entry per target, at its first call.
     pub calls: Vec<CallFact>,
     /// #3959: each capability parameter a call in the handler binds, in source
     /// order: the commons function, its parameter and the instance bound.
     pub bindings: Vec<BindingFact>,
+}
+
+/// One outward write in a handler or provider operation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WriteFact {
+    pub kind: String,
+    /// KV capability instance name (`Cache`) or queue binding name.
+    pub capability: Option<String>,
+    pub queue: Option<String>,
+    pub event: Option<String>,
+    pub value_type: Option<String>,
+    pub site: FactSite,
 }
 
 /// #3959: one `given Param = Instance` binding of a call to a commons function.
@@ -194,6 +211,7 @@ pub struct FactInputs<'a> {
     pub unit_consumes_aliases: &'a HashMap<String, HashMap<String, String>>,
     pub unit_flattened: &'a HashMap<String, HashMap<String, String>>,
     pub callees: &'a UnitCallees,
+    pub tys: &'a Arc<Types>,
 }
 
 /// Compute the facts. Deterministic: units, events, members and uses are
@@ -356,6 +374,7 @@ impl<'a> UnitCx<'a> {
                         self.emits(&member, &op.body, &site, events);
                         uses.push(HandlerUsesFact {
                             uses: self.use_facts(&p.given, None, &site),
+                            writes: self.writes(&op.body, &site),
                             calls: self.calls(&op.body, &site),
                             bindings: bindings(&op.body, &site),
                             member,
@@ -416,6 +435,7 @@ impl<'a> UnitCx<'a> {
         self.emits(&member, &h.body, site, events);
         uses.push(HandlerUsesFact {
             uses: self.use_facts(&h.given, Some(h.span), site),
+            writes: self.writes(&h.body, site),
             calls: self.calls(&h.body, site),
             bindings: bindings(&h.body, site),
             member,
@@ -438,6 +458,123 @@ impl<'a> UnitCx<'a> {
                 site: site(c.span),
             })
             .collect()
+    }
+
+    fn writes(
+        &self,
+        body: &bynk_syntax::ast::Block,
+        site: &dyn Fn(Span) -> FactSite,
+    ) -> Vec<WriteFact> {
+        let Some(callees) = self.callees else {
+            return Vec::new();
+        };
+        let table = self.inp.unit_tables.get(self.unit);
+        let mut found = Vec::new();
+        let mut stack = Vec::new();
+        for statement in &body.statements {
+            statement_exprs(statement, &mut stack);
+        }
+        stack.push(&body.tail);
+        while let Some(expr) = stack.pop() {
+            if let Some(
+                callee @ crate::checker::Callee::Capability {
+                    cap,
+                    op,
+                    wire,
+                    event,
+                    type_args,
+                    ..
+                },
+            ) = callees.get(&expr.id)
+            {
+                let derived_base = table
+                    .and_then(|t| t.derived.get(cap))
+                    .map(|d| d.base_cap.as_str());
+                let value_type =
+                    |ids: &[crate::checker::TyId]| ids.first().map(|id| id.display(self.inp.tys));
+                let encoded_type = wire
+                    .as_ref()
+                    .and_then(|w| w.encode.iter().flatten().copied().next());
+
+                if cap == "Kv" || derived_base == Some("Kv") {
+                    let value_type = match op.as_str() {
+                        "putBytes" => Some("Bytes".to_string()),
+                        "putValue" => encoded_type
+                            .map(|id| id.display(self.inp.tys))
+                            .or_else(|| value_type(type_args)),
+                        "put" | "putTtl" | "putWith" => Some("String".to_string()),
+                        _ => None,
+                    };
+                    if matches!(
+                        op.as_str(),
+                        "put" | "putTtl" | "putWith" | "putBytes" | "putValue"
+                    ) {
+                        found.push(WriteFact {
+                            kind: "kv.put".to_string(),
+                            capability: Some(cap.clone()),
+                            queue: None,
+                            event: None,
+                            value_type,
+                            site: site(expr.span),
+                        });
+                    }
+                } else if (cap == "Queue" || derived_base == Some("Queue"))
+                    && matches!(
+                        op.as_str(),
+                        "send"
+                            | "sendWith"
+                            | "sendBatch"
+                            | "sendValue"
+                            | "sendValueWith"
+                            | "sendValueBatch"
+                    )
+                {
+                    let queue = table
+                        .and_then(|t| t.derived.get(cap))
+                        .and_then(|d| d.queue());
+                    let value_type = if matches!(
+                        op.as_str(),
+                        "sendValue" | "sendValueWith" | "sendValueBatch"
+                    ) {
+                        encoded_type
+                            .map(|id| id.display(self.inp.tys))
+                            .or_else(|| value_type(type_args))
+                            .map(|mut rendered| {
+                                if op == "sendValueBatch"
+                                    && let Some(inner) = rendered
+                                        .strip_prefix("List[")
+                                        .and_then(|s| s.strip_suffix(']'))
+                                {
+                                    rendered = inner.to_string();
+                                }
+                                rendered
+                            })
+                    } else {
+                        Some("String".to_string())
+                    };
+                    found.push(WriteFact {
+                        kind: "queue.send".to_string(),
+                        capability: Some(cap.clone()),
+                        queue: queue.map(str::to_string),
+                        event: None,
+                        value_type,
+                        site: site(expr.span),
+                    });
+                } else if let Some(event) = event.as_ref().filter(|_| is_events_emit(callee)) {
+                    found.push(WriteFact {
+                        kind: "emit".to_string(),
+                        capability: None,
+                        queue: None,
+                        event: Some(event.clone()),
+                        value_type: Some(event.clone()),
+                        site: site(expr.span),
+                    });
+                }
+            }
+            stack.extend(expr_children(expr));
+        }
+        found.sort_by_key(|w| w.site.span.start);
+        found
     }
 
     /// The services and agents a body calls, in source order, one entry per

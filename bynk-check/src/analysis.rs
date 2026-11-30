@@ -147,6 +147,10 @@ use bynk_syntax::ast::{AgentDecl, ServiceDecl, TypeDecl};
 pub struct ContextSequenceInfo {
     pub cross_context: crate::resolver::CrossContextInfo,
     pub agents: HashMap<String, Arc<AgentDecl>>,
+    /// Parameter names for the calls and constructors the sequence model can
+    /// classify. Keys are private to the IDE model; unresolved or ambiguous
+    /// names are intentionally absent.
+    pub argument_names: HashMap<String, Vec<String>>,
 }
 
 /// #855: the per-unit slice of resolution the wire-contract peek needs —
@@ -539,15 +543,18 @@ fn per_unit_infos(
         cross_context.flattened_caps = unit_flattened.get(name).cloned().unwrap_or_default();
         // Both infos share the table's `Arc`'d agents (#3243: no deep clone per info).
         let agents: HashMap<String, Arc<AgentDecl>> = table.agents.clone();
+        let contract_types =
+            crate::symbols::contract_types_for(name, unit_tables, unit_uses, unit_consumes).0;
+        let argument_names =
+            sequence_argument_names(name, table, &cross_context, &contract_types, unit_tables);
         sequence_info.insert(
             name.clone(),
             ContextSequenceInfo {
                 cross_context,
                 agents: agents.clone(),
+                argument_names,
             },
         );
-        let contract_types =
-            crate::symbols::contract_types_for(name, unit_tables, unit_uses, unit_consumes).0;
         // Recorded even when empty: a context that dropped its last `on call`
         // service still has a Worker whose live contracts it no longer provides.
         contract_diff.services.insert(
@@ -570,6 +577,195 @@ fn per_unit_infos(
         );
     }
     (sequence_info, boundary_info)
+}
+
+fn sequence_argument_names(
+    unit: &str,
+    table: &crate::symbols::UnitTable,
+    cross_context: &crate::resolver::CrossContextInfo,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    unit_tables: &HashMap<String, crate::symbols::UnitTable>,
+) -> HashMap<String, Vec<String>> {
+    let mut names = std::collections::HashMap::new();
+    let mut ambiguous_variants = std::collections::HashSet::new();
+    let mut variants = HashMap::<String, Vec<String>>::new();
+    let mut consumed_capabilities = HashMap::<String, Vec<String>>::new();
+    let mut ambiguous_capabilities = std::collections::HashSet::new();
+
+    let mut local_capabilities: std::collections::HashSet<String> =
+        table.capabilities.keys().cloned().collect();
+    local_capabilities.extend(cross_context.flattened_caps.keys().cloned());
+    for capability in local_capabilities {
+        let mut visited = std::collections::HashSet::new();
+        if let Some(ops) = resolved_capability_ops(unit, &capability, unit_tables, &mut visited) {
+            for (op, params) in ops {
+                names.insert(format!("capability:{capability}.{op}"), params);
+            }
+        }
+    }
+    for (consumed_unit, capabilities) in &cross_context.consumed_capabilities {
+        for (capability, declaration) in capabilities {
+            for op in &declaration.ops {
+                let params: Vec<String> = op.params.iter().map(|(name, _)| name.clone()).collect();
+                names.insert(
+                    format!("capability:{consumed_unit}.{capability}.{}", op.name),
+                    params.clone(),
+                );
+                record_unique_name(
+                    &mut consumed_capabilities,
+                    &mut ambiguous_capabilities,
+                    format!("{capability}.{}", op.name),
+                    params,
+                );
+            }
+        }
+    }
+    for (capability_op, params) in consumed_capabilities {
+        let key = format!("capability:{capability_op}");
+        if !names.contains_key(&key) && !ambiguous_capabilities.contains(&capability_op) {
+            names.insert(key, params);
+        }
+    }
+    for (agent, declaration) in &table.agents {
+        for handler in &declaration.handlers {
+            if let Some(method) = &handler.method_name {
+                names.insert(
+                    format!("agent:{agent}.{}", method.name),
+                    handler
+                        .params
+                        .iter()
+                        .map(|param| param.name.name.clone())
+                        .collect(),
+                );
+            }
+        }
+    }
+    for (unit, services) in &cross_context.consumed_services {
+        for (service, declaration) in services {
+            names.insert(
+                format!("service:{unit}.{service}"),
+                declaration
+                    .params
+                    .iter()
+                    .map(|(name, _)| name.clone())
+                    .collect(),
+            );
+        }
+    }
+    for (type_name, declaration) in types {
+        if let bynk_syntax::ast::TypeBody::Sum(sum) = &declaration.body {
+            for variant in &sum.variants {
+                let params: Vec<String> = variant
+                    .payload
+                    .iter()
+                    .map(|field| field.name.name.clone())
+                    .collect();
+                names.insert(
+                    format!("variant:{type_name}:{}", variant.name.name),
+                    params.clone(),
+                );
+                names.insert(
+                    format!("variant:{}:{}", declaration.name.name, variant.name.name),
+                    params.clone(),
+                );
+                let key = format!("variant:{}", variant.name.name);
+                record_unique_name(&mut variants, &mut ambiguous_variants, key, params);
+            }
+        }
+    }
+    for variant in bynk_syntax::ast::HTTP_VARIANTS {
+        let params: Vec<String> = variant
+            .payload
+            .field_names()
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
+        names.insert(
+            format!("variant:HttpResult:{}", variant.name),
+            params.clone(),
+        );
+        let key = format!("variant:{}", variant.name);
+        record_unique_name(&mut variants, &mut ambiguous_variants, key, params);
+    }
+    for variant in bynk_syntax::ast::QUEUE_VARIANTS {
+        let params = match variant.payload {
+            bynk_syntax::ast::QueueVariantPayload::None => vec![],
+            bynk_syntax::ast::QueueVariantPayload::Message => vec!["message".to_string()],
+            bynk_syntax::ast::QueueVariantPayload::MessageDelay => {
+                vec!["message".to_string(), "delay".to_string()]
+            }
+        };
+        names.insert(
+            format!("variant:QueueResult:{}", variant.name),
+            params.clone(),
+        );
+        record_unique_name(
+            &mut variants,
+            &mut ambiguous_variants,
+            format!("variant:{}", variant.name),
+            params,
+        );
+    }
+    names.insert("variant:Result:Ok".to_string(), vec!["value".to_string()]);
+    names.insert("variant:Result:Err".to_string(), vec!["error".to_string()]);
+    variants.insert("variant:Some".to_string(), vec!["value".to_string()]);
+    names.insert("variant:Option:Some".to_string(), vec!["value".to_string()]);
+    names.insert("variant:Option:None".to_string(), vec![]);
+    names.extend(variants);
+    names
+}
+
+fn record_unique_name(
+    variants: &mut HashMap<String, Vec<String>>,
+    ambiguous_variants: &mut std::collections::HashSet<String>,
+    key: String,
+    params: Vec<String>,
+) {
+    match variants.entry(key.clone()) {
+        std::collections::hash_map::Entry::Occupied(entry) => {
+            entry.remove();
+            ambiguous_variants.insert(key);
+        }
+        std::collections::hash_map::Entry::Vacant(entry) => {
+            if !ambiguous_variants.contains(&key) {
+                entry.insert(params);
+            }
+        }
+    }
+}
+
+fn resolved_capability_ops(
+    unit: &str,
+    capability: &str,
+    unit_tables: &HashMap<String, crate::symbols::UnitTable>,
+    visited: &mut std::collections::HashSet<(String, String)>,
+) -> Option<Vec<(String, Vec<String>)>> {
+    if !visited.insert((unit.to_string(), capability.to_string())) {
+        return None;
+    }
+    let table = unit_tables.get(unit)?;
+    if let Some(declaration) = table.capabilities.get(capability) {
+        if let Some(derived) = &declaration.derived {
+            return resolved_capability_ops(unit, &derived.base.name, unit_tables, visited);
+        }
+        return Some(
+            declaration
+                .ops
+                .iter()
+                .map(|op| {
+                    (
+                        op.name.name.clone(),
+                        op.params
+                            .iter()
+                            .map(|param| param.name.name.clone())
+                            .collect(),
+                    )
+                })
+                .collect(),
+        );
+    }
+    let provider = table.flattened_caps.get(capability)?;
+    resolved_capability_ops(provider, capability, unit_tables, visited)
 }
 
 /// The lock's registry as read, and as the round reconciled it so far; neither is written anywhere.
@@ -604,7 +800,7 @@ fn analytics_round(
         .collect()
 }
 
-/// The callees of a unit's checked files that later passes read (events emits, cross-context
+/// The callees later project passes read (KV writes, queue sends, event emits, cross-context
 /// service calls and agent calls), merged into the project-wide accumulator.
 fn retain_unit_callees(
     unit_callees: &mut project_model::UnitCallees,
@@ -618,6 +814,14 @@ fn retain_unit_callees(
             .filter(|(_, c)| {
                 project_model::is_events_emit(c)
                     || crate::queue_producers::is_queue_send(c)
+                    || matches!(
+                        c,
+                        crate::checker::Callee::Capability { op, .. }
+                            if matches!(
+                                op.as_str(),
+                                "put" | "putTtl" | "putWith" | "putBytes" | "putValue"
+                            )
+                    )
                     || matches!(
                         c,
                         crate::checker::Callee::Cross { .. }
@@ -1238,6 +1442,7 @@ fn analyse_project_inner(
             unit_consumes_aliases: &unit_consumes_aliases,
             unit_flattened: &unit_flattened,
             callees: &unit_callees,
+            tys,
         });
 
     let mut doc_scope: HashMap<String, Vec<String>> = HashMap::new();
@@ -1394,7 +1599,30 @@ fn phase_clean_program_checks(
 
 #[cfg(test)]
 mod tests {
+    use super::record_unique_name;
     use crate::testkit::analyse;
+    use std::collections::HashMap;
+
+    #[test]
+    fn duplicate_unqualified_capability_signatures_are_ambiguous() {
+        let mut names = HashMap::new();
+        let mut ambiguous = std::collections::HashSet::new();
+        record_unique_name(
+            &mut names,
+            &mut ambiguous,
+            "capability:Clock.now".to_string(),
+            vec!["instant".to_string()],
+        );
+        record_unique_name(
+            &mut names,
+            &mut ambiguous,
+            "capability:Clock.now".to_string(),
+            vec!["time".to_string()],
+        );
+
+        assert!(!names.contains_key("capability:Clock.now"));
+        assert!(ambiguous.contains("capability:Clock.now"));
+    }
 
     const MONEY: &str = "commons demo.money\n\ntype Cents = Int where NonNegative\n";
 
