@@ -4126,7 +4126,7 @@ item `bynk.html.typed.template`, and `bynk.html.Html` for the type).
     `bynk.template.placeholder_in_style`), an `on*` attribute, `srcdoc`, `<meta content>`
     beside `http-equiv`, or an attribute whose literal value decides how its element is read
     (`<script type>`, `<script language>`, `<meta http-equiv>`, `<meta charset>`,
-    `<link rel>`, `<iframe sandbox>`) (C11, `bynk.template.placeholder_in_code_attribute`), a
+    `<link rel>`, `<link as>`, `<iframe sandbox>`) (C11, `bynk.template.placeholder_in_code_attribute`), a
     tag or attribute name, a comment, a doctype, CDATA, any attribute of `<base>` or anything
     inside foreign content (C13, `bynk.template.placeholder_position`), `srcset` or
     `imagesrcset` (C12, `bynk.template.srcset`), the text of `<xmp>`, `<iframe>`,

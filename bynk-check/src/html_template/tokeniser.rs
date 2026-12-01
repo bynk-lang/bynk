@@ -357,6 +357,9 @@ fn decides_another(element: &str, attr: &str) -> bool {
             | ("meta", "http-equiv")
             | ("meta", "charset")
             | ("link", "rel")
+            // `as` says what a `<link rel=preload>` loads, which the computed policy and the
+            // `--unsafe-html` listing read from the literal text (#4744).
+            | ("link", "as")
             | ("iframe", "sandbox")
     ) || (element == "template" && attr.starts_with("shadowroot"))
 }

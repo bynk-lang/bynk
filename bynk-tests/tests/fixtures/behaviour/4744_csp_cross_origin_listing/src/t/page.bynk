@@ -1,0 +1,18 @@
+// #4744: pages that load scripts and stylesheets from outside their own origin, which a computed
+// policy (`script-src 'self'`, `style-src 'self'`) refuses.
+commons t.page
+
+uses bynk.html
+
+---
+The page shell: its loads from another origin are listed, the ones from its own origin are not.
+---
+template shell = "embeds/page.html"
+
+fn widget() -> Html {
+	html"<script src=\"https://widgets.example/w.js\"></script><script src=\"/w.js\"></script>"
+}
+
+fn home() -> Html {
+	Html.join([shell, widget()])
+}
