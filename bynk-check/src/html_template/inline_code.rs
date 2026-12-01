@@ -63,13 +63,23 @@ fn script_runs(attrs: &[(String, String)], foreign: bool) -> bool {
     script_type_is_code(attrs)
 }
 
+/// A `<script>`'s `type` as a browser reads it: character references decoded (`text/&#106;avascript` is
+/// `text/javascript`), the white space around it trimmed and ASCII case folded. `None` when there is no
+/// `type`. The tokeniser keeps attribute values as written, so a rule that compares one must read it
+/// through here (#4787).
+fn script_type(attrs: &[(String, String)]) -> Option<String> {
+    attrs
+        .iter()
+        .find(|(n, _)| n == "type")
+        .map(|(_, v)| attr_text(v).trim_matches(is_ws).to_ascii_lowercase())
+}
+
 /// Whether a `<script>`'s `type` (absent, empty, a JavaScript MIME type, `module` or `importmap`) is one
 /// a browser runs or fetches as code; every other type is data it ignores.
 fn script_type_is_code(attrs: &[(String, String)]) -> bool {
-    let Some((_, ty)) = attrs.iter().find(|(n, _)| n == "type") else {
+    let Some(ty) = script_type(attrs) else {
         return true;
     };
-    let ty = ty.trim_matches(is_ws).to_ascii_lowercase();
     if ty.is_empty() || ty == "module" || ty == "importmap" {
         return true;
     }
@@ -212,21 +222,12 @@ impl BlockedKind {
     }
 }
 
-/// Whether a `<script src>` is fetched by a browser: its `type`, as the browser reads it (character
-/// references decoded), is absent, empty, a JavaScript MIME type or `module`. Every other type is data
-/// it ignores, an import map included, whose `src` it does not fetch (an external import map is not
-/// supported). This reads the decoded value on purpose: a type written `text/&#106;avascript` is
-/// JavaScript to a browser, and a load missed here is a load the listing does not tell of.
+/// Whether a `<script src>` is fetched by a browser: its `type`, as [`script_type`] reads it, is absent,
+/// empty, a JavaScript MIME type or `module`. Every other type is data it ignores, an import map included,
+/// whose `src` it does not fetch (an external import map is not supported). A load missed here is a load
+/// the listing does not tell of.
 fn script_fetches(attrs: &[(String, String)]) -> bool {
-    let Some((_, ty)) = attrs.iter().find(|(n, _)| n == "type") else {
-        return true;
-    };
-    let ty = attr_text(ty).trim_matches(is_ws).to_ascii_lowercase();
-    if ty.is_empty() || ty == "module" {
-        return true;
-    }
-    let essence = ty.split(';').next().unwrap_or("").trim_matches(is_ws);
-    JS_MIME.contains(&essence)
+    script_type_is_code(attrs) && script_type(attrs).as_deref() != Some("importmap")
 }
 
 /// Text from the markup, for a reader at a terminal: a control character (a character reference can
@@ -386,11 +387,7 @@ pub fn blocked_constructs(analysis: &Analysis) -> Vec<Blocked> {
                 } else if html
                     && name == "script"
                     && !has("src")
-                    && attrs.iter().any(|(a, v)| {
-                        a == "type"
-                            && v.trim_matches(is_ws)
-                                .eq_ignore_ascii_case("speculationrules")
-                    })
+                    && script_type(attrs).as_deref() == Some("speculationrules")
                 {
                     out.push(Blocked {
                         kind: BlockedKind::SpeculationRules,
@@ -754,6 +751,69 @@ mod tests {
         );
         let found = blocked_constructs(&analyse_template(&long).analysis);
         assert!(found[0].kind.describe().ends_with("…`"));
+    }
+
+    /// #4787: a `<script>`'s `type` is read as a browser reads it, with character references decoded, so a
+    /// JavaScript type written with one is hashed and a data type written with one is not.
+    #[test]
+    fn an_encoded_script_type_is_read_decoded() {
+        for ty in [
+            "text/&#106;avascript",
+            "text/&#x6A;avascript",
+            "&#x74;ext/javascript",
+            "application/&#106;avascript",
+            "&#109;odule",
+            "&#x4D;ODULE",
+            "text/javascript&#59; charset=utf-8",
+            "&#32;text/javascript&#9;",
+            "&#105;mportmap",
+        ] {
+            let c = of(&format!("<script type=\"{ty}\">run()</script>"));
+            assert_eq!(c.scripts, vec!["run()"], "{ty} is JavaScript to a browser");
+        }
+        for ty in [
+            "application/&#106;son",
+            "text/&#112;lain",
+            "application/ld&#43;json",
+            "&#115;peculationrules",
+            "text/&#x6A;avascriptx",
+            "text/javascript&bogus",
+            "text&#47;x-unknown",
+        ] {
+            let c = of(&format!("<script type=\"{ty}\">data()</script>"));
+            assert!(c.scripts.is_empty(), "{ty} is data to a browser: {c:?}");
+        }
+        // Written plainly they are as they were.
+        assert_eq!(
+            of("<script type=\"text/javascript\">a()</script>").scripts,
+            vec!["a()"]
+        );
+        assert!(
+            of("<script type=\"application/json\">{}</script>")
+                .scripts
+                .is_empty()
+        );
+    }
+
+    /// And the listing finds inline speculation rules whose `type` is written with a reference, which a
+    /// browser applies `script-src` to just the same.
+    #[test]
+    fn encoded_speculation_rules_are_listed() {
+        for ty in [
+            "speculation&#114;ules",
+            "&#115;peculationrules",
+            "SPECULATION&#x52;ULES",
+        ] {
+            assert_eq!(
+                listed(&format!("<script type=\"{ty}\">{{}}</script>")),
+                vec!["speculation_rules"],
+                "{ty}"
+            );
+        }
+        assert!(
+            listed("<script type=\"speculation&#114;ules\" src=\"/r.json\"></script>").is_empty()
+        );
+        assert!(listed("<script type=\"speculation&#114;uleX\">{}</script>").is_empty());
     }
 
     #[test]
