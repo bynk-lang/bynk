@@ -2324,7 +2324,8 @@ Content-Security-Policy: script-src 'self' 'sha256-…' 'sha256-…'; style-src 
 ```
 
 - **What is listed.** The SHA-256 of the text of each inline `<script>` a browser runs (no `type`,
-  a JavaScript type, `module` or `importmap`, and no `src`) and of each `<style>`, in the templates
+  a JavaScript type, `module` or `importmap`, and no `src`; the `type` is read as a browser reads it, so
+  `text/&#106;avascript` is `text/javascript`) and of each `<style>`, in the templates
   and fragments of the service's unit and of the commons it `uses`, directly or through another
   commons. The same text in two pages is listed once; the hashes are sorted, so the header is the
   same on every build. A template with CRLF line endings is hashed as with LF, which is how a
