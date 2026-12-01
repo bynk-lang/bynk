@@ -56,15 +56,27 @@ fn every_context_class_offers_what_it_accepts() {
     };
     // Element text (C1): every scalar, a refinement of one, and `Html`: never `Href`, a record
     // or a list.
-    assert_eq!(at("<p>\\(name)"), ["body", "count", "name", "title"]);
+    assert_eq!(
+        at("<p>\\(name)"),
+        ["body", "count", "item", "name", "tags", "title"]
+    );
     // An attribute (C3): scalars, a refinement of one, and never `Html`.
-    assert_eq!(at("alt=\\\"\\(name)"), ["count", "name", "title"]);
+    assert_eq!(
+        at("alt=\\\"\\(name)"),
+        ["count", "item", "name", "tags", "title"]
+    );
     // A whole-URL attribute (C5): only `Href`.
-    assert_eq!(at("<a href=\\\"\\(name)"), ["link"]);
+    assert_eq!(at("<a href=\\\"\\(name)"), ["item", "link", "tags"]);
     // After a safe literal prefix (C5): a scalar, percent-encoded, and not `Href`.
-    assert_eq!(at("/o/\\(name)"), ["count", "name", "title"]);
+    assert_eq!(
+        at("/o/\\(name)"),
+        ["count", "item", "name", "tags", "title"]
+    );
     // `<textarea>` (C2, text that is not markup): scalars, never `Html`.
-    assert_eq!(at("<textarea>\\(name)"), ["count", "name", "title"]);
+    assert_eq!(
+        at("<textarea>\\(name)"),
+        ["count", "item", "name", "tags", "title"]
+    );
     // A JSON data block (C9): a value with a JSON codec, which `Html` and `Href` are not.
     let json = at("application/json\\\">\\(name)");
     assert!(json.contains(&"item".to_string()), "{json:?}");
@@ -77,7 +89,61 @@ fn every_context_class_offers_what_it_accepts() {
 fn a_name_being_typed_is_still_a_hole() {
     let text = "uses bynk.html\nfn f() -> Html {\n\thtml\"<a href=\\\"\\(li\\\">x</a>\"\n}\n";
     let offset = text.find("\\(li").unwrap() + 4;
-    assert!(hole_site_at(text, offset).is_some());
+    let site = hole_site_at(text, offset).expect("a hole");
+    // No `)` is written yet, as in the usual mid-typing buffer: the context is still found.
+    assert!(
+        matches!(
+            site.context,
+            Some(bynk_check::html_template::Context::Url { whole: true, .. })
+        ),
+        "{:?}",
+        site.context
+    );
+}
+
+#[test]
+fn an_unclosed_hole_in_each_kind_of_markup_is_still_judged() {
+    let ctx = |text: &str| {
+        let at = text.find("\\(").unwrap() + 2;
+        hole_site_at(text, at).expect("a hole").context
+    };
+    // An attribute, element text, and a whole-URL attribute in a triple-quoted fragment.
+    assert!(matches!(
+        ctx("fn f() -> Html {\n\thtml\"<img alt=\\\"\\(na\\\">\"\n}\n"),
+        Some(bynk_check::html_template::Context::Attr { .. })
+    ));
+    assert_eq!(
+        ctx("fn f() -> Html {\n\thtml\"<p>\\(na</p>\"\n}\n"),
+        Some(bynk_check::html_template::Context::Text)
+    );
+    assert!(matches!(
+        ctx("fn f() -> Html {\n\thtml\"\"\"\n\t<a href=\"\\(na\">x</a>\n\t\"\"\"\n}\n"),
+        Some(bynk_check::html_template::Context::Url { whole: true, .. })
+    ));
+}
+
+#[test]
+fn a_multibyte_escape_does_not_panic() {
+    // A buffer being typed with an escaped multi-byte character before the hole.
+    let text = "fn f() -> Html {\n\thtml\"<p>\\\u{e9} \\(";
+    assert!(hole_site_at(text, text.len()).is_some());
+}
+
+#[test]
+fn a_hole_after_an_escaped_backslash_keeps_its_index() {
+    // `C:\\\(dir)` is a backslash and then a hole; the next hole is judged by its own place,
+    // an attribute, not by its neighbour's.
+    let text = "fn f(dir: String, x: String) -> Html {\n\thtml\"<p>C:\\\\\\(dir)</p><i title=\\\"\\(x)\\\">\"\n}\n";
+    let at = text.find("\\(x)").unwrap() + 2;
+    let site = hole_site_at(text, at).expect("a hole");
+    assert!(
+        matches!(
+            site.context,
+            Some(bynk_check::html_template::Context::Attr { .. })
+        ),
+        "{:?}",
+        site.context
+    );
 }
 
 #[test]

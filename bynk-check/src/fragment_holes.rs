@@ -9,7 +9,7 @@
 //! judges it (`checker/fragments.rs`). [`HoleSite::accepts`] is then `templates::treatment`,
 //! the one rule the checker itself applies, so an offered item is one the checker accepts.
 
-use crate::html_template::{self, Context};
+use crate::html_template::{self, Context, Unit};
 use crate::templates::{FieldKind, treatment};
 use bynk_syntax::ast::BaseType;
 
@@ -33,19 +33,22 @@ impl HoleSite {
 
 /// One part of an `html"…"` literal as written.
 enum Part {
-    /// Markup text, its escapes read (a backslash stays `\\`, so it is never taken for a hole).
+    /// Markup text, its escapes read as the parser reads them.
     Chunk(String),
     /// A hole: the byte offset just after its `\(`.
     Hole(usize),
 }
 
 /// The index after the `)` that closes the expression whose `(` was just before `at`, or `None`
-/// where the text ends first. A string inside the expression is skipped whole.
+/// where the text ends first or the expression cannot be one: a `\"` is the literal's own
+/// escaped quote, which a hole's expression never holds, so it ends the search. A string inside
+/// the expression is skipped whole.
 fn skip_balanced(text: &str, at: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let (mut i, mut depth) = (at, 1usize);
     while i < bytes.len() {
         match bytes[i] {
+            b'\\' if bytes.get(i + 1) == Some(&b'"') => return None,
             b'"' => i = skip_string(text, i + 1)?,
             b'(' => {
                 depth += 1;
@@ -79,36 +82,63 @@ fn skip_string(text: &str, at: usize) -> Option<usize> {
     None
 }
 
-/// The parts of the literal whose body starts at `body`, read to its closing quote or, in a
-/// buffer being typed, to the end of the text.
-fn parts_of(text: &str, body: usize) -> Vec<Part> {
+/// The cursor's own hole, as typed: the offset its expression starts at, and where the literal
+/// goes on after the word being typed there (past a `)` that closes it).
+struct Cursor {
+    hole: usize,
+    resume: usize,
+}
+
+/// Whether what follows the word being typed shows the hole is not closed yet: the next
+/// character is the literal's own closing or markup, not part of an expression.
+fn unclosed(text: &str, resume: usize) -> bool {
+    match text[resume..].chars().next() {
+        None => true,
+        Some(c) => matches!(c, '"' | '\'' | '<' | '>' | '\\' | '\n'),
+    }
+}
+
+/// The parts of the literal whose body starts at `body`, read to its closing quote (`"""` when
+/// `triple`) or, in a buffer being typed, to the end of the text. The cursor's hole, which has
+/// no `)` yet in the usual mid-typing buffer, ends where the word being typed does.
+fn parts_of(text: &str, body: usize, triple: bool, cursor: &Cursor) -> Vec<Part> {
     let bytes = text.as_bytes();
     let mut parts = Vec::new();
     let mut chunk = String::new();
     let mut i = body;
     while i < bytes.len() {
+        if triple && text[i..].starts_with("\"\"\"") {
+            break;
+        }
         match bytes[i] {
-            b'"' => break,
+            b'"' if !triple => break,
             b'\\' if bytes.get(i + 1) == Some(&b'(') => {
                 if !chunk.is_empty() {
                     parts.push(Part::Chunk(std::mem::take(&mut chunk)));
                 }
                 parts.push(Part::Hole(i + 2));
-                match skip_balanced(text, i + 2) {
+                let closed = if i + 2 == cursor.hole && unclosed(text, cursor.resume) {
+                    None
+                } else {
+                    skip_balanced(text, i + 2)
+                };
+                match closed {
                     Some(next) => i = next,
+                    None if i + 2 == cursor.hole => i = cursor.resume,
                     None => return parts,
                 }
             }
             b'\\' => {
-                match bytes.get(i + 1) {
-                    Some(b'n') => chunk.push('\n'),
-                    Some(b't') => chunk.push('\t'),
-                    Some(b'r') => chunk.push('\r'),
-                    Some(b'\\') => chunk.push_str("\\\\"),
-                    Some(b'"') => chunk.push('"'),
+                // The escaped character may be more than one byte: step past all of it.
+                let next = text[i + 1..].chars().next();
+                match next {
+                    Some('n') => chunk.push('\n'),
+                    Some('t') => chunk.push('\t'),
+                    Some('r') => chunk.push('\r'),
+                    Some(c @ ('\\' | '"')) => chunk.push(c),
                     Some(_) | None => {}
                 }
-                i += 2;
+                i += 1 + next.map_or(0, char::len_utf8);
             }
             _ => {
                 let c = text[i..].chars().next().unwrap_or(' ');
@@ -123,15 +153,43 @@ fn parts_of(text: &str, body: usize) -> Vec<Part> {
     parts
 }
 
+/// The tokeniser's units for `parts`, built as the checker builds them (`units_of` in
+/// `checker/fragments.rs`): each chunk normalised as a browser would before it tokenises, and a
+/// unit for each hole. The index of the hole at `hole_at` comes back with them.
+fn units_of(parts: &[Part], hole_at: usize) -> (Vec<Unit>, Option<usize>) {
+    let mut units = Vec::new();
+    let mut at = 0usize;
+    let (mut holes, mut found) = (0usize, None);
+    for part in parts {
+        match part {
+            Part::Chunk(chunk) => {
+                for c in html_template::normalise(chunk).chars() {
+                    units.push(Unit::Char(c, at));
+                    at += c.len_utf8();
+                }
+            }
+            Part::Hole(start) => {
+                if *start == hole_at {
+                    found = Some(holes);
+                }
+                units.push(Unit::Hole(holes, at));
+                holes += 1;
+            }
+        }
+    }
+    (units, found)
+}
+
 /// The hole of an `html"…"` fragment the cursor is at the start of, when `offset` is just after
 /// `\(` and the start of an expression (a name being typed after it counts); `None` anywhere
 /// else, including after `\\(`, which is text.
 pub fn hole_site_at(text: &str, offset: usize) -> Option<HoleSite> {
     let before = text.get(..offset)?;
+    let is_name = |c: &char| c.is_alphanumeric() || *c == '_';
     let typed: usize = before
         .chars()
         .rev()
-        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .take_while(is_name)
         .map(char::len_utf8)
         .sum();
     let head = &before[..offset - typed];
@@ -139,11 +197,23 @@ pub fn hole_site_at(text: &str, offset: usize) -> Option<HoleSite> {
     if opener.ends_with('\\') {
         return None;
     }
-    let hole_at = head.len();
+    let after: usize = text[offset..]
+        .chars()
+        .take_while(is_name)
+        .map(char::len_utf8)
+        .sum();
+    let mut resume = offset + after;
+    if text[resume..].starts_with(')') {
+        resume += 1;
+    }
+    let cursor = Cursor {
+        hole: head.len(),
+        resume,
+    };
     // The nearest `html"` before the hole whose literal reaches it: a farther one may be a string
     // that merely mentions it.
     let starts: Vec<usize> = opener.match_indices("html\"").map(|(i, _)| i).collect();
-    let parts = starts.into_iter().rev().find_map(|start| {
+    let (parts, n) = starts.into_iter().rev().find_map(|start| {
         let word_start = !opener[..start]
             .chars()
             .next_back()
@@ -151,31 +221,15 @@ pub fn hole_site_at(text: &str, offset: usize) -> Option<HoleSite> {
         if !word_start {
             return None;
         }
-        let parts = parts_of(text, start + 5);
-        parts
-            .iter()
-            .any(|p| matches!(p, Part::Hole(at) if *at == hole_at))
-            .then_some(parts)
+        let triple = text[start..].starts_with("html\"\"\"");
+        let parts = parts_of(text, start + if triple { 7 } else { 5 }, triple, &cursor);
+        let (_, found) = units_of(&parts, cursor.hole);
+        found.map(|n| (parts, n))
     })?;
-    let mut probe = String::new();
-    let mut n = None;
-    let mut seen = 0usize;
-    for part in &parts {
-        match part {
-            Part::Chunk(c) => probe.push_str(c),
-            Part::Hole(at) => {
-                if *at == hole_at {
-                    n = Some(seen);
-                }
-                probe.push_str(&format!("\\(h{seen})"));
-                seen += 1;
-            }
-        }
-    }
-    let analysed = html_template::analyse_fragment(&probe);
-    let context = analysed
-        .analysis
-        .judgement(n?)
+    let (units, _) = units_of(&parts, cursor.hole);
+    let analysis = html_template::tokeniser::analyse_fragment(&units);
+    let context = analysis
+        .judgement(n)
         .and_then(|j| j.as_ref())
         .and_then(|j| j.as_ref().ok())
         .cloned();

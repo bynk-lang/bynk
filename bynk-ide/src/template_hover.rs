@@ -65,7 +65,8 @@ pub fn placeholder_completions(
 /// #4726: the in-scope locals a hole of an `html"…"` fragment accepts. `site` is the hole the
 /// cursor is at ([`bynk_check::fragment_holes::hole_site_at`]); each local's type, as the editor
 /// shows it, is judged by the checker's own rule for what fills the hole's context, with a refined
-/// type read through `index` to the scalar it is declared over.
+/// type read through `index` to the scalar it is declared over. A type that is data, which may be
+/// reached through a member, is offered in every context.
 pub fn locals_for_hole<'a>(
     site: &bynk_check::fragment_holes::HoleSite,
     in_scope: impl IntoIterator<Item = &'a bynk_check::locals::LocalBinding>,
@@ -81,9 +82,11 @@ pub fn locals_for_hole<'a>(
     in_scope
         .into_iter()
         .filter(|b| {
-            site.accepts(&bynk_check::fragment_holes::kind_of_type_name(
-                &b.ty, refined,
-            ))
+            let kind = bynk_check::fragment_holes::kind_of_type_name(&b.ty, refined);
+            // A record, a list or any other data may be reached through a member (`\(item.name)`),
+            // so it is offered wherever it is written; a scalar, `Html` or `Href` is itself the
+            // value, and the checker's rule judges it.
+            matches!(kind, bynk_check::templates::FieldKind::Data(_)) || site.accepts(&kind)
         })
         .collect()
 }
