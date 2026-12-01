@@ -128,6 +128,14 @@ pub fn wait_until_ready_or_exit(
     probe: &dyn Fn() -> bool,
     exited: &mut dyn FnMut() -> Option<String>,
 ) -> Result<(), String> {
+    // The boot slot taken at spawn is held for this wait and given back when it ends.
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            boot_finished();
+        }
+    }
+    let _done = Done;
     let ready = ready_line(port);
     let deadline = std::time::Instant::now() + BOOT_DEADLINE;
     let mut logged_ready = false;
@@ -310,6 +318,141 @@ pub fn registry_listing(registry: &std::path::Path) -> String {
     listing.join("\n")
 }
 
+// ---- #4578: a limit on how many wranglers boot at once ----
+
+/// The default for how many wranglers may be booting at once: one and a half per core, rounded
+/// up, and at least two. A `wrangler dev` boot is minutes of CPU on a loaded machine, so with
+/// more tests than cores they slow each other past [`BOOT_DEADLINE`] and fail with "had not
+/// logged Ready". Measured on 4 cores with the `workerd` group at 48 threads and 8 CPU burners:
+/// uncapped 39 to 44 failures in 200 per run, a cap of 4, 6 or 8 none; at 12 threads without
+/// burners a cap of 6 costs nothing measurable.
+#[allow(dead_code)]
+fn default_boots(cores: usize) -> usize {
+    (cores * 3).div_ceil(2).max(2)
+}
+
+/// The limit named by `BYNK_TEST_WRANGLER_BOOTS` (`off` or `0` for none, else a count), or the
+/// default for `cores` when it is not set or not a number.
+#[allow(dead_code)]
+fn boots_from(env: Option<&str>, cores: usize) -> usize {
+    match env {
+        Some("off") => 0,
+        Some(n) => n.parse().unwrap_or_else(|_| default_boots(cores)),
+        None => default_boots(cores),
+    }
+}
+
+/// How many wranglers may be booting at once, across every test process on the machine.
+#[allow(dead_code)]
+pub fn boot_limit() -> usize {
+    boots_from(
+        std::env::var("BYNK_TEST_WRANGLER_BOOTS").ok().as_deref(),
+        std::thread::available_parallelism().map_or(2, |n| n.get()),
+    )
+}
+
+/// One of a set of boot slots, held until dropped: an exclusive lock on `slot-<k>` in the set's
+/// directory. A lock is released by the kernel when its holder exits, so a test process that is
+/// killed leaves no slot taken.
+#[allow(dead_code)]
+struct BootSlot(#[allow(dead_code)] std::fs::File);
+
+/// `limit` boot slots in `dir` (`0`: no limit).
+#[allow(dead_code)]
+struct Slots {
+    dir: std::path::PathBuf,
+    limit: usize,
+}
+
+#[allow(dead_code)]
+impl Slots {
+    /// The machine's: one directory in the temp directory, shared by every test process.
+    fn machine() -> Self {
+        Slots {
+            dir: std::env::temp_dir().join("bynk-test-boot-slots"),
+            limit: boot_limit(),
+        }
+    }
+
+    /// A free slot, if one is free right now.
+    fn try_take(&self) -> Option<BootSlot> {
+        let _ = std::fs::create_dir_all(&self.dir);
+        for k in 0..self.limit {
+            let Ok(file) = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(self.dir.join(format!("slot-{k}")))
+            else {
+                continue;
+            };
+            if file.try_lock().is_ok() {
+                return Some(BootSlot(file));
+            }
+        }
+        None
+    }
+
+    /// Wait for a free slot, polling. `None` when there is no limit.
+    fn take(&self) -> Option<BootSlot> {
+        if self.limit == 0 {
+            return None;
+        }
+        loop {
+            if let Some(slot) = self.try_take() {
+                return Some(slot);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+}
+
+/// The slot a thread holds, and how many of its wranglers have been spawned and not yet waited
+/// for. A thread holds at most one slot however many wranglers its test boots, so a test that
+/// boots two Workers never waits for a second slot while holding the first.
+#[derive(Default)]
+#[allow(dead_code)]
+struct Held {
+    slot: Option<BootSlot>,
+    booting: usize,
+}
+
+#[allow(dead_code)]
+impl Held {
+    /// A wrangler is about to boot: take a slot from `slots` if none is held.
+    fn started(&mut self, slots: &Slots) {
+        if self.slot.is_none() {
+            self.slot = slots.take();
+        }
+        self.booting += 1;
+    }
+
+    /// A wrangler's boot wait is over (ready, failed or exited): when it was the last one, give
+    /// the slot back.
+    fn finished(&mut self) {
+        self.booting = self.booting.saturating_sub(1);
+        if self.booting == 0 {
+            self.slot = None;
+        }
+    }
+}
+
+thread_local! {
+    static HELD: std::cell::RefCell<Held> = std::cell::RefCell::new(Held::default());
+}
+
+/// A wrangler is about to boot on this thread.
+#[allow(dead_code)]
+fn boot_started() {
+    HELD.with(|h| h.borrow_mut().started(&Slots::machine()));
+}
+
+/// A wrangler's boot wait on this thread is over.
+#[allow(dead_code)]
+fn boot_finished() {
+    HELD.with(|h| h.borrow_mut().finished());
+}
+
 /// A spawned `npx -y wrangler@4 dev`, stopped together with **every process
 /// under it** when it drops (#1686).
 ///
@@ -383,8 +526,16 @@ impl Wrangler {
         cmd: &mut std::process::Command,
         registry: &std::path::Path,
     ) -> std::io::Result<Self> {
+        boot_started();
+        let child = match Self::prepare(cmd, registry).spawn() {
+            Ok(child) => child,
+            Err(e) => {
+                boot_finished();
+                return Err(e);
+            }
+        };
         Ok(Wrangler {
-            child: Self::prepare(cmd, registry).spawn()?,
+            child,
             terminated: None,
             stopped: false,
         })
@@ -585,7 +736,7 @@ mod ready_line_tests {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::{Wrangler, processes_under};
+    use super::{Held, Slots, Wrangler, boots_from, default_boots, processes_under};
     use std::process::{Command, Stdio};
     use std::time::Duration;
 
@@ -651,5 +802,142 @@ mod tests {
             Duration::from_millis(300),
         );
         assert!(left.is_empty(), "processes survived SIGKILL: {left:?}");
+    }
+
+    // ---- #4578: the limit on concurrent boots ----
+
+    /// A directory of boot slots of this test's own. The module is compiled into every
+    /// `*_workerd` test module, so one process runs a copy of each test per module at once: a
+    /// name of the module, the process and a count keeps each copy's slots apart.
+    fn slots(tag: &str, limit: usize) -> Slots {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "bynk-boot-slots-{tag}-{}-{}-{}",
+            module_path!().replace("::", "-"),
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        Slots { dir, limit }
+    }
+
+    #[test]
+    fn the_default_limit_is_one_and_a_half_per_core_and_at_least_two() {
+        for (cores, want) in [(1, 2), (2, 3), (3, 5), (4, 6), (8, 12), (16, 24)] {
+            assert_eq!(default_boots(cores), want, "{cores} cores");
+        }
+        assert_eq!(boots_from(None, 4), 6);
+        assert_eq!(boots_from(Some("off"), 4), 0, "`off` is no limit");
+        assert_eq!(boots_from(Some("0"), 4), 0, "and so is 0");
+        assert_eq!(boots_from(Some("3"), 4), 3);
+        assert_eq!(
+            boots_from(Some("many"), 4),
+            6,
+            "a value that is no count is the default"
+        );
+    }
+
+    #[test]
+    fn a_slot_is_given_back_when_it_is_dropped_and_no_limit_takes_none() {
+        let one = slots("take", 1);
+        let first = one.try_take().expect("a free slot");
+        assert!(one.try_take().is_none(), "the only slot is held");
+        drop(first);
+        assert!(one.try_take().is_some(), "and free again once dropped");
+        assert!(
+            slots("unlimited", 0).take().is_none(),
+            "no limit holds nothing"
+        );
+        let _ = std::fs::remove_dir_all(&one.dir);
+    }
+
+    /// A test that boots two Workers holds one slot, not two, so it can never wait for a second
+    /// slot while it holds the first: with every slot held by tests of that kind, none would ever
+    /// finish waiting.
+    #[test]
+    fn a_thread_holds_one_slot_however_many_wranglers_it_boots() {
+        let two = slots("held", 2);
+        let mut held = Held::default();
+        held.started(&two);
+        held.started(&two);
+        let other = two.try_take().expect("one of the two slots is still free");
+        assert!(two.try_take().is_none(), "the thread holds exactly one");
+        drop(other);
+        held.finished();
+        assert!(held.slot.is_some(), "one wrangler is still booting");
+        let other = two.try_take().expect("still one free");
+        assert!(two.try_take().is_none(), "and one held");
+        drop(other);
+        held.finished();
+        assert!(
+            held.slot.is_none(),
+            "the last boot over gives the slot back"
+        );
+        let (a, b) = (two.try_take(), two.try_take());
+        assert!(a.is_some() && b.is_some(), "both slots are free");
+        let _ = std::fs::remove_dir_all(&two.dir);
+    }
+
+    /// The child of [`a_dead_holders_slot_is_free_again`]: when `BYNK_SLOT_HOLDER_DIR` names a
+    /// directory, take its only slot, say so, and wait to be killed; otherwise do nothing.
+    #[test]
+    fn a_slot_holder_for_a_test_to_kill() {
+        let Some(dir) = std::env::var_os("BYNK_SLOT_HOLDER_DIR") else {
+            return;
+        };
+        let slots = Slots {
+            dir: dir.into(),
+            limit: 1,
+        };
+        let _slot = slots.take();
+        println!("held");
+        std::thread::sleep(Duration::from_secs(120));
+    }
+
+    /// A slot is a lock the kernel drops with its holder: a test process that is killed leaves
+    /// nothing taken.
+    #[test]
+    fn a_dead_holders_slot_is_free_again() {
+        use std::io::BufRead;
+        let one = slots("dead", 1);
+        std::fs::create_dir_all(&one.dir).unwrap();
+        // The libtest name, without the crate's: `module_path!` starts with the crate.
+        let name = format!(
+            "{}::tests::a_slot_holder_for_a_test_to_kill",
+            module_path!()
+                .split_once("::")
+                .unwrap()
+                .1
+                .trim_end_matches("::tests")
+        );
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture", "--test-threads", "1"])
+            .env("BYNK_SLOT_HOLDER_DIR", &one.dir)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut said = false;
+        for line in std::io::BufReader::new(child.stdout.take().unwrap()).lines() {
+            // libtest prints the name first and the test's output after it: `test <name> ... held`.
+            if line.unwrap().trim_end().ends_with("held") {
+                said = true;
+                break;
+            }
+        }
+        assert!(said, "the child never took its slot");
+        assert!(one.try_take().is_none(), "the live child holds the slot");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while one.try_take().is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the dead child's slot was never freed"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = std::fs::remove_dir_all(&one.dir);
     }
 }
