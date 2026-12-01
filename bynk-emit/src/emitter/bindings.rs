@@ -838,6 +838,7 @@ mod tests {
                 context: cap("audit"),
                 service: cap("Audit"),
                 wants_envelope: false,
+                retries: None,
             }],
         );
         let tables: HashMap<String, UnitTable> = [
@@ -866,6 +867,7 @@ mod tests {
                 context: cap("audit"),
                 service: cap("Audit"),
                 wants_envelope: false,
+                retries: None,
             }],
         );
         let tables: HashMap<String, UnitTable> = [

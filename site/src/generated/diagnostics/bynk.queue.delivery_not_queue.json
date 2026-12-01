@@ -1,5 +1,5 @@
 {
-  "blurb": "A `delivery { }` section sets how a queue consumer's messages are retried, delayed, dead-lettered and batched. Only a `from queue` service consumes a queue, so on any other service the section has nothing to govern. Move it to the `from queue` service it was meant for, or delete it.",
+  "blurb": "A `delivery { }` section sets how a queue consumer's messages are retried, delayed, dead-lettered and batched. Only a `from queue` service (or a `from Events` subscriber, which takes the section without `deadLetter`) consumes a queue, so on any other service the section has nothing to govern. Move it to the `from queue` service it was meant for, or delete it.",
   "category": "Queue",
   "categoryAnchor": "queue",
   "code": "bynk.queue.delivery_not_queue",

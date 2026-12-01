@@ -2,6 +2,7 @@
 // composition root
 
 import { __eventEnvelopeOf } from "./__bynk_runtime/boundary.js";
+import { __bynkEventDeliverInProcess } from "./__bynk_runtime/queue_admit.js";
 import * as commerce_notifications from "./commerce/notifications.js";
 import * as commerce_order from "./commerce/order.js";
 import * as bynk__binding from "./bynk-cloudflare.js";
@@ -12,12 +13,12 @@ export function composeApp() {
       switch (ev.type) {
         case "PaymentConfirmed": {
           try {
-            await commerce_notifications.OnV1.event(ev.payload as any, __eventEnvelopeOf(ev.envelope), commerce_notificationsDeps);
+            await __bynkEventDeliverInProcess({ event: "PaymentConfirmed", subscriber: "commerce.notifications.OnV1" }, ev.envelope.eventId, () => commerce_notifications.OnV1.event(ev.payload as any, __eventEnvelopeOf(ev.envelope), commerce_notificationsDeps));
           } catch (e) {
             globalThis.console.error("EventsFanout delivery failed", { event: ev.type, service: "OnV1", error: String(e) });
           }
           try {
-            await commerce_notifications.OnV2.event(ev.payload as any, __eventEnvelopeOf(ev.envelope), commerce_notificationsDeps);
+            await __bynkEventDeliverInProcess({ event: "PaymentConfirmed", subscriber: "commerce.notifications.OnV2" }, ev.envelope.eventId, () => commerce_notifications.OnV2.event(ev.payload as any, __eventEnvelopeOf(ev.envelope), commerce_notificationsDeps));
           } catch (e) {
             globalThis.console.error("EventsFanout delivery failed", { event: ev.type, service: "OnV2", error: String(e) });
           }

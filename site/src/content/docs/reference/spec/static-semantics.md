@@ -2196,8 +2196,9 @@ codes). A `from queue` service MAY carry one `delivery { }` section (#3877), who
 closed set `retries` (0 to 100), `retryDelay` (a `Duration` of whole seconds, at most 24 hours),
 `deadLetter` (a queue name, or `None`), `batchSize` (1 to 100), `batchWait` (a `Duration` of whole
 seconds, 0 to 60) and `concurrency` (1 to 250), each written once, with a literal or a constant
-of its type (`bynk.queue.delivery_bad_option`); on any other service it is
-`bynk.queue.delivery_not_queue`. A consumer with no `deadLetter` key warns
+of its type (`bynk.queue.delivery_bad_option`); a `from Events` service (#3898) MAY carry the section with
+the same keys except `deadLetter`, which is `bynk.event.delivery_dead_letter` (its event queue has a
+dead-letter queue of its own); on any other service it is `bynk.queue.delivery_not_queue`. A consumer with no `deadLetter` key warns
 (`bynk.queue.no_dead_letter`; `deadLetter: None` silences it). The dead-letter queue MUST NOT be
 the consumer's own, and a Bynk consumer of it MUST accept the message type of the consumer it
 receives from (`bynk.queue.dead_letter_type_mismatch`), by the comparison of the next paragraph.
