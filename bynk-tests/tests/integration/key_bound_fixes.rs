@@ -8,10 +8,13 @@ use std::path::PathBuf;
 
 use bynk_driver::fix::plan_file;
 
-/// A scratch file holding `text`, named for this test file so parallel runs
-/// never share one.
+/// A scratch file holding `text`, in a directory of its own (#4578): named for this test file, the
+/// process and a count of the files made, so two tests that pass the same `name` never share a
+/// file, and parallel runs never share one.
 fn scratch(name: &str, text: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bynk-key-bound-fixes-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("bynk-key-bound-fixes-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("{name}.bynk"));
     std::fs::write(&path, text).unwrap();
@@ -115,4 +118,13 @@ fn the_migrated_stdlib_shape_is_what_the_fix_produces() {
         "{}",
         file.fixed
     );
+}
+
+/// #4578: two scratch files of one name are two files, each holding its own text.
+#[test]
+fn two_scratch_files_of_one_name_do_not_share_a_path() {
+    let (a, b) = (scratch("same", "first"), scratch("same", "second"));
+    assert_ne!(a, b);
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "first");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "second");
 }
