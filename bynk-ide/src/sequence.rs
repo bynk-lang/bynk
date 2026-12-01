@@ -1121,7 +1121,7 @@ impl<'a> Builder<'a> {
                 bindings,
                 ..
             } => {
-                if self.bound.iter().any(|b| *b == name.name) {
+                if self.bound.contains(&name.name) {
                     return false;
                 }
                 (name.name.clone(), args, bindings.as_deref())
@@ -1213,7 +1213,7 @@ impl<'a> Builder<'a> {
         );
         let saved_scope = std::mem::replace(&mut self.scope_unit, helper.unit.clone());
         let saved_alias = std::mem::replace(&mut self.cap_alias, new_alias);
-        let saved_file = std::mem::replace(&mut self.cur_file, Some(helper.file.clone()));
+        let saved_file = self.cur_file.replace(helper.file.clone());
         let anchored = self.anchor.is_none();
         if anchored {
             self.anchor = Some(expr.span);

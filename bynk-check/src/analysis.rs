@@ -574,10 +574,10 @@ fn per_unit_infos(
     unit_consumes_aliases: &HashMap<String, HashMap<String, String>>,
     unit_uses: &HashMap<String, Vec<String>>,
     unit_flattened: &HashMap<String, HashMap<String, String>>,
-    helper_scopes: &HashMap<String, Arc<HelperScope>>,
-    (layout, contract_diff): (
+    (layout, contract_diff, helper_scopes): (
         &bynk_project::worker_layout::WorkerLayout,
         &mut ContractDiff,
+        &HashMap<String, Arc<HelperScope>>,
     ),
 ) -> (
     HashMap<String, ContextSequenceInfo>,
@@ -1639,8 +1639,11 @@ fn analyse_project_inner(
         &unit_consumes_aliases,
         &unit_uses,
         &unit_flattened,
-        &helper_scopes(&parsed, &unit_tables),
-        (&layout, &mut contract_diff),
+        (
+            &layout,
+            &mut contract_diff,
+            &helper_scopes(&parsed, &unit_tables),
+        ),
     );
 
     let architecture_facts =
