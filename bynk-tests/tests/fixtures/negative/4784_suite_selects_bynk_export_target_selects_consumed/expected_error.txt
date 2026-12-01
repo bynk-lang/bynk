@@ -1,0 +1,2 @@
+bynk.consumes.type_not_selected `Refusal` is not in scope: this file does not `consumes registry.admission`
+# exact

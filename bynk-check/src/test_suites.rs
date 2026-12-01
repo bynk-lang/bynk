@@ -6622,7 +6622,16 @@ fn suite_import_owners(
             || suite.types.iter().any(|t| t.name.name == *n)
     };
     let mut owners = std::collections::BTreeMap::new();
-    for unit in unit_consumes.get(target).into_iter().flatten() {
+    // #4784 (ADR 0936): a type a consumed context exports beats an unselected export of the
+    // same name from a first-party unit (`bynk`'s `Refusal`), so the context owns it here and
+    // the suite is asked to select it from there.
+    let is_first_party = |u: &&String| u.as_str() == "bynk" || u.starts_with("bynk.");
+    let consumed: Vec<&String> = unit_consumes.get(target).into_iter().flatten().collect();
+    let ordered = consumed
+        .iter()
+        .filter(|u| !is_first_party(u))
+        .chain(consumed.iter().filter(|u| is_first_party(u)));
+    for unit in ordered.copied() {
         let Some(table) = unit_tables.get(unit) else {
             continue;
         };
@@ -6703,12 +6712,6 @@ fn check_suite_selection_conflicts(
             let name = item.alias.as_ref().unwrap_or(&item.name).name.clone();
             match first.get(&name) {
                 Some(other) if *other != target => {
-                    let last = target.rsplit('.').next().unwrap_or(&target);
-                    let mut chars = last.chars();
-                    let head: String = chars
-                        .next()
-                        .map(|c| c.to_uppercase().collect())
-                        .unwrap_or_default();
                     errors.push(
                         CompileError::new(
                             "bynk.consumes.name_conflict",
@@ -6719,8 +6722,7 @@ fn check_suite_selection_conflicts(
                             ),
                         )
                         .with_note(format!(
-                            "alias it so the two no longer share a name: `consumes {target} {{ …, {name} as {head}{}{name} }}`, then write the alias for `{target}`'s type",
-                            chars.as_str()
+                            "a suite can't alias a consumed type: select `{name}` from one unit only, the one the target selects it from (`{target}` if the target consumes it from there)"
                         )),
                     );
                 }

@@ -2965,17 +2965,6 @@ impl FileConsumes<'_> {
             })
     }
 
-    /// Whether this file's own braced list selects `name` from a unit other than `owner`. A
-    /// bare `consumes other` doesn't count: it is the whole-module form and names nothing.
-    fn selects_elsewhere(&self, owner: &str, name: &str) -> bool {
-        self.clauses
-            .iter()
-            .filter(|c| c.target.joined() != owner)
-            .filter_map(|c| c.selected.as_ref())
-            .flatten()
-            .any(|i| i.alias.as_ref().unwrap_or(&i.name).name == name)
-    }
-
     /// How `name` is written in a list: `Original as Alias` for a renamed export.
     fn item(&self, owner: &str, name: &str) -> String {
         match self.aliases.get(name) {
@@ -3202,12 +3191,7 @@ fn unselected_gate(
 ) -> Vec<CompileError> {
     let mut gated = std::collections::BTreeMap::new();
     let mut variants = std::collections::BTreeMap::new();
-    // #4784: a name the file itself selects from another consumed unit is that unit's, and
-    // wins over an unselected export of the same name (ADR 0936), as it does in a context.
-    for (name, owner) in owners
-        .iter()
-        .filter(|(n, o)| !file.lists(o, n) && !file.selects_elsewhere(o, n))
-    {
+    for (name, owner) in owners.iter().filter(|(n, o)| !file.lists(o, n)) {
         gated.insert(name.clone(), owner.clone());
         if let Some(TypeBody::Sum(sum)) = types.get(name).map(|t| &t.body) {
             variants.extend(
