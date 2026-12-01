@@ -176,6 +176,12 @@ impl Analysis {
         }
     }
 
+    /// Hole `n`'s judgement whether or not the markup around it was refused: the editor completes
+    /// in a fragment that is still being written, whose markup is not yet whole.
+    pub fn judgement(&self, n: usize) -> Option<&Judgement> {
+        self.holes.get(n)
+    }
+
     /// The holes that were refused, by hole index, whether or not the markup
     /// was: a refusal stays good when the markup around it is refused too.
     pub fn refused_holes(&self) -> impl Iterator<Item = (usize, &Refusal)> {
