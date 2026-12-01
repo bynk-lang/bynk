@@ -2916,7 +2916,7 @@ on entry, running its body only on a
 match. On the Workers target the publisher also evaluates each subscriber's filters
 before it sends, from the routing table compiled into the publisher, so an excluded
 subscriber's queue receives no message (#3898); the subscriber's own guard remains,
-and a message that reaches it despite its filters is refused. A filter does not narrow the handler parameter's type, and two
+and a message that reaches it despite its filters runs no handler body and is acknowledged. A filter does not narrow the handler parameter's type, and two
 subscribers whose filters overlap are not diagnosed.
 
 **The envelope.** `EventEnvelope`, exported by `bynk`, is

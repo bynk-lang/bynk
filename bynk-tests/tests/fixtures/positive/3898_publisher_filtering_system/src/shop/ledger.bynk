@@ -26,3 +26,10 @@ service OnV2 from Events(Placed) via schema(2) {
     let _ <- shop.books.bump("v2:\(e.id)")
   }
 }
+
+// A variant pattern: tested on the wire form, `{"type":"gold-plan"}`.
+service OnGold from Events(Placed { tier: Gold, .. }) {
+  on event(e: Placed) -> Effect[()] {
+    let _ <- shop.books.bump("gold:\(e.id)")
+  }
+}

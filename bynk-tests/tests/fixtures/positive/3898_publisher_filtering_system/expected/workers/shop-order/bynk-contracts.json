@@ -1,7 +1,7 @@
 {
   "version": 1,
   "provides": {
-    "place": "4003740274d9c74f"
+    "place": "519d9c451be15477"
   },
   "expects": {
     "shop.books": {
@@ -9,7 +9,7 @@
     }
   },
   "provides_shapes": {
-    "place": "Svc(\"place\",P(\"id\",B(\"String\")),P(\"rush\",B(\"Bool\")),Ret(U()))"
+    "place": "Svc(\"place\",P(\"id\",B(\"String\")),P(\"rush\",B(\"Bool\")),P(\"gold\",B(\"Bool\")),Ret(U()))"
   },
   "expects_shapes": {
     "shop.books": {

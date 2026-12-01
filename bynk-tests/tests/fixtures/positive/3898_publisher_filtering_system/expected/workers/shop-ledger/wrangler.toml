@@ -13,6 +13,10 @@ binding = "__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONANY_769D34DA"
 queue = "bynk-dl-shop-ledger-onany-769d34da"
 
 [[queues.producers]]
+binding = "__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONGOLD_B22234E2"
+queue = "bynk-dl-shop-ledger-ongold-b22234e2"
+
+[[queues.producers]]
 binding = "__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONRUSH_DC06CE69"
 queue = "bynk-dl-shop-ledger-onrush-dc06ce69"
 
@@ -31,6 +35,12 @@ queue = "bynk-ev-shop-ledger-onany-769d34da"
 max_batch_size = 10
 max_retries = 3
 dead_letter_queue = "bynk-dl-shop-ledger-onany-769d34da"
+
+[[queues.consumers]]
+queue = "bynk-ev-shop-ledger-ongold-b22234e2"
+max_batch_size = 10
+max_retries = 3
+dead_letter_queue = "bynk-dl-shop-ledger-ongold-b22234e2"
 
 [[queues.consumers]]
 queue = "bynk-ev-shop-ledger-onrush-dc06ce69"

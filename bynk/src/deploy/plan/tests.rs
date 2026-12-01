@@ -4369,8 +4369,13 @@ fn the_context_gate_warns_but_does_not_refuse_a_changed_subscriber_pattern() {
         context: Some("ledger".to_string()),
         ..DeployOptions::default()
     };
-    // No build is on disk, so the gate stops at the manifest read after its event checks: never
-    // at the event ones.
+    // The inputs are stale: the publisher was built with no guard and the source now has one.
+    assert_eq!(
+        gates::stale_event_guards(&["ledger".to_string()], &resources, &lock, "default"),
+        [("shop".to_string(), "ledger".to_string())]
+    );
+    // No build is on disk, so the gate stops at the manifest read after its event checks (the
+    // warning is printed before it): never at the event refusal.
     if let Err(stop) = gates::context_gate(
         &gates::ContextGate {
             opts: &opts,

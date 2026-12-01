@@ -52,6 +52,13 @@ export default {
               await surface.OnAny(__r_payload.value, __r_envelope.value);
               return new globalThis.Response(null, { status: 204 });
             }
+            case "OnGold": {
+              __route = "event OnGold";
+              const __r_payload = handlers.__deserialise_Placed(payload, "$.payload");
+              if (__r_payload.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_payload.error)), { status: 400, headers: { "content-type": "application/json" } });
+              await surface.OnGold(__r_payload.value, __r_envelope.value);
+              return new globalThis.Response(null, { status: 204 });
+            }
             case "OnRush": {
               __route = "event OnRush";
               const __r_payload = handlers.__deserialise_Placed(payload, "$.payload");
@@ -84,10 +91,16 @@ export default {
   async queue(batch: { readonly queue: string; readonly messages: ReadonlyArray<{ readonly body: unknown; readonly attempts: number; readonly timestamp: globalThis.Date; ack(): void; retry(): void }>; retryAll(): void }, env: Env, ctx?: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<void> {
     return __enterTrace(async () => {
       const surface = compose(env);
-      const __ev = __bynkEventQueueRoute(["bynk-ev-shop-ledger-onany-769d34da", "bynk-ev-shop-ledger-onrush-dc06ce69", "bynk-ev-shop-ledger-onv2-fa699ee9"], batch.queue, env as unknown);
+      const __ev = __bynkEventQueueRoute(["bynk-ev-shop-ledger-onany-769d34da", "bynk-ev-shop-ledger-ongold-b22234e2", "bynk-ev-shop-ledger-onrush-dc06ce69", "bynk-ev-shop-ledger-onv2-fa699ee9"], batch.queue, env as unknown);
       if (__ev === "bynk-ev-shop-ledger-onany-769d34da") {
         for (const msg of batch.messages) {
           await __bynkEventQueueDeliver(msg, batch.queue, { subscriber: "shop.ledger.OnAny", event: "Placed", owner: "shop.order", deadLetter: "__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONANY_769D34DA" }, env as unknown, (e: unknown) => __bynkReportFault(ctx, e), (p: __JsonValue) => handlers.__deserialise_Placed(p, "$.payload"), (payload: unknown, envelope: unknown) => surface.OnAny(payload, envelope));
+        }
+        return;
+      }
+      if (__ev === "bynk-ev-shop-ledger-ongold-b22234e2") {
+        for (const msg of batch.messages) {
+          await __bynkEventQueueDeliver(msg, batch.queue, { subscriber: "shop.ledger.OnGold", event: "Placed", owner: "shop.order", deadLetter: "__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONGOLD_B22234E2" }, env as unknown, (e: unknown) => __bynkReportFault(ctx, e), (p: __JsonValue) => handlers.__deserialise_Placed(p, "$.payload"), (payload: unknown, envelope: unknown) => surface.OnGold(payload, envelope));
         }
         return;
       }

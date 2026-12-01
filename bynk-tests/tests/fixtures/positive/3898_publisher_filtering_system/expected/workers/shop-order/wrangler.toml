@@ -13,6 +13,10 @@ binding = "__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONANY_769D34DA"
 queue = "bynk-ev-shop-ledger-onany-769d34da"
 
 [[queues.producers]]
+binding = "__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONGOLD_B22234E2"
+queue = "bynk-ev-shop-ledger-ongold-b22234e2"
+
+[[queues.producers]]
 binding = "__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONRUSH_DC06CE69"
 queue = "bynk-ev-shop-ledger-onrush-dc06ce69"
 
@@ -21,7 +25,7 @@ binding = "__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONV2_FA699EE9"
 queue = "bynk-ev-shop-ledger-onv2-fa699ee9"
 
 [vars]
-__BYNK_EVENT_ROUTES = "{\"shop.order\":{\"Placed\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONANY_769D34DA\",\"queue\":\"bynk-ev-shop-ledger-onany-769d34da\",\"context\":\"shop.ledger\"},{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONRUSH_DC06CE69\",\"queue\":\"bynk-ev-shop-ledger-onrush-dc06ce69\",\"context\":\"shop.ledger\",\"guard\":{\"when\":[[\"rush\",\"bool\",true]]}},{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONV2_FA699EE9\",\"queue\":\"bynk-ev-shop-ledger-onv2-fa699ee9\",\"context\":\"shop.ledger\",\"guard\":{\"schema\":[2,2]}}]}}"
+__BYNK_EVENT_ROUTES = "{\"shop.order\":{\"Placed\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONANY_769D34DA\",\"queue\":\"bynk-ev-shop-ledger-onany-769d34da\",\"context\":\"shop.ledger\"},{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONGOLD_B22234E2\",\"queue\":\"bynk-ev-shop-ledger-ongold-b22234e2\",\"context\":\"shop.ledger\",\"guard\":{\"when\":[[\"tier\",\"tag\",\"type\",\"gold-plan\"]]}},{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONRUSH_DC06CE69\",\"queue\":\"bynk-ev-shop-ledger-onrush-dc06ce69\",\"context\":\"shop.ledger\",\"guard\":{\"when\":[[\"is_rush\",\"bool\",true]]}},{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONV2_FA699EE9\",\"queue\":\"bynk-ev-shop-ledger-onv2-fa699ee9\",\"context\":\"shop.ledger\",\"guard\":{\"schema\":[2,2]}}]}}"
 
 [observability]
 enabled = true

@@ -18,14 +18,16 @@ function __buildHarness() {
   const env___ns_shop_books: any = {};
   const env___ns_shop_ledger: any = {};
   env___ns_shop_order.__bynkClock = __bynkClock;
-  env___ns_shop_order.__BYNK_EVENT_ROUTES = "{\"shop.order\":{\"Placed\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONANY_769D34DA\",\"queue\":\"bynk-ev-shop-ledger-onany-769d34da\",\"context\":\"shop.ledger\"},{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONRUSH_DC06CE69\",\"queue\":\"bynk-ev-shop-ledger-onrush-dc06ce69\",\"context\":\"shop.ledger\",\"guard\":{\"when\":[[\"rush\",\"bool\",true]]}},{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONV2_FA699EE9\",\"queue\":\"bynk-ev-shop-ledger-onv2-fa699ee9\",\"context\":\"shop.ledger\",\"guard\":{\"schema\":[2,2]}}]}}";
+  env___ns_shop_order.__BYNK_EVENT_ROUTES = "{\"shop.order\":{\"Placed\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONANY_769D34DA\",\"queue\":\"bynk-ev-shop-ledger-onany-769d34da\",\"context\":\"shop.ledger\"},{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONGOLD_B22234E2\",\"queue\":\"bynk-ev-shop-ledger-ongold-b22234e2\",\"context\":\"shop.ledger\",\"guard\":{\"when\":[[\"tier\",\"tag\",\"type\",\"gold-plan\"]]}},{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONRUSH_DC06CE69\",\"queue\":\"bynk-ev-shop-ledger-onrush-dc06ce69\",\"context\":\"shop.ledger\",\"guard\":{\"when\":[[\"is_rush\",\"bool\",true]]}},{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONV2_FA699EE9\",\"queue\":\"bynk-ev-shop-ledger-onv2-fa699ee9\",\"context\":\"shop.ledger\",\"guard\":{\"schema\":[2,2]}}]}}";
   env___ns_shop_order.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_shop_order.BYNK_CALL_TO_SHOP__BOOKS = "bynk-local-call-key";
   env___ns_shop_order.BYNK_CALL_TO_SHOP__LEDGER = "bynk-local-call-key";
   env___ns_shop_order.BYNK_CALL_TO_SHOP__LEDGER = "bynk-local-call-key";
   env___ns_shop_order.BYNK_CALL_TO_SHOP__LEDGER = "bynk-local-call-key";
+  env___ns_shop_order.BYNK_CALL_TO_SHOP__LEDGER = "bynk-local-call-key";
   env___ns_shop_order.SHOP_BOOKS = { fetch: (req: globalThis.Request) => worker___ns_shop_books.fetch(req, env___ns_shop_books) } as __ServiceBinding;
   env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONANY_769D34DA = __makeIntegrationEventQueue("bynk-ev-shop-ledger-onany-769d34da", (batch, exec) => globalThis.Reflect.apply(worker___ns_shop_ledger.queue, worker___ns_shop_ledger, [batch, env___ns_shop_ledger, exec]));
+  env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONGOLD_B22234E2 = __makeIntegrationEventQueue("bynk-ev-shop-ledger-ongold-b22234e2", (batch, exec) => globalThis.Reflect.apply(worker___ns_shop_ledger.queue, worker___ns_shop_ledger, [batch, env___ns_shop_ledger, exec]));
   env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONRUSH_DC06CE69 = __makeIntegrationEventQueue("bynk-ev-shop-ledger-onrush-dc06ce69", (batch, exec) => globalThis.Reflect.apply(worker___ns_shop_ledger.queue, worker___ns_shop_ledger, [batch, env___ns_shop_ledger, exec]));
   env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONV2_FA699EE9 = __makeIntegrationEventQueue("bynk-ev-shop-ledger-onv2-fa699ee9", (batch, exec) => globalThis.Reflect.apply(worker___ns_shop_ledger.queue, worker___ns_shop_ledger, [batch, env___ns_shop_ledger, exec]));
   env___ns_shop_books.__bynkClock = __bynkClock;
@@ -39,6 +41,7 @@ function __buildHarness() {
   env___ns_shop_ledger.BYNK_CALL_TO_SHOP__BOOKS = "bynk-local-call-key";
   env___ns_shop_ledger.SHOP_BOOKS = { fetch: (req: globalThis.Request) => worker___ns_shop_books.fetch(req, env___ns_shop_books) } as __ServiceBinding;
   env___ns_shop_ledger.__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONANY_769D34DA = __makeIntegrationQueue();
+  env___ns_shop_ledger.__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONGOLD_B22234E2 = __makeIntegrationQueue();
   env___ns_shop_ledger.__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONRUSH_DC06CE69 = __makeIntegrationQueue();
   env___ns_shop_ledger.__BYNK_DLQ_BYNK_EV_SHOP_LEDGER_ONV2_FA699EE9 = __makeIntegrationQueue();
   env___ns_shop_ledger.D1_IDEMPOTENCY = __makeIntegrationD1([["0001_idempotency_claims.sql", "CREATE TABLE idempotency_claims (\n  key TEXT PRIMARY KEY NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nCREATE INDEX idempotency_claims_expires_at ON idempotency_claims (expires_at);\n"], ["0002_idempotency_values.sql", "CREATE TABLE idempotency_values (\n  key TEXT PRIMARY KEY NOT NULL,\n  value TEXT NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nCREATE INDEX idempotency_values_expires_at ON idempotency_values (expires_at);\n"]]);
@@ -61,9 +64,9 @@ async function test_an_unguarded_subscriber_receives_every_event() {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const __r0 = await __callService(deps.env.SHOP_ORDER, "place", { id: "o1" as __JsonValue, rush: false as __JsonValue }, (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError>, "integration", "4003740274d9c74f", deps.env, "shop.order");
+    const __r0 = await __callService(deps.env.SHOP_ORDER, "place", { id: "o1" as __JsonValue, rush: false as __JsonValue, gold: false as __JsonValue }, (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError>, "integration", "519d9c451be15477", deps.env, "shop.order");
     const n = await __callService(deps.env.SHOP_BOOKS, "count", "any:o1" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "integration", "311fb50891c4411f", deps.env, "shop.books");
-    if (!(n === 1)) { throw __bynkExpectFailure("tests/order.bynk:8:12", 433, 439, "expect n == 1\n  expected: n == 1\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((1))); }
+    if (!(n === 1)) { throw __bynkExpectFailure("tests/order.bynk:8:12", 440, 446, "expect n == 1\n  expected: n == 1\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((1))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -78,12 +81,12 @@ async function test_a_pattern_excludes_a_subscriber_the_event_does_not_match() {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const __r0 = await __callService(deps.env.SHOP_ORDER, "place", { id: "o2" as __JsonValue, rush: false as __JsonValue }, (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError>, "integration", "4003740274d9c74f", deps.env, "shop.order");
+    const __r0 = await __callService(deps.env.SHOP_ORDER, "place", { id: "o2" as __JsonValue, rush: false as __JsonValue, gold: false as __JsonValue }, (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError>, "integration", "519d9c451be15477", deps.env, "shop.order");
     const excluded = await __callService(deps.env.SHOP_BOOKS, "count", "rush:o2" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "integration", "311fb50891c4411f", deps.env, "shop.books");
-    if (!(excluded === 0)) { throw __bynkExpectFailure("tests/order.bynk:14:12", 615, 628, "expect excluded == 0\n  expected: excluded == 0\n  actual:   " + __bynkShow((excluded)) + " == " + __bynkShow((0))); }
-    const __r1 = await __callService(deps.env.SHOP_ORDER, "place", { id: "o3" as __JsonValue, rush: true as __JsonValue }, (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError>, "integration", "4003740274d9c74f", deps.env, "shop.order");
+    if (!(excluded === 0)) { throw __bynkExpectFailure("tests/order.bynk:14:12", 629, 642, "expect excluded == 0\n  expected: excluded == 0\n  actual:   " + __bynkShow((excluded)) + " == " + __bynkShow((0))); }
+    const __r1 = await __callService(deps.env.SHOP_ORDER, "place", { id: "o3" as __JsonValue, rush: true as __JsonValue, gold: false as __JsonValue }, (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError>, "integration", "519d9c451be15477", deps.env, "shop.order");
     const matched = await __callService(deps.env.SHOP_BOOKS, "count", "rush:o3" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "integration", "311fb50891c4411f", deps.env, "shop.books");
-    if (!(matched === 1)) { throw __bynkExpectFailure("tests/order.bynk:17:12", 729, 741, "expect matched == 1\n  expected: matched == 1\n  actual:   " + __bynkShow((matched)) + " == " + __bynkShow((1))); }
+    if (!(matched === 1)) { throw __bynkExpectFailure("tests/order.bynk:17:12", 750, 762, "expect matched == 1\n  expected: matched == 1\n  actual:   " + __bynkShow((matched)) + " == " + __bynkShow((1))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -98,9 +101,29 @@ async function test_a_schema_guard_excludes_a_subscriber_the_event_s_version_doe
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const __r0 = await __callService(deps.env.SHOP_ORDER, "place", { id: "o4" as __JsonValue, rush: true as __JsonValue }, (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError>, "integration", "4003740274d9c74f", deps.env, "shop.order");
+    const __r0 = await __callService(deps.env.SHOP_ORDER, "place", { id: "o4" as __JsonValue, rush: true as __JsonValue, gold: false as __JsonValue }, (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError>, "integration", "519d9c451be15477", deps.env, "shop.order");
     const excluded = await __callService(deps.env.SHOP_BOOKS, "count", "v2:o4" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "integration", "311fb50891c4411f", deps.env, "shop.books");
-    if (!(excluded === 0)) { throw __bynkExpectFailure("tests/order.bynk:23:12", 929, 942, "expect excluded == 0\n  expected: excluded == 0\n  actual:   " + __bynkShow((excluded)) + " == " + __bynkShow((0))); }
+    if (!(excluded === 0)) { throw __bynkExpectFailure("tests/order.bynk:23:12", 957, 970, "expect excluded == 0\n  expected: excluded == 0\n  actual:   " + __bynkShow((excluded)) + " == " + __bynkShow((0))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+async function test_a_variant_pattern_is_tested_on_the_wire_form_of_the_payload() {
+  try {
+    __bynkHarness = undefined;
+    __bynkClockNow = 0;
+    const deps = __makeHarness();
+    const __r0 = await __callService(deps.env.SHOP_ORDER, "place", { id: "o5" as __JsonValue, rush: false as __JsonValue, gold: false as __JsonValue }, (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError>, "integration", "519d9c451be15477", deps.env, "shop.order");
+    const excluded = await __callService(deps.env.SHOP_BOOKS, "count", "gold:o5" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "integration", "311fb50891c4411f", deps.env, "shop.books");
+    if (!(excluded === 0)) { throw __bynkExpectFailure("tests/order.bynk:29:12", 1156, 1169, "expect excluded == 0\n  expected: excluded == 0\n  actual:   " + __bynkShow((excluded)) + " == " + __bynkShow((0))); }
+    const __r1 = await __callService(deps.env.SHOP_ORDER, "place", { id: "o6" as __JsonValue, rush: false as __JsonValue, gold: true as __JsonValue }, (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError>, "integration", "519d9c451be15477", deps.env, "shop.order");
+    const matched = await __callService(deps.env.SHOP_BOOKS, "count", "gold:o6" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "integration", "311fb50891c4411f", deps.env, "shop.books");
+    if (!(matched === 1)) { throw __bynkExpectFailure("tests/order.bynk:32:12", 1277, 1289, "expect matched == 1\n  expected: matched == 1\n  actual:   " + __bynkShow((matched)) + " == " + __bynkShow((1))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -112,7 +135,7 @@ async function test_a_schema_guard_excludes_a_subscriber_the_event_s_version_doe
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["an unguarded subscriber receives every event", "a pattern excludes a subscriber the event does not match", "a schema guard excludes a subscriber the event's version does not match"];
+export const __bynkCases: readonly string[] = ["an unguarded subscriber receives every event", "a pattern excludes a subscriber the event does not match", "a schema guard excludes a subscriber the event's version does not match", "a variant pattern is tested on the wire form of the payload"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -132,6 +155,12 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("a schema guard excludes a subscriber the event's version does not match")) {
     const started = __bynkCaseNow();
     const r = { name: "a schema guard excludes a subscriber the event's version does not match", ...(await test_a_schema_guard_excludes_a_subscriber_the_event_s_version_does_not_match()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a variant pattern is tested on the wire form of the payload")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a variant pattern is tested on the wire form of the payload", ...(await test_a_variant_pattern_is_tested_on_the_wire_form_of_the_payload()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

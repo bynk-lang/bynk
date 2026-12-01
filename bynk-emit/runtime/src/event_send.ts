@@ -30,11 +30,17 @@ export interface EventRoute {
   readonly guard?: RouteGuard;
 }
 
-/** The subscriber's guard, as the routing table carries it. `when` is the pattern's field tests
- * (`int`, `str` and `bool` compare the payload's field, `tag` the field's variant tag), every one
- * of which must hold; `schema` is the inclusive `via schema` range of the envelope's version. */
+/** The subscriber's guard, as the routing table carries it. The payload is the event's wire form
+ * (what `__serialise_<Event>` wrote), so a test names the wire key. `when` is the pattern's field
+ * tests, every one of which must hold: `int`, `str` and `bool` compare the field's value; `tag`
+ * compares the field's discriminator key (`[field, "tag", discriminant, variant]`: `kind` by
+ * default) with the variant's wire name. `schema` is the inclusive `via schema` range of the
+ * envelope's version. */
 export interface RouteGuard {
-  readonly when?: ReadonlyArray<readonly [string, "int" | "str" | "bool" | "tag", number | string | boolean]>;
+  readonly when?: ReadonlyArray<
+    | readonly [string, "int" | "str" | "bool", number | string | boolean]
+    | readonly [string, "tag", string, string]
+  >;
   readonly schema?: readonly [number | null, number | null];
 }
 
@@ -43,9 +49,13 @@ export function routeAccepts(route: EventRoute, event: SendableEvent): boolean {
   const guard = route.guard;
   if (guard === undefined) return true;
   const payload = (event.payload ?? {}) as Record<string, unknown>;
-  for (const [field, kind, value] of guard.when ?? []) {
-    const actual = kind === "tag" ? (payload[field] as { readonly tag?: unknown } | null | undefined)?.tag : payload[field];
-    if (actual !== value) return false;
+  for (const test of guard.when ?? []) {
+    const field = payload[test[0]];
+    if (test[1] === "tag") {
+      if ((field as Record<string, unknown> | null | undefined)?.[test[2]] !== test[3]) return false;
+    } else if (field !== test[2]) {
+      return false;
+    }
   }
   if (guard.schema !== undefined) {
     const [lo, hi] = guard.schema;

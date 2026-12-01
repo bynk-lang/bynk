@@ -4,13 +4,20 @@ context shop.order
 
 consumes bynk { Events }
 consumes shop.books
-exports transparent { Placed }
+exports transparent { Placed, Tier }
 
-event Placed = { id: String, n: Int, rush: Bool }
+// The wire form of a tier is `{"type":"gold-plan"}`, not the in-memory `{ tag: "Gold" }`: the
+// publisher tests the serialised payload, under the wire key and the wire variant name.
+@discriminator("type")
+type Tier =
+  | @name("gold-plan") Gold
+  | Basic
+
+event Placed = { id: String, n: Int, @name("is_rush") rush: Bool, tier: Tier }
 
 service place {
-  on call(id: String, rush: Bool) -> Effect[()] by Caller given Events {
+  on call(id: String, rush: Bool, gold: Bool) -> Effect[()] by Caller given Events {
     let _ <- shop.books.bump("placed:\(id)")
-    Events.emit[Placed](Placed { id: id, n: 1, rush: rush })
+    Events.emit[Placed](Placed { id: id, n: 1, rush: rush, tier: if gold { Gold } else { Basic } })
   }
 }

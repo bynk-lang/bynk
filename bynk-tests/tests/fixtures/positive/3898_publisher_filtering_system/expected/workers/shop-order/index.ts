@@ -34,9 +34,9 @@ export default {
             case "place": {
               __route = "call place";
               const __contract = request.headers.get("X-Bynk-Contract");
-              if (__contract !== "4003740274d9c74f") {
-                globalThis.console.error("ContractMismatch shop.order call place", { service: "place", expected: "4003740274d9c74f", actual: globalThis.String(__contract).slice(0, 16) });
-                return new globalThis.Response(globalThis.JSON.stringify({ kind: "ContractMismatch", service: "place", expected: "4003740274d9c74f", actual: __contract }), { status: 409, headers: { "content-type": "application/json" } });
+              if (__contract !== "519d9c451be15477") {
+                globalThis.console.error("ContractMismatch shop.order call place", { service: "place", expected: "519d9c451be15477", actual: globalThis.String(__contract).slice(0, 16) });
+                return new globalThis.Response(globalThis.JSON.stringify({ kind: "ContractMismatch", service: "place", expected: "519d9c451be15477", actual: __contract }), { status: 409, headers: { "content-type": "application/json" } });
               }
               let args: __JsonValue;
               try {
@@ -52,7 +52,10 @@ export default {
               const __r_rush = ((__v) => typeof __v === "boolean" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$.rush", expected: "boolean", actual: typeof __v } as __BoundaryError))(argsObj["rush"]);
               if (__r_rush.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_rush.error)), { status: 400, headers: { "content-type": "application/json" } });
               const rush = __r_rush.value;
-              const result = await surface.place(id, rush);
+              const __r_gold = ((__v) => typeof __v === "boolean" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$.gold", expected: "boolean", actual: typeof __v } as __BoundaryError))(argsObj["gold"]);
+              if (__r_gold.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_gold.error)), { status: 400, headers: { "content-type": "application/json" } });
+              const gold = __r_gold.value;
+              const result = await surface.place(id, rush, gold);
               const body = null;
               return new globalThis.Response(globalThis.JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
             }

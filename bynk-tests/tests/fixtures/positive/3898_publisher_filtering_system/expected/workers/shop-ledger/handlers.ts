@@ -34,11 +34,20 @@ export const OnV2 = {
   },
 };
 
+export const OnGold = {
+  async event(e: Placed, deps: { env: { SHOP_BOOKS: __ServiceBinding } }): globalThis.Promise<void> {
+    if (!(e.tier.tag === "Gold")) return undefined;
+    const __r0 = await __callService(deps.env.SHOP_BOOKS, "bump", `gold:${String(e.id)}` as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "shop.ledger", "308142bf7f7e6f2e", deps.env, "shop.books");
+    return undefined;
+  },
+};
+
 export function __serialise_Placed(value: shop_order.Placed): __JsonValue {
   return {
     id: value.id as __JsonValue,
     n: ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(value.n),
-    rush: value.rush as __JsonValue,
+    is_rush: value.rush as __JsonValue,
+    tier: __serialise_Tier(value.tier),
   };
 }
 
@@ -58,10 +67,48 @@ export function __deserialise_Placed(json: __JsonValue, path: string = "$"): Res
     return Err({ kind: "StructuralMismatch", path: `${path}.n`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["n"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __n = obj["n"];
-  if (typeof obj["rush"] !== "boolean") {
-    return Err({ kind: "StructuralMismatch", path: `${path}.rush`, expected: "boolean", actual: typeof obj["rush"] });
+  if (typeof obj["is_rush"] !== "boolean") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.is_rush`, expected: "boolean", actual: typeof obj["is_rush"] });
   }
-  const __rush = obj["rush"];
-  return Ok({ id: __id, n: __n, rush: __rush } as shop_order.Placed);
+  const __rush = obj["is_rush"];
+  const __r_tier = __deserialise_Tier(obj["tier"], `${path}.tier`);
+  if (__r_tier.tag === "Err") return __r_tier;
+  const __tier = __r_tier.value;
+  return Ok({ id: __id, n: __n, rush: __rush, tier: __tier } as shop_order.Placed);
+}
+
+export function __serialise_Tier(value: shop_order.Tier): __JsonValue {
+  switch (value.tag) {
+    case "Gold":
+      return { type: "gold-plan" };
+    case "Basic":
+      return { type: "Basic" };
+  }
+}
+
+export function __deserialise_Tier(json: __JsonValue, path: string = "$"): Result<shop_order.Tier, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "gold-plan":
+        return Ok({ tag: "Gold" } as shop_order.Tier);
+      case "Basic":
+        return Ok({ tag: "Basic" } as shop_order.Tier);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  const kind = obj["type"];
+  switch (kind) {
+    case "gold-plan":
+      return Ok({ tag: "Gold" } as shop_order.Tier);
+    case "Basic":
+      return Ok({ tag: "Basic" } as shop_order.Tier);
+    default:
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
+  }
 }
 

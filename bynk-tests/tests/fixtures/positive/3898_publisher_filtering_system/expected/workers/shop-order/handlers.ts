@@ -6,22 +6,32 @@ import { __currentTraceId } from "../../__bynk_runtime/traceparent.js";
 import { type __JsonValue, type __BoundaryError, type __ServiceBinding, __callService } from "../../__bynk_runtime/boundary.js";
 import { __bynkMeasureEvent } from "../../__bynk_runtime/queue_signing.js";
 
+export type Tier =
+    { readonly tag: "Gold" }
+  | { readonly tag: "Basic" };
+
+export const Tier = {
+  Gold: { tag: "Gold" } as Tier,
+  Basic: { tag: "Basic" } as Tier,
+};
+
 export interface Placed {
   readonly id: string;
   readonly n: number;
   readonly rush: boolean;
+  readonly tier: Tier;
 }
 
 export const Placed = {
 };
 
 export const place = {
-  async call(id: string, rush: boolean, deps: { env: { SHOP_BOOKS: __ServiceBinding }; __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => globalThis.Promise<void> }): globalThis.Promise<void> {
+  async call(id: string, rush: boolean, gold: boolean, deps: { env: { SHOP_BOOKS: __ServiceBinding }; __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => globalThis.Promise<void> }): globalThis.Promise<void> {
     const __events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }> = [];
     const __result = await (async () => {
       const __r0 = await __callService(deps.env.SHOP_BOOKS, "bump", `placed:${String(id)}` as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "shop.order", "308142bf7f7e6f2e", deps.env, "shop.books");
       return (async () => {
-        __events.push(__bynkMeasureEvent({ type: "Placed", payload: __serialise_Placed({ id: id, n: 1, rush: rush }), envelope: { eventId: globalThis.crypto.randomUUID(), publisherId: "shop.order", emittedAt: globalThis.Date.now(), schemaVersion: 1, trace: __currentTraceId() } }));
+        __events.push(__bynkMeasureEvent({ type: "Placed", payload: __serialise_Placed({ id: id, n: 1, rush: rush, tier: (gold ? Tier.Gold : Tier.Basic) }), envelope: { eventId: globalThis.crypto.randomUUID(), publisherId: "shop.order", emittedAt: globalThis.Date.now(), schemaVersion: 1, trace: __currentTraceId() } }));
       })();
     })();
     if (__events.length > 0) {
@@ -35,7 +45,8 @@ export function __serialise_Placed(value: Placed): __JsonValue {
   return {
     id: value.id as __JsonValue,
     n: ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(value.n),
-    rush: value.rush as __JsonValue,
+    is_rush: value.rush as __JsonValue,
+    tier: __serialise_Tier(value.tier),
   };
 }
 
@@ -55,10 +66,48 @@ export function __deserialise_Placed(json: __JsonValue, path: string = "$"): Res
     return Err({ kind: "StructuralMismatch", path: `${path}.n`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["n"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __n = obj["n"];
-  if (typeof obj["rush"] !== "boolean") {
-    return Err({ kind: "StructuralMismatch", path: `${path}.rush`, expected: "boolean", actual: typeof obj["rush"] });
+  if (typeof obj["is_rush"] !== "boolean") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.is_rush`, expected: "boolean", actual: typeof obj["is_rush"] });
   }
-  const __rush = obj["rush"];
-  return Ok({ id: __id, n: __n, rush: __rush } as Placed);
+  const __rush = obj["is_rush"];
+  const __r_tier = __deserialise_Tier(obj["tier"], `${path}.tier`);
+  if (__r_tier.tag === "Err") return __r_tier;
+  const __tier = __r_tier.value;
+  return Ok({ id: __id, n: __n, rush: __rush, tier: __tier } as Placed);
+}
+
+export function __serialise_Tier(value: Tier): __JsonValue {
+  switch (value.tag) {
+    case "Gold":
+      return { type: "gold-plan" };
+    case "Basic":
+      return { type: "Basic" };
+  }
+}
+
+export function __deserialise_Tier(json: __JsonValue, path: string = "$"): Result<Tier, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "gold-plan":
+        return Ok({ tag: "Gold" } as Tier);
+      case "Basic":
+        return Ok({ tag: "Basic" } as Tier);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  const kind = obj["type"];
+  switch (kind) {
+    case "gold-plan":
+      return Ok({ tag: "Gold" } as Tier);
+    case "Basic":
+      return Ok({ tag: "Basic" } as Tier);
+    default:
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
+  }
 }
 

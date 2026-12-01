@@ -9,6 +9,7 @@ import * as handlers from "./handlers.js";
 export interface Env {
   SHOP_BOOKS: __ServiceBinding;
   __BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONANY_769D34DA: __QueueProducer;
+  __BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONGOLD_B22234E2: __QueueProducer;
   __BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONRUSH_DC06CE69: __QueueProducer;
   __BYNK_EVQ_BYNK_EV_SHOP_LEDGER_ONV2_FA699EE9: __QueueProducer;
 }
@@ -16,8 +17,8 @@ export interface Env {
 export function compose(env: Env) {
   const deps = { env, __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => __bynkSendEvents(env, events) };
   return {
-    async place(id: string, rush: boolean) {
-      return handlers.place.call(id, rush, deps);
+    async place(id: string, rush: boolean, gold: boolean) {
+      return handlers.place.call(id, rush, gold, deps);
     },
   };
 }

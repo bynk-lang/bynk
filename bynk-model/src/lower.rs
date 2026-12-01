@@ -772,7 +772,18 @@ pub fn lower_event_subscriber_shapes_ir(
                 EventSubscriberShape {
                     two_param_handler,
                     schema_dispatch: schema_dispatch.is_some(),
-                    route_guard: route_guard_ir(pattern.as_ref(), schema_dispatch),
+                    route_guard: route_guard_ir(
+                        pattern.as_ref(),
+                        schema_dispatch,
+                        match &s.protocol {
+                            ServiceProtocol::Events {
+                                event_type: TypeRef::Named(id),
+                                ..
+                            } => Some(id.name.as_str()),
+                            _ => None,
+                        },
+                        &program.program().types,
+                    ),
                 },
             );
         }
@@ -782,16 +793,31 @@ pub fn lower_event_subscriber_shapes_ir(
 
 /// #3898 (D6): the subscriber's pattern and `via schema` guard as the data a publisher evaluates.
 /// `None` when neither filters anything (`via schema(_)` only forwards the envelope).
+///
+/// The publisher tests the event's *serialised* payload, so each test is lowered to its wire
+/// form: a field under its wire key (`@name`), and a variant as its sum's discriminator key
+/// (`kind`, or `@discriminator`) holding the variant's wire name. A test whose wire form cannot be
+/// resolved here is left out, so the publisher sends more and the handler-side guard decides.
 fn route_guard_ir(
     pattern: Option<&EventPatternIr>,
     schema: Option<crate::vocabulary::SchemaVersionIr>,
+    event: Option<&str>,
+    types: &HashMap<String, std::sync::Arc<TypeDecl>>,
 ) -> Option<crate::vocabulary::EventRouteGuard> {
     use crate::vocabulary::{EventRouteGuard, EventRouteGuardValue as V, SchemaVersionIr};
+    let record = event
+        .and_then(|name| types.get(name))
+        .and_then(|decl| match &decl.body {
+            TypeBody::Record(r) => Some(r),
+            _ => None,
+        });
     let fields: Vec<(String, V)> = pattern
         .map(|p| {
             p.fields
                 .iter()
-                .map(|(name, value)| {
+                .filter_map(|(name, value)| {
+                    let field = record?.fields.iter().find(|f| f.name.name == *name)?;
+                    let key = field.wire_name().unwrap_or_else(|| name.clone());
                     let v = match value {
                         EventPatternValueIr::Const(ConstVal::Int(n)) => V::Int(*n),
                         EventPatternValueIr::Const(ConstVal::Str(s)) => V::Str(s.clone()),
@@ -799,9 +825,24 @@ fn route_guard_ir(
                         EventPatternValueIr::Const(_) => {
                             unreachable!("an events pattern value is an Int, String or Bool")
                         }
-                        EventPatternValueIr::Variant { tag } => V::Tag(tag.clone()),
+                        EventPatternValueIr::Variant { tag } => {
+                            let TypeRef::Named(sum) = &field.type_ref else {
+                                return None;
+                            };
+                            let decl = types.get(&sum.name)?;
+                            let TypeBody::Sum(body) = &decl.body else {
+                                return None;
+                            };
+                            let variant = body.variants.iter().find(|v| v.name.name == *tag)?;
+                            V::Tag {
+                                discriminant: decl
+                                    .discriminator()
+                                    .unwrap_or_else(|| "kind".to_string()),
+                                variant: variant.wire_name().unwrap_or_else(|| tag.clone()),
+                            }
+                        }
                     };
-                    (name.clone(), v)
+                    Some((key, v))
                 })
                 .collect()
         })

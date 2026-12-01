@@ -108,7 +108,7 @@ emission a pattern excludes is never put on that subscriber's queue: it costs no
 queue operation and no invocation. The subscriber's own generated handler still
 evaluates the pattern as a guard and no-ops if it doesn't match, so a message
 that arrives anyway (an older publisher, one deployed before the pattern changed)
-is still refused. The publisher decides from the routing table it was built with:
+runs no handler body. The publisher decides from the routing table it was built with:
 if you change a subscriber's pattern and deploy it alone with `--context`, the
 publisher keeps filtering by the old one until it is deployed again, and
 `bynk deploy` warns and names the publishers to deploy. On the other targets

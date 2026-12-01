@@ -242,8 +242,13 @@ pub enum EventRouteGuardValue {
     Int(i64),
     Str(String),
     Bool(bool),
-    /// A sum field's variant tag (`payload.field.tag`).
-    Tag(String),
+    /// A sum field's variant, in its wire form: the key the sum's discriminator travels under
+    /// (`kind`, or its `@discriminator`) and the value it takes (the variant's `@name`, or its
+    /// own name).
+    Tag {
+        discriminant: String,
+        variant: String,
+    },
 }
 
 /// #3898 (D6): what a publisher needs to decide whether a subscriber's handler would accept an
@@ -251,6 +256,7 @@ pub enum EventRouteGuardValue {
 /// the same predicate the subscriber's handler-side guard tests, which stays.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventRouteGuard {
+    /// `(the field's wire key, its test)`: the publisher tests the serialised payload.
     pub fields: Vec<(String, EventRouteGuardValue)>,
     pub schema: Option<SchemaVersionIr>,
 }

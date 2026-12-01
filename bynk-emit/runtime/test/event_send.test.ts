@@ -185,7 +185,7 @@ test("D6: a route whose guard rejects the event gets no message, and a route wit
     binding: "__BYNK_EVQ_X",
     queue: QUEUE,
     context: "shop.ledger",
-    guard: { when: [["n", "int", 2], ["kind", "tag", "Paid"]] },
+    guard: { when: [["n", "int", 2], ["status", "tag", "type", "paid-plan"]] },
   };
   const open: EventRoute = { binding: "__BYNK_EVQ_Y", queue: QUEUE, context: "shop.ledger" };
   const qx = fakeQueue();
@@ -194,12 +194,12 @@ test("D6: a route whose guard rejects the event gets no message, and a route wit
   await sendEvents(e, [event("e-1")]); // payload { n: 1 }: the pattern excludes it
   assert.equal(qx.calls.length, 0, "the excluded subscriber's queue is not touched");
   assert.equal(qy.calls.length, 1, "an unguarded subscriber still receives it");
-  const accepted: SendableEvent = { ...event("e-2"), payload: { n: 2, kind: { tag: "Paid" } } };
+  const accepted: SendableEvent = { ...event("e-2"), payload: { n: 2, status: { type: "paid-plan" } } };
   await sendEvents(e, [accepted]);
   assert.equal(qx.calls.length, 1);
-  const wrongTag: SendableEvent = { ...event("e-3"), payload: { n: 2, kind: { tag: "Open" } } };
+  const wrongTag: SendableEvent = { ...event("e-3"), payload: { n: 2, status: { type: "open" } } };
   await sendEvents(e, [wrongTag]);
-  assert.equal(qx.calls.length, 1, "a variant tag that differs is excluded");
+  assert.equal(qx.calls.length, 1, "a variant of another wire name is excluded, and the in-memory `tag` form is not the wire form");
 });
 
 test("D6: a `via schema` guard bounds the envelope's schemaVersion, inclusively, with an open end", async () => {

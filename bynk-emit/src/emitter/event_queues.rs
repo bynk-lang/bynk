@@ -131,7 +131,10 @@ fn route_guard_json(g: &bynk_model::EventRouteGuard) -> String {
                     V::Int(n) => ("int", n.to_string()),
                     V::Str(s) => ("str", quote(s)),
                     V::Bool(b) => ("bool", b.to_string()),
-                    V::Tag(t) => ("tag", quote(t)),
+                    V::Tag {
+                        discriminant,
+                        variant,
+                    } => ("tag", format!("{},{}", quote(discriminant), quote(variant))),
                 };
                 format!("[{},\"{kind}\",{v}]", quote(field))
             })
@@ -322,7 +325,13 @@ mod tests {
                 ("rush".into(), V::Bool(true)),
                 ("id".into(), V::Str("a\"b".into())),
                 ("n".into(), V::Int(-3)),
-                ("kind".into(), V::Tag("Paid".into())),
+                (
+                    "kind".into(),
+                    V::Tag {
+                        discriminant: "type".into(),
+                        variant: "paid-plan".into(),
+                    },
+                ),
             ],
             schema: Some(SchemaVersionIr::Range {
                 lo: Some(2),
@@ -331,7 +340,7 @@ mod tests {
         };
         assert_eq!(
             route_guard_json(&guard),
-            r#"{"when":[["rush","bool",true],["id","str","a\"b"],["n","int",-3],["kind","tag","Paid"]],"schema":[2,null]}"#
+            r#"{"when":[["rush","bool",true],["id","str","a\"b"],["n","int",-3],["kind","tag","type","paid-plan"]],"schema":[2,null]}"#
         );
         let control = EventRouteGuard {
             fields: vec![("s".into(), V::Str("a\nb\\c\u{1}".into()))],
