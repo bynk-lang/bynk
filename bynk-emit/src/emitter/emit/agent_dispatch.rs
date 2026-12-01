@@ -5,8 +5,8 @@ use super::{
     AgentStoreLayout, GivenDeps, UniqueIndex, WsOpenHost, agent_env_const_stmt, agent_key_assign,
     agent_key_codec, agent_key_codec_name, agent_wire_name, agent_wire_table, append_deps_field,
     build_deps_object_ty_with_surface, consumed_type_ns, effective_given,
-    emit_ws_dispatch_handlers, events_decl_item, events_deps_const_stmt, events_flush_item,
-    given_deps_const_stmt, object_assign_key, record_cast, result_closure_item, return_result_item,
+    emit_ws_dispatch_handlers, events_decl_item, events_flush_item, given_deps_const_stmt,
+    object_assign_key, record_cast, result_closure_item, return_result_item,
     wake_and_inspect_branches, ws_open_fetch_branch_stmt, ws_open_hosts_for,
 };
 use crate::emit_model::EmitProjectCtx;
@@ -222,7 +222,9 @@ pub(super) fn emit_agent_handlers(
         // service path (`emit_service`) — an agent handler that emits, or
         // that calls another local agent method which itself emits, gets
         // the same compose-supplied `__eventsDispatch` callback.
-        let needs_events_dispatch = cx.is_first_party(FirstPartyCap::Events)
+        // #4799: not on Workers, where an agent's emissions go to its outbox and nothing reads the callback.
+        let needs_events_dispatch = ctx.target != BuildTarget::Workers
+            && cx.is_first_party(FirstPartyCap::Events)
             && (bynk_model::block_uses_emit(&h.body, &commons.callees)
                 || cx
                     .agent_given_caps_used()
@@ -550,7 +552,6 @@ pub(super) struct AgentDispatchFacts<'a> {
     /// Whether the RPC branch rebuilds the agent's environment at all.
     pub(super) rpc_rebuilds_env: bool,
     /// Whether a handler body emits events directly.
-    pub(super) agent_uses_emit: bool,
     /// Whether a handler body reaches the Worker's own `env`.
     pub(super) agent_reaches_env: bool,
     /// The agent's declared schema versions, if it has any.
@@ -573,7 +574,6 @@ pub(super) fn emit_agent_dispatch(
         reads_key,
         given_deps_expr,
         rpc_rebuilds_env,
-        agent_uses_emit,
         agent_reaches_env,
         agent_versions,
     } = *facts;
@@ -743,12 +743,6 @@ pub(super) fn emit_agent_dispatch(
                 agent_dispatch_stmts.push(given_deps_const_stmt(expr));
                 entries.push(bynk_ts::TsObjectEntry::Spread(bynk_ts::TsExpr::Ident(
                     "__givenDeps".to_string(),
-                )));
-            }
-            if agent_uses_emit {
-                agent_dispatch_stmts.push(events_deps_const_stmt());
-                entries.push(bynk_ts::TsObjectEntry::Spread(bynk_ts::TsExpr::Ident(
-                    "__eventsDeps".to_string(),
                 )));
             }
             if agent_reaches_env {

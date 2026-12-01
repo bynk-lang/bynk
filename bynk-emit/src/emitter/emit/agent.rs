@@ -691,14 +691,9 @@ pub(crate) fn emit_agent(
                 .unwrap_or_default(),
         )
     });
-    // Events track, slice 0 (spine #936): the same wire problem #527 already
-    // solved for capability providers hits `deps.__eventsDispatch` too — it is
-    // a function, so it does not survive the DO's JSON wire either. An agent
-    // whose own handler body emits directly (`body_emits_directly`'s
-    // per-handler test, mirrored here at the whole-agent level) needs its
-    // fetch dispatch to rebuild it from `env.EVENTS_FANOUT` exactly as a
-    // `given` provider is rebuilt, so it takes the same env-carrying
-    // constructor.
+    // Events track, slice 0 (spine #936): an agent whose own handler body emits directly takes the
+    // env-carrying constructor (#4799: on Workers its emissions go to its outbox, which reads
+    // `this.__env`; the `__eventsDispatch` callback it once rebuilt for the RPC branch is gone).
     let agent_uses_emit = a
         .handlers
         .iter()
@@ -720,7 +715,7 @@ pub(crate) fn emit_agent(
             .any(|h| h.reaches_env(commons));
     // The `/_bynk/agent/` RPC branch rebuilds on its own condition; the ws
     // hosts only widen the constructor (and the ws entry points).
-    let rpc_rebuilds_env = given_deps_expr.is_some() || agent_uses_emit || agent_reaches_env;
+    let rpc_rebuilds_env = given_deps_expr.is_some() || agent_reaches_env;
     // #4732: a websocket body that emits reads `this.__env` too (the outbox write and its flush), so the
     // constructor that stores it is named for that dependency rather than left to `on open` happening to
     // construct an agent.
@@ -728,7 +723,11 @@ pub(crate) fn emit_agent(
         && ws_open_hosts_for(&a.name.name, commons, &ctx.local_agents, &ctx.actors)
             .iter()
             .any(|h| h.emits(commons));
-    let needs_env_ctor = env_ctor_wanted(rpc_rebuilds_env, ws_hosts_reach_env, ws_hosts_emit);
+    let needs_env_ctor = env_ctor_wanted(
+        rpc_rebuilds_env || agent_uses_emit,
+        ws_hosts_reach_env,
+        ws_hosts_emit,
+    );
     let constructor = agent_constructor(needs_env_ctor, &mut fields);
     let mut methods = Vec::new();
     emit_agent_load_commit_state(
@@ -774,7 +773,6 @@ pub(crate) fn emit_agent(
     for host in &mut ws_open_hosts {
         host.rebuild = WsDepsRebuild {
             given: given_deps_expr.clone(),
-            uses_emit: agent_uses_emit,
             reaches_env: host.reaches_env(commons),
         };
     }
@@ -818,7 +816,6 @@ pub(crate) fn emit_agent(
             reads_key,
             given_deps_expr: &given_deps_expr,
             rpc_rebuilds_env,
-            agent_uses_emit,
             agent_reaches_env,
             agent_versions: &agent_versions,
         },
