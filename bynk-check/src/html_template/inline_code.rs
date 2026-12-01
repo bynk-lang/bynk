@@ -9,6 +9,7 @@
 //! header and grants nothing, and leaving out text it runs would block a working page.
 
 use super::tokeniser::{Analysis, Token};
+use super::urls::{attr_text, is_javascript_url, leaves_origin};
 
 /// The inline code of one template or fragment, each text as written, in source order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -59,6 +60,12 @@ fn script_runs(attrs: &[(String, String)], foreign: bool) -> bool {
     if attrs.iter().any(|(n, _)| loads(n)) {
         return false;
     }
+    script_type_is_code(attrs)
+}
+
+/// Whether a `<script>`'s `type` (absent, empty, a JavaScript MIME type, `module` or `importmap`) is one
+/// a browser runs or fetches as code; every other type is data it ignores.
+fn script_type_is_code(attrs: &[(String, String)]) -> bool {
     let Some((_, ty)) = attrs.iter().find(|(n, _)| n == "type") else {
         return true;
     };
@@ -159,6 +166,14 @@ pub enum BlockedKind {
     /// An inline `<script type="speculationrules">`: a browser applies `script-src` to it, and the
     /// policy lists no hash for it.
     SpeculationRules,
+    /// A `<script>` that loads from outside the page's origin: `script-src 'self'` refuses it. Holds the
+    /// URL as a browser reads it.
+    CrossOriginScript(String),
+    /// A stylesheet that loads from outside the page's origin: `style-src 'self'` refuses it.
+    CrossOriginStylesheet(String),
+    /// A `javascript:` URL in `href`, `xlink:href`, `src`, `action` or `formaction`, which runs script
+    /// that `script-src` has no hash for. Holds the attribute.
+    JavascriptUrl(String),
 }
 
 impl BlockedKind {
@@ -170,6 +185,9 @@ impl BlockedKind {
             Self::BaseHref => "base_href",
             Self::Plugin(_) => "plugin",
             Self::SpeculationRules => "speculation_rules",
+            Self::CrossOriginScript(_) => "cross_origin_script",
+            Self::CrossOriginStylesheet(_) => "cross_origin_stylesheet",
+            Self::JavascriptUrl(_) => "javascript_url",
         }
     }
 
@@ -181,8 +199,124 @@ impl BlockedKind {
             Self::BaseHref => "a `<base href>`".to_string(),
             Self::Plugin(n) => format!("an `<{n}>` element"),
             Self::SpeculationRules => "inline speculation rules".to_string(),
+            Self::CrossOriginScript(u) => format!(
+                "a script loaded from outside the page's origin, `{}`",
+                shown(u)
+            ),
+            Self::CrossOriginStylesheet(u) => format!(
+                "a stylesheet loaded from outside the page's origin, `{}`",
+                shown(u)
+            ),
+            Self::JavascriptUrl(a) => format!("a `javascript:` URL in `{a}`"),
         }
     }
+}
+
+/// Whether a `<script src>` is fetched by a browser: its `type`, as the browser reads it (character
+/// references decoded), is absent, empty, a JavaScript MIME type or `module`. Every other type is data
+/// it ignores, an import map included, whose `src` it does not fetch (an external import map is not
+/// supported). This reads the decoded value on purpose: a type written `text/&#106;avascript` is
+/// JavaScript to a browser, and a load missed here is a load the listing does not tell of.
+fn script_fetches(attrs: &[(String, String)]) -> bool {
+    let Some((_, ty)) = attrs.iter().find(|(n, _)| n == "type") else {
+        return true;
+    };
+    let ty = attr_text(ty).trim_matches(is_ws).to_ascii_lowercase();
+    if ty.is_empty() || ty == "module" {
+        return true;
+    }
+    let essence = ty.split(';').next().unwrap_or("").trim_matches(is_ws);
+    JS_MIME.contains(&essence)
+}
+
+/// A URL for a reader: the first 80 characters, then `…`.
+fn shown(url: &str) -> String {
+    let mut out: String = url.chars().take(80).collect();
+    if url.chars().nth(80).is_some() {
+        out.push('…');
+    }
+    out
+}
+
+/// What a `<link>` loads that a computed policy governs: a stylesheet (`style-src`), or a script
+/// (`script-src`). `rel` is read as a browser reads it, a list of lower-cased words; `stylesheet` loads a
+/// stylesheet, `modulepreload` a module script, and `preload` whatever its `as` names, of which `script`
+/// and `style` are the two the policy governs (images, fonts and fetches have no directive in it).
+fn link_loads(attrs: &[(String, String)]) -> (bool, bool) {
+    let word = |name: &str| {
+        attrs
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| attr_text(v).to_ascii_lowercase())
+    };
+    let rel = word("rel").unwrap_or_default();
+    let has = |w: &str| rel.split(is_ws).any(|t| t == w);
+    let preload_as = word("as").map(|a| a.trim_matches(is_ws).to_string());
+    let preload = |what: &str| has("preload") && preload_as.as_deref() == Some(what);
+    (
+        has("stylesheet") || preload("style"),
+        has("modulepreload") || preload("script"),
+    )
+}
+
+/// The attributes in which a literal `javascript:` URL runs script.
+const JAVASCRIPT_URL_ATTRS: &[&str] = &["href", "xlink:href", "src", "action", "formaction"];
+
+/// What the start tag `name` with `attrs` loads, or runs, that a computed policy blocks by where it comes
+/// from (§12): a script or a stylesheet from outside the page's origin, and a `javascript:` URL. `html`
+/// says whether the element is in HTML and `svg` whether it is in SVG; in HTML a `<script>` loads
+/// through `src` and a `<link>` through `href`, and in SVG a `<script>` through `href` or `xlink:href`.
+/// Only a literal value is read: a placeholder in a code-loading attribute is refused unless it is the
+/// whole value and an asset, which the service ships.
+fn url_constructs(
+    name: &str,
+    attrs: &[(String, String)],
+    html: bool,
+    svg: bool,
+) -> Vec<BlockedKind> {
+    let first = |n: &str| attrs.iter().find(|(a, _)| a == n).map(|(_, v)| v.as_str());
+    let mut loads: Vec<(&str, bool)> = Vec::new(); // the attribute, and whether it loads a script
+    if html && name == "script" && script_fetches(attrs) {
+        loads.push(("src", true));
+    } else if html && name == "link" {
+        let (style, script) = link_loads(attrs);
+        if style {
+            loads.push(("href", false));
+        }
+        if script {
+            loads.push(("href", true));
+        }
+    } else if svg && name == "script" {
+        loads.push(("href", true));
+        loads.push(("xlink:href", true));
+    }
+    let mut out = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    for (attr, script) in loads {
+        let Some(url) = first(attr).and_then(leaves_origin) else {
+            continue;
+        };
+        if is_javascript_url(&url) {
+            if !seen.contains(&attr) {
+                out.push(BlockedKind::JavascriptUrl(attr.to_string()));
+            }
+        } else if script {
+            out.push(BlockedKind::CrossOriginScript(url));
+        } else {
+            out.push(BlockedKind::CrossOriginStylesheet(url));
+        }
+        seen.push(attr);
+    }
+    for attr in JAVASCRIPT_URL_ATTRS {
+        if !seen.contains(attr)
+            && first(attr)
+                .and_then(leaves_origin)
+                .is_some_and(|u| is_javascript_url(&u))
+        {
+            out.push(BlockedKind::JavascriptUrl((*attr).to_string()));
+        }
+    }
+    out
 }
 
 /// Where in the text a [`BlockedKind`] was found: the offset of the `<` of its tag.
@@ -246,6 +380,10 @@ pub fn blocked_constructs(analysis: &Analysis) -> Vec<Blocked> {
                         at,
                     });
                 }
+                let svg = foreign.first().is_some_and(|root| root == "svg");
+                for kind in url_constructs(name, attrs, html, svg) {
+                    out.push(Blocked { kind, at });
+                }
                 if !self_closing && (!foreign.is_empty() || matches!(name.as_str(), "svg" | "math"))
                 {
                     foreign.push(name.clone());
@@ -289,6 +427,261 @@ mod tests {
         );
         assert_eq!(&text[found[0].at..found[0].at + 2], "<p");
         assert_eq!(&text[found[2].at..found[2].at + 5], "<base");
+    }
+
+    /// The listed kinds of `markup`, as stable words.
+    fn listed(markup: &str) -> Vec<&'static str> {
+        blocked_constructs(&analyse_template(markup).analysis)
+            .iter()
+            .map(|b| b.kind.code())
+            .collect()
+    }
+
+    /// #4744: a `<script src>` whose URL is not a relative reference loads from outside the page's
+    /// origin, whatever the form: a scheme (with or without slashes, in any case), two leading slashes
+    /// or backslashes, `data:` and `blob:`, a character reference, and the white space and controls a
+    /// URL parser removes.
+    #[test]
+    fn a_script_from_another_origin_is_listed_in_every_form() {
+        for url in [
+            "https://cdn.example/a.js",
+            "http://cdn.example:8080/a.js",
+            "HTTPS://CDN.EXAMPLE/a.js",
+            "https:cdn.example/a.js",
+            "//cdn.example/a.js",
+            "\\\\cdn.example/a.js",
+            "/\\cdn.example/a.js",
+            "\\/cdn.example/a.js",
+            "data:text/javascript,alert(1)",
+            "blob:https://cdn.example/2e1f",
+            "ftp://cdn.example/a.js",
+            "x:y",
+            "&#104;ttps://cdn.example/a.js",
+            "https&colon;//cdn.example/a.js",
+            "&sol;&sol;cdn.example/a.js",
+            "ht&Tab;tps://cdn.example/a.js",
+            "  https://cdn.example/a.js",
+            "\thttps://cdn.example/a.js\n",
+            "\u{1}https://cdn.example/a.js",
+        ] {
+            let markup = format!("<script src=\"{url}\"></script>");
+            assert_eq!(listed(&markup), vec!["cross_origin_script"], "{url:?}");
+        }
+        // Every `type` a browser fetches as code, and a quote-free value.
+        for open in [
+            "<script type=\"module\" src=\"https://x/a.js\">",
+            "<script type=\"text/javascript\" src=\"https://x/a.js\">",
+            "<script async src=https://x/a.js>",
+            "<SCRIPT SRC='https://x/a.js'>",
+        ] {
+            assert_eq!(
+                listed(&format!("{open}</script>")),
+                vec!["cross_origin_script"],
+                "{open}"
+            );
+        }
+    }
+
+    /// The same-origin URLs a template may hold are not listed: a path, a relative path, a query, a
+    /// fragment, nothing, and a colon that is not in the first segment.
+    #[test]
+    fn a_relative_script_url_is_not_listed() {
+        for url in [
+            "/a.js",
+            "a.js",
+            "./a.js",
+            "../a.js",
+            "assets/a.js",
+            "/assets/a:b.js",
+            "a/b:c.js",
+            "?v=2",
+            "#top",
+            "",
+            "  /a.js ",
+            "&sol;a.js",
+        ] {
+            let markup = format!("<script src=\"{url}\"></script>");
+            assert!(listed(&markup).is_empty(), "{url:?} is relative");
+        }
+    }
+
+    /// The `type` is read as the browser reads it, so a character reference in it does not hide a load.
+    #[test]
+    fn a_script_type_is_read_with_its_references_decoded() {
+        assert_eq!(
+            listed("<script type=\"text/&#106;avascript\" src=\"https://x/a.js\"></script>"),
+            vec!["cross_origin_script"]
+        );
+        assert_eq!(
+            listed("<script type=\" MODULE \" src=\"https://x/a.js\"></script>"),
+            vec!["cross_origin_script"]
+        );
+        assert!(
+            listed("<script type=\"application&#47;json\" src=\"https://x/a.js\"></script>")
+                .is_empty()
+        );
+    }
+
+    /// A script a browser does not fetch is not a load: a data block and speculation rules with a
+    /// `src`, and an HTML `<script href>`, which is no attribute of it.
+    #[test]
+    fn a_script_a_browser_does_not_fetch_is_not_listed() {
+        for markup in [
+            "<script type=\"application/json\" src=\"https://x/a\"></script>",
+            "<script type=\"text/plain\" src=\"https://x/a\"></script>",
+            "<script type=\"speculationrules\" src=\"https://x/a\"></script>",
+            "<script type=\"importmap\" src=\"https://x/a\"></script>",
+            "<script href=\"https://x/a.js\">run()</script>",
+            "<script>var src = \"https://x/a.js\";</script>",
+            "<script src=\"\\(app)\"></script>",
+        ] {
+            assert!(listed(markup).is_empty(), "{markup}");
+        }
+    }
+
+    /// A stylesheet from another origin, and the `<link>`s that load one or a script through
+    /// `rel`, are listed; the ones the policy has no directive for are not.
+    #[test]
+    fn a_link_is_listed_by_what_it_loads() {
+        let css = vec!["cross_origin_stylesheet"];
+        let js = vec!["cross_origin_script"];
+        for (markup, want) in [
+            ("<link rel=\"stylesheet\" href=\"https://x/a.css\">", &css),
+            ("<link rel=\"stylesheet\" href=\"//x/a.css\">", &css),
+            ("<link href=\"https://x/a.css\" rel=\"STYLESHEET\">", &css),
+            (
+                "<link rel=\"alternate stylesheet\" href=\"https://x/a.css\">",
+                &css,
+            ),
+            (
+                "<link rel=\"style&#115;heet\" href=\"https://x/a.css\">",
+                &css,
+            ),
+            (
+                "<link rel=\"preload\" as=\"style\" href=\"https://x/a.css\">",
+                &css,
+            ),
+            (
+                "<link rel=\"preload\" as=\"script\" href=\"https://x/a.js\">",
+                &js,
+            ),
+            ("<link rel=\"modulepreload\" href=\"https://x/a.js\">", &js),
+            (
+                "<link rel=\"stylesheet modulepreload\" href=\"https://x/a\">",
+                &vec!["cross_origin_stylesheet", "cross_origin_script"],
+            ),
+        ] {
+            assert_eq!(&listed(markup), want, "{markup}");
+        }
+        for markup in [
+            "<link rel=\"stylesheet\" href=\"/a.css\">",
+            "<link rel=\"stylesheet\" href=\"a.css\">",
+            "<link rel=\"stylesheet\" href=\"\\(asset)\">",
+            "<link rel=\"modulepreload\" href=\"/a.js\">",
+            "<link rel=\"icon\" href=\"https://x/a.ico\">",
+            "<link rel=\"canonical\" href=\"https://x/\">",
+            "<link rel=\"alternate\" href=\"https://x/feed\">",
+            "<link rel=\"prefetch\" href=\"https://x/a.css\">",
+            "<link rel=\"preload\" as=\"image\" href=\"https://x/a.png\">",
+            "<link rel=\"preload\" as=\"font\" href=\"https://x/a.woff\">",
+            "<link rel=\"preload\" href=\"https://x/a.css\">",
+            "<link rel=\"stylesheeted\" href=\"https://x/a.css\">",
+            "<link rel=\"style&Tab;sheet\" href=\"https://x/a.css\">",
+            "<link href=\"https://x/a.css\">",
+        ] {
+            assert!(listed(markup).is_empty(), "{markup}");
+        }
+    }
+
+    /// In SVG a `<script>` loads through `href` or `xlink:href`, and `src` is no attribute of it; in
+    /// HTML the reverse.
+    #[test]
+    fn an_svg_script_loads_through_href() {
+        for markup in [
+            "<svg><script href=\"https://x/a.js\"></script></svg>",
+            "<svg><script xlink:href=\"//x/a.js\"></script></svg>",
+        ] {
+            assert_eq!(listed(markup), vec!["cross_origin_script"], "{markup}");
+        }
+        for markup in [
+            "<svg><script src=\"https://x/a.js\"></script></svg>",
+            "<svg><script href=\"/a.js\"></script></svg>",
+            "<math><script href=\"https://x/a.js\"></script></math>",
+        ] {
+            assert!(listed(markup).is_empty(), "{markup}");
+        }
+        // After the SVG ends, HTML rules apply again.
+        assert_eq!(
+            listed("<svg></svg><script src=\"https://x/a.js\"></script>"),
+            vec!["cross_origin_script"]
+        );
+    }
+
+    /// A literal `javascript:` URL is listed once, in an attribute that runs it, in any case and with
+    /// the white space a URL parser removes; a script `src` that is one is a `javascript:` URL and not
+    /// also another origin.
+    #[test]
+    fn a_javascript_url_is_listed_once() {
+        for (markup, n) in [
+            ("<a href=\"javascript:go()\">x</a>", 1),
+            ("<a href=\"JaVaScRiPt:go()\">x</a>", 1),
+            ("<a href=\"java&Tab;script:go()\">x</a>", 1),
+            ("<a href=\" javascript:go()\">x</a>", 1),
+            ("<form action=\"javascript:go()\"></form>", 1),
+            ("<button formaction=\"javascript:go()\"></button>", 1),
+            ("<iframe src=\"javascript:go()\"></iframe>", 1),
+            ("<script src=\"javascript:go()\"></script>", 1),
+            ("<link rel=\"stylesheet\" href=\"javascript:go()\">", 1),
+            ("<svg><a xlink:href=\"javascript:go()\"></a></svg>", 1),
+            ("<a href=\"/javascript:go()\">x</a>", 0),
+            ("<a href=\"x/javascript:go()\">x</a>", 0),
+            ("<a href=\"https://x/?javascript:go()\">x</a>", 0),
+            ("<p title=\"javascript:go()\">x</p>", 0),
+        ] {
+            let found = listed(markup);
+            assert_eq!(found.len(), n, "{markup}: {found:?}");
+            assert!(found.iter().all(|k| *k == "javascript_url"), "{markup}");
+        }
+    }
+
+    /// What is not a code load is not listed, whatever its URL: an image, a frame, a link, a form,
+    /// a media element, and `<object>` and `<embed>`, which are plugins and listed as such.
+    #[test]
+    fn a_url_the_policy_has_no_directive_for_is_not_listed() {
+        for markup in [
+            "<img src=\"https://x/a.png\">",
+            "<img srcset=\"https://x/a.png 2x\">",
+            "<iframe src=\"https://x/\"></iframe>",
+            "<a href=\"https://x/\">x</a>",
+            "<form action=\"https://x/post\"></form>",
+            "<video src=\"https://x/a.mp4\"></video>",
+            "<source src=\"https://x/a.mp4\">",
+            "<track src=\"https://x/a.vtt\">",
+            "<meta http-equiv=\"refresh\" content=\"0;url=https://x/\">",
+            "<style>@import url(https://x/a.css);</style>",
+        ] {
+            assert!(listed(markup).is_empty(), "{markup}");
+        }
+        assert_eq!(listed("<embed src=\"https://x/a.swf\">"), vec!["plugin"]);
+    }
+
+    /// The listing names the URL as a browser reads it, and the position is the tag.
+    #[test]
+    fn a_cross_origin_load_names_its_url_and_its_tag() {
+        let text = "<p>a</p><script src=\"&#104;ttps://x.example/a.js\"></script>";
+        let found = blocked_constructs(&analyse_template(text).analysis);
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            found[0].kind.describe(),
+            "a script loaded from outside the page's origin, `https://x.example/a.js`"
+        );
+        assert_eq!(&text[found[0].at..found[0].at + 7], "<script");
+        let long = format!(
+            "<script src=\"https://x.example/{}\"></script>",
+            "a".repeat(200)
+        );
+        let found = blocked_constructs(&analyse_template(&long).analysis);
+        assert!(found[0].kind.describe().ends_with("…`"));
     }
 
     #[test]

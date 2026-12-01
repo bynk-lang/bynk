@@ -46,7 +46,55 @@ enum Piece {
     Code(&'static str, &'static str, &'static str),
     /// Whole markup that mixes HTML and foreign content, so the namespace rules meet each other.
     Mixed(&'static str),
+    /// Markup that loads a script or stylesheet, from the page's origin or from outside it (#4744).
+    Load(&'static str),
 }
+
+/// Loads a computed policy allows and ones it blocks, in the forms a browser reads alike and the compiler
+/// must too: schemes in any case, protocol-relative and backslash URLs, `data:` and `blob:`, character
+/// references and white space inside the URL, `rel` words, and the elements whose `src` or `href`
+/// does not load.
+const LOADS: &[&str] = &[
+    "<script src=\"https://cdn.example/a.js\"></script>",
+    "<script src=\"/a.js\"></script><script src=\"a.js\"></script><script src=\"./a.js\"></script>",
+    "<SCRIPT SRC='HTTP://CDN.EXAMPLE/a.js'></SCRIPT>",
+    "<script src=//cdn.example/a.js></script>",
+    "<script src=\"\\\\cdn.example/a.js\"></script><script src=\"/\\cdn.example/a.js\"></script>",
+    "<script src=\"https:cdn.example/a.js\"></script>",
+    "<script src=\"data:text/javascript,1\"></script><script src=\"blob:https://x/u\"></script>",
+    "<script src=\"&#104;ttps://cdn.example/a.js\"></script>",
+    "<script src=\"&sol;&sol;cdn.example/a.js\"></script>",
+    "<script src=\" \thttps://cdn.example/a.js\n\"></script>",
+    "<script type=\"module\" src=\"https://x/a.js\"></script>",
+    "<script type=\"text/&#106;avascript\" src=\"https://x/a.js\"></script>",
+    "<script type=\"text/plain\" src=\"https://x/a.js\"></script>",
+    "<script type=\"application/json\" src=\"https://x/a.js\"></script>",
+    "<script type=\"importmap\" src=\"https://x/a.js\"></script>",
+    "<script type=\"speculationrules\" src=\"https://x/a.js\"></script>",
+    "<script href=\"https://x/a.js\"></script>",
+    "<svg><script href=\"https://x/a.js\"></script></svg>",
+    "<svg><script xlink:href=\"//x/a.js\"></script></svg>",
+    "<svg><script src=\"https://x/a.js\"></script></svg>",
+    "<math><script href=\"https://x/a.js\"></script></math>",
+    "<template><script src=\"https://x/a.js\"></script></template>",
+    "<link rel=\"stylesheet\" href=\"https://x/a.css\">",
+    "<link rel=\"stylesheet\" href=\"/a.css\"><link rel=\"stylesheet\" href=\"a.css\">",
+    "<link href=\"//x/a.css\" REL=\"Alternate Stylesheet\">",
+    "<link rel=\"style&#115;heet\" href=\"https://x/a.css\">",
+    "<link rel=\"preload\" as=\"style\" href=\"https://x/a.css\">",
+    "<link rel=\"preload\" as=\"script\" href=\"https://x/a.js\">",
+    "<link rel=\"preload\" as=\"image\" href=\"https://x/a.png\">",
+    "<link rel=\"preload\" href=\"https://x/a.css\">",
+    "<link rel=\"modulepreload\" href=\"https://x/a.js\">",
+    "<link rel=\"icon\" href=\"https://x/a.ico\"><link rel=\"canonical\" href=\"https://x/\">",
+    "<link rel=\"prefetch\" href=\"https://x/a.css\">",
+    "<a href=\"javascript:go()\">x</a><a href=\"JavaScript:go()\">y</a>",
+    "<a href=\"java&Tab;script:go()\">x</a><a href=\" javascript:go()\">y</a>",
+    "<form action=\"javascript:go()\"></form><button formaction=\"javascript:go()\"></button>",
+    "<iframe src=\"javascript:go()\"></iframe><script src=\"javascript:go()\"></script>",
+    "<a href=\"https://x/\">x</a><img src=\"https://x/a.png\"><iframe src=\"https://x/\"></iframe>",
+    "<style>@import url(https://x/a.css);</style>",
+];
 
 /// HTML and SVG or MathML side by side: the self-closing flag and `href` mean one thing in HTML and
 /// another in foreign content, and a rule applied to the wrong namespace is caught only here.
@@ -298,6 +346,7 @@ fn piece() -> impl Strategy<Value = Piece> {
         )
             .prop_map(|(o, b, e)| Piece::Code(o, b, e)),
         1 => prop::sample::select(MIXED).prop_map(Piece::Mixed),
+        2 => prop::sample::select(LOADS).prop_map(Piece::Load),
     ]
 }
 
@@ -355,7 +404,7 @@ fn render(pieces: &[Piece]) -> String {
                 out.push_str(w2);
                 out.push_str(end);
             }
-            Piece::Mixed(m) => out.push_str(m),
+            Piece::Mixed(m) | Piece::Load(m) => out.push_str(m),
             Piece::Code(open, body, end) => {
                 out.push_str(open);
                 out.push_str(body);
@@ -587,6 +636,125 @@ fn the_inline_code_property_bites() {
 fn mixed_html_and_foreign_inline_code_agrees_with_a_browser() {
     for text in MIXED {
         assert_eq!(html_oracle::check(text), Ok(true), "{text}");
+    }
+}
+
+/// Every load in `LOADS` agrees with a browser, on its own, as a template and as a fragment (#4744).
+#[test]
+fn script_and_stylesheet_loads_agree_with_a_browser() {
+    for text in LOADS {
+        assert_eq!(html_oracle::check(text), Ok(true), "{text}");
+        assert_eq!(html_oracle::check_fragment(text), Ok(true), "{text}");
+    }
+}
+
+/// The oracle for loads bites too: the loads and `javascript:` URLs a browser finds are the ones the
+/// compiler must list, so dropping one from its list fails the property, for each kind.
+#[test]
+fn the_cross_origin_listing_property_bites() {
+    use bynk_check::html_template::{BlockedKind, analyse_template};
+    let page = concat!(
+        "<script src=\"https://x/a.js\"></script>",
+        "<link rel=\"stylesheet\" href=\"//x/a.css\">",
+        "<a href=\"javascript:go()\">x</a>",
+    );
+    let a = analyse_template(page);
+    assert_eq!(html_oracle::blocked_agrees(&a, page, &|_| {}), Ok(()));
+    for kind in [
+        "cross_origin_script",
+        "cross_origin_stylesheet",
+        "javascript_url",
+    ] {
+        let dropped = html_oracle::blocked_agrees(&a, page, &|f| {
+            f.retain(|b| b.kind.code() != kind);
+        });
+        assert!(dropped.is_err(), "dropping {kind} must fail the property");
+    }
+    // And a kind the page does not hold changes nothing.
+    assert_eq!(
+        html_oracle::blocked_agrees(&a, page, &|f| f
+            .retain(|b| !matches!(b.kind, BlockedKind::BaseHref))),
+        Ok(())
+    );
+}
+
+/// The browser and the `url` crate, with no help from the compiler, find these loads and `javascript:`
+/// URLs (an empty compiler list fails the property), and find nothing in the markup beside them (an
+/// empty list passes it): the forms the listing's unit tests name are the browser's own reading.
+#[test]
+fn the_browser_finds_exactly_the_loads_the_listing_names() {
+    use bynk_check::html_template::analyse_template;
+    let found: &[&str] = &[
+        "<script src=\"https://cdn.example/a.js\"></script>",
+        "<SCRIPT SRC='HTTP://CDN.EXAMPLE/a.js'></SCRIPT>",
+        "<script src=//cdn.example/a.js></script>",
+        "<script src=\"\\\\cdn.example/a.js\"></script>",
+        "<script src=\"/\\cdn.example/a.js\"></script>",
+        "<script src=\"https:cdn.example/a.js\"></script>",
+        "<script src=\"data:text/javascript,1\"></script>",
+        "<script src=\"blob:https://x/u\"></script>",
+        "<script src=\"&#104;ttps://cdn.example/a.js\"></script>",
+        "<script src=\"&sol;&sol;cdn.example/a.js\"></script>",
+        "<script src=\" \thttps://cdn.example/a.js\n\"></script>",
+        "<script type=\"module\" src=\"https://x/a.js\"></script>",
+        "<script type=\"text/&#106;avascript\" src=\"https://x/a.js\"></script>",
+        "<svg><script href=\"https://x/a.js\"></script></svg>",
+        "<svg><script xlink:href=\"//x/a.js\"></script></svg>",
+        "<template><script src=\"https://x/a.js\"></script></template>",
+        "<link rel=\"stylesheet\" href=\"https://x/a.css\">",
+        "<link href=\"//x/a.css\" REL=\"Alternate Stylesheet\">",
+        "<link rel=\"style&#115;heet\" href=\"https://x/a.css\">",
+        "<link rel=\"preload\" as=\"style\" href=\"https://x/a.css\">",
+        "<link rel=\"preload\" as=\"script\" href=\"https://x/a.js\">",
+        "<link rel=\"modulepreload\" href=\"https://x/a.js\">",
+        "<a href=\"javascript:go()\">x</a>",
+        "<a href=\"JavaScript:go()\">x</a>",
+        "<a href=\"java&Tab;script:go()\">x</a>",
+        "<a href=\" javascript:go()\">x</a>",
+        "<form action=\"javascript:go()\"></form>",
+        "<button formaction=\"javascript:go()\"></button>",
+        "<iframe src=\"javascript:go()\"></iframe>",
+        "<script src=\"javascript:go()\"></script>",
+    ];
+    let not_found: &[&str] = &[
+        "<script src=\"/a.js\"></script><script src=\"a.js\"></script><script src=\"./a.js\"></script>",
+        "<script src=\"../a.js\"></script><script src=\"?v=2\"></script><script src=\"#top\"></script>",
+        "<script src=\"/a:b.js\"></script><script src=\"a/b:c.js\"></script>",
+        "<script type=\"text/plain\" src=\"https://x/a.js\"></script>",
+        "<script type=\"application/json\" src=\"https://x/a.js\"></script>",
+        "<script type=\"importmap\" src=\"https://x/a.js\"></script>",
+        "<script type=\"speculationrules\" src=\"https://x/a.js\"></script>",
+        "<script href=\"https://x/a.js\"></script>",
+        "<svg><script src=\"https://x/a.js\"></script></svg>",
+        "<math><script href=\"https://x/a.js\"></script></math>",
+        "<link rel=\"stylesheet\" href=\"/a.css\"><link rel=\"stylesheet\" href=\"a.css\">",
+        "<link rel=\"preload\" as=\"image\" href=\"https://x/a.png\">",
+        "<link rel=\"preload\" href=\"https://x/a.css\">",
+        "<link rel=\"icon\" href=\"https://x/a.ico\"><link rel=\"canonical\" href=\"https://x/\">",
+        "<link rel=\"prefetch\" href=\"https://x/a.css\">",
+        "<a href=\"https://x/\">x</a><img src=\"https://x/a.png\"><iframe src=\"https://x/\"></iframe>",
+        "<a href=\"/javascript:go()\">x</a><a href=\"x/javascript:go()\">y</a>",
+        "<style>@import url(https://x/a.css);</style>",
+    ];
+    for page in found {
+        let a = analyse_template(page);
+        assert_eq!(
+            html_oracle::blocked_agrees(&a, page, &|_| {}),
+            Ok(()),
+            "{page}"
+        );
+        assert!(
+            html_oracle::blocked_agrees(&a, page, &|f| f.clear()).is_err(),
+            "the browser finds nothing in {page}"
+        );
+    }
+    for page in not_found {
+        let a = analyse_template(page);
+        assert_eq!(
+            html_oracle::blocked_agrees(&a, page, &|f| f.clear()),
+            Ok(()),
+            "{page}"
+        );
     }
 }
 

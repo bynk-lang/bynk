@@ -2356,7 +2356,7 @@ lists, for each service with `csp: computed`, the constructs in the templates an
 unit and of the commons it uses that the policy blocks, with the file, line and column:
 
 ```text
-7 constructs blocked by `csp: computed` in this build
+8 constructs blocked by `csp: computed` in this build
 (the policy allows no inline code the compiler did not hash, so a browser refuses these)
 
 shop.web.site
@@ -2365,6 +2365,7 @@ shop.web.site
   embeds/page.html:9:1: a `style` attribute
   embeds/page.html:10:2: the event handler `onclick`
   embeds/page.html:11:2: an `<object>` element
+  embeds/page.html:12:2: a script loaded from outside the page's origin, `https://cdn.example/lib.js`
   src/shop/page.bynk:12:2: a `style` attribute in an `html"…"` fragment
   src/shop/page.bynk:16:2: `Html.unsafe` markup, which the compiler does not read: "…"
 ```
@@ -2376,13 +2377,48 @@ shop.web.site
 | `<base href>` | `base-uri` is `'none'`. |
 | `<object>`, `<embed>`, `<applet>` | `object-src` is `'none'`. |
 | Inline `<script type="speculationrules">` | A browser applies `script-src` to it, and the policy lists no hash for it. Load the rules from a file. |
+| A `<script src>` from another origin (`cross_origin_script`) | `script-src` allows `'self'` and the hashes. Serve the script from the service, as an asset. |
+| A stylesheet from another origin (`cross_origin_stylesheet`) | `style-src` allows `'self'` and the hashes. Serve the stylesheet from the service. |
+| A `javascript:` URL (`javascript_url`) | It runs script that has no hash. Add a listener from a script instead. |
 | `Html.unsafe` markup | The compiler does not read it, so any script, style or handler in it has no hash. |
 
-The list names these kinds only. A `<script src>` or a stylesheet link to another origin is blocked as well, since `script-src` and `style-src` allow `'self'` and the hashes, and it is not listed yet ([#4744](https://github.com/bynk-lang/bynk/issues/4744)). A position in a template is the tag; in a fragment it is the literal, so two constructs in one fragment share it. A construct in a commons that no
+A position in a template is the tag; in a fragment it is the literal, so two constructs in one fragment share it. A construct in a commons that no
 computed service uses is not listed. `--format short` prints one `path:line:col: …` line per site (an
 `unsafe-html` line for a call, a `csp-blocked[kind]` line for a construct), and `--format json` prints one
 document with `unsafe_html` and `csp_blocked` lists (`--format ndjson` is refused). A construct is listed whether or not a browser would
 reach it, so the list may name an element that a parser drops.
+
+##### What counts as another origin {#what-counts-as-another-origin}
+
+The listing reads the markup and fetches nothing, and it does not know the origin the service is served
+from. So it lists a load that cannot be one of the page's own: every URL except a relative reference.
+The URL is read as a browser reads it: character references decoded, tab and newline removed, and
+leading and trailing spaces and control characters stripped.
+
+| The URL | Listed |
+|---|---|
+| Starts with a scheme: `https://cdn.example/a.js`, `HTTP://…`, `https:cdn.example/a.js`, `data:…`, `blob:…`, `ftp:…`, any `x:y` | Yes. A scheme is not the page's origin (`'self'` matches no `data:` or `blob:` URL), and `https:x` is a path on an `https` page and a host on any other. A URL to the service's own address written out in full is listed too, since the address is not known here. |
+| Starts with two slashes, either of which may be a backslash: `//cdn.example/a.js`, `\\cdn.example/…`, `/\cdn.example/…` | Yes. A browser reads a backslash as a slash in an `http` or `https` URL. |
+| A path (`/a.js`), a relative path (`a.js`, `./a.js`, `../a.js`, `assets/a:b.js`), a query (`?v=2`), a fragment (`#top`), or empty | No. These are the page's own origin. |
+
+The elements and attributes read:
+
+- `<script src>` in HTML, when its `type` is one a browser fetches: absent, empty, a JavaScript MIME type or `module`. A `type` it ignores (`application/json`, `text/plain`, `speculationrules`) and an import map, whose `src` no browser fetches, are not loads.
+- `<script href>` and `<script xlink:href>` in SVG, where those load the script and `src` does not.
+- `<link href>` whose `rel` words include `stylesheet` (a stylesheet, `style-src`) or `modulepreload` (a script, `script-src`), or `preload` with `as="style"` or `as="script"`. `rel` and `as` are read in any case, with references decoded.
+- A literal `javascript:` URL in `href`, `xlink:href`, `src`, `action` or `formaction` of any element, which is reported once as `javascript_url` and not also as a load.
+
+A placeholder in `<script src>` or `<link href>` is only ever one that holds an asset the service ships,
+so it is the page's own origin and is not listed; a URL with text around a placeholder is refused when
+the template is compiled.
+
+Not listed, because the computed policy has no directive for them and a browser loads them: images
+(`<img src>`, `srcset`), frames (`<iframe src>`), media, fonts, icons (`<link rel="icon">`), `<link rel="preload">` for anything but
+`script` and `style`, `prefetch`, `<a href>` and `<form action>` to another origin, and requests a script
+makes. Also not listed: an `@import` inside a `<style>`, a module a script `import`s, and the URLs inside an
+import map or in a script's own text, which the compiler does not read; and a `<base href>`, which the
+policy's `base-uri 'none'` refuses and the list reports as it did before. A URL that no
+browser would load (one that is not a valid URL) is listed all the same.
 
 ### What is deliberately excluded
 
