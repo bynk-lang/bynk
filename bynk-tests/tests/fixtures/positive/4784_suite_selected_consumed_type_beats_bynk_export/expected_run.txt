@@ -1,0 +1,2 @@
+# #4784: run by system/behaviour_fixtures.rs.
+passed=2 failed=0

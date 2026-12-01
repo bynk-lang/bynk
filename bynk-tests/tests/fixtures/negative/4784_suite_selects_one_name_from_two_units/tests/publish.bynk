@@ -1,0 +1,9 @@
+suite registry.store
+
+consumes bynk { Refusal }
+consumes registry.admission { Refusal }
+
+case "names the refusal" {
+  let r = Refusal { code: "taken", message: "x" }
+  expect r.code == "taken"
+}

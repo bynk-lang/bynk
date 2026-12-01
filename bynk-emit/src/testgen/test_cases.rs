@@ -267,6 +267,7 @@ pub(super) fn emit_test_scope_setup(
                 let types = aliased_types(table, |n| {
                     is_public_type(table, n)
                         && !suite_replaces_left_out(unit_tables, target_name, suite_types, n)
+                        && !displaced_by_selected(unit_tables, target_name, consumed, q, n)
                 });
                 let names: Vec<String> = types.iter().map(|(n, _)| n.clone()).collect();
                 // #2887: the types this target renames from `q` bind as their aliases.
@@ -405,6 +406,27 @@ fn target_scope_names(table: &UnitTable) -> Vec<String> {
     names.sort();
     names.dedup();
     names
+}
+
+/// #4784: whether `name`, an export of the first-party unit `q`, is a name the target's braces
+/// leave out while another unit it consumes exports a type of that name: the selected one wins
+/// (ADR 0936), so binding both would redeclare the name (TS2451).
+pub(super) fn displaced_by_selected(
+    unit_tables: &HashMap<String, UnitTable>,
+    target_name: &str,
+    consumed: &[String],
+    q: &str,
+    name: &String,
+) -> bool {
+    (q == "bynk" || q.starts_with("bynk."))
+        && unit_tables
+            .get(target_name)
+            .is_some_and(|t| t.unselected_consumed_types.contains(name))
+        && consumed.iter().filter(|o| o.as_str() != q).any(|o| {
+            unit_tables
+                .get(o)
+                .is_some_and(|t| is_public_type(t, name) && t.types.contains_key(name))
+        })
 }
 
 /// #3536: whether a suite `type` named `name` replaces the first-party type of

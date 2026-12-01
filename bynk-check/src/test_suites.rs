@@ -6622,7 +6622,16 @@ fn suite_import_owners(
             || suite.types.iter().any(|t| t.name.name == *n)
     };
     let mut owners = std::collections::BTreeMap::new();
-    for unit in unit_consumes.get(target).into_iter().flatten() {
+    // #4784 (ADR 0936): a type a consumed context exports beats an unselected export of the
+    // same name from a first-party unit (`bynk`'s `Refusal`), so the context owns it here and
+    // the suite is asked to select it from there.
+    let is_first_party = |u: &&String| u.as_str() == "bynk" || u.starts_with("bynk.");
+    let consumed: Vec<&String> = unit_consumes.get(target).into_iter().flatten().collect();
+    let ordered = consumed
+        .iter()
+        .filter(|u| !is_first_party(u))
+        .chain(consumed.iter().filter(|u| is_first_party(u)));
+    for unit in ordered.copied() {
         let Some(table) = unit_tables.get(unit) else {
             continue;
         };
@@ -6668,6 +6677,7 @@ fn suite_naming_errors(
         &shadowed.0,
         &shadowed.1,
     ));
+    errors.extend(check_suite_selection_conflicts(suite, maps.0));
     errors.extend(check_unselected_suite_imports(
         suite,
         pf,
@@ -6675,6 +6685,53 @@ fn suite_naming_errors(
         maps,
         &shadowed.1,
     ));
+    errors
+}
+
+/// #4784: `bynk.consumes.name_conflict` for a suite whose own `consumes` lists select one type
+/// name from two units (`consumes bynk { Refusal }` beside `consumes registry.admission {
+/// Refusal }`), as a context's clauses are refused (ADR 0936): the two would be one binding.
+fn check_suite_selection_conflicts(
+    suite: &SuiteDecl,
+    unit_tables: &HashMap<String, UnitTable>,
+) -> Vec<CompileError> {
+    let mut first: HashMap<String, String> = HashMap::new();
+    let mut errors = Vec::new();
+    for clause in &suite.consumes {
+        let target = clause.target.joined();
+        let Some(items) = &clause.selected else {
+            continue;
+        };
+        for item in items {
+            let exported = unit_tables
+                .get(&target)
+                .is_some_and(|t| t.types.contains_key(&item.name.name));
+            if !exported {
+                continue;
+            }
+            let name = item.alias.as_ref().unwrap_or(&item.name).name.clone();
+            match first.get(&name) {
+                Some(other) if *other != target => {
+                    errors.push(
+                        CompileError::new(
+                            "bynk.consumes.name_conflict",
+                            item.name.span,
+                            format!(
+                                "suite `{}` consumes `{target}` which exports type `{name}`, but a type of the same name is already in scope from `{other}`",
+                                suite.target.joined()
+                            ),
+                        )
+                        .with_note(format!(
+                            "a suite can't alias a consumed type: select `{name}` from one unit only, the one the target selects it from (`{target}` if the target consumes it from there)"
+                        )),
+                    );
+                }
+                _ => {
+                    first.entry(name).or_insert(target.clone());
+                }
+            }
+        }
+    }
     errors
 }
 
