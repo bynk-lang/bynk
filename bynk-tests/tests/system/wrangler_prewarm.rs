@@ -75,16 +75,47 @@ const PIN_WORKFLOWS: [&str; 3] = ["ci.yml", "release.yml", "release-bootstrap.ym
 
 /// The files, relative to the repository root, that print the pinned Wrangler in an install
 /// command: the goldens of `bynk doctor` and `bynk dev`'s preflight, the editor contract snapshot
-/// taken from the doctor golden, and the reference pages that print one. Every `wrangler@<v>` in
+/// taken from the doctor golden, the reference and install pages that print one, and the Dev
+/// Container feature that installs it. Every `wrangler@<v>` in
 /// them is the pin.
-const PIN_PRINTERS: [&str; 6] = [
+const PIN_PRINTERS: [&str; 9] = [
     "bynk/tests/golden/dev-preflight.txt",
     "bynk/tests/golden/doctor.json",
     "bynk/tests/golden/doctor.short",
     "bynk-lsp/editor-contract.json",
     "site/src/content/docs/reference/tooling/editor-and-tooling/doctor.md",
     "site/src/content/docs/reference/tooling/bynk-cli.md",
+    FEATURE_SCRIPT,
+    FEATURE_JSON,
+    "site/src/content/docs/book/introduction/install.md",
 ];
+
+/// The Dev Container feature's install script, whose pinned Wrangler ships only with a new
+/// feature `version`, and the manifest that holds it.
+const FEATURE_SCRIPT: &str = "features/src/bynk/install.sh";
+const FEATURE_JSON: &str = "features/src/bynk/devcontainer-feature.json";
+
+/// `manifest` with the patch number of its `"version": "x.y.z"` raised by one.
+fn with_bumped_patch(manifest: &str) -> String {
+    let key = "\"version\": \"";
+    let at = manifest
+        .find(key)
+        .expect("a version in the feature manifest")
+        + key.len();
+    let end = at + manifest[at..].find('"').unwrap();
+    let mut parts: Vec<u64> = manifest[at..end]
+        .split('.')
+        .map(|n| n.parse().expect("a numeric feature version"))
+        .collect();
+    *parts.last_mut().expect("a patch number") += 1;
+    let bumped: Vec<String> = parts.iter().map(u64::to_string).collect();
+    format!(
+        "{}{}{}",
+        &manifest[..at],
+        bumped.join("."),
+        &manifest[end..]
+    )
+}
 
 fn repo_file(relative: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -186,10 +217,20 @@ fn the_wrangler_pin_is_one_exact_version_everywhere() {
             let text = std::fs::read_to_string(&path).unwrap();
             std::fs::write(&path, with_prewarm_spec(&text, &want)).unwrap();
         }
+        let feature_script = repo_file(FEATURE_SCRIPT);
+        let script_before = std::fs::read_to_string(&feature_script).unwrap();
         for relative in PIN_PRINTERS {
             let path = repo_file(relative);
             let text = std::fs::read_to_string(&path).unwrap();
             std::fs::write(&path, with_spec_tokens(&text, &want)).unwrap();
+        }
+        // The feature publishes only a version GHCR does not have yet, so a changed install
+        // script with the same `version` would reach nobody: bless moves the version with it.
+        if std::fs::read_to_string(&feature_script).unwrap() != script_before {
+            let json = repo_file(FEATURE_JSON);
+            let text = std::fs::read_to_string(&json).unwrap();
+            std::fs::write(&json, with_bumped_patch(&text)).unwrap();
+            eprintln!("bumped the Dev Container feature's version in {FEATURE_JSON}");
         }
         // A bless that changed nothing it was meant to change must not pass quietly: what it wrote
         // has to read back as the pin (the checks below, run on the files as they now are).
@@ -274,6 +315,16 @@ fn the_pre_warm_spec_is_rewritten_only_where_it_is_a_pre_warm_step() {
     assert_eq!(
         with_prewarm_spec(yaml, "wrangler@9.9.9"),
         "run: npx -y wrangler@9.9.9 --version\n  other: npx -y wrangler@4 dev\nrun: npx -y wrangler@9.9.9 --version\n"
+    );
+}
+
+#[test]
+fn a_changed_pin_raises_the_feature_version_by_one_patch() {
+    assert_eq!(
+        with_bumped_patch(
+            "{\n  \"id\": \"bynk\",\n  \"version\": \"1.1.9\",\n  \"x\": \"2.0.0\"\n}"
+        ),
+        "{\n  \"id\": \"bynk\",\n  \"version\": \"1.1.10\",\n  \"x\": \"2.0.0\"\n}"
     );
 }
 
