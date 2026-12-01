@@ -7,6 +7,22 @@ the next one. Each increment's row is added here when it merges.
 
 | Version | Highlights |
 |---|---|
+| **v0.879.1** | `bynk tail --format json` reads Wrangler's output as a stream of JSON values, so it reports the `log` and `exception` events of a real deploy (Wrangler pretty-prints each message across many lines, which the line-by-line reader dropped silently); output it cannot read is reported on stderr (#4781) |
+| **v0.879.0** | `bynk eval --tier system` runs a snippet as a `system` case, so `Wire(…)` reaches a route's own HTTP boundary and reports its refusal (`400 RefinementViolation`) or the handler's answer (#3798) |
+| **v0.878.1** | A deploy test that checks wrangler's messages no longer fails when the test binary is started with SIGINT ignored, such as from a backgrounded shell |
+| **v0.878.0** | `bynk/boundaryUses` lists, for one declared type, every event, agent class and `on call` service whose shape reaches it, with its paths and its standing against `bynk.schema.lock` and each environment of `bynk.deploy.lock`, changed or not |
+| **v0.877.0** | The `bynk/sequenceModel` response shows the calls inside an effectful traversal's closure (`foldEff`, `forEach`, `traverse` and the `par…` forms) in a new `Loop` block, each message carrying `repeated` (`fold`, `map` or `loop`, the collection as written and the traversal's range) so a client can warn that it may make one subrequest per element; diagrams that had no such calls before now show them |
+| **v0.876.0** | `bynk eval` reports a handler's `HttpResult` and `QueueResult` as values, `{variant, status, …}` from the compiler's own variant table, and `trace(Cap.op)` is covered for none, several and multi-parameter calls (#3700) |
+| **v0.875.0** | `bynk/typeModel` exposes the project-wide declared-type graph for tooling: records, sums, refinements, aliases and opaque types, with rendered fields and variants, resolved references, source locations, wire/boundary reachability, schema-lock membership and agent-store membership |
+| **v0.874.0** | `bynk deploy --plan` reports each Worker's contexts and triggers (crons, routes, custom domains, `workers_dev`, queue consumers), and each queue's role, in the JSON plan and as `trigger` lines in the human plan |
+| **v0.873.0** | `bynk eval` reports the outcome of every `expect` in a snippet beside its value, each at its own line and column in the snippet, and exits 1 when one failed (#3776) |
+| **v0.872.1** | The test that guards the shared-snapshot bless no longer fails on Windows when a reader opens a snapshot at the instant a bless replaces it; every reader of a shared snapshot now retries that one case for a bounded time |
+| **v0.872.0** | `bynk-lsp` offers **Add migration from version N** on `bynk.agent.non_additive_state_change`, writing the agent's `migrate from N` step from the shape `bynk.schema.lock` recorded (#3794) |
+| **v0.871.0** | `bynk/architectureModel` gives each node, service, agent, provider and handler the span of its whole declaration (`extents` per file of a multi-file unit, `extent`, and a `handlers` list on each member), so a client can place test coverage and other line-based facts on the map without a per-file document-symbol request |
+| **v0.870.0** | `bynk build --format json` and `bynk deploy --plan --format json` report each Worker bundle's raw and gzip sizes and up to five largest modules, including for Worker groups |
+| **v0.869.0** | `bynk tail --format json` emits line-delimited `tail_started`, `log` and `exception` events (#3788); Wrangler's sampling and status/method filters are reported at start, and exception frames are mapped to `.bynk` locations |
+| **v0.868.2** | The PGlite test double that `bynk test` installs for `[test] postgres = "pglite"` moves from 0.5.16 to 0.6.1, so a postgres case now runs on PostgreSQL 19, not 18 |
+| **v0.868.1** | `bynk test` labels the message for a `--case` or `--suite` value that matched nothing as an `error:`, and colours it under `--color always`; the text after the label and the exit code are unchanged |
 | **v0.868.0** | The `bynk/sequenceModel` response adds optional structured call arguments with source text, parameter names and a simple-value hint, without changing existing labels |
 | **v0.867.0** | `bynk/architectureModel` reports each handler's KV puts, queue sends and event emissions with the target, payload type and source location |
 | **v0.866.3** | Internal cleanup of the agent store emitter's dead record-agent branches; emitted code is byte-identical |
