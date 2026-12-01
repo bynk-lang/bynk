@@ -358,6 +358,12 @@ pub fn boot_limit() -> usize {
 struct BootSlot(#[allow(dead_code)] std::fs::File);
 
 /// `limit` boot slots in `dir` (`0`: no limit).
+///
+/// A slot is released when its [`BootSlot`] drops, but a lock belongs to the open file, not to
+/// the descriptor: another thread of this process that is part-way through a `fork` + `exec`
+/// holds a copy of the descriptor until the `exec`, so a drop can free the slot a few
+/// milliseconds late on a loaded machine (many tests spawn wranglers at once). Nothing depends
+/// on it being sooner (a waiter polls), and the tests below wait for a slot to be free.
 #[allow(dead_code)]
 struct Slots {
     dir: std::path::PathBuf,
@@ -822,6 +828,22 @@ mod tests {
         Slots { dir, limit }
     }
 
+    /// A slot of `slots`, waiting up to five seconds for one to be free: a dropped slot can be
+    /// free a moment late (see [`Slots`]).
+    fn take_eventually(slots: &Slots) -> super::BootSlot {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(slot) = slots.try_take() {
+                return slot;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no slot was free within five seconds"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     #[test]
     fn the_default_limit_is_one_and_a_half_per_core_and_at_least_two() {
         for (cores, want) in [(1, 2), (2, 3), (3, 5), (4, 6), (8, 12), (16, 24)] {
@@ -844,7 +866,7 @@ mod tests {
         let first = one.try_take().expect("a free slot");
         assert!(one.try_take().is_none(), "the only slot is held");
         drop(first);
-        assert!(one.try_take().is_some(), "and free again once dropped");
+        drop(take_eventually(&one)); // free again once dropped
         assert!(
             slots("unlimited", 0).take().is_none(),
             "no limit holds nothing"
@@ -866,7 +888,7 @@ mod tests {
         drop(other);
         held.finished();
         assert!(held.slot.is_some(), "one wrangler is still booting");
-        let other = two.try_take().expect("still one free");
+        let other = take_eventually(&two);
         assert!(two.try_take().is_none(), "and one held");
         drop(other);
         held.finished();
@@ -874,8 +896,7 @@ mod tests {
             held.slot.is_none(),
             "the last boot over gives the slot back"
         );
-        let (a, b) = (two.try_take(), two.try_take());
-        assert!(a.is_some() && b.is_some(), "both slots are free");
+        let (_a, _b) = (take_eventually(&two), take_eventually(&two)); // both are free
         let _ = std::fs::remove_dir_all(&two.dir);
     }
 
