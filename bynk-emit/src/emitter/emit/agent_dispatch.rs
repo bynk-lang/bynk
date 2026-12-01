@@ -7,7 +7,7 @@ use super::{
     build_deps_object_ty_with_surface, consumed_type_ns, effective_given,
     emit_ws_dispatch_handlers, events_decl_item, events_deps_const_stmt, events_flush_item,
     given_deps_const_stmt, object_assign_key, record_cast, result_closure_item, return_result_item,
-    wake_and_inspect_branches, ws_open_fetch_branch_stmt,
+    wake_and_inspect_branches, ws_open_fetch_branch_stmt, ws_open_hosts_for,
 };
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{AgentStoreState, BodyMode, HandlerShared, ModuleCtx};
@@ -27,15 +27,35 @@ use std::collections::{HashMap, HashSet};
 /// Whether this agent writes its emissions to an outbox (#3898 slice 5b): on Workers, an agent with a
 /// handler that emits directly. Its `commitState` then takes the emissions as an argument, so a commit
 /// that throws leaves nothing behind for the next one.
+///
+/// #4732: the `from websocket` handlers this agent's Durable Object hosts count too: one that emits
+/// directly writes its rows through the same outbox (and the object needs the `alarm()` that flushes them).
 pub(super) fn agent_has_outbox(
     a: &AgentDecl,
     commons: &TypedCommons,
     ctx: &EmitProjectCtx,
 ) -> bool {
     ctx.target == BuildTarget::Workers
-        && a.handlers
+        && (a
+            .handlers
             .iter()
             .any(|h| bynk_model::block_uses_emit(&h.body, &commons.callees))
+            || ws_open_hosts_for(&a.name.name, commons, &ctx.local_agents, &ctx.actors)
+                .iter()
+                .any(|host| host.emits(commons)))
+}
+
+/// #4732: a hosted `from websocket` lifecycle body that emits events directly. It has no state of its own
+/// to commit (it reaches state only through agent handlers, which commit themselves), so its emissions
+/// are the emit-only case of 5b: a buffer declared at the top, then, after the body, the rows in a
+/// transaction of their own and the flush after the reply.
+pub(super) fn emitting_ws_body(lowered: Body) -> Body {
+    let mut body = Body::new();
+    body.push(events_decl_item());
+    body.push(result_closure_item(lowered));
+    body.push(outbox_flush_item(false));
+    body.push(return_result_item());
+    body
 }
 
 /// An agent class's handler methods (#3167): one per `on` handler, each lowered
@@ -842,7 +862,8 @@ pub(super) fn emit_agent_dispatch(
             span: Some(a.span),
             ..fetch_method
         });
-        if agent_uses_emit {
+        // The alarm that flushes the outbox: for every agent with one (#4732: a websocket body that emits counts).
+        if agent_has_outbox(a, commons, ctx) {
             methods.push(agent_alarm_method(a));
         }
         // v0.106 (slice 3b-iii): the inbound/close dispatch — Cloudflare calls

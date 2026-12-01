@@ -12,4 +12,20 @@ suite shop as system {
     let n <- api.GET("/seen") by Visitor
     expect n is Ok(1)
   }
+
+  case "a websocket on message that emits directly reaches its subscriber through the outbox (#4732)" {
+    let tc = TestConnection[Frame]()
+    let _ <- lobby.open(tc, "abc")
+    let _ <- lobby.message(tc, Frame { text: "hi" })
+    let n <- api.GET("/seen") by Visitor
+    expect n is Ok(1)
+  }
+
+  case "a websocket on close that emits directly reaches its subscriber through the outbox (#4732)" {
+    let tc = TestConnection[Frame]()
+    let _ <- lobby.open(tc, "abc")
+    let _ <- lobby.close(tc)
+    let n <- api.GET("/seen") by Visitor
+    expect n is Ok(1)
+  }
 }

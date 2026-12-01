@@ -1,0 +1,43 @@
+context room
+
+consumes bynk { Events }
+
+type UserId = String where NonEmpty
+type RoomKey = String where Matches("^[a-z]+$")
+type Frame = { text: String }
+
+event Said = {
+	text: String,
+}
+
+actor User { auth = Bearer(secret = "USER_SECRET"), identity = UserId }
+
+// #4732: the websocket handlers emit directly. Each such body declares an events buffer, and its
+// emissions are written to the agent's outbox and flushed after the reply (at least once), like any
+// other agent handler's. Before, `__events` was undeclared in these bodies and the build did not typecheck.
+// `on open` cannot declare `given`, so `on message` and `on close` are the ones that emit directly.
+service chat from websocket(in: Frame, out: Frame) {
+	on open(room: RoomKey) -> Effect[()] by u: User {
+		let _ <- Room(room).join("\(u.identity)", connection)
+	}
+
+	on message(room: RoomKey, frame: Frame) -> Effect[()] by u: User given Events {
+		do Events.emit[Said](Said { text: frame.text })
+		()
+	}
+
+	on close (room: RoomKey) -> Effect[()] by u: User given Events {
+		do Events.emit[Said](Said { text: "closed" })
+		()
+	}
+}
+
+agent Room {
+	key id: RoomKey
+
+	store conns: Map[String, Connection[Frame]]
+
+	on call join(name: String, conn: Connection[Frame]) -> Effect[()] {
+		let _ <- conns.put(name, conn)
+	}
+}

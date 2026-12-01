@@ -721,7 +721,14 @@ pub(crate) fn emit_agent(
     // The `/_bynk/agent/` RPC branch rebuilds on its own condition; the ws
     // hosts only widen the constructor (and the ws entry points).
     let rpc_rebuilds_env = given_deps_expr.is_some() || agent_uses_emit || agent_reaches_env;
-    let needs_env_ctor = rpc_rebuilds_env || ws_hosts_reach_env;
+    // #4732: a websocket body that emits reads `this.__env` too (the outbox write and its flush), so the
+    // constructor that stores it is named for that dependency rather than left to `on open` happening to
+    // construct an agent.
+    let ws_hosts_emit = ctx.target == BuildTarget::Workers
+        && ws_open_hosts_for(&a.name.name, commons, &ctx.local_agents, &ctx.actors)
+            .iter()
+            .any(|h| h.emits(commons));
+    let needs_env_ctor = env_ctor_wanted(rpc_rebuilds_env, ws_hosts_reach_env, ws_hosts_emit);
     let constructor = agent_constructor(needs_env_ctor, &mut fields);
     let mut methods = Vec::new();
     emit_agent_load_commit_state(
@@ -870,4 +877,23 @@ pub(crate) fn emit_agent(
         &mut stmts,
     );
     stmts
+}
+
+/// Whether the agent's constructor stores the Worker `env`: any of the three readers of `this.__env`.
+fn env_ctor_wanted(rpc_rebuilds_env: bool, ws_hosts_reach_env: bool, ws_hosts_emit: bool) -> bool {
+    rpc_rebuilds_env || ws_hosts_reach_env || ws_hosts_emit
+}
+
+#[cfg(test)]
+mod env_ctor_tests {
+    use super::env_ctor_wanted;
+
+    #[test]
+    fn a_websocket_body_that_emits_wants_the_env_constructor_on_its_own() {
+        // Holds today only because every `on open` constructs an agent; this fails if the emit term is dropped.
+        assert!(env_ctor_wanted(false, false, true));
+        assert!(env_ctor_wanted(false, true, false));
+        assert!(env_ctor_wanted(true, false, false));
+        assert!(!env_ctor_wanted(false, false, false));
+    }
 }
