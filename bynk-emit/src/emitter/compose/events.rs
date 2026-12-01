@@ -31,6 +31,9 @@ pub struct EventSubscription {
     pub service: String,
     /// The subscriber's `EventSubscriberShape::wants_envelope`.
     pub wants_envelope: bool,
+    /// #3898 (D6): the subscriber's pattern and `via schema` guard, which its publisher evaluates
+    /// before it sends. `None` when the subscription filters nothing.
+    pub guard: Option<bynk_model::EventRouteGuard>,
 }
 
 /// Who subscribes to what, keyed `(publishing context, event)`. Plain facts:
@@ -115,6 +118,7 @@ mod tests {
             context: context.to_string(),
             service: "S".to_string(),
             wants_envelope,
+            guard: None,
         };
         let mut plan = EventPlan::default();
         plan.subscriptions

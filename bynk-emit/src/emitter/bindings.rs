@@ -204,6 +204,7 @@ pub(super) fn event_queue_producer(
     binding: String,
     queue: String,
     (signs_to, publisher, event): (String, String, String),
+    guard: Option<String>,
 ) -> WorkerBinding {
     WorkerBinding {
         name: binding,
@@ -212,6 +213,7 @@ pub(super) fn event_queue_producer(
             signs_to,
             publisher,
             event,
+            guard,
         },
     }
 }
@@ -838,6 +840,7 @@ mod tests {
                 context: cap("audit"),
                 service: cap("Audit"),
                 wants_envelope: false,
+                guard: None,
             }],
         );
         let tables: HashMap<String, UnitTable> = [
@@ -866,6 +869,7 @@ mod tests {
                 context: cap("audit"),
                 service: cap("Audit"),
                 wants_envelope: false,
+                guard: None,
             }],
         );
         let tables: HashMap<String, UnitTable> = [

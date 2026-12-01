@@ -179,3 +179,42 @@ test("a route can only name an event queue binding, never another binding of the
   );
   assert.equal(kv.calls.length, 0);
 });
+
+test("D6: a route whose guard rejects the event gets no message, and a route without one still does", async () => {
+  const guarded: EventRoute = {
+    binding: "__BYNK_EVQ_X",
+    queue: QUEUE,
+    context: "shop.ledger",
+    guard: { when: [["n", "int", 2], ["kind", "tag", "Paid"]] },
+  };
+  const open: EventRoute = { binding: "__BYNK_EVQ_Y", queue: QUEUE, context: "shop.ledger" };
+  const qx = fakeQueue();
+  const qy = fakeQueue();
+  const e = env(qx, { __BYNK_EVQ_Y: qy }, { Placed: [guarded, open] });
+  await sendEvents(e, [event("e-1")]); // payload { n: 1 }: the pattern excludes it
+  assert.equal(qx.calls.length, 0, "the excluded subscriber's queue is not touched");
+  assert.equal(qy.calls.length, 1, "an unguarded subscriber still receives it");
+  const accepted: SendableEvent = { ...event("e-2"), payload: { n: 2, kind: { tag: "Paid" } } };
+  await sendEvents(e, [accepted]);
+  assert.equal(qx.calls.length, 1);
+  const wrongTag: SendableEvent = { ...event("e-3"), payload: { n: 2, kind: { tag: "Open" } } };
+  await sendEvents(e, [wrongTag]);
+  assert.equal(qx.calls.length, 1, "a variant tag that differs is excluded");
+});
+
+test("D6: a `via schema` guard bounds the envelope's schemaVersion, inclusively, with an open end", async () => {
+  const at = (version: number): SendableEvent => ({ ...event("e-v"), envelope: { ...event("e-v").envelope, schemaVersion: version } });
+  const accepts = async (schema: readonly [number | null, number | null], version: number) => {
+    const q = fakeQueue();
+    await sendEvents(env(q, {}, { Placed: [{ ...route, guard: { schema } }] }), [at(version)]);
+    return q.calls.length === 1;
+  };
+  assert.equal(await accepts([2, 4], 1), false);
+  assert.equal(await accepts([2, 4], 2), true);
+  assert.equal(await accepts([2, 4], 4), true);
+  assert.equal(await accepts([2, 4], 5), false);
+  assert.equal(await accepts([3, null], 9), true);
+  assert.equal(await accepts([3, null], 2), false);
+  assert.equal(await accepts([null, 3], 3), true);
+  assert.equal(await accepts([null, 3], 4), false);
+});

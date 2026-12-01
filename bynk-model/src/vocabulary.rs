@@ -227,10 +227,32 @@ pub enum SchemaVersionIr {
 /// re-walking this unit's raw `UnitTable`. Pure syntax, zero `TyId`
 /// dependency. Produced by `bynk_model::lower_event_subscriber_shapes_ir`, sized
 /// like #1187's own `unit_callees` (#1202) accumulator.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EventSubscriberShape {
     pub two_param_handler: bool,
     pub schema_dispatch: bool,
+    /// #3898 (D6, slice 6): the subscriber's pattern and `via schema` guard as data, for the
+    /// publisher to evaluate before it sends. `None` when the subscription filters nothing.
+    pub route_guard: Option<EventRouteGuard>,
+}
+
+/// One field test of an [`EventRouteGuard`]: the value the payload's field must equal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EventRouteGuardValue {
+    Int(i64),
+    Str(String),
+    Bool(bool),
+    /// A sum field's variant tag (`payload.field.tag`).
+    Tag(String),
+}
+
+/// #3898 (D6): what a publisher needs to decide whether a subscriber's handler would accept an
+/// event: the pattern's field tests, all of which must hold, and the `via schema` versions. It is
+/// the same predicate the subscriber's handler-side guard tests, which stays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventRouteGuard {
+    pub fields: Vec<(String, EventRouteGuardValue)>,
+    pub schema: Option<SchemaVersionIr>,
 }
 
 impl EventSubscriberShape {
@@ -258,6 +280,7 @@ mod event_subscriber_shape_tests {
         EventSubscriberShape {
             two_param_handler,
             schema_dispatch,
+            route_guard: None,
         }
     }
 

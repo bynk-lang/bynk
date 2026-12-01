@@ -238,6 +238,17 @@ pub(crate) fn record_pushed_tombstones(
     // #3898 (4a): the event queues it consumed, which a later `--context` push of a publisher
     // that sends by queue reads.
     lock.record_event_consumer(environment, worker, pushed.consumed_event_queues.clone());
+    // #3898 (D6): and the guards a publisher was compiled to evaluate, which a later `--context`
+    // push of a subscriber compares with the pattern it now declares.
+    lock.record_event_routes(
+        environment,
+        worker,
+        pushed
+            .event_sends
+            .iter()
+            .map(|send| (send.queue.clone(), send.guard.clone()))
+            .collect(),
+    );
     // #3819: and the jurisdiction each hosted class's ids were minted under, which the next
     // plan compares against.
     lock.record_agent_jurisdictions(

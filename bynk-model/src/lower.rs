@@ -748,7 +748,9 @@ pub fn lower_event_subscriber_shapes_ir(
             && matches!(&s.protocol, ServiceProtocol::Events { .. })
         {
             let ProtocolIr::Events {
-                schema_dispatch, ..
+                pattern,
+                schema_dispatch,
+                ..
             } = lower_protocol_ir(&s.protocol, program)
             else {
                 panic!(
@@ -770,11 +772,47 @@ pub fn lower_event_subscriber_shapes_ir(
                 EventSubscriberShape {
                     two_param_handler,
                     schema_dispatch: schema_dispatch.is_some(),
+                    route_guard: route_guard_ir(pattern.as_ref(), schema_dispatch),
                 },
             );
         }
     }
     out
+}
+
+/// #3898 (D6): the subscriber's pattern and `via schema` guard as the data a publisher evaluates.
+/// `None` when neither filters anything (`via schema(_)` only forwards the envelope).
+fn route_guard_ir(
+    pattern: Option<&EventPatternIr>,
+    schema: Option<crate::vocabulary::SchemaVersionIr>,
+) -> Option<crate::vocabulary::EventRouteGuard> {
+    use crate::vocabulary::{EventRouteGuard, EventRouteGuardValue as V, SchemaVersionIr};
+    let fields: Vec<(String, V)> = pattern
+        .map(|p| {
+            p.fields
+                .iter()
+                .map(|(name, value)| {
+                    let v = match value {
+                        EventPatternValueIr::Const(ConstVal::Int(n)) => V::Int(*n),
+                        EventPatternValueIr::Const(ConstVal::Str(s)) => V::Str(s.clone()),
+                        EventPatternValueIr::Const(ConstVal::Bool(b)) => V::Bool(*b),
+                        EventPatternValueIr::Const(_) => {
+                            unreachable!("an events pattern value is an Int, String or Bool")
+                        }
+                        EventPatternValueIr::Variant { tag } => V::Tag(tag.clone()),
+                    };
+                    (name.clone(), v)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let schema = schema.filter(|v| {
+        !matches!(
+            v,
+            SchemaVersionIr::Any | SchemaVersionIr::Range { lo: None, hi: None }
+        )
+    });
+    (!fields.is_empty() || schema.is_some()).then_some(EventRouteGuard { fields, schema })
 }
 
 /// A capability declaration's resolved op signatures, in declaration order

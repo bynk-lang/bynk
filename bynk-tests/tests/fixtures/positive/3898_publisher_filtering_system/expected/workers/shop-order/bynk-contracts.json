@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "provides": {
+    "place": "4003740274d9c74f"
+  },
+  "expects": {
+    "shop.books": {
+      "bump": "308142bf7f7e6f2e"
+    }
+  },
+  "provides_shapes": {
+    "place": "Svc(\"place\",P(\"id\",B(\"String\")),P(\"rush\",B(\"Bool\")),Ret(U()))"
+  },
+  "expects_shapes": {
+    "shop.books": {
+      "bump": "Svc(\"bump\",P(\"key\",B(\"String\")),Ret(B(\"Int\")))"
+    }
+  }
+}

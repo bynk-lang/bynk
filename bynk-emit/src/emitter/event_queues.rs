@@ -87,12 +87,48 @@ pub(crate) fn event_producer_bindings(
                     publisher.to_string(),
                     event.to_string(),
                 ),
+                sub.guard.as_ref().map(route_guard_json),
             ))
         })
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name));
     out.dedup_by(|a, b| a.name == b.name);
     out
+}
+
+/// #3898 (D6, slice 6): a subscriber's guard as the JSON of a route's `guard`:
+/// `{"when":[["<field>","int"|"str"|"bool"|"tag",<value>],…],"schema":[lo|null,hi|null]}`, each
+/// part present only when the subscription has it. The runtime's `routeAccepts` reads it.
+fn route_guard_json(g: &bynk_model::EventRouteGuard) -> String {
+    use bynk_model::{EventRouteGuardValue as V, SchemaVersionIr};
+    let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    let mut parts = Vec::new();
+    if !g.fields.is_empty() {
+        let tests: Vec<String> = g
+            .fields
+            .iter()
+            .map(|(field, value)| {
+                let (kind, v) = match value {
+                    V::Int(n) => ("int", n.to_string()),
+                    V::Str(s) => ("str", quote(s)),
+                    V::Bool(b) => ("bool", b.to_string()),
+                    V::Tag(t) => ("tag", quote(t)),
+                };
+                format!("[{},\"{kind}\",{v}]", quote(field))
+            })
+            .collect();
+        parts.push(format!("\"when\":[{}]", tests.join(",")));
+    }
+    if let Some(schema) = g.schema {
+        let bound = |b: Option<i64>| b.map_or("null".to_string(), |n| n.to_string());
+        let (lo, hi) = match schema {
+            SchemaVersionIr::Exact(n) => (Some(n), Some(n)),
+            SchemaVersionIr::Range { lo, hi } => (lo, hi),
+            SchemaVersionIr::Any => (None, None),
+        };
+        parts.push(format!("\"schema\":[{},{}]", bound(lo), bound(hi)));
+    }
+    format!("{{{}}}", parts.join(","))
 }
 
 /// The name of the `[vars]` entry that carries a publisher's routing table (the runtime's
@@ -117,6 +153,7 @@ pub(crate) fn event_routes_json(bindings: &[WorkerBinding]) -> Option<String> {
             signs_to,
             publisher,
             event,
+            guard,
         } = &b.source
         else {
             continue;
@@ -127,10 +164,14 @@ pub(crate) fn event_routes_json(bindings: &[WorkerBinding]) -> Option<String> {
             .entry(event)
             .or_default()
             .push(format!(
-                "{{\"binding\":{},\"queue\":{},\"context\":{}}}",
+                "{{\"binding\":{},\"queue\":{},\"context\":{}{}}}",
                 quote(&b.name),
                 quote(queue),
-                quote(signs_to)
+                quote(signs_to),
+                guard
+                    .as_ref()
+                    .map(|g| format!(",\"guard\":{g}"))
+                    .unwrap_or_default()
             ));
     }
     if table.is_empty() {
@@ -235,6 +276,7 @@ mod tests {
                 context: "shop.ledger".to_string(),
                 service: "OnPlaced".to_string(),
                 wants_envelope: false,
+                guard: None,
             }],
         );
         let [b] = event_producer_bindings("shop.orders", &plan.clone())
@@ -249,5 +291,49 @@ mod tests {
                 if q == queue && signs_to == "shop.ledger"
         ));
         assert!(event_producer_bindings("shop.ledger", &plan).is_empty());
+    }
+
+    /// D6 (slice 6): a route carries its subscriber's guard, in the form the runtime's
+    /// `routeAccepts` reads; a subscription that filters nothing carries none.
+    #[test]
+    fn a_route_carries_the_subscribers_guard() {
+        use bynk_model::{EventRouteGuard, EventRouteGuardValue as V, SchemaVersionIr};
+        let guard = EventRouteGuard {
+            fields: vec![
+                ("rush".into(), V::Bool(true)),
+                ("id".into(), V::Str("a\"b".into())),
+                ("n".into(), V::Int(-3)),
+                ("kind".into(), V::Tag("Paid".into())),
+            ],
+            schema: Some(SchemaVersionIr::Range {
+                lo: Some(2),
+                hi: None,
+            }),
+        };
+        assert_eq!(
+            route_guard_json(&guard),
+            r#"{"when":[["rush","bool",true],["id","str","a\"b"],["n","int",-3],["kind","tag","Paid"]],"schema":[2,null]}"#
+        );
+        let only_version = EventRouteGuard {
+            fields: Vec::new(),
+            schema: Some(SchemaVersionIr::Exact(4)),
+        };
+        assert_eq!(route_guard_json(&only_version), r#"{"schema":[4,4]}"#);
+
+        let binding = |guard: Option<String>| {
+            super::super::bindings::event_queue_producer(
+                "__BYNK_EVQ_X".into(),
+                "bynk-ev-x".into(),
+                ("ledger".into(), "shop".into(), "Placed".into()),
+                guard,
+            )
+        };
+        let guarded = event_routes_json(&[binding(Some(route_guard_json(&only_version)))]).unwrap();
+        assert!(
+            guarded.contains(r#""guard":{"schema":[4,4]}"#),
+            "{guarded}"
+        );
+        let plain = event_routes_json(&[binding(None)]).unwrap();
+        assert!(!plain.contains("guard"), "{plain}");
     }
 }

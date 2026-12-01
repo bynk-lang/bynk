@@ -173,6 +173,42 @@ pub(crate) fn event_subscribers_not_ready_refusal(
     )
 }
 
+/// #3898 (D6, slice 6): the warning of a `--context` deploy of a subscriber whose pattern or
+/// `via schema` guard differs from the one its publishers were compiled with. Pure, so the
+/// wording is goldened.
+pub(crate) fn event_guard_stale_warning(environment: &str, stale: &[(String, String)]) -> String {
+    let names = |pick: fn(&(String, String)) -> &String| {
+        let mut v: Vec<&str> = stale.iter().map(|pair| pick(pair).as_str()).collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+    let quoted = |v: &[&str]| {
+        v.iter()
+            .map(|n| format!("`{}`", deployed_worker_name(environment, n)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let (subscribers, publishers) = (names(|(_, s)| s), names(|(p, _)| p));
+    format!(
+        "bynk: warning: {} declares an event pattern or `via schema` guard that differs from the one {} {} compiled with. A publisher filters by the guard it was built with, so until {} deployed again an event the new guard accepts, and the old one excludes, is not sent to the subscriber.\n  Deploy {} again: {}.\n",
+        quoted(&subscribers),
+        quoted(&publishers),
+        if publishers.len() == 1 { "was" } else { "were" },
+        if publishers.len() == 1 {
+            "it is"
+        } else {
+            "they are"
+        },
+        if publishers.len() == 1 { "it" } else { "each" },
+        publishers
+            .iter()
+            .map(|p| format!("`{} --context {p}`", deploy_command(environment)))
+            .collect::<Vec<_>>()
+            .join(", "),
+    )
+}
+
 /// #3898 (4a): what `--force` prints in its place.
 pub(crate) fn event_subscribers_forced_note(
     environment: &str,

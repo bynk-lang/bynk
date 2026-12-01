@@ -1,0 +1,16 @@
+// #3898 (slice 6, D6): the publisher. It evaluates each subscriber's pattern and `via schema`
+// guard before it sends, so an excluded subscriber's event queue gets no message at all.
+context shop.order
+
+consumes bynk { Events }
+consumes shop.books
+exports transparent { Placed }
+
+event Placed = { id: String, n: Int, rush: Bool }
+
+service place {
+  on call(id: String, rush: Bool) -> Effect[()] by Caller given Events {
+    let _ <- shop.books.bump("placed:\(id)")
+    Events.emit[Placed](Placed { id: id, n: 1, rush: rush })
+  }
+}

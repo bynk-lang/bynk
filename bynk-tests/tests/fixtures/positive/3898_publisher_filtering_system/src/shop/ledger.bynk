@@ -1,0 +1,28 @@
+// #3898 (slice 6, D6): three subscribers to one event. The publisher's routing table carries each
+// one's guard; the handler-side guard stays behind it (`3898_event_queue_system` drives that).
+context shop.ledger
+
+consumes shop.order
+consumes shop.books
+consumes bynk { EventEnvelope }
+
+// No guard: every event is sent to its queue.
+service OnAny from Events(Placed) {
+  on event(e: Placed) -> Effect[()] {
+    let _ <- shop.books.bump("any:\(e.id)")
+  }
+}
+
+// A pattern: a `rush: false` event is not sent to this queue.
+service OnRush from Events(Placed { rush: true, .. }) {
+  on event(e: Placed) -> Effect[()] {
+    let _ <- shop.books.bump("rush:\(e.id)")
+  }
+}
+
+// A `via schema` guard: an event of schema version 1 is not sent to this queue.
+service OnV2 from Events(Placed) via schema(2) {
+  on event(e: Placed) -> Effect[()] {
+    let _ <- shop.books.bump("v2:\(e.id)")
+  }
+}

@@ -125,6 +125,10 @@ pub enum BindingSource {
         publisher: String,
         /// The event (by name) the subscribing service takes from this queue.
         event: String,
+        /// #3898 (D6, slice 6): the subscriber's pattern and `via schema` guard, as the JSON
+        /// the publisher's routing table carries; `None` when the subscription filters nothing.
+        /// The publisher sends only the events it accepts; the handler-side guard stays.
+        guard: Option<String>,
     },
     /// Standard-library P3b (#2582): the `[[analytics_engine_datasets]]`
     /// binding of an `Analytics` instance (`capability Signups = Analytics`),

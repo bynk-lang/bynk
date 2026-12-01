@@ -4075,6 +4075,7 @@ fn queue_publisher(sends: &[(&str, &str)]) -> Resources {
             .map(|(subscriber, queue)| crate::deploy::declared::EventSend {
                 subscriber: subscriber.to_string(),
                 queue: queue.to_string(),
+                guard: None,
             })
             .collect(),
         ..Resources::default()
@@ -4252,6 +4253,115 @@ fn the_context_gate_refuses_an_unready_queue_publisher_and_force_passes_it_on() 
     // `--force` is not this refusal: the gate goes on to its next checks.
     if let Err(forced) = run_gate(true) {
         assert_ne!(forced.refusals[0].code, code::EVENT_SUBSCRIBER_NOT_READY);
+    }
+}
+
+// #3898 (D6, slice 6): the routing table is fixed at the publisher's build, so a `--context`
+// deploy of a subscriber whose pattern changed warns, naming the publishers to deploy again.
+fn guarded_publisher(queue: &str, guard: Option<&str>) -> Resources {
+    Resources {
+        event_sends: vec![crate::deploy::declared::EventSend {
+            subscriber: "ledger".to_string(),
+            queue: queue.to_string(),
+            guard: guard.map(str::to_string),
+        }],
+        ..Resources::default()
+    }
+}
+
+#[test]
+fn a_subscriber_whose_pattern_changed_warns_for_the_publisher_built_with_the_old_one() {
+    let old = r#"{"when":[["rush","bool",true]]}"#;
+    let new = r#"{"when":[["rush","bool",false]]}"#;
+    let mut lock = DeployLock::default();
+    lock.record_event_routes(
+        "default",
+        "shop",
+        BTreeMap::from([("bynk-ev-a".to_string(), Some(old.to_string()))]),
+    );
+    let ledger = ["ledger".to_string()];
+    let stale = |guard: Option<&str>| {
+        let resources = BTreeMap::from([
+            ("shop".to_string(), guarded_publisher("bynk-ev-a", guard)),
+            ("ledger".to_string(), Resources::default()),
+        ]);
+        gates::stale_event_guards(&ledger, &resources, &lock, "default")
+    };
+    // The source now compiles to another guard than the publisher carries: it is named.
+    assert_eq!(
+        stale(Some(new)),
+        [("shop".to_string(), "ledger".to_string())]
+    );
+    // The pattern was dropped: the publisher still filters, so that is stale too.
+    assert_eq!(stale(None).len(), 1);
+    // The same guard is not stale, and neither is a publisher that deploys in this run.
+    assert!(stale(Some(old)).is_empty());
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            guarded_publisher("bynk-ev-a", Some(new)),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let both = ["shop".to_string(), "ledger".to_string()];
+    assert!(gates::stale_event_guards(&both, &resources, &lock, "default").is_empty());
+    // Another environment, or a publisher never pushed with the route, has nothing to compare.
+    assert!(gates::stale_event_guards(&ledger, &resources, &lock, "staging").is_empty());
+    assert!(
+        gates::stale_event_guards(&ledger, &resources, &DeployLock::default(), "default")
+            .is_empty()
+    );
+
+    let text = event_guard_stale_warning("default", &stale(Some(new)));
+    assert!(
+        text.starts_with("bynk: warning: `ledger` declares an event pattern or `via schema` guard")
+    );
+    assert!(text.contains("`shop` was compiled with"), "{text}");
+    assert!(text.contains("`bynk deploy --context shop`"), "{text}");
+}
+
+/// The gate itself goes on past the warning: it is not a refusal.
+#[test]
+fn the_context_gate_warns_but_does_not_refuse_a_changed_subscriber_pattern() {
+    let mut lock = DeployLock::default();
+    lock.record_event_routes(
+        "default",
+        "shop",
+        BTreeMap::from([("bynk-ev-a".to_string(), None)]),
+    );
+    lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a"]));
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            guarded_publisher("bynk-ev-a", Some(r#"{"schema":[2,2]}"#)),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let graph = BTreeMap::new();
+    let root = std::env::temp_dir().join("bynk-event-guard-gate-nowhere");
+    let groups = GroupNames::of(&root);
+    let opts = DeployOptions {
+        environment: "default".to_string(),
+        context: Some("ledger".to_string()),
+        ..DeployOptions::default()
+    };
+    // No build is on disk, so the gate stops at the manifest read after its event checks: never
+    // at the event ones.
+    if let Err(stop) = gates::context_gate(
+        &gates::ContextGate {
+            opts: &opts,
+            project_root: &root,
+            build_dir: &root,
+            workers_dir: &root,
+            graph: &graph,
+            groups: &groups,
+            lock: &lock,
+            resources: &resources,
+            runner: "npx",
+        },
+        &["ledger".to_string()],
+    ) {
+        assert_ne!(stop.refusals[0].code, code::EVENT_SUBSCRIBER_NOT_READY);
     }
 }
 

@@ -1,0 +1,25 @@
+// #3898 (slice 6, D6): a publisher's emit reaches the subscribers whose guard accepts the event, and
+// no others. The queue double delivers what the publisher sent, so an excluded subscriber's count
+// stays at zero because its queue was sent nothing.
+suite shop.order as system {
+  case "an unguarded subscriber receives every event" {
+    let _ <- shop.order.place("o1", false)
+    let n <- shop.books.count("any:o1")
+    expect n == 1
+  }
+
+  case "a pattern excludes a subscriber the event does not match" {
+    let _ <- shop.order.place("o2", false)
+    let excluded <- shop.books.count("rush:o2")
+    expect excluded == 0
+    let _ <- shop.order.place("o3", true)
+    let matched <- shop.books.count("rush:o3")
+    expect matched == 1
+  }
+
+  case "a schema guard excludes a subscriber the event's version does not match" {
+    let _ <- shop.order.place("o4", true)
+    let excluded <- shop.books.count("v2:o4")
+    expect excluded == 0
+  }
+}

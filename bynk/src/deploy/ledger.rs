@@ -223,6 +223,14 @@ pub(crate) struct Environment {
     /// it does not list has no consumer).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) event_consumers: BTreeMap<String, BTreeSet<String>>,
+    /// #3898 (D6, slice 6): per publishing Worker, the guard it was compiled to evaluate for each
+    /// subscriber event queue (by `default` name) at its last successful push, `None` for a
+    /// subscription that filters nothing. The routing table is fixed at the publisher's build, so
+    /// a `--context` deploy of a subscriber whose pattern changed leaves the publisher on the old
+    /// guard: the plan compares this record with the guard the source now compiles to and warns.
+    /// A record of what was pushed, never a claim about the account. Additive and `default`ed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) event_routes: BTreeMap<String, BTreeMap<String, Option<String>>>,
     /// State-migrations S3 (#2248, #2253 review): per Worker, the agent classes
     /// whose `deleted` tombstone a successful push carried in this
     /// environment. A `removed agent` declaration stays in source (and its
@@ -867,6 +875,42 @@ impl DeployLock {
             .get(environment)
             .and_then(|env| env.event_consumers.get(worker))
             .is_some_and(|queues| queues.contains(queue))
+    }
+
+    /// #3898 (D6): the guard `worker`'s last successful push in `environment` was compiled to
+    /// evaluate for the event queue `queue`: `None` when it has no record of that queue, and
+    /// `Some(None)` when it sends there unfiltered.
+    pub(crate) fn recorded_event_guard(
+        &self,
+        environment: &str,
+        worker: &str,
+        queue: &str,
+    ) -> Option<Option<&str>> {
+        self.environments
+            .get(environment)?
+            .event_routes
+            .get(worker)?
+            .get(queue)
+            .map(Option::as_deref)
+    }
+
+    /// #3898 (D6): record the guards a successful push of the publisher `worker` carried,
+    /// replacing what was recorded for it.
+    pub(crate) fn record_event_routes(
+        &mut self,
+        environment: &str,
+        worker: &str,
+        routes: BTreeMap<String, Option<String>>,
+    ) {
+        let env = self
+            .environments
+            .entry(environment.to_string())
+            .or_default();
+        if routes.is_empty() {
+            env.event_routes.remove(worker);
+        } else {
+            env.event_routes.insert(worker.to_string(), routes);
+        }
     }
 
     /// #3898 (4a): record the event queues a successful push of `worker` consumed, replacing what
@@ -2043,6 +2087,7 @@ pub(crate) mod tests {
                     event_queues: BTreeSet::new(),
                     event_queue_retention: BTreeMap::new(),
                     event_consumers: BTreeMap::new(),
+                    event_routes: BTreeMap::new(),
                     retiring_edge_keys: BTreeMap::new(),
                     edge_keyed: BTreeMap::new(),
                     deleted_classes: BTreeMap::new(),
