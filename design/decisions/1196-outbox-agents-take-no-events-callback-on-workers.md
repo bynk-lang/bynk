@@ -1,12 +1,6 @@
----
-level: patch
-probes: ts_writes
-changelog: An agent handler's deps type on Workers no longer carries `__eventsDispatch`, which nothing read once the agent outbox took over its emissions; the emitted code is smaller and behaves the same
----
+# 1196 — An agent handler on Workers takes no `__eventsDispatch`
 
-## ADR: outbox-agents-take-no-events-callback-on-workers
-title: An agent handler on Workers takes no `__eventsDispatch`
-summary: Since the outbox, an agent's emissions are written and flushed by the handler itself, so the compose-supplied callback and its rebuild in the Durable Object are removed on Workers
+- **Status:** Accepted (v0.884.5)
 
 **Context.** #4799, found while building #4788. Since slice 5 of #3898 an agent handler on Workers commits its emissions to its outbox and flushes them with `__bynkFlushAfterReply`; nothing reads `deps.__eventsDispatch`. It was still declared in every emitting agent handler's deps type, rebuilt from the Durable Object's `env` in the `/_bynk/agent/` branch and in each websocket entry point, and required of every caller that handed its deps on.
 

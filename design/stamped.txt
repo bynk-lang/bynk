@@ -1838,3 +1838,19 @@ l16-3688 525d4fb11958d3cb 0.878.0 adr:1182
 claude-l11-4754 f4112d2106d682aa 0.878.1 adr:1183
 claude-l25-3798-eval-system-tier 8b2314873739bada 0.879.0 adr:1184
 claude-l10-4781 657088d90da2c5f8 0.879.1
+claude-l10-3790 fe30d9d382d9cb52 0.880.0
+claude-l3-ev-5c c9a2ff54bb25f1b8 0.880.1 adr:1185
+l12-4744-cross-origin-loads df22a1895b1a8852 0.881.0 adr:1186
+claude-l25-4726-hole-completion 13f81b6a76c80454 0.881.1 adr:1187
+claude-l29-4784 8d5a7db0d7a7c048 0.881.2
+l12-4787-script-type-decode bd70159ae272730e 0.881.3
+claude-l5-4768 aec03e1d8267dc9c 0.882.0 adr:1188
+claude-l11-4578-scratch 5963d9329aa93286 0.882.1 adr:1189
+claude-l10-3898-7 ac47233bdadefa96 0.883.0
+claude-l11-4578-late-file b29f8aa09a2d8c5a 0.883.1 adr:1190
+claude-l16-3898-s6 60904ba0584eed93 0.884.0 adr:1191
+claude-l11-4578-boot-cap ba5e81c650addd8d 0.884.1 adr:1192
+claude-l11-4578-latent-scratch f88ceb31607d9f5a 0.884.2 adr:1193
+claude-l3-ev-4732 50107fe7d8d84cff 0.884.3 adr:1194
+claude-l11-wrangler-pin cdfc3ca8980afe54 0.884.4 adr:1195
+claude-l3-ev-4799 e0cfb74718182f04 0.884.5 adr:1196

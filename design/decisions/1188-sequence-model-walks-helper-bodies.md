@@ -1,10 +1,6 @@
----
-level: minor
-changelog: The `bynk/sequenceModel` response draws the lifeline calls made inside a project helper function, a commons `fn` (including one from another unit) or a context-local one, in a new `Call` block naming the helper, with each call's own file and range; a helper that calls itself, directly or through another, is entered once and its calls are marked `repeated` of kind `recursion`, and the walk stops at eight helpers deep; existing diagrams now show calls that were hidden inside helpers
----
-## ADR: sequence-model-walks-helper-bodies
-title: The sequence model walks project helper functions in frames
-summary: A call to a commons or context-local function is walked into; recursion and depth are bounded
+# 1188 — The sequence model walks project helper functions in frames
+
+- **Status:** Accepted (v0.882)
 
 **Context.** ADR 0259 scoped the sequence diagram to the handler's own body: a call to a commons or context-local `fn` folded into the entry's activation, and a lifeline call written inside one was invisible. Recursion was only the visible symptom (#3791 could not mark a recursive helper's calls because they were not in the model). The loss is wider: a helper's `Effect[T]` signature does not name the capabilities it uses, so the body is the only source, and every capability, service or agent call is a subrequest, so a handler's subrequest count was undercounted wherever a helper made the calls. The maintainer decided (#4768, option A) to walk helpers, before 1.0, because it changes diagram output.
 
