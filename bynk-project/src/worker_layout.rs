@@ -45,6 +45,9 @@ pub struct WorkerLayout {
     email: crate::email_deploy::EmailDeployConfig,
     /// #3565: the agent-move phase variants the build writes; empty but mid-move.
     moves: crate::worker_moves::MoveVariants,
+    /// #3790: the fraction of requests a traced deploy build records, in parts per million
+    /// ([`crate::trace_sample::ALWAYS`]); `None` records every request (`bynk dev`).
+    trace_sample: Option<u32>,
 }
 
 impl WorkerLayout {
@@ -57,6 +60,17 @@ impl WorkerLayout {
     /// #3565: the agent-move phase variants the build writes.
     pub fn moves(&self) -> &crate::worker_moves::MoveVariants {
         &self.moves
+    }
+
+    /// #3790: this layout, with the sample rate a traced deploy build records requests at.
+    pub fn with_trace_sample(mut self, ppm: Option<u32>) -> Self {
+        self.trace_sample = ppm;
+        self
+    }
+
+    /// #3790: the sample rate in parts per million, or `None` to record every request.
+    pub fn trace_sample(&self) -> Option<u32> {
+        self.trace_sample
     }
 
     /// The layout of a project with no `[deploy.workers]` group.
@@ -131,6 +145,7 @@ impl WorkerLayout {
             tuning,
             email: Default::default(),
             moves: Default::default(),
+            trace_sample: None,
         }
     }
 

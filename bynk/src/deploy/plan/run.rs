@@ -76,12 +76,28 @@ fn build_dir_for(
         .ok()
 }
 
+/// #3790: the environment's `trace_sample` (parts per million) as `bynk.toml` names it.
+/// `manifest` is the text the build read when a cancel is rebuilt from the move's record (#4671),
+/// so the plan reports the rate the build used.
+fn trace_sample_of(
+    project_root: &Path,
+    opts: &DeployOptions,
+    manifest: Option<&str>,
+) -> Option<u32> {
+    bynk_project::trace_sample::sample_for(
+        project_root,
+        &workers::manifest_overlay(project_root, manifest),
+        &opts.environment,
+    )
+}
+
 /// The rebuild after recording older contracts: the same build as the first,
 /// so `--no-install` and `--dry-run` apply to it as well (#3350).
 pub(crate) fn rebuild(project_root: &Path, build_dir: &Path, opts: &DeployOptions) -> bool {
     let build = workers::Build::new(true, opts.dry_run)
         .no_install(opts.no_install)
-        .environment(&opts.environment);
+        .environment(&opts.environment)
+        .sampled_traces();
     workers::compile_once_reporting(project_root, build_dir, build, None)
 }
 
@@ -518,7 +534,7 @@ fn deploy(
     .checked_against_account()
     .noting_unchecked_kv(!opts.dry_run)
     .with_report(Vec::new(), warnings.clone())
-    .with_moves(planned_moves)
+    .with_moves(planned_moves, trace_sample_of(project_root, opts, manifest))
     .with_worker_facts(tb, opts, project_root, &workers_dir, &order);
     let own_scripts: BTreeSet<String> =
         script_names(&workers_dir, &available).into_keys().collect();
@@ -772,6 +788,7 @@ fn build_move_variants(
         workers::Build::new(true, false)
             .no_install(opts.no_install)
             .environment(&opts.environment)
+            .sampled_traces()
             // #4671: a cancel rebuilt from the record builds its variants with that manifest too.
             .manifest(cancel_manifest::reconstruct(project_root, lock, opts).map(|r| r.text))
             .moves(variants),
@@ -846,6 +863,7 @@ fn compile_deploy_build(
         workers::Build::new(true, opts.dry_run)
             .no_install(opts.no_install)
             .environment(&opts.environment)
+            .sampled_traces()
             .manifest(manifest.map(str::to_string)),
         bynk_driver::progress::terminal_sink(),
     )

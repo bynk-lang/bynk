@@ -49,9 +49,14 @@ pub struct CompileOptions {
     pub contracts: bool,
     /// #3580 (the dev request-traces track): emit the per-request trace recording
     /// (`__bynk_runtime/trace`) into a Workers build, for `bynk dev
-    /// --trace-events`. `false` for every other build, so a deploy build's
-    /// output is byte-identical. Dev-only by construction: only `bynk dev` sets it.
+    /// --trace-events`, and (#3790) for a `bynk deploy` of an environment whose `trace_sample`
+    /// is above zero. `false` for every other build, so a deploy build that asks for no traces
+    /// is byte-identical.
     pub trace_requests: bool,
+    /// #3790: a traced build records the sample of requests the environment's
+    /// `[deploy.environments.<env>] trace_sample` names (a deployed Worker), not every request
+    /// (`bynk dev --trace-events`). Only `bynk deploy` sets it.
+    pub sample_traces: bool,
     /// #3581 (the dev agent-inspection track): emit the dev-only agent registry,
     /// the `/_bynk/inspect` routes and the instance recording into a Workers
     /// build, for `bynk dev`. `false` for every other build, so a deploy build's
@@ -204,6 +209,7 @@ impl CompileOptions {
             import_ext: ImportExt::default(),
             contracts: false,
             trace_requests: false,
+            sample_traces: false,
             inspect_agents: false,
             moves: Default::default(),
             typed_capability_calls: false,
@@ -241,6 +247,7 @@ impl CompileOptions {
             import_ext: ImportExt::default(),
             contracts: false,
             trace_requests: false,
+            sample_traces: false,
             inspect_agents: false,
             moves: Default::default(),
             typed_capability_calls: false,
@@ -308,6 +315,13 @@ impl CompileOptions {
     /// `bynk deploy`.
     pub fn trace_requests(mut self, on: bool) -> Self {
         self.trace_requests = on;
+        self
+    }
+
+    /// #3790: with [`Self::trace_requests`], record the environment's `trace_sample` of requests
+    /// rather than every request. Set by `bynk deploy`.
+    pub fn sample_traces(mut self, on: bool) -> Self {
+        self.sample_traces = on;
         self
     }
 

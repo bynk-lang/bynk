@@ -147,6 +147,23 @@ struct DeployTable {
     /// Worker. A context in no group stays its own Worker, named by its
     /// dashed name.
     workers: Option<std::collections::BTreeMap<String, DeployWorkerEntry>>,
+    /// Per-environment deploy settings, keyed by the `--env` name (`default`
+    /// when none is given).
+    environments: Option<std::collections::BTreeMap<String, DeployEnvironmentEntry>>,
+}
+
+/// One deployment environment's settings.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct DeployEnvironmentEntry {
+    /// The fraction of this environment's requests whose deployed Worker
+    /// records a request trace, from `0` to `1`: `0.01` traces one request in a
+    /// hundred. Each sampled request prints one `__bynk_trace:` line that
+    /// `bynk tail --format json` reports as a `request` event. Off by default:
+    /// without it (or at `0`) the Worker is built exactly as before.
+    #[schemars(extend("minimum" = 0, "maximum" = 1, "default" = 0))]
+    trace_sample: Option<f64>,
 }
 
 /// One group: the contexts that are deployed as one Worker.

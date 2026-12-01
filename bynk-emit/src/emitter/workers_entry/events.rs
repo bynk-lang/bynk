@@ -43,7 +43,7 @@ pub(super) fn events_delivery_route(
     if event_services.is_empty() {
         return None;
     }
-    let mut event_body: Vec<TsStmt> = verify_gate(context, false).into_iter().collect();
+    let mut event_body: Vec<TsStmt> = verify_gate(context, false, false).into_iter().collect();
     event_body.extend([
         const_(
             "servicePath",

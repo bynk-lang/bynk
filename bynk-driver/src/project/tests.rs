@@ -616,6 +616,7 @@ fn split_roots_give_each_file_a_distinct_identity() {
         (
             roots.project_root(),
             bynk_project::vars::DEFAULT_ENVIRONMENT,
+            false,
         ),
         None,
         None,
@@ -904,6 +905,7 @@ fn analyse_split(root: &Path) -> Vec<AttributedError> {
         (
             roots.project_root(),
             bynk_project::vars::DEFAULT_ENVIRONMENT,
+            false,
         ),
         None,
         None,

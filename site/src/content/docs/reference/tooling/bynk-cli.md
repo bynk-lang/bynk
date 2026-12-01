@@ -396,8 +396,8 @@ the line it continues. The VS Code extension reads these for its
 
 ### Request traces
 
-`--trace-events` builds the workers with per-request recording (a dev build
-only: `bynk deploy` and `bynk compile` never record) and writes one `request`
+`--trace-events` builds the workers with per-request recording (`bynk compile`
+never records, and `bynk deploy` only [where an environment asks](#request-traces-on-a-deployed-worker)) and writes one `request`
 event for each request a worker serves, so an editor can show what a request
 did. Draw it over the handler's sequence diagram with the `span` of each step.
 
@@ -466,6 +466,50 @@ build adds the `nodejs_als` compatibility flag to each worker's `wrangler.toml`.
 It does not add it when `[workers] compatibility_flags` already lists
 `nodejs_als` or `nodejs_compat`. Recording only observes: a call returns and
 throws what it would have.
+
+### Request traces on a deployed Worker
+
+A `bynk deploy` build records requests only where the environment asks, with
+[`[deploy.environments.<env>] trace_sample`](/reference/tooling/manifest/#tracing-a-sample-of-requests).
+Without it the Worker is built exactly as it was. With it, the Worker is built
+with the recorder (and the `nodejs_als` compatibility flag, as above) and draws
+each request that comes from outside against the rate at the entry Worker: a
+request that is not drawn is served as before, and one that is prints the
+`__bynk_trace:` line described above. A call between two Workers never draws for
+itself: it is recorded only when its caller recorded its own request (the call
+carries the caller's `id` as its parent), so the rate holds at the entry and a
+sampled request is whole, the callee's own `request` having the caller's `id` as
+`parent`. The `/_bynk/call/` paths are reachable from outside, so a deployed
+Worker prints an internal call's record only once the call gate has verified its
+signature: an unsigned sender, or a request no handler of the Worker takes, prints
+nothing, cannot choose an id and cannot claim a parent. A request from outside to
+any other path draws like any other, and a `parent` or id header on it is ignored.
+
+`bynk tail --format json` reads the line from the Worker's logs and writes it as a
+`request` event, in exactly the shape `bynk dev --trace-events` writes, with these
+differences for a deployed Worker:
+
+- `context` is the Worker's directory name, as in `dev`; the other events of
+  `tail` name the worker and the context separately.
+- `route` is `<METHOD> <declared route>` (`POST /orders/:id`), never the raw
+  path, so an id in a path is not reported; a path no `from http` route declares
+  is `(unmatched)`, and a call from another Worker is `POST /_bynk/call/<service>`,
+  naming the service it served. The Worker itself prints the path as requested, as the
+  platform's own request log does.
+- A fault's frames are mapped to `.bynk` locations from the current checkout, as
+  for `exception` events.
+
+The privacy rules are `dev`'s: steps carry kinds, targets, spans, timings and
+outcomes, never argument values, and nothing of the request's headers or body is
+recorded. At most 200 steps are kept.
+
+**Cost.** An unsampled request pays a random draw and a branch: measured in a
+Node harness (a handler making two traced calls), about 0.3 µs on top of a 1.4 µs
+request. A sampled request pays for the record, the timing of each step and one
+`console.log` of the line: about 4.5 µs more, plus the log line's size (a few hundred bytes for a
+handler with a few steps), which counts against Workers Logs. Those timings are
+the recorder's alone; measure a real Worker on `workerd` before choosing a rate
+for a hot route.
 
 ### Readiness
 
@@ -626,7 +670,9 @@ Under `--format json`, stdout contains only one JSON object per line. A
 `sampling_rate`, `status` and `method` passthrough filters. A `log` event
 carries the worker, context, outcome, request method, route and status, level,
 and text. An `exception` event carries the same request metadata plus the
-exception name, message and `.bynk`-mapped frames. Consumers should ignore
+exception name, message and `.bynk`-mapped frames. A Worker built with
+[sampled request traces](#request-traces-on-a-deployed-worker) also yields `request`
+events, as `bynk dev --trace-events` does. Consumers should ignore
 unknown events and fields. `bynk tail` reads Wrangler's output as a stream of JSON
 values, whether each message is pretty-printed over many lines (as Wrangler writes
 it) or compact, and output it cannot read is reported on stderr as a warning,
@@ -806,6 +852,7 @@ Per context, the plan carries one line per resource it declares:
 | `queue create\|reuse <name>` | A queue is provisioned before the push, which `wrangler deploy` will not do for you. `reuse` forecasts that it already exists; existence is checked against Cloudflare at provision time regardless, so a queue deleted out-of-band is restored. An orphaned queue (`orphan queue <name>`) is deleted by `--prune` only when its backlog over the last 30 minutes was read and found empty, as an event queue's is (below); `--prune-backlog` deletes it regardless. |
 | `event queue create\|reuse <name> (event delivery\|event dead letters)` | A subscribing service's compiler-owned event queue (`bynk-ev-…`) or its dead-letter queue (`bynk-dl-…`), made before the push with a 14-day message retention if the account lacks it, or with 1 day where Workers Free refuses 14 (the deploy then notes that Workers Free keeps undelivered events for 1 day at most). These are always Bynk's: one already on the account is adopted. In a named environment the name keeps its hash and cuts its slug to fit, so it is not always the default name with `-<environment>` added. In `--format json`, `"event_queues": [{"action", "queue", "role"}]`, present only for a context with subscribers. An orphaned one (`orphan event queue <name>`, `"orphans": {"event_queues": […]}`) is deleted only by `--prune --force`, since it may still hold undelivered events, and only when its backlog was read and found empty: before deleting, Bynk asks Cloudflare's GraphQL Analytics API (`queueBacklogAdaptiveGroups`, an average per minute that lags, so approximate) for the last 30 minutes. A queue with any backlog is kept, with the size and a note that it is approximate, and so is one whose backlog could not be read (a token without "Account Analytics: Read", an error, an unexpected answer); each fails the run once the rest are pruned. `--prune-backlog` deletes them anyway, and Cloudflare then drops the queued messages for good. |
 | `durable object <Class> (<storage>; advisory — Cloudflare reconciles it)` | One line per Durable Object class (each agent) the push declares in the config's `exports` map. **Advisory**: Cloudflare compares the declared classes with the Worker's namespaces on every deploy and creates what's missing, and `bynk` keeps no record of them, so this states what the push will declare, never which namespaces already exist. In `--format json` it is `"durable_objects": [{"class": …, "storage": "sqlite", "reconciled_by": "Cloudflare"}]`. |
+| `request traces sampled at <rate> of requests` | The environment's `[deploy.environments.<env>] trace_sample`: its deployed Workers record that fraction of requests, read with `bynk tail --format json`. Absent when the environment records none. In `--format json`, `"trace_sample": 0.01`, present only then. |
 | `deploy\|redeploy <worker>` | The Worker is pushed; `redeploy` when the ledger has pushed it before. |
 
 **Checked against the account.** The plan's `create` comes from

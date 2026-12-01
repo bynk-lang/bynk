@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  TRACE_PARENT_HEADER,
   TRACE_PREFIX,
   TRACE_REQUEST_HEADER,
   TRACE_STEP_LIMIT,
@@ -9,6 +8,9 @@ import {
   traceFault,
   traceFetch,
   traceStep,
+  TRACE_PARENT_HEADER,
+  TRACE_SAMPLE_ALWAYS,
+  traceVerified,
 } from "../src/trace.ts";
 
 const span = { file: "src/shop.bynk", line: 14, col: 5 };
@@ -290,4 +292,122 @@ test("a callee's steps are relative to its own start, and it stays joinable thro
   const [step] = got[0]!.steps as StepLine[];
   // Measured from the callee's own start (its 20 ms of work), not from anything the caller's clock said.
   assert.ok(step!.start_ms >= 15 && step!.start_ms <= (got[0]!.duration_ms as number), JSON.stringify(got[0]));
+});
+
+// #3790: a deployed Worker records a sample of its requests.
+async function sampled(
+  sample: number | undefined,
+  request: Request,
+  draw: number,
+): Promise<{ lines: string[]; innerRan: boolean; recorded: boolean }> {
+  const lines: string[] = [];
+  const log = globalThis.console.log;
+  const random = globalThis.Math.random;
+  globalThis.console.log = (...a: unknown[]) => void lines.push(String(a[0]));
+  globalThis.Math.random = () => draw;
+  let innerRan = false;
+  let recorded = false;
+  try {
+    await traceFetch(
+      "shop",
+      async () => {
+        innerRan = true;
+        traceVerified("body"); // an internal call the call gate accepted
+        recorded = traceStep("call", "a.b", null)(1) === 1 && lines.length === 0;
+        return new Response("ok");
+      },
+      request,
+      {},
+      {},
+      sample,
+    );
+  } finally {
+    globalThis.console.log = log;
+    globalThis.Math.random = random;
+  }
+  return { lines, innerRan, recorded };
+}
+
+test("a sampled-out request is served by `inner` alone and prints nothing", async () => {
+  const { lines, innerRan } = await sampled(10_000, new Request("http://x/orders"), 0.5);
+  assert.equal(innerRan, true);
+  assert.deepEqual(lines, []);
+});
+
+test("a drawn request prints one line, and a rate of one traces every request", async () => {
+  const drawn = await sampled(10_000, new Request("http://x/orders"), 0.005);
+  assert.equal(drawn.lines.length, 1);
+  assert.ok(drawn.lines[0]!.startsWith(TRACE_PREFIX));
+  const always = await sampled(TRACE_SAMPLE_ALWAYS, new Request("http://x/orders"), 0.999999);
+  assert.equal(always.lines.length, 1);
+});
+
+test("no rate records every request, as `bynk dev` does", async () => {
+  const { lines } = await sampled(undefined, new Request("http://x/orders"), 0.999);
+  assert.equal(lines.length, 1);
+});
+
+test("an internal call joins its caller's trace and never draws for itself", async () => {
+  const call = (headers: Record<string, string>) =>
+    new Request("http://x/_bynk/call/ledger", { method: "POST", headers });
+  const joined = await sampled(1, call({ [TRACE_PARENT_HEADER]: "p1" }), 0.9);
+  assert.equal(joined.lines.length, 1);
+  assert.equal(JSON.parse(joined.lines[0]!.slice(TRACE_PREFIX.length)).parent, "p1");
+  // No parent header: the caller was not sampled, so this does not draw, even on a winning draw.
+  const orphan = await sampled(TRACE_SAMPLE_ALWAYS, call({}), 0);
+  assert.deepEqual(orphan.lines, []);
+  assert.equal(orphan.innerRan, true);
+  // A request from outside cannot claim a parent to be traced.
+  const outside = await sampled(
+    1,
+    new Request("http://x/orders", { headers: { [TRACE_PARENT_HEADER]: "p1" } }),
+    0.9,
+  );
+  assert.deepEqual(outside.lines, []);
+});
+
+test("an internal call is printed only once the call gate verified it", async () => {
+  const run = async (verify: boolean | undefined, status: number, path = "/_bynk/call/ledger") => {
+    const lines: string[] = [];
+    const log = globalThis.console.log;
+    globalThis.console.log = (...a: unknown[]) => void lines.push(String(a[0]));
+    try {
+      await traceFetch(
+        "shop",
+        async () => {
+          if (verify !== undefined) traceVerified(verify ? "body" : new Response("no", { status: 401 }));
+          return new Response("x", { status });
+        },
+        new Request(`http://x${path}`, {
+          method: "POST",
+          headers: { [TRACE_PARENT_HEADER]: "attacker", [TRACE_REQUEST_HEADER]: "chosen" },
+        }),
+        {},
+        {},
+        1,
+      );
+    } finally {
+      globalThis.console.log = log;
+    }
+    return lines;
+  };
+  assert.equal((await run(true, 200)).length, 1, "a verified call joins");
+  // Refused by the gate, or never reaching it (a Worker with no `on call` handler answers 404).
+  for (const status of [401, 404, 405, 413, 200]) {
+    assert.deepEqual(await run(false, status), [], `refused, then ${status}`);
+    assert.deepEqual(await run(undefined, status), [], `never verified, then ${status}`);
+  }
+  // A verified call that itself answers 401/404 still prints: only verification counts.
+  assert.equal((await run(true, 404)).length, 1);
+});
+
+test("an outside request that carries the parent header draws like any other", async () => {
+  const header = { [TRACE_PARENT_HEADER]: "p1", [TRACE_REQUEST_HEADER]: "chosen" };
+  const lost = await sampled(10_000, new Request("http://x/orders", { headers: header }), 0.5);
+  assert.deepEqual(lost.lines, [], "an outside request is not joined by the header");
+  const won = await sampled(10_000, new Request("http://x/orders", { headers: header }), 0.005);
+  assert.equal(won.lines.length, 1);
+  const record = JSON.parse(won.lines[0]!.slice(TRACE_PREFIX.length));
+  assert.equal(record.parent, null, "the header is ignored");
+  assert.notEqual(record.id, "chosen", "and so is the request id");
 });

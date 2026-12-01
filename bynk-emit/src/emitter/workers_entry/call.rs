@@ -37,13 +37,23 @@ use bynk_ts::{TsExpr, TsStmt, TsSwitchCase, TsType, TsTypeMember};
 /// I3 (#1971): a Worker whose `on call` handlers admit foreign callers passes
 /// its table of them (`__FOREIGN_CALLERS`, actor name → secret), so a call
 /// naming one is checked under that actor's secret rather than an edge key.
-pub(super) fn verify_gate(context: &str, foreign: bool) -> [TsStmt; 2] {
+///
+/// #3790: a traced build passes the answer through `__traceVerified`, which marks the request's
+/// trace record as verified, so a deployed Worker prints an internal call's record only once its
+/// signature held (the `/_bynk/call/` prefix is reachable from outside).
+pub(super) fn verify_gate(context: &str, foreign: bool, traced: bool) -> [TsStmt; 2] {
     let mut args = vec![ident("request"), ident("env"), str_lit(context)];
     if foreign {
         args.push(ident(FOREIGN_CALLERS));
     }
+    let verified = await_expr(call(ident("__verifyCall"), args));
+    let verified = if traced {
+        call(ident("__traceVerified"), vec![verified])
+    } else {
+        verified
+    };
     [
-        const_("__body", await_expr(call(ident("__verifyCall"), args))),
+        const_("__body", verified),
         if_(
             strict_neq(
                 TsExpr::Unary {
@@ -270,7 +280,7 @@ pub(super) fn call_dispatch(
         &std::collections::BTreeMap<String, String>,
         &std::collections::BTreeMap<String, Vec<String>>,
     ),
-    has_foreign: bool,
+    (has_foreign, traced): (bool, bool),
     runtime_use: &RuntimeUse,
 ) -> Option<TsStmt> {
     let mut call_cases: Vec<TsSwitchCase> = Vec::new();
@@ -415,7 +425,7 @@ pub(super) fn call_dispatch(
         return None;
     }
     let gates = std::iter::once(call_method_gate())
-        .chain(verify_gate(context, has_foreign))
+        .chain(verify_gate(context, has_foreign, traced))
         .chain(wire_version_gate())
         .chain([
             const_(

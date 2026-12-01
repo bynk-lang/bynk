@@ -259,7 +259,10 @@ impl WorkersEmit<'_> {
                 unit_uses,
                 (unit_consumes, consumed_types),
             ),
-            (trace_requests, &compose_plan.events.owners_of(ctx_name)),
+            (
+                (trace_requests, layout.trace_sample()),
+                &compose_plan.events.owners_of(ctx_name),
+            ),
             (&inspect_classes, inspect_lists),
             &super::computed_csp::closure_inline_code(ctx_name, unit_uses, inline_code),
         );

@@ -126,3 +126,94 @@ fn a_traced_build_adds_only_the_recording_to_the_deploy_output() {
         );
     }
 }
+
+/// #3790: `bynk deploy` builds a traced Worker that records the environment's sample of requests.
+fn sampled_options(manifest: &str, environment: &str) -> CompileOptions {
+    with_manifest(
+        bynk_testkit::compile_options_single(fixture_src()),
+        manifest,
+    )
+    .environment(environment)
+    .trace_requests(true)
+    .sample_traces(true)
+}
+
+/// `options` reading `manifest` as the project's `bynk.toml`, beside the sources it already holds.
+fn with_manifest(options: CompileOptions, manifest: &str) -> CompileOptions {
+    let mut sources = options.sources.clone().unwrap_or_default();
+    sources.insert(fixture_src().join("bynk.toml"), manifest.to_string());
+    options.sources(sources)
+}
+
+const SAMPLED_MANIFEST: &str =
+    "[project]\nname = \"shop\"\n\n[deploy.environments.staging]\ntrace_sample = 0.01\n";
+
+#[test]
+fn a_deploy_build_hands_the_environments_rate_to_the_recorder() {
+    let files = build(sampled_options(SAMPLED_MANIFEST, "staging"));
+    let entry = find(&files, "shop-orders/index.ts");
+    assert!(
+        entry
+            .contains("__traceFetch(\"shop.orders\", __bynkTracedFetch, request, env, ctx, 10000)"),
+        "{entry}"
+    );
+}
+
+#[test]
+fn a_dev_trace_build_ignores_the_manifests_rate_and_records_every_request() {
+    let options = sampled_options(SAMPLED_MANIFEST, "staging").sample_traces(false);
+    let files = build(options);
+    let entry = find(&files, "shop-orders/index.ts");
+    assert!(
+        entry.contains("__traceFetch(\"shop.orders\", __bynkTracedFetch, request, env, ctx)"),
+        "{entry}"
+    );
+}
+
+/// With no rate (`bynk deploy` then asks for no traces), the Worker is byte-identical to today's.
+#[test]
+fn a_deploy_build_without_a_rate_is_byte_identical_to_a_plain_build() {
+    let plain = build(bynk_testkit::compile_options_single(fixture_src()));
+    for manifest in [
+        "[project]\nname = \"shop\"\n",
+        "[project]\nname = \"shop\"\n[deploy.environments.staging]\ntrace_sample = 0\n",
+    ] {
+        let options = with_manifest(
+            bynk_testkit::compile_options_single(fixture_src()),
+            manifest,
+        )
+        .environment("staging");
+        assert_eq!(plain, build(options), "{manifest}");
+    }
+}
+
+/// A build that asked for a sample but whose environment names no rate records nothing: it never
+/// fails open into recording every request.
+#[test]
+fn a_sampled_build_with_no_rate_draws_nothing() {
+    let files = build(sampled_options("[project]\nname = \"shop\"\n", "staging"));
+    let entry = find(&files, "shop-orders/index.ts");
+    assert!(
+        entry.contains("__traceFetch(\"shop.orders\", __bynkTracedFetch, request, env, ctx, 0)"),
+        "{entry}"
+    );
+}
+
+/// A traced build marks the call gate's accepted requests, so a deployed Worker prints an
+/// internal call's record only once its signature held; an untraced build is unchanged.
+#[test]
+fn a_traced_build_marks_the_calls_the_gate_accepted() {
+    let traced = build(bynk_testkit::compile_options_single(fixture_src()).trace_requests(true));
+    let payment = find(&traced, "shop-payment/index.ts");
+    assert!(
+        payment.contains("const __body = __traceVerified(await __verifyCall(request, env,"),
+        "{payment}"
+    );
+    let plain = build(bynk_testkit::compile_options_single(fixture_src()));
+    let payment = find(&plain, "shop-payment/index.ts");
+    assert!(
+        payment.contains("const __body = await __verifyCall("),
+        "{payment}"
+    );
+    assert!(!payment.contains("__traceVerified"), "{payment}");
+}

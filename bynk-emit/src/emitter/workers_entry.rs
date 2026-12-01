@@ -66,6 +66,12 @@ pub(crate) use wire::{deserialise_call, wire_ident};
 
 /// What `fetch`'s catch does with a fault (#1825): log it, report it, and answer
 /// the bare 500. #3580: a traced build also hands the fault to the request's record.
+/// #3790: whether and at what rate the entry records requests, and each subscriber's event owner.
+type TraceAndOwners<'a> = (
+    (bool, Option<u32>),
+    &'a std::collections::BTreeMap<String, String>,
+);
+
 fn fault_handler(context: &str, trace: bool) -> Vec<TsStmt> {
     // #3932: `AgentBusy` is load, not a fault: it answers `503` with `Retry-After` and is neither
     // logged here (the queue logged it where it gave up) nor reported as a fault.
@@ -101,7 +107,7 @@ fn fault_handler(context: &str, trace: bool) -> Vec<TsStmt> {
 /// prints one `__bynk_trace:` line as the response is ready. Returns `fetch`'s
 /// new body.
 fn traced_fetch(
-    context: &str,
+    (context, trace_sample): (&str, Option<u32>),
     header_decls: &mut Vec<TsStmt>,
     fetch_params: &[TsParam],
     fetch_return: &Option<TsType>,
@@ -119,16 +125,19 @@ fn traced_fetch(
         },
         None,
     ));
-    vec![return_(Some(call(
-        ident("__traceFetch"),
-        vec![
-            str_lit(context.to_string()),
-            ident("__bynkTracedFetch"),
-            ident("request"),
-            ident("env"),
-            ident("ctx"),
-        ],
-    )))]
+    let mut args = vec![
+        str_lit(context.to_string()),
+        ident("__bynkTracedFetch"),
+        ident("request"),
+        ident("env"),
+        ident("ctx"),
+    ];
+    // #3790: a deployed Worker records a sample of its requests, the rate in parts per million; `bynk dev`
+    // (no rate) records every one, as it always has.
+    if let Some(ppm) = trace_sample {
+        args.push(crate::ts_build::num_lit(ppm));
+    }
+    vec![return_(Some(call(ident("__traceFetch"), args)))]
 }
 
 /// #3386: the cookie a route's `SignedCookie` seam reads, if it has one.
@@ -254,7 +263,7 @@ pub fn emit_worker_entry(
     // wire kind rather than falling through to `string`.
     visible_types: &std::collections::HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
     // #3580: wrap `fetch` in the request recorder (`bynk dev --trace-events` only); #3898: each subscriber's event owner.
-    (trace, event_owners): (bool, &std::collections::BTreeMap<String, String>),
+    ((trace, trace_sample), event_owners): TraceAndOwners<'_>,
     // #3581: the dev inspect route's agent classes (else empty), and if this member lists them.
     inspect: (&[String], bool),
     // #3927 (§12): the inline scripts and styles of this context's pages, for `csp: computed`.
@@ -520,7 +529,7 @@ pub fn emit_worker_entry(
         table,
         &service_names,
         (own_contracts, accepted_contracts),
-        has_foreign,
+        (has_foreign, trace),
         &runtime_use,
     ));
     try_body.push(TsStmt::blank(None));
@@ -631,7 +640,7 @@ pub fn emit_worker_entry(
     };
     let fetch_body = if trace {
         traced_fetch(
-            context,
+            (context, trace_sample),
             &mut header_decls,
             &fetch_params,
             &fetch_return,

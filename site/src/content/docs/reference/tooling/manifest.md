@@ -89,6 +89,9 @@ address = { staging = "support@staging.shop.example" }   # claimed for that envi
 [deploy.containers.Renderer]   # no default: a `Container` instance's prebuilt image
 image = { production = "registry.cloudflare.com/<ACCOUNT_ID>/renderer@sha256:<DIGEST>" }   # run for that environment, never built
 
+[deploy.environments.staging]   # no default: an environment's deploy settings
+trace_sample = 0.01         # the fraction of requests its deployed Workers trace; default: 0 (off)
+
 [deploy.workers.core]       # no default: contexts that share one Worker
 contexts = ["shop.orders", "shop.pricing"]   # qualified names, each context in one group only
 
@@ -773,6 +776,26 @@ unknown key is an error, with a suggestion), each mapped address must be one Ema
 Routing can match (`bynk.email.invalid_address`'s rule), and no address may be claimed
 by two environments or by both the source and an environment. See
 [Receiving mail](/book/guides/projects-build-and-deployment/deploy-to-cloudflare/#receiving-mail-email-routing).
+
+### Tracing a sample of requests
+
+```toml
+[deploy.environments.staging]
+trace_sample = 0.01
+```
+
+`trace_sample` is the fraction of an environment's requests whose deployed
+Worker records a request trace, from `0` to `1`: `0.01` is one in a hundred and
+`1` is every request. It is **off by default**: an environment with no entry, or
+`0`, deploys the Worker exactly as it is built without it. `bynk deploy --env
+staging` builds the Worker for that environment, so another environment is
+unaffected, and `bynk deploy --plan` reports the rate (`request traces sampled
+at 1% of requests`, and `trace_sample` in `--format json`).
+
+Each sampled request prints one `__bynk_trace:` line, and `bynk tail --format
+json` reports it as a `request` event ([Request traces](/reference/tooling/bynk-cli/#request-traces-on-a-deployed-worker)).
+A key other than `trace_sample` is an error. `bynk dev` ignores the table: its
+`--trace-events` records every request.
 
 ### Containers
 

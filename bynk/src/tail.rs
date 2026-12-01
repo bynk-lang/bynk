@@ -68,6 +68,21 @@ pub enum TailEvent {
         level: crate::logs::LogLevel,
         text: String,
     },
+    /// #3790: one request a deployed Worker recorded a trace for (`trace_sample`), in exactly the
+    /// shape of `bynk dev --trace-events`'s `request` event: steps carry no argument values, the
+    /// `route` is `<METHOD> <declared pattern>` (never the raw path) and the fault's frames are
+    /// mapped to `.bynk` locations.
+    Request {
+        context: String,
+        id: String,
+        parent: Option<String>,
+        route: String,
+        status: u16,
+        duration_ms: f64,
+        steps: Vec<crate::trace::TraceStep>,
+        truncated: bool,
+        fault: Option<crate::trace::TraceFault>,
+    },
     /// One uncaught or reported exception.
     Exception {
         worker: String,
@@ -289,6 +304,19 @@ fn request_parts(
     (method, route, status)
 }
 
+/// A trace's `<METHOD> <path>` with the path as the declared route it matches (never the raw
+/// path, which can carry an id), or [`UNMATCHED_ROUTE`].
+fn trace_route(route: &str, routes: &RouteShapes) -> String {
+    let (method, path) = route.split_once(' ').unwrap_or(("", route));
+    let path = path.split_once('?').map_or(path, |(path, _)| path);
+    // An internal call's path names the service it calls (`/_bynk/call/<service>`), not an id,
+    // so it is reported as it is: a joined callee says which service it served.
+    if path.starts_with("/_bynk/call/") {
+        return format!("{method} {path}");
+    }
+    format!("{method} {}", routes.shape(method, path))
+}
+
 fn trace_context(text: &str) -> Option<String> {
     let at = text.find("__bynk_trace:")?;
     let raw = text.get(at + "__bynk_trace:".len()..)?.trim();
@@ -429,6 +457,25 @@ fn parse_tail_json(
                 .get("message")
                 .map(message_text)
                 .unwrap_or_else(|| message_text(log));
+            // #3790: a sampled request's trace line is its `request` event, not a log line.
+            if let Some(trace) = crate::trace::parse(&text) {
+                let fault = trace
+                    .fault
+                    .as_deref()
+                    .map(|stack| crate::trace::fault(stack, |l| rewriter.rewrite(worker, l)));
+                events.push(TailEvent::Request {
+                    context: worker.to_string(),
+                    id: trace.id,
+                    parent: trace.parent,
+                    route: trace_route(&trace.route, routes),
+                    status: trace.status,
+                    duration_ms: trace.duration_ms,
+                    steps: trace.steps,
+                    truncated: trace.truncated,
+                    fault,
+                });
+                continue;
+            }
             let level = match log.get("level").and_then(|v| v.as_str()).unwrap_or("log") {
                 "warn" | "warning" => crate::logs::LogLevel::Warn,
                 "error" => crate::logs::LogLevel::Error,
@@ -889,6 +936,28 @@ mod tests {
         assert!(queue.contains(r#""method":null,"route":null"#), "{queue}");
         // A tail-info message carries nothing to report.
         assert!(events[4].is_empty());
+        // #3790: a sampled request's trace line is its `request` event, in `bynk dev`'s shape,
+        // with the declared route for the path and the fault's top frame at the `.bynk` line.
+        assert_eq!(
+            lines(5),
+            [
+                r#"{"event":"request","context":"shop-orders","id":"5d5e","parent":null,"route":"POST /orders/:id","status":500,"duration_ms":12.5,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"fault","request":"9a41"}],"truncated":false,"fault":{"message":"Error: boom","frames":["at http_POST (/p/src/a.bynk:10:1)"]}}"#
+            ]
+        );
+    }
+
+    /// A joined callee's `request` event keeps its parent and names the service it served.
+    #[test]
+    fn a_joined_callees_request_names_its_parent_and_the_service() {
+        let dir = scratch("joined");
+        let events = fixture_events(&dir, "shop.payment");
+        let _ = std::fs::remove_dir_all(&dir);
+        let line = tail_event_line(&events[6][0]);
+        assert!(line.contains(r#""parent":"5d5e""#), "{line}");
+        assert!(
+            line.contains(r#""route":"POST /_bynk/call/payment""#),
+            "{line}"
+        );
     }
 
     #[test]

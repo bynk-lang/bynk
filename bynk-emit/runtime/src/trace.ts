@@ -1,8 +1,10 @@
 // `bynk dev --trace-events` (#3580, ADR 0640): per-request step recording.
 //
-// This module is reached only by a dev build that asked for traces, so a deploy
-// build never emits it (ADR 0615: a runtime module is emitted only when emitted
-// code imports it). The existing runtime modules are not edited: the emitter
+// This module is reached only by a build that asked for traces: `bynk dev
+// --trace-events`, or a `bynk deploy` for an environment whose `trace_sample` is
+// above zero (#3790). A deploy build that asks for none never emits it (ADR 0615:
+// a runtime module is emitted only when emitted code imports it). The existing
+// runtime modules are not edited: the emitter
 // wraps the three sites it traces (a cross-context call, an agent call, a
 // capability op) in `traceStep`, and wraps the generated `fetch` in
 // `traceFetch`.
@@ -54,6 +56,8 @@ interface TraceRecord {
   steps: TraceStep[];
   truncated: boolean;
   fault: string | null;
+  /** The call gate accepted this internal call's signature (`traceVerified`). */
+  verified: boolean;
 }
 
 /** The request id a caller gives its callee, so the callee's record carries it. */
@@ -177,8 +181,35 @@ export function traceFault(error: unknown): void {
 }
 
 /**
+ * The generated call gate passes `__verifyCall`'s answer through here: a string is the verified
+ * body, and the request's record is marked verified; a `Response` is a refusal and is returned as
+ * it is. Outside a recorded request this is the identity.
+ */
+export function traceVerified<T>(result: T): T {
+  const record = scope === null || scope === undefined ? undefined : scope.getStore();
+  if (record !== undefined && typeof result === "string") record.verified = true;
+  return result;
+}
+
+/** `sample` is in parts per million: `1_000_000` records every request. */
+export const TRACE_SAMPLE_ALWAYS = 1_000_000;
+
+/**
  * Serve one request under a record and print it as a `__bynk_trace:` line when
  * the response is ready. A rejection from `inner` is recorded and rethrown.
+ *
+ * #3790: a deployed Worker passes `sample` (parts per million). Only a request
+ * from outside draws against it; an internal call between Workers never draws,
+ * and is recorded only when it joins its caller's trace (it carries the parent
+ * header), so the rate holds at the entry Worker and a sampled call tree is whole.
+ * An unsampled request is `inner` itself: the work added is the draw and a branch.
+ * Without `sample` (`bynk dev --trace-events`) every request is recorded.
+ *
+ * The prefix `/_bynk/call/` is reachable from outside, and this runs before the
+ * call's signature is verified, so on a deployed Worker an internal call's record is
+ * printed only if the call gate accepted it (`traceVerified`): an unsigned sender, or a
+ * request no handler of this Worker takes, cannot write a trace line, choose an id or
+ * claim a parent.
  */
 export async function traceFetch<E, C>(
   context: string,
@@ -186,12 +217,21 @@ export async function traceFetch<E, C>(
   request: Request,
   env: E,
   ctx: C,
+  sample?: number,
 ): Promise<Response> {
-  const als = requestScope();
   const url = new globalThis.URL(request.url);
   // The ids ride only on an internal call between Workers, so a request from
   // outside cannot choose its own id or claim a parent.
   const internal = url.pathname.startsWith("/_bynk/call/");
+  if (
+    sample !== undefined &&
+    !(internal
+      ? request.headers.get(TRACE_PARENT_HEADER) !== null
+      : globalThis.Math.random() * TRACE_SAMPLE_ALWAYS < sample)
+  ) {
+    return inner(request, env, ctx);
+  }
+  const als = requestScope();
   const started = now();
   const record: TraceRecord = {
     id: (internal ? request.headers.get(TRACE_REQUEST_HEADER) : null) ?? globalThis.crypto.randomUUID(),
@@ -201,8 +241,11 @@ export async function traceFetch<E, C>(
     steps: [],
     truncated: false,
     fault: null,
+    verified: false,
   };
   const flush = (status: number): void => {
+    // A deployed Worker prints an internal call's record only once its signature was verified.
+    if (sample !== undefined && internal && !record.verified) return;
     globalThis.console.log(
       TRACE_PREFIX +
         JSON.stringify({
