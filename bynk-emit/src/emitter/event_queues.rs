@@ -27,6 +27,9 @@ pub(crate) struct EventQueue {
     pub(crate) queue: String,
     /// Its event dead-letter queue, in the default environment.
     pub(crate) dead_letter: String,
+    /// #3898 (slice 7, D5): the service's `delivery { }` settings; `deadLetter` is refused on an
+    /// events service, so `dead_letter` here is always empty. An unset key keeps its default.
+    pub(crate) delivery: QueueDelivery,
 }
 
 /// Every `from Events` service of `context` with its queues, sorted by queue name.
@@ -42,11 +45,22 @@ pub(crate) fn event_queues(context: &str, table: &UnitTable) -> Vec<EventQueue> 
             let bynk_syntax::ast::TypeRef::Named(event) = event_type else {
                 return None;
             };
+            let queue = event_queue_name("default", context, service)?;
+            let policy = decl.delivery.as_ref();
             Some(EventQueue {
                 service: service.clone(),
                 event: event.name.clone(),
-                queue: event_queue_name("default", context, service)?,
                 dead_letter: event_dead_letter_queue_name("default", context, service)?,
+                delivery: QueueDelivery {
+                    queue: queue.clone(),
+                    retries: policy.and_then(|p| p.retries()),
+                    retry_delay_secs: policy.and_then(|p| p.retry_delay_secs()),
+                    dead_letter: None,
+                    batch_size: policy.and_then(|p| p.batch_size()),
+                    batch_wait_secs: policy.and_then(|p| p.batch_wait_secs()),
+                    concurrency: policy.and_then(|p| p.concurrency()),
+                },
+                queue,
             })
         })
         .collect();
@@ -158,16 +172,17 @@ pub(crate) fn subscribes(table: &UnitTable) -> bool {
         .any(|s| matches!(s.protocol, bynk_syntax::ast::ServiceProtocol::Events { .. }))
 }
 
-/// Each event queue's `[[queues.consumers]]` settings: its dead-letter queue and `retries`. The
-/// entry delays each retry itself (`retryDelay × attempts`), so no `retry_delay` is written.
+/// Each event queue's `[[queues.consumers]]` settings: its compiler-owned dead-letter queue, the
+/// subscriber's `retries` (3 unset, Cloudflare's), and any `retryDelay`, `batchSize`, `batchWait`
+/// and `concurrency` it wrote. The entry delays each retry itself (`retryDelay × attempts`, 10
+/// seconds unset), so an unset `retryDelay` writes no `retry_delay`.
 pub(crate) fn event_queue_deliveries(queues: &[EventQueue]) -> Vec<QueueDelivery> {
     queues
         .iter()
         .map(|q| QueueDelivery {
-            queue: q.queue.clone(),
-            retries: Some(EVENT_QUEUE_RETRIES),
+            retries: Some(q.delivery.retries.unwrap_or(EVENT_QUEUE_RETRIES)),
             dead_letter: Some(q.dead_letter.clone()),
-            ..QueueDelivery::default()
+            ..q.delivery.clone()
         })
         .collect()
 }

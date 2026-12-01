@@ -1,0 +1,21 @@
+// #3898 (slice 7, D5): `delivery { }` on a `from Events` service sets how its event queue's
+// consumer retries, batches and runs. `deadLetter` is not a key here: every event queue has its
+// own dead-letter queue.
+context shop.ledger
+
+consumes shop.order
+
+// Every key: written into `[[queues.consumers]]`, and `retries` and `retryDelay` into the entry.
+service OnPlacedTuned from Events(Placed) {
+  delivery { retries: 7, retryDelay: 45.seconds, batchSize: 25, batchWait: 5.seconds, concurrency: 4 }
+  on event(e: Placed) -> Effect[()] {
+    ()
+  }
+}
+
+// No section: the defaults (3 retries, 10 seconds, Cloudflare's batching).
+service OnPlacedPlain from Events(Placed) {
+  on event(e: Placed) -> Effect[()] {
+    ()
+  }
+}

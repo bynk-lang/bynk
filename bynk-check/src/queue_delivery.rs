@@ -44,6 +44,15 @@ fn bad_option(span: bynk_syntax::span::Span, message: String, note: &str) -> Com
 /// Check one service's `delivery { }` section, and warn of a queue consumer that
 /// has no dead-letter queue.
 pub fn validate_delivery(service: &ServiceDecl, errors: &mut Vec<CompileError>) {
+    // #3898 (slice 7, D5): a `from Events` service's section takes the keys of a queue consumer's
+    // except `deadLetter`: every event queue has its compiler-owned dead-letter queue.
+    if matches!(service.protocol, ServiceProtocol::Events { .. }) {
+        if let Some(policy) = &service.delivery {
+            check_keys(policy, errors);
+            check_values(policy, None, errors);
+        }
+        return;
+    }
     let ServiceProtocol::Queue { name } = &service.protocol else {
         if let Some(policy) = &service.delivery {
             errors.push(
@@ -64,7 +73,7 @@ pub fn validate_delivery(service: &ServiceDecl, errors: &mut Vec<CompileError>) 
         return;
     };
     check_keys(policy, errors);
-    check_values(policy, name, errors);
+    check_values(policy, Some(name), errors);
     if policy.field("deadLetter").is_none() {
         warn_no_dead_letter(service, errors);
     }
@@ -108,7 +117,9 @@ fn check_keys(policy: &DeliveryPolicy, errors: &mut Vec<CompileError>) {
     }
 }
 
-fn check_values(policy: &DeliveryPolicy, queue: &str, errors: &mut Vec<CompileError>) {
+/// `queue` is the consumer's own queue, or `None` for a `from Events` service, which has no
+/// `deadLetter` to check.
+fn check_values(policy: &DeliveryPolicy, queue: Option<&str>, errors: &mut Vec<CompileError>) {
     for field in &policy.fields {
         let key = field.name.name.as_str();
         let Some((_, takes)) = KEYS.iter().find(|(k, _)| *k == key) else {
@@ -122,7 +133,10 @@ fn check_values(policy: &DeliveryPolicy, queue: &str, errors: &mut Vec<CompileEr
             "retryDelay" => secs_in(expr, 0, 86_400),
             "batchWait" => secs_in(expr, 0, 60),
             _ => {
-                check_dead_letter(expr, queue, errors);
+                match queue {
+                    Some(queue) => check_dead_letter(expr, queue, errors),
+                    None => errors.push(dead_letter_refused(field.name.span)),
+                }
                 continue;
             }
         };
@@ -143,6 +157,18 @@ fn int_in(expr: &bynk_syntax::ast::Expr, lo: i64, hi: i64) -> bool {
 fn secs_in(expr: &bynk_syntax::ast::Expr, lo: i64, hi: i64) -> bool {
     matches!(&expr.kind, ExprKind::DurationLit { millis, .. }
         if millis % 1_000 == 0 && (lo..=hi).contains(&(millis / 1_000)))
+}
+
+/// #3898 (slice 7, D5): `deadLetter` on a `from Events` service.
+fn dead_letter_refused(span: bynk_syntax::span::Span) -> CompileError {
+    CompileError::new(
+        "bynk.event.delivery_dead_letter",
+        span,
+        "an event subscriber does not take `deadLetter`: its event queue has a dead-letter queue of its own",
+    )
+    .with_note(
+        "Bynk creates and names each subscriber's dead-letter queue (`bynk-dl-…`), so there is nothing to choose; remove `deadLetter` (the other keys, `retries`, `retryDelay`, `batchSize`, `batchWait` and `concurrency`, are accepted)",
+    )
 }
 
 fn check_dead_letter(expr: &bynk_syntax::ast::Expr, queue: &str, errors: &mut Vec<CompileError>) {
@@ -486,6 +512,55 @@ mod tests {
         // A constant of the wrong type is left as written, and refused.
         let wrong = source.replace("const Limit: Int = 7", "const Limit: String = \"7\"");
         assert_eq!(categories(&wrong), ["bynk.queue.delivery_bad_option"]);
+    }
+
+    /// A subscriber of `shop.order`'s `Placed`, holding `body` as its service body.
+    fn subscriber(body: &str) -> Vec<&'static str> {
+        let order = "context shop.order\n\nexports transparent { Placed }\n\nevent Placed = { id: String }\n";
+        let ledger = format!(
+            "context shop.ledger\n\nconsumes shop.order\n\nservice OnPlaced from Events(Placed) {{\n{body}\n  on event(e: Placed) -> Effect[()] {{ () }}\n}}\n"
+        );
+        analyse(&[("shop/order.bynk", order), ("shop/ledger.bynk", &ledger)]).categories()
+    }
+
+    /// #3898 (slice 7, D5): an events subscriber takes the queue keys, but never `deadLetter`, and
+    /// is never warned of having no dead-letter queue (it always has one).
+    #[test]
+    fn an_events_subscriber_takes_every_key_but_dead_letter() {
+        assert!(subscriber("").is_empty());
+        assert!(
+            subscriber(
+                "  delivery { retries: 5, retryDelay: 30.seconds, batchSize: 25, batchWait: 10.seconds, concurrency: 4 }"
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            subscriber("  delivery { retries: 5, deadLetter: \"placed-dlq\" }"),
+            ["bynk.event.delivery_dead_letter"]
+        );
+        assert_eq!(
+            subscriber("  delivery { deadLetter: None }"),
+            ["bynk.event.delivery_dead_letter"]
+        );
+    }
+
+    #[test]
+    fn an_events_subscribers_values_have_the_same_ranges() {
+        for body in [
+            "  delivery { retries: 500 }",
+            "  delivery { retryDelay: 90000.seconds }",
+            "  delivery { batchSize: 0 }",
+            "  delivery { batchWait: 61.seconds }",
+            "  delivery { concurrency: 251 }",
+            "  delivery { retries: 1, retries: 2 }",
+            "  delivery { speed: 1 }",
+        ] {
+            assert_eq!(
+                subscriber(body),
+                ["bynk.queue.delivery_bad_option"],
+                "{body}"
+            );
+        }
     }
 
     #[test]

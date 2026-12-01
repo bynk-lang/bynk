@@ -1,0 +1,10 @@
+context shop.ledger
+
+consumes shop.order
+
+service OnPlaced from Events(Placed) {
+  delivery { retries: 5, deadLetter: "placed-dlq" }
+  on event(e: Placed) -> Effect[()] {
+    ()
+  }
+}

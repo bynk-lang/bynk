@@ -1,0 +1,6 @@
+// #3898 (slice 7, D5): the publisher of the event the subscribers below settle differently.
+context shop.order
+
+exports transparent { Placed }
+
+event Placed = { id: String }
