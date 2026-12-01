@@ -327,6 +327,9 @@ impl TailStream {
         self.buf.extend_from_slice(chunk);
         let mut out = Vec::new();
         loop {
+            if self.skipping && !self.resync() {
+                return out;
+            }
             let start = self
                 .buf
                 .iter()
@@ -348,6 +351,9 @@ impl TailStream {
                 // The rest of the value has not arrived.
                 Some(Err(e)) if e.is_eof() => return out,
                 Some(Err(e)) => {
+                    // Drop the line it failed on; `resync` then finds where the next message
+                    // starts, so the rest of a broken pretty-printed message is not read as
+                    // values of its own.
                     let end = self
                         .buf
                         .iter()
@@ -355,9 +361,7 @@ impl TailStream {
                         .map_or(self.buf.len(), |at| at + 1);
                     let skipped: Vec<u8> = self.buf.drain(..end).collect();
                     if !self.skipping {
-                        let shown = String::from_utf8_lossy(&skipped);
-                        let shown: String = shown.trim().chars().take(80).collect();
-                        out.push(Err(format!("{e}, skipping `{shown}`")));
+                        out.push(Err(format!("{e}, skipping `{}`", shown(&skipped))));
                     }
                     self.skipping = true;
                 }
@@ -365,6 +369,44 @@ impl TailStream {
             }
         }
     }
+
+    /// While skipping: drop everything before the next line that starts with `{` (where wrangler
+    /// starts a message, pretty-printed or compact). `false` when there is none yet, keeping only
+    /// the last, unfinished line, which may be that start.
+    fn resync(&mut self) -> bool {
+        let at = (0..self.buf.len())
+            .find(|&i| self.buf[i] == b'{' && (i == 0 || self.buf[i - 1] == b'\n'));
+        match at {
+            Some(i) => {
+                self.buf.drain(..i);
+                true
+            }
+            None => {
+                let keep = self
+                    .buf
+                    .iter()
+                    .rposition(|b| *b == b'\n')
+                    .map_or(0, |i| i + 1);
+                self.buf.drain(..keep);
+                false
+            }
+        }
+    }
+
+    /// The input ended: what is left is a value that never completed, as a report, or `None`.
+    fn finish(self) -> Option<String> {
+        let left = shown(&self.buf);
+        (!left.is_empty()).then(|| format!("the output ended inside a value, dropping `{left}`"))
+    }
+}
+
+/// `bytes` as one trimmed line of at most 80 characters, for a report.
+fn shown(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .trim()
+        .chars()
+        .take(80)
+        .collect()
 }
 
 fn parse_tail_json(
@@ -566,6 +608,9 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
                         }
                     }
                 }
+                if let Some(why) = stream.finish() {
+                    emsg!("bynk: warning: unreadable `wrangler tail` output: {why}");
+                }
             } else {
                 forward_lines(out, &w, &rw, &cl, |line, _| {
                     let _ = writeln!(std::io::stdout().lock(), "{line}");
@@ -748,9 +793,33 @@ mod tests {
         assert!(reports[0].contains("Tail is starting up"), "{reports:?}");
         let values = items.iter().filter(|i| i.is_ok()).count();
         assert_eq!(values, stream_values(WRANGLER_TAIL.as_bytes()).len());
-        // A message cut off mid-value is not a report: it is waiting for the rest.
+        // A message cut off mid-value is not a report yet: it is waiting for the rest.
         let mut waiting = TailStream::default();
         assert!(waiting.push(br#"{"outcome":"ok","logs":["#).is_empty());
+        // But if the output ends there, it is reported rather than dropped.
+        let why = waiting
+            .finish()
+            .expect("a value that never completed is reported");
+        assert!(why.contains(r#"{"outcome":"ok""#), "{why}");
+        assert_eq!(
+            TailStream::default().finish(),
+            None,
+            "a clean end reports nothing"
+        );
+    }
+
+    /// An error inside a pretty-printed message skips the whole message: one report, and none of
+    /// its remaining lines are read as values; the next message still parses.
+    #[test]
+    fn a_broken_pretty_message_is_skipped_whole_and_reported_once() {
+        let bad = "{\n    \"outcome\": oops,\n    \"logs\": [\n        {\"message\": [\"x\"]}\n    ]\n}\n";
+        let mut stream = TailStream::default();
+        let mut items = stream.push(bad.as_bytes());
+        items.extend(stream.push(WRANGLER_TAIL_PRETTY.as_bytes()));
+        let reports = items.iter().filter(|i| i.is_err()).count();
+        assert_eq!(reports, 1, "{items:?}");
+        let values: Vec<_> = items.into_iter().filter_map(Result::ok).collect();
+        assert_eq!(values, stream_values(WRANGLER_TAIL_PRETTY.as_bytes()));
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {
