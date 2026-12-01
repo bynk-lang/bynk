@@ -238,7 +238,9 @@ pub fn hole_site_at(text: &str, offset: usize) -> Option<HoleSite> {
 
 /// How a local's type, as the editor shows it, meets a hole's context: the scalars, `Html`,
 /// `Href`, `Asset` and the secret types by name, a refined or opaque type by `refined` (the
-/// builtin base a type of that name is declared over), and any other as data. A qualifier
+/// builtin base a type of that name is declared over), and any other as data. The editor cannot
+/// tell whether a type has a JSON codec, so a type the checker would call `Other` (a function, a
+/// capability) is read as data, and a JSON data block offers it though the checker would refuse it. A qualifier
 /// (`pkg.Name`) is dropped.
 pub fn kind_of_type_name(ty: &str, refined: impl Fn(&str) -> Option<BaseType>) -> FieldKind {
     let name = ty.rsplit('.').next().unwrap_or(ty);

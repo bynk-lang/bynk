@@ -5,7 +5,6 @@
 
 use bynk_check::fragment_holes::hole_site_at;
 use bynk_ide::template_hover::locals_for_hole;
-use std::path::Path;
 
 const SRC: &str = "commons t.page\n\nuses bynk.html\n\ntype Title = String where NonEmpty\n\ntype Item = {\n\tname: String,\n}\n\nfn page(name: String, count: Int, title: Title, body: Html, link: Href, item: Item, tags: List[String]) -> Html {\n\thtml\"<p>\\(name)</p><img alt=\\\"\\(name)\\\"><a href=\\\"\\(name)\\\">x</a><a href=\\\"/o/\\(name)\\\">y</a><textarea>\\(name)</textarea><script type=\\\"application/json\\\">\\(name)</script>\"\n}\n";
 
@@ -168,7 +167,6 @@ fn text_that_is_not_a_fragment_hole_is_not_filtered() {
         let at = text.find("\\(").map_or(text.len(), |i| i + 2);
         assert!(hole_site_at(text, at.min(text.len())).is_none(), "{text}");
     }
-    let _ = Path::new(".");
 }
 
 #[test]
