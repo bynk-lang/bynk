@@ -69,6 +69,9 @@ pub struct ComposeUnitFacts {
     pub provider_cross_caps: BTreeMap<String, String>,
     /// The shape of each `from Events` service the unit hosts, by service name.
     pub event_shapes: BTreeMap<String, EventSubscriberShape>,
+    /// #3898 (slice 7, D7): each `from Events` service's `delivery { retries }`, by service name,
+    /// for those that set it; the in-process dispatch retries a fault that many times.
+    pub event_retries: BTreeMap<String, i64>,
     /// The consumed contexts its bodies and agents call, in name order. A
     /// Service Binding exists for a context that is called, never merely
     /// consumed (#1961).
@@ -175,6 +178,16 @@ impl ComposeFacts {
                     provider_cross_caps: provider_cross_caps(
                         table, name, &consumes, &aliases, &flattened,
                     ),
+                    event_retries: table
+                        .services
+                        .iter()
+                        .filter(|(_, s)| {
+                            matches!(s.protocol, bynk_syntax::ast::ServiceProtocol::Events { .. })
+                        })
+                        .filter_map(|(name, s)| {
+                            Some((name.clone(), s.delivery.as_ref()?.retries()?))
+                        })
+                        .collect(),
                     event_shapes: unit_event_subscriber_shapes
                         .get(name)
                         .map(|shapes| {
@@ -459,6 +472,11 @@ fn decide_events(facts: &ComposeFacts) -> EventPlan {
                 .map(|(context, service)| EventSubscription {
                     context: context.clone(),
                     service: service.clone(),
+                    retries: facts
+                        .units
+                        .get(context)
+                        .and_then(|u| u.event_retries.get(service))
+                        .copied(),
                     wants_envelope: facts
                         .units
                         .get(context)

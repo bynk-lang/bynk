@@ -2082,6 +2082,11 @@ fn wait() -> Duration { 5.hours }     // ✓",
         example: "event Paid @schema(0) = {    // ✗ versions start at 1\nevent Paid @schema(1) = {    // ✓\n    id: String,\n}\n\nconst Version: Int = 1\nevent Refunded @schema(Version) = {    // ✓ an `Int` constant bound to a literal\n    id: String,\n}",
     },
     Explain {
+        code: "bynk.event.delivery_dead_letter",
+        blurb: "A `from Events` service may set a `delivery { }` section with `retries`, `retryDelay`, `batchSize`, `batchWait` and `concurrency`, which the event queue's consumer takes. It may not set `deadLetter`: on Workers every subscriber's event queue has a dead-letter queue the compiler creates and names (`bynk-dl-…`), so there is nothing to choose, and naming one would reopen the reserved-name boundary that keeps those queues Bynk's. Remove `deadLetter`. A dead letter can be inspected on the dashboard and redriven by hand (see the events guide).",
+        example: "service onPaid from Events(Paid) {\n    delivery { retries: 5, deadLetter: \"paid-dlq\" }   // ✗ the event queue has its own dead-letter queue\n    on event(e: Paid) -> Effect[()] { … }\n}\n\nservice onPaid from Events(Paid) {\n    delivery { retries: 5, retryDelay: 30.seconds }   // ✓\n    on event(e: Paid) -> Effect[()] { … }\n}",
+    },
+    Explain {
         code: "bynk.event.duplicate_handler",
         blurb: "A `from Events(E)` service has exactly one `on event` handler. To react to an event in two ways, declare two services, each subscribing to it: every subscriber is delivered to independently. So the second handler is refused here, and the fix is to move it into a service of its own.",
         example: "service onPaid from Events(Paid) {\n    on event(e: Paid) -> Effect[()] { … }\n    on event(e: Paid) -> Effect[()] { … }   // ✗ a service has one `on event` handler\n}\n\nservice onPaidAudit from Events(Paid) {     // ✓ a second subscriber, delivered to separately\n    on event(e: Paid) -> Effect[()] { … }\n}",
@@ -4690,7 +4695,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.queue.delivery_not_queue",
-        blurb: "A `delivery { }` section sets how a queue consumer's messages are retried, delayed, dead-lettered and batched. Only a `from queue` service consumes a queue, so on any other service the section has nothing to govern. Move it to the `from queue` service it was meant for, or delete it.",
+        blurb: "A `delivery { }` section sets how a queue consumer's messages are retried, delayed, dead-lettered and batched. Only a `from queue` service (or a `from Events` subscriber, which takes the section without `deadLetter`) consumes a queue, so on any other service the section has nothing to govern. Move it to the `from queue` service it was meant for, or delete it.",
         example: "service sweeper from cron {\n    delivery { retries: 5 }   // ✗ a cron service consumes no queue\n    on schedule(\"0 * * * *\") () -> Effect[Result[(), String]] { … }\n}\n\nservice outbox from queue(\"outbound-email\") {\n    delivery { retries: 5, deadLetter: \"outbound-email-dlq\" }   // ✓\n    on message(message: String) -> Effect[QueueResult] by Producer { … }\n}",
     },
     Explain {
@@ -9191,6 +9196,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.event.bad_schema_version",
         "An event's `@schema(N)` annotation is malformed — `N` must be a single, positive, positional `Int` literal, and `@schema` may appear at most once on an event.",
+    ),
+    dg(
+        "bynk.event.delivery_dead_letter",
+        "A `from Events` service's `delivery { }` names a `deadLetter`; every event queue has a dead-letter queue of its own.",
+        &["delivery_policy"],
     ),
     dg(
         "bynk.event.duplicate_handler",

@@ -31,6 +31,9 @@ pub struct EventSubscription {
     pub service: String,
     /// The subscriber's `EventSubscriberShape::wants_envelope`.
     pub wants_envelope: bool,
+    /// #3898 (slice 7, D7): the subscriber's `delivery { retries }`, when it set one; the
+    /// in-process dispatch retries a faulting handler that many times (default 3, as on Workers).
+    pub retries: Option<i64>,
 }
 
 /// Who subscribes to what, keyed `(publishing context, event)`. Plain facts:
@@ -115,6 +118,7 @@ mod tests {
             context: context.to_string(),
             service: "S".to_string(),
             wants_envelope,
+            retries: None,
         };
         let mut plan = EventPlan::default();
         plan.subscriptions

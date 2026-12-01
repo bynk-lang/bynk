@@ -1,0 +1,6 @@
+[project]
+name = "event-delivery-settings"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]
