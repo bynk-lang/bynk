@@ -35,6 +35,12 @@ The erasure is the handler's commit, so the handler's other writes are discarded
 To keep a record of the erasure, emit an event before it: events emitted in the handler are
 still released, so a subscriber, or an audit log, learns that the account closed.
 
+On Cloudflare Workers the event is delivered at least once, even if the subscriber's queue is
+down when the account closes: the erase removes the account's state at once but keeps the
+event's outbox row, which holds the event's payload, until the event is delivered, and the
+instance is empty after that. If the payload carries personal data, that data stays in the
+outbox row until delivery; emit an identifier rather than the data when that matters.
+
 A handler that faults commits nothing. One that calls `self.erase()` and then faults erases
 nothing, and the instance is as it was.
 

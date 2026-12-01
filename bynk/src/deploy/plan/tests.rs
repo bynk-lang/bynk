@@ -4086,6 +4086,30 @@ fn consumed(queues: &[&str]) -> BTreeSet<String> {
     queues.iter().map(|q| q.to_string()).collect()
 }
 
+// #3898 slice 5c: an agent move's receiving Worker publishes the moved agent's events, so it is a
+// publisher like any other: deployed alone, it is refused while a subscriber has no recorded consumer
+// for the queue it sends to. A moved agent's outbox rows travel with its namespace and are delivered by
+// the receiver, so the receiver must hold the producer bindings; they come from its own build, and
+// this gate is what stops it going live before the queues have consumers.
+#[test]
+fn a_move_receiver_that_publishes_is_held_to_the_event_queue_gate() {
+    let resources = BTreeMap::from([
+        (
+            "receiver".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let unready = gates::unready_event_subscribers(
+        "receiver",
+        &["receiver".to_string()],
+        &resources,
+        &DeployLock::default(),
+        "default",
+    );
+    assert_eq!(unready, vec!["ledger".to_string()]);
+}
+
 #[test]
 fn a_queue_publisher_alone_is_refused_while_a_subscriber_has_no_consumer() {
     let resources = BTreeMap::from([
