@@ -711,15 +711,12 @@ pub(super) fn emit_agent_dispatch(
             // serialisation). Rebuild this agent's `given` deps in-process,
             // exactly as compose wires them, and let them win the merge.
             //
-            // Events track, slice 0: `deps.__eventsDispatch` is a function
-            // too, and does not survive the wire any better than a provider
-            // — rebuilt from this Worker's own `env.EVENTS_FANOUT` binding
-            // (shared by every DO class this script hosts) rather than
-            // trusting whatever the caller's JSON carried.
+            // (#4799: `deps.__eventsDispatch` is no longer rebuilt here: on Workers an agent's emissions
+            // go to its outbox, which reads `this.__env`, so nothing in the deps needs the callback.)
             // P7.2: matches `emitter/workers.rs`'s own established idiom for a
             // multi-binding env whose exact accessed keys vary by call site
-            // (`given_deps_expr` may reference other bindings besides
-            // `EVENTS_FANOUT`, computed elsewhere and not fully traced here) —
+            // (`given_deps_expr` may reference any of the Worker's bindings,
+            // computed elsewhere and not fully traced here) —
             // a generic string-keyed record, not a precise structural type.
             //
             agent_dispatch_stmts.push(agent_env_const_stmt());
