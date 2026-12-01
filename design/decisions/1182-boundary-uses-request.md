@@ -1,11 +1,6 @@
----
-level: minor
-changelog: `bynk/boundaryUses` lists, for one declared type, every event, agent class and `on call` service whose shape reaches it, with its paths and its standing against `bynk.schema.lock` and each environment of `bynk.deploy.lock`, changed or not
----
+# 1182 — A per-type request for the boundary entries that reach a type
 
-## ADR: boundary-uses-request
-title: A per-type request for the boundary entries that reach a type
-summary: bynk/boundaryUses walks the current source for what reaches a type and reports each entry's standing against the lock and the deploy ledger
+- **Status:** Accepted (v0.878)
 
 **Context.** `bynk/contractDiff` reports only differences, by design, so an editor cannot answer
 "what at the boundary depends on this type?" for entries that have not changed, such as a type in a

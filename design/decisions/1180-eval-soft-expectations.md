@@ -1,11 +1,6 @@
----
-level: minor
-changelog: `bynk eval` reports the outcome of every `expect` in a snippet beside its value, each at its own line and column in the snippet, and exits 1 when one failed (#3776)
----
+# 1180 — A `bynk eval` snippet's `expect` records its outcome and goes on
 
-## ADR: eval-soft-expectations
-title: A `bynk eval` snippet's `expect` records its outcome and goes on
-summary: Soft expectations under `bynk eval` only, positions in the snippet, the value kept
+- **Status:** Accepted (v0.873)
 
 **Context.** A snippet may hold `expect` lines, and it runs as a synthetic unit-tier case. A case ends at its first failed `expect`, so `bynk eval` reported one failure as a runtime error with no value, in the synthetic file's position, and never ran the later expectations. A notebook client matched failures to lines by their text and re-ran the snippet once per failure.
 

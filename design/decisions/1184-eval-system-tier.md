@@ -1,11 +1,6 @@
----
-level: minor
-changelog: `bynk eval --tier system` runs a snippet as a `system` case, so `Wire(…)` reaches a route's own HTTP boundary and reports its refusal (`400 RefinementViolation`) or the handler's answer (#3798)
----
+# 1184 — `bynk eval --tier system` runs the snippet as a synthetic `system` case
 
-## ADR: eval-system-tier
-title: `bynk eval --tier system` runs the snippet as a synthetic `system` case
-summary: Option A of #3798: the system tier's runtime, not `Wire(…)` at the unit tier
+- **Status:** Accepted (v0.879)
 
 **Context.** A route's refined inputs are enforced at the HTTP boundary: a violation is a `400 RefinementViolation` before the handler runs. A unit-tier snippet, the only tier `bynk eval` ran, cannot exercise it: a bad literal is a compile error, and `Wire(…)` is refused outside the system tier (`bynk.test.wire_needs_system`).
 
