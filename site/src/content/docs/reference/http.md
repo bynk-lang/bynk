@@ -2405,7 +2405,7 @@ The elements and attributes read:
 
 - `<script src>` in HTML, when its `type` is one a browser fetches: absent, empty, a JavaScript MIME type or `module`. A `type` it ignores (`application/json`, `text/plain`, `speculationrules`) and an import map, whose `src` no browser fetches, are not loads.
 - `<script href>` and `<script xlink:href>` in SVG, where those load the script and `src` does not.
-- `<link href>` whose `rel` words include `stylesheet` (a stylesheet, `style-src`) or `modulepreload` (a script, `script-src`), or `preload` with `as="style"` or `as="script"`. `rel` and `as` are read in any case, with references decoded.
+- `<link href>` whose `rel` words include `stylesheet` (a stylesheet, `style-src`) or `modulepreload` (a script, `script-src`), or `preload` with `as="style"` or `as="script"`. `rel` and `as` are read in any case, with references decoded; a placeholder in either is refused (`bynk.template.placeholder_in_code_attribute`), since the listing reads the literal text and a value chosen at run time could be `script` or `style`.
 - A literal `javascript:` URL in `href`, `xlink:href`, `src`, `action` or `formaction` of any element, which is reported once as `javascript_url` and not also as a load.
 
 A placeholder in `<script src>` or `<link href>` is only ever one that holds an asset the service ships,
@@ -2419,6 +2419,10 @@ makes. Also not listed: an `@import` inside a `<style>`, a module a script `impo
 import map or in a script's own text, which the compiler does not read; and a `<base href>`, which the
 policy's `base-uri 'none'` refuses and the list reports as it did before. A URL that no
 browser would load (one that is not a valid URL) is listed all the same.
+
+The listing prints the URL as a browser reads it. A control character in it, or a bidirectional control,
+which a character reference can write, is printed as `\u{…}` so that a page cannot send escape sequences to
+the terminal of whoever runs the check; a URL over 80 characters is cut with `…`.
 
 ### What is deliberately excluded
 

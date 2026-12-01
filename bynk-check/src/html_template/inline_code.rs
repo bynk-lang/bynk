@@ -195,7 +195,7 @@ impl BlockedKind {
     pub fn describe(&self) -> String {
         match self {
             Self::StyleAttribute => "a `style` attribute".to_string(),
-            Self::EventHandler(n) => format!("the event handler `{n}`"),
+            Self::EventHandler(n) => format!("the event handler `{}`", plain(n)),
             Self::BaseHref => "a `<base href>`".to_string(),
             Self::Plugin(n) => format!("an `<{n}>` element"),
             Self::SpeculationRules => "inline speculation rules".to_string(),
@@ -229,9 +229,26 @@ fn script_fetches(attrs: &[(String, String)]) -> bool {
     JS_MIME.contains(&essence)
 }
 
-/// A URL for a reader: the first 80 characters, then `…`.
+/// Text from the markup, for a reader at a terminal: a control character (a character reference can
+/// write `&#27;`, ESC) and a bidirectional control or isolate, which reorders what is shown, are written
+/// as `\u{…}` and never sent as they are.
+fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control()
+            || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A URL for a reader: the first 80 characters, then `…`, with [`plain`]'s escapes.
 fn shown(url: &str) -> String {
-    let mut out: String = url.chars().take(80).collect();
+    let mut out = plain(&url.chars().take(80).collect::<String>());
     if url.chars().nth(80).is_some() {
         out.push('…');
     }
@@ -520,6 +537,61 @@ mod tests {
             listed("<script type=\"application&#47;json\" src=\"https://x/a.js\"></script>")
                 .is_empty()
         );
+    }
+
+    /// A placeholder where `as` or `rel` would say what a `<link>` loads is refused, because the listing
+    /// reads the literal text and a value chosen at run time could be `script` or `style` (review of
+    /// #4786). Were it accepted, `as="\\(kind)"` would read as empty and the load would not be listed.
+    #[test]
+    fn a_placeholder_in_what_a_link_loads_is_refused() {
+        let refused = |markup: &str| {
+            analyse_template(markup)
+                .analysis
+                .refused_holes()
+                .next()
+                .is_some()
+        };
+        for markup in [
+            "<link rel=\"preload\" as=\"\\(kind)\" href=\"https://cdn.example/a.js\">",
+            "<link rel=\"preload\" as=\"s\\(x)\" href=\"https://cdn.example/a.js\">",
+            "<link rel=\"\\(r)\" href=\"https://cdn.example/a.css\">",
+            "<link rel=\"style\\(x)\" href=\"https://cdn.example/a.css\">",
+        ] {
+            assert!(refused(markup), "{markup} is refused");
+        }
+        // A literal `as` is as it was, and `as` on another element is an ordinary attribute.
+        assert!(!refused(
+            "<link rel=\"preload\" as=\"script\" href=\"/a.js\">"
+        ));
+        assert!(!refused("<a as=\"\\(x)\">y</a>"));
+    }
+
+    /// The listing prints a URL for a person to read, so a control character in one, which a character
+    /// reference can write (`&#27;` is ESC), is shown escaped and never sent to the terminal as it is.
+    #[test]
+    fn a_control_character_in_a_listed_url_is_printed_escaped() {
+        for (markup, plain) in [
+            (
+                "<script src=\"https://x/&#27;[2Jgone\"></script>",
+                "\\u{1b}",
+            ),
+            ("<script src=\"https://x/&#12;a\"></script>", "\\u{c}"),
+            ("<script src=\"https://x/&#x202E;a\"></script>", "\\u{202e}"),
+            ("<script src=\"https://x/&#133;a\"></script>", "\\u{85}"),
+        ] {
+            let found = blocked_constructs(&analyse_template(markup).analysis);
+            assert_eq!(found.len(), 1, "{markup}");
+            let said = found[0].kind.describe();
+            assert!(said.contains(plain), "{markup}: {said}");
+            assert!(
+                said.chars().all(|c| !c.is_control()),
+                "{markup}: {said:?} holds a control character"
+            );
+        }
+        // An event handler's name is printed too, and can hold a control character.
+        let found = blocked_constructs(&analyse_template("<p on\u{1b}x=\"y\">z</p>").analysis);
+        let said = found[0].kind.describe();
+        assert!(said.chars().all(|c| !c.is_control()), "{said:?}");
     }
 
     /// A script a browser does not fetch is not a load: a data block and speculation rules with a
