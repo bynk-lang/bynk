@@ -1,6 +1,6 @@
 ---
 level: minor
-changelog: `bynk check --unsafe-html` lists the scripts and stylesheets a `csp: computed` service's pages load from outside their own origin (`<script src>`, `<link rel="stylesheet">`, `modulepreload` and `preload` of a script or style, an SVG `<script href>`), in any URL form, and any `javascript:` URL, in the text, `--format short` and `--format json` forms
+changelog: `bynk check --unsafe-html` lists the scripts and stylesheets a `csp: computed` service's pages load from outside their own origin (`<script src>`, `<link rel="stylesheet">`, `modulepreload` and `preload` of a script or style, an SVG `<script href>`), in any URL form, and any `javascript:` URL, in the text, `--format short` and `--format json` forms; ⚠ a placeholder in `<link as>` is now refused (`bynk.template.placeholder_in_code_attribute`), as one in `<link rel>` already was
 ---
 
 ## ADR: csp-listing-cross-origin-loads
