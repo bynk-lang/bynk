@@ -221,8 +221,14 @@ assert(threw, "the invariant-violating bump must throw");
 console.log("ALL OK");
 "#;
 
-#[test]
-fn bundle_events_publish_subscribe_and_abort_suppresses_delivery() {
+/// Compile `sources` (`(file under commerce/, text)`) to a bundle, type-check it and run `driver`
+/// under node. `None` when no toolchain is available (a loud skip, or a failure under
+/// `BYNK_REQUIRE_TSC`); otherwise node's combined output, after asserting that it printed `ALL OK`.
+fn run_bundle(
+    label: &str,
+    sources: &[(&str, &str)],
+    driver: &str,
+) -> Option<(String, std::path::PathBuf)> {
     let runner = match discover_tsc() {
         Some(r) => r,
         None => {
@@ -230,7 +236,7 @@ fn bundle_events_publish_subscribe_and_abort_suppresses_delivery() {
             if std::env::var(REQUIRE_ENV).is_ok() {
                 panic!("{REQUIRE_ENV} is set but no tsc runner was found");
             }
-            return;
+            return None;
         }
     };
     if !tool_exists("node") {
@@ -238,16 +244,16 @@ fn bundle_events_publish_subscribe_and_abort_suppresses_delivery() {
         if std::env::var(REQUIRE_ENV).is_ok() {
             panic!("{REQUIRE_ENV} is set but `node` was not found");
         }
-        return;
+        return None;
     }
 
-    let tmp = std::env::temp_dir().join(format!("bynk-events-behaviour-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("bynk-events-{label}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let proj = tmp.join("proj/commerce");
     fs::create_dir_all(&proj).unwrap();
-    fs::write(proj.join("order.bynk"), SOURCE_ORDER).unwrap();
-    fs::write(proj.join("notifications.bynk"), SOURCE_NOTIFICATIONS).unwrap();
-    fs::write(proj.join("audit.bynk"), SOURCE_AUDIT).unwrap();
+    for (file, text) in sources {
+        fs::write(proj.join(file), text).unwrap();
+    }
 
     let out = match bynk_driver::project::compile_project(
         &bynk_testkit::compile_options_single(tmp.join("proj")).target(BuildTarget::Bundle),
@@ -266,7 +272,7 @@ fn bundle_events_publish_subscribe_and_abort_suppresses_delivery() {
         fs::write(&target, doc.text()).unwrap();
     }
     bynk_testkit::write_runtime_modules(&run_dir).unwrap();
-    fs::write(run_dir.join("driver.ts"), DRIVER_TS).unwrap();
+    fs::write(run_dir.join("driver.ts"), driver).unwrap();
     fs::write(run_dir.join("tsconfig.json"), TSCONFIG_JSON).unwrap();
     fs::write(run_dir.join("package.json"), "{ \"type\": \"module\" }").unwrap();
 
@@ -279,6 +285,22 @@ fn bundle_events_publish_subscribe_and_abort_suppresses_delivery() {
         ok && msg.contains("ALL OK"),
         "events-behaviour driver did not pass:\n{msg}"
     );
+    Some((msg, tmp))
+}
+
+#[test]
+fn bundle_events_publish_subscribe_and_abort_suppresses_delivery() {
+    let Some((msg, tmp)) = run_bundle(
+        "behaviour",
+        &[
+            ("order.bynk", SOURCE_ORDER),
+            ("notifications.bynk", SOURCE_NOTIFICATIONS),
+            ("audit.bynk", SOURCE_AUDIT),
+        ],
+        DRIVER_TS,
+    ) else {
+        return;
+    };
 
     // The subscriber's one observable effect (`Logger.info(e.orderId)`,
     // logged via `console.log`) must appear exactly twice: once for
@@ -302,16 +324,112 @@ fn bundle_events_publish_subscribe_and_abort_suppresses_delivery() {
          invariant-violating one that aborts before the flush):\n{msg}"
     );
     // The throwing subscriber must still have actually run (and thrown) for
-    // every delivered emission — three (markPaid + the one successful
-    // bumpLedger + nothing from the aborted bumpLedger) — otherwise the
+    // every delivered emission — two (markPaid + the one successful
+    // bumpLedger, nothing from the aborted bumpLedger) — otherwise the
     // isolation proof above is vacuous (it would also pass if `commerce.
-    // audit` were simply never wired at all).
+    // audit` were simply never wired at all). #3898 (slice 7, D7): in process a faulting
+    // subscriber is run again, up to its `retries` (3 when it sets none), so each of the two
+    // deliveries runs it four times.
     let audit_ran = msg.matches("audit-received").count();
     assert_eq!(
-        audit_ran, 2,
-        "the throwing sibling subscriber must run for every delivered emission \
-         (its own throw must not stop it from starting on later deliveries either):\n{msg}"
+        audit_ran, 8,
+        "the throwing sibling subscriber must run, with its three retries, for every delivered \
+         emission (its own throw must not stop it from starting on later deliveries either):\n{msg}"
     );
 
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+// #3898 (slice 7, D7): two subscribers of one event that always fault, one with `delivery { retries: 2 }`
+// and one with none (3 retries, the Workers default). Each handler logs a line first, so the
+// output counts its runs.
+const SOURCE_RETRY_ORDER: &str = r#"context commerce.order
+
+exports transparent { Placed }
+consumes bynk { Events }
+
+event Placed = { id: String }
+
+service place {
+  on call(id: String) -> Effect[()] by Caller given Events {
+    Events.emit[Placed](Placed { id: id })
+  }
+}
+"#;
+
+const SOURCE_RETRY_SUBSCRIBERS: &str = r#"context commerce.subscribers
+
+consumes commerce.order
+consumes bynk { Logger }
+
+agent Breaker {
+  key id: String
+  store total: Cell[Int] = 0
+
+  invariant always_zero:
+    total == 0
+
+  on call trip() -> Effect[()] {
+    do total.update((n) => n + 1)
+  }
+}
+
+service OnPlacedTuned from Events(Placed) {
+  delivery { retries: 2 }
+  on event(e: Placed) -> Effect[()] given Logger {
+    let _ <- Logger.info("tuned-run")
+    let _ <- Breaker("x").trip()
+    ()
+  }
+}
+
+service OnPlacedDefault from Events(Placed) {
+  on event(e: Placed) -> Effect[()] given Logger {
+    let _ <- Logger.info("default-run")
+    let _ <- Breaker("y").trip()
+    ()
+  }
+}
+"#;
+
+const RETRY_DRIVER_TS: &str = r#"import { composeApp } from "./compose.js";
+
+const app: any = composeApp();
+await app.order.place("p1");
+console.log("ALL OK");
+"#;
+
+#[test]
+fn bundle_retries_a_faulting_subscriber_then_logs_it_dead_lettered() {
+    let Some((msg, tmp)) = run_bundle(
+        "retries",
+        &[
+            ("order.bynk", SOURCE_RETRY_ORDER),
+            ("subscribers.bynk", SOURCE_RETRY_SUBSCRIBERS),
+        ],
+        RETRY_DRIVER_TS,
+    ) else {
+        return;
+    };
+    assert_eq!(
+        msg.matches("tuned-run").count(),
+        3,
+        "`retries: 2` is one run and two retries:\n{msg}"
+    );
+    assert_eq!(
+        msg.matches("default-run").count(),
+        4,
+        "no `delivery` section is three retries, as on Workers:\n{msg}"
+    );
+    assert_eq!(
+        msg.matches("EventDelivery dead-lettered").count(),
+        2,
+        "each subscriber that kept faulting is logged as dead-lettered, once:\n{msg}"
+    );
+    assert_eq!(
+        msg.matches("EventDelivery faulted").count(),
+        7,
+        "every faulting run is logged (3 + 4):\n{msg}"
+    );
     let _ = fs::remove_dir_all(&tmp);
 }

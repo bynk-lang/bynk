@@ -214,6 +214,7 @@ mod tests {
     #[test]
     fn each_event_queue_dead_letters_to_its_own_queue() {
         let q = EventQueue {
+            delivery: QueueDelivery::default(),
             service: "OnPlaced".into(),
             event: "Placed".into(),
             queue: event_queue_name("default", "shop.ledger", "OnPlaced").unwrap(),
@@ -250,6 +251,7 @@ mod tests {
                 context: "shop.ledger".to_string(),
                 service: "OnPlaced".to_string(),
                 wants_envelope: false,
+                retries: None,
             }],
         );
         let [b] = event_producer_bindings("shop.orders", &plan.clone())

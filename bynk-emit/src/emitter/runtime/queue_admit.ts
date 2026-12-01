@@ -571,5 +571,56 @@ export async function deliverEventMessage(
   msg.ack();
 }
 
+// #3898 (slice 7, D7): `bundle` (Node, the browser) delivers an event in process, with no queue.
+// It keeps the Workers contract that does not need one: a faulting subscriber is retried up to its
+// `retries` (at once: there is nothing to wait on), then logged as dead-lettered, and an `eventId`
+// a subscriber has handled is not handled again. Nothing survives a restart (the claims are in
+// memory) and there is no dead-letter store.
+
+/** The in-process claims: one per subscriber and event, held for the life of the process. */
+const handledInProcess = new Set<string>();
+
+/** What the in-process dispatch knows about one subscription. */
+export interface InProcessRoute {
+  /** The event's name, as the body's `type` names it. */
+  readonly event: string;
+  /** The subscribing service, qualified: `<context>.<service>`. */
+  readonly subscriber: string;
+  /** The subscriber's `delivery { retries }`, or the default of 3 (Cloudflare's, as on Workers). */
+  readonly retries?: number;
+}
+
+/**
+ * Run `run`, one delivery of an event to `route`'s subscriber, as the Workers entry settles it
+ * (`deliverEventMessage`): a fault is logged and the handler run again, up to `retries` more times,
+ * and a delivery that still faults is logged as `EventDelivery dead-lettered`. A completed handler
+ * claims `eventId` for the subscriber, so a second delivery of the same emission is logged as
+ * `EventDelivery replayed` and runs nothing; a fault releases nothing because it claims nothing.
+ * Never rejects: the caller's failure isolation (ADR 0284) is a second line.
+ */
+export async function deliverInProcess(
+  route: InProcessRoute,
+  eventId: string,
+  run: () => Promise<unknown>,
+): Promise<void> {
+  const claim = `${route.subscriber}\u0000${eventId}`;
+  const fields = { event: route.event, subscriber: route.subscriber, eventId };
+  if (handledInProcess.has(claim)) {
+    console.log("EventDelivery replayed", fields);
+    return;
+  }
+  const attempts = (route.retries ?? EVENT_QUEUE_RETRIES) + 1;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      await run();
+      handledInProcess.add(claim);
+      return;
+    } catch (e) {
+      console.error("EventDelivery faulted", { ...fields, attempts: attempt }, faultText(e));
+    }
+  }
+  console.error("EventDelivery dead-lettered", { ...fields, attempts });
+}
+
 // #1653: the `__` aliases emitted code imports.
-export { admitQueueBody as __bynkQueueAdmit, deliverEventMessage as __bynkEventQueueDeliver, eventQueueRoute as __bynkEventQueueRoute, queueRoute as __bynkQueueRoute, settleUnrouted as __bynkQueueUnrouted };
+export { admitQueueBody as __bynkQueueAdmit, deliverEventMessage as __bynkEventQueueDeliver, deliverInProcess as __bynkEventDeliverInProcess, eventQueueRoute as __bynkEventQueueRoute, queueRoute as __bynkQueueRoute, settleUnrouted as __bynkQueueUnrouted };

@@ -352,3 +352,68 @@ test("a slot that holds no key, an unmarked second slot, and a name outside the 
   assert.deepEqual(queueForeignKeys({ BYNK_CALL_UNTIL_SHOP__ORDERS: String(UNTIL) }, {}, orders, () => 0)("shop.orders"), []);
   assert.deepEqual(queueForeignKeys(only2, {}, () => true, () => 0)("Shop.Orders"), []);
 });
+
+// #3898 (slice 7, D7): `bundle` delivers in process, retrying a fault and deduplicating by eventId.
+import { deliverInProcess } from "../src/queue_admit.ts";
+
+async function inProcess(
+  route: { retries?: number },
+  eventId: string,
+  run: () => Promise<unknown>,
+): Promise<{ logs: string[]; errors: string[] }> {
+  const logs: string[] = [];
+  const errors: string[] = [];
+  const log = console.log;
+  const error = console.error;
+  console.log = (...a: unknown[]) => void logs.push(String(a[0]));
+  console.error = (...a: unknown[]) => void errors.push(String(a[0]));
+  try {
+    await deliverInProcess({ event: "Placed", subscriber: "shop.ledger.OnPlaced", ...route }, eventId, run);
+  } finally {
+    console.log = log;
+    console.error = error;
+  }
+  return { logs, errors };
+}
+
+test("in process, a faulting subscriber is retried `retries` times, then dead-lettered", async () => {
+  let runs = 0;
+  const { errors } = await inProcess({ retries: 2 }, "e1", async () => {
+    runs++;
+    throw new Error("boom");
+  });
+  assert.equal(runs, 3, "one attempt and two retries");
+  assert.deepEqual(errors, ["EventDelivery faulted", "EventDelivery faulted", "EventDelivery faulted", "EventDelivery dead-lettered"]);
+});
+
+test("in process, `retries` defaults to 3 and a fault that recovers is handled once", async () => {
+  let runs = 0;
+  const { errors } = await inProcess({}, "e2", async () => {
+    runs++;
+    if (runs < 3) throw new Error("flaky");
+  });
+  assert.equal(runs, 3);
+  assert.deepEqual(errors, ["EventDelivery faulted", "EventDelivery faulted"], "recovered: no dead letter");
+  let never = 0;
+  await inProcess({}, "e3", async () => {
+    never++;
+    throw new Error("always");
+  });
+  assert.equal(never, 4, "the default is 3 retries");
+});
+
+test("in process, an eventId a subscriber has handled is not handled again", async () => {
+  let runs = 0;
+  await inProcess({ retries: 0 }, "e4", async () => void runs++);
+  const second = await inProcess({ retries: 0 }, "e4", async () => void runs++);
+  assert.equal(runs, 1);
+  assert.deepEqual(second.logs, ["EventDelivery replayed"]);
+  // A fault claims nothing, so a later delivery of it is run.
+  let flaky = 0;
+  await inProcess({ retries: 0 }, "e5", async () => {
+    flaky++;
+    throw new Error("x");
+  });
+  await inProcess({ retries: 0 }, "e5", async () => void flaky++);
+  assert.equal(flaky, 2);
+});

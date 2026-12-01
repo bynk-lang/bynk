@@ -102,9 +102,30 @@ fn events_dispatch(plan: &ComposePlan, publisher: &str) -> TsExpr {
                         ));
                     }
                     args.push(ident(format!("{sub_ns}Deps")));
-                    let delivery = call(
+                    let handler = call(
                         member(member(ident(sub_ns), sub.service.as_str()), "event"),
                         args,
+                    );
+                    // #3898 (slice 7, D7): in process there is no queue to redeliver, so the
+                    // subscriber's own `retries` run it again at once, a handled `eventId` is not
+                    // handled twice, and a delivery that keeps faulting is logged as dead-lettered.
+                    let mut route = vec![
+                        ("event".to_string(), str_lit(event)),
+                        (
+                            "subscriber".to_string(),
+                            str_lit(format!("{}.{}", sub.context, sub.service)),
+                        ),
+                    ];
+                    if let Some(retries) = sub.retries {
+                        route.push(("retries".to_string(), crate::ts_build::num_lit(retries)));
+                    }
+                    let delivery = call(
+                        ident("__bynkEventDeliverInProcess"),
+                        vec![
+                            TsExpr::object(route),
+                            member(member(ident("ev"), "envelope"), "eventId"),
+                            crate::ts_build::arrow(Vec::new(), handler),
+                        ],
                     );
                     isolated_delivery(delivery, str_lit(sub.service.as_str()))
                 })
