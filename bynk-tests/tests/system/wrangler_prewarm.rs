@@ -75,15 +75,18 @@ const PIN_WORKFLOWS: [&str; 3] = ["ci.yml", "release.yml", "release-bootstrap.ym
 
 /// The files, relative to the repository root, that print the pinned Wrangler in an install
 /// command: the goldens of `bynk doctor` and `bynk dev`'s preflight, the editor contract snapshot
-/// taken from the doctor golden, and the reference pages that print one. Every `wrangler@<v>` in
+/// taken from the doctor golden, and the reference pages that print one, and the Dev Container feature that installs it. Every `wrangler@<v>` in
 /// them is the pin.
-const PIN_PRINTERS: [&str; 6] = [
+const PIN_PRINTERS: [&str; 9] = [
     "bynk/tests/golden/dev-preflight.txt",
     "bynk/tests/golden/doctor.json",
     "bynk/tests/golden/doctor.short",
     "bynk-lsp/editor-contract.json",
     "site/src/content/docs/reference/tooling/editor-and-tooling/doctor.md",
     "site/src/content/docs/reference/tooling/bynk-cli.md",
+    "features/src/bynk/install.sh",
+    "features/src/bynk/devcontainer-feature.json",
+    "site/src/content/docs/book/introduction/install.md",
 ];
 
 fn repo_file(relative: &str) -> PathBuf {
