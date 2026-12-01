@@ -67,7 +67,7 @@ async function test_describes_a_consumed_refusal() {
     type Refusal = __ns_registry_admission.Refusal;
     const admission = (deps as any).surface?.admission;
     const r = { code: "taken", message: "x" };
-    if (!(__bynkEq(describe(r), "taken"))) { throw __bynkExpectFailure("tests/publish.bynk:9:10", 315, 337, "expect describe(r) == \"taken\"\n  expected: describe(r) == \"taken\"\n  actual:   " + __bynkShow((describe(r))) + " == " + __bynkShow(("taken"))); }
+    if (!(__bynkEq(describe(r), "taken"))) { throw __bynkExpectFailure("tests/publish.bynk:7:10", 160, 182, "expect describe(r) == \"taken\"\n  expected: describe(r) == \"taken\"\n  actual:   " + __bynkShow((describe(r))) + " == " + __bynkShow(("taken"))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -124,7 +124,7 @@ async function test_builds_one_through_the_target() {
     const { Refusal } = __ns_registry_admission;
     type Refusal = __ns_registry_admission.Refusal;
     const admission = (deps as any).surface?.admission;
-    if (!(describe(refuse("x")) === "taken")) { throw __bynkExpectFailure("tests/publish.bynk:13:10", 389, 421, "expect describe(refuse(\"x\")) == \"taken\"\n  expected: describe(refuse(\"x\")) == \"taken\"\n  actual:   " + __bynkShow((describe(refuse("x")))) + " == " + __bynkShow(("taken"))); }
+    if (!(describe(refuse("x")) === "taken")) { throw __bynkExpectFailure("tests/publish.bynk:11:10", 234, 266, "expect describe(refuse(\"x\")) == \"taken\"\n  expected: describe(refuse(\"x\")) == \"taken\"\n  actual:   " + __bynkShow((describe(refuse("x")))) + " == " + __bynkShow(("taken"))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
