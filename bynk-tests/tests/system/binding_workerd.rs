@@ -258,6 +258,20 @@ fn read_log_awaiting(path: &Path, lines: &[&str]) -> String {
     }
 }
 
+/// #4578: the scratch directory of one smoke run. It is named by the project and the process, and
+/// by a count of the runs so far, because two tests can run the same project name (`q-smoke` is
+/// in this file and in `pass_through_workerd`) in the one test process: with a name that was not
+/// unique each one deleted the other's directory, `wrangler.log` included, when it started and
+/// when it finished, and the test that lost never saw wrangler log anything.
+fn scratch_dir(project: &str) -> std::path::PathBuf {
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    std::env::temp_dir().join(format!(
+        "bynk-binding-workerd-{project}-{}-{}",
+        std::process::id(),
+        RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ))
+}
+
 /// [`run_smoke_with`] that, after `drive`, waits for the wrangler log to hold
 /// each of `awaits` before it reads the log back.
 #[allow(clippy::too_many_arguments)]
@@ -279,10 +293,7 @@ fn run_smoke_awaiting(
         return None;
     }
 
-    let tmp = std::env::temp_dir().join(format!(
-        "bynk-binding-workerd-{project}-{}",
-        std::process::id()
-    ));
+    let tmp = scratch_dir(project);
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(tmp.join(format!("proj/src/{ctx}"))).unwrap();
     fs::write(
@@ -3281,4 +3292,14 @@ fn workers_ai_stream_decodes_and_cancels_on_workerd() {
         "Ai.runStream on workerd disagrees with the contract its fake models:\n{}\n--- wrangler log ---\n{log}",
         failures.join("\n")
     );
+}
+
+/// #4578: two smokes that name the same project (`q-smoke`) must not share a scratch directory,
+/// or each deletes the other's `wrangler.log` while it runs.
+#[test]
+fn two_smokes_of_one_project_name_do_not_share_a_scratch_directory() {
+    let first = scratch_dir("q-smoke");
+    let second = scratch_dir("q-smoke");
+    assert_ne!(first, second);
+    assert_ne!(scratch_dir("q-smoke"), scratch_dir("p-smoke"));
 }
