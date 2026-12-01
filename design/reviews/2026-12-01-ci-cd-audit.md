@@ -8,11 +8,11 @@
 2. **Cost is wall-clock, not money.** The repository is public, so hosted minutes are free. By a stratified estimate `CI` used about 3,700 runner-hours in the window (63 % Linux, 26 % Windows, 11 % macOS). Runner queueing is currently small (p90 63 s on Linux, 32 s on macOS; 14 of 22,000 sampled jobs waited more than 10 minutes). The costs that remain are the length of the critical path and the human attention spent on red runs.
 3. **A merge takes three runs of the same code.** The pull request run (median 22 min on the ready set), the merge-queue run (median 9.7 min, Linux only) and the post-merge `push` run (median 25 min, all three OSes). The release then runs the suite a fourth time unless it finds a complete green `ci.yml` run on the tagged commit (§2.3).
 4. **29 % of `CI` runs end cancelled** (1,682 of 5,716). 1,098 are superseded pull request runs (about 650 runner-hours by estimate) and 580 are `push` runs that a newer push displaced (§4.2).
-5. **The merge queue is the most expensive place to fail.** 81 of 1,340 queue runs failed (6.0 %; 9.6 % in the week of 23 November). In a log sample, 27 of 34 failed queue runs were one test, `integration::e2e::positive_fixtures`, failing because two queued pull requests each changed the shared golden output (§4.1).
-6. **The release is the least reliable pipeline.** 3 of its 11 runs in the window failed and needed a person (page missing twice, a runner shortage once), and the v0.884.5 macOS leg timed out at 40 minutes on a cold cache (§4.3).
-7. **Scheduled workflows barely run.** The `*/30` sweep fired 69 times in 22 days (about 1,000 expected). Daily crons fire 7 to 13 hours late. The scheduler is the cause, not a workflow setting, and the safety nets that depend on schedules (the sweep, the nightly, the stamp batch) are weakest when needed (§4.7).
+5. **The merge queue is the most expensive place to fail.** 81 of 1,340 queue runs failed (6.0 %; 9.6 % in the week of 23 November). In a log sample of 34 failed queue runs, 27 failures were one test, `integration::e2e::positive_fixtures`, failing because two queued pull requests each changed the shared golden output (§4.1).
+6. **The release is the least reliable pipeline.** 3 of its 11 runs in the window failed and needed a person (page missing twice, a runner shortage once), and the v0.884.5 release re-ran every leg partly through two bugs in `release-test-plan.sh`, then its macOS leg timed out at 40 minutes on a cold cache (§4.3).
+7. **Scheduled workflows barely run.** The `*/30` sweep fired 69 times in 22 days (about 1,000 expected). Daily crons fire 7 to 18 hours late. The scheduler is the cause, not a workflow setting, and the safety nets that depend on schedules (the sweep, the nightly, the stamp batch) are weakest when needed (§4.7).
 8. **Failures are mostly real or mostly structural, not infrastructure.** Of the sampled failing test jobs, none showed a registry, network or runner error except one `ETARGET`. They are golden-output conflicts, ratchet/table checks, and genuine test failures (§4.5). What the API cannot show is flakes that the one automatic retry hides.
-9. **Version pins and generated files are held in step by guards, not by construction.** The Wrangler pin lives in about eight places (#4798, #4802); the release page needs a separate command run before tagging (#4805).
+9. **Version pins and generated files are held in step by guards, not by construction.** The Wrangler pin lives in 14 files (#4798, #4802); the release page needs a separate command run before tagging (#4805).
 10. **The questions the redesign must answer** are in §6, with ranked options and no decision.
 
 ## 2. Inventory
@@ -169,8 +169,8 @@ Reading: a pull request failing in three or four test jobs at once is a real def
 | CodeQL | daily | 21 | 22 | 8.8 h / 12.8 h |
 | CodeQL (emitted) | daily | 21 | 22 | 8.6 h / 13.1 h |
 | Registry canary | daily | 21 | 22 | 9.3 h / 13.1 h |
-| fuzz | daily | 21 | 22 | 8.5 h / 10.5 h (1 Dec: fired at 21:06, 17.9 h late) |
-| Stamp batch | every 3 h | 14 | about 176 | median gap 9.7 h, longest 16.1 h |
+| fuzz | daily | 21 | 22 | 8.5 h / 17.9 h (1 Dec: fired at 21:06) |
+| Stamp batch (added about 25 Nov, so about 6 days) | every 3 h | 14 | about 50 | median gap 9.7 h, longest 16.1 h |
 | CI sweep | every 30 min | 69 | about 1,056 | median gap 7.6 h, longest 14.7 h |
 | Greenfield trends, Scorecard | weekly | 2, 3 | 3, 3 | 11 to 12 h |
 
@@ -193,10 +193,10 @@ Each entry gives how often it happens, what it costs, the root cause as far as t
 | | |
 |---|---|
 | Frequency | 81 of 1,340 queue runs (6.0 %). By week: 3.2 %, 2.0 %, **9.6 %**, 3.6 % (weeks of 9, 16, 23, 30 Nov) |
-| Shape | 71 of the 80 failed queue runs failed in exactly one Linux test job, after the pull request had passed everything |
+| Shape | 71 of the 80 failed queue runs that have job data (81 failed in all) failed in exactly one Linux test job, after the pull request had passed everything |
 | Cost | About 10 minutes per failed queue run, plus a re-queue and a re-run of every entry behind it; the author must notice and push |
-| Root cause | In a log sample of 34 failed queue runs, 27 failed `integration::e2e::positive_fixtures` and 7 a generated-table check (`greenfield_status`, `fn_length_ratchet`, `module_lines_ratchet`). The fixture failure is a shared golden file (for example `bynk-cloudflare.ts` expected output) that one pull request changed while another added a fixture generated from the old output. Git sees no conflict, so only the stacked tree fails. The ratchet checks have the same shape: shared generated state that two pull requests each move |
-| Confidence | High for the mechanism (logs read); the 27 and 7 counts are from a sample of 34 of 73 |
+| Root cause | In a log sample of 34 failed queue runs (35 failures: one run failed two kinds), 27 were `integration::e2e::positive_fixtures`, 7 a generated-table check (`greenfield_status`, `fn_length_ratchet`, `module_lines_ratchet`). The fixture failure is a shared golden file (for example `bynk-cloudflare.ts` expected output) that one pull request changed while another added a fixture generated from the old output. Git sees no conflict, so only the stacked tree fails. The ratchet checks have the same shape: shared generated state that two pull requests each move |
+| Confidence | High for the mechanism (logs read); the 27 and 7 counts are from a sample of 34 of the 73 queue runs that failed in a test job |
 | Related | #4765 merged at a head other than the one intended, and disarming auto-merge does not dequeue a pull request; a push to a queued branch is rejected. These come from the coordinator's report and from this lane's own experience on #4765, #4767; not measured here |
 
 ### 4.2 Cancelled and superseded runs
@@ -226,11 +226,14 @@ Frequency in the window: 3 of the 11 release runs failed and needed a person. Tw
 
 Root causes visible in the record:
 
-- **The release re-runs the suite.** The plan reuses `ci.yml` results only when a complete green run for the exact commit exists. The queue run covers Linux only and the `push` run covers the rest, so a tag cut within minutes of a merge usually finds the push run unfinished, and everything re-runs. The saving is real when the plan works (seven releases ran in 1 to 47 min) and absent when it does not.
+- **The release re-runs the suite.** The plan reuses `ci.yml` results only when a complete green run for the exact commit exists. The queue run covers Linux only and the `push` run covers the rest. For v0.884.5 two things in `release-test-plan.sh` each defeated the reuse (checked against the script and the API):
+  1. **The queue-run fallback never matches.** `job_state` asks for `event=merge_group&branch=main`, but a queue run's `head_branch` is `gh-readonly-queue/main/pr-…`. For the tagged SHA the query with `branch=main` returns 0 runs; without it, 1 (the queue run, green). The documented fallback from the push run to the queue run is therefore dead code. A test that stubs `gh` and ignores `branch` would not see it.
+  2. **A job still running counts as failed.** A push-run job with a null conclusion is reported as `ran`, and `ran` stops the search before the queue run is consulted. The tag was cut 1 min after the push run started.
+  Both are filed as #4807. Either alone sends the plan to "every leg runs"; together they make that the usual result for a tag cut soon after a merge. The saving is real when the plan works (seven releases ran in 1 to 47 min) and absent when it does not.
 - **The macOS release leg is cold.** `release.yml` runs it on `macos-15-intel` with a default-key `rust-cache` on a tag ref, while `ci.yml` saves its macOS caches from `macos-latest` on `main`. A cache is restorable only from its own ref and `main`; whether the runner architecture is in the key I have not established, but the log shows a miss. The 40-minute timeout is a function of that miss: compile 16.5 min plus a 21-minute test phase did not fit.
 - **The release page is a manual step before tagging**, enforced by `verify` only after the tag exists, so the failure costs a tag.
 
-Confidence: high for the v0.884.5 timeline (logs read); medium for the cache-key explanation.
+Confidence: high for the v0.884.5 timeline and for both plan-script causes (script read, API queried); medium for the cache-key explanation.
 
 ### 4.4 Flakes fixed one at a time
 
@@ -243,7 +246,7 @@ Confidence: high for the v0.884.5 timeline (logs read); medium for the cache-key
 | #4797 | Five more helpers with the same collision pattern |
 | #4578 | Still open: `stream_request_body`, port 28911 |
 
-Frequency: seven flake classes found in about three weeks. Cost: each needed an investigation, a pull request and review. The pipeline's own view is thin: nextest retries once (`retries.count = 1`), so a test that fails then passes is `FLAKY` in the log and the run is green. The JUnit artefact is uploaded but I did not read it. **The count of retried tests in green runs is the missing number**, and the cheapest way to size the flake problem.
+Frequency: five flake classes found in about three weeks (#4797 repeats #4794's pattern), with #4578 still open. Cost: each needed an investigation, a pull request and review. The pipeline's own view is thin: nextest retries once (`retries.count = 1`), so a test that fails then passes is `FLAKY` in the log and the run is green. The JUnit artefact is uploaded but I did not read it. **The count of retried tests in green runs is the missing number**, and the cheapest way to size the flake problem.
 
 In the failing-test sample, workerd and system-tier tests were the named failure in 8 of 78 failed runs, and `bynk-fmt::comment_slots` shards, `accepted_contracts_behaviour`, `cross_context_caller` and `events_*` bundle tests recurred on pull requests; most were multi-job failures (real defects). One `ETARGET` (the Wrangler 4.170.0 registry inconsistency) was the only infrastructure error found in 78 failed test jobs.
 
@@ -272,8 +275,8 @@ Frequency is modest per gate, but each blocks an unrelated pull request until so
 
 | | |
 |---|---|
-| Frequency | Sub-hourly and 3-hourly crons run at 7 to 8 % of the expected rate; daily crons run daily but 7 to 13 hours late (§3.6). "Nothing has run since 06:37 UTC on 1 December" holds for the sweep and the stamp batch; `fuzz` did run at 21:06 UTC, 17.9 hours after its 03:14 cron |
-| Why (what the record rules out) | The workflows are `active` (`ci-sweep.yml` last updated 9 November). The repository is active (`pushed_at` today), so GitHub's 60-day inactivity rule does not apply. Only two commits touch `cron:` text in the window (#4330, which added the stamp batch, and #4224); no existing expression was changed. Delays are uniform across unrelated workflows (all daily crons 7 to 13 h late), which points at the scheduler, not at any one workflow |
+| Frequency | The `*/30` sweep runs at about 7 % of the expected rate and the 3-hourly stamp batch at about 28 %; daily crons run daily but 7 to 18 hours late (§3.6). "Nothing has run since 06:37 UTC on 1 December" holds for the sweep and the stamp batch; `fuzz` did run at 21:06 UTC, 17.9 hours after its 03:14 cron |
+| Why (what the record rules out) | The workflows are `active` (`ci-sweep.yml` last updated 9 November). The repository is active (`pushed_at` today), so GitHub's 60-day inactivity rule does not apply. Only two commits touch `cron:` text in the window (#4330, which added the stamp batch, and #4224); no existing expression was changed. Delays are uniform across unrelated workflows (all daily crons 7 to 18 h late; `fuzz`'s run on 1 December is the extreme), which points at the scheduler, not at any one workflow |
 | Probable cause | GitHub's scheduled-event delays and drops under load, which are worst for frequent crons. I could not confirm this from the REST API and have no access to the status history or the organisation's Actions settings |
 | Consequences | The nightly (the only full three-OS `ci` profile run apart from release tags) arrives about nine hours late and failed 8 of 21 times. `ci-sweep`, the safety net for dropped pull request events, is itself schedule-driven, so it is least reliable when GitHub is loaded. The stamp batch cadence (every 3 h) is really 9 to 16 h. `ci.yml` and `stamp-batch.yml` are written as if cron fired on time |
 | Confidence | High for the numbers, medium for the cause |
@@ -283,9 +286,9 @@ Frequency is modest per gate, but each blocks an unrelated pull request until so
 | | |
 |---|---|
 | Frequency | One incident (`npm error code ETARGET` for `wrangler@4.170.0`, 1 December) |
-| Cost | The fix needed two pull requests (#4798, #4802), touched about 25 files, and added a guard (`the_wrangler_pin_is_one_exact_version_everywhere`) that holds the version in about a dozen files: `package.json`, `pins.rs`, four workflow lines, the doctor and preflight goldens, `editor-contract.json`, two docs pages, the Dev Container script and its version. A bump is Dependabot plus one manual `BYNK_BLESS=1` command, and every Dependabot bump is red until someone runs it |
+| Cost | The fix needed two pull requests (#4798, #4802), touched about 25 files, and added a guard (`the_wrangler_pin_is_one_exact_version_everywhere`) that holds the version in 14 files: `package.json`, `pins.rs`, four workflow lines, the doctor and preflight goldens, `editor-contract.json`, two docs pages, the Dev Container script and its version. A bump is Dependabot plus one manual `BYNK_BLESS=1` command, and every Dependabot bump is red until someone runs it |
 | Root cause | The version is a fact the product, the harness, CI and the installers all need, and each file is a literal copy |
-| Still floating | `registry-canary.yml` (on purpose), the docs deploy's own `wrangler@4.112.0`, other tool pins held by `install-tool.sh`, `install-binaryen.sh` and `devcontainer-feature-prefetch.sh` |
+| Outside the guard | `registry-canary.yml` (floats on purpose), the docs deploy's own pinned `wrangler@4.112.0`, other tool pins held by `install-tool.sh`, `install-binaryen.sh` and `devcontainer-feature-prefetch.sh` |
 
 ### 4.9 Cold caches and slow OS legs
 
@@ -301,7 +304,7 @@ The suite is 7,656 tests in 182 binaries, one process per test, run as two tiers
 
 ## 5. Observations that cut across the catalogue
 
-1. **The gates are in the wrong order for the commonest failure.** Every queue failure sampled is integration state (goldens, ratchets), which no pull request stage can see, so the queue cannot be made cheaper by moving jobs around; the number of entries stacked together decides the cost.
+1. **Most queue failures are integration state, which no earlier stage can see.** 34 of the 35 sampled queue failures were shared goldens or ratchets (one was another test), so moving jobs between stages will not make the queue cheaper; the number of entries stacked together decides the cost.
 2. **Much of the machinery exists to compensate for a platform property.** The sweep exists because events are dropped, `run-unless-sibling-fails.sh` because one job cannot be cancelled, the authenticated downloaders because anonymous downloads 504, the Playwright cache because a mirror was slow. Each is sensible and each adds a moving part with its own tests.
 3. **State that must agree is held by guards, not derived.** Pins (Wrangler, binaryen, wasm-bindgen, nextest), the release page, the stamp, the generated goldens and tables. Each guard turns drift into a red run on someone else's pull request.
 4. **There is no measure of flakiness or of time-to-merge in the pipeline.** I could not get either from the API cheaply. `ci.yml` quotes "median 36 min to land" for 7 to 9 November, so someone measured it once.
@@ -328,14 +331,14 @@ Decisions are the maintainer's. Options are ordered by how much evidence above s
 
 | # | Option | Addresses | Evidence | Trade-off |
 |---|---|---|---|---|
-| 1 | Make shared goldens and ratchets mergeable: regenerate them in the queue (or a bot commit) instead of failing, or move them out of per-PR comparison | §4.1 (the largest single cause of queue failure) | 27 of 34 sampled queue failures | Needs a rule for who may regenerate and a way to see the change; hides real golden regressions if done carelessly |
-| 2 | Release uses the queue's or the push run's artefacts and results by commit, and waits for a pending push run instead of re-testing | §4.3, §3.7 | Plan fell back to "every leg" on v0.884.5; legs are 25 to 40 min | Needs an artefact store or a trusted result record; couples release latency to the push run |
+| 1 | Make shared goldens and ratchets mergeable: regenerate them in the queue (or a bot commit) instead of failing, or move them out of per-PR comparison | §4.1 (the largest single cause of queue failure) | 27 of 35 sampled queue failures | Needs a rule for who may regenerate and a way to see the change; hides real golden regressions if done carelessly |
+| 2 | First, fix `release-test-plan.sh` (#4807: drop `branch=main` for the queue lookup; treat an unfinished job as "wait", not "failed"). Then let the release use the queue's or the push run's artefacts and results by commit, and wait for a pending push run instead of re-testing | §4.3, §3.7 | Plan fell back to "every leg" on v0.884.5; legs are 25 to 40 min | Needs an artefact store or a trusted result record; couples release latency to the push run |
 | 3 | Move the release page into the tag path (a pre-tag check, or generate it in `verify`) and make the release resumable per leg | §4.3 | 2 of 3 failed releases; #4805 | Generated files committed after the tag need a plan for the tagged commit |
 | 4 | Stop depending on `schedule` for correctness: trigger the sweep, the nightly and the stamp on merge or on a self-owned timer, and add an out-of-band alert that fires when no run arrives | §4.7, §4.6 | 69 of about 1,056 sweep runs; 9-hour daily lag | A self-owned timer is another service; merge-triggered stamping returns the per-merge rebuild cost the batch removed |
 | 5 | Cap the stack depth of the merge queue or batch by changed area | §4.1, §4.2 | Failure rate rose to 9.6 % in the busiest week | Lengthens time to merge when the queue is busy |
 | 6 | Give stuck stamp pull requests an owner and a repair path (close and restamp automatically after the stale threshold) | §4.6 | 3 of 12 stamp pull requests; 76 h stall | Automation that closes a pull request needs a safe-failure story |
-| 7 | Derive pins from one file and generate the rest (workflow lines, hint strings, goldens), or make the product read its pin from the manifest | §4.8 | Nine copies guarded by a test | Build-time reads of a file outside the crate, or generated sources checked in |
-| 8 | Count `FLAKY` retries and surface them (a summary line or a trend) before choosing a flake policy | §4.4 | Retry hides the data; seven classes found by hand | Needs JUnit parsing; the number may be uncomfortable |
+| 7 | Derive pins from one file and generate the rest (workflow lines, hint strings, goldens), or make the product read its pin from the manifest | §4.8 | 14 files guarded by a test | Build-time reads of a file outside the crate, or generated sources checked in |
+| 8 | Count `FLAKY` retries and surface them (a summary line or a trend) before choosing a flake policy | §4.4 | Retry hides the data; five classes found by hand | Needs JUnit parsing; the number may be uncomfortable |
 | 9 | Review non-required workflows for cadence and overlap (three macOS runs of overlapping tests, two docs deploys per merge, per-commit CodeQL) | §4.10 | 25 % and 9 % of all runs | Lower coverage latency; saves runner pool more than time |
 | 10 | Warm the macOS (and Windows) caches for the release ref, or build them on the release's own runner image in `ci.yml` | §4.9, §4.3 | Cold 16.5-minute compile | Cache budget (10 GB cap) and a second macOS leg |
 
@@ -343,11 +346,11 @@ Decisions are the maintainer's. Options are ordered by how much evidence above s
 
 **Queue and attempts.** `CI` runs with `run_attempt > 1`: 50 of 5,716; `Release`: 2 of 11. Draft-stage `CI green` failures are by design.
 
-**Failing test jobs in the log sample (78 jobs, 69 with a named final failing test).** By event, grouped:
+**Failing test jobs in the log sample (78 runs with output, 69 jobs with a named final failing test).** By event, grouped:
 
 | Event | Ratchet or generated table | `positive_fixtures` | Workerd or system | Other unit or integration |
 |---|---|---|---|---|
-| merge_group (34 runs) | 7 | 27 | 0 | 1 |
+| merge_group (34 runs; one run failed two kinds) | 7 | 27 | 0 | 1 |
 | pull_request (35 runs) | 15 | 6 | 6 | 9 |
 | push (9 runs) | 1 | 0 | 2 | 0 |
 
@@ -376,7 +379,7 @@ Infrastructure errors in those logs (ETARGET, ECONNRESET, ETIMEDOUT, DNS, HTTP 5
 
 - **Window.** Runs created 10 November to 1 December 2026 (UTC), 22.9 days. Fetched through `gh api repos/bynk-lang/bynk/actions/runs?created=<from>..<to>` in daily windows, split to 4-hour windows where a day exceeded the API's 1,000-result cap. 16,276 runs.
 - **Jobs.** `actions/runs/{id}/jobs?filter=all` for 1,050 runs: every failed `CI` run (310), every re-run `CI` run, random samples of 150 successful pull request runs, 150 queue, 100 push, 60 cancelled pull request and 40 cancelled push runs, every run of Release, Stamp batch, Registry canary, fuzz, CodeQL (emitted) and Dev Container publish, and samples of `macOS tsc` and others. Runner-hour totals weight each stratum (event and conclusion) by its population; they are estimates. Job failure rates from the sample are biased towards failure and are not quoted as rates.
-- **Logs.** `actions/jobs/{id}/logs` for the failing test jobs of 79 failed `CI` runs (35 pull request, 35 queue, 9 push), after stripping colour codes, matching nextest's final-try failure lines and a list of infrastructure error strings.
+- **Logs.** `actions/jobs/{id}/logs` for the failing test jobs of 79 failed `CI` runs (35 pull request, 35 queue, 9 push; 78 produced a matching line), after stripping colour codes, matching nextest's final-try failure lines and a list of infrastructure error strings.
 - **Durations.** `run_started_at` to `updated_at` for runs; `started_at` to `completed_at` for jobs. Queue time is `created_at` to `started_at`. The scheduled-run delay is against the cron expression's time on the creation day.
 - **Limits.** Runs with an `in_progress` conclusion are counted as other. Cancelled runs left pending for days inflate cancelled-run wall-clock hours, so those are not used for cost. The REST rate limit was not a constraint (about 2,000 requests of 15,000).
 - **Caveat on causes.** A cause marked "high" was read in a log or a record; "medium" is an inference from several records; the scheduler explanation is a hypothesis I could not test from here.
