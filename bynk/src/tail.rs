@@ -310,21 +310,117 @@ fn message_text(value: &serde_json::Value) -> String {
     }
 }
 
+/// #4781: `wrangler tail --format json` writes each message with `JSON.stringify(data, null, 4)`:
+/// one value across many lines, not one per line. This reads a stream of concatenated JSON values,
+/// pretty-printed or compact, from chunks of any size: a value split across reads waits for the
+/// rest of it, and what cannot be parsed is returned as a message, never dropped silently.
+#[derive(Debug, Default)]
+struct TailStream {
+    buf: Vec<u8>,
+    /// Skipping unreadable output until a value parses again, so one bad run is one report.
+    skipping: bool,
+}
+
+impl TailStream {
+    /// Feed `chunk`; every value now complete, or the report of output that is not JSON.
+    fn push(&mut self, chunk: &[u8]) -> Vec<Result<serde_json::Value, String>> {
+        self.buf.extend_from_slice(chunk);
+        let mut out = Vec::new();
+        loop {
+            if self.skipping && !self.resync() {
+                return out;
+            }
+            let start = self
+                .buf
+                .iter()
+                .position(|b| !b.is_ascii_whitespace())
+                .unwrap_or(self.buf.len());
+            self.buf.drain(..start);
+            if self.buf.is_empty() {
+                return out;
+            }
+            let mut values =
+                serde_json::Deserializer::from_slice(&self.buf).into_iter::<serde_json::Value>();
+            match values.next() {
+                Some(Ok(value)) => {
+                    let used = values.byte_offset();
+                    self.buf.drain(..used);
+                    self.skipping = false;
+                    out.push(Ok(value));
+                }
+                // The rest of the value has not arrived.
+                Some(Err(e)) if e.is_eof() => return out,
+                Some(Err(e)) => {
+                    // Drop the line it failed on; `resync` then finds where the next message
+                    // starts, so the rest of a broken pretty-printed message is not read as
+                    // values of its own.
+                    let end = self
+                        .buf
+                        .iter()
+                        .position(|b| *b == b'\n')
+                        .map_or(self.buf.len(), |at| at + 1);
+                    let skipped: Vec<u8> = self.buf.drain(..end).collect();
+                    if !self.skipping {
+                        out.push(Err(format!("{e}, skipping `{}`", shown(&skipped))));
+                    }
+                    self.skipping = true;
+                }
+                None => return out,
+            }
+        }
+    }
+
+    /// While skipping: drop everything before the next line that starts with `{` (where wrangler
+    /// starts a message, pretty-printed or compact). `false` when there is none yet, keeping only
+    /// the last, unfinished line, which may be that start.
+    fn resync(&mut self) -> bool {
+        let at = (0..self.buf.len())
+            .find(|&i| self.buf[i] == b'{' && (i == 0 || self.buf[i - 1] == b'\n'));
+        match at {
+            Some(i) => {
+                self.buf.drain(..i);
+                true
+            }
+            None => {
+                let keep = self
+                    .buf
+                    .iter()
+                    .rposition(|b| *b == b'\n')
+                    .map_or(0, |i| i + 1);
+                self.buf.drain(..keep);
+                false
+            }
+        }
+    }
+
+    /// The input ended: what is left is a value that never completed, as a report, or `None`.
+    fn finish(self) -> Option<String> {
+        let left = shown(&self.buf);
+        (!left.is_empty()).then(|| format!("the output ended inside a value, dropping `{left}`"))
+    }
+}
+
+/// `bytes` as one trimmed line of at most 80 characters, for a report.
+fn shown(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .trim()
+        .chars()
+        .take(80)
+        .collect()
+}
+
 fn parse_tail_json(
-    line: &str,
+    raw: &serde_json::Value,
     worker: &str,
     fallback_context: &str,
     rewriter: &Rewriter,
     routes: &RouteShapes,
 ) -> Vec<TailEvent> {
-    let Ok(raw) = serde_json::from_str::<serde_json::Value>(line) else {
-        return Vec::new();
-    };
     let outcome = raw
         .get("outcome")
         .and_then(|v| v.as_str())
         .map(str::to_string);
-    let (method, route, status) = request_parts(&raw, routes);
+    let (method, route, status) = request_parts(raw, routes);
     let mut events = Vec::new();
 
     if let Some(logs) = raw.get("logs").and_then(|v| v.as_array()) {
@@ -488,20 +584,32 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
         pumps.push(std::thread::spawn(move || {
             use std::io::Write;
             if format == TailFormat::Json {
-                use std::io::BufRead;
+                use std::io::Read;
                 let mut reader = std::io::BufReader::new(out);
-                let mut line = String::new();
+                let mut stream = TailStream::default();
+                let mut chunk = [0u8; 8192];
                 loop {
-                    line.clear();
-                    match reader.read_line(&mut line) {
+                    let read = match reader.read(&mut chunk) {
                         Ok(0) | Err(_) => break,
-                        Ok(_) => {}
+                        Ok(read) => read,
+                    };
+                    for item in stream.push(&chunk[..read]) {
+                        match item {
+                            Ok(raw) => {
+                                for event in parse_tail_json(&raw, &w, &ctx, &rw, &routes) {
+                                    let mut out = std::io::stdout().lock();
+                                    let _ = writeln!(out, "{}", tail_event_line(&event));
+                                    let _ = out.flush();
+                                }
+                            }
+                            Err(why) => {
+                                emsg!("bynk: warning: unreadable `wrangler tail` output: {why}");
+                            }
+                        }
                     }
-                    for event in parse_tail_json(line.trim(), &w, &ctx, &rw, &routes) {
-                        let mut out = std::io::stdout().lock();
-                        let _ = writeln!(out, "{}", tail_event_line(&event));
-                        let _ = out.flush();
-                    }
+                }
+                if let Some(why) = stream.finish() {
+                    emsg!("bynk: warning: unreadable `wrangler tail` output: {why}");
                 }
             } else {
                 forward_lines(out, &w, &rw, &cl, |line, _| {
@@ -615,7 +723,8 @@ mod tests {
         assert_eq!(passthrough_values(&args, "--method"), ["POST"]);
     }
 
-    /// `fixtures/wrangler_tail.jsonl`: `wrangler tail --format json` lines, one per tail message.
+    /// `fixtures/wrangler_tail.jsonl`: `wrangler tail --format json` messages, compact and one per
+    /// line (the pretty-printed form wrangler writes is `WRANGLER_TAIL_PRETTY`).
     /// There is no live capture; the shapes come from (#3788):
     /// - `@cloudflare/workers-types` 5.20261129.1, `TraceItem` (`outcome`, `eventTimestamp`,
     ///   `scriptName`, `logs: TraceLog[]` with `level` and an array `message`,
@@ -627,6 +736,91 @@ mod tests {
     ///   `exceptions[].name/message/stack`; the tail-info message `{type: "overload", message}`;
     ///   `outcome` values `ok`, `exception`, `exceededCpu`, `unknown` (`prettifyOutcome`).
     const WRANGLER_TAIL: &str = include_str!("fixtures/wrangler_tail.jsonl");
+
+    /// Every value of `bytes` read through [`TailStream`] in one push, panicking on a report.
+    fn stream_values(bytes: &[u8]) -> Vec<serde_json::Value> {
+        TailStream::default()
+            .push(bytes)
+            .into_iter()
+            .map(|item| item.expect("the fixture is JSON"))
+            .collect()
+    }
+
+    /// `fixtures/wrangler_tail_pretty.json`: the same messages as `wrangler_tail.jsonl`, written the
+    /// way wrangler 4.169.1 writes them: its `logger.json` is
+    /// `console.log(JSON.stringify(data, null, 4))` (`jsonPrintLogs` passes each message to it),
+    /// so each message spans many lines. The Scratch run of #4775 saw 604 lines for 4 requests.
+    const WRANGLER_TAIL_PRETTY: &str = include_str!("fixtures/wrangler_tail_pretty.json");
+
+    #[test]
+    fn pretty_printed_and_compact_messages_are_the_same_values() {
+        let compact = stream_values(WRANGLER_TAIL.as_bytes());
+        let pretty = stream_values(WRANGLER_TAIL_PRETTY.as_bytes());
+        assert!(
+            WRANGLER_TAIL_PRETTY.lines().count() > 10 * compact.len(),
+            "it spans lines"
+        );
+        assert_eq!(compact, pretty);
+        assert!(compact.len() >= 5);
+    }
+
+    /// A value split across reads waits for the rest of it, wherever the split falls.
+    #[test]
+    fn a_message_split_across_reads_is_read_once_it_is_whole() {
+        let whole = stream_values(WRANGLER_TAIL_PRETTY.as_bytes());
+        let bytes = WRANGLER_TAIL_PRETTY.as_bytes();
+        for chunk in [1usize, 2, 3, 7, 64, 1000] {
+            let mut stream = TailStream::default();
+            let mut seen = Vec::new();
+            for piece in bytes.chunks(chunk) {
+                for item in stream.push(piece) {
+                    seen.push(item.expect("no report for a clean stream"));
+                }
+            }
+            assert_eq!(seen, whole, "chunks of {chunk} bytes");
+        }
+    }
+
+    /// Output that is not JSON is reported (once for a run of it), and reading resumes at the
+    /// next message.
+    #[test]
+    fn unreadable_output_is_reported_and_reading_resumes() {
+        let mut stream = TailStream::default();
+        let mixed = format!("Tail is starting up\nstill not json\n{WRANGLER_TAIL_PRETTY}");
+        let items = stream.push(mixed.as_bytes());
+        let reports: Vec<&String> = items.iter().filter_map(|i| i.as_ref().err()).collect();
+        assert_eq!(reports.len(), 1, "one report for the run: {reports:?}");
+        assert!(reports[0].contains("Tail is starting up"), "{reports:?}");
+        let values = items.iter().filter(|i| i.is_ok()).count();
+        assert_eq!(values, stream_values(WRANGLER_TAIL.as_bytes()).len());
+        // A message cut off mid-value is not a report yet: it is waiting for the rest.
+        let mut waiting = TailStream::default();
+        assert!(waiting.push(br#"{"outcome":"ok","logs":["#).is_empty());
+        // But if the output ends there, it is reported rather than dropped.
+        let why = waiting
+            .finish()
+            .expect("a value that never completed is reported");
+        assert!(why.contains(r#"{"outcome":"ok""#), "{why}");
+        assert_eq!(
+            TailStream::default().finish(),
+            None,
+            "a clean end reports nothing"
+        );
+    }
+
+    /// An error inside a pretty-printed message skips the whole message: one report, and none of
+    /// its remaining lines are read as values; the next message still parses.
+    #[test]
+    fn a_broken_pretty_message_is_skipped_whole_and_reported_once() {
+        let bad = "{\n    \"outcome\": oops,\n    \"logs\": [\n        {\"message\": [\"x\"]}\n    ]\n}\n";
+        let mut stream = TailStream::default();
+        let mut items = stream.push(bad.as_bytes());
+        items.extend(stream.push(WRANGLER_TAIL_PRETTY.as_bytes()));
+        let reports = items.iter().filter(|i| i.is_err()).count();
+        assert_eq!(reports, 1, "{items:?}");
+        let values: Vec<_> = items.into_iter().filter_map(Result::ok).collect();
+        assert_eq!(values, stream_values(WRANGLER_TAIL_PRETTY.as_bytes()));
+    }
 
     fn scratch(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("bynk-tail-{name}-{}", std::process::id()));
@@ -654,9 +848,9 @@ mod tests {
         )
         .unwrap();
         let rewriter = Rewriter::new(dir);
-        WRANGLER_TAIL
-            .lines()
-            .map(|line| parse_tail_json(line, "shop-orders", context, &rewriter, &shapes()))
+        stream_values(WRANGLER_TAIL.as_bytes())
+            .iter()
+            .map(|raw| parse_tail_json(raw, "shop-orders", context, &rewriter, &shapes()))
             .collect()
     }
 

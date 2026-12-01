@@ -627,7 +627,10 @@ Under `--format json`, stdout contains only one JSON object per line. A
 carries the worker, context, outcome, request method, route and status, level,
 and text. An `exception` event carries the same request metadata plus the
 exception name, message and `.bynk`-mapped frames. Consumers should ignore
-unknown events and fields.
+unknown events and fields. `bynk tail` reads Wrangler's output as a stream of JSON
+values, whether each message is pretty-printed over many lines (as Wrangler writes
+it) or compact, and output it cannot read is reported on stderr as a warning,
+never dropped without a word.
 
 Nothing from the request's headers or body is read. The `route` is the
 **declared route** the request's path matches (`/orders/:id`, `/files/*key`),
