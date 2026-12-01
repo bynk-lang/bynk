@@ -119,6 +119,17 @@ const CODE_OPEN: &[&str] = &[
     "<script type=\"speculationrules\">",
     "<script src=\"a.js\">",
     "<script type=\"text/plain\">",
+    // #4787: a `type` written with character references, which a browser decodes.
+    "<script type=\"text/&#106;avascript\">",
+    "<script type=\"&#x6D;odule\">",
+    "<SCRIPT TYPE='application/&#x6A;avascript'>",
+    "<script type=\"text/javascript&#59; charset=utf-8\">",
+    "<script type=\"&#32;text/javascript&#9;\">",
+    "<script type=\"&#105;mportmap\">",
+    "<script type=\"application/&#106;son\">",
+    "<script type=\"text/&#112;lain\">",
+    "<script type=\"speculation&#114;ules\">",
+    "<script type=\"text/&#106;avascript\" src=\"a.js\">",
     "<style>",
     "<STYLE>",
     "<style media=\"print\">",
@@ -636,6 +647,28 @@ fn the_inline_code_property_bites() {
 fn mixed_html_and_foreign_inline_code_agrees_with_a_browser() {
     for text in MIXED {
         assert_eq!(html_oracle::check(text), Ok(true), "{text}");
+    }
+}
+
+/// #4787: a script whose `type` is written with character references is the script a browser reads: the
+/// hashed set is the set of inline scripts the browser runs, and the listing finds the speculation rules.
+#[test]
+fn an_encoded_script_type_agrees_with_a_browser() {
+    for text in [
+        "<script type=\"text/&#106;avascript\">run()</script>",
+        "<script type=\"&#x6D;odule\">run()</script>",
+        "<SCRIPT TYPE='application/&#x6A;avascript'>run()</SCRIPT>",
+        "<script type=\"text/javascript&#59; charset=utf-8\">run()</script>",
+        "<script type=\"&#32;text/javascript&#9;\">run()</script>",
+        "<script type=\"&#105;mportmap\">{}</script>",
+        "<script type=\"application/&#106;son\">{}</script>",
+        "<script type=\"text/&#112;lain\">not code</script>",
+        "<script type=\"speculation&#114;ules\">{}</script>",
+        "<script type=\"text/&#106;avascript\" src=\"a.js\"></script>",
+        "<svg><script type=\"text/&#106;avascript\">run()</script></svg>",
+    ] {
+        assert_eq!(html_oracle::check(text), Ok(true), "{text}");
+        assert_eq!(html_oracle::check_fragment(text), Ok(true), "{text}");
     }
 }
 
