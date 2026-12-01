@@ -46,6 +46,41 @@ pub const DELIVERY_FIELDS: &[(&str, &str)] = &[
     ),
 ];
 
+/// #3898 (slice 7, D5): what the `delivery` keyword hovers as on a `from Events` service.
+const EVENTS_SECTION_DOC: &str = "```bynk\ndelivery { retries, retryDelay, batchSize, batchWait, concurrency }\n```\n\nThe subscriber's delivery policy, written into its event queue's `[[queues.consumers]]` in `wrangler.toml`. Every key is optional. There is no `deadLetter`: every event queue has a dead-letter queue of its own, which Bynk creates and names (`bynk.event.delivery_dead_letter`). On `bundle` the same section sets how many times a faulting subscriber is run again, in process.";
+
+/// What a key hovers as on a `from Events` service, where it differs from a queue consumer's.
+fn events_key_doc(key: &str) -> Option<&'static str> {
+    match key {
+        "retries" => Some(
+            "how many times a faulting subscriber is run again before its event is dead-lettered: an `Int` from 0 to 100. The default is 3 (Cloudflare's `max_retries`). On `bundle` the retries run in process, at once.",
+        ),
+        "retryDelay" => Some(
+            "the base of the wait before a faulted event is redelivered: a `Duration` of whole seconds, at most 24 hours. The subscriber waits `retryDelay` times the number of attempts. Bynk's default is 10 seconds.",
+        ),
+        _ => None,
+    }
+}
+
+/// Whether the `delivery` section at `offset` (inside its braces, or on its keyword) belongs to a
+/// `from Events` service.
+pub fn delivery_on_events_service(text: &str, offset: usize) -> bool {
+    let Some(mut open) = innermost_open_brace(text, offset) else {
+        return false;
+    };
+    if word_before_brace(text, open) == "delivery" {
+        let Some(outer) = innermost_open_brace(text, open) else {
+            return false;
+        };
+        open = outer;
+    }
+    let before = text.get(..open).unwrap_or("");
+    before
+        .rfind("service ")
+        .and_then(|at| before.get(at..))
+        .is_some_and(|header| header.contains("from Events"))
+}
+
 /// What the `delivery` keyword hovers as.
 const SECTION_DOC: &str = "```bynk\ndelivery { retries, retryDelay, deadLetter, batchSize, batchWait, concurrency }\n```\n\nThe consumer's delivery policy, written into its `[[queues.consumers]]` in `wrangler.toml`. Every key is optional and an omitted key keeps Cloudflare's default. Without a `deadLetter` (or `deadLetter: None`) a message that reaches the retry limit is deleted.";
 
@@ -67,6 +102,7 @@ pub fn in_delivery_field_position(text: &str, offset: usize) -> bool {
 
 /// The keys the `delivery { … }` block around `offset` has not written yet.
 pub fn unwritten_keys(text: &str, offset: usize) -> Vec<(&'static str, &'static str)> {
+    let events = delivery_on_events_service(text, offset);
     let Some(open) = innermost_open_brace(text, offset) else {
         return DELIVERY_FIELDS.to_vec();
     };
@@ -78,10 +114,19 @@ pub fn unwritten_keys(text: &str, offset: usize) -> Vec<(&'static str, &'static 
     DELIVERY_FIELDS
         .iter()
         .copied()
+        .filter(|(name, _)| !(events && *name == "deadLetter"))
         .filter(|(name, _)| {
             !block
                 .split([',', '\n'])
                 .any(|part| part.trim_start().starts_with(&format!("{name}:")))
+        })
+        .map(|(name, doc)| {
+            let doc = if events {
+                events_key_doc(name).unwrap_or(doc)
+            } else {
+                doc
+            };
+            (name, doc)
         })
         .collect()
 }
@@ -116,7 +161,15 @@ pub fn describe_delivery_at(source: &str, offset: usize) -> Option<String> {
         .iter()
         .position(|t| t.span.start <= offset && offset < t.span.end)?;
     if is_section_keyword(source, &tokens, idx) {
-        return Some(SECTION_DOC.to_string());
+        let events = delivery_on_events_service(source, tokens[idx].span.start);
+        return Some(
+            if events {
+                EVENTS_SECTION_DOC
+            } else {
+                SECTION_DOC
+            }
+            .to_string(),
+        );
     }
     let name = source.get(tokens[idx].span.start..tokens[idx].span.end)?;
     if tokens[idx].kind != TokenKind::Ident
@@ -126,6 +179,17 @@ pub fn describe_delivery_at(source: &str, offset: usize) -> Option<String> {
         return None;
     }
     let (key, doc) = DELIVERY_FIELDS.iter().find(|(k, _)| *k == name)?;
+    let events = delivery_on_events_service(source, tokens[idx].span.start);
+    if events && *key == "deadLetter" {
+        return Some(
+            "```bynk\ndelivery { deadLetter: … }\n```\n\nNot accepted on an event subscriber: its event queue has a dead-letter queue of its own (`bynk.event.delivery_dead_letter`).".to_string(),
+        );
+    }
+    let doc = if events {
+        events_key_doc(key).unwrap_or(doc)
+    } else {
+        doc
+    };
     Some(format!("```bynk\ndelivery {{ {key}: … }}\n```\n\n{doc}"))
 }
 
@@ -378,6 +442,49 @@ mod tests {
         );
         // A name that is not a key of the section has no hover here.
         assert_eq!(describe_delivery_at(SRC, at("message")), None);
+    }
+
+    const EVENTS_SRC: &str = "service OnPaid from Events(Paid) {\n  delivery {\n    retries: 5,\n    retryDelay: 30.seconds,\n  }\n  on event(e: Paid) -> Effect[()] { () }\n}\n";
+
+    /// #3898 (slice 7): on a `from Events` service the section hovers as the subscriber's, the
+    /// keys keep their own defaults, and completion never offers `deadLetter`.
+    #[test]
+    fn an_events_subscribers_section_hovers_and_completes_without_dead_letter() {
+        let at = |needle: &str| EVENTS_SRC.find(needle).unwrap() + 1;
+        let section = describe_delivery_at(EVENTS_SRC, at("delivery")).unwrap();
+        assert!(
+            section.contains("event queue") && !section.contains("deadLetter, "),
+            "{section}"
+        );
+        let retries = describe_delivery_at(EVENTS_SRC, at("retries")).unwrap();
+        assert!(
+            retries.contains("default is 3") && retries.contains("`bundle`"),
+            "{retries}"
+        );
+        let delay = describe_delivery_at(EVENTS_SRC, at("retryDelay")).unwrap();
+        assert!(delay.contains("10 seconds"), "{delay}");
+        // A queue consumer's section still hovers as before.
+        assert!(
+            describe_delivery_at(SRC, SRC.find("retries").unwrap() + 1)
+                .unwrap()
+                .contains("Cloudflare's default is 3")
+        );
+
+        let text = "service s from Events(Paid) {\n  delivery {\n    retries: 5,\n    ";
+        let names: Vec<&str> = unwritten_keys(text, text.len())
+            .iter()
+            .map(|(n, _)| *n)
+            .collect();
+        assert!(
+            !names.contains(&"deadLetter") && !names.contains(&"retries") && names.len() == 4,
+            "{names:?}"
+        );
+        let queue = "service s from queue(\"q\") {\n  delivery {\n    ";
+        assert!(
+            unwritten_keys(queue, queue.len())
+                .iter()
+                .any(|(n, _)| *n == "deadLetter")
+        );
     }
 
     #[test]

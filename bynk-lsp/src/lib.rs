@@ -6152,11 +6152,25 @@ fn delivery_completions(text: &str, offset: usize, line: &str) -> Vec<Completion
             .collect();
     }
     if completion::in_service_body_item_position(text, offset, line) {
+        // #3898 (slice 7): an event subscriber's queue has a dead-letter queue of its own, so its
+        // section starts from `retries`.
+        let (detail, snippet) =
+            if bynk_ide::queue_delivery::delivery_on_events_service(text, offset) {
+                (
+                    "delivery policy for this event subscriber",
+                    "delivery {\n\tretries: $0,\n}",
+                )
+            } else {
+                (
+                    "delivery policy for this queue consumer",
+                    "delivery {\n\tdeadLetter: $0,\n}",
+                )
+            };
         return vec![CompletionItem {
             label: "delivery".to_string(),
             kind: Some(CompletionItemKind::KEYWORD),
-            detail: Some("delivery policy for this queue consumer".to_string()),
-            insert_text: Some("delivery {\n\tdeadLetter: $0,\n}".to_string()),
+            detail: Some(detail.to_string()),
+            insert_text: Some(snippet.to_string()),
             insert_text_format: Some(InsertTextFormat::SNIPPET),
             ..Default::default()
         }];
