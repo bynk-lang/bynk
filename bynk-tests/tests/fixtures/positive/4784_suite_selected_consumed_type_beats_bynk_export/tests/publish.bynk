@@ -1,0 +1,14 @@
+suite registry.store
+
+// #4784: a suite selects the consumed `Refusal`, as the context does. `bynk`'s own
+// `Refusal` is not selected, and neither wins nor is bound beside it.
+consumes registry.admission { Refusal }
+
+case "describes a consumed refusal" {
+  let r = Refusal { code: "taken", message: "x" }
+  expect describe(r) == "taken"
+}
+
+case "builds one through the target" {
+  expect describe(refuse("x")) == "taken"
+}

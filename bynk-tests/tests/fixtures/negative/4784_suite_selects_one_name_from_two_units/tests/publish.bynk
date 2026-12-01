@@ -1,0 +1,11 @@
+suite registry.store
+
+// #4784: the same name selected from `bynk` and from a consumed context is one binding twice,
+// as in a context: a checker error, not a TypeScript redeclaration.
+consumes bynk { Refusal }
+consumes registry.admission { Refusal }
+
+case "names the refusal" {
+  let r = Refusal { code: "taken", message: "x" }
+  expect r.code == "taken"
+}

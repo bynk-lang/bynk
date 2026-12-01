@@ -6668,6 +6668,7 @@ fn suite_naming_errors(
         &shadowed.0,
         &shadowed.1,
     ));
+    errors.extend(check_suite_selection_conflicts(suite, maps.0));
     errors.extend(check_unselected_suite_imports(
         suite,
         pf,
@@ -6675,6 +6676,60 @@ fn suite_naming_errors(
         maps,
         &shadowed.1,
     ));
+    errors
+}
+
+/// #4784: `bynk.consumes.name_conflict` for a suite whose own `consumes` lists select one type
+/// name from two units (`consumes bynk { Refusal }` beside `consumes registry.admission {
+/// Refusal }`), as a context's clauses are refused (ADR 0936): the two would be one binding.
+fn check_suite_selection_conflicts(
+    suite: &SuiteDecl,
+    unit_tables: &HashMap<String, UnitTable>,
+) -> Vec<CompileError> {
+    let mut first: HashMap<String, String> = HashMap::new();
+    let mut errors = Vec::new();
+    for clause in &suite.consumes {
+        let target = clause.target.joined();
+        let Some(items) = &clause.selected else {
+            continue;
+        };
+        for item in items {
+            let exported = unit_tables
+                .get(&target)
+                .is_some_and(|t| t.types.contains_key(&item.name.name));
+            if !exported {
+                continue;
+            }
+            let name = item.alias.as_ref().unwrap_or(&item.name).name.clone();
+            match first.get(&name) {
+                Some(other) if *other != target => {
+                    let last = target.rsplit('.').next().unwrap_or(&target);
+                    let mut chars = last.chars();
+                    let head: String = chars
+                        .next()
+                        .map(|c| c.to_uppercase().collect())
+                        .unwrap_or_default();
+                    errors.push(
+                        CompileError::new(
+                            "bynk.consumes.name_conflict",
+                            item.name.span,
+                            format!(
+                                "suite `{}` consumes `{target}` which exports type `{name}`, but a type of the same name is already in scope from `{other}`",
+                                suite.target.joined()
+                            ),
+                        )
+                        .with_note(format!(
+                            "alias it so the two no longer share a name: `consumes {target} {{ …, {name} as {head}{}{name} }}`, then write the alias for `{target}`'s type",
+                            chars.as_str()
+                        )),
+                    );
+                }
+                _ => {
+                    first.entry(name).or_insert(target.clone());
+                }
+            }
+        }
+    }
     errors
 }
 
