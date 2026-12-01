@@ -458,11 +458,14 @@ pub(crate) fn emit_service(
         // capabilities up to the caller (`effective_given`, just below);
         // `Events` rides the same path since it's declared as an ordinary
         // `given Events` on the agent handler.
+        // #4799: on Workers an agent handler no longer takes the callback (its emissions go to its
+        // outbox), so a handler that only forwards to one has nothing to hand on.
         let needs_events_dispatch = cx.is_first_party(FirstPartyCap::Events)
             && (bynk_model::block_uses_emit(&handler.body, &commons.callees)
-                || cx
-                    .agent_given_caps_used()
-                    .is_some_and(|m| m.contains_key("Events")));
+                || (ctx.target != BuildTarget::Workers
+                    && cx
+                        .agent_given_caps_used()
+                        .is_some_and(|m| m.contains_key("Events"))));
         if needs_events_dispatch {
             // Arc F, slice 4 (#1463): a bare function type has no way to name
             // its own parameter (`TsType::Fn`'s params are anonymous,

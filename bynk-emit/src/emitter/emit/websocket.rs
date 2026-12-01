@@ -17,7 +17,6 @@ use crate::ts_build::{
 };
 use bynk_check::actors::ActorDecl;
 use bynk_check::checker::{TyId, TypedCommons};
-use bynk_check::firstparty::FirstPartyCap;
 use bynk_model::{
     IrHandlerKind, ProtocolIr, is_effectful_return, lower_handler_kind_ir,
     lower_protocol_ir_from_commons,
@@ -566,24 +565,8 @@ pub(super) fn emit_ws_do_method(
     if let Some(members) = &host.sum {
         append_deps_field(&mut deps_members, "who", actor_sum_ts_union(members));
     }
-    // #3045: the body hands its `deps` on to an agent handler that emits, so `deps` must carry `__eventsDispatch` as an HTTP handler's does.
-    // The entry points above spread `__eventsDeps` into it from the DO's `env`.
-    // #4732: a body's own emissions go through the outbox now, so only a body that calls an agent
-    // handler needing the callback carries it.
-    if cx.is_first_party(FirstPartyCap::Events)
-        && cx
-            .agent_given_caps_used()
-            .is_some_and(|m| m.contains_key("Events"))
-    {
-        append_deps_field(
-            &mut deps_members,
-            "__eventsDispatch",
-            bynk_ts::TsType::named(format!(
-                "(events: globalThis.Array<{}>) => globalThis.Promise<void>",
-                crate::emitter::EVENTS_WIRE_EVENT_TS_TYPE
-            )),
-        );
-    }
+    // #4799: no `__eventsDispatch`: on Workers every agent handler's emissions go to its outbox, so a body
+    // that hands its `deps` on to one has nothing to supply.
     params.push(bynk_ts::TsParam::new(
         "deps".to_string(),
         Some(bynk_ts::TsType::Object(deps_members)),
@@ -780,46 +763,6 @@ fn unique_wake_args(unique: &[super::UniqueIndex], outbox: bool) -> Vec<bynk_ts:
     args
 }
 
-/// `const __eventsDeps = { __eventsDispatch: (events) => __bynkSendEventsAfterCommit(env, events) };`
-/// (#3898 slice 4b): the send is a function, so it never survives the DO wire and is rebuilt from the
-/// DO's own `env` (which must already be in scope: it holds the producer bindings, the routing table
-/// and the edge keys). An agent sends after its commit, still at most once: a failed send is logged.
-pub(super) fn events_deps_const_stmt() -> bynk_ts::TsStmt {
-    bynk_ts::TsStmt::const_stmt(
-        bynk_ts::TsBindingName::Ident("__eventsDeps".to_string()),
-        None,
-        bynk_ts::TsExpr::object(vec![(
-            "__eventsDispatch".to_string(),
-            bynk_ts::TsExpr::Arrow {
-                params: vec![bynk_ts::TsParam::new(
-                    "events".to_string(),
-                    Some(bynk_ts::TsType::named_with_args(
-                        "globalThis.Array",
-                        vec![bynk_ts::TsType::named(
-                            crate::emitter::EVENTS_WIRE_EVENT_TS_TYPE,
-                        )],
-                    )),
-                )],
-                is_async: false,
-                generics: Vec::new(),
-                return_type: None,
-                body: Box::new(bynk_ts::TsArrowBody::Expr(Box::new(
-                    bynk_ts::TsExpr::Call {
-                        callee: Box::new(bynk_ts::TsExpr::Ident(
-                            "__bynkSendEventsAfterCommit".to_string(),
-                        )),
-                        args: vec![
-                            bynk_ts::TsExpr::Ident("env".to_string()),
-                            bynk_ts::TsExpr::Ident("events".to_string()),
-                        ],
-                    },
-                ))),
-            },
-        )]),
-        None,
-    )
-}
-
 /// `const __givenDeps = <expr>;` — the agent's `given` providers rebuilt in-process.
 pub(super) fn given_deps_const_stmt((expr, names): &GivenDeps) -> bynk_ts::TsStmt {
     // The expression is the driver's printed text; the namespaces it spells are declared beside
@@ -838,23 +781,22 @@ pub(super) type GivenDeps = (String, Vec<String>);
 
 /// The in-DO deps a WebSocket entry point (`on open`'s fetch branch,
 /// `webSocketMessage`, `webSocketClose`) rebuilds from the DO's own `env`, as the
-/// `/_bynk/agent/` branch does: the `given` providers and the events fan-out
-/// callback. Neither survives the wire or the socket attachment. Returns the
-/// statements (`env`, `__givenDeps`, `__eventsDeps`) and the spreads to append
+/// `/_bynk/agent/` branch does: the `given` providers and the Worker
+/// `env`. Neither survives the wire or the socket attachment. Returns the
+/// statements (`env`, `__givenDeps`) and the spreads to append
 /// last in the deps object so the rebuilt providers win. Spreads, unlike the
 /// shorthand `env`, are exempt from excess-property checks, so the body's own
 /// `deps` type need not name them.
 #[derive(Clone, Default)]
 pub(super) struct WsDepsRebuild {
     pub(super) given: Option<GivenDeps>,
-    pub(super) uses_emit: bool,
     /// #3109: a body reaches `deps.env` (Service Bindings, DO namespaces).
     pub(super) reaches_env: bool,
 }
 
 impl WsDepsRebuild {
     pub(super) fn is_empty(&self) -> bool {
-        self.given.is_none() && !self.uses_emit && !self.reaches_env
+        self.given.is_none() && !self.reaches_env
     }
 
     pub(super) fn stmts(&self) -> Vec<bynk_ts::TsStmt> {
@@ -865,9 +807,6 @@ impl WsDepsRebuild {
         if let Some(expr) = &self.given {
             stmts.push(given_deps_const_stmt(expr));
         }
-        if self.uses_emit {
-            stmts.push(events_deps_const_stmt());
-        }
         stmts
     }
 
@@ -876,11 +815,6 @@ impl WsDepsRebuild {
         if self.given.is_some() {
             v.push(bynk_ts::TsObjectEntry::Spread(bynk_ts::TsExpr::Ident(
                 "__givenDeps".to_string(),
-            )));
-        }
-        if self.uses_emit {
-            v.push(bynk_ts::TsObjectEntry::Spread(bynk_ts::TsExpr::Ident(
-                "__eventsDeps".to_string(),
             )));
         }
         if self.reaches_env {
