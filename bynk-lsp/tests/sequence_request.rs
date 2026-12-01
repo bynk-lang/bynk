@@ -669,3 +669,107 @@ fn a_call_in_a_traversal_closure_crosses_the_wire_as_repeated_inside_a_loop() {
     assert_eq!(block["kind"], "Loop");
     assert_eq!(block["branches"][0]["label"], "each of targets");
 }
+
+const AUDIT_TOML: &str = "[project]\nname = \"audit\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n\n[unstable]\nallow = [\"bynk.given.parameters\"]\n";
+
+const AUDIT_SRC: &str = r#"commons lib.audit
+
+consumes bynk { Logger }
+
+fn noteit(msg: String) -> Effect[()] given Logger {
+  Logger.info(msg)
+}
+"#;
+
+const AUDITED_SRC: &str = r#"context audited
+
+uses lib.audit
+consumes bynk { Logger }
+
+service api {
+  on call(key: String) -> Effect[()] by Caller given Logger {
+    do Logger.info("start")
+    do noteit(key)
+    Effect.pure(())
+  }
+}
+"#;
+
+/// #4768: a call made inside a helper function crosses the wire in a `Call` block naming the
+/// helper, with its own `range` in the helper's file and a `source` naming that file; the
+/// handler's own messages have no `source`.
+#[test]
+fn a_call_inside_a_helper_crosses_the_wire_in_a_frame_with_its_own_file() {
+    let root = scratch(
+        "helper_frame",
+        &[
+            ("bynk.toml", AUDIT_TOML),
+            ("src/lib/audit.bynk", AUDIT_SRC),
+            ("src/audited.bynk", AUDITED_SRC),
+        ],
+    );
+    let roots = bynk_ide::AnalysisRoots::SingleTree(root.0.clone());
+    let sources = bynk_testkit::read_project_sources(&roots);
+    let diag = bynk_ide::diagnose_project_with(&roots, &sources, &bynk_ide::SchemaLock::Off);
+    let info = diag.sequence_info.get("audited").expect("sequence_info");
+    let offset = AUDITED_SRC.find("do noteit").expect("fixture shape");
+
+    let model = bynk_lsp::sequence_request::sequence_model_at(AUDITED_SRC, offset, Some(info))
+        .expect("the handler encloses this offset");
+    let base = root.0.clone();
+    let wire = bynk_lsp::sequence_request::to_wire_with_sources(
+        &model,
+        AUDITED_SRC,
+        |_| None,
+        |rel| {
+            let abs = base.join(rel);
+            Some((
+                tower_lsp::lsp_types::Url::from_file_path(&abs).ok()?,
+                std::fs::read_to_string(&abs).ok()?,
+            ))
+        },
+    );
+    let json = serde_json::to_value(&wire).expect("serializes");
+
+    let block = &json["blocks"][0];
+    assert_eq!(block["kind"], "Call");
+    assert_eq!(block["helper"]["name"], "noteit");
+    assert_eq!(block["helper"]["unit"], "lib.audit");
+    assert!(
+        block["helper"]["location"]["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with("src/lib/audit.bynk"),
+        "{block}"
+    );
+    // The frame's own range is the call, in the handler's file.
+    assert!(block.get("source").is_none());
+    let call_line = AUDITED_SRC[..offset].matches('\n').count() as u64;
+    assert_eq!(block["range"]["start"]["line"], call_line);
+
+    let calls: Vec<&serde_json::Value> = json["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["kind"] == "Call" && m["head"] == "info")
+        .collect();
+    assert_eq!(calls.len(), 2, "the handler's own and the helper's");
+    assert!(
+        calls[0].get("source").is_none(),
+        "the handler's own: no source"
+    );
+    assert_eq!(calls[0]["block"], serde_json::Value::Null);
+    let inner = calls[1];
+    assert!(
+        inner["source"]
+            .as_str()
+            .unwrap()
+            .ends_with("src/lib/audit.bynk")
+    );
+    let helper_line = AUDIT_SRC
+        .lines()
+        .position(|l| l.contains("Logger.info(msg)"))
+        .unwrap() as u64;
+    assert_eq!(inner["range"]["start"]["line"], helper_line);
+    assert_eq!(inner["block"], 0);
+}
