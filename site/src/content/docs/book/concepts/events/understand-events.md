@@ -102,10 +102,18 @@ payload is rejected — matching only the tag while ignoring a payload would
 silently admit emissions the pattern looks like it should exclude. Multiple
 listed fields compose with AND. There is no nested-field sub-pattern yet.
 
-**Deliver-and-filter, not narrower routing.** Every emission of `E` is still
-sent to every subscriber of `E`; each subscriber's own generated handler
-evaluates the pattern as a guard and no-ops if it doesn't match. This is why
-`e`'s type is unaffected — the filter is a runtime check at the top of the
+**The publisher filters, and the subscriber checks again.** On Workers the
+publishing Worker evaluates each subscriber's pattern before it sends, so an
+emission a pattern excludes is never put on that subscriber's queue: it costs no
+queue operation and no invocation. The subscriber's own generated handler still
+evaluates the pattern as a guard and no-ops if it doesn't match, so a message
+that arrives anyway (an older publisher, one deployed before the pattern changed)
+is still refused. The publisher decides from the routing table it was built with:
+if you change a subscriber's pattern and deploy it alone with `--context`, the
+publisher keeps filtering by the old one until it is deployed again, and
+`bynk deploy` warns and names the publishers to deploy. On the other targets
+every emission still reaches every subscriber, which filters on entry. This is
+why `e`'s type is unaffected — the filter is a runtime check at the top of the
 handler body, not a language-level type refinement. A future increment may
 add static narrowing once the design's own open refinement-propagation
 question is settled; today, a handler that needs to act on the fact that its
@@ -390,9 +398,9 @@ whether or not your handler's own parameter list mentions it. Declare `env`
 anyway if your handler body also needs another envelope field (`eventId`,
 `publisherId`, `emittedAt`).
 
-**Delivery is still deliver-and-filter, unchanged.** Every emission is sent
-to every subscriber of the event type regardless of its `via` clause; each subscriber's own generated handler evaluates the
-version guard independently, exactly like the payload pattern does. This
+**A `via schema` clause filters like a pattern.** On Workers the publisher
+evaluates it before sending, and each subscriber's own generated handler
+evaluates the version guard again, exactly like the payload pattern does. This
 means **sibling subscribers with the same or overlapping version coverage
 are not flagged as ambiguous** — `via schema(1)` on two different services
 both fire for a version-1 emission, and there is no compiler check pushing

@@ -2911,10 +2911,12 @@ positive `Int` literals (`N..M`, `N..`, `..M`) or `_` (events slice 4b, #990;
 emission whose envelope `schemaVersion` equals `N`; a range matches one within it,
 both bounds inclusive; `_` matches every version, as no clause does. `N..M` MUST
 have `N <= M` (`bynk.types.empty_range_pattern`). The range is the production of a
-`match` range pattern (§4.7.13). Both filters are **deliver-and-filter**: every
-emission of `E` is delivered to every subscriber of `E`, and each subscriber
-evaluates its own filters as a guard on entry, running its body only on a
-match. A filter does not narrow the handler parameter's type, and two
+`match` range pattern (§4.7.13). Both filters are evaluated by each subscriber as a guard
+on entry, running its body only on a
+match. On the Workers target the publisher also evaluates each subscriber's filters
+before it sends, from the routing table compiled into the publisher, so an excluded
+subscriber's queue receives no message (#3898); the subscriber's own guard remains,
+and a message that reaches it despite its filters is refused. A filter does not narrow the handler parameter's type, and two
 subscribers whose filters overlap are not diagnosed.
 
 **The envelope.** `EventEnvelope`, exported by `bynk`, is
