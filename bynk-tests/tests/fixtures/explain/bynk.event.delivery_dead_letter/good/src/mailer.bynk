@@ -1,0 +1,8 @@
+context mailer
+
+consumes orders
+
+service onPaid from Events(Paid) {
+    delivery { retries: 5, retryDelay: 30.seconds }   // ✓
+    on event(e: Paid) -> Effect[()] { () }
+}

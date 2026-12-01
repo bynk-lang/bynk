@@ -544,12 +544,12 @@ A subscriber settles how its event queue's consumer retries, batches and runs in
 `delivery { }` section, the same section a [queue consumer](/reference/queue/#delivery-policy)
 writes, without `deadLetter`:
 
-```bynk
+```bynk,fragment
 service OnPlaced from Events(Placed) {
 	delivery { retries: 5, retryDelay: 30.seconds, batchSize: 25, batchWait: 5.seconds, concurrency: 4 }
 
 	on event(e: Placed) -> Effect[()] {
-		…
+		shop.books.record(e.id)
 	}
 }
 ```
