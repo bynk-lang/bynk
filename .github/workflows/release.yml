@@ -232,7 +232,7 @@ jobs:
       # Linux BYNK_REQUIRE_WORKERD makes wrangler mandatory, so a failure here
       # is a real failure and going red now beats going red 180s later.
       - name: Pre-warm the npx cache for wrangler
-        run: npx -y wrangler@4 --version
+        run: npx -y wrangler@4.169.1 --version
         continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
       - name: Run tests
         run: cargo nextest run --workspace --locked --profile ci

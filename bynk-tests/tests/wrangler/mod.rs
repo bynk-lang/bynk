@@ -31,7 +31,7 @@ pub mod ports;
 #[path = "../support/wrangler_warm.rs"]
 pub mod warm;
 
-/// The `npx` package spec every workerd smoke provisions: the toolchain's pin.
+/// The `npx` package spec every workerd smoke provisions: the toolchain's exact pin.
 pub const SPEC: &str = warm::SPEC;
 
 /// `npx -y <SPEC>`, ready for its subcommand, once the spec is provisioned

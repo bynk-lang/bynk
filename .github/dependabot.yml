@@ -57,6 +57,19 @@ updates:
     schedule:
       interval: weekly
 
+  # The one Wrangler version the CLI fetches when none is installed, the test harness runs and CI
+  # pre-warms (#4578). The version is exact, so a release that is broken or half-published cannot
+  # reach any of them on its own; this opens the bump as a pull request, and
+  # system/wrangler_prewarm.rs holds the rest to it (`BYNK_BLESS=1` copies a bump across).
+  - package-ecosystem: npm
+    directory: "/bynk-tests/tests/wrangler"
+    schedule:
+      interval: weekly
+    # A few days' delay lets a broken or half-published release be pulled upstream before it
+    # reaches the pin.
+    cooldown:
+      default-days: 3
+
   # The Astro/Starlight docs site. Its deploy job holds the Cloudflare token.
   - package-ecosystem: npm
     directory: "/site"

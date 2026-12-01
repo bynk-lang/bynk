@@ -69,8 +69,8 @@ pub(crate) const SECRETS_FILE_MIN: &str = "4.74.0";
 
 /// #2055: can this wrangler upload secrets with a new Worker? An unknown
 /// version (npx-provisioned, whose version is not known without running it)
-/// counts as able, by the rule [`doctor::wrangler_below_min`] uses: npx resolves
-/// `wrangler@4`, the newest 4.x.
+/// counts as able, by the rule [`doctor::wrangler_below_min`] uses: npx runs
+/// the pinned spec ([`bynk_driver::tools::pins::WRANGLER_SPEC`]).
 pub(crate) fn secrets_file_supported(probe: &probe::Probe) -> bool {
     let min = probe::Version::parse(SECRETS_FILE_MIN).expect("SECRETS_FILE_MIN is a version");
     probe

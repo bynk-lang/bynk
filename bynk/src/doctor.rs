@@ -405,12 +405,14 @@ fn tool_manager(tb: &dyn Toolbox, root: Option<&std::path::Path>) -> PackageMana
 /// without running npx (which may download), so its row keeps the usual
 /// "provisionable" warning, and the remedy says to clear a stale npx cache: one
 /// older than the minimum fails the same way, because npx keys the cache on the
-/// spec `wrangler@4`, not the version.
+/// spec, not the version: a pinned spec only changes it when the pin moves.
 fn detect_wrangler(tb: &dyn Toolbox, root: Option<&std::path::Path>) -> Row {
     let min = bynk_emit::WRANGLER_MIN;
     let date = bynk_emit::COMPATIBILITY_DATE;
-    // No version or date in a remedy: it shows in every `--format short` line
+    // No compatibility date in a remedy: it shows in every `--format short` line
     // (and the goldens), which a compatibility-date review shouldn't churn. The
+    // install command names the pinned wrangler, which the wrangler pin guard
+    // keeps in step with those goldens. The
     // below-minimum detail names both. Each remedy fits where wrangler came
     // from: a project's own wrangler is upgraded in the project, and only an npx
     // one can be a stale cache.
@@ -438,7 +440,7 @@ fn detect_wrangler(tb: &dyn Toolbox, root: Option<&std::path::Path>) -> Row {
         };
     }
     let mut row = npm_row("wrangler", &probe, &install);
-    // Only npx keys a cache on the spec (`wrangler@4`), so only it can be stale.
+    // Only npx keys a cache on the spec (`wrangler@<version>`), so only it can be stale.
     if probe.provenance == Provenance::Runner(PackageManager::Npm) {
         row.remedy = Some(format!(
             "{install}, or clear a stale npx cache (~/.npm/_npx)"

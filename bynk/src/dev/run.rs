@@ -784,15 +784,24 @@ mod tests {
         let line = |m| wrangler_warm_up_command_line(&Provenance::Runner(m));
         assert_eq!(
             line(PackageManager::Npm),
-            "npx --yes -p wrangler@4 wrangler --version"
+            format!(
+                "npx --yes -p {} wrangler --version",
+                bynk_driver::tools::pins::WRANGLER_SPEC
+            )
         );
         assert_eq!(
             line(PackageManager::Pnpm),
-            "pnpm dlx --package wrangler@4 wrangler --version"
+            format!(
+                "pnpm dlx --package {} wrangler --version",
+                bynk_driver::tools::pins::WRANGLER_SPEC
+            )
         );
         assert_eq!(
             line(PackageManager::Bun),
-            "bunx --package wrangler@4 wrangler --version"
+            format!(
+                "bunx --package {} wrangler --version",
+                bynk_driver::tools::pins::WRANGLER_SPEC
+            )
         );
     }
 
