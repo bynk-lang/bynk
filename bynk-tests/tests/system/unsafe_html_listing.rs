@@ -355,3 +355,146 @@ fn a_project_with_no_computed_policy_lists_nothing_blocked() {
         "{stdout}"
     );
 }
+
+fn cross_origin_fixture() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/behaviour/4744_csp_cross_origin_listing")
+}
+
+fn run_cross_origin(extra: &[&str]) -> (bool, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
+        .arg("check")
+        .arg(cross_origin_fixture())
+        .arg("--unsafe-html")
+        .args(extra)
+        .output()
+        .expect("run bynk check");
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// #4744: a computed policy's `script-src 'self'` and `style-src 'self'` refuse a script or a stylesheet
+/// from another origin, so the second section lists them with the others, each at its tag: a stylesheet, a
+/// `modulepreload`, a `<script src>` (an absolute URL, a protocol-relative one and a `data:` one), a
+/// `javascript:` URL, and a load in an `html"…"` fragment.
+#[test]
+fn the_listing_names_the_loads_from_another_origin() {
+    let (ok, stdout, stderr) = run_cross_origin(&[]);
+    let stdout = stdout.replace('\\', "/");
+    assert!(ok, "the fixture checks clean:\n{stderr}");
+    assert!(
+        stdout.contains("6 constructs blocked by `csp: computed` in this build"),
+        "{stdout}"
+    );
+    let group = stdout.find("\nt.web.site\n").expect("the service's group");
+    let section = &stdout[group..];
+    for (place, what) in [
+        (
+            "embeds/page.html:5:2",
+            "a stylesheet loaded from outside the page's origin, `https://fonts.example/app.css`",
+        ),
+        (
+            "embeds/page.html:7:2",
+            "a script loaded from outside the page's origin, `//cdn.example/app.mjs`",
+        ),
+        (
+            "embeds/page.html:9:2",
+            "a script loaded from outside the page's origin, `https://cdn.example/lib.js`",
+        ),
+        ("embeds/page.html:14:2", "a `javascript:` URL in `href`"),
+        (
+            "embeds/page.html:18:2",
+            "a script loaded from outside the page's origin, `data:text/javascript,run()`",
+        ),
+        (
+            "src/t/page.bynk:13:2",
+            "a script loaded from outside the page's origin, `https://widgets.example/w.js` in an `html\"…\"` fragment",
+        ),
+    ] {
+        let line = section
+            .lines()
+            .find(|l| l.contains(place))
+            .unwrap_or_else(|| panic!("{place} is listed:\n{stdout}"));
+        assert!(line.contains(what), "{place}: {line}");
+    }
+}
+
+/// What a computed policy allows, or has no directive for, is not listed: a stylesheet and a script from
+/// the page's own origin, in every relative form; an icon, a link, an image and a script that is data from
+/// elsewhere; and the same loads in a service with no computed policy.
+#[test]
+fn a_load_from_the_pages_own_origin_is_not_listed() {
+    let (ok, stdout, stderr) = run_cross_origin(&[]);
+    assert!(ok, "{stderr}");
+    // A listed URL is quoted whole, so a relative one is looked for quoted (`/w.js` is also the end of
+    // the `https://widgets.example/w.js` that is listed).
+    for same_origin in [
+        "`/static/app.css`",
+        "`/static/app.js`",
+        "`app.js`",
+        "`/w.js`",
+        "favicon.ico",
+        "elsewhere.example",
+        "logo.png",
+        "data.json",
+        "other.js",
+    ] {
+        assert!(!stdout.contains(same_origin), "{same_origin}:\n{stdout}");
+    }
+    assert!(!stdout.contains("t.plain"), "{stdout}");
+}
+
+/// The `--format short` form: one `path:line:col: csp-blocked[kind]: …` line per site, the three kinds
+/// by their stable words.
+#[test]
+fn the_loads_have_a_short_form() {
+    let (ok, stdout, stderr) = run_cross_origin(&["--format", "short"]);
+    assert!(ok, "{stderr}");
+    let stdout = stdout.replace('\\', "/");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 6, "{stdout}");
+    for (place, kind) in [
+        ("embeds/page.html:5:2", "cross_origin_stylesheet"),
+        ("embeds/page.html:7:2", "cross_origin_script"),
+        ("embeds/page.html:9:2", "cross_origin_script"),
+        ("embeds/page.html:14:2", "javascript_url"),
+        ("embeds/page.html:18:2", "cross_origin_script"),
+        ("src/t/page.bynk:13:2", "cross_origin_script"),
+    ] {
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains(&format!("{place}: csp-blocked[{kind}]: "))
+                    && l.ends_with("(t.web.site)")),
+            "{place} {kind}:\n{stdout}"
+        );
+    }
+}
+
+/// And in the JSON form, each with its stable `kind`, its file, line and column, and its service.
+#[test]
+fn the_loads_have_a_json_form() {
+    let (ok, stdout, stderr) = run_cross_origin(&["--format", "json"]);
+    assert!(ok, "{stderr}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).expect("one JSON document");
+    let blocked = doc["csp_blocked"].as_array().expect("a list");
+    assert_eq!(blocked.len(), 6, "{stdout}");
+    let count = |kind: &str| blocked.iter().filter(|b| b["kind"] == kind).count();
+    assert_eq!(count("cross_origin_script"), 4, "{stdout}");
+    assert_eq!(count("cross_origin_stylesheet"), 1, "{stdout}");
+    assert_eq!(count("javascript_url"), 1, "{stdout}");
+    for b in blocked {
+        assert_eq!(b["service"], "t.web.site", "{stdout}");
+        assert!(b["line"].as_u64().is_some_and(|l| l > 0), "{stdout}");
+        assert!(b["column"].as_u64().is_some_and(|c| c > 0), "{stdout}");
+        assert!(
+            b["file"]
+                .as_str()
+                .is_some_and(|f| f.ends_with(".html") || f.ends_with(".bynk")),
+            "{stdout}"
+        );
+    }
+}

@@ -29,7 +29,7 @@ pub struct CspBlockedSite {
     /// 1-based line and column.
     pub line: usize,
     pub column: usize,
-    /// A stable word for the construct (`style_attribute`, `event_handler`, `base_href`, `plugin`,
+    /// A stable word for the construct (`style_attribute`, `event_handler`, `base_href`, `plugin`, `cross_origin_script`, `cross_origin_stylesheet`, `javascript_url`,
     /// `speculation_rules`, `unsafe_html`).
     pub kind: String,
     /// What it is, for a reader.

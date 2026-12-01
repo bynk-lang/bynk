@@ -1,0 +1,10 @@
+// A service with no computed policy: nothing it serves is listed, however it loads.
+context t.plain
+
+uses bynk.html
+
+service plain from http {
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Page(html"<script src=\"https://cdn.example/other.js\"></script>")
+	}
+}

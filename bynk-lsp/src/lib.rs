@@ -1294,7 +1294,15 @@ impl Backend {
     /// survive the mid-edit buffer the current keystroke produced (the last
     /// good round's bindings around the cursor are what's wanted). Positions
     /// convert against the cached snapshot, like the other cached-round reads.
-    async fn locals_completions(&self, uri: &Url, pos: Position) -> Vec<CompletionItem> {
+    ///
+    /// #4726: in a hole of an `html"…"` fragment, only the locals whose type the hole's context
+    /// accepts (`hole`, from the buffer's text): the checker's own rule for what fills it.
+    async fn locals_completions(
+        &self,
+        uri: &Url,
+        pos: Position,
+        hole: Option<&bynk_check::fragment_holes::HoleSite>,
+    ) -> Vec<CompletionItem> {
         // Slice B: completion's locals sub-path resolves `pos` against the
         // round's snapshot (like `index_position`), so it refreshes too — the
         // one exposed reader the §4.2 table missed.
@@ -1312,7 +1320,14 @@ impl Backend {
         let Some(offset) = crate::position::position_to_offset(text, pos) else {
             return Vec::new();
         };
-        bynk_check::locals::locals_at(locals, offset)
+        let in_scope = bynk_check::locals::locals_at(locals, offset);
+        let in_scope = match hole {
+            Some(site) => {
+                bynk_ide::template_hover::locals_for_hole(site, in_scope, &analysis.index)
+            }
+            None => in_scope,
+        };
+        in_scope
             .into_iter()
             .map(|b| CompletionItem {
                 label: b.name.clone(),
@@ -2887,7 +2902,13 @@ impl Backend {
             located.borrow_mut().insert(callee.clone(), found.clone());
             found
         };
-        Ok(model.map(|m| sequence_request::to_wire(&m, text, locate)))
+        // #4768: a call made inside a helper function is in the helper's own file.
+        let source_of = |rel: &std::path::Path| {
+            let text = analysis.snapshots.get(rel)?;
+            let uri = Url::from_file_path(analysis.project_root.join(rel)).ok()?;
+            Some((uri, text.clone()))
+        };
+        Ok(model.map(|m| sequence_request::to_wire_with_sources(&m, text, locate, source_of)))
     }
 
     /// Model-diagrams slice 3: where `callee`'s handler is declared, among its
@@ -4353,7 +4374,8 @@ impl LanguageServer for Backend {
         if completion::is_keyword_position(&line_prefix)
             || completion::is_expression_position(&line_prefix)
         {
-            items.extend(self.locals_completions(&uri, pos).await);
+            let hole = bynk_check::fragment_holes::hole_site_at(&text, offset);
+            items.extend(self.locals_completions(&uri, pos, hole.as_ref()).await);
         }
         // #4227: the expected type's variants, ranked first.
         let mut expected = self
@@ -6152,11 +6174,25 @@ fn delivery_completions(text: &str, offset: usize, line: &str) -> Vec<Completion
             .collect();
     }
     if completion::in_service_body_item_position(text, offset, line) {
+        // #3898 (slice 7): an event subscriber's queue has a dead-letter queue of its own, so its
+        // section starts from `retries`.
+        let (detail, snippet) =
+            if bynk_ide::queue_delivery::delivery_on_events_service(text, offset) {
+                (
+                    "delivery policy for this event subscriber",
+                    "delivery {\n\tretries: $0,\n}",
+                )
+            } else {
+                (
+                    "delivery policy for this queue consumer",
+                    "delivery {\n\tdeadLetter: $0,\n}",
+                )
+            };
         return vec![CompletionItem {
             label: "delivery".to_string(),
             kind: Some(CompletionItemKind::KEYWORD),
-            detail: Some("delivery policy for this queue consumer".to_string()),
-            insert_text: Some("delivery {\n\tdeadLetter: $0,\n}".to_string()),
+            detail: Some(detail.to_string()),
+            insert_text: Some(snippet.to_string()),
             insert_text_format: Some(InsertTextFormat::SNIPPET),
             ..Default::default()
         }];

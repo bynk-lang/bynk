@@ -17,7 +17,9 @@ use bynk_ide::sequence::{
     self, AltKind, Callee, HandlerOwner, MessageKind, ParticipantKind, SequenceModel, TriggerKind,
 };
 use bynk_syntax::ast::{CommonsItem, Handler, SourceUnit};
-use tower_lsp::lsp_types::{Location, Url};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use tower_lsp::lsp_types::{Location, Range, Url};
 
 /// Locate the `Handler` enclosing `offset` in `text` and build its sequence
 /// model. `info` is the owning unit's cross-context/agent table — `None`
@@ -183,6 +185,10 @@ pub struct WireMessage {
     /// #3791: `null` for a call that runs once; otherwise the traversal whose closure
     /// holds it, so it may run once per element. See [`bynk_ide::sequence::Repetition`].
     pub repeated: Option<WireRepetition>,
+    /// #4768: the file `range` is in, for a call made inside a helper function's body (even a
+    /// helper in the handler's own file). Omitted for the handler's own calls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<Url>,
 }
 
 /// Why a message may run many times (#3791). A client marks the message (UML `loop`) and warns
@@ -190,13 +196,17 @@ pub struct WireMessage {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct WireRepetition {
     /// `"fold"` (`foldEff`), `"map"` (`traverse`, `traverseAll`, `traverseTry` and the `par…`
-    /// forms), `"loop"` (`forEach`, `parForEach`) or `"recursion"`, which is part of the
-    /// contract but not sent yet (#4768).
+    /// forms), `"loop"` (`forEach`, `parForEach`) or `"recursion"` (#4768): a call in a helper
+    /// function that calls itself, directly or through another, whose `over` is the helper.
     pub kind: &'static str,
     /// The traversed collection as written (`targets()`).
     pub over: String,
-    /// The traversal call.
+    /// The traversal call; for `"recursion"`, the call that re-enters the helper.
     pub range: tower_lsp::lsp_types::Range,
+    /// #4768: the file `range` is in, when the traversal or the re-entering call is in a
+    /// helper's body. Omitted otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<Url>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -232,6 +242,24 @@ pub struct WireAltBlock {
     pub parent_branch: Option<u32>,
     /// The block's nesting depth, 0 at the top level (ADR 0858).
     pub depth: u32,
+    /// #4768: the file `range` and the branches' ranges are in, for a block inside a helper
+    /// function (even one in the handler's own file). Omitted for the handler's own blocks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<Url>,
+    /// #4768: the helper function a `Call` block is for, or the one a `Collapsed` block did not
+    /// enter. Omitted otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub helper: Option<WireHelper>,
+}
+
+/// #4768: a project helper function (a commons or context-local `fn`), named and located.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WireHelper {
+    pub name: String,
+    /// The unit that declares it.
+    pub unit: String,
+    /// Its declaration; `null` when the file is not in the committed round.
+    pub location: Option<Location>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -285,6 +313,7 @@ fn alt_kind_str(k: AltKind) -> &'static str {
         AltKind::Collapsed => "Collapsed",
         AltKind::Break => "Break",
         AltKind::Loop => "Loop",
+        AltKind::Call => "Call",
     }
 }
 
@@ -349,6 +378,49 @@ pub fn to_wire(
     text: &str,
     locate: impl Fn(&Callee) -> Option<Location>,
 ) -> WireSequenceModel {
+    to_wire_with_sources(model, text, locate, |_| None)
+}
+
+/// [`to_wire`], with the files a helper function's calls are in (#4768): `source_of` gives the
+/// URI and text of a project-relative file, so a message made in a helper's body has a `range`
+/// in its own file and a `source` naming it. A file it cannot give leaves that range empty.
+pub fn to_wire_with_sources(
+    model: &SequenceModel,
+    text: &str,
+    locate: impl Fn(&Callee) -> Option<Location>,
+    source_of: impl Fn(&Path) -> Option<(Url, String)>,
+) -> WireSequenceModel {
+    let mut files: HashMap<PathBuf, Option<(Url, String)>> = HashMap::new();
+    let mut want = |f: &Option<PathBuf>| {
+        if let Some(f) = f {
+            files.entry(f.clone()).or_insert_with(|| source_of(f));
+        }
+    };
+    for m in &model.messages {
+        want(&m.file);
+        if let Some(r) = &m.repeated {
+            want(&r.file);
+        }
+    }
+    for b in &model.blocks {
+        want(&b.file);
+        if let Some(h) = &b.helper {
+            want(&Some(h.file.clone()));
+        }
+    }
+    // The source and the range of `span` in `file` (`None`: the handler's own).
+    let in_file = |file: &Option<PathBuf>, span: bynk_syntax::span::Span| -> (Option<Url>, Range) {
+        match file {
+            None => (None, crate::position::span_to_range(text, span)),
+            Some(f) => match files.get(f) {
+                Some(Some((uri, other))) => (
+                    Some(uri.clone()),
+                    crate::position::span_to_range(other, span),
+                ),
+                _ => (None, Range::default()),
+            },
+        }
+    };
     WireSequenceModel {
         trigger: WireTrigger {
             kind: trigger_kind_str(model.trigger.kind),
@@ -383,7 +455,8 @@ pub fn to_wire(
                         })
                         .collect()
                 }),
-                range: crate::position::span_to_range(text, m.span),
+                range: in_file(&m.file, m.span).1,
+                source: in_file(&m.file, m.span).0,
                 block: m.block,
                 callee: m.callee.as_ref().map(|c| WireCallee {
                     unit: c.unit.clone(),
@@ -391,33 +464,49 @@ pub fn to_wire(
                     method: c.method.clone(),
                     location: locate(c),
                 }),
-                repeated: m.repeated.as_ref().map(|r| WireRepetition {
-                    kind: repeat_kind_str(r.kind),
-                    over: r.over.clone(),
-                    range: crate::position::span_to_range(text, r.span),
+                repeated: m.repeated.as_ref().map(|r| {
+                    let (source, range) = in_file(&r.file, r.span);
+                    WireRepetition {
+                        kind: repeat_kind_str(r.kind),
+                        over: r.over.clone(),
+                        range,
+                        source,
+                    }
                 }),
             })
             .collect(),
         blocks: model
             .blocks
             .iter()
-            .map(|b| WireAltBlock {
-                id: b.id,
-                kind: alt_kind_str(b.kind),
-                branches: b
-                    .branches
-                    .iter()
-                    .map(|br| WireBranch {
-                        label: br.label.clone(),
-                        message_ids: br.message_ids.clone(),
-                        reply: br.reply.clone(),
-                        range: crate::position::span_to_range(text, br.span),
-                    })
-                    .collect(),
-                range: crate::position::span_to_range(text, b.span),
-                parent: b.parent,
-                parent_branch: b.parent_branch,
-                depth: b.depth,
+            .map(|b| {
+                let (source, range) = in_file(&b.file, b.span);
+                WireAltBlock {
+                    id: b.id,
+                    kind: alt_kind_str(b.kind),
+                    branches: b
+                        .branches
+                        .iter()
+                        .map(|br| WireBranch {
+                            label: br.label.clone(),
+                            message_ids: br.message_ids.clone(),
+                            reply: br.reply.clone(),
+                            range: in_file(&b.file, br.span).1,
+                        })
+                        .collect(),
+                    range,
+                    parent: b.parent,
+                    parent_branch: b.parent_branch,
+                    depth: b.depth,
+                    source,
+                    helper: b.helper.as_ref().map(|h| WireHelper {
+                        name: h.name.clone(),
+                        unit: h.unit.clone(),
+                        location: match in_file(&Some(h.file.clone()), h.span) {
+                            (Some(uri), range) => Some(Location { uri, range }),
+                            _ => None,
+                        },
+                    }),
+                }
             })
             .collect(),
     }
@@ -447,6 +536,8 @@ mod tests {
                 parent: None,
                 parent_branch: None,
                 depth: 0,
+                file: None,
+                helper: None,
             }],
             ..SequenceModel::default()
         };
@@ -553,6 +644,7 @@ mod tests {
                 block: Some(0),
                 callee: Some(callee),
                 repeated: None,
+                file: None,
             }],
             blocks: vec![AltBlock {
                 id: 0,
@@ -562,6 +654,8 @@ mod tests {
                 parent: None,
                 parent_branch: None,
                 depth: 3,
+                file: None,
+                helper: None,
             }],
             trigger: bynk_ide::sequence::Trigger {
                 kind: TriggerKind::Schedule,

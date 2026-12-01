@@ -95,7 +95,7 @@ pub(super) fn event_queue_dispatch(routes: &[EventQueueRoute], ru: &RuntimeUse) 
     out.extend(routes.iter().map(|route| {
         let q = &route.queue.queue;
         let ours = strict_eq(ident("__ev"), str_lit(q.clone()));
-        let spec = TsExpr::object(vec![
+        let mut spec_entries = vec![
             ("subscriber".to_string(), str_lit(route.subscriber.clone())),
             ("event".to_string(), str_lit(route.queue.event.clone())),
             ("owner".to_string(), str_lit(route.owner.clone())),
@@ -103,7 +103,20 @@ pub(super) fn event_queue_dispatch(routes: &[EventQueueRoute], ru: &RuntimeUse) 
                 "deadLetter".to_string(),
                 str_lit(super::dead_letter_binding(q)),
             ),
-        ]);
+        ];
+        // #3898 (slice 7, D5): the subscriber's own `retries` and `retryDelay`, which the entry
+        // reads in place of the defaults (3 retries, 10 seconds) when it settles a fault.
+        let delivery = &route.queue.delivery;
+        if let Some(retries) = delivery.retries {
+            spec_entries.push(("retries".to_string(), crate::ts_build::num_lit(retries)));
+        }
+        if let Some(delay) = delivery.retry_delay_secs {
+            spec_entries.push((
+                "retryDelaySeconds".to_string(),
+                crate::ts_build::num_lit(delay),
+            ));
+        }
+        let spec = TsExpr::object(spec_entries);
         let decode = arrow(
             vec![TsParam::new("p", Some(TsType::named("__JsonValue")))],
             deserialise_call(&route.payload, &ident("p"), "$.payload", ru),

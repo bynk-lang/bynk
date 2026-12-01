@@ -176,6 +176,12 @@ impl Analysis {
         }
     }
 
+    /// Hole `n`'s judgement whether or not the markup around it was refused: the editor completes
+    /// in a fragment that is still being written, whose markup is not yet whole.
+    pub fn judgement(&self, n: usize) -> Option<&Judgement> {
+        self.holes.get(n)
+    }
+
     /// The holes that were refused, by hole index, whether or not the markup
     /// was: a refusal stays good when the markup around it is refused too.
     pub fn refused_holes(&self) -> impl Iterator<Item = (usize, &Refusal)> {
@@ -357,6 +363,9 @@ fn decides_another(element: &str, attr: &str) -> bool {
             | ("meta", "http-equiv")
             | ("meta", "charset")
             | ("link", "rel")
+            // `as` says what a `<link rel=preload>` loads, which the computed policy and the
+            // `--unsafe-html` listing read from the literal text (#4744).
+            | ("link", "as")
             | ("iframe", "sandbox")
     ) || (element == "template" && attr.starts_with("shadowroot"))
 }

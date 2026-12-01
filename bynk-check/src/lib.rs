@@ -78,6 +78,7 @@ pub mod expr_types;
 pub mod field_renames;
 pub mod firstparty;
 pub mod fixtures;
+pub mod fragment_holes;
 pub mod group_triggers;
 pub mod hints;
 pub mod html_template;

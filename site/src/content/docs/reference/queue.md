@@ -127,7 +127,9 @@ A literal, or a constant of the key's type, is accepted ([constants](/reference/
 A value outside its range, an unknown key or a repeated key is
 `bynk.queue.delivery_bad_option`, and a second `delivery` section is
 `bynk.parse.duplicate_delivery`. The section is only valid on a `from queue`
-service (`bynk.queue.delivery_not_queue`).
+service (`bynk.queue.delivery_not_queue`), or on a `from Events` subscriber, which
+takes the same section without `deadLetter` (`bynk.event.delivery_dead_letter`): see
+[Delivery settings](/book/concepts/events/understand-events/#delivery-settings).
 
 ### Dead-letter queue
 

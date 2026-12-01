@@ -462,7 +462,8 @@ pub fn inline_code_agrees(set: &InlineCode, html: &str) -> Result<(), String> {
 
 /// What the browser's DOM holds that a computed policy blocks, counted by kind: `style` attributes
 /// and `on*` handler attributes on any element, and in HTML only `<base href>`, the plugin elements
-/// and inline speculation rules.
+/// and inline speculation rules; and the loads of a script or stylesheet from outside the page's
+/// origin and the `javascript:` URLs that run script (#4744).
 #[derive(Debug, Default, PartialEq, Eq)]
 struct BlockedCounts {
     style: usize,
@@ -470,6 +471,110 @@ struct BlockedCounts {
     base: usize,
     plugins: usize,
     rules: usize,
+    script_loads: usize,
+    style_loads: usize,
+    js_urls: usize,
+}
+
+/// Whether `value`, resolved as the URL standard resolves it on a page at `base`, is a URL that
+/// `'self'` does not match (a different scheme, host or port), and whether it is a `javascript:` URL.
+/// A value that is no URL is neither: a browser loads nothing from it.
+fn url_reach(value: &str, base: &url::Url) -> (bool, bool) {
+    let Ok(u) = base.join(value) else {
+        return (false, false);
+    };
+    if u.scheme() == "javascript" {
+        return (false, true);
+    }
+    let same = u.scheme() == base.scheme()
+        && u.host_str() == base.host_str()
+        && u.port_or_known_default() == base.port_or_known_default();
+    (!same, false)
+}
+
+/// What the browser loads through the URL attributes of one element: the pages the compiler cannot
+/// know the scheme of are tried as `https` and as `http`, and a URL that leaves the origin on either
+/// counts.
+fn count_loads(
+    local: &str,
+    html: bool,
+    svg: bool,
+    attrs: &[(String, String)],
+    out: &mut BlockedCounts,
+) {
+    let get = |n: &str| attrs.iter().find(|(a, _)| a == n).map(|(_, v)| v.as_str());
+    let bases = [
+        url::Url::parse("https://app.test/p/").unwrap(),
+        url::Url::parse("http://app.test/p/").unwrap(),
+    ];
+    let reach = |v: &str| {
+        let r: Vec<(bool, bool)> = bases.iter().map(|b| url_reach(v, b)).collect();
+        (r.iter().any(|x| x.0), r.iter().any(|x| x.1))
+    };
+    let words = |n: &str| -> Vec<String> {
+        get(n)
+            .map(|v| {
+                v.split_ascii_whitespace()
+                    .map(str::to_ascii_lowercase)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    // The attribute, and whether it loads a script (else a stylesheet).
+    let mut loads: Vec<(&str, bool)> = Vec::new();
+    if html && local == "script" && get("src").is_some() {
+        let ty = get("type").map(|t| t.trim().to_ascii_lowercase());
+        let essence = ty
+            .as_deref()
+            .map(|t| t.split(';').next().unwrap_or("").trim());
+        let code = match essence {
+            None | Some("") | Some("module") => true,
+            Some(e) => {
+                e.contains("javascript")
+                    || e.contains("ecmascript")
+                    || e == "text/jscript"
+                    || e == "text/livescript"
+            }
+        };
+        if code {
+            loads.push(("src", true));
+        }
+    } else if html && local == "link" && get("href").is_some() {
+        let rel = words("rel");
+        let has = |w: &str| rel.iter().any(|t| t == w);
+        let preload_as = get("as").map(|a| a.trim().to_ascii_lowercase());
+        let preloads = |what: &str| has("preload") && preload_as.as_deref() == Some(what);
+        if has("stylesheet") || preloads("style") {
+            loads.push(("href", false));
+        }
+        if has("modulepreload") || preloads("script") {
+            loads.push(("href", true));
+        }
+    } else if svg && local == "script" && get("href").is_some() {
+        // `href` and `xlink:href` are both `href` in the DOM's local name.
+        loads.push(("href", true));
+    }
+    let mut seen: Vec<&str> = Vec::new();
+    for (attr, script) in loads {
+        let (out_of_origin, js) = reach(get(attr).unwrap_or(""));
+        if js {
+            if !seen.contains(&attr) {
+                out.js_urls += 1;
+            }
+        } else if out_of_origin {
+            if script {
+                out.script_loads += 1;
+            } else {
+                out.style_loads += 1;
+            }
+        }
+        seen.push(attr);
+    }
+    for attr in ["href", "src", "action", "formaction"] {
+        if !seen.contains(&attr) && get(attr).is_some_and(|v| reach(v).1) {
+            out.js_urls += 1;
+        }
+    }
 }
 
 fn count_blocked(handle: &Handle, out: &mut BlockedCounts) {
@@ -508,6 +613,8 @@ fn count_blocked(handle: &Handle, out: &mut BlockedCounts) {
         {
             out.rules += 1;
         }
+        let svg = name.ns == html5ever::ns!(svg);
+        count_loads(&local, html, svg, &attrs, out);
         if let Some(t) = template_contents.borrow().as_ref() {
             count_blocked(t, out);
         }
@@ -535,6 +642,9 @@ pub fn blocked_agrees(
             BlockedKind::BaseHref => got.base += 1,
             BlockedKind::Plugin(_) => got.plugins += 1,
             BlockedKind::SpeculationRules => got.rules += 1,
+            BlockedKind::CrossOriginScript(_) => got.script_loads += 1,
+            BlockedKind::CrossOriginStylesheet(_) => got.style_loads += 1,
+            BlockedKind::JavascriptUrl(_) => got.js_urls += 1,
         }
     }
     let mut want = BlockedCounts::default();
@@ -546,7 +656,10 @@ pub fn blocked_agrees(
         && got.handlers >= want.handlers
         && got.base >= want.base
         && got.plugins >= want.plugins
-        && got.rules >= want.rules;
+        && got.rules >= want.rules
+        && got.script_loads >= want.script_loads
+        && got.style_loads >= want.style_loads
+        && got.js_urls >= want.js_urls;
     if !covered {
         return Err(format!(
             "the compiler lists {got:?} as blocked, the browser finds more: {want:?}\n--- page ---\n{html}"
