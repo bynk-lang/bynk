@@ -3,12 +3,11 @@
 //! Classifies a handler body's calls into runtime-participant lifelines —
 //! consumed capabilities, calls into consumed contexts, and agents (including
 //! same-context agents) — for the "Show Sequence Diagram" VS Code feature.
-//! Everything else (commons fns, context-local fns, methods, constructors)
-//! folds into the entry participant's own activation: no message is emitted
-//! for the call, and — because this repo's resolver does not inline call
-//! bodies either — a lifeline call written inside a commons `fn`'s own body is
-//! invisible to this walk. That is a stated Tier-1 limitation, not a bug: see
-//! `design/pending/sequence-diagram-846.md`.
+//! Everything else (methods, constructors, a function passed by name) folds into
+//! the entry participant's own activation: no message is emitted for the call.
+//! #4768 amends the original Tier-1 limitation (ADR 0259): a call to a project
+//! helper `fn`, a commons or a context-local one, is walked into, and the calls
+//! in its body are drawn in an [`AltKind::Call`] frame (`Builder::walk_helper`).
 //!
 //! A pure, read-only IDE query: it never touches the checker's hot path
 //! (`bynk_check::checker::check_handler_body`) and is built on the exhaustive
@@ -34,7 +33,7 @@
 //! the call, inside an [`AltKind::Loop`] block, and marks each message with a [`Repetition`] (the
 //! innermost traversal, when they nest). It is syntactic and conservative: the count is never
 //! bounded, a traversal given a function by name has no body to see, and a call inside a
-//! self-recursive helper is not marked because helper bodies are not walked (#4768). The closure's
+//! self-recursive helper is marked by #4768's helper walk. The closure's
 //! value is awaited by the traversal, so the tails of the `if`/`match` branches that make it up are
 //! walked as awaited; a `?` in it returns from the closure, not the handler, and is not drawn.
 //!
@@ -45,8 +44,9 @@
 //! as an [`AltKind::Break`] block, and the model names its [`Trigger`].
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
-use bynk_check::analysis::ContextSequenceInfo;
+use bynk_check::analysis::{ContextSequenceInfo, HelperFn};
 use bynk_check::ast_text::{branch_outcome, pattern_summary, peel_paren};
 use bynk_syntax::ast::*;
 use bynk_syntax::span::Span;
@@ -65,6 +65,10 @@ pub enum HandlerOwner<'a> {
 /// emits a single [`AltKind::Collapsed`] marker instead of recursing further.
 /// (It was 2, a presentation cut, until slice 3.)
 pub const MAX_BLOCK_DEPTH: u32 = 16;
+
+/// #4768: how many helper functions deep the walk goes, a fixed cap and not a presentation
+/// choice (the helper-walk ADR, #4768): past it the call is a [`AltKind::Collapsed`] block naming the helper.
+pub const MAX_HELPER_DEPTH: usize = 8;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SequenceModel {
@@ -169,6 +173,10 @@ pub struct Message {
     /// so it may run once per element: the traversal that repeats it (the
     /// innermost, when they nest). `None` for a call that runs once.
     pub repeated: Option<Repetition>,
+    /// #4768: the project-relative file `span` is in, when it is not the handler's: a call made
+    /// inside a helper function's body, reached through a [`AltKind::Call`] frame. `None` for
+    /// the handler's own file.
+    pub file: Option<PathBuf>,
 }
 
 /// Why a message may run many times (#3791): which traversal repeats it, over
@@ -180,13 +188,14 @@ pub struct Repetition {
     pub kind: RepeatKind,
     /// The traversed collection as written (`targets()`).
     pub over: String,
-    /// The whole traversal call (`targets().forEach(…)`).
+    /// The whole traversal call (`targets().forEach(…)`); for [`RepeatKind::Recursion`], the
+    /// call that re-enters the helper.
     pub span: Span,
+    /// #4768: the file `span` is in, when it is not the handler's.
+    pub file: Option<PathBuf>,
 }
 
-/// How a traversal repeats its closure. `Recursion` (a self-recursive helper)
-/// is part of the wire contract but not emitted yet: the model does not walk
-/// helper bodies (#4768).
+/// How a traversal, or a recursive helper, repeats the calls inside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RepeatKind {
     /// `foldEff`: the step runs once per element, threading an accumulator.
@@ -194,7 +203,8 @@ pub enum RepeatKind {
     /// `traverse`, `traverseAll`, `traverseTry` and the `par…` forms: the
     /// closure runs once per element and the results are collected.
     Map,
-    /// A self-recursive helper. Not emitted (#4768).
+    /// A helper function that calls itself, directly or through another helper (#4768): the
+    /// walk stops where it re-enters, and its calls may run once per level. `over` is the helper.
     Recursion,
     /// `forEach`, `parForEach`: the closure runs once per element for its effect.
     Loop,
@@ -253,6 +263,12 @@ pub struct AltBlock {
     /// Model-diagrams slice 3: the block's nesting depth, 0 at the top level,
     /// so a client can fold by depth (ADR 0858).
     pub depth: u32,
+    /// #4768: the project-relative file the block's source ranges (`span` and its branches')
+    /// are in, when it is not the handler's: an `if` or `match` inside a helper's body. A
+    /// [`AltKind::Call`] block's own `span` is the call, in the caller's file.
+    pub file: Option<PathBuf>,
+    /// #4768: the helper a [`AltKind::Call`] block is for.
+    pub helper: Option<HelperRef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -268,6 +284,23 @@ pub enum AltKind {
     /// `loop`. Its one branch holds the closure's calls, which each carry a
     /// [`Message::repeated`] naming the traversal.
     Loop,
+    /// #4768: a call to a project helper function, whose body the walk descends into: its
+    /// lifeline calls are the block's messages, and [`AltBlock::helper`] names it. As
+    /// [`AltKind::Collapsed`] it is a helper the walk did not enter, past [`MAX_HELPER_DEPTH`].
+    Call,
+}
+
+/// #4768: the helper function a [`AltKind::Call`] (or capped [`AltKind::Collapsed`]) block is
+/// for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HelperRef {
+    pub name: String,
+    /// The unit that declares it.
+    pub unit: String,
+    /// The project-relative file it is declared in.
+    pub file: PathBuf,
+    /// Its declaration, in `file`.
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -373,6 +406,9 @@ pub fn sequence_model(
         info,
         &handler.return_type,
     );
+    b.scope_unit = info
+        .and_then(|i| i.cross_context.self_context.clone())
+        .unwrap_or_default();
     if let HandlerOwner::Agent(name) = owner
         && let Some(agent) = info.and_then(|i| i.agents.get(name))
     {
@@ -458,6 +494,15 @@ fn entry_label(handler: &Handler, owner: HandlerOwner<'_>, has_actor: bool) -> S
     }
 }
 
+/// #4768: a helper function the walk is inside.
+struct Frame {
+    unit: String,
+    name: String,
+    /// The first call that re-entered it, and the file that call is in: the helper recurs, and
+    /// every call it makes may run once per level.
+    recursive: Option<(Span, Option<PathBuf>)>,
+}
+
 struct Builder<'a> {
     given: &'a [CapRef],
     info: Option<&'a ContextSequenceInfo>,
@@ -476,9 +521,24 @@ struct Builder<'a> {
     /// #2194: names bound in scope (handler parameters, `let`s, match-arm
     /// bindings) — a store field shadowed by one is not a store operation.
     bound: Vec<String>,
-    /// #3791: how many traversal closures the walk is inside. A `?` there returns from the
-    /// closure, not the handler, so it is not drawn as the handler's early return.
-    in_closure: u32,
+    /// #3791: how many traversal closures and helper bodies the walk is inside. A `?` there
+    /// returns from the closure or helper, not the handler, so it is not drawn as the handler's
+    /// early return.
+    in_callee: u32,
+    /// #4768: the unit whose scope a call in the code being walked resolves a helper in: the
+    /// handler's context, then the unit of each helper the walk is inside.
+    scope_unit: String,
+    /// #4768: the helper functions the walk is inside, outermost first, for the recursion
+    /// check and the depth cap.
+    frames: Vec<Frame>,
+    /// #4768: inside a helper, the capability a capability parameter (`given Store: Kv`) is
+    /// bound to at the call that entered it, `Store` to the caller's `Sessions`.
+    cap_alias: HashMap<String, String>,
+    /// #4768: the call in the handler's own file that led into the helpers being walked, which
+    /// a participant first met inside one is placed at (its own span is in another file).
+    anchor: Option<Span>,
+    /// #4768: the file the code being walked is in, `None` for the handler's.
+    cur_file: Option<PathBuf>,
     /// #3791: whether the value position being walked is a traversal closure's value, which the
     /// traversal awaits: so are the tails of the `if`/`match` branches and blocks that make it up.
     /// Reset for a block's statements, which are walked as in a handler.
@@ -508,7 +568,12 @@ impl<'a> Builder<'a> {
             actor: None,
             store: HashMap::new(),
             bound: Vec::new(),
-            in_closure: 0,
+            in_callee: 0,
+            scope_unit: String::new(),
+            frames: Vec::new(),
+            cap_alias: HashMap::new(),
+            anchor: None,
+            cur_file: None,
             awaited_tail: false,
         }
     }
@@ -549,6 +614,7 @@ impl<'a> Builder<'a> {
             block: None,
             callee: None,
             repeated: None,
+            file: None,
         });
     }
 
@@ -575,6 +641,7 @@ impl<'a> Builder<'a> {
             block: current_block.map(|c| c.id),
             callee: None,
             repeated: None,
+            file: None,
         });
     }
 
@@ -600,7 +667,7 @@ impl<'a> Builder<'a> {
             id,
             kind,
             name: name.to_string(),
-            span: Some(span),
+            span: Some(self.anchor.unwrap_or(span)),
             key: None,
         });
         id
@@ -726,7 +793,7 @@ impl<'a> Builder<'a> {
             // early return and is not drawn.
             ExprKind::Question(operand) => {
                 self.walk_value(operand, current_block, depth, arrow, false);
-                if self.in_closure == 0 {
+                if self.in_callee == 0 {
                     self.push_break(inner, peel_paren(operand), current_block, depth);
                     self.maybe_reply(inner, current_block, ret);
                 }
@@ -747,8 +814,11 @@ impl<'a> Builder<'a> {
                     self.maybe_reply(inner, current_block, ret);
                     return;
                 }
-                if let Some(arrow) = arrow {
-                    self.classify_call(inner, arrow, current_block);
+                let lifeline = arrow.is_some_and(|a| self.classify_call(inner, a, current_block));
+                // #4768: a call to a project helper function is walked into, its lifeline calls
+                // drawn in a frame; as a tail it is the handler's own effect.
+                if !lifeline && (arrow.is_some() || ret) {
+                    self.walk_helper(inner, current_block, depth);
                 }
                 self.maybe_reply(inner, current_block, ret);
             }
@@ -922,6 +992,8 @@ impl<'a> Builder<'a> {
             parent: current_block.map(|c| c.id),
             parent_branch: current_block.map(|c| c.branch),
             depth,
+            file: None,
+            helper: None,
         });
         let then_start = self.messages.len();
         self.walk_block(then_block, Some(BlockCtx { id, branch: 0 }), depth + 1, ret);
@@ -989,6 +1061,8 @@ impl<'a> Builder<'a> {
             parent: current_block.map(|c| c.id),
             parent_branch: current_block.map(|c| c.branch),
             depth,
+            file: None,
+            helper: None,
         });
         let mut branches = Vec::with_capacity(arms.len());
         for (arm_index, arm) in arms.iter().enumerate() {
@@ -1029,6 +1103,176 @@ impl<'a> Builder<'a> {
         self.blocks[id as usize].branches = branches;
     }
 
+    /// #4768: a call to a project helper function (a commons or context-local `fn`) is walked
+    /// into: its body's lifeline calls are drawn in an [`AltKind::Call`] frame, in the file the
+    /// body is in. A helper already on the walk is not entered again: its calls are marked
+    /// [`RepeatKind::Recursion`] and the walk stops there. Past [`MAX_HELPER_DEPTH`] it is not
+    /// entered either, and a [`AltKind::Collapsed`] block names it. A function passed by name,
+    /// a method (whose receiver's type the walk does not have) and a std or package function
+    /// have no body here. Returns whether `expr` was a call to one.
+    fn walk_helper(&mut self, expr: &Expr, current_block: Option<BlockCtx>, depth: u32) -> bool {
+        let Some(info) = self.info else {
+            return false;
+        };
+        let (spelling, args, bindings) = match &expr.kind {
+            ExprKind::Call {
+                name,
+                args,
+                bindings,
+                ..
+            } => {
+                if self.bound.iter().any(|b| *b == name.name) {
+                    return false;
+                }
+                (name.name.clone(), args, bindings.as_deref())
+            }
+            ExprKind::MethodCall {
+                receiver,
+                method,
+                args,
+                ..
+            } => {
+                let path = bynk_fmt::expr_to_string(receiver);
+                if path.is_empty()
+                    || !path
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || "_.".contains(c))
+                {
+                    return false;
+                }
+                (format!("{path}.{}", method.name), args, None)
+            }
+            _ => return false,
+        };
+        let Some(helper) = info
+            .helpers
+            .get(&self.scope_unit)
+            .and_then(|scope| scope.get(&spelling))
+        else {
+            return false;
+        };
+        let helper: &'a HelperFn = helper;
+        let name = helper.decl.name.ident().name.clone();
+        let helper_ref = HelperRef {
+            name: name.clone(),
+            unit: helper.unit.clone(),
+            file: helper.file.clone(),
+            span: helper.decl.span,
+        };
+        if let Some(frame) = self
+            .frames
+            .iter_mut()
+            .find(|f| f.unit == helper.unit && f.name == name)
+        {
+            frame
+                .recursive
+                .get_or_insert((expr.span, self.cur_file.clone()));
+            return true;
+        }
+        if self.frames.len() >= MAX_HELPER_DEPTH || depth >= MAX_BLOCK_DEPTH {
+            let id = self.blocks.len() as u32;
+            self.push_collapsed(expr.span, current_block, depth);
+            self.blocks[id as usize].helper = Some(helper_ref);
+            return true;
+        }
+        let id = self.blocks.len() as u32;
+        self.blocks.push(AltBlock {
+            id,
+            kind: AltKind::Call,
+            branches: Vec::new(),
+            span: expr.span,
+            parent: current_block.map(|c| c.id),
+            parent_branch: current_block.map(|c| c.branch),
+            depth,
+            file: None,
+            helper: Some(helper_ref),
+        });
+        let message_start = self.messages.len();
+        let block_start = self.blocks.len();
+        // The helper sees its own parameters, its own `given` and its own scope: not the
+        // handler's locals, agent state or capabilities.
+        let new_alias: HashMap<String, String> = bindings
+            .into_iter()
+            .flatten()
+            .map(|b| {
+                let value = b.value.key();
+                let shown = self.cap_alias.get(value).map_or(value, String::as_str);
+                (b.param.name.clone(), shown.to_string())
+            })
+            .collect();
+        let saved_given = std::mem::replace(&mut self.given, &helper.decl.given);
+        let saved_store = std::mem::take(&mut self.store);
+        let saved_bound = std::mem::replace(
+            &mut self.bound,
+            helper
+                .decl
+                .params
+                .iter()
+                .map(|p| p.name.name.clone())
+                .collect(),
+        );
+        let saved_scope = std::mem::replace(&mut self.scope_unit, helper.unit.clone());
+        let saved_alias = std::mem::replace(&mut self.cap_alias, new_alias);
+        let saved_file = std::mem::replace(&mut self.cur_file, Some(helper.file.clone()));
+        let anchored = self.anchor.is_none();
+        if anchored {
+            self.anchor = Some(expr.span);
+        }
+        self.frames.push(Frame {
+            unit: helper.unit.clone(),
+            name: name.clone(),
+            recursive: None,
+        });
+        self.in_callee += 1;
+        // The helper's value is the effect its caller awaits, as a closure's is.
+        let saved_tail = std::mem::replace(&mut self.awaited_tail, true);
+        self.walk_block(
+            &helper.decl.body,
+            Some(BlockCtx { id, branch: 0 }),
+            depth + 1,
+            false,
+        );
+        self.awaited_tail = saved_tail;
+        self.in_callee -= 1;
+        let frame = self.frames.pop();
+        if anchored {
+            self.anchor = None;
+        }
+        self.cur_file = saved_file;
+        self.cap_alias = saved_alias;
+        self.scope_unit = saved_scope;
+        self.bound = saved_bound;
+        self.store = saved_store;
+        self.given = saved_given;
+        // A frame with nothing in it (a pure helper, or one whose calls are all local) is
+        // noise: take it back out.
+        if self.messages.len() == message_start && self.blocks.len() == block_start {
+            self.blocks.pop();
+            return true;
+        }
+        for m in &mut self.messages[message_start..] {
+            m.file.get_or_insert_with(|| helper.file.clone());
+            if let Some((span, file)) = frame.as_ref().and_then(|f| f.recursive.clone()) {
+                m.repeated.get_or_insert_with(|| Repetition {
+                    kind: RepeatKind::Recursion,
+                    over: name.clone(),
+                    span,
+                    file,
+                });
+            }
+        }
+        for b in &mut self.blocks[block_start..] {
+            b.file.get_or_insert_with(|| helper.file.clone());
+        }
+        self.blocks[id as usize].branches = vec![Branch {
+            label: call_label(&name, args),
+            message_ids: (message_start..self.messages.len()).collect(),
+            reply: None,
+            span: expr.span,
+        }];
+        true
+    }
+
     /// #3791: `xs.forEach(f)`, `xs.foldEff(init, step)`, `xs.traverse(f)` and the other effectful
     /// traversals of a `List` or `Query` run their closure once per element, and each call in it is
     /// a subrequest, so a handler's subrequest count grows with its data. The walk descends into
@@ -1063,6 +1307,7 @@ impl<'a> Builder<'a> {
             kind,
             over: over.clone(),
             span: expr.span,
+            file: self.cur_file.clone(),
         };
         let id = self.blocks.len() as u32;
         self.blocks.push(AltBlock {
@@ -1073,14 +1318,16 @@ impl<'a> Builder<'a> {
             parent: current_block.map(|c| c.id),
             parent_branch: current_block.map(|c| c.branch),
             depth,
+            file: None,
+            helper: None,
         });
         let start = self.messages.len();
         let scope = self.bound.len();
         self.bound
             .extend(lambda.params.iter().map(|p| p.name.name.clone()));
-        self.in_closure += 1;
+        self.in_callee += 1;
         self.walk_closure_body(&lambda.body, Some(BlockCtx { id, branch: 0 }), depth + 1);
-        self.in_closure -= 1;
+        self.in_callee -= 1;
         self.bound.truncate(scope);
         for m in &mut self.messages[start..] {
             // An inner traversal marked its own messages first: the innermost wins.
@@ -1163,6 +1410,7 @@ impl<'a> Builder<'a> {
             block: current_block.map(|c| c.id),
             callee: None,
             repeated: None,
+            file: None,
         });
     }
 
@@ -1176,6 +1424,8 @@ impl<'a> Builder<'a> {
             parent: current_block.map(|c| c.id),
             parent_branch: current_block.map(|c| c.branch),
             depth,
+            file: None,
+            helper: None,
         });
     }
 
@@ -1204,6 +1454,8 @@ impl<'a> Builder<'a> {
             parent: current_block.map(|c| c.id),
             parent_branch: current_block.map(|c| c.branch),
             depth,
+            file: None,
+            helper: None,
         });
         let start = self.messages.len();
         self.emit_reply(
@@ -1222,12 +1474,18 @@ impl<'a> Builder<'a> {
         }];
     }
 
-    fn classify_call(&mut self, expr: &Expr, arrow: Arrow, current_block: Option<BlockCtx>) {
+    fn classify_call(
+        &mut self,
+        expr: &Expr,
+        arrow: Arrow,
+        current_block: Option<BlockCtx>,
+    ) -> bool {
         let callee = self.callee_of(expr);
         let Some((target, label, head, args)) = self.classify_target(expr) else {
-            // Local computation (commons/context-local fn, plain method,
-            // constructor) — folds into the entry activation, no message.
-            return;
+            // Local computation (a plain method, a constructor) — folds into the entry
+            // activation, no message. A call to a project helper function is walked into by
+            // the caller (#4768).
+            return false;
         };
         let block = current_block.map(|c| c.id);
         match arrow {
@@ -1243,6 +1501,7 @@ impl<'a> Builder<'a> {
                     block,
                     callee,
                     repeated: None,
+                    file: None,
                 });
             }
             Arrow::Awaited => {
@@ -1257,6 +1516,7 @@ impl<'a> Builder<'a> {
                     block,
                     callee,
                     repeated: None,
+                    file: None,
                 });
                 self.messages.push(Message {
                     from: target,
@@ -1269,9 +1529,11 @@ impl<'a> Builder<'a> {
                     block,
                     callee: None,
                     repeated: None,
+                    file: None,
                 });
             }
         }
+        true
     }
 
     /// Model-diagrams slice 3: the handler a boundary call reaches, by name —
@@ -1380,11 +1642,17 @@ impl<'a> Builder<'a> {
         span: Span,
     ) -> Option<(u32, String, String)> {
         if self.given.iter().any(|c| c.key() == name) {
-            let id = self.participant_id(ParticipantKind::Capability, name, span);
+            // #4768: in a helper, a capability parameter stands for the caller's capability.
+            let shown = self
+                .cap_alias
+                .get(name)
+                .map_or(name, String::as_str)
+                .to_string();
+            let id = self.participant_id(ParticipantKind::Capability, &shown, span);
             return Some((
                 id,
                 call_label(method, args),
-                format!("capability:{name}.{method}"),
+                format!("capability:{shown}.{method}"),
             ));
         }
         self.classify_cross_context(name, method, args, span)
@@ -3132,5 +3400,484 @@ agent Orders {
             model.blocks[write.block.unwrap() as usize].kind,
             AltKind::Loop
         );
+    }
+
+    // -- #4768: calls inside helper functions. Reuses the capability-parameter fixtures'
+    // -- shapes (#3959): a commons helper whose `Store: Kv` is the caller's `Sessions`.
+    const HELPER_TOML: &str = "[project]\nname = \"helpers\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n\n[unstable]\nallow = [\"bynk.given.parameters\"]\n";
+
+    const CACHE_SRC: &str = r#"commons lib.cache
+
+consumes bynk { Logger }
+consumes bynk.cloudflare { Kv }
+
+fn remember(key: String, value: String) -> Effect[String] given Store: Kv, Logger {
+  let hit <- Store.get(key)
+  match hit {
+    Some(text) => Effect.pure(text),
+    None => {
+      let _ <- Store.put(key, value)
+      let _ <- Logger.info("stored \(key)")
+      Effect.pure(value)
+    },
+  }
+}
+"#;
+
+    const CHAIN_SRC: &str = r#"commons lib.chain
+
+consumes bynk.cloudflare { Kv }
+
+fn bottom(key: String) -> Effect[Int] given Inner: Kv {
+  let _ <- Inner.put(key, "seen")
+  Effect.pure(1)
+}
+
+fn middle(key: String) -> Effect[Int] given Mid: Kv {
+  bottom(key, given Inner = Mid)
+}
+
+fn top(key: String) -> Effect[Int] given Store: Kv {
+  middle(key, given Mid = Store)
+}
+
+fn swap(n: Int) -> Effect[Bool] given A: Kv, B: Kv {
+  if n <= 0 {
+    let v <- A.get("k")
+    Effect.pure(v.isSome())
+  } else {
+    swap(n - 1, given A = B, B = A)
+  }
+}
+
+fn evict(key: String) -> Effect[()] given Inner: Kv {
+  Inner.delete(key)
+}
+
+fn evictAll(keys: List[String]) -> Effect[()] given Store: Kv {
+  keys.forEach((k) => evict(k, given Inner = Store))
+}
+"#;
+
+    const SHOP_SRC: &str = r#"context shop
+
+uses lib.cache
+uses lib.chain
+consumes bynk { Logger }
+consumes bynk.cloudflare { Kv }
+
+capability Sessions = Kv
+
+capability Archive = Kv
+
+service api {
+  on call(key: String) -> Effect[String] by Caller given Sessions, Logger {
+    remember(key, "fresh", given Store = Sessions)
+  }
+}
+
+service deep {
+  on call(key: String) -> Effect[Int] by Caller given Sessions {
+    top(key, given Store = Sessions)
+  }
+}
+
+service swapper {
+  on call(n: Int) -> Effect[Bool] by Caller given Sessions, Archive {
+    let _ <- Sessions.put("k", "x")
+    swap(n, given A = Sessions, B = Archive)
+  }
+}
+
+service cleaner {
+  on call(keys: List[String]) -> Effect[()] by Caller given Sessions {
+    evictAll(keys, given Store = Sessions)
+  }
+}
+"#;
+
+    fn shop_model(test: &str, service: &str) -> SequenceModel {
+        let root = setup_project(
+            test,
+            &[
+                ("bynk.toml", HELPER_TOML),
+                ("src/lib/cache.bynk", CACHE_SRC),
+                ("src/lib/chain.bynk", CHAIN_SRC),
+                ("src/shop.bynk", SHOP_SRC),
+            ],
+        );
+        let diag = crate::testkit::diagnose_project(&root);
+        let info = diag
+            .sequence_info
+            .get("shop")
+            .cloned()
+            .expect("sequence_info entry for shop");
+        let ctx = parse_context(SHOP_SRC);
+        let svc = find_service(&ctx, service);
+        sequence_model(
+            &svc.handlers[0],
+            HandlerOwner::Service(service),
+            &svc.default_given,
+            svc.default_by.as_ref(),
+            Some(&info),
+        )
+    }
+
+    fn lifeline_calls(model: &SequenceModel) -> Vec<(String, String)> {
+        model
+            .messages
+            .iter()
+            .filter(|m| m.kind == MessageKind::Call && m.head.is_some())
+            .map(|m| {
+                let to = &model.participants[model
+                    .participants
+                    .iter()
+                    .position(|p| p.id == m.to)
+                    .unwrap()];
+                (to.name.clone(), m.label.clone())
+            })
+            .collect()
+    }
+
+    /// A call to a commons helper is walked into: its calls are in a frame naming it, in its own
+    /// file, and its capability parameter is the caller's capability.
+    #[test]
+    fn a_commons_helpers_calls_are_drawn_in_a_frame_with_the_callers_capability() {
+        let model = shop_model("helpers-direct", "api");
+        let frames: Vec<_> = model
+            .blocks
+            .iter()
+            .filter(|b| b.kind == AltKind::Call)
+            .collect();
+        assert_eq!(frames.len(), 1);
+        let helper = frames[0].helper.as_ref().expect("names the helper");
+        assert_eq!(
+            (helper.name.as_str(), helper.unit.as_str()),
+            ("remember", "lib.cache")
+        );
+        assert_eq!(helper.file, PathBuf::from("src/lib/cache.bynk"));
+        assert_eq!(frames[0].branches[0].label, "remember(key, \"fresh\")");
+        // `Store` is `Sessions`; `Logger` is the shared capability: the lifelines are the caller's.
+        let calls = lifeline_calls(&model);
+        let names: Vec<&str> = calls.iter().map(|(to, _)| to.as_str()).collect();
+        assert_eq!(names, ["Sessions", "Sessions", "Logger"], "{calls:?}");
+        assert!(model.participants.iter().all(|p| p.name != "Store"));
+        // Each message is in the helper's file, inside a branch of the helper's `match`.
+        for m in model
+            .messages
+            .iter()
+            .filter(|m| m.head.is_some() && m.kind != MessageKind::Return)
+        {
+            if m.label.starts_with("get(")
+                || m.label.starts_with("put(")
+                || m.label.starts_with("info(")
+            {
+                assert_eq!(
+                    m.file.as_deref(),
+                    Some(std::path::Path::new("src/lib/cache.bynk")),
+                    "{}",
+                    m.label
+                );
+            }
+        }
+        // The participant sits at the call in the handler's file, not in the helper's.
+        let sessions = model
+            .participants
+            .iter()
+            .find(|p| p.name == "Sessions")
+            .unwrap();
+        assert_eq!(sessions.span, Some(frames[0].span));
+    }
+
+    /// Helpers calling helpers nest their frames, and a capability parameter is forwarded
+    /// through each to the caller's own.
+    #[test]
+    fn nested_helpers_nest_their_frames_and_forward_the_capability() {
+        let model = shop_model("helpers-nested", "deep");
+        let names: Vec<&str> = model
+            .blocks
+            .iter()
+            .filter_map(|b| b.helper.as_ref().map(|h| h.name.as_str()))
+            .collect();
+        assert_eq!(names, ["top", "middle", "bottom"]);
+        assert_eq!(model.blocks[1].parent, Some(0));
+        assert_eq!(model.blocks[2].parent, Some(1));
+        assert_eq!(
+            model.blocks.iter().map(|b| b.depth).collect::<Vec<_>>(),
+            [0, 1, 2]
+        );
+        assert_eq!(
+            lifeline_calls(&model),
+            [("Sessions".to_string(), "put(key, \"seen\")".to_string())]
+        );
+        // Nothing is repeated.
+        assert!(model.messages.iter().all(|m| m.repeated.is_none()));
+    }
+
+    /// A helper that calls itself is entered once and its calls are marked recursion; the
+    /// swapped bindings on the way round are not followed.
+    #[test]
+    fn a_self_recursive_helper_is_entered_once_and_its_calls_are_marked_recursion() {
+        let model = shop_model("helpers-recursion", "swapper");
+        let frames: Vec<_> = model
+            .blocks
+            .iter()
+            .filter(|b| b.kind == AltKind::Call)
+            .collect();
+        assert_eq!(frames.len(), 1, "entered once");
+        let marked: Vec<_> = model
+            .messages
+            .iter()
+            .filter(|m| m.repeated.is_some())
+            .collect();
+        assert!(!marked.is_empty());
+        for m in &marked {
+            let r = m.repeated.as_ref().unwrap();
+            assert_eq!((r.kind, r.over.as_str()), (RepeatKind::Recursion, "swap"));
+            // The re-entering call is the helper's own, in its own file.
+            assert_eq!(
+                r.file.as_deref(),
+                Some(std::path::Path::new("src/lib/chain.bynk"))
+            );
+        }
+        // The handler's own call before it is not marked.
+        let first = &model.messages[model
+            .messages
+            .iter()
+            .position(|m| m.label.starts_with("put("))
+            .unwrap()];
+        assert!(first.repeated.is_none());
+        // `A` is the caller's `Sessions` on the first level.
+        assert!(
+            lifeline_calls(&model).contains(&("Sessions".to_string(), "get(\"k\")".to_string()))
+        );
+    }
+
+    /// A helper in a traversal closure: the loop and the frame nest, and the call in it is
+    /// repeated by the traversal.
+    #[test]
+    fn a_helper_in_a_traversal_closure_nests_inside_the_loop() {
+        let model = shop_model("helpers-loop", "cleaner");
+        let kinds: Vec<AltKind> = model.blocks.iter().map(|b| b.kind).collect();
+        assert_eq!(kinds, [AltKind::Call, AltKind::Loop, AltKind::Call]);
+        assert_eq!(model.blocks[1].parent, Some(0));
+        assert_eq!(model.blocks[2].parent, Some(1));
+        assert_eq!(model.blocks[2].helper.as_ref().unwrap().name, "evict");
+        let call = model
+            .messages
+            .iter()
+            .find(|m| m.label.starts_with("delete("))
+            .expect("the delete");
+        assert_eq!(call.block, Some(2));
+        let r = call.repeated.as_ref().expect("repeated by the forEach");
+        assert_eq!((r.kind, r.over.as_str()), (RepeatKind::Loop, "keys"));
+        assert_eq!(
+            r.file.as_deref(),
+            Some(std::path::Path::new("src/lib/chain.bynk"))
+        );
+    }
+
+    const LOCAL_SRC: &str = r#"context local
+
+consumes bynk { Logger }
+
+fn ping(n: Int) -> Effect[()] given Logger {
+  do Logger.info("ping")
+  if n > 0 { pong(n - 1) } else { Effect.pure(()) }
+}
+
+fn pong(n: Int) -> Effect[()] given Logger {
+  do Logger.info("pong")
+  if n > 0 { ping(n - 1) } else { Effect.pure(()) }
+}
+
+fn chain0() -> Effect[()] given Logger { Logger.info("leaf") }
+fn chain1() -> Effect[()] given Logger { chain0() }
+fn chain2() -> Effect[()] given Logger { chain1() }
+fn chain3() -> Effect[()] given Logger { chain2() }
+fn chain4() -> Effect[()] given Logger { chain3() }
+fn chain5() -> Effect[()] given Logger { chain4() }
+fn chain6() -> Effect[()] given Logger { chain5() }
+fn chain7() -> Effect[()] given Logger { chain6() }
+fn chain8() -> Effect[()] given Logger { chain7() }
+fn chain9() -> Effect[()] given Logger { chain8() }
+
+service mutual {
+  on call(n: Int) -> Effect[()] given Logger {
+    do Logger.info("start")
+    ping(n)
+  }
+}
+
+service capped {
+  on call() -> Effect[()] given Logger {
+    chain9()
+  }
+}
+
+service shadowed {
+  on call(ping: Int) -> Effect[()] given Logger {
+    do Logger.info("start")
+    Effect.pure(())
+  }
+}
+"#;
+
+    fn local_model(test: &str, service: &str) -> SequenceModel {
+        let root = setup_project(test, &[("local.bynk", LOCAL_SRC)]);
+        let diag = crate::testkit::diagnose_project(&root);
+        let info = diag
+            .sequence_info
+            .get("local")
+            .cloned()
+            .expect("sequence_info entry for local");
+        let ctx = parse_context(LOCAL_SRC);
+        let svc = find_service(&ctx, service);
+        sequence_model(
+            &svc.handlers[0],
+            HandlerOwner::Service(service),
+            &svc.default_given,
+            svc.default_by.as_ref(),
+            Some(&info),
+        )
+    }
+
+    /// Mutual recursion: `ping` and `pong` each enter once; the walk stops at the re-entry of
+    /// `ping`, and every call in the cycle is recursion over `ping`. A call before it is not.
+    #[test]
+    fn mutually_recursive_helpers_stop_at_the_re_entry() {
+        let model = local_model("helpers-mutual", "mutual");
+        let names: Vec<&str> = model
+            .blocks
+            .iter()
+            .filter_map(|b| b.helper.as_ref().map(|h| h.name.as_str()))
+            .collect();
+        assert_eq!(names, ["ping", "pong"]);
+        let infos: Vec<(&str, Option<&str>)> = model
+            .messages
+            .iter()
+            .filter(|m| m.kind == MessageKind::Call)
+            .map(|m| {
+                (
+                    m.label.as_str(),
+                    m.repeated.as_ref().map(|r| r.over.as_str()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            infos,
+            [
+                ("info(\"start\")", None),
+                ("info(\"ping\")", Some("ping")),
+                ("info(\"pong\")", Some("ping")),
+            ]
+        );
+        // A context-local helper is in the handler's own file, named as the file's own.
+        assert!(
+            model
+                .blocks
+                .iter()
+                .all(|b| b.helper.as_ref().is_none_or(|h| h.unit == "local"))
+        );
+    }
+
+    /// Past the depth cap the walk stops, and a collapsed block names the helper it did not enter.
+    #[test]
+    fn helpers_past_the_depth_cap_are_not_entered() {
+        let model = local_model("helpers-cap", "capped");
+        let frames = model
+            .blocks
+            .iter()
+            .filter(|b| b.kind == AltKind::Call)
+            .count();
+        assert_eq!(
+            frames, MAX_HELPER_DEPTH,
+            "chain9 down to chain2 are entered"
+        );
+        let capped = model
+            .blocks
+            .iter()
+            .find(|b| b.kind == AltKind::Collapsed)
+            .expect("the first helper past the cap");
+        assert_eq!(capped.helper.as_ref().unwrap().name, "chain1");
+        assert!(capped.branches.is_empty());
+        assert!(
+            model.messages.iter().all(|m| m.label != "info(\"leaf\")"),
+            "chain0's call is below the cap"
+        );
+    }
+
+    /// A parameter named like a helper is the parameter, not a call to the helper.
+    #[test]
+    fn a_local_binding_that_shadows_a_helper_is_not_a_call() {
+        let model = local_model("helpers-shadow", "shadowed");
+        assert!(model.blocks.iter().all(|b| b.kind != AltKind::Call));
+    }
+
+    const SPELLINGS_SRC: &str = r#"context spell
+
+uses lib.cache as C
+uses lib.chain { top as climb }
+consumes bynk { Logger }
+consumes bynk.cloudflare { Kv }
+
+capability Sessions = Kv
+
+service aliased {
+  on call(key: String) -> Effect[String] by Caller given Sessions, Logger {
+    C.remember(key, "fresh", given Store = Sessions)
+  }
+}
+
+service renamed {
+  on call(key: String) -> Effect[Int] by Caller given Sessions {
+    climb(key, given Store = Sessions)
+  }
+}
+
+service dotted {
+  on call(key: String) -> Effect[Int] by Caller given Sessions {
+    lib.chain.top(key, given Store = Sessions)
+  }
+}
+"#;
+
+    /// A helper is found under the spelling the `uses` clause gives it: an alias, a renamed
+    /// selection, or the commons' own path.
+    #[test]
+    fn helpers_are_found_under_the_spelling_a_uses_clause_gives_them() {
+        let root = setup_project(
+            "helpers-spellings",
+            &[
+                ("bynk.toml", HELPER_TOML),
+                ("src/lib/cache.bynk", CACHE_SRC),
+                ("src/lib/chain.bynk", CHAIN_SRC),
+                ("src/spell.bynk", SPELLINGS_SRC),
+            ],
+        );
+        let diag = crate::testkit::diagnose_project(&root);
+        let info = diag
+            .sequence_info
+            .get("spell")
+            .cloned()
+            .expect("sequence_info");
+        let ctx = parse_context(SPELLINGS_SRC);
+        let helper_of = |service: &str| {
+            let svc = find_service(&ctx, service);
+            let model = sequence_model(
+                &svc.handlers[0],
+                HandlerOwner::Service(service),
+                &svc.default_given,
+                svc.default_by.as_ref(),
+                Some(&info),
+            );
+            model
+                .blocks
+                .iter()
+                .find_map(|b| b.helper.as_ref().map(|h| h.name.clone()))
+        };
+        assert_eq!(helper_of("aliased").as_deref(), Some("remember"));
+        assert_eq!(helper_of("renamed").as_deref(), Some("top"));
+        assert_eq!(helper_of("dotted").as_deref(), Some("top"));
     }
 }

@@ -151,6 +151,26 @@ pub struct ContextSequenceInfo {
     /// classify. Keys are private to the IDE model; unresolved or ambiguous
     /// names are intentionally absent.
     pub argument_names: HashMap<String, Vec<String>>,
+    /// #4768: the project functions a handler's body can call, for the sequence model to walk
+    /// into: for the context itself and every commons it reaches through `uses`, the scope a
+    /// call in that unit's code resolves in, keyed by the unit's name. Never std or a dependency
+    /// package's functions, and never a method (a method needs its receiver's type).
+    pub helpers: HashMap<String, Arc<HelperScope>>,
+}
+
+/// #4768: a unit's callable project functions, by the spelling a call to one is written with:
+/// `f` for its own functions and a `uses`'d commons' public ones, `Y.f` through an alias,
+/// `lib.y.f` through the commons' own path, and `g` for `uses lib.y { f as g }`.
+pub type HelperScope = HashMap<String, Arc<HelperFn>>;
+
+/// #4768: a project function the sequence model can walk into.
+#[derive(Debug, Clone)]
+pub struct HelperFn {
+    /// The unit that declares it.
+    pub unit: String,
+    /// The project-relative file it is declared in: its body's spans are in that file.
+    pub file: PathBuf,
+    pub decl: Arc<bynk_syntax::ast::FnDecl>,
 }
 
 /// #855: the per-unit slice of resolution the wire-contract peek needs —
@@ -554,6 +574,7 @@ fn per_unit_infos(
     unit_consumes_aliases: &HashMap<String, HashMap<String, String>>,
     unit_uses: &HashMap<String, Vec<String>>,
     unit_flattened: &HashMap<String, HashMap<String, String>>,
+    helper_scopes: &HashMap<String, Arc<HelperScope>>,
     (layout, contract_diff): (
         &bynk_project::worker_layout::WorkerLayout,
         &mut ContractDiff,
@@ -591,6 +612,7 @@ fn per_unit_infos(
                 cross_context,
                 agents: agents.clone(),
                 argument_names,
+                helpers: reachable_helper_scopes(name, unit_uses, helper_scopes),
             },
         );
         // Recorded even when empty: a context that dropped its last `on call`
@@ -615,6 +637,97 @@ fn per_unit_infos(
         );
     }
     (sequence_info, boundary_info)
+}
+
+/// #4768: every project unit's [`HelperScope`], from its parsed files. A file of a dependency
+/// package or a toolchain-injected unit (std) is not the project's own and brings none.
+fn helper_scopes(
+    parsed: &[ParsedFile],
+    unit_tables: &HashMap<String, crate::symbols::UnitTable>,
+) -> HashMap<String, Arc<HelperScope>> {
+    use bynk_syntax::ast::{CommonsItem, FnName, SourceUnit, UsesDecl};
+    let mut own: HashMap<String, BTreeMap<String, Arc<HelperFn>>> = HashMap::new();
+    let mut uses: HashMap<String, Vec<UsesDecl>> = HashMap::new();
+    for pf in parsed {
+        if pf.is_synthetic() || pf.package().is_some() {
+            continue;
+        }
+        let (name, items, file_uses) = match pf.unit() {
+            SourceUnit::Commons(c) => (c.name.joined(), &c.items, &c.uses),
+            SourceUnit::Context(c) => (c.name.joined(), &c.items, &c.uses),
+            _ => continue,
+        };
+        let fns = own.entry(name.clone()).or_default();
+        for item in items {
+            // The declaration is the unit table's own `Arc`, not a copy of its body.
+            if let CommonsItem::Fn(f) = item
+                && let FnName::Free(id) = &f.name
+                && let Some(decl) = unit_tables.get(&name).and_then(|t| t.fns.get(&id.name))
+            {
+                fns.insert(
+                    id.name.clone(),
+                    Arc::new(HelperFn {
+                        unit: name.clone(),
+                        file: pf.identity_path(),
+                        decl: decl.clone(),
+                    }),
+                );
+            }
+        }
+        uses.entry(name)
+            .or_default()
+            .extend(file_uses.iter().cloned());
+    }
+    let mut scopes = HashMap::new();
+    for (unit, fns) in &own {
+        let mut scope: HelperScope = fns.iter().map(|(n, h)| (n.clone(), h.clone())).collect();
+        for decl in uses.get(unit).into_iter().flatten() {
+            let target = decl.target.joined();
+            let Some(theirs) = own.get(&target) else {
+                continue;
+            };
+            // What a unit's importers reach: not what it keeps `private`.
+            let public = theirs.iter().filter(|(_, h)| h.decl.private.is_none());
+            for (name, helper) in public {
+                let mut spell = |s: String| {
+                    scope.entry(s).or_insert_with(|| helper.clone());
+                };
+                spell(format!("{target}.{name}"));
+                match (&decl.alias, &decl.selected) {
+                    (Some(alias), _) => spell(format!("{}.{name}", alias.name)),
+                    (None, Some(selected)) => {
+                        for item in selected.iter().filter(|i| i.name.name == *name) {
+                            spell(item.alias.as_ref().unwrap_or(&item.name).name.clone());
+                        }
+                    }
+                    (None, None) => spell(name.clone()),
+                }
+            }
+        }
+        scopes.insert(unit.clone(), Arc::new(scope));
+    }
+    scopes
+}
+
+/// #4768: the scopes a context's body reaches: its own and those of every commons it `uses`,
+/// through however many commons.
+fn reachable_helper_scopes(
+    unit: &str,
+    unit_uses: &HashMap<String, Vec<String>>,
+    scopes: &HashMap<String, Arc<HelperScope>>,
+) -> HashMap<String, Arc<HelperScope>> {
+    let mut found = HashMap::new();
+    let mut todo = vec![unit.to_string()];
+    while let Some(next) = todo.pop() {
+        if found.contains_key(&next) {
+            continue;
+        }
+        if let Some(scope) = scopes.get(&next) {
+            found.insert(next.clone(), scope.clone());
+        }
+        todo.extend(unit_uses.get(&next).into_iter().flatten().cloned());
+    }
+    found
 }
 
 fn sequence_argument_names(
@@ -1526,6 +1639,7 @@ fn analyse_project_inner(
         &unit_consumes_aliases,
         &unit_uses,
         &unit_flattened,
+        &helper_scopes(&parsed, &unit_tables),
         (&layout, &mut contract_diff),
     );
 

@@ -2887,7 +2887,13 @@ impl Backend {
             located.borrow_mut().insert(callee.clone(), found.clone());
             found
         };
-        Ok(model.map(|m| sequence_request::to_wire(&m, text, locate)))
+        // #4768: a call made inside a helper function is in the helper's own file.
+        let source_of = |rel: &std::path::Path| {
+            let text = analysis.snapshots.get(rel)?;
+            let uri = Url::from_file_path(analysis.project_root.join(rel)).ok()?;
+            Some((uri, text.clone()))
+        };
+        Ok(model.map(|m| sequence_request::to_wire_with_sources(&m, text, locate, source_of)))
     }
 
     /// Model-diagrams slice 3: where `callee`'s handler is declared, among its
