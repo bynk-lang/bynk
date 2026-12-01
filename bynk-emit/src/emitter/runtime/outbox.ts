@@ -29,6 +29,9 @@ export const OUTBOX_ALARM_MAX_DELAY_MS = 60 * 60 * 1000;
 /** The most rows one flush pass reads. */
 export const OUTBOX_PASS_LIMIT = 100;
 
+/** The marker an erase leaves while outbox rows it could not deliver at once are still stored (#3898 slice 5c). */
+export const ERASING_KEY = "e";
+
 /** The Durable Object storage with its alarm: what the outbox needs of a real object's storage. */
 export interface OutboxStorage extends DurableObjectStorage {
   getAlarm(): Promise<number | null>;
@@ -236,7 +239,10 @@ async function settleRow(storage: OutboxStorage, key: string, complete: boolean,
  */
 async function deleteAlarmIfEmpty(storage: OutboxStorage): Promise<void> {
   await storage.transaction(async (txn) => {
-    if ((await txn.list({ prefix: OUTBOX_PREFIX, limit: 1 })).size === 0) await txn.deleteAlarm();
+    if ((await txn.list({ prefix: OUTBOX_PREFIX, limit: 1 })).size > 0) return;
+    await txn.deleteAlarm();
+    // The last row of an erased instance is delivered: the erase is complete, and its marker goes with the alarm.
+    if ((await txn.get(ERASING_KEY)) !== undefined) await txn.delete(ERASING_KEY);
   });
 }
 
@@ -278,6 +284,42 @@ export function outboxWriter(stage: OutboxStage | undefined): ((txn: DurableObje
 }
 
 /**
+ * The commit of a handler that erased an agent with an outbox (#3898 slice 5c). With no outbox row
+ * stored and none in this commit's emissions it is a plain `deleteAll()`. Otherwise it is the first of
+ * two phases, in one transaction: every key that is not an outbox row goes (the instance's state is
+ * gone as of this commit, in batches of at most 128 keys per call), the erasing handler's own emissions
+ * are written as rows with the alarm, and the marker `e` is put. The second phase is the flush that
+ * finds the outbox empty (`deleteAlarmIfEmpty`): it removes the alarm and the marker, leaving the
+ * storage empty. A plain `deleteAll()` would take undelivered rows with it, and the events they hold
+ * would be lost; the rows still hold their payloads until delivered, which at-least-once delivery
+ * needs. A transaction too large for the platform rejects, and the erase fails with it: it is never
+ * made logical-only.
+ */
+export async function eraseInstance(storage: DurableObjectStorage, stage: OutboxStage): Promise<void> {
+  const emits = stage.events.some((event) => routesOf(stage.env, event).length > 0);
+  if (!emits && (await storage.list({ prefix: OUTBOX_PREFIX, limit: 1 })).size === 0) {
+    await storage.deleteAll();
+    return;
+  }
+  await storage.transaction(async (txn) => {
+    let after: string | undefined;
+    for (;;) {
+      const page = await txn.list({ limit: STORAGE_BATCH_LIMIT, ...(after === undefined ? {} : { startAfter: after }) });
+      const doomed: string[] = [];
+      for (const key of page.keys()) {
+        after = key;
+        if (!key.startsWith(OUTBOX_PREFIX) && key !== ERASING_KEY) doomed.push(key);
+      }
+      if (doomed.length > 0) await txn.delete(doomed);
+      if (page.size < STORAGE_BATCH_LIMIT) break;
+    }
+    await writeOutbox(txn, stage.env, stage.events);
+    await txn.put(ERASING_KEY, { v: 1 });
+    if ((await txn.getAlarm()) === null) await txn.setAlarm(Date.now() + OUTBOX_ALARM_DELAY_MS);
+  });
+}
+
+/**
  * A handler that emits but writes no state: its rows go in a transaction of their own, before the
  * flush. There is no earlier commit of its own to be atomic with; a handler that commits state
  * through `commitStored` has its rows in that transaction instead.
@@ -294,7 +336,14 @@ export async function commitOutbox(storage: DurableObjectStorage, env: unknown, 
  * it is the full sweep the alarm runs.
  */
 export async function flushAgentOutbox(storage: DurableObjectStorage, env: unknown, events?: readonly SendableEvent[]): Promise<FlushResult> {
-  if (events === undefined) return flushOutbox(storage as OutboxStorage, env);
+  if (events === undefined) {
+    const result = await flushOutbox(storage as OutboxStorage, env);
+    if (!result.skipped) return result;
+    // Turned away because another flush of this instance is running (the alarm's, or one after a reply): it
+    // knows nothing of what is left, so the wake's report counts the stored rows instead of saying none.
+    const left = (await storage.list({ prefix: OUTBOX_PREFIX })).size;
+    return { ...result, remaining: left };
+  }
   return flushRows(storage as OutboxStorage, env, events);
 }
 

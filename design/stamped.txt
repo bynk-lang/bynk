@@ -1822,3 +1822,19 @@ claude-l3-ev-after-reply 8ca2f913d8b4956d 0.866.2 adr:1175
 claude-l3-ev-5c4 f5afe0182eb774fa 0.866.3 adr:1176
 tooling-kv-queue-event-model 144394e7f4202f52 0.867.0
 sequence-model-structured-arguments 76ef6b1a6d2f50ed 0.868.0
+accuser-label-unmatched-test-filters 2b090568b51bcaf8 0.868.1
+claude-l11-pglite-0-6-0 35fb83332ff45b5b 0.868.2 adr:1177
+accuser-structured-tail-json 9cef42f50bb51414 0.869.0
+accuser-worker-bundle-size-reporting 128173d34fee45f7 0.870.0
+l12-3784-architecture-extents d7270a852fd19484 0.871.0
+claude-l29-3794 876b6e7897e66c6c 0.872.0 adr:1178
+claude-l11-4769 6860c3643fd3daf7 0.872.1 adr:1179
+claude-l25-3776-eval-expectations 8a214aab35cb3c92 0.873.0 adr:1180
+accuser-plan-worker-triggers 7fac79c2e4d81c53 0.874.0
+accuser-type-model-tooling 09df193090d8d87e 0.875.0
+claude-l25-3700-eval-answers 34eb0d077fc16bcf 0.876.0 adr:1181
+claude-l5-3791 29e771995d4c580d 0.877.0
+l16-3688 525d4fb11958d3cb 0.878.0 adr:1182
+claude-l11-4754 f4112d2106d682aa 0.878.1 adr:1183
+claude-l25-3798-eval-system-tier 8b2314873739bada 0.879.0 adr:1184
+claude-l10-4781 657088d90da2c5f8 0.879.1

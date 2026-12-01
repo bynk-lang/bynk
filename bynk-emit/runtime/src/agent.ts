@@ -400,13 +400,26 @@ export async function wakeForMigration<S>(
   // The class's `@unique(by:)` indexes, as `[map, index]` (#4390): a woken instance reports the values more than one
   // key holds, which a constraint added to a populated `Map` leaves behind.
   unique: ReadonlyArray<readonly [string, string]> = [],
+  // An agent with an outbox (#3898 slice 5c): the wake flushes it, and reports the rows left as `pending`. The flush
+  // never throws, and a queue that is down never makes the wake a fault: it only leaves rows, counted.
+  flush?: () => Promise<{ readonly remaining: number }>,
 ): Promise<Response> {
   const json = (value: object) =>
     new Response(JSON.stringify(value), {
       status: 200,
       headers: { "content-type": "application/json" },
     });
-  if (stored === undefined || stored === null) return json({ before: null, after: null });
+  const pendingOf = async (): Promise<{ pending?: number }> => {
+    if (flush === undefined) return {};
+    try {
+      const { remaining } = await flush();
+      return remaining > 0 ? { pending: remaining } : {};
+    } catch {
+      return {};
+    }
+  };
+  // An instance with no record (an erased one, or one never written) may still hold outbox rows.
+  if (stored === undefined || stored === null) return json({ before: null, after: null, ...(await pendingOf()) });
   const raw = typeof stored === "object" ? (stored as { readonly __v?: unknown }).__v : undefined;
   const marker = raw === undefined ? 1 : raw;
   const before = typeof marker === "number" ? marker : null;
@@ -442,6 +455,7 @@ export async function wakeForMigration<S>(
       layoutBefore,
       layoutAfter: layout,
       ...(duplicates.length > 0 ? { unique: duplicates } : {}),
+      ...(await pendingOf()),
     });
   } catch (e) {
     return json({ before, layoutBefore, fault: migrationFaultKind(e) });

@@ -88,6 +88,15 @@ const ASCII_REFERENCES: &[(&str, char)] = &[
 /// `src` as the URL parser sees it: character references decoded, and ASCII
 /// tab and newline removed.
 pub(super) fn url_text(src: &str) -> String {
+    let mut out = attr_text(src);
+    out.retain(|c| !matches!(c, '\t' | '\n' | '\r'));
+    out
+}
+
+/// An attribute value as a browser reads it into the DOM: character references decoded (an
+/// ASCII one to its character, any other to U+FFFD, which no caller here needs told apart) and
+/// nothing removed, so a token list such as `rel` splits where a browser splits it.
+pub(super) fn attr_text(src: &str) -> String {
     let mut out = String::new();
     let mut rest = src;
     while let Some(c) = rest.chars().next() {
@@ -98,13 +107,50 @@ pub(super) fn url_text(src: &str) -> String {
             rest = &rest[1 + used..];
             continue;
         }
-        if !matches!(c, '\t' | '\n' | '\r') {
-            out.push(c);
-        }
+        out.push(c);
         rest = &rest[c.len_utf8()..];
     }
-    out.retain(|c| !matches!(c, '\t' | '\n' | '\r'));
     out
+}
+
+/// Whether `value`, a literal URL attribute, names something other than the page's own origin, and the
+/// URL as a browser reads it when it does (§12, the `--unsafe-html` listing).
+///
+/// The page's origin is not known where a template is compiled, so what is asked is whether the URL
+/// can only be the origin's own: a relative reference (a path, `./x`, `?q`, `#f`, or nothing) is, and
+/// is not listed. Anything else is listed: a scheme (`https:`, `data:`, `blob:`, `javascript:`, and any
+/// other, with or without `//`, since `https:x` is a path on an `https` page and a host on any other),
+/// or two leading slashes, either of which may be a backslash (`//host`, `\\host`, `/\host`, which the
+/// URL parser reads as `//host` for the `http` and `https` pages a browser serves). It is read as the
+/// URL parser reads it: references decoded, tab and newline removed, and leading and trailing C0
+/// controls and spaces stripped.
+pub(super) fn leaves_origin(value: &str) -> Option<String> {
+    let text = url_text(value);
+    let text = strip_trailing(strip_leading(&text));
+    let mut chars = text.chars();
+    let slash = |c: char| matches!(c, '/' | '\\');
+    let first = chars.next()?;
+    if slash(first) {
+        return chars.next().is_some_and(slash).then(|| text.to_string());
+    }
+    // A scheme starts with a letter and goes on with letters, digits, `+`, `-` and `.` up to a `:`.
+    if first.is_ascii_alphabetic() {
+        for c in chars {
+            if c == ':' {
+                return Some(text.to_string());
+            }
+            if !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
+                return None;
+            }
+        }
+    }
+    None
+}
+
+/// Whether `url`, as [`leaves_origin`] reads it, is a `javascript:` URL.
+pub(super) fn is_javascript_url(url: &str) -> bool {
+    url.split_once(':')
+        .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("javascript"))
 }
 
 /// The character a reference after `&` decodes to, and how many bytes of

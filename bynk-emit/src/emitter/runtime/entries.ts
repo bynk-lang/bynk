@@ -1,4 +1,4 @@
-import { outboxWriter, type OutboxStage } from "./outbox.ts";
+import { eraseInstance, outboxWriter, type OutboxStage } from "./outbox.ts";
 import type { DurableObjectListOptions, DurableObjectStorage, DurableObjectTransaction } from "./storage.ts";
 import { STORAGE_BATCH_LIMIT, utf8Compare } from "./storage.ts";
 import { invariantViolation } from "./errors.ts";
@@ -1013,10 +1013,13 @@ export function markErased(erasure: Erasure): Promise<void> {
  * The commit of a handler that erased: delete every key of the instance's storage (the `"state"` record, the
  * layout and schema markers, each per-entry key and index posting), and forget what was read of it, so the next
  * call finds a key it has never seen. Nothing of the handler's own writes is kept, and no invariant is checked
- * against the initial state the instance returns to.
+ * against the initial state the instance returns to. An agent with an outbox passes the handler's emissions: its
+ * undelivered outbox rows are kept, and the instance's alarm, until they are delivered (#3898 slice 5c).
  */
-export async function eraseStored(self: object, storage: DurableObjectStorage): Promise<void> {
-  await storage.deleteAll();
+export async function eraseStored(self: object, storage: DurableObjectStorage, outbox?: OutboxStage): Promise<void> {
+  // An agent with an outbox erases in two phases so undelivered rows survive (see `eraseInstance`).
+  if (outbox === undefined) await storage.deleteAll();
+  else await eraseInstance(storage, outbox);
   bases.delete(self);
   lazyReads.delete(self);
 }

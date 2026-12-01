@@ -26,6 +26,16 @@ agent Counter {
     let _ <- total.update((v) => v + k)
     do Events.emit[Bumped](Bumped { id: "x" })
   }
+
+  // #3898 slice 5c: an erase carries its emission, and a later erase that emits nothing keeps rows.
+  on call bumpAndErase() -> Effect[()] given Events {
+    do Events.emit[Bumped](Bumped { id: "x" })
+    self.erase()
+  }
+
+  on call erase() -> Effect[()] {
+    self.erase()
+  }
 }
 
 service OnB from Events(Bumped) {
@@ -39,6 +49,14 @@ service api from http {
   on POST("/bump") () -> Effect[HttpResult[String]] by Visitor {
     let c = Counter("a")
     let _ <- c.bump(1)
+    Ok("ok")
+  }
+
+  on POST("/erase") () -> Effect[HttpResult[String]] by Visitor {
+    let c = Counter("b")
+    let _ <- c.bumpAndErase()
+    let d = Counter("b")
+    let _ <- d.erase()
     Ok("ok")
   }
 

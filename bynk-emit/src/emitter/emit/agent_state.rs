@@ -558,7 +558,15 @@ pub(super) fn emit_agent_load_commit_state(
             bynk_ts::TsClassMethod::new(
                 "eraseState",
                 true,
-                Vec::new(),
+                // An agent with an outbox takes the handler's emissions, like `commitState` (#3898 5c).
+                if outbox {
+                    vec![bynk_ts::TsParam::optional(
+                        "__outbox".to_string(),
+                        Some(bynk_ts::TsType::named("__OutboxStage")),
+                    )]
+                } else {
+                    Vec::new()
+                },
                 Some(bynk_ts::TsType::named_with_args(
                     "globalThis.Promise",
                     vec![bynk_ts::TsType::named("void")],
@@ -569,7 +577,10 @@ pub(super) fn emit_agent_load_commit_state(
                         args: vec![
                             bynk_ts::TsExpr::Ident("this".to_string()),
                             bynk_ts::TsExpr::Ident("this.state.storage".to_string()),
-                        ],
+                        ]
+                        .into_iter()
+                        .chain(outbox.then(|| bynk_ts::TsExpr::Ident("__outbox".to_string())))
+                        .collect(),
                     })),
                     None,
                 )],
