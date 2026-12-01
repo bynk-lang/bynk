@@ -181,13 +181,49 @@ fn attr_values(handle: &Handle, needle: &str, out: &mut Vec<String>) {
     }
 }
 
-/// `base`, lengthened until `text` does not contain it. The property finds its own strings in the
-/// browser's tree, so a template that already holds one of them as its own text would be found
-/// there too, and the property would blame the tokeniser for a placeholder the literal text
-/// merely resembles (#4809).
+/// Every text, comment and attribute value in the tree, joined with a character no word holds:
+/// what [`find`] and [`attr_values`] search, which is `html` as the browser has decoded it.
+fn decoded_strings(handle: &Handle, out: &mut String) {
+    match &handle.data {
+        NodeData::Text { contents } => {
+            out.push_str(&contents.borrow());
+            out.push('\u{1}');
+        }
+        NodeData::Comment { contents } => {
+            out.push_str(contents);
+            out.push('\u{1}');
+        }
+        NodeData::Element {
+            attrs,
+            template_contents,
+            ..
+        } => {
+            for a in attrs.borrow().iter() {
+                out.push_str(&a.value);
+                out.push('\u{1}');
+            }
+            if let Some(t) = template_contents.borrow().as_ref() {
+                decoded_strings(t, out);
+            }
+        }
+        _ => {}
+    }
+    for c in handle.children.borrow().iter() {
+        decoded_strings(c, out);
+    }
+}
+
+/// `base`, lengthened until neither `text` nor what a browser makes of it contains it. The property
+/// finds its own strings in the browser's tree, so a template that already holds one of them as its
+/// own text would be found there too, and the property would blame the tokeniser for a placeholder
+/// the literal text merely resembles (#4809). A character reference decodes to the characters it
+/// names, so `zq&#109;ark0q` in an attribute is the marker in the tree though it is not in the
+/// text: the tree is searched as well.
 fn fresh(text: &str, base: &str) -> String {
+    let mut decoded = String::new();
+    decoded_strings(&parse(text).document, &mut decoded);
     let mut word = base.to_string();
-    while text.contains(&word) {
+    while text.contains(&word) || decoded.contains(&word) {
         word.push('x');
     }
     word

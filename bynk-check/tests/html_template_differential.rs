@@ -823,6 +823,12 @@ fn a_template_holding_the_oracles_own_marker_text_is_judged_by_its_placeholders(
         "<p title=\"zqmark1q\">\\(a) \\(b)</p>",
         "<a href=\"https://zqhost.example/\\(a)\">x</a>",
         "<p>zqfollow onerror=zqy>zqfollow</p>\\(a)",
+        // The same strings spelled with character references, which the browser decodes.
+        "<p title=\"zq&#109;ark0q\">\\(a)</p>",
+        "<p>zq&#x6d;ark0q \\(a)</p>",
+        "<a href=\"//zqho&#115;t.example/\\(a)\">x</a>",
+        "<a title=\"zqfollo&#119;\" href=\"/x/\\(a)\">x</a>",
+        "<p title=\"zq&#121;\">\\(a)</p>",
     ] {
         assert!(
             html_oracle::check(text).is_ok(),
