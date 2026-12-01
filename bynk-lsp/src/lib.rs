@@ -1294,7 +1294,15 @@ impl Backend {
     /// survive the mid-edit buffer the current keystroke produced (the last
     /// good round's bindings around the cursor are what's wanted). Positions
     /// convert against the cached snapshot, like the other cached-round reads.
-    async fn locals_completions(&self, uri: &Url, pos: Position) -> Vec<CompletionItem> {
+    ///
+    /// #4726: in a hole of an `html"…"` fragment, only the locals whose type the hole's context
+    /// accepts (`hole`, from the buffer's text): the checker's own rule for what fills it.
+    async fn locals_completions(
+        &self,
+        uri: &Url,
+        pos: Position,
+        hole: Option<&bynk_check::fragment_holes::HoleSite>,
+    ) -> Vec<CompletionItem> {
         // Slice B: completion's locals sub-path resolves `pos` against the
         // round's snapshot (like `index_position`), so it refreshes too — the
         // one exposed reader the §4.2 table missed.
@@ -1312,7 +1320,14 @@ impl Backend {
         let Some(offset) = crate::position::position_to_offset(text, pos) else {
             return Vec::new();
         };
-        bynk_check::locals::locals_at(locals, offset)
+        let in_scope = bynk_check::locals::locals_at(locals, offset);
+        let in_scope = match hole {
+            Some(site) => {
+                bynk_ide::template_hover::locals_for_hole(site, in_scope, &analysis.index)
+            }
+            None => in_scope,
+        };
+        in_scope
             .into_iter()
             .map(|b| CompletionItem {
                 label: b.name.clone(),
@@ -4353,7 +4368,8 @@ impl LanguageServer for Backend {
         if completion::is_keyword_position(&line_prefix)
             || completion::is_expression_position(&line_prefix)
         {
-            items.extend(self.locals_completions(&uri, pos).await);
+            let hole = bynk_check::fragment_holes::hole_site_at(&text, offset);
+            items.extend(self.locals_completions(&uri, pos, hole.as_ref()).await);
         }
         // #4227: the expected type's variants, ranked first.
         let mut expected = self
