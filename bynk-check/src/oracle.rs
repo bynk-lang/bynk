@@ -52,6 +52,7 @@ pub fn canonical_report(analysis: &ProjectAnalysis) -> String {
         analytics,
         doc_scope,
         contract_diff,
+        type_info: _,
     } = analysis;
     let ProjectIndex {
         symbols,

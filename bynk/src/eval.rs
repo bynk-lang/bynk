@@ -8,8 +8,8 @@ use std::io::Read as _;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use crate::cli::EvalCommand;
-use bynk_driver::eval::{DEFAULT_TIMEOUT, EvalReport, EvalRequest, evaluate_report};
+use crate::cli::{EvalCommand, EvalTierArg};
+use bynk_driver::eval::{DEFAULT_TIMEOUT, EvalReport, EvalRequest, EvalTier, evaluate_report};
 
 /// The seconds `--timeout` defaults to.
 pub fn default_timeout_secs() -> u64 {
@@ -46,6 +46,7 @@ pub fn run(args: EvalCommand) -> ExitCode {
         expr,
         sources_stdin,
         suite,
+        tier,
         timeout,
     } = args;
     // Stdin has one use: the sources document or the snippet.
@@ -79,5 +80,9 @@ pub fn run(args: EvalCommand) -> ExitCode {
         buffers,
         suites: suite.into_iter().collect(),
         timeout,
+        tier: match tier {
+            EvalTierArg::Unit => EvalTier::Unit,
+            EvalTierArg::System => EvalTier::System,
+        },
     }))
 }

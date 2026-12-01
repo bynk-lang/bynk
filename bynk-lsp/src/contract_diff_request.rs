@@ -123,23 +123,23 @@ pub struct CdModel {
 /// The slice of `bynk.deploy.lock` this view reads. No `deny_unknown_fields`:
 /// the `bynk` CLI owns the format and adds to it.
 #[derive(Debug, Default, Deserialize)]
-struct Ledger {
+pub(crate) struct Ledger {
     #[serde(default)]
-    environments: BTreeMap<String, LedgerEnvironment>,
+    pub(crate) environments: BTreeMap<String, LedgerEnvironment>,
 }
 
 #[derive(Debug, Default, Deserialize)]
-struct LedgerEnvironment {
+pub(crate) struct LedgerEnvironment {
     #[serde(default)]
-    workers: BTreeMap<String, LedgerWorker>,
+    pub(crate) workers: BTreeMap<String, LedgerWorker>,
 }
 
 #[derive(Debug, Default, Deserialize)]
-struct LedgerWorker {
+pub(crate) struct LedgerWorker {
     /// `None`: a push that recorded no contracts. Silence is not a match
     /// (ADR 0491), so such a Worker yields no row.
     #[serde(default)]
-    contracts: Option<BTreeMap<String, String>>,
+    pub(crate) contracts: Option<BTreeMap<String, String>>,
     /// #2485: the structure behind each hash in `contracts`, by service.
     #[serde(default)]
     shapes: BTreeMap<String, String>,
@@ -157,6 +157,30 @@ pub(crate) fn read_ledger(project_root: &Path) -> (LedgerState, Option<String>) 
     }
 }
 
+/// Where `unit`'s `kind` symbol `name` is declared, as a wire location, when the index and the
+/// round's snapshots know it.
+pub(crate) fn symbol_loc(
+    index: &ProjectIndex,
+    snapshots: &HashMap<PathBuf, String>,
+    project_root: &Path,
+    unit: &str,
+    kind: SymbolKind,
+    name: &str,
+) -> Option<CdLoc> {
+    let key = SymbolKey {
+        unit: unit.to_string(),
+        kind,
+        name: name.to_string(),
+    };
+    let def = index.symbols.get(&key)?.def.as_ref()?;
+    let text = snapshots.get(&def.path)?;
+    let uri = tower_lsp::lsp_types::Url::from_file_path(project_root.join(&def.path)).ok()?;
+    Some(CdLoc {
+        uri,
+        range: crate::position::span_to_range(text, def.span),
+    })
+}
+
 /// Lower the round's [`ContractDiff`] (and the ledger text, if any) to the
 /// wire model.
 pub fn to_wire(
@@ -167,18 +191,7 @@ pub fn to_wire(
     snapshots: &HashMap<PathBuf, String>,
 ) -> CdModel {
     let loc_of = |unit: &str, kind: SymbolKind, name: &str| {
-        let key = SymbolKey {
-            unit: unit.to_string(),
-            kind,
-            name: name.to_string(),
-        };
-        let def = index.symbols.get(&key)?.def.as_ref()?;
-        let text = snapshots.get(&def.path)?;
-        let uri = tower_lsp::lsp_types::Url::from_file_path(project_root.join(&def.path)).ok()?;
-        Some(CdLoc {
-            uri,
-            range: crate::position::span_to_range(text, def.span),
-        })
+        symbol_loc(index, snapshots, project_root, unit, kind, name)
     };
 
     let changes = diff
@@ -329,11 +342,16 @@ fn service_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     fn diff_with(context: &str, services: &[(&str, &str)]) -> ContractDiff {
         ContractDiff {
             lock: LockState::Read,
             changes: Vec::new(),
+            locked_events: BTreeSet::new(),
+            locked_agents: BTreeSet::new(),
+            event_versions: BTreeMap::new(),
+            agent_versions: BTreeMap::new(),
             services: BTreeMap::from([(
                 context.to_string(),
                 ProvidedContracts {

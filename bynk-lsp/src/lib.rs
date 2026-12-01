@@ -47,6 +47,7 @@ pub use bynk_ide::env_const;
 pub use bynk_ide::first_party_docs;
 pub mod fix_all;
 pub use bynk_ide::hover;
+pub mod boundary_uses_request;
 pub mod index_queries;
 mod inlay_hints;
 pub mod inline;
@@ -66,6 +67,7 @@ mod signature_help;
 mod structure;
 pub mod symbols;
 pub mod transport;
+pub mod type_model_request;
 pub mod wire_contract_request;
 
 use std::path::PathBuf;
@@ -160,6 +162,8 @@ struct Analysis {
     /// #2467: the round's boundary changes since `bynk.schema.lock` and the
     /// contract hashes provided now, behind `bynk/contractDiff`.
     contract_diff: bynk_check::analysis::ContractDiff,
+    /// The declarations owned by every unit, behind `bynk/typeModel`.
+    type_info: std::collections::HashMap<String, bynk_check::analysis::UnitTypeInfo>,
     /// #3794: the lock content this round was analysed against (`None`: no lock), so the
     /// migration-step action reads what its diagnostic came from, not the disk now.
     schema_lock_content: Option<String>,
@@ -1102,6 +1106,7 @@ impl Backend {
                 analytics: result.analytics,
                 doc_scope: result.doc_scope,
                 contract_diff: result.contract_diff,
+                type_info: result.type_info,
                 schema_lock_content,
             });
             let mut state = self.state.write().await;
@@ -3040,6 +3045,29 @@ impl Backend {
         )))
     }
 
+    /// `bynk/typeModel` — the project-wide declared-type graph.
+    async fn type_model(
+        &self,
+        params: type_model_request::TypeModelParams,
+    ) -> JsonRpcResult<Option<type_model_request::WireTypeModel>> {
+        let uri = params.text_document.uri;
+        let Some(analysis) = self.committed_analysis(&uri).await else {
+            return Ok(None);
+        };
+        let model = bynk_ide::types::type_model(
+            &analysis.unit_sources,
+            &analysis.snapshots,
+            &analysis.type_info,
+            &analysis.boundary_info,
+            &analysis.contract_diff,
+        );
+        Ok(Some(type_model_request::to_wire(
+            &model,
+            &analysis.project_root,
+            &analysis.snapshots,
+        )))
+    }
+
     /// #2467: `bynk/contractDiff` — every boundary change since
     /// `bynk.schema.lock` (events and agents, classified by the lock
     /// reconciliation's own classifier) and every `on call` contract hash that
@@ -3057,6 +3085,56 @@ impl Backend {
         };
         let (state, text) = contract_diff_request::read_ledger(&analysis.project_root);
         Ok(Some(contract_diff_request::to_wire(
+            &analysis.contract_diff,
+            (state, text.as_deref()),
+            &analysis.project_root,
+            &analysis.index,
+            &analysis.snapshots,
+        )))
+    }
+
+    /// #3688: `bynk/boundaryUses` — every locked event, agent class and provided `on call` service
+    /// whose shape reaches one declared type, with its standing against the lock and the deploy
+    /// ledger. The type is named by position (resolved through the index) or by qualified name.
+    /// Served from the committed round; the ledger is read per request, read-only.
+    async fn boundary_uses(
+        &self,
+        params: boundary_uses_request::BoundaryUsesParams,
+    ) -> JsonRpcResult<Option<boundary_uses_request::WireBoundaryUses>> {
+        let uri = params.text_document.uri;
+        let Some(analysis) = self.committed_analysis(&uri).await else {
+            return Ok(None);
+        };
+        let target = match params.type_name {
+            Some(name) => name,
+            None => {
+                let Some(pos) = params.position else {
+                    return Ok(None);
+                };
+                let Some((analysis, rel, offset)) = self.index_position(&uri, pos).await else {
+                    return Ok(None);
+                };
+                let Some((key, _)) = index_queries::definition_at(&analysis.index, &rel, offset)
+                else {
+                    return Ok(None);
+                };
+                if key.kind != bynk_check::index::SymbolKind::Type {
+                    return Ok(None);
+                }
+                format!("{}.{}", key.unit, key.name)
+            }
+        };
+        let Some(uses) = bynk_ide::boundary_uses::boundary_uses(
+            &target,
+            &analysis.type_info,
+            &analysis.boundary_info,
+            &analysis.contract_diff,
+        ) else {
+            return Ok(None);
+        };
+        let (state, text) = contract_diff_request::read_ledger(&analysis.project_root);
+        Ok(Some(boundary_uses_request::to_wire(
+            &uses,
             &analysis.contract_diff,
             (state, text.as_deref()),
             &analysis.project_root,
@@ -5879,8 +5957,10 @@ custom_requests! {
     "agentStateModel" => "bynk/agentStateModel", Backend::agent_state_model;
     "documentationModel" => "bynk/documentationModel", Backend::documentation_model;
     "architectureModel" => "bynk/architectureModel", Backend::architecture_model;
+    "typeModel" => "bynk/typeModel", Backend::type_model;
     "wireContract" => "bynk/wireContract", Backend::wire_contract;
     "contractDiff" => "bynk/contractDiff", Backend::contract_diff;
+    "boundaryUses" => "bynk/boundaryUses", Backend::boundary_uses;
     "explain" => "bynk/explain", Backend::explain;
     "refinedTypeModel" => "bynk/refinedTypeModel", Backend::refined_type_model;
 }

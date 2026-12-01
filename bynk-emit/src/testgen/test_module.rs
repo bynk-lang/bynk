@@ -352,7 +352,7 @@ pub(super) fn emit_test_module(
     // fires (property helpers, history helpers, observation helpers, stub
     // helpers, or — if this module has none of those — the deps factory,
     // always last in that chain and so the guaranteed fallback).
-    stmts.push(TestRuntimeModule::Expectation.splice());
+    stmts.extend(expectation_runtime(has_eval_case(indices, parsed)));
     // #1883, slice 3: the embedded files and `__bynkAssetGet`, for an asset
     // fetch in a case.
     if let Some(assets) = &asset_harness {
@@ -990,6 +990,15 @@ pub(super) fn relative_import_for_test(target_dir: &Path) -> String {
     } else {
         format!("../{}", parts.join("/"))
     }
+}
+
+/// Whether a suite of the module holds a `bynk eval` snippet's case (#3700).
+fn has_eval_case(indices: &[usize], parsed: &[ParsedFile]) -> bool {
+    indices.iter().any(|&i| {
+        parsed[i]
+            .test()
+            .is_some_and(|t| t.cases.iter().any(|c| c.name == super::EVAL_CASE))
+    })
 }
 
 /// #2842: the snapshots each of the module's suite files takes, keyed by the

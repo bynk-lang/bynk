@@ -180,6 +180,23 @@ pub struct WireMessage {
     pub block: Option<u32>,
     /// The handler a boundary call reaches; `null` for every other message.
     pub callee: Option<WireCallee>,
+    /// #3791: `null` for a call that runs once; otherwise the traversal whose closure
+    /// holds it, so it may run once per element. See [`bynk_ide::sequence::Repetition`].
+    pub repeated: Option<WireRepetition>,
+}
+
+/// Why a message may run many times (#3791). A client marks the message (UML `loop`) and warns
+/// "may make one subrequest per item of `over`"; the count is never bounded here.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WireRepetition {
+    /// `"fold"` (`foldEff`), `"map"` (`traverse`, `traverseAll`, `traverseTry` and the `par…`
+    /// forms), `"loop"` (`forEach`, `parForEach`) or `"recursion"`, which is part of the
+    /// contract but not sent yet (#4768).
+    pub kind: &'static str,
+    /// The traversed collection as written (`targets()`).
+    pub over: String,
+    /// The traversal call.
+    pub range: tower_lsp::lsp_types::Range,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -251,12 +268,23 @@ fn message_kind_str(k: MessageKind) -> &'static str {
     }
 }
 
+fn repeat_kind_str(k: bynk_ide::sequence::RepeatKind) -> &'static str {
+    use bynk_ide::sequence::RepeatKind;
+    match k {
+        RepeatKind::Fold => "fold",
+        RepeatKind::Map => "map",
+        RepeatKind::Recursion => "recursion",
+        RepeatKind::Loop => "loop",
+    }
+}
+
 fn alt_kind_str(k: AltKind) -> &'static str {
     match k {
         AltKind::If => "If",
         AltKind::Match => "Match",
         AltKind::Collapsed => "Collapsed",
         AltKind::Break => "Break",
+        AltKind::Loop => "Loop",
     }
 }
 
@@ -362,6 +390,11 @@ pub fn to_wire(
                     owner: c.owner.clone(),
                     method: c.method.clone(),
                     location: locate(c),
+                }),
+                repeated: m.repeated.as_ref().map(|r| WireRepetition {
+                    kind: repeat_kind_str(r.kind),
+                    over: r.over.clone(),
+                    range: crate::position::span_to_range(text, r.span),
                 }),
             })
             .collect(),
@@ -519,6 +552,7 @@ mod tests {
                 span: Span::from(0..1),
                 block: Some(0),
                 callee: Some(callee),
+                repeated: None,
             }],
             blocks: vec![AltBlock {
                 id: 0,

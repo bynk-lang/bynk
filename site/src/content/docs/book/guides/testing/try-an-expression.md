@@ -197,6 +197,41 @@ apply. A suite whose own file doesn't compile is reported. Without `--suite`, th
 project's suites are left out of the build altogether, so a broken suite elsewhere
 doesn't stop you evaluating.
 
+### What a handler answers
+
+A snippet can drive a handler and end in its answer. `HttpResult`, which has no
+`Json.encode` shape of its own, is reported as its variant, its status and what the
+variant carries:
+
+```sh
+bynk eval --unit shop.orders --expr $'stub Mailer.send(_) returns true\nlet r <- api.POST("/orders", "x") by Visitor\nr'
+```
+
+```json
+{"value":{"variant":"Created","status":201,"payload":"x"},"type":"HttpResult[String]","diagnostics":[]}
+```
+
+A queue handler's `QueueResult` is `{"variant":"Ack"}` or `{"variant":"Retry","reason":"…"}`,
+and `trace(Mailer.send)` lists the calls the stub received, each a record of the operation's
+parameters. The [reference](/reference/tooling/bynk-cli/#bynk-eval) lists every shape.
+
+### Through a route's boundary
+
+A route's refined inputs are enforced at the HTTP boundary, which a unit-tier snippet does not
+pass through. With `--tier system` the snippet is a `system` case, so `Wire(…)` sends a raw body and
+the answer is the router's own refusal:
+
+```sh
+bynk eval --unit shop.orders --tier system --expr $'let r <- api.POST("/discounts", Wire("{\\"name\\":\\"a\\",\\"pct\\":101}")) by Visitor\nr'
+```
+
+```json
+{"value":{"variant":"Rejected","status":400,"rejection":"RefinementViolation","detail":"$.pct: must be in range [0, 100]"},"type":"HttpOutcome[String]","diagnostics":[]}
+```
+
+A valid body reports the handler's answer, `{"variant":"Created","status":201,…}`. The system tier
+builds the project's workers, so it takes longer than the default.
+
 ### `expect` in a snippet
 
 A snippet may hold `expect` lines. One run reports the value and the outcome of
