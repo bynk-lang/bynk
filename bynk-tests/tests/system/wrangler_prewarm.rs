@@ -69,9 +69,28 @@ fn gated_workflows_still_require_workerd() {
 
 // ---- #4578: the harness runs one exact Wrangler version ----
 
-/// The workflows whose pre-warm step names the harness's Wrangler (`registry-canary.yml` does not:
-/// it runs the registry service's own checks against the floating major, as a user would).
+/// The workflows whose pre-warm step names the pinned Wrangler (`registry-canary.yml` does not: it
+/// checks the registry service against the newest release, floating on purpose).
 const PIN_WORKFLOWS: [&str; 3] = ["ci.yml", "release.yml", "release-bootstrap.yml"];
+
+/// The files, relative to the repository root, that print the pinned Wrangler in an install
+/// command: the goldens of `bynk doctor` and `bynk dev`'s preflight, the editor contract snapshot
+/// taken from the doctor golden, and the reference pages that print one. Every `wrangler@<v>` in
+/// them is the pin.
+const PIN_PRINTERS: [&str; 6] = [
+    "bynk/tests/golden/dev-preflight.txt",
+    "bynk/tests/golden/doctor.json",
+    "bynk/tests/golden/doctor.short",
+    "bynk-lsp/editor-contract.json",
+    "site/src/content/docs/reference/tooling/editor-and-tooling/doctor.md",
+    "site/src/content/docs/reference/tooling/bynk-cli.md",
+];
+
+fn repo_file(relative: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join(relative)
+}
 
 fn pin_package() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/wrangler/package.json")
@@ -118,13 +137,33 @@ fn with_prewarm_spec(text: &str, spec: &str) -> String {
     out
 }
 
-/// The harness runs one exact Wrangler version, and every place that names it says the same one.
+/// `text` with every `wrangler@<digits and dots>` made `spec`.
+fn with_spec_tokens(text: &str, spec: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("wrangler@") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + "wrangler@".len()..];
+        let len = after
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(after.len());
+        out.push_str(spec);
+        rest = &after[len..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The toolchain, the harness and CI run one exact Wrangler version, and every place that names it
+/// says the same one.
 ///
 /// A floating `wrangler@4` meant a release that was broken or half-published (`npm error code
-/// ETARGET ... wrangler@4.170.0`, #4578) failed every workerd boot of every run until the registry
-/// settled. The version is in `wrangler/package.json`, where Dependabot bumps it as a pull
-/// request; this holds `wrangler::SPEC` and the workflows' pre-warm steps to it. After a bump,
-/// `BYNK_BLESS=1 cargo test -p bynk-tests --test it the_wrangler_pin` copies it to those places.
+/// ETARGET ... wrangler@4.170.0`, #4578) failed every workerd boot of every run, and a user's first
+/// `bynk dev`, until the registry settled. The version is in `wrangler/package.json`, where
+/// Dependabot bumps it as a pull request; this holds `WRANGLER_SPEC` (`bynk-driver`'s `pins.rs`,
+/// which `wrangler::SPEC` is), the workflows' pre-warm steps and the files that print it in an
+/// install command to it. After a bump, `BYNK_BLESS=1 cargo test -p bynk-tests --test it
+/// the_wrangler_pin` copies it to those places.
 #[test]
 fn the_wrangler_pin_is_one_exact_version_everywhere() {
     let version = pinned_version();
@@ -133,30 +172,55 @@ fn the_wrangler_pin_is_one_exact_version_everywhere() {
         "wrangler/package.json pins `{version}`: an exact version (`4.169.1`), not a range or a tag"
     );
     let want = format!("wrangler@{version}");
+    let how = "BYNK_BLESS=1 cargo test -p bynk-tests --test it the_wrangler_pin";
 
     if std::env::var_os("BYNK_BLESS").is_some() {
-        let warm = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/wrangler_warm.rs");
-        let text = std::fs::read_to_string(&warm).unwrap();
-        let from =
-            text.find("pub const SPEC: &str = \"").unwrap() + "pub const SPEC: &str = \"".len();
+        let pins = repo_file("bynk-driver/src/tools/pins.rs");
+        let text = std::fs::read_to_string(&pins).unwrap();
+        let head = "pub const WRANGLER_SPEC: &str = \"";
+        let from = text.find(head).unwrap() + head.len();
         let to = from + text[from..].find('"').unwrap();
-        let synced = format!("{}{want}{}", &text[..from], &text[to..]);
-        std::fs::write(&warm, synced).unwrap();
+        std::fs::write(&pins, format!("{}{want}{}", &text[..from], &text[to..])).unwrap();
         for name in PIN_WORKFLOWS {
             let path = workflow(name);
             let text = std::fs::read_to_string(&path).unwrap();
             std::fs::write(&path, with_prewarm_spec(&text, &want)).unwrap();
         }
+        for relative in PIN_PRINTERS {
+            let path = repo_file(relative);
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, with_spec_tokens(&text, &want)).unwrap();
+        }
+        // A bless that changed nothing it was meant to change must not pass quietly: what it wrote
+        // has to read back as the pin (the checks below, run on the files as they now are).
+        let pins_text = std::fs::read_to_string(&pins).unwrap();
+        assert!(
+            pins_text.contains(&format!("pub const WRANGLER_SPEC: &str = \"{want}\"")),
+            "bless left `WRANGLER_SPEC` in pins.rs as something other than `{want}`"
+        );
+        for name in PIN_WORKFLOWS {
+            let yaml = std::fs::read_to_string(workflow(name)).unwrap();
+            assert!(
+                yaml.contains(&format!("npx -y {want} --version")),
+                "{name} has no `npx -y {want} --version` pre-warm step to bless"
+            );
+        }
+        for relative in PIN_PRINTERS {
+            let text = std::fs::read_to_string(repo_file(relative)).unwrap();
+            assert!(
+                text.contains(&want),
+                "{relative} names no Wrangler to bless: drop it from PIN_PRINTERS"
+            );
+        }
         eprintln!("synced the Wrangler pin to {want}; run the tests again without BYNK_BLESS");
         return;
     }
 
-    let how = "BYNK_BLESS=1 cargo test -p bynk-tests --test it the_wrangler_pin";
     assert_eq!(
         wrangler::SPEC,
         want,
-        "`wrangler::SPEC` (support/wrangler_warm.rs) is not the version in wrangler/package.json: \
-         run `{how}`"
+        "`WRANGLER_SPEC` (bynk-driver/src/tools/pins.rs) is not the version in \
+         wrangler/package.json: run `{how}`"
     );
     for name in PIN_WORKFLOWS {
         let path = workflow(name);
@@ -169,6 +233,18 @@ fn the_wrangler_pin_is_one_exact_version_everywhere() {
         assert!(
             yaml.contains(&format!("npx -y {want} --version")),
             "{name} has no `npx -y {want} --version` pre-warm step"
+        );
+    }
+    for relative in PIN_PRINTERS {
+        let text = std::fs::read_to_string(repo_file(relative)).unwrap();
+        assert!(
+            text.contains(&want),
+            "{relative} names no `{want}`: drop it from PIN_PRINTERS, or run `{how}`"
+        );
+        assert_eq!(
+            with_spec_tokens(&text, &want),
+            text,
+            "{relative} prints a Wrangler other than `{want}`: run `{how}`"
         );
     }
 }
@@ -198,6 +274,17 @@ fn the_pre_warm_spec_is_rewritten_only_where_it_is_a_pre_warm_step() {
     assert_eq!(
         with_prewarm_spec(yaml, "wrangler@9.9.9"),
         "run: npx -y wrangler@9.9.9 --version\n  other: npx -y wrangler@4 dev\nrun: npx -y wrangler@9.9.9 --version\n"
+    );
+}
+
+#[test]
+fn the_pin_is_copied_into_every_install_command_it_appears_in() {
+    assert_eq!(
+        with_spec_tokens(
+            "npm install -g wrangler@4, or wrangler@4.1.0 (in the project); wrangler dev",
+            "wrangler@9.9.9"
+        ),
+        "npm install -g wrangler@9.9.9, or wrangler@9.9.9 (in the project); wrangler dev"
     );
 }
 

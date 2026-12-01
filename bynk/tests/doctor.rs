@@ -329,7 +329,10 @@ fn wrangler_is_checked_against_the_compatibility_date_minimum() {
     assert!(
         row.remedy
             .as_deref()
-            .is_some_and(|r| r.starts_with("npm install -g wrangler@4")),
+            .is_some_and(|r| r.starts_with(&format!(
+                "npm install -g {}",
+                bynk_driver::tools::pins::WRANGLER_SPEC
+            ))),
         "{:?}",
         row.remedy
     );
@@ -390,7 +393,13 @@ fn wrangler_is_checked_against_the_compatibility_date_minimum() {
         .expect("a wrangler row");
     assert_eq!(
         row.remedy.as_deref(),
-        Some("npm install --save-dev wrangler@4 (in the project)"),
+        Some(
+            format!(
+                "npm install --save-dev {} (in the project)",
+                bynk_driver::tools::pins::WRANGLER_SPEC
+            )
+            .as_str()
+        ),
         "a project's own wrangler is upgraded in the project"
     );
 
@@ -720,7 +729,10 @@ fn doctor_follows_the_projects_package_manager() {
         "provisionable via pnpm dlx (not installed)"
     );
     // The stale-cache note is npx's own; pnpm's remedy is the install alone.
-    assert_eq!(wrangler.remedy.as_deref(), Some("pnpm add -g wrangler@4"));
+    assert_eq!(
+        wrangler.remedy.as_deref(),
+        Some(format!("pnpm add -g {}", bynk_driver::tools::pins::WRANGLER_SPEC).as_str())
+    );
 
     // Yarn classic has no runner: with `npx` on PATH it is the fallback, named so.
     let yarn_root = project_with_lockfile("yarn", "yarn.lock");
@@ -740,7 +752,10 @@ fn doctor_follows_the_projects_package_manager() {
         wrangler
             .remedy
             .as_deref()
-            .is_some_and(|r| r.starts_with("yarn global add wrangler@4")),
+            .is_some_and(|r| r.starts_with(&format!(
+                "yarn global add {}",
+                bynk_driver::tools::pins::WRANGLER_SPEC
+            ))),
         "{:?}",
         wrangler.remedy
     );

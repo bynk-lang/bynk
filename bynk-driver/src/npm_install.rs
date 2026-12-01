@@ -1333,24 +1333,24 @@ mod tests {
 
     #[test]
     fn each_manager_has_its_own_install_commands() {
-        let global = PackageManager::ALL.map(|m| m.global_install("wrangler@4"));
+        let global = PackageManager::ALL.map(|m| m.global_install("wrangler@9.9.9"));
         assert_eq!(
             global,
             [
-                "npm install -g wrangler@4",
-                "pnpm add -g wrangler@4",
-                "bun add -g wrangler@4",
-                "yarn global add wrangler@4"
+                "npm install -g wrangler@9.9.9",
+                "pnpm add -g wrangler@9.9.9",
+                "bun add -g wrangler@9.9.9",
+                "yarn global add wrangler@9.9.9"
             ]
         );
-        let dev = PackageManager::ALL.map(|m| m.dev_install("wrangler@4"));
+        let dev = PackageManager::ALL.map(|m| m.dev_install("wrangler@9.9.9"));
         assert_eq!(
             dev,
             [
-                "npm install --save-dev wrangler@4",
-                "pnpm add -D wrangler@4",
-                "bun add -d wrangler@4",
-                "yarn add -D wrangler@4"
+                "npm install --save-dev wrangler@9.9.9",
+                "pnpm add -D wrangler@9.9.9",
+                "bun add -d wrangler@9.9.9",
+                "yarn add -D wrangler@9.9.9"
             ]
         );
     }

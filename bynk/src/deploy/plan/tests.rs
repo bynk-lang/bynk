@@ -1873,14 +1873,19 @@ fn a_wrangler_below_the_floor_refuses_only_a_push_that_declares_a_durable_object
         format!("wrangler {old}"),
         bynk_emit::WRANGLER_MIN.to_string(),
         "`jobs`".to_string(),
-        "npm install -g wrangler@4".to_string(),
+        format!("npm install -g {}", bynk_driver::tools::pins::WRANGLER_SPEC),
     ] {
         assert!(refusal.contains(&part), "missing {part:?} in: {refusal}");
     }
     // The upgrade command follows the detected package manager.
     let pnpm = wrangler_floor_refusal(&wrangler(old), PackageManager::Pnpm, &both, &resources)
         .expect("refused");
-    assert!(pnpm.contains("`pnpm add -g wrangler@4`") && !pnpm.contains("npm install"));
+    assert!(
+        pnpm.contains(&format!(
+            "`pnpm add -g {}`",
+            bynk_driver::tools::pins::WRANGLER_SPEC
+        )) && !pnpm.contains("npm install")
+    );
 
     // No class in what's pushed (`--context api`), the floor itself, or an
     // unversioned npx wrangler: nothing to refuse.

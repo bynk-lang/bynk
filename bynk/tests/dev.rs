@@ -229,7 +229,7 @@ fn dev_warns_about_a_wrangler_too_old_for_the_compatibility_date() {
         format!("wrangler {old}"),
         bynk_emit::WRANGLER_MIN.to_string(),
         bynk_emit::COMPATIBILITY_DATE.to_string(),
-        "npm install -g wrangler@4".to_string(),
+        format!("npm install -g {}", bynk_driver::tools::pins::WRANGLER_SPEC),
     ] {
         assert!(notice.contains(&part), "missing {part:?} in: {notice}");
     }
@@ -258,7 +258,10 @@ fn dev_warns_about_a_wrangler_too_old_for_the_compatibility_date() {
     )
     .expect("an old project-local wrangler is warned about");
     assert!(
-        notice.contains("npm install --save-dev wrangler@4 (in the project)"),
+        notice.contains(&format!(
+            "npm install --save-dev {} (in the project)",
+            bynk_driver::tools::pins::WRANGLER_SPEC
+        )),
         "{notice}"
     );
     let pnpm = dev::wrangler_age_notice(
@@ -271,7 +274,10 @@ fn dev_warns_about_a_wrangler_too_old_for_the_compatibility_date() {
     )
     .expect("an old project-local wrangler is warned about");
     assert!(
-        pnpm.contains("pnpm add -D wrangler@4 (in the project)"),
+        pnpm.contains(&format!(
+            "pnpm add -D {} (in the project)",
+            bynk_driver::tools::pins::WRANGLER_SPEC
+        )),
         "{pnpm}"
     );
 }
