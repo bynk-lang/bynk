@@ -538,6 +538,43 @@ event Uploaded = {
 }
 ```
 
+## Delivery settings
+
+A subscriber settles how its event queue's consumer retries, batches and runs in a
+`delivery { }` section, the same section a [queue consumer](/reference/queue/#delivery-policy)
+writes, without `deadLetter`:
+
+```bynk
+service OnPlaced from Events(Placed) {
+	delivery { retries: 5, retryDelay: 30.seconds, batchSize: 25, batchWait: 5.seconds, concurrency: 4 }
+
+	on event(e: Placed) -> Effect[()] {
+		…
+	}
+}
+```
+
+| Key | Range | Default | What it does |
+|---|---|---|---|
+| `retries` | `Int`, 0 to 100 | 3 | How many times a faulting subscriber is run again before the event is dead-lettered (`max_retries`). |
+| `retryDelay` | `Duration`, whole seconds, at most 24 hours | 10 seconds | The base of the wait before a faulted event is redelivered: the subscriber waits `retryDelay` times the number of attempts so far, so a downstream outage does not use up the retries in a second. |
+| `batchSize` | `Int`, 1 to 100 | 10 | The most events delivered at once (`max_batch_size`). |
+| `batchWait` | `Duration`, whole seconds, 0 to 60 | Cloudflare's | The longest to wait for a batch to fill (`max_batch_timeout`). |
+| `concurrency` | `Int`, 1 to 250 | Cloudflare's | The most consumer invocations at once (`max_concurrency`). |
+
+`bynk deploy` writes each key into the event queue's `[[queues.consumers]]`, and
+`retries` and `retryDelay` into the Worker's entry, which applies them when a handler
+faults. There is **no `deadLetter`**: every event queue has a dead-letter queue of its
+own (`bynk-dl-…`), which Bynk creates and names, so naming one is
+`bynk.event.delivery_dead_letter`. A dead letter can be [redriven by hand](/book/guides/events/redrive-a-dead-lettered-event/).
+
+On `bundle` (Node and the browser) the same `retries` apply in process: a faulting
+subscriber is run again, at once, up to `retries` times (3 when unset), and a delivery
+that keeps faulting is logged as `EventDelivery dead-lettered`. An `eventId` a subscriber
+has already handled is not handled again (an in-memory claim). Nothing survives a
+restart: an emission in flight when the process ends is lost, and there is no dead-letter
+store.
+
 ## Delivery, concretely, per platform
 
 The delivery substrate differs by target, but the emit/subscribe surface above
@@ -553,7 +590,7 @@ handler on every target too — deliver-and-filter, not a routing difference:
 | **Order (Workers)** | **Best effort.** Each event is its own message, and the queue does not promise order across messages, so a subscriber that needs a total order carries its own sequence number in the payload. |
 | **Publisher wait (Workers)** | A service handler waits only for the hand-off to the queues, never for a subscriber to run; an agent handler does not wait for the queues at all: its emissions are committed with its state, and it replies before the flush that sends them. After the reply, delivery is best-effort-immediate: the flush normally runs a moment later, and if it did not finish the Durable Object's alarm, set in the same commit, retries what is left, normally within about 30 seconds (later while an earlier send is failing and the alarm is backed off, up to an hour; and a retry while a queue is down is an attempt, not a delivery). Code that relied on a subscriber's side effects being visible when the publisher returned no longer can. |
 | **Size (Workers, Bundle)** | An event over about 127 KB as a queue message (127,000 bytes of the signed message) faults the emitting handler with `EventTooLarge` **before** it commits, on every target. Within a quarter of the limit, `EventNearLimit` is logged once per event type. |
-| **Bundle** (node, browser) | Dispatch is in-process — no queue, no wire. The composed program calls directly into each subscriber's handler. |
+| **Bundle** (node, browser) | Dispatch is in-process — no queue, no wire. The composed program calls directly into each subscriber's handler, runs a faulting one again up to its `retries` and logs it as dead-lettered when they are spent ([Delivery settings](#delivery-settings)). Not durable: nothing survives a restart. |
 
 On Workers a publisher binds no subscriber: it sends to the subscriber's queue,
 so a subscriber that also **calls** a service of its publisher is an ordinary
