@@ -205,6 +205,7 @@ pub(crate) fn emit_service(
                     ..
                 }
             ),
+            route_guard: None,
         };
         let schema_dispatch_env_binder =
             if handler_kind_ir == IrHandlerKind::Event && envelope_shape.wants_envelope() {

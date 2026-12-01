@@ -193,7 +193,7 @@ impl ComposeFacts {
                         .map(|shapes| {
                             shapes
                                 .iter()
-                                .map(|(s, shape)| (s.clone(), *shape))
+                                .map(|(s, shape)| (s.clone(), shape.clone()))
                                 .collect()
                         })
                         .unwrap_or_default(),
@@ -469,19 +469,22 @@ fn decide_events(facts: &ComposeFacts) -> EventPlan {
         .map(|(key, subs)| {
             let subs = subs
                 .iter()
-                .map(|(context, service)| EventSubscription {
-                    context: context.clone(),
-                    service: service.clone(),
-                    retries: facts
+                .map(|(context, service)| {
+                    let shape = facts
                         .units
                         .get(context)
-                        .and_then(|u| u.event_retries.get(service))
-                        .copied(),
-                    wants_envelope: facts
-                        .units
-                        .get(context)
-                        .and_then(|u| u.event_shapes.get(service))
-                        .is_some_and(EventSubscriberShape::wants_envelope),
+                        .and_then(|u| u.event_shapes.get(service));
+                    EventSubscription {
+                        context: context.clone(),
+                        service: service.clone(),
+                        wants_envelope: shape.is_some_and(EventSubscriberShape::wants_envelope),
+                        guard: shape.and_then(|s| s.route_guard.clone()),
+                        retries: facts
+                            .units
+                            .get(context)
+                            .and_then(|u| u.event_retries.get(service))
+                            .copied(),
+                    }
                 })
                 .collect();
             (key.clone(), subs)
@@ -697,6 +700,7 @@ mod tests {
                 EventSubscriberShape {
                     two_param_handler,
                     schema_dispatch,
+                    route_guard: None,
                 },
             );
             unit

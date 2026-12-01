@@ -1,0 +1,23 @@
+// #3898 (slice 6, D6): the publisher. It evaluates each subscriber's pattern and `via schema`
+// guard before it sends, so an excluded subscriber's event queue gets no message at all.
+context shop.order
+
+consumes bynk { Events }
+consumes shop.books
+exports transparent { Placed, Tier }
+
+// The wire form of a tier is `{"type":"gold-plan"}`, not the in-memory `{ tag: "Gold" }`: the
+// publisher tests the serialised payload, under the wire key and the wire variant name.
+@discriminator("type")
+type Tier =
+  | @name("gold-plan") Gold
+  | Basic
+
+event Placed = { id: String, n: Int, @name("is_rush") rush: Bool, tier: Tier }
+
+service place {
+  on call(id: String, rush: Bool, gold: Bool) -> Effect[()] by Caller given Events {
+    let _ <- shop.books.bump("placed:\(id)")
+    Events.emit[Placed](Placed { id: id, n: 1, rush: rush, tier: if gold { Gold } else { Basic } })
+  }
+}

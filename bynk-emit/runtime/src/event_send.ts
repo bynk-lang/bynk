@@ -25,6 +25,44 @@ export interface EventRoute {
   readonly queue: string;
   /** The subscriber's context: whose edge key signs the message. */
   readonly context: string;
+  /** D6 (slice 6): the subscriber's pattern and `via schema` guard, when it has one. The publisher
+   * sends only an event the guard accepts; the subscriber's own handler-side guard stays. */
+  readonly guard?: RouteGuard;
+}
+
+/** The subscriber's guard, as the routing table carries it. The payload is the event's wire form
+ * (what `__serialise_<Event>` wrote), so a test names the wire key. `when` is the pattern's field
+ * tests, every one of which must hold: `int`, `str` and `bool` compare the field's value; `tag`
+ * compares the field's discriminator key (`[field, "tag", discriminant, variant]`: `kind` by
+ * default) with the variant's wire name. `schema` is the inclusive `via schema` range of the
+ * envelope's version. */
+export interface RouteGuard {
+  readonly when?: ReadonlyArray<
+    | readonly [string, "int" | "str" | "bool", number | string | boolean]
+    | readonly [string, "tag", string, string]
+  >;
+  readonly schema?: readonly [number | null, number | null];
+}
+
+/** Whether `route`'s subscriber would accept `event`: the same test its handler-side guard makes. */
+export function routeAccepts(route: EventRoute, event: SendableEvent): boolean {
+  const guard = route.guard;
+  if (guard === undefined) return true;
+  const payload = (event.payload ?? {}) as Record<string, unknown>;
+  for (const test of guard.when ?? []) {
+    const field = payload[test[0]];
+    if (test[1] === "tag") {
+      if ((field as Record<string, unknown> | null | undefined)?.[test[2]] !== test[3]) return false;
+    } else if (field !== test[2]) {
+      return false;
+    }
+  }
+  if (guard.schema !== undefined) {
+    const [lo, hi] = guard.schema;
+    const version = event.envelope.schemaVersion;
+    if ((lo !== null && version < lo) || (hi !== null && version > hi)) return false;
+  }
+  return true;
 }
 
 /** The routing table: each publishing context's events, and the queues each goes to. A Worker group
@@ -123,9 +161,10 @@ export interface DeliverOptions extends SendOptions {
   readonly alreadySent?: (event: SendableEvent, binding: string) => boolean;
 }
 
-/** The routes (producer bindings) `event` goes to in `env`'s routing table. */
+/** The routes (producer bindings) `event` goes to in `env`'s routing table: its type's subscribers
+ * whose guard accepts it (D6), so an excluded subscriber's queue gets no message. */
 export function routesOf(env: unknown, event: SendableEvent): readonly EventRoute[] {
-  return eventRoutesOf(env)[event.envelope.publisherId]?.[event.type] ?? [];
+  return (eventRoutesOf(env)[event.envelope.publisherId]?.[event.type] ?? []).filter((route) => routeAccepts(route, event));
 }
 
 /**

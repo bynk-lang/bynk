@@ -13,7 +13,7 @@ binding = "__BYNK_EVQ_BYNK_EV_COMMERCE_NOTIFICATIONS_ONV2_56ED1507"
 queue = "bynk-ev-commerce-notifications-onv2-56ed1507"
 
 [vars]
-__BYNK_EVENT_ROUTES = "{\"commerce.order\":{\"PaymentConfirmed\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_COMMERCE_NOTIFICATIONS_ONV1_1196D9BB\",\"queue\":\"bynk-ev-commerce-notifications-onv1-1196d9bb\",\"context\":\"commerce.notifications\"},{\"binding\":\"__BYNK_EVQ_BYNK_EV_COMMERCE_NOTIFICATIONS_ONV2_56ED1507\",\"queue\":\"bynk-ev-commerce-notifications-onv2-56ed1507\",\"context\":\"commerce.notifications\"}]}}"
+__BYNK_EVENT_ROUTES = "{\"commerce.order\":{\"PaymentConfirmed\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_COMMERCE_NOTIFICATIONS_ONV1_1196D9BB\",\"queue\":\"bynk-ev-commerce-notifications-onv1-1196d9bb\",\"context\":\"commerce.notifications\",\"guard\":{\"schema\":[1,1]}},{\"binding\":\"__BYNK_EVQ_BYNK_EV_COMMERCE_NOTIFICATIONS_ONV2_56ED1507\",\"queue\":\"bynk-ev-commerce-notifications-onv2-56ed1507\",\"context\":\"commerce.notifications\",\"guard\":{\"schema\":[2,2]}}]}}"
 
 [observability]
 enabled = true

@@ -48,6 +48,10 @@ pub(crate) struct EventSend {
     pub(crate) subscriber: String,
     /// The queue's `default` name (`bynk-ev-…`), as the producer binding names it.
     pub(crate) queue: String,
+    /// #3898 (D6, slice 6): the subscriber's pattern and `via schema` guard this Worker was
+    /// compiled to evaluate before it sends (the JSON of its route's `guard`); `None` when the
+    /// subscription filters nothing.
+    pub(crate) guard: Option<String>,
 }
 
 /// What the Worker in directory `dir` declares, from its `bindings`
@@ -99,13 +103,17 @@ pub(crate) fn declared_bindings(
             // #3898 (4a): the event queue is created before the push, and the publisher holds an
             // edge key with the subscriber's Worker, which signs the messages sent to it.
             BindingSource::EventQueueProducer {
-                queue, signs_to, ..
+                queue,
+                signs_to,
+                guard,
+                ..
             } => {
                 out.producer_queues.push(queue.clone());
                 out.signs_queue_to.push(layout.dir(signs_to));
                 out.event_sends.push(EventSend {
                     subscriber: layout.dir(signs_to),
                     queue: queue.clone(),
+                    guard: guard.clone(),
                 });
             }
             BindingSource::AnalyticsDataset { .. } => out.analytics_datasets.push(AnalyticsDecl {
@@ -699,6 +707,7 @@ mod tests {
                 signs_to: "ledger".into(),
                 publisher: "shop".into(),
                 event: "Placed".into(),
+                guard: None,
             },
         );
         let by_queue = declared("shop", std::slice::from_ref(&producer));
@@ -712,7 +721,8 @@ mod tests {
             by_queue.event_sends,
             [EventSend {
                 subscriber: "ledger".into(),
-                queue: "bynk-ev-x".into()
+                queue: "bynk-ev-x".into(),
+                guard: None,
             }]
         );
     }

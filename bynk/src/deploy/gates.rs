@@ -103,6 +103,37 @@ pub(crate) fn unready_event_subscribers(
     unready
 }
 
+/// #3898 (D6, slice 6): the publishers, outside this run, whose compiled routing table holds a
+/// guard for a subscriber in this run that differs from the guard the source now compiles to.
+/// The table is fixed at the publisher's build, so until the publisher is deployed again it
+/// filters by the old pattern: a subscriber whose pattern widened is not sent the events it now
+/// accepts. A publisher with no record of the subscriber's queue (never pushed with the route) is
+/// not named: the readiness refusal answers for that. Sorted, as `(publisher, subscriber)`.
+pub(crate) fn stale_event_guards(
+    selected: &[String],
+    resources: &BTreeMap<String, Resources>,
+    lock: &DeployLock,
+    environment: &str,
+) -> Vec<(String, String)> {
+    let mut stale: Vec<(String, String)> = resources
+        .iter()
+        .filter(|(publisher, _)| !selected.contains(publisher))
+        .flat_map(|(publisher, r)| {
+            r.event_sends
+                .iter()
+                .filter(|send| selected.contains(&send.subscriber))
+                .filter(|send| {
+                    lock.recorded_event_guard(environment, publisher, &send.queue)
+                        .is_some_and(|recorded| recorded != send.guard.as_deref())
+                })
+                .map(move |send| (publisher.clone(), send.subscriber.clone()))
+        })
+        .collect();
+    stale.sort();
+    stale.dedup();
+    stale
+}
+
 /// (D4) `--context` does not deploy a dependency closure. A binding to a
 /// Worker that has never been pushed fails at upload, so say which one
 /// rather than letting Cloudflare's own error carry it. Then the contract
@@ -164,6 +195,13 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
                 ));
             }
             colour::eprint(&event_subscribers_forced_note(env, worker, &unready));
+        }
+
+        // #3898 (D6): a subscriber deployed alone with a pattern its publishers were not compiled
+        // with is under-served until they are deployed again; say which.
+        let stale = stale_event_guards(selected, resources, lock, env);
+        if !stale.is_empty() {
+            colour::eprint(&event_guard_stale_warning(env, &stale));
         }
 
         // v0.177 (#643): the other half of D4. The dependency exists — but does
