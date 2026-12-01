@@ -8,7 +8,7 @@ use super::{
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{BodyMode, HandlerShared, ModuleCtx};
 use crate::emitter::lower_ctx::LowerCtx;
-use crate::emitter::lower_stmt::function_body_stmts;
+use crate::emitter::lower_stmt::{block_body_with_return, function_body_stmts};
 use crate::emitter::serialisation;
 use crate::emitter::ts_types::{ts_ty_to_ts_type, ts_type_ref_to_ts_type};
 use crate::emitter::{RuntimeUse, TyRender, UnitFacts, ts_ident, ty_to_type_ref};
@@ -90,6 +90,14 @@ impl WsOpenHost<'_> {
 
     /// #3109: whether any of the service's hosted lifecycle bodies reaches the
     /// Worker `env` (a consumed context's service or a local agent).
+    /// #4732: whether any of the service's hosted lifecycle bodies emits events directly.
+    pub(super) fn emits(&self, commons: &TypedCommons) -> bool {
+        std::iter::once(self.handler)
+            .chain(self.message)
+            .chain(self.close)
+            .any(|h| bynk_model::block_uses_emit(&h.body, &commons.callees))
+    }
+
     pub(super) fn reaches_env(&self, commons: &TypedCommons) -> bool {
         std::iter::once(self.handler)
             .chain(self.message)
@@ -529,7 +537,19 @@ pub(super) fn emit_ws_do_method(
         cx.declare_binder(&p.name.name);
     }
     let async_tail = is_effectful_return(&h.return_type);
-    let body = function_body_stmts(&h.body, &mut cx, async_tail, Some(&h.return_type));
+    // #4732: a body that emits directly gets the emit-only outbox path, so its emissions are committed
+    // before they are sent (at least once); the three entry points all run through these methods.
+    let body = if bynk_model::block_uses_emit(&h.body, &commons.callees) {
+        super::agent_dispatch::emitting_ws_body(block_body_with_return(
+            &h.body,
+            &mut cx,
+            async_tail,
+            Some(&h.return_type),
+        ))
+        .into_stmts()
+    } else {
+        function_body_stmts(&h.body, &mut cx, async_tail, Some(&h.return_type))
+    };
     let mut deps_members = build_deps_object_ty_with_surface(
         &effective_given(&bynk_model::lower_handler_given_ir(h), &cx),
         &cx,
@@ -546,14 +566,14 @@ pub(super) fn emit_ws_do_method(
     if let Some(members) = &host.sum {
         append_deps_field(&mut deps_members, "who", actor_sum_ts_union(members));
     }
-    // #3045: the body hands its `deps` on to an agent handler that emits (or emits
-    // itself), so `deps` must carry `__eventsDispatch` as an HTTP handler's does.
+    // #3045: the body hands its `deps` on to an agent handler that emits, so `deps` must carry `__eventsDispatch` as an HTTP handler's does.
     // The entry points above spread `__eventsDeps` into it from the DO's `env`.
+    // #4732: a body's own emissions go through the outbox now, so only a body that calls an agent
+    // handler needing the callback carries it.
     if cx.is_first_party(FirstPartyCap::Events)
-        && (bynk_model::block_uses_emit(&h.body, &commons.callees)
-            || cx
-                .agent_given_caps_used()
-                .is_some_and(|m| m.contains_key("Events")))
+        && cx
+            .agent_given_caps_used()
+            .is_some_and(|m| m.contains_key("Events"))
     {
         append_deps_field(
             &mut deps_members,

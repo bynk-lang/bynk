@@ -5,6 +5,12 @@ consumes bynk { Events }
 
 event Bumped = { id: String }
 
+// #4732: a websocket handler that emits directly.
+event Greeted = { who: String }
+
+type RoomKey = String where Matches("^[a-z]+$")
+type Frame = { text: String }
+
 agent Seen {
   key id: String
   store n: Cell[Int] = 0
@@ -42,6 +48,38 @@ service OnB from Events(Bumped) {
   on event(e: Bumped) -> Effect[()] {
     let s = Seen("k")
     let _ <- s.add()
+  }
+}
+
+service OnGreeted from Events(Greeted) {
+  on event(e: Greeted) -> Effect[()] {
+    let s = Seen("k")
+    let _ <- s.add()
+  }
+}
+
+service lobby from websocket(in: Frame, out: Frame) {
+  // `on open` cannot declare `given`, so the emissions are the `on message` and `on close` handlers'.
+  on open(room: RoomKey) -> Effect[()] by who: Visitor {
+    let _ <- Rooms(room).keep(connection)
+  }
+
+  on message(room: RoomKey, frame: Frame) -> Effect[()] by who: Visitor given Events {
+    do Events.emit[Greeted](Greeted { who: frame.text })
+  }
+
+  on close(room: RoomKey) -> Effect[()] by who: Visitor given Events {
+    do Events.emit[Greeted](Greeted { who: "left" })
+  }
+}
+
+agent Rooms {
+  key id: RoomKey
+  store held: Map[String, Connection[Frame]]
+
+  on call keep(conn: Connection[Frame]) -> Effect[()] {
+    let _ <- held.put("c", conn)
+    ()
   }
 }
 

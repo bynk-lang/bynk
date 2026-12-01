@@ -693,3 +693,62 @@ fn workers_events_nested_payload_field_gets_a_transitive_codec() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+// #4732: a `from websocket` handler that emits directly. Each such body (`on message`, `on close`)
+// declares an events buffer and ends by writing its rows in a transaction of their own and flushing after
+// the reply; before, `__events` was undeclared in these bodies and the emitted TypeScript did not compile.
+#[test]
+fn a_websocket_handlers_direct_emission_goes_through_the_outbox() {
+    let tmp = std::env::temp_dir().join(format!("bynk-ws-direct-emit-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let proj = tmp.join("proj/room");
+    fs::create_dir_all(&proj).unwrap();
+    fs::write(
+        proj.join("room.bynk"),
+        include_str!("../fixtures/positive/4732_ws_direct_emit/src/room.bynk"),
+    )
+    .unwrap();
+    let out = match bynk_driver::project::compile_project(
+        &bynk_testkit::compile_options_single(tmp.join("proj")).target(BuildTarget::Workers),
+    ) {
+        Ok(o) => o,
+        Err(failure) => panic!(
+            "compile the websocket project to workers:\n{}",
+            bynk_driver::render::render_project_errors(&failure.flatten())
+        ),
+    };
+    let handlers = out
+        .artefacts
+        .docs
+        .iter()
+        .find(|(p, _)| p.to_string_lossy().ends_with("workers/room/handlers.ts"))
+        .expect("the room Worker's handlers")
+        .1
+        .text();
+    // `on open` cannot declare `given`, so only `on message` and `on close` emit directly.
+    for method in ["__wsMessage_chat", "__wsClose_chat"] {
+        let start = handlers
+            .find(&format!("async {method}("))
+            .unwrap_or_else(|| panic!("{method} is emitted:\n{handlers}"));
+        let end = handlers[start + 1..]
+            .find("\n  async ")
+            .map_or(handlers.len(), |n| start + 1 + n);
+        let body = &handlers[start..end];
+        assert!(
+            body.contains("const __events:")
+                && body.contains(
+                    "await __bynkCommitOutbox(this.state.storage, this.__env, __events);"
+                )
+                && body.contains("__bynkFlushAfterReply(this.state, this.__env, __events);"),
+            "{method} declares its buffer and commits and flushes it through the outbox:\n{body}"
+        );
+    }
+    assert!(
+        handlers.contains("async alarm(): globalThis.Promise<void> {\n    await __bynkAgentAlarm("),
+        "an agent whose websocket handlers emit has the alarm that flushes their rows:\n{handlers}"
+    );
+    assert!(
+        !handlers.contains("__bynkSendEventsAfterCommit(this"),
+        "nothing is sent straight after the handler:\n{handlers}"
+    );
+}
