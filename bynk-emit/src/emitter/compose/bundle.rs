@@ -113,7 +113,7 @@ fn events_dispatch(plan: &ComposePlan, publisher: &str) -> TsExpr {
                         ("event".to_string(), str_lit(event)),
                         (
                             "subscriber".to_string(),
-                            str_lit(format!("{}.{}", sub.context, sub.service)),
+                            str_lit([sub.context.as_str(), ".", sub.service.as_str()].concat()),
                         ),
                     ];
                     if let Some(retries) = sub.retries {
