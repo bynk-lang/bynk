@@ -1,0 +1,14 @@
+---
+level: patch
+changelog: Test suite only: the workerd tests and CI's pre-warm steps run one exact Wrangler version, tracked by Dependabot, so a Wrangler release that is broken or half-published can no longer fail every workerd boot of every run; what `bynk` itself runs is unchanged
+---
+
+## ADR: the-test-harness-runs-one-exact-wrangler
+title: The test harness's Wrangler is one exact version, bumped by a pull request
+summary: `wrangler/package.json` holds the version; `wrangler::SPEC` and the workflows' pre-warm steps are held to it by a guard, and `BYNK_BLESS=1` copies a bump to them
+
+**Context.** The harness ran `npx -y wrangler@4`, the newest 4.x. On 1 December 2026 a run failed six workerd tests with `npm error code ETARGET: No matching version found for wrangler@4.170.0`: the release was listed but its package was not yet fetchable, so every boot of that run failed, in a pull request that had not touched them (#4578, #4797). The registry answered correctly minutes later. A floating spec makes every run depend on the registry being consistent at that moment, and means a Wrangler release can turn a pull request red with no change to the repository.
+
+**Decision.** The harness's spec is one exact version, 4.169.1 (the version CI and every Scratch check had run on). It is written in `bynk-tests/tests/wrangler/package.json`, a manifest nothing installs, which Dependabot tracks (a new weekly npm entry), so a newer Wrangler arrives as a pull request that the suite then vets. `wrangler::SPEC` (`support/wrangler_warm.rs`) and the four workflow steps that pre-warm the `npx` cache (`ci.yml` twice, `release.yml`, `release-bootstrap.yml`) must say the same version, and `the_wrangler_pin_is_one_exact_version_everywhere` holds them to it and refuses a range or a tag; after a bump, `BYNK_BLESS=1 cargo test -p bynk-tests --test it the_wrangler_pin` copies the version from `package.json` to the Rust constant and the workflow lines, so a bump is the manifest and one command. Not changed, on purpose: what `bynk` itself runs when no Wrangler is installed (`WRANGLER_SPEC`, the floating `wrangler@4`, in `bynk-driver`), and the tests that start `bynk dev`, which run that spec; `registry-canary.yml`, which checks the registry service against the floating major as a user would get it. Those are a product decision, reported separately.
+
+**Consequences.** A Wrangler release cannot reach the suite until a pull request moves the pin. A bump is vetted like any change, and `workerd` is pinned with it (Wrangler pins its own). Checked: a real workerd smoke passes on 4.169.1, and a simulated bump to 4.170.0 fails the guard with the command to run and is synced by it, then back. The harness's pin and the toolchain's `wrangler@4` can now differ; the tests that run the toolchain's spec still warm that one (`warm_unless_installed`).

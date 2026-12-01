@@ -40,8 +40,16 @@ use std::process::{Command, Stdio};
 use std::sync::Once;
 use std::time::Duration;
 
-/// The wrangler package spec the tests provision through `npx`.
-pub const SPEC: &str = bynk_driver::tools::pins::WRANGLER_SPEC;
+/// The wrangler package spec the tests provision through `npx`: one exact version (#4578), so a
+/// release that is broken or half-published cannot reach the suite on its own, and a newer one
+/// arrives as a pull request. It is the version in `wrangler/package.json`, which Dependabot
+/// tracks; `system/wrangler_prewarm.rs` fails until this line and the workflows' pre-warm steps
+/// say the same (`BYNK_BLESS=1` copies it). The toolchain's own spec, the floating major `bynk
+/// dev` runs, is [`TOOLCHAIN_SPEC`].
+pub const SPEC: &str = "wrangler@4.169.1";
+
+/// The spec `bynk dev` itself runs when no wrangler is installed (the floating major).
+pub const TOOLCHAIN_SPEC: &str = bynk_driver::tools::pins::WRANGLER_SPEC;
 
 /// How long a marker vouches for the cache. Long enough for a day's runs,
 /// short enough that an `npm cache clean` is noticed by the next morning.
@@ -97,7 +105,10 @@ pub fn warm_unless_installed() {
             .status()
             .is_ok_and(|s| s.success());
         if !installed {
-            warm();
+            // What `bynk dev` runs is the toolchain's spec, not the harness's pin.
+            warm_in(&std::env::temp_dir(), TOOLCHAIN_SPEC, || {
+                provision(TOOLCHAIN_SPEC)
+            });
         }
     });
 }

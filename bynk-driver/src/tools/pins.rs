@@ -2,7 +2,9 @@
 //!
 //! `WRANGLER_SPEC` is the one place `wrangler@4` is written in production code
 //! (#4043): the spawn site, [`super::wrangler::command`], `bynk dev`'s warm-up
-//! line, `bynk doctor`'s install hints, and the test harness all read it.
+//! line and `bynk doctor`'s install hints read it. The test harness runs one exact version of
+//! its own (`bynk-tests/tests/wrangler/package.json`, #4578), except for the tests that start
+//! `bynk dev`, which run this spec.
 
 /// The TypeScript package a runner fetches when `tsc` is not installed:
 /// `typescript@<major>`, the major the generated output is verified against
@@ -19,8 +21,9 @@ pub const TSX_SPEC: &str = "tsx";
 
 /// The wrangler package a runner fetches when wrangler is not installed:
 /// `wrangler@<major>`, so a new major cannot arrive unannounced. The test
-/// harness provisions exactly this spec before its smokes run, and CI's
-/// pre-warm step names it too (`bynk-tests/tests/system/wrangler_prewarm.rs`).
+/// harness's smokes run an exact version instead
+/// (`bynk-tests/tests/wrangler/package.json`); the tests that start `bynk dev`
+/// provision this spec.
 pub const WRANGLER_SPEC: &str = "wrangler@4";
 
 #[cfg(test)]

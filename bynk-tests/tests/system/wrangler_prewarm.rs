@@ -67,6 +67,140 @@ fn gated_workflows_still_require_workerd() {
     }
 }
 
+// ---- #4578: the harness runs one exact Wrangler version ----
+
+/// The workflows whose pre-warm step names the harness's Wrangler (`registry-canary.yml` does not:
+/// it runs the registry service's own checks against the floating major, as a user would).
+const PIN_WORKFLOWS: [&str; 3] = ["ci.yml", "release.yml", "release-bootstrap.yml"];
+
+fn pin_package() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/wrangler/package.json")
+}
+
+/// The `wrangler` version `wrangler/package.json` pins: the one place Dependabot bumps.
+fn pinned_version() -> String {
+    let text = std::fs::read_to_string(pin_package()).expect("read wrangler/package.json");
+    let at = text
+        .find("\"wrangler\": \"")
+        .expect("a `wrangler` dependency in wrangler/package.json")
+        + "\"wrangler\": \"".len();
+    text[at..].split('"').next().unwrap().to_string()
+}
+
+/// Three numbers and no range: `4.169.1`, never `4`, `^4.169.1` or `latest`.
+fn is_exact(version: &str) -> bool {
+    let parts: Vec<&str> = version.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `text` with every `npx -y wrangler@<anything> --version` made `npx -y <spec> --version`.
+fn with_prewarm_spec(text: &str, spec: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("npx -y wrangler@") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + "npx -y ".len()..];
+        match after.find(" --version") {
+            Some(end) if !after[..end].contains(['\n', ' ']) => {
+                out.push_str(&format!("npx -y {spec}"));
+                rest = &after[end..];
+            }
+            _ => {
+                out.push_str("npx -y ");
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The harness runs one exact Wrangler version, and every place that names it says the same one.
+///
+/// A floating `wrangler@4` meant a release that was broken or half-published (`npm error code
+/// ETARGET ... wrangler@4.170.0`, #4578) failed every workerd boot of every run until the registry
+/// settled. The version is in `wrangler/package.json`, where Dependabot bumps it as a pull
+/// request; this holds `wrangler::SPEC` and the workflows' pre-warm steps to it. After a bump,
+/// `BYNK_BLESS=1 cargo test -p bynk-tests --test it the_wrangler_pin` copies it to those places.
+#[test]
+fn the_wrangler_pin_is_one_exact_version_everywhere() {
+    let version = pinned_version();
+    assert!(
+        is_exact(&version),
+        "wrangler/package.json pins `{version}`: an exact version (`4.169.1`), not a range or a tag"
+    );
+    let want = format!("wrangler@{version}");
+
+    if std::env::var_os("BYNK_BLESS").is_some() {
+        let warm = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/wrangler_warm.rs");
+        let text = std::fs::read_to_string(&warm).unwrap();
+        let from =
+            text.find("pub const SPEC: &str = \"").unwrap() + "pub const SPEC: &str = \"".len();
+        let to = from + text[from..].find('"').unwrap();
+        let synced = format!("{}{want}{}", &text[..from], &text[to..]);
+        std::fs::write(&warm, synced).unwrap();
+        for name in PIN_WORKFLOWS {
+            let path = workflow(name);
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, with_prewarm_spec(&text, &want)).unwrap();
+        }
+        eprintln!("synced the Wrangler pin to {want}; run the tests again without BYNK_BLESS");
+        return;
+    }
+
+    let how = "BYNK_BLESS=1 cargo test -p bynk-tests --test it the_wrangler_pin";
+    assert_eq!(
+        wrangler::SPEC,
+        want,
+        "`wrangler::SPEC` (support/wrangler_warm.rs) is not the version in wrangler/package.json: \
+         run `{how}`"
+    );
+    for name in PIN_WORKFLOWS {
+        let path = workflow(name);
+        let yaml = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            with_prewarm_spec(&yaml, &want),
+            yaml,
+            "{name} pre-warms a Wrangler other than `{want}`: run `{how}`"
+        );
+        assert!(
+            yaml.contains(&format!("npx -y {want} --version")),
+            "{name} has no `npx -y {want} --version` pre-warm step"
+        );
+    }
+}
+
+#[test]
+fn only_an_exact_version_is_a_pin() {
+    for exact in ["4.169.1", "0.0.1", "10.20.30"] {
+        assert!(is_exact(exact), "{exact}");
+    }
+    for loose in [
+        "4",
+        "4.169",
+        "^4.169.1",
+        "~4.169.1",
+        "latest",
+        "4.x",
+        "4.169.1-beta",
+        "",
+    ] {
+        assert!(!is_exact(loose), "{loose}");
+    }
+}
+
+#[test]
+fn the_pre_warm_spec_is_rewritten_only_where_it_is_a_pre_warm_step() {
+    let yaml = "run: npx -y wrangler@4 --version\n  other: npx -y wrangler@4 dev\nrun: npx -y wrangler@4.1.0 --version\n";
+    assert_eq!(
+        with_prewarm_spec(yaml, "wrangler@9.9.9"),
+        "run: npx -y wrangler@9.9.9 --version\n  other: npx -y wrangler@4 dev\nrun: npx -y wrangler@9.9.9 --version\n"
+    );
+}
+
 // ---- #4456: the suite never sends Wrangler's usage telemetry ----
 
 /// The value of `WRANGLER_SEND_METRICS` a command is configured with, `None` when it is not
