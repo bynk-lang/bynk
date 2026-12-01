@@ -469,11 +469,15 @@ mod write_tests {
         fs::create_dir_all(&root).unwrap();
         let path = root.join("late.ts");
         let pause = std::time::Duration::from_millis(5);
+        // The file appears whole, as the real writer's does: written beside it and renamed into
+        // place. `fs::write` straight to the path creates the file and then fills it, so a retry
+        // landing between the two reads an empty snapshot, which is not what is under test.
         let writer = {
-            let path = path.clone();
+            let (path, tmp) = (path.clone(), root.join(".late.ts.tmp"));
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(30));
-                fs::write(&path, "late\n").unwrap();
+                fs::write(&tmp, "late\n").unwrap();
+                fs::rename(&tmp, &path).unwrap();
             })
         };
         // Far more retries than the 30 ms the file takes to appear.
