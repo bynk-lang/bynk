@@ -1,11 +1,6 @@
----
-level: patch
-changelog: Completion inside an `html"…"` hole offers only the locals the hole's context accepts: scalars and `Html` in element text, scalars and never `Html` in an attribute, `Href` alone in a whole-URL attribute (#4726)
----
+# 1187 — A fragment hole's completion is filtered by the context read from the buffer's text
 
-## ADR: fragment-hole-completion
-title: A fragment hole's completion is filtered by the context read from the buffer's text
-summary: The context is found lexically, as a template placeholder's is, and the checker's own rule decides what fits
+- **Status:** Accepted (v0.881.1)
 
 **Context.** §12 says completion inside an `html"…"` hole is ordinary expression completion filtered to the types the context accepts. Slice 5 filtered a template file's placeholders only, and offered every local inside a fragment hole. The context is known to the checker, but a keystroke leaves a buffer with an empty hole that does not parse, so the last good round has no record of the hole to read it from.
 

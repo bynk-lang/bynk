@@ -1,11 +1,6 @@
----
-level: minor
-changelog: `bynk check --unsafe-html` lists the scripts and stylesheets a `csp: computed` service's pages load from outside their own origin (`<script src>`, `<link rel="stylesheet">`, `modulepreload` and `preload` of a script or style, an SVG `<script href>`), in any URL form, and any `javascript:` URL, in the text, `--format short` and `--format json` forms; ⚠ a placeholder in `<link as>` is now refused (`bynk.template.placeholder_in_code_attribute`), as one in `<link rel>` already was
----
+# 1186 — The computed-policy listing names a load that is not the page's own origin by what a URL cannot be
 
-## ADR: csp-listing-cross-origin-loads
-title: The computed-policy listing names a load that is not the page's own origin by what a URL cannot be
-summary: What the --unsafe-html listing counts as another origin, which loads it reads, and what it leaves out
+- **Status:** Accepted (v0.881)
 
 **Context.** A computed policy (slice 8a) sends `script-src 'self' <hashes>` and `style-src 'self' <hashes>`, so a `<script src>` or a stylesheet link to another origin is refused by a browser. The listing of what the policy blocks (ADR 1173) did not name them (#4744). The compiler reads templates offline and does not know the origin the service is served from.
 

@@ -1,13 +1,6 @@
----
-level: minor
-changelog: An event is no longer sent to a subscriber whose pattern or `via schema` guard excludes it, because the publishing Worker evaluates the guard before it sends. The subscriber's own guard stays, and `bynk deploy --context` warns when a subscriber's guard differs from the one its publishers were built with
-probes: ts_writes
-raises: ts_writes — the routing table's per-route guard is JSON the emitter writes as text, like the table itself (#3898)
----
+# 1191 — A publisher evaluates each subscriber's guard before it sends
 
-## ADR: events-are-filtered-at-the-publisher
-title: A publisher evaluates each subscriber's guard before it sends
-summary: The routing table carries each subscriber's pattern and schema range, so an excluded subscriber's queue gets no message; the handler guard stays, and the plan warns when a `--context` deploy leaves a publisher on a stale guard
+- **Status:** Accepted (v0.884)
 
 **Context.** Slice 4 sent every event to every subscriber's queue and let the subscriber's guard discard it, so an excluded subscriber still cost a queue operation, an invocation and an idempotency claim per event (D6 of the track).
 

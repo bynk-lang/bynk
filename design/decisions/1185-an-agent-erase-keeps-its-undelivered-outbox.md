@@ -1,11 +1,6 @@
----
-level: patch
-changelog: An agent that erases itself keeps its undelivered event rows and delivers them (at least once), a migration sweep flushes an agent's pending events and reports `pending: N` without failing, and the docs say what an erase leaves behind
----
+# 1185 — An agent's erase deletes its state first and its outbox last
 
-## ADR: an-agent-erase-keeps-its-undelivered-outbox
-title: An agent's erase deletes its state first and its outbox last
-summary: Erase becomes two phases on an agent with an outbox, so events the erase's handler or earlier handlers emitted are delivered at least once and the instance ends empty
+- **Status:** Accepted (v0.880.1)
 
 **Context.** This closes the erase case that (E) of the ADR `an-agents-emissions-are-written-in-its-commit` left at most once. Slice 5b made an agent's emissions at least once from the commit, except for a handler that erases the agent: `deleteAll()` cannot run in a transaction and takes the outbox rows and the alarm with it, so the erase sent its emissions straight after the erase, at most once, and discarded any rows earlier handlers had left behind a down queue.
 

@@ -1,11 +1,6 @@
----
-level: patch
-changelog: A `from websocket` handler's direct `Events.emit` on Workers no longer emits TypeScript that fails to compile, and its emissions are at least once through the agent's outbox, like every other agent handler's
----
+# 1194 — A hosted websocket handler's direct emissions use the agent's outbox
 
-## ADR: a-websocket-handlers-emissions-go-through-the-agent-outbox
-title: A hosted websocket handler's direct emissions use the agent's outbox
-summary: The `on message` and `on close` bodies that emit declare an events buffer and end with the emit-only outbox commit and the after-reply flush; the hosting agent gets the alarm for them
+- **Status:** Accepted (v0.884.3)
 
 **Context.** #4732 recorded that an agent's `from websocket` handlers emit at most once, through `deps.__eventsDispatch`. A probe showed the situation was different: a websocket handler that calls an agent handler which emits was already at least once (that handler commits and flushes through the outbox, ignoring the callback), and a handler that emits directly (`on message` or `on close`; `on open` cannot declare `given`) emitted `__events.push(…)` with no `__events` in scope, so the Worker did not typecheck.
 

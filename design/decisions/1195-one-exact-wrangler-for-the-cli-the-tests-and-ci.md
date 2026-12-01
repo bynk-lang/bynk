@@ -1,11 +1,6 @@
----
-level: patch
-changelog: When no Wrangler is installed, `bynk dev` and `bynk deploy` now run one exact, tested Wrangler (4.169.1) instead of the newest 4.x, so a Wrangler release that is broken or half-published cannot reach a first run; a Wrangler you have installed still wins, and a new one arrives as a bynk release that bumps the pin
----
+# 1195 — The CLI, the test harness and CI run one exact Wrangler version, bumped by a pull request
 
-## ADR: one-exact-wrangler-for-the-cli-the-tests-and-ci
-title: The CLI, the test harness and CI run one exact Wrangler version, bumped by a pull request
-summary: `wrangler/package.json` holds the version; `WRANGLER_SPEC` (the CLI's fetch spec, which the harness shares), the workflows' pre-warm steps and the files that print it are held to it by a guard, and `BYNK_BLESS=1` copies a bump to them
+- **Status:** Accepted (v0.884.4)
 
 **Context.** The harness ran `npx -y wrangler@4`, the newest 4.x, and so did the CLI when no Wrangler was installed. On 1 December 2026 a run failed six workerd tests with `npm error code ETARGET: No matching version found for wrangler@4.170.0`: the release was listed but its package was not yet fetchable, so every boot of that run failed, in a pull request that had not touched them (#4578, #4797). The registry answered correctly minutes later. A floating spec makes every run, and a user's first `bynk dev`, depend on the registry being consistent at that moment, and means a Wrangler release can break a run with no change to the repository.
 

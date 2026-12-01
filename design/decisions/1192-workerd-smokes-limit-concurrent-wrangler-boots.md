@@ -1,11 +1,6 @@
----
-level: patch
-changelog: Test suite only: the workerd system tests limit how many wranglers boot at once across the whole test run, to one and a half per core by default, so a machine with more tests than cores no longer fails them with "wrangler had not logged Ready"; nothing in bynk itself changes
----
+# 1192 — A cross-process limit on how many wranglers boot at once in the workerd tests
 
-## ADR: workerd-smokes-limit-concurrent-wrangler-boots
-title: A cross-process limit on how many wranglers boot at once in the workerd tests
-summary: `Wrangler::spawn` takes one of `ceil(1.5 × cores)` machine-wide slots, held until the boot wait ends; `BYNK_TEST_WRANGLER_BOOTS` overrides it (`off` or `0` for none)
+- **Status:** Accepted (v0.884.1)
 
 **Context.** #4578 lists workerd system tests that fail under load with "wrangler had not logged `Ready` ... within the 180s boot deadline". The soaks in the pull requests for it found that none of those failures is an assertion: a `wrangler dev` boot is minutes of CPU on a loaded machine, and the harness started as many as the test runner had threads, so on a machine with more tests than cores they slowed each other past the deadline. One cause was found and fixed on its own (two tests sharing a scratch directory, #4794). The rest is saturation.
 
