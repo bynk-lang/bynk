@@ -574,10 +574,10 @@ fn per_unit_infos(
     unit_consumes_aliases: &HashMap<String, HashMap<String, String>>,
     unit_uses: &HashMap<String, Vec<String>>,
     unit_flattened: &HashMap<String, HashMap<String, String>>,
-    (layout, contract_diff, helper_scopes): (
+    (layout, contract_diff, parsed): (
         &bynk_project::worker_layout::WorkerLayout,
         &mut ContractDiff,
-        &HashMap<String, Arc<HelperScope>>,
+        &[ParsedFile],
     ),
 ) -> (
     HashMap<String, ContextSequenceInfo>,
@@ -585,6 +585,7 @@ fn per_unit_infos(
 ) {
     let mut sequence_info: HashMap<String, ContextSequenceInfo> = HashMap::new();
     let mut boundary_info: HashMap<String, ContextBoundaryInfo> = HashMap::new();
+    let helper_scopes = helper_scopes(parsed, unit_tables);
     for (name, kind) in kinds {
         if !matches!(kind, UnitKind::Context | UnitKind::Adapter) {
             continue;
@@ -612,7 +613,7 @@ fn per_unit_infos(
                 cross_context,
                 agents: agents.clone(),
                 argument_names,
-                helpers: reachable_helper_scopes(name, unit_uses, helper_scopes),
+                helpers: reachable_helper_scopes(name, unit_uses, &helper_scopes),
             },
         );
         // Recorded even when empty: a context that dropped its last `on call`
@@ -1639,11 +1640,7 @@ fn analyse_project_inner(
         &unit_consumes_aliases,
         &unit_uses,
         &unit_flattened,
-        (
-            &layout,
-            &mut contract_diff,
-            &helper_scopes(&parsed, &unit_tables),
-        ),
+        (&layout, &mut contract_diff, &parsed),
     );
 
     let architecture_facts =
