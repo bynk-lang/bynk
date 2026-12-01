@@ -570,8 +570,11 @@ own (`bynk-dl-…`), which Bynk creates and names, so naming one is
 
 On `bundle` (Node and the browser) the same `retries` apply in process: a faulting
 subscriber is run again, at once, up to `retries` times (3 when unset), and a delivery
-that keeps faulting is logged as `EventDelivery dead-lettered`. An `eventId` a subscriber
-has already handled is not handled again (an in-memory claim). Nothing survives a
+that keeps faulting is logged as `EventDelivery dead-lettered`. The retries are immediate
+and run inside the publisher's own call, which waits for them: there is no queue to wait
+in, so `retryDelay` has nothing to delay, and a subscriber that always faults holds its
+publisher for `retries` plus one runs. An `eventId` a subscriber has already handled is
+not handled again (an in-memory claim, the last 10,000 kept). Nothing survives a
 restart: an emission in flight when the process ends is lost, and there is no dead-letter
 store.
 

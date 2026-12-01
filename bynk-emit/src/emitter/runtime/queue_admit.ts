@@ -577,8 +577,17 @@ export async function deliverEventMessage(
 // a subscriber has handled is not handled again. Nothing survives a restart (the claims are in
 // memory) and there is no dead-letter store.
 
-/** The in-process claims: one per subscriber and event, held for the life of the process. */
+/**
+ * The in-process claims: one per subscriber and event handled, kept in the order they were made and
+ * bounded, so a long-lived Node process does not grow with every event it delivers. They guard a
+ * second dispatch of one emission to a subscriber that already handled it (the same `eventId`
+ * arriving again); generated code mints each emission's `eventId` once, so that is a defence, as
+ * the handler-side guard is, not a path every run takes.
+ */
 const handledInProcess = new Set<string>();
+
+/** The most claims kept; the oldest is forgotten first. */
+export const IN_PROCESS_CLAIM_LIMIT = 10_000;
 
 /** What the in-process dispatch knows about one subscription. */
 export interface InProcessRoute {
@@ -597,6 +606,11 @@ export interface InProcessRoute {
  * claims `eventId` for the subscriber, so a second delivery of the same emission is logged as
  * `EventDelivery replayed` and runs nothing; a fault releases nothing because it claims nothing.
  * Never rejects: the caller's failure isolation (ADR 0284) is a second line.
+ *
+ * The retries are immediate (D7) and run inside the publisher's own awaited dispatch, so on
+ * `bundle` the publisher waits for them: a subscriber with `retries: 100` that faults every time
+ * holds its publisher's call for 101 runs. There is no queue to wait in, so `retryDelay` has
+ * nothing to delay.
  */
 export async function deliverInProcess(
   route: InProcessRoute,
@@ -614,6 +628,13 @@ export async function deliverInProcess(
     try {
       await run();
       handledInProcess.add(claim);
+      if (handledInProcess.size > IN_PROCESS_CLAIM_LIMIT) {
+        // A `Set` iterates in insertion order, so the first entry is the oldest.
+        for (const oldest of handledInProcess) {
+          handledInProcess.delete(oldest);
+          break;
+        }
+      }
       return;
     } catch (e) {
       console.error("EventDelivery faulted", { ...fields, attempts: attempt }, faultText(e));

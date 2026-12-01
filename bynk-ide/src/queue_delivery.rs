@@ -74,11 +74,19 @@ pub fn delivery_on_events_service(text: &str, offset: usize) -> bool {
         };
         open = outer;
     }
-    let before = text.get(..open).unwrap_or("");
-    before
-        .rfind("service ")
-        .and_then(|at| before.get(at..))
-        .is_some_and(|header| header.contains("from Events"))
+    // Read the header from the token stream, so spacing, line breaks and comments do not matter.
+    let Ok(tokens) = tokenize(text) else {
+        return false;
+    };
+    let word = |i: usize| text.get(tokens[i].span.start..tokens[i].span.end);
+    let Some(brace) = tokens.iter().position(|t| t.span.start == open) else {
+        return false;
+    };
+    let Some(service) = (0..brace).rev().find(|&i| word(i) == Some("service")) else {
+        return false;
+    };
+    (service + 1..brace.saturating_sub(1))
+        .any(|i| word(i) == Some("from") && word(i + 1) == Some("Events"))
 }
 
 /// What the `delivery` keyword hovers as.

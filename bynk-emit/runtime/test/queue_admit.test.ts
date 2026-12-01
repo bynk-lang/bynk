@@ -354,7 +354,7 @@ test("a slot that holds no key, an unmarked second slot, and a name outside the 
 });
 
 // #3898 (slice 7, D7): `bundle` delivers in process, retrying a fault and deduplicating by eventId.
-import { deliverInProcess } from "../src/queue_admit.ts";
+import { IN_PROCESS_CLAIM_LIMIT, deliverInProcess } from "../src/queue_admit.ts";
 
 async function inProcess(
   route: { retries?: number },
@@ -416,4 +416,23 @@ test("in process, an eventId a subscriber has handled is not handled again", asy
   });
   await inProcess({ retries: 0 }, "e5", async () => void flaky++);
   assert.equal(flaky, 2);
+});
+
+test("in process, the claims are bounded: the oldest is forgotten first", async () => {
+  const route = { event: "Placed", subscriber: "shop.ledger.Bounded", retries: 0 };
+  const log = console.log;
+  console.log = () => {};
+  try {
+    for (let i = 0; i < IN_PROCESS_CLAIM_LIMIT + 1; i++) {
+      await deliverInProcess(route, `b${i}`, async () => {});
+    }
+    let reran = 0;
+    await deliverInProcess(route, "b0", async () => void reran++);
+    assert.equal(reran, 1, "the oldest claim was forgotten");
+    let kept = 0;
+    await deliverInProcess(route, `b${IN_PROCESS_CLAIM_LIMIT}`, async () => void kept++);
+    assert.equal(kept, 0, "the newest is still held");
+  } finally {
+    console.log = log;
+  }
 });

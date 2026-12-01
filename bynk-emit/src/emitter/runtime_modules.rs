@@ -193,6 +193,7 @@ pub(crate) const RUNTIME_EXPORTS: &[(&str, &str)] = &[
     ("INSPECT_PAGE_DEFAULT", "inspect"),
     ("INSPECT_PAGE_MAX", "inspect"),
     ("INSPECT_REGISTRY_BINDING", "inspect"),
+    ("IN_PROCESS_CLAIM_LIMIT", "queue_admit"),
     ("InMemoryStorage", "storage"),
     ("InProcessRoute", "queue_admit"),
     ("InboundAttachment", "email"),
