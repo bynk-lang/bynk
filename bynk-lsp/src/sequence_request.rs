@@ -185,8 +185,8 @@ pub struct WireMessage {
     /// #3791: `null` for a call that runs once; otherwise the traversal whose closure
     /// holds it, so it may run once per element. See [`bynk_ide::sequence::Repetition`].
     pub repeated: Option<WireRepetition>,
-    /// #4768: the file `range` is in, when it is not the handler's: a call made inside a
-    /// helper function's body. Omitted for the handler's own.
+    /// #4768: the file `range` is in, for a call made inside a helper function's body (even a
+    /// helper in the handler's own file). Omitted for the handler's own calls.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Url>,
 }
@@ -203,7 +203,8 @@ pub struct WireRepetition {
     pub over: String,
     /// The traversal call; for `"recursion"`, the call that re-enters the helper.
     pub range: tower_lsp::lsp_types::Range,
-    /// #4768: the file `range` is in, when it is not the handler's. Omitted otherwise.
+    /// #4768: the file `range` is in, when the traversal or the re-entering call is in a
+    /// helper's body. Omitted otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Url>,
 }
@@ -241,8 +242,8 @@ pub struct WireAltBlock {
     pub parent_branch: Option<u32>,
     /// The block's nesting depth, 0 at the top level (ADR 0858).
     pub depth: u32,
-    /// #4768: the file `range` and the branches' ranges are in, when it is not the handler's:
-    /// an `if` or `match` inside a helper function. Omitted for the handler's own.
+    /// #4768: the file `range` and the branches' ranges are in, for a block inside a helper
+    /// function (even one in the handler's own file). Omitted for the handler's own blocks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<Url>,
     /// #4768: the helper function a `Call` block is for, or the one a `Collapsed` block did not

@@ -70,6 +70,12 @@ pub const MAX_BLOCK_DEPTH: u32 = 16;
 /// choice (the helper-walk ADR, #4768): past it the call is a [`AltKind::Collapsed`] block naming the helper.
 pub const MAX_HELPER_DEPTH: usize = 8;
 
+/// #4768: how many helper frames one model holds in all. A helper's body is walked again at
+/// each call to it, so helpers that each call the next several times grow with the depth to
+/// the power of the fan-out; this bounds the work and the document. Past it a call is a
+/// [`AltKind::Collapsed`] block naming the helper, as past [`MAX_HELPER_DEPTH`].
+pub const MAX_HELPER_FRAMES: usize = 256;
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SequenceModel {
     pub participants: Vec<Participant>,
@@ -173,9 +179,10 @@ pub struct Message {
     /// so it may run once per element: the traversal that repeats it (the
     /// innermost, when they nest). `None` for a call that runs once.
     pub repeated: Option<Repetition>,
-    /// #4768: the project-relative file `span` is in, when it is not the handler's: a call made
-    /// inside a helper function's body, reached through a [`AltKind::Call`] frame. `None` for
-    /// the handler's own file.
+    /// #4768: the project-relative file `span` is in, for a call made inside a helper function's
+    /// body, reached through a [`AltKind::Call`] frame, whether or not that is the handler's own
+    /// file (the walk does not know which file the handler is in). `None` for the handler's own
+    /// calls.
     pub file: Option<PathBuf>,
 }
 
@@ -191,7 +198,7 @@ pub struct Repetition {
     /// The whole traversal call (`targets().forEach(…)`); for [`RepeatKind::Recursion`], the
     /// call that re-enters the helper.
     pub span: Span,
-    /// #4768: the file `span` is in, when it is not the handler's.
+    /// #4768: the file `span` is in, when it is in a helper's body.
     pub file: Option<PathBuf>,
 }
 
@@ -264,8 +271,9 @@ pub struct AltBlock {
     /// so a client can fold by depth (ADR 0858).
     pub depth: u32,
     /// #4768: the project-relative file the block's source ranges (`span` and its branches')
-    /// are in, when it is not the handler's: an `if` or `match` inside a helper's body. A
-    /// [`AltKind::Call`] block's own `span` is the call, in the caller's file.
+    /// are in, for an `if` or `match` inside a helper's body (even a helper in the handler's own
+    /// file). `None` for the handler's own blocks. A [`AltKind::Call`] block's own `span` is the
+    /// call, in the caller's file.
     pub file: Option<PathBuf>,
     /// #4768: the helper a [`AltKind::Call`] block is for.
     pub helper: Option<HelperRef>,
@@ -413,9 +421,10 @@ pub fn sequence_model(
         && let Some(agent) = info.and_then(|i| i.agents.get(name))
     {
         b.store = bynk_check::store_write::store_kinds(agent);
-        // A parameter named like a store field shadows it for the whole body.
-        b.bound = handler.params.iter().map(|p| p.name.name.clone()).collect();
     }
+    // A parameter named like a store field, or like a helper function (#4768), shadows it for
+    // the whole body.
+    b.bound = handler.params.iter().map(|p| p.name.name.clone()).collect();
     if let Some(by) = by {
         // The principal originates the request: a leftmost actor lifeline that
         // sends the initial inbound message (the route/method) into the entry.
@@ -531,6 +540,8 @@ struct Builder<'a> {
     /// #4768: the helper functions the walk is inside, outermost first, for the recursion
     /// check and the depth cap.
     frames: Vec<Frame>,
+    /// #4768: how many helper frames the walk has entered, against [`MAX_HELPER_FRAMES`].
+    frame_count: usize,
     /// #4768: inside a helper, the capability a capability parameter (`given Store: Kv`) is
     /// bound to at the call that entered it, `Store` to the caller's `Sessions`.
     cap_alias: HashMap<String, String>,
@@ -571,6 +582,7 @@ impl<'a> Builder<'a> {
             in_callee: 0,
             scope_unit: String::new(),
             frames: Vec::new(),
+            frame_count: 0,
             cap_alias: HashMap::new(),
             anchor: None,
             cur_file: None,
@@ -1121,7 +1133,9 @@ impl<'a> Builder<'a> {
                 bindings,
                 ..
             } => {
-                if self.bound.contains(&name.name) {
+                // A qualified call (`lib.chain.f`) is written with its path as the name.
+                let root = name.name.split('.').next().unwrap_or_default();
+                if self.bound.iter().any(|b| b == root) {
                     return false;
                 }
                 (name.name.clone(), args, bindings.as_deref())
@@ -1133,7 +1147,9 @@ impl<'a> Builder<'a> {
                 ..
             } => {
                 let path = bynk_fmt::expr_to_string(receiver);
+                let root = path.split('.').next().unwrap_or_default();
                 if path.is_empty()
+                    || self.bound.iter().any(|b| b == root)
                     || !path
                         .chars()
                         .all(|c| c.is_alphanumeric() || "_.".contains(c))
@@ -1169,7 +1185,10 @@ impl<'a> Builder<'a> {
                 .get_or_insert((expr.span, self.cur_file.clone()));
             return true;
         }
-        if self.frames.len() >= MAX_HELPER_DEPTH || depth >= MAX_BLOCK_DEPTH {
+        if self.frames.len() >= MAX_HELPER_DEPTH
+            || self.frame_count >= MAX_HELPER_FRAMES
+            || depth >= MAX_BLOCK_DEPTH
+        {
             let id = self.blocks.len() as u32;
             self.push_collapsed(expr.span, current_block, depth);
             self.blocks[id as usize].helper = Some(helper_ref);
@@ -1218,6 +1237,7 @@ impl<'a> Builder<'a> {
         if anchored {
             self.anchor = Some(expr.span);
         }
+        self.frame_count += 1;
         self.frames.push(Frame {
             unit: helper.unit.clone(),
             name: name.clone(),
@@ -1244,10 +1264,14 @@ impl<'a> Builder<'a> {
         self.bound = saved_bound;
         self.store = saved_store;
         self.given = saved_given;
-        // A frame with nothing in it (a pure helper, or one whose calls are all local) is
-        // noise: take it back out.
-        if self.messages.len() == message_start && self.blocks.len() == block_start {
-            self.blocks.pop();
+        // A frame with no lifeline call in it (a pure helper, even one that branches, or one
+        // whose calls are all local) is noise: take it back out, with the blocks inside it,
+        // unless a helper under it was not entered, which may hide calls.
+        let unentered = self.blocks[block_start..]
+            .iter()
+            .any(|b| b.kind == AltKind::Collapsed && b.helper.is_some());
+        if self.messages.len() == message_start && !unentered {
+            self.blocks.truncate(id as usize);
             return true;
         }
         for m in &mut self.messages[message_start..] {
@@ -3716,9 +3740,69 @@ service capped {
 }
 
 service shadowed {
-  on call(ping: Int) -> Effect[()] given Logger {
-    do Logger.info("start")
+  on call(n: Int) -> Effect[()] given Logger {
+    let ping = (k: Int) => Logger.info("closure")
+    do ping(n)
     Effect.pure(())
+  }
+}
+
+fn pick(n: Int) -> Effect[Int] {
+  if n > 0 { Effect.pure(1) } else { Effect.pure(0) }
+}
+
+service purebranch {
+  on call(n: Int) -> Effect[Int] {
+    let x <- pick(n)
+    Effect.pure(x)
+  }
+}
+
+fn fan5() -> Effect[()] given Logger { Logger.info("leaf") }
+fn fan4() -> Effect[()] given Logger {
+  do fan5()
+  do fan5()
+  do fan5()
+  do fan5()
+  do fan5()
+  fan5()
+}
+fn fan3() -> Effect[()] given Logger {
+  do fan4()
+  do fan4()
+  do fan4()
+  do fan4()
+  do fan4()
+  fan4()
+}
+fn fan2() -> Effect[()] given Logger {
+  do fan3()
+  do fan3()
+  do fan3()
+  do fan3()
+  do fan3()
+  fan3()
+}
+fn fan1() -> Effect[()] given Logger {
+  do fan2()
+  do fan2()
+  do fan2()
+  do fan2()
+  do fan2()
+  fan2()
+}
+fn fan0() -> Effect[()] given Logger {
+  do fan1()
+  do fan1()
+  do fan1()
+  do fan1()
+  do fan1()
+  fan1()
+}
+
+service fanout {
+  on call() -> Effect[()] given Logger {
+    fan0()
   }
 }
 "#;
@@ -3807,11 +3891,49 @@ service shadowed {
         );
     }
 
-    /// A parameter named like a helper is the parameter, not a call to the helper.
+    /// A local that is named like a helper is the local, not a call to the helper: the closure
+    /// bound to `ping` is called, and the helper `ping` is not walked.
     #[test]
     fn a_local_binding_that_shadows_a_helper_is_not_a_call() {
         let model = local_model("helpers-shadow", "shadowed");
         assert!(model.blocks.iter().all(|b| b.kind != AltKind::Call));
+        assert!(
+            model.messages.iter().all(|m| m.label != "info(\"ping\")"),
+            "the helper's own call is not drawn"
+        );
+    }
+
+    /// A pure helper draws no frame, even when its body branches.
+    #[test]
+    fn a_pure_helper_that_branches_draws_no_frame() {
+        let model = local_model("helpers-pure", "purebranch");
+        assert!(
+            model.blocks.is_empty(),
+            "{:?}",
+            model.blocks.iter().map(|b| b.kind).collect::<Vec<_>>()
+        );
+        assert!(model.messages.is_empty());
+    }
+
+    /// Helpers that each call the next six times would be 6^5 frames; the walk holds
+    /// `MAX_HELPER_FRAMES` and a collapsed block names the helper it stopped at.
+    #[test]
+    fn a_fan_out_of_helpers_is_bounded_by_the_frame_budget() {
+        let model = local_model("helpers-fanout", "fanout");
+        let frames = model
+            .blocks
+            .iter()
+            .filter(|b| b.kind == AltKind::Call)
+            .count();
+        assert_eq!(frames, MAX_HELPER_FRAMES);
+        assert!(
+            model
+                .blocks
+                .iter()
+                .any(|b| b.kind == AltKind::Collapsed && b.helper.is_some()),
+            "the calls past the budget are named"
+        );
+        assert!(model.messages.len() < 2000, "{}", model.messages.len());
     }
 
     const SPELLINGS_SRC: &str = r#"context spell
@@ -3838,6 +3960,12 @@ service renamed {
 service dotted {
   on call(key: String) -> Effect[Int] by Caller given Sessions {
     lib.chain.top(key, given Store = Sessions)
+  }
+}
+
+service shadowedpath {
+  on call(lib: String) -> Effect[Int] by Caller given Sessions {
+    lib.chain.top(lib, given Store = Sessions)
   }
 }
 "#;
@@ -3879,5 +4007,7 @@ service dotted {
         assert_eq!(helper_of("aliased").as_deref(), Some("remember"));
         assert_eq!(helper_of("renamed").as_deref(), Some("top"));
         assert_eq!(helper_of("dotted").as_deref(), Some("top"));
+        // A parameter named like the path's first segment is the parameter.
+        assert_eq!(helper_of("shadowedpath"), None);
     }
 }
