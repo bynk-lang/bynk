@@ -747,6 +747,19 @@ pub fn lower_event_subscriber_shapes_ir(
         if let CommonsItem::Service(s) = item
             && matches!(&s.protocol, ServiceProtocol::Events { .. })
         {
+            let event_name = match &s.protocol {
+                ServiceProtocol::Events {
+                    event_type: TypeRef::Named(id),
+                    ..
+                } => Some(id.name.clone()),
+                ServiceProtocol::Events { .. } => None,
+                ServiceProtocol::Call
+                | ServiceProtocol::Http
+                | ServiceProtocol::Cron
+                | ServiceProtocol::Queue { .. }
+                | ServiceProtocol::WebSocket { .. }
+                | ServiceProtocol::Email { .. } => None,
+            };
             let ProtocolIr::Events {
                 pattern,
                 schema_dispatch,
@@ -775,13 +788,7 @@ pub fn lower_event_subscriber_shapes_ir(
                     route_guard: route_guard_ir(
                         pattern.as_ref(),
                         schema_dispatch,
-                        match &s.protocol {
-                            ServiceProtocol::Events {
-                                event_type: TypeRef::Named(id),
-                                ..
-                            } => Some(id.name.as_str()),
-                            _ => None,
-                        },
+                        event_name.as_deref(),
                         &program.program().types,
                     ),
                 },
@@ -805,12 +812,13 @@ fn route_guard_ir(
     types: &HashMap<String, std::sync::Arc<TypeDecl>>,
 ) -> Option<crate::vocabulary::EventRouteGuard> {
     use crate::vocabulary::{EventRouteGuard, EventRouteGuardValue as V, SchemaVersionIr};
-    let record = event
-        .and_then(|name| types.get(name))
-        .and_then(|decl| match &decl.body {
-            TypeBody::Record(r) => Some(r),
-            _ => None,
-        });
+    let record = event.and_then(|name| types.get(name)).and_then(|decl| {
+        if let TypeBody::Record(r) = &decl.body {
+            Some(r)
+        } else {
+            None
+        }
+    });
     let fields: Vec<(String, V)> = pattern
         .map(|p| {
             p.fields
