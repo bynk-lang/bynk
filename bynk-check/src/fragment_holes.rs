@@ -6,7 +6,7 @@
 //! `html"<a href=\"\(|)\">"` with an empty hole, does not parse, so the last good round has no
 //! record of the hole to read it from. The fragment is cut at its holes, each is replaced by a
 //! name, and the tokeniser judges where the one under the cursor sits, exactly as the checker
-//! judges it (`checker/fragments.rs`). [`HoleSite::accepts`] is then [`crate::templates::treatment`],
+//! judges it (`checker/fragments.rs`). [`HoleSite::accepts`] is then `templates::treatment`,
 //! the one rule the checker itself applies, so an offered item is one the checker accepts.
 
 use crate::html_template::{self, Context};
