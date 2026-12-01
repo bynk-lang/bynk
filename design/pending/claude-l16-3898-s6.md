@@ -1,6 +1,8 @@
 ---
 level: minor
 changelog: An event is no longer sent to a subscriber whose pattern or `via schema` guard excludes it, because the publishing Worker evaluates the guard before it sends. The subscriber's own guard stays, and `bynk deploy --context` warns when a subscriber's guard differs from the one its publishers were built with
+probes: ts_writes
+raises: ts_writes — the routing table's per-route guard is JSON the emitter writes as text, like the table itself (#3898)
 ---
 
 ## ADR: events-are-filtered-at-the-publisher
