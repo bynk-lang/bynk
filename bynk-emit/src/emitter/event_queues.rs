@@ -96,12 +96,31 @@ pub(crate) fn event_producer_bindings(
     out
 }
 
+/// A JSON string literal: a pattern's `String` value may hold any character, including a control
+/// one, which JSON requires escaped.
+fn json_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// #3898 (D6, slice 6): a subscriber's guard as the JSON of a route's `guard`:
 /// `{"when":[["<field>","int"|"str"|"bool"|"tag",<value>],…],"schema":[lo|null,hi|null]}`, each
 /// part present only when the subscription has it. The runtime's `routeAccepts` reads it.
 fn route_guard_json(g: &bynk_model::EventRouteGuard) -> String {
     use bynk_model::{EventRouteGuardValue as V, SchemaVersionIr};
-    let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    let quote = json_string;
     let mut parts = Vec::new();
     if !g.fields.is_empty() {
         let tests: Vec<String> = g
@@ -314,6 +333,14 @@ mod tests {
             route_guard_json(&guard),
             r#"{"when":[["rush","bool",true],["id","str","a\"b"],["n","int",-3],["kind","tag","Paid"]],"schema":[2,null]}"#
         );
+        let control = EventRouteGuard {
+            fields: vec![("s".into(), V::Str("a\nb\\c\u{1}".into()))],
+            schema: None,
+        };
+        assert_eq!(
+            route_guard_json(&control),
+            r#"{"when":[["s","str","a\nb\\c\u0001"]]}"#
+        );
         let only_version = EventRouteGuard {
             fields: Vec::new(),
             schema: Some(SchemaVersionIr::Exact(4)),
@@ -329,10 +356,7 @@ mod tests {
             )
         };
         let guarded = event_routes_json(&[binding(Some(route_guard_json(&only_version)))]).unwrap();
-        assert!(
-            guarded.contains(r#""guard":{"schema":[4,4]}"#),
-            "{guarded}"
-        );
+        assert!(guarded.contains(r#""guard":{"schema":[4,4]}"#), "{guarded}");
         let plain = event_routes_json(&[binding(None)]).unwrap();
         assert!(!plain.contains("guard"), "{plain}");
     }
