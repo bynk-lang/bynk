@@ -1,12 +1,6 @@
----
-level: minor
-probes: ast_importers
-changelog: `bynk eval` reports a handler's `HttpResult` and `QueueResult` as values, `{variant, status, …}` from the compiler's own variant table, and `trace(Cap.op)` is covered for none, several and multi-parameter calls (#3700)
----
+# 1181 — `bynk eval` reports a handler's answer from the compiler's variant table
 
-## ADR: eval-handler-answers
-title: `bynk eval` reports a handler's answer from the compiler's variant table
-summary: `{variant, status, …}` for `HttpResult` and `QueueResult`, for `bynk eval` only, with the trace as the operation's parameters
+- **Status:** Accepted (v0.876)
 
 **Context.** A snippet can drive a handler at the unit tier and read `trace(Cap.op)`, but an `HttpResult` or a `QueueResult` has no `Json.encode` shape, so `bynk eval` refused it with "has no wire shape to report". The VS Code notebook worked around it with a generated `match` over every variant, which duplicates the variant list and breaks silently when one is added.
 

@@ -1,11 +1,6 @@
----
-level: minor
-changelog: `bynk-lsp` offers **Add migration from version N** on `bynk.agent.non_additive_state_change`, writing the agent's `migrate from N` step from the shape `bynk.schema.lock` recorded (#3794)
----
+# 1178 — A code action writes the migration step for a non-additive agent state change
 
-## ADR: migration-step-code-action
-title: A code action writes the migration step for a non-additive agent state change
-summary: Server-side, holes not guesses, placed with the agent; the editor surface gains one code action and nothing else
+- **Status:** Accepted (v0.872)
 
 **Context.** A non-additive change to an agent's `store` (`bynk.agent.non_additive_state_change`) needs a `migrate from N` step, and the author had to read the old shape out of `bynk.schema.lock` to write it. The lock records each version's structure and the checker already knows which fields changed.
 

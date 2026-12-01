@@ -1,11 +1,6 @@
----
-level: patch
-changelog: The test that guards the shared-snapshot bless no longer fails on Windows when a reader opens a snapshot at the instant a bless replaces it; every reader of a shared snapshot now retries that one case for a bounded time
----
+# 1179 — Readers of a shared snapshot retry a `NotFound` on Windows, for a bounded time
 
-## ADR: shared-snapshot-readers-retry-notfound-on-windows
-title: Readers of a shared snapshot retry a `NotFound` on Windows, for a bounded time
-summary: A bless still renames a temporary file over each changed snapshot; every reader reads through `read_snapshot`, which retries `NotFound` at most 20 times, 5 ms apart, on Windows only
+- **Status:** Accepted (v0.872.1)
 
 **Context.** #4540 made a bless of the shared snapshots rename a temporary file over each changed one, so a concurrent reader sees the old bytes or the new ones and never a partly written file, and #4572's race test (`a_bless_never_hides_a_snapshot_from_a_parallel_reader`) holds that. On Windows, replacing an existing file is not guaranteed to leave the destination openable for a concurrent opener, and the test's Windows leg failed with a reader finding `std/bynk/m4/f19@a+b.ts` missing during a bless (os error 2), on both attempts within the run (#4769).
 

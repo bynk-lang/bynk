@@ -422,8 +422,13 @@ after its state is loaded, and the call lowers to `__markErased(__erasure)`, an 
 Where the handler would call `commitState(__state)` it calls `this.eraseState()` instead when the mark is
 set. `eraseState` is a private method, written only for a class with such a handler, and it calls
 `__eraseStored(this, this.state.storage)`: `storage.deleteAll()` on a Worker and in the bundle's in-memory
-double alike, then the instance's remembered reads are dropped. The events flush that follows is
-unchanged.
+double alike, then the instance's remembered reads are dropped. An agent with an outbox (#3898) passes the
+handler's emissions (`this.eraseState(__bynkOutboxStage(this.__env, __events))`, an empty stage from a handler
+that emits nothing) and the erase has two phases: with no outbox row stored and none emitted it is the plain
+`deleteAll()`; otherwise, in one transaction, every key that is not an outbox row is deleted (in batches of at
+most 128), the handler's emissions are written as rows with the alarm, and the marker `e` is put. The flush that
+finds the outbox empty removes the marker and the alarm in the transaction that sees it empty. The events flush
+that follows is the one of any other handler.
 
 ### §7.3.4 HTTP services
 
