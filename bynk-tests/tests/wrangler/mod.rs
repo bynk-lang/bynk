@@ -370,43 +370,110 @@ struct Slots {
     limit: usize,
 }
 
+/// How a pass over the slots ended.
+#[allow(dead_code)]
+enum Pass {
+    Taken(BootSlot),
+    /// Every slot is held by someone else.
+    Busy,
+    /// No slot file could be opened and locked at all (an unwritable or full temp directory, a
+    /// directory another user made, a file system without locks), with the first reason.
+    Unusable(String),
+}
+
+/// How long a boot waits for a slot before it says so, once.
+#[allow(dead_code)]
+const QUEUE_NOTICE: std::time::Duration = std::time::Duration::from_secs(60);
+
 #[allow(dead_code)]
 impl Slots {
-    /// The machine's: one directory in the temp directory, shared by every test process.
+    /// The machine's: one directory in the temp directory for this user, shared by every test
+    /// process of theirs.
     fn machine() -> Self {
+        let user: String = std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+            .collect();
         Slots {
-            dir: std::env::temp_dir().join("bynk-test-boot-slots"),
+            dir: std::env::temp_dir().join(format!("bynk-test-boot-slots-{user}")),
             limit: boot_limit(),
+        }
+    }
+
+    /// One pass over the slots.
+    fn pass(&self) -> Pass {
+        let mut why: Option<String> = std::fs::create_dir_all(&self.dir)
+            .err()
+            .map(|e| format!("{}: {e}", self.dir.display()));
+        let mut busy = false;
+        for k in 0..self.limit {
+            let path = self.dir.join(format!("slot-{k}"));
+            let file = match std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)
+            {
+                Ok(file) => file,
+                Err(e) => {
+                    why.get_or_insert(format!("{}: {e}", path.display()));
+                    continue;
+                }
+            };
+            match file.try_lock() {
+                Ok(()) => return Pass::Taken(BootSlot(file)),
+                Err(std::fs::TryLockError::WouldBlock) => busy = true,
+                Err(std::fs::TryLockError::Error(e)) => {
+                    why.get_or_insert(format!("{}: {e}", path.display()));
+                }
+            }
+        }
+        if busy {
+            Pass::Busy
+        } else {
+            Pass::Unusable(why.unwrap_or_else(|| "no slot".into()))
         }
     }
 
     /// A free slot, if one is free right now.
     fn try_take(&self) -> Option<BootSlot> {
-        let _ = std::fs::create_dir_all(&self.dir);
-        for k in 0..self.limit {
-            let Ok(file) = std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(self.dir.join(format!("slot-{k}")))
-            else {
-                continue;
-            };
-            if file.try_lock().is_ok() {
-                return Some(BootSlot(file));
-            }
+        match self.pass() {
+            Pass::Taken(slot) => Some(slot),
+            _ => None,
         }
-        None
     }
 
-    /// Wait for a free slot, polling. `None` when there is no limit.
+    /// Wait for a free slot, polling. `None` when there is no limit, and when the slots cannot be
+    /// used at all: the limit is an optimisation, not a gate, so a boot then goes ahead without
+    /// one, and says so. A boot that has queued for [`QUEUE_NOTICE`] says so too, once, so a run
+    /// that a timeout then kills can be told from one whose boots were slow.
     fn take(&self) -> Option<BootSlot> {
         if self.limit == 0 {
             return None;
         }
+        let started = std::time::Instant::now();
+        let mut said = false;
         loop {
-            if let Some(slot) = self.try_take() {
-                return Some(slot);
+            match self.pass() {
+                Pass::Taken(slot) => return Some(slot),
+                Pass::Unusable(why) => {
+                    eprintln!(
+                        "bynk tests: no wrangler boot limit, the slots cannot be used ({why})"
+                    );
+                    return None;
+                }
+                Pass::Busy => {}
+            }
+            if !said && started.elapsed() > QUEUE_NOTICE {
+                said = true;
+                eprintln!(
+                    "bynk tests: a wrangler boot has waited {QUEUE_NOTICE:?} for one of {} boot \
+                     slots in {} (BYNK_TEST_WRANGLER_BOOTS sets the number, `off` removes the limit)",
+                    self.limit,
+                    self.dir.display()
+                );
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
@@ -416,6 +483,14 @@ impl Slots {
 /// The slot a thread holds, and how many of its wranglers have been spawned and not yet waited
 /// for. A thread holds at most one slot however many wranglers its test boots, so a test that
 /// boots two Workers never waits for a second slot while holding the first.
+///
+/// The pairing assumed is the harness's own: each [`Wrangler::spawn`] is followed, on the same
+/// thread, by one `wait_until_ready*` for the Worker it started (`wait_until_all_ready` is one
+/// wait per Worker). Two mismatches are safe and only weaken the limit: a spawn that starts
+/// several Workers (`bynk dev`) and is then waited for Worker by Worker gives the slot back after
+/// the first wait, so the rest boot unlimited; a spawn with no wait keeps its slot until the
+/// thread ends. A process that is not booting a wrangler (a test of the stopping code) starts
+/// with [`Wrangler::spawn_unslotted`] and takes none.
 #[derive(Default)]
 #[allow(dead_code)]
 struct Held {
@@ -533,15 +608,17 @@ impl Wrangler {
         registry: &std::path::Path,
     ) -> std::io::Result<Self> {
         boot_started();
-        let child = match Self::prepare(cmd, registry).spawn() {
-            Ok(child) => child,
-            Err(e) => {
-                boot_finished();
-                return Err(e);
-            }
-        };
+        Self::spawn_unslotted(cmd, registry).inspect_err(|_| boot_finished())
+    }
+
+    /// [`Wrangler::spawn`] for a process that is not booting a wrangler, so it takes no boot slot
+    /// and never waits behind real boots: the tests of the stopping code spawn `sh`.
+    pub fn spawn_unslotted(
+        cmd: &mut std::process::Command,
+        registry: &std::path::Path,
+    ) -> std::io::Result<Self> {
         Ok(Wrangler {
-            child,
+            child: Self::prepare(cmd, registry).spawn()?,
             terminated: None,
             stopped: false,
         })
@@ -766,7 +843,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         // Null stdio: a stranded `sleep` holding the harness's output pipe
         // would hang the run instead of failing the assertion below.
-        let mut guard = Wrangler::spawn(
+        let mut guard = Wrangler::spawn_unslotted(
             Command::new("sh")
                 .args(["-c", script])
                 .current_dir(&dir)
@@ -898,6 +975,24 @@ mod tests {
         );
         let (_a, _b) = (take_eventually(&two), take_eventually(&two)); // both are free
         let _ = std::fs::remove_dir_all(&two.dir);
+    }
+
+    /// The limit is an optimisation, not a gate: slots that cannot be used at all (here a
+    /// directory below a regular file) let the boot go ahead at once, not wait for ever.
+    #[test]
+    fn slots_that_cannot_be_used_let_a_boot_go_ahead() {
+        let base = slots("unusable", 2);
+        std::fs::create_dir_all(&base.dir).unwrap();
+        let file = base.dir.join("not-a-directory");
+        std::fs::write(&file, "").unwrap();
+        let broken = Slots {
+            dir: file.join("slots"),
+            limit: 2,
+        };
+        let started = std::time::Instant::now();
+        assert!(broken.take().is_none(), "no slot, and no waiting for one");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let _ = std::fs::remove_dir_all(&base.dir);
     }
 
     /// The child of [`a_dead_holders_slot_is_free_again`]: when `BYNK_SLOT_HOLDER_DIR` names a
