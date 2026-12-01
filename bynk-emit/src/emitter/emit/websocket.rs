@@ -88,8 +88,6 @@ impl WsOpenHost<'_> {
             })
     }
 
-    /// #3109: whether any of the service's hosted lifecycle bodies reaches the
-    /// Worker `env` (a consumed context's service or a local agent).
     /// #4732: whether any of the service's hosted lifecycle bodies emits events directly.
     pub(super) fn emits(&self, commons: &TypedCommons) -> bool {
         std::iter::once(self.handler)
@@ -98,6 +96,8 @@ impl WsOpenHost<'_> {
             .any(|h| bynk_model::block_uses_emit(&h.body, &commons.callees))
     }
 
+    /// #3109: whether any of the service's hosted lifecycle bodies reaches the
+    /// Worker `env` (a consumed context's service or a local agent).
     pub(super) fn reaches_env(&self, commons: &TypedCommons) -> bool {
         std::iter::once(self.handler)
             .chain(self.message)
