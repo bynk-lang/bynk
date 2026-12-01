@@ -1,0 +1,12 @@
+{
+  "blurb": "A `from Events` service may set a `delivery { }` section with `retries`, `retryDelay`, `batchSize`, `batchWait` and `concurrency`, which the event queue's consumer takes. It may not set `deadLetter`: on Workers every subscriber's event queue has a dead-letter queue the compiler creates and names (`bynk-dl-…`), so there is nothing to choose, and naming one would reopen the reserved-name boundary that keeps those queues Bynk's. Remove `deadLetter`. A dead letter can be inspected on the dashboard and redriven by hand (see the events guide).",
+  "category": "Events",
+  "categoryAnchor": "events",
+  "code": "bynk.event.delivery_dead_letter",
+  "constructs": [
+    "delivery_policy"
+  ],
+  "example": "service onPaid from Events(Paid) {\n    delivery { retries: 5, deadLetter: \"paid-dlq\" }   // ✗ the event queue has its own dead-letter queue\n    on event(e: Paid) -> Effect[()] { … }\n}\n\nservice onPaid from Events(Paid) {\n    delivery { retries: 5, retryDelay: 30.seconds }   // ✓\n    on event(e: Paid) -> Effect[()] { … }\n}",
+  "severity": "error",
+  "summary": "A `from Events` service's `delivery { }` names a `deadLetter`; every event queue has a dead-letter queue of its own."
+}

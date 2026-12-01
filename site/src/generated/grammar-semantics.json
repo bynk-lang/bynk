@@ -654,6 +654,10 @@
   ],
   "delivery_policy": [
     {
+      "code": "bynk.event.delivery_dead_letter",
+      "summary": "A `from Events` service's `delivery { }` names a `deadLetter`; every event queue has a dead-letter queue of its own."
+    },
+    {
       "code": "bynk.queue.dead_letter_type_mismatch",
       "summary": "A dead-letter queue's Bynk consumer takes a different message type from the consumer it receives from."
     },
