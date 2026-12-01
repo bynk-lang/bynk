@@ -62,6 +62,6 @@ fn an_agents_emission_reaches_its_subscriber_through_the_outbox() {
     );
     let doc: serde_json::Value =
         serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("a JSON document: {e}\n{stdout}"));
-    assert_eq!(doc["passed"], 2, "{doc}");
+    assert_eq!(doc["passed"], 4, "{doc}");
     assert_eq!(doc["failed"], 0, "{doc}");
 }
