@@ -45,6 +45,15 @@ agent Ledger {
     let _ <- total.update((n) => n + amount)
     do Events.emit[PaymentConfirmed](PaymentConfirmed { orderId: "ledger-event" })
   }
+
+  on call close() -> Effect[()] given Events {
+    do Events.emit[PaymentConfirmed](PaymentConfirmed { orderId: "ledger-closed" })
+    self.erase()
+  }
+
+  on call reset() -> Effect[()] {
+    self.erase()
+  }
 }
 
 service bumpLedger {
@@ -227,7 +236,16 @@ fn workers_events_queue_wiring() {
         !order_handlers.contains("__bynkSendEventsAfterCommit(this"),
         "an agent that commits state no longer sends after its commit, at most once:\n{order_handlers}"
     );
-
+    // #3898 slice 5c: an erase is the commit of its handler. It carries the handler's emissions (an
+    // empty stage from a handler that emits nothing, so it keeps rows an earlier handler left) and
+    // flushes like any other; nothing is sent straight after it.
+    assert!(
+        order_handlers.contains("await this.eraseState(__bynkOutboxStage(this.__env, __events))")
+            && order_handlers.contains("await this.eraseState(__bynkOutboxStage(this.__env, []))")
+            && order_handlers.contains("private async eraseState(__outbox?: __OutboxStage)")
+            && order_handlers.contains("__eraseStored(this, this.state.storage, __outbox)"),
+        "an erase takes the handler's emissions as its argument:\n{order_handlers}"
+    );
     // The subscriber is still served over the legacy route during the overlap release (D8), and
     // consumes its own event queue.
     let notif_wrangler_text = find("workers/commerce-notifications/wrangler.toml");

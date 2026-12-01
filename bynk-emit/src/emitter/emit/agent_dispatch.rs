@@ -390,7 +390,21 @@ fn assemble_agent_body(
                 member(crate::ts_build::ident("__erasure"), "erased"),
                 bynk_ts::TsStmt::block(
                     vec![bynk_ts::TsStmt::expr_stmt(
-                        this_await("eraseState", Vec::new()),
+                        this_await(
+                            "eraseState",
+                            // An agent with an outbox erases in two phases (#3898 slice 5c): the
+                            // handler's emissions (none, for one that emits nothing) go with it, so
+                            // rows already stored survive the erase.
+                            if outbox {
+                                vec![if body_emits_directly {
+                                    outbox_stage_expr()
+                                } else {
+                                    empty_outbox_stage_expr()
+                                }]
+                            } else {
+                                Vec::new()
+                            },
+                        ),
                         None,
                     )],
                     None,
@@ -406,7 +420,7 @@ fn assemble_agent_body(
     }
     if body_emits_directly {
         body.push(if outbox {
-            outbox_flush_item(writes_state, erases)
+            outbox_flush_item(writes_state)
         } else {
             events_flush_item(true)
         });
@@ -435,6 +449,21 @@ fn outbox_stage_expr() -> bynk_ts::TsExpr {
     )
 }
 
+/// `__bynkOutboxStage(this.__env, [])`: an erase by a handler that emits nothing still takes a stage,
+/// so the erase keeps the rows an earlier handler left in the outbox.
+fn empty_outbox_stage_expr() -> bynk_ts::TsExpr {
+    call(
+        crate::ts_build::ident("__bynkOutboxStage"),
+        vec![
+            this_env(),
+            bynk_ts::TsExpr::Array {
+                items: Vec::new(),
+                multiline: false,
+            },
+        ],
+    )
+}
+
 /// `await <runtime fn>(<args>);` as a statement.
 fn await_call_stmt(name: &str, args: Vec<bynk_ts::TsExpr>) -> bynk_ts::TsStmt {
     bynk_ts::TsStmt::expr_stmt(
@@ -445,11 +474,10 @@ fn await_call_stmt(name: &str, args: Vec<bynk_ts::TsExpr>) -> bynk_ts::TsStmt {
 
 /// An agent handler's release of its emissions on Workers (#3898 slice 5b), after its commit:
 /// - a handler that wrote state has its rows in the commit, so it only flushes the outbox
-///   (and one that erased the instance, whose `deleteAll` took the rows with it, still sends
-///   straight after the commit, at most once, until the erase is made atomic with them);
+///   (one that erased the instance too: its rows are written by the erase's first phase, #3898 5c);
 /// - a store handler that only emits writes no state, so it writes its rows in a transaction of
 ///   its own, then flushes.
-fn outbox_flush_item(writes_state: bool, erases: bool) -> Item {
+fn outbox_flush_item(writes_state: bool) -> Item {
     // Only the rows this handler just committed (an older backlog is left to the alarm), and after
     // the reply: `__bynkFlushAfterReply` returns at once and the flush runs on a later turn (#4750).
     let flush = || {
@@ -477,19 +505,6 @@ fn outbox_flush_item(writes_state: bool, erases: bool) -> Item {
             ),
             flush(),
         ]
-    } else if erases {
-        vec![bynk_ts::TsStmt::if_else_stmt(
-            member(crate::ts_build::ident("__erasure"), "erased"),
-            bynk_ts::TsStmt::block(
-                vec![await_call_stmt(
-                    "__bynkSendEventsAfterCommit",
-                    vec![this_env(), crate::ts_build::ident("__events")],
-                )],
-                None,
-            ),
-            bynk_ts::TsStmt::block(vec![flush()], None),
-            None,
-        )]
     } else {
         vec![flush()]
     };
