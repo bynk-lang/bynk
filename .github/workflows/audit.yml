@@ -1,0 +1,84 @@
+name: Audit
+
+# The dependency and advisory drift checks the nightly CI runs inside its `Lints` job
+# (cargo audit, cargo-deny and the npm audit gate), as a workflow of their own (S3.2, #4902; D6 of
+# design/tracks/ci-cd-redesign.md). The nightly keeps running them: `.github/due.toml` lists this workflow
+# among those `due.yml` starts on merges, at most once a day, and S3.2 runs the two side by side for two
+# weeks (the nightly's cron is removed by S3.5, not here). A new RUSTSEC advisory is caught within a day
+# of the next merge either way, and the release dispatch runs the audit fresh.
+#
+# No cron of its own: `due.yml` is its trigger, and a person can start it by hand. `via` says who did
+# (`due` from the lazy trigger) and is echoed into the run name so the trigger is readable later.
+on:
+  workflow_dispatch:
+    inputs:
+      via:
+        description: "Who started this run: `due` (due.yml, the lazy trigger); leave empty by hand"
+        required: false
+        default: ""
+        type: string
+
+run-name: Audit${{ inputs.via == 'due' && ' (due.yml)' || '' }}
+
+permissions: {}
+
+jobs:
+  audit:
+    name: Audit (cargo audit, cargo-deny, npm)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Define the toolchain explicitly (rust-toolchain.toml would otherwise
+      # trigger an implicit download when `cargo audit` dispatches in-repo).
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+      # Prebuilt binary: avoids compiling cargo-audit from source on every run.
+      - uses: ./.github/actions/install-tool
+        with:
+          tool: cargo-audit
+      - name: Audit dependencies (cargo audit)
+        run: cargo audit
+      - name: Supply chain (cargo-deny)
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version: "24"
+      - name: Audit every npm tree
+        run: |
+          failed=""
+          audit() {
+            tree="$1"; shift
+            echo "::group::npm audit: $tree"
+            node scripts/npm-audit-gate.mjs "$tree" -- "$@" || failed="$failed $tree"
+            echo "::endgroup::"
+          }
+          audit tree-sitter-bynk
+          audit bynk-emit/runtime
+          audit site
+          if [ -n "$failed" ]; then
+            echo "::error::npm audit gate failed for:$failed"
+            exit 1
+          fi
+          echo "All three trees passed the npm audit gate."
+
+  # A failed audit is a finding about the dependencies, not about this workflow: it goes to the one CI-health
+  # issue (D8) so it is seen, since nobody is waiting on a run that nothing gates.
+  report:
+    name: Report a failed audit
+    needs: audit
+    if: needs.audit.result == 'failure'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: audit
+      state: failing
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      note: "The dependency and advisory audit failed (cargo audit, cargo-deny or the npm audit gate): the run linked above says which."

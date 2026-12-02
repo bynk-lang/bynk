@@ -20,6 +20,13 @@ on:
         required: false
         default: main
         type: string
+      via:
+        description: "Who started this run: `due` (due.yml, the lazy trigger); leave empty by hand"
+        required: false
+        default: ""
+        type: string
+
+run-name: Registry canary${{ inputs.via == 'due' && ' (due.yml)' || '' }}
 
 permissions:
   contents: read

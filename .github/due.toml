@@ -1,0 +1,21 @@
+# The periodic workflows `due.yml` starts itself (S3.2, #4902; D9 and D6 of design/tracks/ci-cd-redesign.md).
+#
+# On every push to `main`, `due.yml`'s `dispatch` job (scripts/ci/due-check.py --dispatch) starts each
+# workflow listed here whose last run, of ANY trigger and in ANY state, started more than its cadence
+# window ago: `daily` is 24 hours, `weekly` 7 days, from the `cadence` of the workflow's gate in
+# `.github/gates.toml`. So a workflow runs at most once per window however often `main` moves, and a cron
+# that already ran it counts. The start carries `via=due`, which each workflow echoes into its run name
+# ("... (due.yml)"), so a run's trigger is readable later: `due-check.py --compare` lists, per workflow,
+# which of the recent runs the cron started, which `due.yml` started and which a person did.
+#
+# The crons stay. S3.2 runs the two side by side for two weeks; removing them is S3.5.
+#
+# Each workflow listed needs a `workflow_dispatch` trigger with a `via` input and a gate in gates.toml
+# with a `daily` or `weekly` cadence (a test checks it). Nothing here changes what a workflow does.
+[dispatch]
+workflows = [
+  "audit.yml",
+  "registry-canary.yml",
+  "fuzz.yml",
+  "greenfield-trends.yml",
+]

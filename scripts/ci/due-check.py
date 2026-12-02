@@ -18,7 +18,14 @@ It reads the one open "CI health" issue so that it is idempotent and owns only i
   - a failing comment WITHOUT the tag (the gate's own job failed) is never touched, and comments by
     anyone but `github-actions[bot]` are ignored (a marker is text anyone can type).
 
-Nothing here dispatches a workflow or moves anything off cron: that is a later slice (D9).
+It also has two modes for the periodic workflows listed in `.github/due.toml` (S3.2, #4902):
+
+    due-check.py --dispatch   start each one whose last run, of any trigger and state, is older than its
+                              cadence window (24 h daily, 7 d weekly, from its gate); at most once per window
+    due-check.py --compare    per workflow, the recent runs by what started them: cron, due.yml or a person
+
+A start made here carries `via=due`, which each workflow echoes into its run name ("... (due.yml)"), so the
+trigger of a run is readable later. Nothing is removed from cron: S3.2 runs the two side by side.
 """
 import json
 import os
@@ -31,6 +38,7 @@ from datetime import datetime, timezone
 
 QUIET_TAG = "Quiet scheduler (due.yml)"
 SCAN_TAG = "Scan failed (due.yml)"
+DISPATCH_TAG = "Dispatch failed (due.yml)"
 LABEL = "ci-health"
 TRUSTED = "github-actions[bot]"
 CADENCE_HOURS = {"daily": 24, "weekly": 24 * 7}
@@ -133,8 +141,119 @@ def watched(gates, root):
     return out
 
 
+def dispatched_workflows(root):
+    """[(workflow file, window in hours)] for each workflow `.github/due.toml` lists, the window being the
+    cadence of the workflow's gate in gates.toml. A listed workflow with no daily or weekly gate is an error."""
+    with open(os.path.join(root, ".github/due.toml"), "rb") as f:
+        listed = tomllib.load(f)["dispatch"]["workflows"]
+    with open(os.path.join(root, ".github/gates.toml"), "rb") as f:
+        gates = tomllib.load(f)["gate"]
+    out = []
+    for wf in listed:
+        hours = [
+            CADENCE_HOURS[g["cadence"]]
+            for g in gates.values()
+            if os.path.basename(g["workflow"]) == wf and g["cadence"] in CADENCE_HOURS
+        ]
+        if not hours:
+            raise RuntimeError(f"{wf} is in due.toml but has no daily or weekly gate in gates.toml")
+        out.append((wf, min(hours)))
+    return out
+
+
+def dispatch(repo, root, now):
+    """Start each listed workflow that is due. Returns ([{workflow, reason}] started, [error]).
+
+    Only runs on `main` count toward the window: crons run on the default branch and the start targets it, so a
+    run of a feature branch (someone trying the workflow out) must not suppress the real one.
+
+    One workflow's failed lookup or start must not stop the others from being started, so errors are
+    collected, the rest go ahead, and the caller fails the job at the end (never reading as "nothing due")."""
+    started, errors = [], []
+    for wf, window in dispatched_workflows(root):
+        try:
+            data = gh([f"repos/{repo}/actions/workflows/{wf}/runs?branch=main&per_page=1"]) or {}
+            runs = data.get("workflow_runs") or []
+            if runs:
+                age = (now - parse_time(runs[0]["created_at"])).total_seconds() / 3600
+                if age < window:
+                    continue  # run within the window, by whatever trigger and in whatever state
+                reason = f"last run {age:.0f} h ago, window {window} h"
+            else:
+                reason = "no run yet"
+            # The default branch's copy of the workflow runs, with the one input that records who started it.
+            gh(["-X", "POST", f"repos/{repo}/actions/workflows/{wf}/dispatches",
+                "-f", "ref=main", "-f", "inputs[via]=due"])
+            started.append({"workflow": wf, "reason": reason})
+        except RuntimeError as e:
+            errors.append(f"{wf}: {e}")
+    return started, errors
+
+
+def trigger_of(run):
+    """cron, due or manual: what started a run (`event` and the `(due.yml)` its run name carries)."""
+    if run.get("event") == "schedule":
+        return "cron"
+    if run.get("event") == "workflow_dispatch":
+        return "due" if str(run.get("display_title", "")).endswith("(due.yml)") else "manual"
+    return run.get("event", "other")
+
+
+def compare(repo, root):
+    """{workflow: [{created_at, trigger, conclusion}]} for the last runs of each listed workflow."""
+    out = {}
+    for wf, _ in dispatched_workflows(root):
+        try:
+            data = gh([f"repos/{repo}/actions/workflows/{wf}/runs?branch=main&per_page=20"]) or {}
+        except RuntimeError as e:
+            # A summary only: a workflow not registered yet (just added) is shown as having no runs.
+            print(f"::warning::due-check: {wf}: {e}", file=sys.stderr)
+            data = {}
+        out[wf] = [
+            {"created_at": r["created_at"], "trigger": trigger_of(r), "conclusion": r.get("conclusion")}
+            for r in data.get("workflow_runs") or []
+        ]
+    return out
+
+
 def main():
     root = os.environ.get("DUE_ROOT", ".")
+    if "--dispatch" in sys.argv or "--compare" in sys.argv:
+        repo = os.environ["GH_REPO"]
+        now = parse_time(os.environ["NOW"]) if os.environ.get("NOW") else datetime.now(timezone.utc)
+        if "--dispatch" in sys.argv:
+            started, errors = dispatch(repo, root, now)
+            result = {"dispatched": started, "errors": errors, "recovered": []}
+            # A dispatch that works again clears its own earlier failure report (gate `due`, tagged).
+            if not errors:
+                state, body = quiet_reports(repo).get("due", (None, ""))
+                if state == "failing" and DISPATCH_TAG in body:
+                    result["recovered"].append({
+                        "gate": "due",
+                        "url": "",
+                        "note": f"{DISPATCH_TAG}: the dispatch ran again without error.",
+                    })
+            lines = [f"- `{d['workflow']}`: {d['reason']}" for d in result["dispatched"]] or ["- nothing is due"]
+            summary = "### due.yml: periodic workflows started\n" + "\n".join(lines) + "\n"
+        else:
+            result = {"runs": compare(repo, root)}
+            rows = ["| Workflow | cron | due.yml | manual |", "|---|---|---|---|"]
+            for wf, runs in result["runs"].items():
+                n = {k: sum(1 for r in runs if r["trigger"] == k) for k in ("cron", "due", "manual")}
+                rows.append(f"| `{wf}` | {n['cron']} | {n['due']} | {n['manual']} |")
+            summary = "### Periodic workflows by trigger (last 20 runs each)\n" + "\n".join(rows) + "\n"
+        print(json.dumps(result))
+        step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if step_summary:
+            with open(step_summary, "a", encoding="utf-8") as f:
+                f.write(summary)
+        if "--dispatch" in sys.argv and os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                f.write(f"recovered={json.dumps(result['recovered'])}\n")
+        if result.get("errors"):
+            # After the others were started: a failed start is loud, not "nothing is due".
+            raise RuntimeError("; ".join(result["errors"]))
+        return
     if "--watched" in sys.argv:
         with open(os.path.join(root, ".github/gates.toml"), "rb") as f:
             print(json.dumps(watched(tomllib.load(f)["gate"], root)))
