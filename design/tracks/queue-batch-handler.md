@@ -161,7 +161,7 @@ message (`__bynkQueueAdmit`). For a batch, admission still runs per message: a r
 acknowledged and reported and is left out of the list, exactly like an undecodable one. A batch
 handler can therefore take `by Producer`, `by` a refinement of `Producer`, or `by` a lone `Foreign`
 actor, none of which binds anything. A **sum** (`by who: Legacy | Partner`) hands each message its own
-signer, which a list cannot carry; in v1 that is refused on `on batch` (§11 Q5).
+signer, which a list cannot carry; in v1 that is refused on `on batch` as `bynk.queue.batch_by_sum` (§11 Q5).
 
 ## 4. What a Handle is
 
@@ -372,6 +372,7 @@ is one of the four surfaces but both break silently if forgotten, so they are in
 ## 8. Diagnostics (new)
 
 `bynk.queue.batch_on_event_subscriber`, `bynk.queue.batch_not_queue`,
+`bynk.queue.batch_by_sum` (§3.5: a `by` sum on `on batch`, a v1 limitation that may lift later),
 `bynk.queue.return_not_batch_result`, `bynk.queue.handle_escapes`, `bynk.test.queue_address_mismatch`;
 `bynk.queue.bad_params` and `bynk.queue.duplicate_consumer` gain the batch wording. Each gets an
 `explain` entry and an example (`bynk-tests/tests/integration/explain_examples.rs` checks them).
@@ -406,7 +407,7 @@ ADR number at merge, per ADR 0206 and `design/pending/README.md`).
 |---|---|---|
 | 0 | ADR: the batch handler, its record, its handle and its verdict | An ADR (an `## ADR:` block in a pending file) records §2, §3.2, §4 and §5.1 and cites ADR 0076, ADR 0156 and the queue-consumer issues #3877, #3878 and #3880; the §11 decisions are recorded in it. Docs only. |
 | 1 | Syntax and model: `HandlerKind::Batch` and the three prelude types | `on batch(items: List[Queued[T]]) -> Effect[BatchResult]` parses, formats idempotently (`bynk-fmt`) and parses in `tree-sitter-bynk`; `Queued[T]`, `Handle` (opaque, not constructible) and `BatchResult` resolve from `bynk.cloudflare`; `IrHandlerKind` carries `Batch`; a parse-level golden and a formatter round-trip test pass. No checking or emission yet. |
-| 2 | Checker: handler shape, one consumer, protocol refusal, `Handle` containment | `validate_batch_handler` enforces §3.3; `on batch` on a `from Events` service is `bynk.queue.batch_on_event_subscriber` and on any other protocol `bynk.queue.batch_not_queue`; mixing `on batch` and `on message` for one queue is `bynk.queue.duplicate_consumer`; a `Handle` in a store field, payload, `on call` signature or `Queue.send*` is `bynk.queue.handle_escapes`; a `by` sum on `on batch` is refused (§3.5); a negative fixture per code, each with an `explain` example. |
+| 2 | Checker: handler shape, one consumer, protocol refusal, `Handle` containment | `validate_batch_handler` enforces §3.3; `on batch` on a `from Events` service is `bynk.queue.batch_on_event_subscriber` and on any other protocol `bynk.queue.batch_not_queue`; mixing `on batch` and `on message` for one queue is `bynk.queue.duplicate_consumer`; a `Handle` in a store field, payload, `on call` signature or `Queue.send*` is `bynk.queue.handle_escapes`; a `by` sum on `on batch` is `bynk.queue.batch_by_sum` (§3.5); a negative fixture per code, each with an `explain` example. |
 | 3 | Emitter: the batch route in the `queue` entry, group members and `compose` | A `from queue` service with `on batch` generates the §5 entry for single-context and worker-group output: per-message admission and decode first, one handler call over the list, per-message `ack()`/`retry()` from `retry`, `retryAll()` and a fault report on a throw or an invalid handle, no call on an empty list, `ackAll()` only when nothing is retried and the consumer is unsigned; positive golden fixtures for each, and `queue_route.test.ts` covers `__bynkBatchRetries` including a foreign and a repeated handle. |
 | 4 | Test address at `unit` and `integration`: `q.batch` and `BatchOutcome` | `q.batch(ms)` and `q.batch(ms, deliveries)` type-check, yield a `BatchOutcome` by position, and `bynk.test.queue_address_mismatch` refuses the wrong address on either consumer kind; a behavioural fixture shows `acked`, `retried` and a faulting handler reading as all retried. |
 | 5 | Test address at `system`: the batch double | `q.batch` at `system` drives the generated `queue` entry through a batch double with `ackAll`/`retryAll` recorders and reads the settled outcome under Cloudflare's precedence; a behavioural fixture (`expected_run.txt`) shows a partial retry, an undecodable body in `skipped`, an all-acked batch (via `ackAll`) and a fault; a signed consumer's `q.batch(...) by A` works. |
