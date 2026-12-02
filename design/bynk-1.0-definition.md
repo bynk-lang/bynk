@@ -49,14 +49,25 @@ conjunction, and no smaller set.
 ### Gate 1 — Foundations-layer stability
 
 The **Foundations layer** — "core Bynk" — is defined in the design notes §2
-(*Layered surface*): bounded contexts, the service/agent split, actor declarations
-for authentication, value types with opaque/transparent visibility, handlers
+(*Layered surface*): bounded contexts, the service/agent split, the whole actor
+surface (actor declarations, their authentication schemes, and the admission and
+authorisation refinements: the `where` predicates over a verified identity and over
+what the request carried), value types with opaque/transparent visibility, handlers
 returning `Result[T, E]`, atomic-handler semantics, the core storage surface
 (`store` fields and their write forms), and cross-agent calls — constructing an
 agent with its key and calling a handler, `Counter(id).bump()`, from a service or
 from another agent (the shipped form; the `Ref[A]` type earlier drafts named was
 never built, #1669). It is the smallest set that reaches a working HTTP-fronted
 service with a persistent agent, and most code lives there.
+
+*Amended 2 December 2026 (#918).* The Foundations list used to say "actor
+declarations for authentication", which left it unclear whether the admission and
+authorisation refinements were in the layer. The maintainer ruled, in
+[`tracks/envelope-refinement.md`](tracks/envelope-refinement.md) §12 (Q12), that the
+whole actor surface, admission included, is Foundations at 1.0, so a breaking
+change to it after 1.0 is a 2.0 event. The same ruling settles the track before 1.0,
+including its breaking removal of the claim-predicate catalogue (`hasClaim`,
+`claimEquals`) (#918).
 
 **Stability commits to:** a 1.0 Foundations-layer program keeps **compiling** and
 keeps its **documented static and runtime semantics** across every 1.x release. A
