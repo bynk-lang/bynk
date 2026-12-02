@@ -1820,6 +1820,14 @@ pub fn check_record_in(
     );
     for item in &input.commons.items {
         if let CommonsItem::Event(e) = item {
+            // #4879: the event's scalar field refinements, as a `type` record's are.
+            check_event_decl(
+                e,
+                &input.types,
+                &ty_intern,
+                &mut errors,
+                input.stability.policy.collection_refinements,
+            );
             crate::wire_names::validate_record(&e.name.name, &e.body, &input.consts, &mut errors);
         }
     }
