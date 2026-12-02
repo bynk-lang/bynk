@@ -220,7 +220,12 @@ pub fn load(root: &Path) -> Result<Registry, String> {
 /// revision does not resolve, or the file there does not parse.
 pub fn registry_at(root: &Path, rev: &str) -> Result<Option<Registry>, String> {
     let known = std::process::Command::new("git")
-        .args(["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")])
+        .args([
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{rev}^{{commit}}"),
+        ])
         .current_dir(root)
         .output()
         .map_err(|e| format!("cannot run git: {e}"))?;
