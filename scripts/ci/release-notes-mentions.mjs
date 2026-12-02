@@ -10,7 +10,8 @@
 // Reads the markdown the `releases/generate-notes` endpoint returned on stdin and
 // writes it back with every `@token` that is not a real author wrapped in backticks,
 // so it is text and not a mention. Nothing else changes: removing the backticks it
-// adds gives back its input exactly.
+// adds gives back its input (bar a space where the line has a backtick of its own right
+// beside a token, which would otherwise merge with the wrapping).
 //
 //   - A real author is a PR author named by the notes themselves: the
 //     `... by @x in <url>` tail of a pull request line, and `* @x made their first
@@ -18,7 +19,8 @@
 //     left alone, wherever they appear. Names compare without regard to case, as
 //     GitHub's do.
 //   - A token is `@` after anything but a letter, digit or `_` (so an email address
-//     is not one), then a name, an optional `[bot]`, and any `/path` (`@scope/pkg`).
+//     is not one), then a name, an optional `[bot]`, any `/path` (`@scope/pkg`) and an
+//     `@version` (`@scope/pkg@1.2.3`); a backslash right before the `@` goes inside too.
 //     A `(...)` straight after it (balanced, on the line, with no backtick in it) goes
 //     inside the backticks too: `@rateLimit(Limiter, key: clientIp)`.
 //   - Text already in a code span is left alone, as are fenced blocks and URLs. Code
@@ -41,8 +43,10 @@ const PR_LINE = /^\* (.*) by @(\S+) in (https?:\/\/\S+)\s*$/;
 // `* @<author> made their first contribution in <url>`.
 const NEW_CONTRIBUTOR_LINE = /^\* @(\S+) made their first contribution in (https?:\/\/\S+)\s*$/;
 const FENCE = /^\s{0,3}(```|~~~)/;
-// `@name[bot]/path/more`, with a dot allowed inside a path segment but not ending it.
-const TOKEN = /@([A-Za-z0-9][A-Za-z0-9_-]*(?:\[bot\])?)((?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)*)/y;
+// `@name[bot]/path/more@1.2.3`, with a dot allowed inside a path segment but not ending it,
+// and an `@version` (an npm spec) taken as part of the token. Group 3 is that version.
+const TOKEN =
+  /@([A-Za-z0-9][A-Za-z0-9_-]*(?:\[bot\])?)((?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)*)(@[A-Za-z0-9]+(?:[.+-][A-Za-z0-9]+)*)?/y;
 const URL_AT = /https?:\/\/[^\s<>`]+/y;
 
 /** The pull request authors the notes name, lower-cased. */
@@ -60,14 +64,14 @@ function realAuthors(lines) {
 /**
  * The code spans of one line, as `[start, end)`, and the lengths of the backtick runs
  * that pair with nothing. A run of n backticks closes at the next run of exactly n; a
- * backslash before a backtick makes it plain text.
+ * backslash escapes the character after it (a backtick included).
  */
 function codeSpans(line) {
   const spans = [];
   const unmatched = new Set();
   let i = 0;
   while (i < line.length) {
-    if (line[i] === "\\" && line[i + 1] === "`") {
+    if (line[i] === "\\") {
       i += 2;
       continue;
     }
@@ -144,9 +148,9 @@ function neutraliseText(line, authors) {
       TOKEN.lastIndex = i;
       const m = TOKEN.exec(line);
       if (m) {
-        const [whole, name, path] = m;
+        const [whole, name, path, version] = m;
         let end = i + whole.length;
-        if (path === "" && authors.has(name.toLowerCase())) {
+        if (path === "" && version === undefined && authors.has(name.toLowerCase())) {
           out += whole;
           i = end;
           continue;
@@ -155,7 +159,21 @@ function neutraliseText(line, authors) {
           const close = parenEnd(line, end);
           if (close > 0) end = close;
         }
-        out += mark + line.slice(i, end) + mark;
+        // A backslash straight before the `@` would escape the opening backtick, so the
+        // span starts at it. A backtick of the line's own straight before or after the
+        // span would merge into the wrapping's run; a space keeps them apart.
+        let start = i;
+        if (line[i - 1] === "\\") {
+          let run = 0;
+          while (line[i - 1 - run] === "\\") run++;
+          if (run % 2 === 1) {
+            start = i - 1;
+            out = out.slice(0, -1);
+          }
+        }
+        const before = line[start - 1] === "`" ? " " : "";
+        const after = line[end] === "`" ? " " : "";
+        out += before + mark + line.slice(start, end) + mark + after;
         wrapped++;
         i = end;
         continue;

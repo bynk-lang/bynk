@@ -587,7 +587,8 @@ jobs:
       # scope (`@rateLimit`, `@bynk-lang/site-theme`) is then an @mention of whoever
       # owns that username, who is listed as a contributor and may be notified
       # (v0.884.8). scripts/ci/release-notes-mentions.mjs wraps every `@token` that
-      # is not a real author in backticks, and fails rather than let one through; a
+      # is not a real author in backticks, in the whole body (the upgrading section
+      # quotes contributor text too), and fails rather than let one through; a
       # failure here stops the release before it is published, never publishes the
       # unprocessed list. The endpoint needs the `contents: write` this job already
       # holds. The script has no dependencies, so this job, which holds that and the
@@ -604,11 +605,12 @@ jobs:
           UPGRADING: ${{ needs.release-notes.outputs.upgrading }}
         run: |
           gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > "$RUNNER_TEMP/generated.md"
-          node scripts/ci/release-notes-mentions.mjs < "$RUNNER_TEMP/generated.md" > "$RUNNER_TEMP/generated-safe.md"
+          # The whole body goes through the script: the upgrading section quotes contributor-written
+          # `breaking:` text, which can carry a bare `@name(...)` as well.
           {
             if [ -n "$UPGRADING" ]; then printf '%s\n\n' "$UPGRADING"; fi
-            cat "$RUNNER_TEMP/generated-safe.md"
-          } > "$RUNNER_TEMP/release-body.md"
+            cat "$RUNNER_TEMP/generated.md"
+          } | node scripts/ci/release-notes-mentions.mjs > "$RUNNER_TEMP/release-body.md"
           cat "$RUNNER_TEMP/release-body.md"
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:

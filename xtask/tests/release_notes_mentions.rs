@@ -203,6 +203,34 @@ fn the_v0_884_8_notes_lose_every_stray_mention() {
 
 /// `(input, output)`: one title or line each, with its own author tail where it is a list line.
 const CASES: &[(&str, &str)] = &[
+    // The upgrading section is not a list of PR lines: its prose goes through the same pass.
+    (
+        "- breaking: Queue @name(\"orders\") is now @unique, ping @a",
+        "- breaking: Queue `@name(\"orders\")` is now `@unique`, ping `@a`",
+    ),
+    // A version after a scoped name is part of the token, not a second mention.
+    (
+        "* Pin @bynk-lang/site-theme@0.4.2 and @types/node@20.1.0 by @a in https://x/pull/9",
+        "* Pin `@bynk-lang/site-theme@0.4.2` and `@types/node@20.1.0` by @a in https://x/pull/9",
+    ),
+    // A backslash before the `@` would escape the opening backtick: it goes inside the span.
+    (
+        r"* Escape \@foo and \\@bar by @a in https://x/pull/9",
+        r"* Escape `\@foo` and \\`@bar` by @a in https://x/pull/9",
+    ),
+    // A backtick of the line's own beside a token must not merge with the wrapping.
+    (
+        "* A ` @foo b by @a in https://x/pull/9",
+        "* A ` ``@foo`` b by @a in https://x/pull/9",
+    ),
+    (
+        "* Odd `@foo and x`@bar by @a in https://x/pull/9",
+        "* Odd `@foo and x` `@bar` by @a in https://x/pull/9",
+    ),
+    (
+        "* x`code`@foo by @a in https://x/pull/9",
+        "* x`code` `@foo` by @a in https://x/pull/9",
+    ),
     // A bare attribute is wrapped; a real author's tail is not.
     (
         "* Fix @name by @a in https://x/pull/1",
