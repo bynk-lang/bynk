@@ -28,7 +28,7 @@ name: CI
 #   push (main)    The backstop: every job the queue did NOT pass on this
 #                  commit (see `queue_passed`), which now includes the ready
 #                  set, plus what only `main` does (saving Rust caches;
-#                  deploy-site.yml follows this run).
+#                  deploy-site.yml deploys a queue merge from its own push, not from this run).
 #   schedule       Nightly, on `main`, unfiltered: every job, the full `ci`
 #                  profile on all three OSes, coverage, the Dev Container
 #                  feature and installer smokes. A failure opens (or comments
@@ -96,9 +96,9 @@ on:
 # queue already waits on.
 #
 # Nothing downstream waits on a particular commit's push run: deploy-site.yml
-# deploys a queue merge from its `merge_group` run, and anything else from
-# whichever push run on `main` passes next. It has its own non-cancelling
-# concurrency group.
+# deploys a queue merge from its `merge_group` run, and a commit the queue did
+# not test (the stamp, a direct push) with the next merge's deploy. It has its
+# own non-cancelling concurrency group.
 #
 # The nightly gets a group of its own. A concurrency group keeps only one
 # PENDING run, so sharing `main`'s group would let the next push to `main`

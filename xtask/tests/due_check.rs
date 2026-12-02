@@ -412,6 +412,31 @@ fn every_watched_gate_is_a_daily_or_weekly_gate_whose_workflow_has_a_cron() {
     );
 }
 
+/// S3.4 (#4897): CodeQL and Scorecard run on a schedule only, so a paused schedule is the one way they
+/// go quiet. They must be among the watched gates, or nothing would say so.
+#[test]
+fn the_scans_are_watched_so_a_paused_one_alerts() {
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(root().join("scripts/ci/due-check.py"))
+        .arg("--watched")
+        .env("DUE_ROOT", root())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let got: Vec<String> = serde_json::from_slice(&out.stdout).unwrap();
+    for scan in ["codeql", "codeql-emitted", "scorecard"] {
+        assert!(
+            got.iter().any(|g| g == scan),
+            "{scan} must be watched by due.yml: {got:?}"
+        );
+    }
+}
+
 /// due.yml without its comment lines, so a note about `ci.yml` is not read as a dependency.
 fn due_yml() -> String {
     let text =

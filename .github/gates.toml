@@ -169,15 +169,6 @@ alerts = "ci-health"
 workflow = ".github/workflows/greenfield-trends.yml"
 jobs = ["refresh"]
 
-# Verifies the emitted TypeScript on macOS.
-[gate."macos-tsc"]
-owner = "accuser"
-cadence = "per-merge"
-blocking = false
-alerts = "ci-health"
-workflow = ".github/workflows/macos-tsc.yml"
-jobs = ["tsc-verify"]
-
 # The registry canary and its report.
 [gate."registry-canary"]
 owner = "accuser"
