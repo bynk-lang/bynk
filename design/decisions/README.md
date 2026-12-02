@@ -17,6 +17,7 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1199](1199-the-release-plan-waits-for-running-ci-jobs.md) | **The release test plan finds the queue run and waits for a running or not-yet-created job** (v0.884.8) — `release-test-plan.sh` looks the merge-queue run up by SHA and event alone, and a job that has not finished, or is not yet in a run that is still going, is waited for at most 30 minutes, then treated as absent | Accepted (v0.884.8) |
 | [1198](1198-oracle-fresh-markers.md) | **The HTML differential oracle chooses its marker strings from ones the input does not contain** (v0.884.7) — A literal that equals a marker made the oracle find it as the placeholder; the tokeniser was right | Accepted (v0.884.7) |
 | [1197](1197-the-dev-container-feature-installs-the-cli-s-wrangler.md) | **The Dev Container feature's Wrangler is held to the one pin** (v0.884.6) — `install.sh`, the feature's description and the install page are copied from `wrangler/package.json` by the pin guard and bless, like the CLI, the workflows and the goldens | Accepted (v0.884.6) |
 | [1196](1196-outbox-agents-take-no-events-callback-on-workers.md) | **An agent handler on Workers takes no `__eventsDispatch`** (v0.884.5) — Since the outbox, an agent's emissions are written and flushed by the handler itself, so the compose-supplied callback and its rebuild in the Durable Object are removed on Workers | Accepted (v0.884.5) |
