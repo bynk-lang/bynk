@@ -262,15 +262,14 @@ mod tests {
     #[cfg(not(feature = "corpus-collection-refinements"))]
     #[test]
     fn the_corpus_variable_means_nothing_without_the_feature() {
-        // SAFETY: a test-only process; no other thread reads this variable here.
-        unsafe { std::env::set_var("BYNK_CORPUS_COLLECTION_REFINEMENTS", "1") };
+        // The variable is on the child process, set by the xtask test that runs this one; this test
+        // reads the environment it inherited and sets nothing.
         let policy = StabilityPolicy::for_project(None, &std::collections::HashMap::new());
         assert!(!policy.collection_refinements);
         // Nothing else changed: no item is allowed, and the experimental set is the shipped one.
         assert!(policy.allow.is_empty());
         assert_eq!(policy.experimental, firstparty::experimental_items());
         assert!(!policy.pg_sql);
-        unsafe { std::env::remove_var("BYNK_CORPUS_COLLECTION_REFINEMENTS") };
     }
 
     /// What the variable's value means, apart from reading it: only `1` turns the refinements on.

@@ -2454,15 +2454,15 @@ mod collection_refinement_tests {
         // The brand: no implicit conversion in, only `of` (or an `is` narrowing).
         let found = open(&with_decls("fn f(xs: List[Line]) -> Lines {\n  xs\n}\n"));
         assert!(
-            found.iter().any(|c| c.starts_with("bynk.types.")),
-            "expected a type mismatch, got {found:?}"
+            found.contains(&"bynk.types.return_mismatch"),
+            "expected a return mismatch, got {found:?}"
         );
         // And a read that leaves the type yields the plain collection, so appending is not a `Lines`.
         let appended = open(&with_decls(
             "fn f(l: Lines, x: Line) -> Lines {\n  l.append(x)\n}\n",
         ));
         assert!(
-            appended.iter().any(|c| c.starts_with("bynk.types.")),
+            appended.contains(&"bynk.types.return_mismatch"),
             "{appended:?}"
         );
     }
@@ -2471,10 +2471,39 @@ mod collection_refinement_tests {
     fn two_refined_collections_over_one_collection_stay_distinct() {
         let body = "type A = List[Line] where MaxLength(3)\ntype B = List[Line] where MaxLength(3)\n\nfn f(a: A) -> B {\n  a\n}\n";
         let found = open(body);
-        assert!(
-            found.iter().any(|c| c.starts_with("bynk.types.")),
-            "{found:?}"
+        assert!(found.contains(&"bynk.types.return_mismatch"), "{found:?}");
+    }
+
+    #[test]
+    fn a_method_the_refined_collection_declares_wins_over_the_kernel() {
+        // `length` here answers a `String`, which the kernel's `length` (an `Int`) never would.
+        let body = with_decls(
+            "fn Lines.length(self) -> String {\n  \"declared\"\n}\n\
+             fn declared(l: Lines) -> String {\n  l.length()\n}\n\
+             fn kernel(xs: List[Line]) -> Int {\n  xs.length()\n}\n",
         );
+        assert_clean_open(&body);
+        // And without a declared method the kernel's answers, an `Int`.
+        let kernel = open(&with_decls(
+            "fn viaKernel(l: Lines) -> String {\n  l.length()\n}\n",
+        ));
+        assert!(kernel.contains(&"bynk.types.return_mismatch"), "{kernel:?}");
+    }
+
+    #[test]
+    fn is_narrows_a_set_and_a_map_to_their_refined_collections() {
+        let body = with_decls(
+            "fn tagCount(t: Tags) -> Int {\n  t.length()\n}\n\
+             fn attrCount(a: Attrs) -> Int {\n  a.length()\n}\n\
+             fn viaSet(xs: Set[String]) -> Int {\n  if xs is Tags {\n    tagCount(xs)\n  } else {\n    0\n  }\n}\n\
+             fn viaMap(m: Map[String, Int]) -> Int {\n  if m is Attrs {\n    attrCount(m)\n  } else {\n    0\n  }\n}\n",
+        );
+        assert_clean_open(&body);
+        // A `Set` of another element is not the collection `Tags` names.
+        let wrong = open(&with_decls(
+            "fn f(xs: Set[Int]) -> Bool {\n  xs is Tags\n}\n",
+        ));
+        assert!(wrong.contains(&"bynk.types.is_base_mismatch"), "{wrong:?}");
     }
 
     #[test]

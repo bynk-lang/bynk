@@ -93,6 +93,10 @@ fn with_the_feature_off_the_variable_changes_nothing() {
             "--nocapture",
         ])
         .current_dir(root())
+        // Its own target directory: the build differs by a feature, so sharing the workspace's would
+        // rebuild `bynk-check` over its artefacts on every run and could wait on the build lock the
+        // outer `cargo test` holds.
+        .env("CARGO_TARGET_DIR", root().join("target/corpus-feature-off"))
         .env("BYNK_CORPUS_COLLECTION_REFINEMENTS", "1")
         .output()
         .expect("run cargo test");
