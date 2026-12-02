@@ -1,0 +1,30 @@
+context ops.rollup
+
+consumes bynk.cloudflare { Queued, BatchResult, Handle }
+
+actor Legacy { auth = Foreign(secret = "LEGACY_QUEUE_KEY") }
+
+type PageView = { path: String, bot: Bool }
+
+// `on batch` takes the whole decoded batch and names the messages to retry by their handle.
+// Everything not named is acknowledged.
+fn bots(items: List[Queued[PageView]]) -> List[Handle] {
+  items.filter((i) => i.message.bot).map((i) => i.handle)
+}
+
+service rollup from queue("page-views") {
+  delivery { batchSize: 50, deadLetter: None }
+
+  on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by Producer {
+    BatchResult { retry: bots(items) }
+  }
+}
+
+// A signed consumer admits per message, and keeps the loop: each message's id is kept or released.
+service legacy from queue("legacy-views") {
+  delivery { deadLetter: None }
+
+  on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by Legacy {
+    BatchResult {}
+  }
+}

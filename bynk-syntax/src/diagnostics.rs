@@ -4709,11 +4709,6 @@ agent Cart {
         example: "service onPaid from Events(Paid) {\n    on batch(items: List[Queued[Paid]]) -> Effect[BatchResult] { … }   // ✗ a subscriber's handler is `on event`\n    on event(e: Paid) -> Effect[()] { … }   // ✓\n}",
     },
     Explain {
-        code: "bynk.queue.batch_unavailable",
-        blurb: "`on batch` is being added in steps. The handler is parsed and checked, but until the compiler generates the route that hands it a queue's batch, a program using it would check clean and build a Worker that never consumes its queue, so every otherwise-valid `on batch` handler is refused here, by `bynk check` and again by `bynk build`, which refuses it even where `[unstable] allow` has opened the checker's gate. This is temporary: the step that generates the route removes it. Until then use `on message`, which is called once per message. A handler with a fault of its own reports that fault, not this.",
-        example: "service rollup from queue(\"page-views\") {\n    on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by Producer { … }   // ✗ not available yet\n    on message(view: PageView) -> Effect[QueueResult] by Producer { … }   // ✓ one message at a time\n}",
-    },
-    Explain {
         code: "bynk.queue.dead_letter_signing_mismatch",
         blurb: "A message that reaches the retry limit is written to the dead-letter queue unchanged, so a signed queue's dead letters are still the signed envelope and an unsigned queue's are the bare body. The dead-letter queue's consumer must therefore be signed exactly when the source consumer is, in the same context, and a signed one must admit every sender the source does; otherwise it could not verify or decode a single dead letter, and each would be dropped. Make the dead-letter consumer admit the same `Foreign` actors, or point `deadLetter` at a queue whose consumer does.",
         example: "actor Legacy { auth = Foreign(secret = \"LEGACY_QUEUE_KEY\") }\n\nservice outbox from queue(\"outbound-email\") {\n    delivery { deadLetter: \"outbound-email-dlq\" }   // ✗ its consumer admits unsigned messages\n    on message(message: EmailJob) -> Effect[QueueResult] by Legacy { … }\n}\nservice review from queue(\"outbound-email-dlq\") {\n    delivery { deadLetter: None }\n    on message(message: EmailJob) -> Effect[QueueResult] by Producer { … }\n}\n\nservice review from queue(\"outbound-email-dlq\") {\n    delivery { deadLetter: None }\n    on message(message: EmailJob) -> Effect[QueueResult] by Legacy { … }   // ✓ the same sender\n}",
@@ -11072,11 +11067,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     dg(
         "bynk.queue.batch_on_event_subscriber",
         "An `on batch` handler is on a `from Events` subscriber, which is delivered one event at a time.",
-        &["batch_handler"],
-    ),
-    dg(
-        "bynk.queue.batch_unavailable",
-        "A valid `on batch` handler, which is refused until the compiler generates its batch route (temporary).",
         &["batch_handler"],
     ),
     d(

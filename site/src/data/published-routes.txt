@@ -2094,7 +2094,6 @@
 /reference/diagnostics/bynk.queue.batch_by_sum/
 /reference/diagnostics/bynk.queue.batch_not_queue/
 /reference/diagnostics/bynk.queue.batch_on_event_subscriber/
-/reference/diagnostics/bynk.queue.batch_unavailable/
 /reference/diagnostics/bynk.queue.dead_letter_signing_mismatch/
 /reference/diagnostics/bynk.queue.dead_letter_type_mismatch/
 /reference/diagnostics/bynk.queue.delivery_bad_option/

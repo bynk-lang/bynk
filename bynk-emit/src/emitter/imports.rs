@@ -72,6 +72,7 @@ pub(super) fn emit_consumed_type_reexports(
                     | bynk_syntax::ast::HandlerKind::Http { .. }
                     | bynk_syntax::ast::HandlerKind::Cron { .. }
                     | bynk_syntax::ast::HandlerKind::Message
+                    | bynk_syntax::ast::HandlerKind::Batch
             )
         })
         .flat_map(|h| h.params.iter())

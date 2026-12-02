@@ -159,6 +159,8 @@ mod integration {
     mod query_kernel_registry;
     #[path = "query_pipeline.rs"]
     mod query_pipeline;
+    #[path = "queue_batch_group.rs"]
+    mod queue_batch_group;
     #[path = "record_default_nodes.rs"]
     mod record_default_nodes;
     #[path = "recursive_codec_depth_agreement.rs"]
@@ -539,6 +541,8 @@ mod system {
     mod property_behaviour;
     #[path = "question_in_case_behaviour.rs"]
     mod question_in_case_behaviour;
+    #[path = "queue_batch_settle_behaviour.rs"]
+    mod queue_batch_settle_behaviour;
     #[path = "queue_delivery_workerd.rs"]
     mod queue_delivery_workerd;
     #[path = "queue_undecodable_workerd.rs"]

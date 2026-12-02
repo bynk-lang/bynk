@@ -2088,11 +2088,7 @@ pub(crate) fn check_service_protocols(
 /// v0.10b: validate `on message` and `on batch` handler shapes and check for duplicate consumers
 /// across all services in this context (the generated `queue` dispatcher routes on `batch.queue`,
 /// so two consumers of the same queue are ambiguous).
-fn check_queue_consumers(
-    table: &UnitTable,
-    policy: &crate::stability::StabilityPolicy,
-    errors: &mut Vec<CompileError>,
-) {
+fn check_queue_consumers(table: &UnitTable, errors: &mut Vec<CompileError>) {
     let mut consumer_first_span: HashMap<String, (Span, bool)> = HashMap::new();
     for service in table.services.values() {
         let ServiceProtocol::Queue { name } = &service.protocol else {
@@ -2106,7 +2102,7 @@ fn check_queue_consumers(
                 _ => continue,
             };
             if is_batch {
-                crate::queue_batch::validate_batch_handler(handler, name, table, policy, errors);
+                crate::queue_batch::validate_batch_handler(handler, name, table, errors);
             } else {
                 validate_queue_handler(handler, name, table, errors);
             }
@@ -4217,7 +4213,7 @@ fn check_service_decls(
         }
     }
 
-    check_queue_consumers(table, &resolved.stability.policy, errors);
+    check_queue_consumers(table, errors);
 
     // Check service handlers.
     for service in table.services.values() {

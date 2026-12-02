@@ -24,14 +24,6 @@ use crate::symbols::UnitTable;
 
 type TypeTable = HashMap<String, Arc<TypeDecl>>;
 
-/// The temporary gate on `on batch` (the stability machinery's [`bynk_std::BUILTIN_EXPERIMENTAL`]
-/// form gate, as `bynk.given.parameters` is): until the emitter generates the batch route, a
-/// program using `on batch` would check clean and build a Worker that never consumes its queue,
-/// so every otherwise-valid `on batch` handler is `bynk.queue.batch_unavailable`. The gate is
-/// closed by default. A project opens it with `[unstable] allow = ["bynk.queue.batch"]`, which
-/// exists for the compiler's own tests and is removed with the gate by the emitter slice.
-pub const GATE: &str = "bynk.queue.batch";
-
 /// Whether `name`, in the type table, is the `bynk.cloudflare` declaration called `name`.
 fn is_cloudflare_decl(name: &str, types: &TypeTable) -> bool {
     types.get(name).is_some_and(|decl| {
@@ -199,10 +191,8 @@ pub fn validate_batch_handler(
     handler: &Handler,
     name: &str,
     table: &UnitTable,
-    policy: &crate::stability::StabilityPolicy,
     errors: &mut Vec<CompileError>,
 ) {
-    let before = errors.len();
     crate::context_checks::validate_queue_name(handler, name, errors);
     let types = &table.types;
     // A `Queued`, `Handle` or `BatchResult` of the author's own is not the platform's.
@@ -271,22 +261,6 @@ pub fn validate_batch_handler(
             ),
         );
     }
-    // The gate comes last, so a handler with a fault of its own reports that and not this.
-    if errors.len() == before && policy.blocks(GATE) {
-        errors.push(batch_unavailable(handler));
-    }
-}
-
-/// `bynk.queue.batch_unavailable`: a valid `on batch` handler while the gate is closed.
-fn batch_unavailable(handler: &Handler) -> CompileError {
-    CompileError::new(
-        "bynk.queue.batch_unavailable",
-        handler.span,
-        "`on batch` is not available yet: it lands with the emitter",
-    )
-    .with_note(
-        "the handler is checked, but no batch route is generated yet, so the Worker would never consume this queue; use `on message` until `on batch` is released (the queue-batch-handler track, #3882)",
-    )
 }
 
 #[cfg(test)]
@@ -299,33 +273,14 @@ mod tests {
         analyse(&[("t/q.bynk", &format!("{HEADER}{body}"))]).categories()
     }
 
-    const VALID: &str = "service w from queue(\"jobs\") {\n  delivery { batchSize: 50, deadLetter: \"jobs-dlq\" }\n  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {\n    BatchResult { retry: failing(items) }\n  }\n}\n";
-
-    #[test]
-    fn a_valid_on_batch_handler_is_refused_while_the_gate_is_closed() {
-        assert_eq!(categories(VALID), ["bynk.queue.batch_unavailable"]);
-    }
-
-    #[test]
-    fn a_handler_with_a_fault_of_its_own_reports_that_and_not_the_gate() {
-        let cats = categories(
-            "service w from queue(\"jobs\") {\n  delivery { deadLetter: None }\n  on batch(j: Job) -> Effect[BatchResult] by Producer { BatchResult {} }\n}\n",
-        );
-        assert_eq!(cats, ["bynk.queue.bad_params"]);
-    }
-
     #[test]
     fn an_on_batch_consumer_with_the_whole_list_and_a_verdict_is_clean() {
-        // The gate is open under a policy that blocks nothing (the compiler's own tests).
-        let a = crate::testkit::analyse_with(
-            &[(
-                "t/q.bynk",
-                &format!(
-                    "{HEADER}service w from queue(\"jobs\") {{\n  delivery {{ batchSize: 50, deadLetter: \"jobs-dlq\" }}\n  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {{\n    BatchResult {{ retry: failing(items) }}\n  }}\n}}\n"
-                ),
-            )],
-            Some(crate::stability::StabilityPolicy::permissive()),
-        );
+        let a = analyse(&[(
+            "t/q.bynk",
+            &format!(
+                "{HEADER}service w from queue(\"jobs\") {{\n  delivery {{ batchSize: 50, deadLetter: \"jobs-dlq\" }}\n  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {{\n    BatchResult {{ retry: failing(items) }}\n  }}\n}}\n"
+            ),
+        )]);
         a.assert_clean();
     }
 

@@ -193,18 +193,6 @@ pub(super) fn compile_fixture(
 /// [`compile_fixture`] with a recorded schema history, as `bynk build` reads
 /// one from `bynk.schema.lock` (the explain gate's fixtures supply theirs,
 /// #3163). `None` compiles without a registry, as every other fixture does.
-/// Check a `bynk.toml` fixture without emitting it: every diagnostic of the whole check, as
-/// `bynk check` reports them. For a side whose subject is the checker and whose program the
-/// emitter does not yet accept (`check_only.txt`, see the `explain` gate).
-pub(super) fn check_fixture(fixture_root: &Path) -> bynk_driver::project::ProjectCheck {
-    let paths = bynk_driver::project::try_read_project_paths(fixture_root)
-        .expect("well-formed fixture manifest");
-    bynk_driver::project::check_project(&bynk_testkit::compile_options_split(
-        fixture_root.to_path_buf(),
-        paths,
-    ))
-}
-
 pub(super) fn compile_fixture_with(
     fixture_root: &Path,
     target: bynk_driver::project::BuildTarget,

@@ -398,6 +398,19 @@ pub fn collect_boundary_types(
     for name in svc_names {
         let service = &services[name];
         for h in &service.handlers {
+            // Queue-batch-handler track (#3882): an `on batch` handler's list is built by the
+            // entry, whose `Queued` elements hold a `Handle` that is no wire value, and its
+            // `BatchResult` is returned in-process; only the message type `T` is decoded.
+            if h.kind == bynk_syntax::ast::HandlerKind::Batch {
+                if let Some(t) = h
+                    .params
+                    .first()
+                    .and_then(|p| crate::queue_batch::batch_message_type(&p.type_ref, types))
+                {
+                    collect_type_names(t, &mut stack, types, recursive);
+                }
+                continue;
+            }
             for p in &h.params {
                 collect_type_names(&p.type_ref, &mut stack, types, recursive);
             }
@@ -1142,6 +1155,18 @@ pub fn collect_generic_instantiations(
     for name in svc_names {
         let s = &services[name];
         for h in &s.handlers {
+            // An `on batch` handler's list and result are not wire values (see
+            // `collect_boundary_types`); only its message type `T` is.
+            if h.kind == bynk_syntax::ast::HandlerKind::Batch {
+                if let Some(t) = h
+                    .params
+                    .first()
+                    .and_then(|p| crate::queue_batch::batch_message_type(&p.type_ref, types))
+                {
+                    walk_generic_inst(t, &mut out, &mut seen, types, recursive);
+                }
+                continue;
+            }
             for p in &h.params {
                 walk_generic_inst(&p.type_ref, &mut out, &mut seen, types, recursive);
             }

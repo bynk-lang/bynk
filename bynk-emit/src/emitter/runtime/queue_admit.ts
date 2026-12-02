@@ -329,6 +329,32 @@ export function settleUnrouted(
   batch.retryAll();
 }
 
+/**
+ * The positions an `on batch` handler's `BatchResult.retry` names, in the list of `count` messages the
+ * entry gave it (queue-batch-handler track, #3882, §4.3). A handle is `{ __brand, i }`, minted by the
+ * entry for this invocation, so one carrying another invocation's brand, or an index outside the
+ * list, cannot have come from this batch: that is a fault and throws, which the entry reports and
+ * answers by retrying the whole batch. It is never skipped, since skipping would acknowledge a
+ * message the handler asked to retry. A handle named twice is named once: the result is a set.
+ */
+export function batchRetries(retry: unknown, brand: object, count: number): Set<number> {
+  if (!Array.isArray(retry)) {
+    throw new globalThis.Error("an on batch handler returned a retry that is not a list");
+  }
+  const named = new Set<number>();
+  for (const handle of retry as readonly unknown[]) {
+    const h = handle as { __brand?: unknown; i?: unknown } | null;
+    if (
+      h === null || typeof h !== "object" || h.__brand !== brand ||
+      typeof h.i !== "number" || !globalThis.Number.isInteger(h.i) || h.i < 0 || h.i >= count
+    ) {
+      throw new globalThis.Error("an on batch handler retried a handle that is not in this batch");
+    }
+    named.add(h.i);
+  }
+  return named;
+}
+
 /** D5: the retries of an event queue's consumer, Cloudflare's default (3b has no `delivery { }` on events). */
 export const EVENT_QUEUE_RETRIES = 3;
 
@@ -644,4 +670,4 @@ export async function deliverInProcess(
 }
 
 // #1653: the `__` aliases emitted code imports.
-export { admitQueueBody as __bynkQueueAdmit, deliverEventMessage as __bynkEventQueueDeliver, deliverInProcess as __bynkEventDeliverInProcess, eventQueueRoute as __bynkEventQueueRoute, queueRoute as __bynkQueueRoute, settleUnrouted as __bynkQueueUnrouted };
+export { admitQueueBody as __bynkQueueAdmit, batchRetries as __bynkBatchRetries, deliverEventMessage as __bynkEventQueueDeliver, deliverInProcess as __bynkEventDeliverInProcess, eventQueueRoute as __bynkEventQueueRoute, queueRoute as __bynkQueueRoute, settleUnrouted as __bynkQueueUnrouted };
