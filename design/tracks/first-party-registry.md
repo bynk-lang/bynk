@@ -333,9 +333,14 @@ be ordered earlier there (§13), and adds nothing to that track's scope.
   long-lived secret sits in CI. (R4, #2381: the repository is matched by GitHub's
   stable numeric id, the workflow by its file, and optionally the job's GitHub
   environment; the token lasts 15 minutes.)
-- **The publication rule** (packaging §6.2). Admission refuses a package
-  whose dependencies would resolve outside the first-party registry, meaning
-  any dependency whose organisation isn't a first-party organisation.
+- **The publication rule** (packaging §6.2, Decision D of #2413). The
+  service refuses a package unless each registry dependency resolves on the
+  first-party registry: a valid `org/package` name, an organisation that is
+  claimed and not blocked, a package with at least one version, and some version in the range
+  that isn't withdrawn (a yanked one still counts). There is no check that an
+  organisation is "a first-party organisation". It is the service's policy, not
+  the protocol's; `path` and `git` dependencies are refused earlier, by
+  admission.
 
 Publishing needs no client change for any of this: `bynk publish` sends a
 bearer token, and how the token was issued is the service's business. Managing
