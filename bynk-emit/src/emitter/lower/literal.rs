@@ -315,11 +315,7 @@ pub(super) fn lower_record_construction(
     let built = object_built(false, slots, children);
     // #4921: the inline field bounds of what the literal writes, checked as it is built.
     // A test case's own construction is checked as a handler's is (it can observe the fault).
-    let what = if cx.is_local_event(&type_name.name) {
-        "event"
-    } else {
-        "record"
-    };
+    let what = super::super::lower_call::record_bounds::kind_of(&type_name.name, cx);
     let built = super::super::lower_call::record_bounds::check_record(
         what,
         &type_name.name,
@@ -348,11 +344,7 @@ pub(super) fn lower_record_spread(
     };
     let built = match record {
         Some(name) => {
-            let what = if cx.is_local_event(&name) {
-                "event"
-            } else {
-                "record"
-            };
+            let what = super::super::lower_call::record_bounds::kind_of(&name, cx);
             super::super::lower_call::record_bounds::check_record(
                 what,
                 &name,

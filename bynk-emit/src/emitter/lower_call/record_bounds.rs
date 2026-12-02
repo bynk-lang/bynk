@@ -38,6 +38,15 @@ use super::super::lower_ctx::LowerCtx;
 use super::super::{BaseType, FieldInit, PredKind, TypeBody, TypeDecl, TypeRef, in_check_order};
 use crate::ts_build::{block, call, const_, ident, if_, member, not_expr, paren, str_lit};
 
+/// What the fault calls `record`: an event if this unit declares one by that name, else a record.
+pub(in crate::emitter) fn kind_of(record: &str, cx: &LowerCtx) -> &'static str {
+    if cx.module.event_schema_versions.contains_key(record) {
+        "event"
+    } else {
+        "record"
+    }
+}
+
 /// One bounded field of a record: its name, its predicates and the scalar they apply to.
 struct Bound {
     field: String,
