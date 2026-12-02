@@ -9,9 +9,11 @@ name: CI flaky tests
 # retried more than MAX_RETRIES times in the window, with the digest as the note, PASSING otherwise.
 # A flake is then found once it recurs more than MAX_RETRIES times in the window, not at the first red run.
 #
-# It runs by hand (`gh workflow run ci-flaky.yml`) and by `workflow_call`, which is how the lazy trigger
-# (S0.3, D9) will run it weekly; nothing here is on a schedule, since a schedule that goes quiet is the
-# problem D9 and D10 are about.
+# It runs weekly, started by `due.yml` (the lazy trigger, D9; it is listed in `.github/due.toml`, and its gate
+# is `weekly`), with the defaults below: 7 days and 3 retries. Nothing here is on a schedule, since a schedule
+# that goes quiet is the problem D9 and D10 are about. If the start fails, `due.yml` reports it on the `due`
+# gate; if the digest fails, the report job below says so. It also runs by hand
+# (`gh workflow run ci-flaky.yml`; a dispatch needs the maintainer's approval) and by `workflow_call`.
 #
 # Least privilege: the digest job only reads (contents: read, for the two checkouts); the report job
 # holds what the sink asks for and nothing more. The rows are DATA written by another workflow from a
@@ -30,6 +32,11 @@ on:
         required: false
         default: "3"
         type: string
+      via:
+        description: "Who started this run: `due` (due.yml, the lazy trigger); leave empty by hand"
+        required: false
+        default: ""
+        type: string
   workflow_call:
     inputs:
       days:
@@ -40,6 +47,8 @@ on:
         required: false
         default: "3"
         type: string
+
+run-name: CI flaky tests${{ inputs.via == 'due' && ' (due.yml)' || '' }}
 
 permissions: {}
 
