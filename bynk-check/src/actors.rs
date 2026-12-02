@@ -350,15 +350,19 @@ pub fn admission_fn_name(actor: &str) -> String {
 /// Whether a `Bearer` refinement's `where` is an open admission predicate (an ordinary expression
 /// over `identity` and `claims`) rather than a closed-catalogue predicate. A predicate that parses
 /// as the catalogue is the catalogue. One that names `hasClaim` or `claimEquals` but is not a
-/// well-formed catalogue predicate stays the catalogue's error
-/// (`bynk.actor.refinement_predicate_unsupported`), not an unresolved-name one.
+/// well-formed catalogue predicate, or a closed descriptor of another base (`IsContext`, `Dmarc`:
+/// capitalised heads are never open-predicate names, ADR `predicate-case-rule`), stays
+/// `bynk.actor.refinement_predicate_unsupported`, not an unresolved-name error.
 pub fn is_open_admission(predicate: &Expr) -> bool {
     parse_claim_predicate(predicate).is_err() && !mentions_catalogue_call(predicate)
 }
 
 fn mentions_catalogue_call(e: &Expr) -> bool {
     if let ExprKind::Call { name, .. } = &e.kind
-        && matches!(name.name.as_str(), "hasClaim" | "claimEquals")
+        && matches!(
+            name.name.as_str(),
+            "hasClaim" | "claimEquals" | "IsContext" | "Dmarc"
+        )
     {
         return true;
     }
