@@ -601,6 +601,36 @@ mod tests {
         );
     }
 
+    /// Queue-batch-handler track (#3882): a dead-letter consumer that takes its messages with
+    /// `on batch` is compared by its element type, in both directions.
+    #[test]
+    fn a_dead_letter_consumer_with_on_batch_is_compared_by_its_element_type() {
+        let pair = |source: &str, review: &str| {
+            format!(
+                "context t.q\n\nconsumes bynk.cloudflare {{ Queued, BatchResult }}\n\ntype Job = {{ id: String }}\ntype Other = {{ name: String }}\n\nservice w from queue(\"jobs\") {{\n  delivery {{ deadLetter: \"jobs-dlq\" }}\n  {source}\n}}\n\nservice review from queue(\"jobs-dlq\") {{\n  delivery {{ deadLetter: None }}\n  {review}\n}}\n"
+            )
+        };
+        let message =
+            |ty: &str| format!("on message(m: {ty}) -> Effect[QueueResult] by Producer {{ Ack }}");
+        let batch = |ty: &str| {
+            format!(
+                "on batch(items: List[Queued[{ty}]]) -> Effect[BatchResult] by Producer {{ BatchResult {{}} }}"
+            )
+        };
+        // A batch reviewer of the same type, behind a per-message source or a batch one.
+        analyse(&[("t/q.bynk", &pair(&message("Job"), &batch("Job")))]).assert_clean();
+        analyse(&[("t/q.bynk", &pair(&batch("Job"), &batch("Job")))]).assert_clean();
+        // A different type is refused whichever side takes its messages with `on batch`.
+        assert_eq!(
+            analyse(&[("t/q.bynk", &pair(&message("Job"), &batch("Other")))]).categories(),
+            ["bynk.queue.dead_letter_type_mismatch"]
+        );
+        assert_eq!(
+            analyse(&[("t/q.bynk", &pair(&batch("Other"), &message("Job")))]).categories(),
+            ["bynk.queue.dead_letter_type_mismatch"]
+        );
+    }
+
     /// #4305: the dead letter is the source's body, so a dead-letter consumer of a weaker
     /// refinement accepts it and one of a stronger refinement does not.
     #[test]

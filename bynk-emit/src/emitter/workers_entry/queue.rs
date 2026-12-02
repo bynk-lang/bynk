@@ -5,13 +5,15 @@ use super::respond::{case_, default_case, fault_detail, report_fault};
 use super::wire::deserialise_call;
 use crate::emitter::RuntimeUse;
 use crate::ts_build::{
-    arrow, as_expr, assign, await_expr, block, bool_lit, call, cond_expr, const_, const_typed,
-    expr_stmt, for_of, ident, if_, index, member, method_call, not_expr, num_lit, or_expr, paren,
-    return_, str_lit, strict_eq, switch_stmt,
+    arrow, as_expr, assign, await_expr, binary, block, bool_lit, call, cond_expr, const_,
+    const_typed, expr_stmt, for_of, ident, if_, index, let_init, member, method_call, not_expr,
+    num_lit, or_expr, paren, return_, str_lit, strict_eq, switch_stmt,
 };
 use bynk_check::symbols::UnitTable;
 use bynk_syntax::ast::{ServiceProtocol, TypeRef};
-use bynk_ts::{TsExpr, TsObjectEntry, TsParam, TsStmt, TsSwitchCase, TsType, TsTypeMember};
+use bynk_ts::{
+    TsBinaryOp, TsExpr, TsObjectEntry, TsParam, TsStmt, TsSwitchCase, TsType, TsTypeMember,
+};
 
 /// The queue (v0.10b) and inbound-email (#3328) entry points. `queue` dispatches
 /// on `batch.queue`, deserialises each message, invokes the handler, and acks on
@@ -392,12 +394,24 @@ fn batch_case_body(route: &QueueRoute, dser: TsExpr) -> Vec<TsStmt> {
     let settle_loop = for_of(
         "i",
         method_call(ident("__at"), "keys", vec![]),
-        block(vec![TsStmt::if_else_stmt(
-            method_call(ident("__retry"), "has", vec![ident("i")]),
-            TsStmt::inline_block(per_message(true), None),
-            TsStmt::inline_block(per_message(false), None),
-            None,
-        )]),
+        block(
+            [TsStmt::if_else_stmt(
+                method_call(ident("__retry"), "has", vec![ident("i")]),
+                TsStmt::inline_block(per_message(true), None),
+                TsStmt::inline_block(per_message(false), None),
+                None,
+            )]
+            .into_iter()
+            // A signed consumer notes how far it got, so a failure part way releases only the
+            // claims it has not settled: a settled message's id stays held for the replay window.
+            .chain(signed.then(|| {
+                assign(
+                    ident("__done"),
+                    binary(TsBinaryOp::Add, ident("i"), num_lit(1)),
+                )
+            }))
+            .collect(),
+        ),
     );
     let settle_all = if signed {
         settle_loop
@@ -446,7 +460,7 @@ fn batch_case_body(route: &QueueRoute, dser: TsExpr) -> Vec<TsStmt> {
             .chain(signed.then(|| {
                 for_of(
                     "__c",
-                    ident("__sd"),
+                    method_call(ident("__sd"), "slice", vec![ident("__done")]),
                     expr_stmt(await_expr(method_call(
                         ident("__c"),
                         "settle",
@@ -509,6 +523,9 @@ fn batch_case_body(route: &QueueRoute, dser: TsExpr) -> Vec<TsStmt> {
         strict_eq(member(ident("__items"), "length"), num_lit(0)),
         return_(None),
     ));
+    if signed {
+        body.push(let_init("__done", num_lit(0)));
+    }
     body.push(phase_two);
     body.push(return_(None));
     body

@@ -122,15 +122,17 @@ export default {
             }
           }
           if (__items.length === 0) return;
+          let __done = 0;
           try {
             const result = await surface.queue_legacy_0(__items as never);
             const __retry = __bynkBatchRetries(result.retry, __brand, __at.length);
             for (const i of __at.keys()) {
               if (__retry.has(i)) { await __sd[i].settle(false); __at[i].retry(); }
               else { await __sd[i].settle(true); __at[i].ack(); }
+              __done = i + 1;
             }
           } catch (e) {
-            globalThis.console.error("queue legacy-views threw", e instanceof globalThis.Error ? (e.stack || globalThis.String(e)) : e); __bynkReportFault(ctx, e); for (const __c of __sd) await __c.settle(false); batch.retryAll();
+            globalThis.console.error("queue legacy-views threw", e instanceof globalThis.Error ? (e.stack || globalThis.String(e)) : e); __bynkReportFault(ctx, e); for (const __c of __sd.slice(__done)) await __c.settle(false); batch.retryAll();
           }
           return;
         }

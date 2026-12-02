@@ -448,6 +448,27 @@ mod tests {
         }
     }
 
+    /// Queue-batch-handler track (#3882): an `on batch` consumer takes the batch's element type, so
+    /// a producer is compared with `T` of its `List[Queued[T]]`, not with the list.
+    const BATCH_CONSUMER: &str = "context shop.fulfil\n\nconsumes bynk.cloudflare { Queued, BatchResult }\n\nservice fulfil from queue(\"order-events\") {\n  delivery { deadLetter: None }\n  on batch(orders: List[Queued[Order]]) -> Effect[BatchResult] by Producer { BatchResult {} }\n}\n";
+
+    #[test]
+    fn a_producer_is_compared_with_a_batch_consumers_element_type() {
+        assert!(categories("OrderEvents.sendValue(o)", BATCH_CONSUMER).is_empty());
+        assert!(categories("OrderEvents.sendValueBatch([o])", BATCH_CONSUMER).is_empty());
+        assert_eq!(
+            categories("OrderEvents.sendValue(Refund { id: o.id })", BATCH_CONSUMER),
+            ["bynk.queue.message_type_mismatch"]
+        );
+        assert_eq!(
+            categories(
+                "OrderEvents.sendValueBatch([Refund { id: o.id }])",
+                BATCH_CONSUMER
+            ),
+            ["bynk.queue.message_type_mismatch"]
+        );
+    }
+
     #[test]
     fn a_matching_value_is_clean() {
         assert!(categories("OrderEvents.sendValue(o)", CONSUMER).is_empty());
