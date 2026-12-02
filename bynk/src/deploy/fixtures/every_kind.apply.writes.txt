@@ -16,6 +16,8 @@
 +125 
 +126 [environments.default.workers.shop-cart.expects]
 +127 
++128 [environments.default.event_routes.shop-cart]
++129 
 -- write 4 (after call 4: kv namespace create shop-cart)
 + 20 [environments.default.kv_instances.shop.KV_CART]
 + 21 id = "kv-shop-cart"
@@ -72,14 +74,16 @@
 +149 
 +150 [environments.default.workers.shop.expects]
 +151 
-+166 [environments.default.agent_jurisdictions.shop]
-+167 Cart = "none"
-+168 
-+170 shop = ["orders@example.com"]
--165 shop = [
--166     "orders@example.com",
--167     "returns@example.com",
--168 ]
++160 [environments.default.event_routes.shop]
++161 
++170 [environments.default.agent_jurisdictions.shop]
++171 Cart = "none"
++172 
++174 shop = ["orders@example.com"]
+-167 shop = [
+-168     "orders@example.com",
+-169     "returns@example.com",
+-170 ]
 -- write 17 (after call 29: kv namespace delete --namespace-id kv-gone-default --skip-confirmation)
 - 12 [environments.default.kv.gone]
 - 13 id = "kv-gone-default"
@@ -137,6 +141,8 @@
 +159 [environments.staging.workers.shop-cart.contracts]
 +160 
 +161 [environments.staging.workers.shop-cart.expects]
++162 
++163 [environments.staging.event_routes.shop-cart]
 -- write 5 (after call 4: kv namespace create shop-cart-staging)
 +136 [environments.staging.kv_instances.shop.KV_CART]
 +137 id = "kv-shop-cart-staging"
@@ -224,17 +230,19 @@
 +217 
 +218 [environments.staging.workers.shop.expects]
 +219 
-+227 
-+228 [environments.staging.deleted_classes]
-+229 shop = ["Legacy"]
-+230 
-+231 [environments.staging.renamed_classes.shop]
-+232 Basket = "Cart"
-+233 
-+234 [environments.staging.agent_jurisdictions.shop]
-+235 Cart = "none"
-+236 
-+237 [environments.staging.email_addresses]
-+238 shop = ["orders@example.com"]
++228 [environments.staging.event_routes.shop]
++229 
++231 
++232 [environments.staging.deleted_classes]
++233 shop = ["Legacy"]
++234 
++235 [environments.staging.renamed_classes.shop]
++236 Basket = "Cart"
++237 
++238 [environments.staging.agent_jurisdictions.shop]
++239 Cart = "none"
++240 
++241 [environments.staging.email_addresses]
++242 shop = ["orders@example.com"]
 -- write 24 (after call 31: queues delete old-jobs-staging)
 -129     "old-jobs",

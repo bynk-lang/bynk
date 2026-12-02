@@ -255,24 +255,14 @@ fn workers_events_queue_wiring() {
         "the subscriber consumes its event queue:\n{notif_wrangler_text}"
     );
 
-    // The subscriber's own wiring: the `/_bynk/event/` route the fan-out DO's
-    // Service Binding call lands on, and no reciprocal fan-out DO of its own
-    // (commerce.notifications never emits).
+    // The subscriber's entry: no `/_bynk/event/` route (slice 8); events arrive on its queue, through the
+    // runtime's verifying delivery, with the subscriber's own payload decoder.
     let notif_index = find("workers/commerce-notifications/index.ts");
     assert!(
-        notif_index.contains("/_bynk/event/") && notif_index.contains("case \"OnPayment\":"),
-        "commerce-notifications's entry must route to its `on event` handler:\n{notif_index}"
-    );
-
-    // #973: the payload and envelope are validated at this route before
-    // dispatch — a malformed one must never reach the handler unchecked.
-    assert!(
-        notif_index.contains("__deserialiseEventEnvelope(envelope, \"$.envelope\")")
-            && notif_index
-                .contains("handlers.__deserialise_PaymentConfirmed(payload, \"$.payload\")")
-            && notif_index.contains("status: 400"),
-        "the event route must validate both the envelope and the payload, \
-         rejecting a malformed one with 400 before ever dispatching:\n{notif_index}"
+        !notif_index.contains("/_bynk/event/")
+            && notif_index.contains("__bynkEventQueueDeliver")
+            && notif_index.contains("handlers.__deserialise_PaymentConfirmed("),
+        "commerce-notifications's entry consumes its event queue and serves no legacy event route:\n{notif_index}"
     );
 
     // #973's root cause: a pure subscriber calls no method on the publisher,
@@ -521,18 +511,19 @@ fn workers_events_envelope_param_type_checks_and_leaves_the_queue_routing_unchan
          `env: EventEnvelope` parameter:\n{notif_handlers}"
     );
 
-    // The entry route (`index.ts`) destructures `{ payload, envelope }`
-    // uniformly, validates both (#973), and forwards the *validated* values
-    // positionally, regardless of which subscriber it dispatches to.
+    // The queue entry (`index.ts`) hands the runtime the subscriber's own payload decoder and a
+    // function forwarding the decoded payload and the validated envelope positionally to the
+    // surface (the runtime validates the envelope before it calls it, #973), regardless of which
+    // subscriber it dispatches to.
     let notif_index = find("workers/commerce-notifications/index.ts");
     assert!(
-        notif_index.contains("const { payload, envelope }")
-            && notif_index.contains("__deserialiseEventEnvelope(envelope, \"$.envelope\")")
-            && notif_index
-                .contains("handlers.__deserialise_PaymentConfirmed(payload, \"$.payload\")")
-            && notif_index.contains("surface.OnPayment(__r_payload.value, __r_envelope.value)"),
-        "the entry route must validate both payload and envelope and forward \
-         the validated values uniformly:\n{notif_index}"
+        notif_index.contains("__bynkEventQueueDeliver")
+            && notif_index.contains("handlers.__deserialise_PaymentConfirmed(p, \"$.payload\")")
+            && notif_index.contains(
+                "(payload: unknown, envelope: unknown) => surface.OnPayment(payload, envelope)"
+            ),
+        "the queue entry must decode the payload with the subscriber's decoder and forward \
+         the payload and envelope to the surface:\n{notif_index}"
     );
 
     // The compose-surface wrapper (`emit_event_wrapper`, in `compose.ts`) is

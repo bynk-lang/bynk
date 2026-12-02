@@ -279,7 +279,8 @@ context's closure, so the config always matches what the code actually reaches:
   agent (binding name is the class in screaming-snake-case, e.g. `OrderEntity` →
   `ORDER_ENTITY`), plus an `exports` entry declaring each class a SQLite-backed
   Durable Object (`type = "durable-object"`, `storage = "sqlite"`). A context whose
-  handlers emit events gets one more of each, for the `__EventsFanout` class. There
+  handlers emit events gets no extra class: it sends to its subscribers' event queues
+  through producer bindings. There
   is no `[[migrations]]` block: Cloudflare reconciles the declared `exports` against
   the Worker's namespaces on every deploy, so an agent added later is registered too.
 - **`[triggers] crons`** — every `on cron` schedule in the context, aggregated.
@@ -391,12 +392,15 @@ present a live `CallerId`.
 The callee proves that name (#1971). Each pair of contexts that talk, a caller
 and a callee or a publisher and a subscriber, shares a key of its own:
 `BYNK_CALL_TO_<CALLEE>` on the sender, `BYNK_CALL_FROM_<CALLER>` on the
-receiver. `callService` and the events fan-out sign every request with it
+receiver. `callService` signs every request with it, and a publisher signs each
+event queue message with the key of its edge to the subscriber
 (HMAC-SHA256 over the caller, the callee, the path, the contract and wire
-headers, a timestamp and the body). Every Worker refuses a `/_bynk/call/` or
-`/_bynk/event/` request whose signature does not verify under the key it holds
+headers, a timestamp and the body). Every Worker refuses a `/_bynk/call/`
+request whose signature does not verify under the key it holds
 for the claimed caller (`401`, checked straight after the method and a 1 MiB
-body cap), because those paths answer on the Worker's public address too. A
+body cap), because that path answers on the Worker's public address too. A
+subscriber's event-queue entry verifies a message's signature the same way
+before it decodes the message. A
 key's holder can claim only its own name.
 
 The whole request and response format of `/_bynk/call/`, with its own version

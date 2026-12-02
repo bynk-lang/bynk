@@ -1084,7 +1084,7 @@ fn source_id_of(map: &mut SourceMapBuilder, file: &ParsedFile) -> usize {
 
 /// #2052: the `__bynkEvent_<svc>` helper behind each `svc.event(payload[,
 /// envelope])` address in a test module. It delivers as the Worker's
-/// `/_bynk/event/` route and the Bundle fan-out do: through the service's
+/// event-queue entry and the Bundle fan-out do: through the service's
 /// generated `event` method, whose prologue runs the subscription's pattern
 /// filter and `via schema(N)` guard, so the helper re-implements neither. The
 /// method takes the envelope only when the handler declares `env` or the

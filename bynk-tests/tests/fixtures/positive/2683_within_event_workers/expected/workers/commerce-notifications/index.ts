@@ -2,7 +2,7 @@
 // Worker entry point for context `commerce.notifications`.
 
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
-import { type __JsonValue, __verifyCall, __faultResponse, __deserialiseEventEnvelope, __wireRefusal } from "../../__bynk_runtime/boundary.js";
+import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
 import { __bynkEventQueueDeliver, __bynkEventQueueRoute, __bynkQueueUnrouted } from "../../__bynk_runtime/queue_admit.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
@@ -32,33 +32,6 @@ export default {
           if (__wire !== null && __wire !== "1") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "UnsupportedWireVersion", accepted: [1] })), { status: 400, headers: { "content-type": "application/json" } });
           const servicePath = path.slice("/_bynk/call/".length);
           switch (servicePath) {
-            default:
-              return new globalThis.Response("Not found", { status: 404 });
-          }
-        }
-
-        if (path.startsWith("/_bynk/event/")) {
-          const __body = await __verifyCall(request, env, "commerce.notifications");
-          if (typeof __body !== "string") return __body;
-          const servicePath = path.slice("/_bynk/event/".length);
-          const { payload, envelope } = globalThis.JSON.parse(__body) as { payload: __JsonValue; envelope: __JsonValue };
-          const __r_envelope = __deserialiseEventEnvelope(envelope, "$.envelope");
-          if (__r_envelope.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_envelope.error)), { status: 400, headers: { "content-type": "application/json" } });
-          switch (servicePath) {
-            case "OnV1": {
-              __route = "event OnV1";
-              const __r_payload = handlers.__deserialise_PaymentConfirmed(payload, "$.payload");
-              if (__r_payload.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_payload.error)), { status: 400, headers: { "content-type": "application/json" } });
-              await surface.OnV1(__r_payload.value, __r_envelope.value);
-              return new globalThis.Response(null, { status: 204 });
-            }
-            case "OnV2": {
-              __route = "event OnV2";
-              const __r_payload = handlers.__deserialise_PaymentConfirmed(payload, "$.payload");
-              if (__r_payload.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_payload.error)), { status: 400, headers: { "content-type": "application/json" } });
-              await surface.OnV2(__r_payload.value, __r_envelope.value);
-              return new globalThis.Response(null, { status: 204 });
-            }
             default:
               return new globalThis.Response("Not found", { status: 404 });
           }

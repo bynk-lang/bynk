@@ -20,7 +20,7 @@ use bynk_ts::{TsExpr, TsStmt, TsSwitchCase, TsType, TsTypeMember};
 
 /// I2 (#1971): `const __body = await __verifyCall(request, env, "<context>");
 /// if (typeof __body !== "string") return __body;`. Every internal dispatch
-/// (`/_bynk/call/`, `/_bynk/event/`) makes it first, after only the call
+/// (`/_bynk/call/`, and the agent and migrate routes) makes it first, after only the call
 /// dispatch's method check.
 ///
 /// The runtime reads the body under the published cap (`413`), then checks

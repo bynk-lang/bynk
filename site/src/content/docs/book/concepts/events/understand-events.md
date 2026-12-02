@@ -514,11 +514,12 @@ calls into the agent.
 
 ## Keeping an event small
 
-Durable event delivery ([#3898](https://github.com/bynk-lang/bynk/issues/3898)) will
-carry each event to each subscriber as one Cloudflare Queue message. A message
+Durable event delivery ([#3898](https://github.com/bynk-lang/bynk/issues/3898))
+carries each event to each subscriber as one Cloudflare Queue message. A message
 holds at most 128 KB, so the budget for an event's message, envelope and
-signature included, is **127,000 bytes**. Today's delivery accepts more, so
-nothing faults yet. Instead, two warnings find the events that would:
+signature included, is **127,000 bytes**. An emission over it faults its handler
+with `EventTooLarge` before the handler commits, so nothing is persisted and
+nothing is lost. Two warnings find the events that would come near it:
 
 - **At run time, `EventNearLimit`.** `Events.emit` measures the message each
   emission will be sent as, on every target, and logs `EventNearLimit` with the
@@ -532,9 +533,7 @@ nothing faults yet. Instead, two warnings find the events that would:
   collection bounded with a refinement such as `MaxLength(n)` is not, and nor is
   a payload of scalars, `String`s and enums.
 
-When the queues take over delivery, an emission over the budget will fault its
-handler before it commits, so nothing is persisted and nothing is lost. To keep
-an event small, store the large value (in R2 or D1) and send a reference to it:
+To keep an event small, store the large value (in R2 or D1) and send a reference to it:
 
 ```bynk
 context media
@@ -610,15 +609,20 @@ call, and `bynk deploy` uploads the publisher first and the subscriber second. A
 until each subscriber has been deployed once by this release, because a message
 waits in a queue only as long as its retention (14 days on Workers Paid, 24 hours
 on Free) and is then deleted; deploy the subscribers first, or the whole project.
+The reverse is refused too: a `--context` deploy of a subscriber is refused
+(`bynk.deploy.event_publisher_pre_cutover`) while a publisher of its events, outside
+the run, was last deployed before durable event delivery and still delivers through
+the old fan-out, which a current subscriber no longer serves; deploy the publisher
+first, or the whole project.
 
-What events do **not** give you: a durable log to replay from, a guarantee that
-an agent's emission from the two cases above surviving a failed send, or ordering
+What events do **not** give you: a durable log to replay from, or ordering
 across messages. A subscriber that needs a total order must carry its own
 sequence number in the event payload.
 
-Each subscriber's Worker also still serves the older `/_bynk/event/` route for
-one more release, so a publisher deployed before this release can still deliver
-to it; a deployed publisher no longer calls it. A subscriber Worker declares the
+A subscriber's Worker no longer serves the older `/_bynk/event/` route that the
+fan-out used before queues carried events: a publisher deployed before durable
+event delivery cannot deliver to a current subscriber until it is redeployed, which
+is why `bynk deploy` refuses to deploy the subscriber alone ahead of it. A subscriber Worker declares the
 `D1_IDEMPOTENCY` database it claims `eventId`s in, and a `system` test case
 delivers `svc.event(e)` through the queue
 ([Delivering an event](/reference/testing/#event-address)). The queue consumer is

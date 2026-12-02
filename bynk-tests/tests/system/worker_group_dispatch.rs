@@ -454,8 +454,7 @@ fn an_unsigned_internal_request_answers_the_same_for_a_known_and_an_unknown_serv
     assert_eq!(find(&results, "call-known-post")["status"], 401);
     assert_eq!(find(&results, "call-known-get")["status"], 405);
     assert_eq!(find(&results, "call-known-big")["status"], 413);
-    // No member subscribes to events, so a group answers the prefix as a
-    // standalone Worker without subscribers does.
+    // The legacy `/_bynk/event/` route is gone (#3898 slice 8): the prefix is an unknown path, answered 404.
     assert_eq!(find(&results, "event-unsigned")["status"], 404);
     let _ = fs::remove_dir_all(&root);
 }

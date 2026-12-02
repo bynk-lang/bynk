@@ -2874,8 +2874,9 @@ An **event** is a typed fact one context emits and any number of contexts
 receive. On Workers each event is sent as a signed message to every subscriber's
 event queue, and a subscriber's handler runs once per `eventId`. A service's emission is
 delivered at least once from the handler's completion: a send that fails is retried twice,
-then faults the handler with `EventSendFailed`. An agent's emission is sent after its
-commit and is still at most once: a send that fails is logged, not retried
+then faults the handler with `EventSendFailed`. An agent's emission is written to its
+outbox in the same transaction as its state and flushed to the queues after the commit,
+so it too is delivered at least once from the commit
 ([#3898](https://github.com/bynk-lang/bynk/issues/3898)). Order across events is best
 effort. An emission whose message is over 127,000 bytes faults the emitting handler with
 `EventTooLarge` before it commits. An emitter never learns whether, or how, a subscriber
@@ -3288,7 +3289,7 @@ arguments (`bynk.test.service_call_arity`). `e` MUST have type `E`: another
 event the target declares or consumes is `bynk.test.event_not_subscribed`, any
 other type `bynk.types.argument_mismatch`. `env` MUST have type `EventEnvelope`
 (`bynk.types.argument_mismatch`). Delivery evaluates the service's
-pattern filter and `via schema(N)` guard as a fan-out delivery does. In a
+pattern filter and `via schema(N)` guard as a queue delivery does. In a
 `system`-tier `case` the event is delivered as a signed message to the
 subscriber's event queue, through its Worker's `queue` entry (#3898); a run
 `--against` a deployment refuses it (`bynk.test.remote_unsupported_queue`). An omitted

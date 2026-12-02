@@ -1210,7 +1210,7 @@ optionally filtered by a structural [`event_pattern`](#rule-event_pattern)
 
 The structural delivery filter on a `from Events(E { field: value, .. })`
 subscription header (Events track slice 1, spine #936): every emission of `E`
-still reaches the fan-out mechanism (deliver-and-filter), and the
+is still delivered to the subscriber (deliver-and-filter), and the
 subscriber's own generated handler evaluates this as a runtime guard before
 running its body — the handler's parameter is not narrowed to the matched
 values. A trailing `..` is required whenever any field is listed;

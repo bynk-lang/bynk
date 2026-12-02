@@ -4285,6 +4285,261 @@ fn the_context_gate_refuses_an_unready_queue_publisher_and_force_passes_it_on() 
     }
 }
 
+// #3898 (slice 8, D8): a current subscriber no longer serves the legacy event route, so a
+// `--context` deploy of it is refused while a publisher still on the pre-cut-over fan-out would
+// deliver to it over that route.
+#[test]
+fn a_pre_cutover_publisher_is_stranded_by_a_subscriber_deployed_alone() {
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let only_ledger = ["ledger".to_string()];
+    let mut lock = DeployLock::default();
+    // Never deployed: nothing delivers through the old fan-out.
+    assert!(
+        gates::stranded_event_publishers("ledger", &only_ledger, &resources, &lock, "default")
+            .is_empty()
+    );
+    // Deployed, with no record of a routing table: last pushed before the cut-over. But a subscriber
+    // never deployed here cannot be on a fan-out's delivery list: its first deploy strands nothing.
+    lock.record_deployed("default", "shop", None);
+    assert!(
+        gates::stranded_event_publishers("ledger", &only_ledger, &resources, &lock, "default")
+            .is_empty(),
+        "the first deploy of a subscriber is the documented subscriber-first order"
+    );
+    lock.record_deployed("default", "ledger", None);
+    assert_eq!(
+        gates::stranded_event_publishers("ledger", &only_ledger, &resources, &lock, "default"),
+        ["shop"]
+    );
+    // Another environment has no such publisher.
+    assert!(
+        gates::stranded_event_publishers("ledger", &only_ledger, &resources, &lock, "staging")
+            .is_empty()
+    );
+    // In the same run, the publisher is deployed with it.
+    assert!(
+        gates::stranded_event_publishers(
+            "ledger",
+            &["ledger".to_string(), "shop".to_string()],
+            &resources,
+            &lock,
+            "default"
+        )
+        .is_empty()
+    );
+    // A publisher that does not send to this subscriber is not stranded by it.
+    let elsewhere = BTreeMap::from([
+        (
+            "shop".to_string(),
+            queue_publisher(&[("audit", "bynk-ev-b")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    assert!(
+        gates::stranded_event_publishers("ledger", &only_ledger, &elsewhere, &lock, "default")
+            .is_empty()
+    );
+    // Once a push has recorded its routing table, it sends by queue and is not stranded.
+    lock.record_event_routes(
+        "default",
+        "shop",
+        BTreeMap::from([("bynk-ev-a".to_string(), None)]),
+    );
+    assert!(
+        gates::stranded_event_publishers("ledger", &only_ledger, &resources, &lock, "default")
+            .is_empty()
+    );
+}
+
+/// A push by a current toolchain records a routing table for its Worker even when the Worker sends
+/// nothing, so a publisher pushed while it had no subscribers is not mistaken for a pre-cut-over one
+/// when a subscriber is added (review of #4885).
+#[test]
+fn a_publisher_pushed_with_no_subscribers_is_not_taken_for_a_pre_cutover_one() {
+    let mut lock = DeployLock::default();
+    lock.record_deployed("default", "shop", None);
+    lock.record_deployed("default", "ledger", None);
+    let pushed = Resources::default();
+    run::record_pushed_tombstones(&mut lock, "default", "shop", &pushed);
+    assert!(lock.sent_events_by_queue("default", "shop"));
+    // The shop now declares a subscriber (ledger), not yet deployed with its consumer.
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    assert!(
+        gates::stranded_event_publishers(
+            "ledger",
+            &["ledger".to_string()],
+            &resources,
+            &lock,
+            "default"
+        )
+        .is_empty()
+    );
+    // A Worker recorded by an older ledger has no such marker.
+    assert!(!lock.sent_events_by_queue("default", "other"));
+}
+
+/// `context_gate` itself: refuses with its code and the stranded publishers, names the command that
+/// deploys each, and under `--force` goes on.
+#[test]
+fn the_context_gate_refuses_to_strand_a_pre_cutover_publisher_and_force_passes_it_on() {
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let (graph, mut lock) = (BTreeMap::new(), DeployLock::default());
+    lock.record_deployed("default", "shop", None);
+    lock.record_deployed("default", "ledger", None);
+    lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a"]));
+    let root = std::env::temp_dir().join("bynk-event-gate-nowhere");
+    let groups = GroupNames::of(&root);
+    let selected = ["ledger".to_string()];
+    let run_gate = |force: bool| {
+        let opts = DeployOptions {
+            environment: "default".to_string(),
+            context: Some("ledger".to_string()),
+            force,
+            ..DeployOptions::default()
+        };
+        gates::context_gate(
+            &gates::ContextGate {
+                opts: &opts,
+                project_root: &root,
+                build_dir: &root,
+                workers_dir: &root,
+                graph: &graph,
+                groups: &groups,
+                lock: &lock,
+                resources: &resources,
+                runner: "npx",
+            },
+            &selected,
+        )
+    };
+    let refused = run_gate(false).expect_err("a stranded publisher refuses");
+    assert_eq!(refused.refusals[0].code, code::EVENT_PUBLISHER_PRE_CUTOVER);
+    assert_eq!(
+        refused.refusals[0].code,
+        "bynk.deploy.event_publisher_pre_cutover"
+    );
+    assert_eq!(
+        refused.refusals[0].subject["publishers"],
+        serde_json::json!(["shop"])
+    );
+    // `ledger` has a recorded consumer here, so deploying `shop` first is a way out.
+    let text = super::messages::event_publishers_pre_cutover_refusal(
+        "default",
+        "ledger",
+        &["shop".to_string()],
+        &[],
+    );
+    assert!(text.contains("`bynk deploy --context shop`"), "{text}");
+    assert!(text.contains("`--force` deploys anyway"), "{text}");
+    if let Err(forced) = run_gate(true) {
+        assert_ne!(forced.refusals[0].code, code::EVENT_PUBLISHER_PRE_CUTOVER);
+    }
+}
+
+/// A project deployed one context at a time before the cut-over: `ledger` (the subscriber) has no recorded
+/// consumer, so deploying `shop` first is refused too. Each refusal must not send the user to the other:
+/// the subscriber's names the ways that work (review of #4885).
+#[test]
+fn the_two_event_refusals_do_not_send_the_user_round_in_a_circle() {
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let (graph, mut lock) = (BTreeMap::new(), DeployLock::default());
+    lock.record_deployed("default", "shop", None);
+    lock.record_deployed("default", "ledger", None);
+    let root = std::env::temp_dir().join("bynk-event-gate-nowhere");
+    let groups = GroupNames::of(&root);
+    let gate = |context: &str| {
+        let opts = DeployOptions {
+            environment: "default".to_string(),
+            context: Some(context.to_string()),
+            ..DeployOptions::default()
+        };
+        gates::context_gate(
+            &gates::ContextGate {
+                opts: &opts,
+                project_root: &root,
+                build_dir: &root,
+                workers_dir: &root,
+                graph: &graph,
+                groups: &groups,
+                lock: &lock,
+                resources: &resources,
+                runner: "npx",
+            },
+            &[context.to_string()],
+        )
+    };
+    // Both are refused ...
+    assert_eq!(
+        gate("ledger").expect_err("refused").refusals[0].code,
+        code::EVENT_PUBLISHER_PRE_CUTOVER
+    );
+    assert_eq!(
+        gate("shop").expect_err("refused").refusals[0].code,
+        code::EVENT_SUBSCRIBER_NOT_READY
+    );
+    // ... so the first names the whole project and `--force` on the publisher, not `--context shop` alone.
+    let blocked = gates::blocked_stranded_publishers(
+        "ledger",
+        &["shop".to_string()],
+        &resources,
+        &lock,
+        "default",
+    );
+    assert_eq!(blocked, ["shop"]);
+    let text = super::messages::event_publishers_pre_cutover_refusal(
+        "default",
+        "ledger",
+        &["shop".to_string()],
+        &blocked,
+    );
+    assert!(
+        text.contains("Deploy the whole project (`bynk deploy`)"),
+        "{text}"
+    );
+    assert!(text.contains("`bynk deploy --context shop`"), "{text}");
+    assert!(text.contains("with `--force` first"), "{text}");
+    assert!(
+        text.contains("cannot be deployed first on its own"),
+        "{text}"
+    );
+    // Once the subscriber has a recorded consumer, the publisher can go first.
+    lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a"]));
+    assert!(
+        gates::blocked_stranded_publishers(
+            "ledger",
+            &["shop".to_string()],
+            &resources,
+            &lock,
+            "default"
+        )
+        .is_empty()
+    );
+}
+
 // #3898 (D6, slice 6): the routing table is fixed at the publisher's build, so a `--context`
 // deploy of a subscriber whose pattern changed warns, naming the publishers to deploy again.
 fn guarded_publisher(queue: &str, guard: Option<&str>) -> Resources {

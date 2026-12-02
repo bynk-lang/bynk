@@ -177,9 +177,8 @@ use runtime_header::{header_single, write_header};
 /// implement it), and the fan-out DO's `FanoutEvent` (`events_fanout.rs`) all
 /// declare this same shape independently, with no shared type today. Routing
 /// every Rust-side site through one constant means the envelope field can
-/// never drift by being added at 8 of 9 of them. The two TypeScript runtime
-/// sources that also declare it (`runtime/src/agent.ts`'s
-/// `dispatchToEventsFanout`, `runtime/src/boundary.ts`'s `deliverEvent`) are
+/// never drift by being added at 8 of 9 of them. The TypeScript runtime
+/// sources that also declare it (`runtime/src/event_send.ts`'s `SendableEvent`) are
 /// hand-edited files this constant cannot reach — keep them textually
 /// identical to this shape by hand; `cargo test -p bynk-tests --test it --
 /// events_workers_wiring:: events_envelope_behaviour::` exercises every hop
@@ -187,7 +186,7 @@ use runtime_header::{header_single, write_header};
 ///
 /// #973: `runtime/src/boundary.ts`'s `deserialiseEventEnvelope` is a related
 /// but distinct hand-written piece — it validates the *inner* `envelope`
-/// object's shape at the receiving `/_bynk/event/` route, not this outer
+/// object's shape at the subscriber's event-queue entry, not this outer
 /// wire wrapper. Keep its field list in sync with the `envelope: { ... }`
 /// portion of this shape by hand; nothing generates either from the other.
 pub const EVENTS_WIRE_EVENT_TS_TYPE: &str = "{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }";

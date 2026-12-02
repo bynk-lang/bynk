@@ -1573,7 +1573,7 @@ export interface ServiceBinding {
 }
 
 // I2 (#1971, ADR `per-edge-call-signature`, amending ADR 0092): every
-// internal request (`/_bynk/call/`, `/_bynk/event/`) is signed with
+// internal request (`/_bynk/call/`) is signed with
 // HMAC-SHA256 under a key one caller shares with one callee, and the callee
 // refuses a request whose signature does not verify before it reads anything
 // else. The path prefixes are reachable from the public internet on any route
@@ -1696,15 +1696,6 @@ export async function signature(key: string, fields: SignedFields): Promise<stri
 function traceHeaders(): Record<string, string> {
   const traceparent = outgoingTraceparent();
   return traceparent === undefined ? {} : { [W3C_TRACEPARENT_HEADER]: traceparent };
-}
-
-// #3895: the header an event delivery sends, from the envelope's `trace` alone
-// and never from the request scope. The fan-out Durable Object delivers outside
-// the emitting request, and the handler reads the same trace as `env.trace`, so
-// the header and the envelope cannot disagree.
-function eventTraceHeaders(envelope: unknown): Record<string, string> {
-  const trace = (envelope as { trace?: unknown } | null)?.trace;
-  return isTraceId(trace) ? { [W3C_TRACEPARENT_HEADER]: formatTraceparent(trace) } : {};
 }
 
 // The sending side: the headers that prove `caller` sent `body` to `callee`.
@@ -2055,44 +2046,6 @@ export async function callOutcome<R>(call: Promise<R>): Promise<CallOutcome<R>> 
   }
 }
 
-// Events track, slice 0: the fan-out DO's own delivery to one subscriber,
-// over that subscriber's Service Binding. Subscriber failure isolation (ADR
-// 0284) is the caller's responsibility — the fan-out DO catches per-subscriber
-// so one subscriber's rejection does not stop delivery to its siblings; this
-// helper itself just throws on a non-`ok` response.
-//
-// Slice 2 (spine #936): the POST body is `{ payload, envelope }`, not the
-// bare payload — the envelope is always sent; whether the receiving
-// subscriber's handler actually declared the optional `env: EventEnvelope`
-// parameter is decided entirely on the receiving side (the `/_bynk/event/`
-// route in the emitted `index.ts`), which forwards it to the handler only
-// when that handler's own generated wrapper expects it.
-export async function deliverEvent(
-  binding: ServiceBinding,
-  servicePath: string,
-  payload: unknown,
-  envelope: unknown,
-  // I2 (#1971): the fan-out Durable Object's `env`, which holds the key for
-  // the edge from the publishing context to the subscriber, and the two
-  // contexts' qualified names. The subscriber verifies before it reads.
-  env: unknown = undefined,
-  publisher: string = "",
-  subscriber: string = "",
-): Promise<void> {
-  const body = JSON.stringify({ payload, envelope });
-  const path = `/_bynk/event/${servicePath}`;
-  const signed = await signedHeaders(env, publisher, subscriber, path, "", "1", body, `the event delivery to ${servicePath}`);
-  const request = new Request(`http://internal/_bynk/event/${servicePath}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...eventTraceHeaders(envelope), ...signed },
-    body,
-  });
-  const response = await binding.fetch(request);
-  if (!response.ok) {
-    throw new Error(`event delivery to ${servicePath} failed: ${response.status}`);
-  }
-}
-
 // #3895: the envelope a subscriber's handler is handed, from one that was
 // minted in this process. The minting site writes `trace` as a bare id (so it
 // serialises as the wire's optional string, and is absent outside a trace); a
@@ -2110,8 +2063,8 @@ export function eventEnvelopeOf<E extends object>(envelope: E): Omit<E, "trace">
 // types get (that machinery is rooted at a *consumed context's* exports;
 // widening it to cover every adapter-declared type would touch every context
 // that imports any `bynk` type, for one envelope). This hand-written validator
-// is its sole codec, checked at the receiving `/_bynk/event/` route
-// (`workers_entry.rs`) exactly once per delivery, unconditionally — the
+// is its sole codec, checked at the subscriber's event-queue entry
+// (`queue_admit.ts`) exactly once per delivery, unconditionally — the
 // envelope is always on the wire regardless of whether a given subscriber's
 // handler declared the optional `env: EventEnvelope` parameter. Field rules
 // mirror the generated `Int`/`Instant` codec rule (`serialisation.rs`'s

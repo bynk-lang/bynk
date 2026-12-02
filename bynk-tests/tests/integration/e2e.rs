@@ -575,15 +575,16 @@ fn no_unknown_placeholder_in_emitted_output() {
 /// `/_bynk/call/` block may put only its `405` method gate first, which reads
 /// nothing but the method), immediately followed by the gate that returns its
 /// refusal. Every `"/_bynk/…"` literal in the entry must be one of those
-/// blocks' opening test or their `servicePath` slice, for `/_bynk/call/` or
-/// `/_bynk/event/`, so an internal path in any other form (another prefix,
-/// `path === "/_bynk/…"`, a `__matchPath` pattern) fails here until it is
-/// gated and added. `/_bynk/agent/` and `/_bynk/fanout` are Durable Object
-/// paths, reached only through a stub, and never appear in a Worker entry.
+/// blocks' opening test or their `servicePath` slice, for `/_bynk/call/`, so an
+/// internal path in any other form (another prefix, `path === "/_bynk/…"`, a
+/// `__matchPath` pattern) fails here until it is gated and added. The legacy
+/// `/_bynk/event/` route is gone (#3898 slice 8): it is named as such if it
+/// returns. `/_bynk/agent/` is a Durable Object path, reached only through a
+/// stub, and never appears in a Worker entry.
 #[test]
 fn every_internal_path_verifies_the_caller_before_any_other_answer() {
-    const PREFIXES: &[&str] = &["/_bynk/call/", "/_bynk/event/"];
-    let mut blocks = [0usize; 2];
+    const PREFIXES: &[&str] = &["/_bynk/call/"];
+    let mut blocks = [0usize; 1];
     let mut offenders = Vec::new();
     for dir in fixture_dirs("positive") {
         let expected = dir.join("expected");
@@ -607,6 +608,14 @@ fn every_internal_path_verifies_the_caller_before_any_other_answer() {
                     continue;
                 }
                 let trimmed = line.trim();
+                if line.contains("\"/_bynk/event/") {
+                    offenders.push(format!(
+                        "{}:{}: the legacy `/_bynk/event/` route is back: {trimmed}",
+                        path.display(),
+                        i + 1
+                    ));
+                    continue;
+                }
                 // Any `"/_bynk/…"` literal, in any form (`===`, `__matchPath`, a
                 // new prefix), must be one of the known shapes: a gated block's
                 // opening test, or the `servicePath` slice inside one.
@@ -654,7 +663,7 @@ fn every_internal_path_verifies_the_caller_before_any_other_answer() {
     }
     assert!(
         blocks.iter().all(|&n| n > 0),
-        "expected `/_bynk/call/` and `/_bynk/event/` blocks to check, found {blocks:?}"
+        "expected `/_bynk/call/` blocks to check, found {blocks:?}"
     );
     assert!(
         offenders.is_empty(),

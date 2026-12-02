@@ -848,7 +848,7 @@ What `AgentBusy` becomes depends on who made the call:
 Two agents that call each other from separate roots (`A`'s handler calls `B` while `B`'s
 handler calls `A`) wait on each other until both fault `AgentBusy`; the chain only sees a
 call that is part of one chain. A handler that emits events gives its place up when it
-hands the events to the fan-out, after its state is committed, so a subscriber that calls
+commits them to its outbox, after its state is committed, and the flush runs after its reply, so a subscriber that calls
 the publisher back is served rather than queued behind it.
 
 In the in-memory bundle target (`bynk test` without a Workers runtime) calls are queued

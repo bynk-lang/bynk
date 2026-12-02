@@ -26,6 +26,8 @@ stopped: exit 1: could not create KV namespace `KV_CART` for `shop`: Cloudflare 
 +125 
 +126 [environments.default.workers.shop-cart.expects]
 +127 
++128 [environments.default.event_routes.shop-cart]
++129 
 -- call 5 fails: r2 bucket create shop-archive --jurisdiction eu
 stopped: exit 1: could not create the R2 bucket `shop-archive` for `shop`'s `R2_ARCHIVE`: Cloudflare answered 500 to call 5
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -45,6 +47,8 @@ stopped: exit 1: could not create the R2 bucket `shop-archive` for `shop`'s `R2_
 +128 
 +129 [environments.default.workers.shop-cart.expects]
 +130 
++131 [environments.default.event_routes.shop-cart]
++132 
 -- call 6 fails: r2 bucket create shop-new
 stopped: exit 1: could not create the R2 bucket `shop-new` for `shop`'s `R2_NEW`: Cloudflare answered 500 to call 6
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -68,6 +72,8 @@ stopped: exit 1: could not create the R2 bucket `shop-new` for `shop`'s `R2_NEW`
 +132 
 +133 [environments.default.workers.shop-cart.expects]
 +134 
++135 [environments.default.event_routes.shop-cart]
++136 
 -- call 10 fails: vectorize create-metadata-index shop-docs --propertyName category --type string
 stopped: exit 1: could not create the metadata index `category:string` on the Vectorize index `shop-docs` for `shop`'s `VECTORIZE_DOCS`: Cloudflare answered 500 to call 10
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -94,6 +100,8 @@ stopped: exit 1: could not create the metadata index `category:string` on the Ve
 +135 
 +136 [environments.default.workers.shop-cart.expects]
 +137 
++138 [environments.default.event_routes.shop-cart]
++139 
 -- call 13 fails: vectorize create shop-new --dimensions 384 --metric euclidean
 stopped: exit 1: could not create the Vectorize index `shop-new` for `shop`'s `VECTORIZE_NEW`: Cloudflare answered 500 to call 13
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -120,6 +128,8 @@ stopped: exit 1: could not create the Vectorize index `shop-new` for `shop`'s `V
 +135 
 +136 [environments.default.workers.shop-cart.expects]
 +137 
++138 [environments.default.event_routes.shop-cart]
++139 
 -- call 15 fails: d1 create shop-new
 stopped: exit 1: could not create the D1 database `shop-new` for `shop`'s `D1_NEW`: Cloudflare answered 500 to call 15
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -149,6 +159,8 @@ stopped: exit 1: could not create the D1 database `shop-new` for `shop`'s `D1_NE
 +138 
 +139 [environments.default.workers.shop-cart.expects]
 +140 
++141 [environments.default.event_routes.shop-cart]
++142 
 -- call 17 fails: hyperdrive update hd-shop-main shop-main db.example
 stopped: exit 1: could not sync the Hyperdrive config `shop-main` for `shop`'s `HYPERDRIVE_MAIN`: Cloudflare answered 500 to call 17
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -187,6 +199,8 @@ stopped: exit 1: could not sync the Hyperdrive config `shop-main` for `shop`'s `
 +147 
 +148 [environments.default.workers.shop-cart.expects]
 +149 
++150 [environments.default.event_routes.shop-cart]
++151 
 -- call 18 fails: hyperdrive create shop-new db.example
 stopped: exit 1: could not create the Hyperdrive config `shop-new` for `shop`'s `HYPERDRIVE_NEW`: Cloudflare answered 500 to call 18
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -225,6 +239,8 @@ stopped: exit 1: could not create the Hyperdrive config `shop-new` for `shop`'s 
 +147 
 +148 [environments.default.workers.shop-cart.expects]
 +149 
++150 [environments.default.event_routes.shop-cart]
++151 
 -- call 21 fails: queues create outbound
 stopped: exit 1: could not create the queue `outbound`: Cloudflare answered 500 to call 21
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -272,6 +288,8 @@ stopped: exit 1: could not create the queue `outbound`: Cloudflare answered 500 
 +154 
 +155 [environments.default.workers.shop-cart.expects]
 +156 
++157 [environments.default.event_routes.shop-cart]
++158 
 -- call 23 fails: d1 migrations apply D1_ORDERS --remote
 stopped: exit 1: could not apply the migrations of the D1 database `shop-orders` for `shop`'s `D1_ORDERS`, so nothing was pushed: ✘ [ERROR] the stand-in failed call 23
 +  7     "outbound",
@@ -322,6 +340,8 @@ stopped: exit 1: could not apply the migrations of the D1 database `shop-orders`
 +155 
 +156 [environments.default.workers.shop-cart.expects]
 +157 
++158 [environments.default.event_routes.shop-cart]
++159 
 -- call 24 fails: queues consumer detach old-jobs shop
 stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `old-jobs`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 24. Run `bynk deploy` again to retry the detach, or detach it by hand (`wrangler queues consumer remove old-jobs shop`)
 +  7     "outbound",
@@ -372,6 +392,8 @@ stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `
 +155 
 +156 [environments.default.workers.shop-cart.expects]
 +157 
++158 [environments.default.event_routes.shop-cart]
++159 
 -- call 25 fails: queues consumer detach outbound shop
 stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `outbound`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 25. Run `bynk deploy` again to retry the detach, or detach it by hand (`wrangler queues consumer remove outbound shop`)
 +  7     "outbound",
@@ -422,6 +444,8 @@ stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `
 +155 
 +156 [environments.default.workers.shop-cart.expects]
 +157 
++158 [environments.default.event_routes.shop-cart]
++159 
 -- call 26 fails: queues consumer detach shared-feed shop
 stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `shared-feed`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 26. Run `bynk deploy` again to retry the detach, or detach it by hand (`wrangler queues consumer remove shared-feed shop`)
 +  7     "outbound",
@@ -472,6 +496,8 @@ stopped: exit 1: could not detach the Worker `shop` as a consumer of the queue `
 +155 
 +156 [environments.default.workers.shop-cart.expects]
 +157 
++158 [environments.default.event_routes.shop-cart]
++159 
 -- call 27 fails: secret put API_TOKEN
 stopped: exit 1: could not set the secret `API_TOKEN` on `shop`: ✘ [ERROR] the stand-in failed call 27
 +  7     "outbound",
@@ -522,6 +548,8 @@ stopped: exit 1: could not set the secret `API_TOKEN` on `shop`: ✘ [ERROR] the
 +155 
 +156 [environments.default.workers.shop-cart.expects]
 +157 
++158 [environments.default.event_routes.shop-cart]
++159 
 -- call 28 fails: deploy
 stopped: exit 1: wrangler deploy failed for `shop` (exit 1)
 +  7     "outbound",
@@ -572,6 +600,8 @@ stopped: exit 1: wrangler deploy failed for `shop` (exit 1)
 +155 
 +156 [environments.default.workers.shop-cart.expects]
 +157 
++158 [environments.default.event_routes.shop-cart]
++159 
 -- call 29 fails: kv namespace delete --namespace-id kv-gone-default --skip-confirmation
 stopped: exit 1: could not delete the orphaned KV namespace for `gone`: Cloudflare answered 500 to call 29
 +  7     "outbound",
@@ -628,10 +658,14 @@ stopped: exit 1: could not delete the orphaned KV namespace for `gone`: Cloudfla
 +157 
 +158 [environments.default.workers.shop-cart.expects]
 +159 
-+166 [environments.default.agent_jurisdictions.shop]
-+167 Cart = "none"
-+168 
-+170 shop = ["orders@example.com"]
++160 [environments.default.event_routes.shop]
++161 
++162 [environments.default.event_routes.shop-cart]
++163 
++170 [environments.default.agent_jurisdictions.shop]
++171 Cart = "none"
++172 
++174 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -695,10 +729,14 @@ stopped: exit 1: could not delete the orphaned KV namespace `KV_CACHE` for `gone
 +154 
 +155 [environments.default.workers.shop-cart.expects]
 +156 
-+163 [environments.default.agent_jurisdictions.shop]
-+164 Cart = "none"
-+165 
-+167 shop = ["orders@example.com"]
++157 [environments.default.event_routes.shop]
++158 
++159 [environments.default.event_routes.shop-cart]
++160 
++167 [environments.default.agent_jurisdictions.shop]
++168 Cart = "none"
++169 
++171 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -763,10 +801,14 @@ stopped: exit 1: could not delete the orphaned KV namespace `KV_OLD` for `shop`:
 +151 
 +152 [environments.default.workers.shop-cart.expects]
 +153 
-+160 [environments.default.agent_jurisdictions.shop]
-+161 Cart = "none"
-+162 
-+164 shop = ["orders@example.com"]
++154 [environments.default.event_routes.shop]
++155 
++156 [environments.default.event_routes.shop-cart]
++157 
++164 [environments.default.agent_jurisdictions.shop]
++165 Cart = "none"
++166 
++168 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -838,10 +880,14 @@ stopped: exit 1: could not delete the orphaned Hyperdrive config `gone-main` of 
 +142 
 +143 [environments.default.workers.shop-cart.expects]
 +144 
-+151 [environments.default.agent_jurisdictions.shop]
-+152 Cart = "none"
-+153 
-+155 shop = ["orders@example.com"]
++145 [environments.default.event_routes.shop]
++146 
++147 [environments.default.event_routes.shop-cart]
++148 
++155 [environments.default.agent_jurisdictions.shop]
++156 Cart = "none"
++157 
++159 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -915,10 +961,14 @@ stopped: exit 1: could not delete the orphaned Hyperdrive config `shop-main-was`
 +138 
 +139 [environments.default.workers.shop-cart.expects]
 +140 
-+147 [environments.default.agent_jurisdictions.shop]
-+148 Cart = "none"
-+149 
-+151 shop = ["orders@example.com"]
++141 [environments.default.event_routes.shop]
++142 
++143 [environments.default.event_routes.shop-cart]
++144 
++151 [environments.default.agent_jurisdictions.shop]
++152 Cart = "none"
++153 
++155 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -994,10 +1044,14 @@ stopped: exit 1: could not delete the orphaned queue `old-jobs`: Cloudflare answ
 +134 
 +135 [environments.default.workers.shop-cart.expects]
 +136 
-+143 [environments.default.agent_jurisdictions.shop]
-+144 Cart = "none"
-+145 
-+147 shop = ["orders@example.com"]
++137 [environments.default.event_routes.shop]
++138 
++139 [environments.default.event_routes.shop-cart]
++140 
++147 [environments.default.agent_jurisdictions.shop]
++148 Cart = "none"
++149 
++151 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1035,6 +1089,8 @@ stopped: exit 1: created KV namespace `KV_CART` for `shop` but could not record 
 +125 
 +126 [environments.default.workers.shop-cart.expects]
 +127 
++128 [environments.default.event_routes.shop-cart]
++129 
 -- write 5 fails
 stopped: exit 1: created the R2 bucket `shop-archive` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1054,6 +1110,8 @@ stopped: exit 1: created the R2 bucket `shop-archive` but could not record it in
 +128 
 +129 [environments.default.workers.shop-cart.expects]
 +130 
++131 [environments.default.event_routes.shop-cart]
++132 
 -- write 6 fails
 stopped: exit 1: created the R2 bucket `shop-new` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1077,6 +1135,8 @@ stopped: exit 1: created the R2 bucket `shop-new` but could not record it in <ro
 +132 
 +133 [environments.default.workers.shop-cart.expects]
 +134 
++135 [environments.default.event_routes.shop-cart]
++136 
 -- write 7 fails
 stopped: exit 1: provisioned the Vectorize index `shop-new` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1103,6 +1163,8 @@ stopped: exit 1: provisioned the Vectorize index `shop-new` but could not record
 +135 
 +136 [environments.default.workers.shop-cart.expects]
 +137 
++138 [environments.default.event_routes.shop-cart]
++139 
 -- write 8 fails
 stopped: exit 1: created the D1 database `shop-new` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1132,6 +1194,8 @@ stopped: exit 1: created the D1 database `shop-new` but could not record it in <
 +138 
 +139 [environments.default.workers.shop-cart.expects]
 +140 
++141 [environments.default.event_routes.shop-cart]
++142 
 -- write 9 fails
 stopped: exit 1: changed the Hyperdrive config `hd-adopted-on-account` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1165,6 +1229,8 @@ stopped: exit 1: changed the Hyperdrive config `hd-adopted-on-account` but could
 +142 
 +143 [environments.default.workers.shop-cart.expects]
 +144 
++145 [environments.default.event_routes.shop-cart]
++146 
 -- write 10 fails
 stopped: exit 1: changed the Hyperdrive config `shop-main` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1203,6 +1269,8 @@ stopped: exit 1: changed the Hyperdrive config `shop-main` but could not record 
 +147 
 +148 [environments.default.workers.shop-cart.expects]
 +149 
++150 [environments.default.event_routes.shop-cart]
++151 
 -- write 11 fails
 stopped: exit 1: changed the Hyperdrive config `shop-new` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1241,6 +1309,8 @@ stopped: exit 1: changed the Hyperdrive config `shop-new` but could not record i
 +147 
 +148 [environments.default.workers.shop-cart.expects]
 +149 
++150 [environments.default.event_routes.shop-cart]
++151 
 -- write 12 fails
 stopped: exit 1: linked `shop`'s mTLS certificates but could not record them in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1283,6 +1353,8 @@ stopped: exit 1: linked `shop`'s mTLS certificates but could not record them in 
 +151 
 +152 [environments.default.workers.shop-cart.expects]
 +153 
++154 [environments.default.event_routes.shop-cart]
++155 
 -- write 13 fails
 stopped: exit 1: allocated `shop`'s rate limiter ids but could not record them in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1327,6 +1399,8 @@ stopped: exit 1: allocated `shop`'s rate limiter ids but could not record them i
 +151 
 +152 [environments.default.workers.shop-cart.expects]
 +153 
++154 [environments.default.event_routes.shop-cart]
++155 
 -- write 14 fails
 stopped: exit 1: provisioned the queue `outbound` but could not record it in <root>/bynk.deploy.lock: the disk is full
 + 20 [environments.default.kv_instances.shop.KV_CART]
@@ -1374,6 +1448,8 @@ stopped: exit 1: provisioned the queue `outbound` but could not record it in <ro
 +154 
 +155 [environments.default.workers.shop-cart.expects]
 +156 
++157 [environments.default.event_routes.shop-cart]
++158 
 -- write 15 fails
 stopped: exit 1: could not record the container images of `shop` in <root>/bynk.deploy.lock: the disk is full
 +  7     "outbound",
@@ -1422,6 +1498,8 @@ stopped: exit 1: could not record the container images of `shop` in <root>/bynk.
 +155 
 +156 [environments.default.workers.shop-cart.expects]
 +157 
++158 [environments.default.event_routes.shop-cart]
++159 
 -- write 16 fails
 stopped: bynk: error: deployed `shop` but could not record it in <root>/bynk.deploy.lock: the disk is full
 
@@ -1473,6 +1551,8 @@ stopped: bynk: error: deployed `shop` but could not record it in <root>/bynk.dep
 +155 
 +156 [environments.default.workers.shop-cart.expects]
 +157 
++158 [environments.default.event_routes.shop-cart]
++159 
 -- write 17 fails
 stopped: exit 1: deleted the orphaned KV namespace for `gone` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +  7     "outbound",
@@ -1529,10 +1609,14 @@ stopped: exit 1: deleted the orphaned KV namespace for `gone` but could not reco
 +157 
 +158 [environments.default.workers.shop-cart.expects]
 +159 
-+166 [environments.default.agent_jurisdictions.shop]
-+167 Cart = "none"
-+168 
-+170 shop = ["orders@example.com"]
++160 [environments.default.event_routes.shop]
++161 
++162 [environments.default.event_routes.shop-cart]
++163 
++170 [environments.default.agent_jurisdictions.shop]
++171 Cart = "none"
++172 
++174 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1596,10 +1680,14 @@ stopped: exit 1: deleted the orphaned KV namespace `KV_CACHE` for `gone` but cou
 +154 
 +155 [environments.default.workers.shop-cart.expects]
 +156 
-+163 [environments.default.agent_jurisdictions.shop]
-+164 Cart = "none"
-+165 
-+167 shop = ["orders@example.com"]
++157 [environments.default.event_routes.shop]
++158 
++159 [environments.default.event_routes.shop-cart]
++160 
++167 [environments.default.agent_jurisdictions.shop]
++168 Cart = "none"
++169 
++171 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1664,10 +1752,14 @@ stopped: exit 1: deleted the orphaned KV namespace `KV_OLD` for `shop` but could
 +151 
 +152 [environments.default.workers.shop-cart.expects]
 +153 
-+160 [environments.default.agent_jurisdictions.shop]
-+161 Cart = "none"
-+162 
-+164 shop = ["orders@example.com"]
++154 [environments.default.event_routes.shop]
++155 
++156 [environments.default.event_routes.shop-cart]
++157 
++164 [environments.default.agent_jurisdictions.shop]
++165 Cart = "none"
++166 
++168 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1735,10 +1827,14 @@ stopped: exit 1: deleted the orphaned Vectorize index `gone-index` but could not
 +148 
 +149 [environments.default.workers.shop-cart.expects]
 +150 
-+157 [environments.default.agent_jurisdictions.shop]
-+158 Cart = "none"
-+159 
-+161 shop = ["orders@example.com"]
++151 [environments.default.event_routes.shop]
++152 
++153 [environments.default.event_routes.shop-cart]
++154 
++161 [environments.default.agent_jurisdictions.shop]
++162 Cart = "none"
++163 
++165 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1809,10 +1905,14 @@ stopped: exit 1: deleted the orphaned Vectorize index `shop-docs-v0` but could n
 +145 
 +146 [environments.default.workers.shop-cart.expects]
 +147 
-+154 [environments.default.agent_jurisdictions.shop]
-+155 Cart = "none"
-+156 
-+158 shop = ["orders@example.com"]
++148 [environments.default.event_routes.shop]
++149 
++150 [environments.default.event_routes.shop-cart]
++151 
++158 [environments.default.agent_jurisdictions.shop]
++159 Cart = "none"
++160 
++162 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1884,10 +1984,14 @@ stopped: exit 1: deleted the orphaned Hyperdrive config `gone-main` but could no
 +142 
 +143 [environments.default.workers.shop-cart.expects]
 +144 
-+151 [environments.default.agent_jurisdictions.shop]
-+152 Cart = "none"
-+153 
-+155 shop = ["orders@example.com"]
++145 [environments.default.event_routes.shop]
++146 
++147 [environments.default.event_routes.shop-cart]
++148 
++155 [environments.default.agent_jurisdictions.shop]
++156 Cart = "none"
++157 
++159 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -1961,10 +2065,14 @@ stopped: exit 1: deleted the orphaned Hyperdrive config `shop-main-was` but coul
 +138 
 +139 [environments.default.workers.shop-cart.expects]
 +140 
-+147 [environments.default.agent_jurisdictions.shop]
-+148 Cart = "none"
-+149 
-+151 shop = ["orders@example.com"]
++141 [environments.default.event_routes.shop]
++142 
++143 [environments.default.event_routes.shop-cart]
++144 
++151 [environments.default.agent_jurisdictions.shop]
++152 Cart = "none"
++153 
++155 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -2040,10 +2148,14 @@ stopped: exit 1: deleted the orphaned queue `old-jobs` but could not record it i
 +134 
 +135 [environments.default.workers.shop-cart.expects]
 +136 
-+143 [environments.default.agent_jurisdictions.shop]
-+144 Cart = "none"
-+145 
-+147 shop = ["orders@example.com"]
++137 [environments.default.event_routes.shop]
++138 
++139 [environments.default.event_routes.shop-cart]
++140 
++147 [environments.default.agent_jurisdictions.shop]
++148 Cart = "none"
++149 
++151 shop = ["orders@example.com"]
 -121 shop = [
 -122     "orders@example.com",
 -123     "returns@example.com",
@@ -2088,6 +2200,8 @@ stopped: exit 1: could not create KV namespace `KV_CART` for `shop`: Cloudflare 
 +159 [environments.staging.workers.shop-cart.contracts]
 +160 
 +161 [environments.staging.workers.shop-cart.expects]
++162 
++163 [environments.staging.event_routes.shop-cart]
 -- call 5 fails: kv namespace create shop-sessions-staging
 stopped: exit 1: could not create KV namespace `KV_SESSIONS` for `shop`: Cloudflare answered 500 to call 5
 +127 queues = [
@@ -2113,6 +2227,8 @@ stopped: exit 1: could not create KV namespace `KV_SESSIONS` for `shop`: Cloudfl
 +162 [environments.staging.workers.shop-cart.contracts]
 +163 
 +164 [environments.staging.workers.shop-cart.expects]
++165 
++166 [environments.staging.event_routes.shop-cart]
 -- call 6 fails: r2 bucket create shop-archive-staging --jurisdiction eu
 stopped: exit 1: could not create the R2 bucket `shop-archive-staging` for `shop`'s `R2_ARCHIVE`: Cloudflare answered 500 to call 6
 +127 queues = [
@@ -2138,6 +2254,8 @@ stopped: exit 1: could not create the R2 bucket `shop-archive-staging` for `shop
 +162 [environments.staging.workers.shop-cart.contracts]
 +163 
 +164 [environments.staging.workers.shop-cart.expects]
++165 
++166 [environments.staging.event_routes.shop-cart]
 -- call 7 fails: r2 bucket create shop-files-staging
 stopped: exit 1: could not create the R2 bucket `shop-files-staging` for `shop`'s `R2_FILES`: Cloudflare answered 500 to call 7
 +127 queues = [
@@ -2167,6 +2285,8 @@ stopped: exit 1: could not create the R2 bucket `shop-files-staging` for `shop`'
 +166 [environments.staging.workers.shop-cart.contracts]
 +167 
 +168 [environments.staging.workers.shop-cart.expects]
++169 
++170 [environments.staging.event_routes.shop-cart]
 -- call 8 fails: r2 bucket create shop-new-staging
 stopped: exit 1: could not create the R2 bucket `shop-new-staging` for `shop`'s `R2_NEW`: Cloudflare answered 500 to call 8
 +127 queues = [
@@ -2199,6 +2319,8 @@ stopped: exit 1: could not create the R2 bucket `shop-new-staging` for `shop`'s 
 +169 [environments.staging.workers.shop-cart.contracts]
 +170 
 +171 [environments.staging.workers.shop-cart.expects]
++172 
++173 [environments.staging.event_routes.shop-cart]
 -- call 12 fails: vectorize create-metadata-index shop-docs-staging --propertyName category --type string
 stopped: exit 1: could not create the metadata index `category:string` on the Vectorize index `shop-docs-staging` for `shop`'s `VECTORIZE_DOCS`: Cloudflare answered 500 to call 12
 +127 queues = [
@@ -2238,6 +2360,8 @@ stopped: exit 1: could not create the metadata index `category:string` on the Ve
 +176 [environments.staging.workers.shop-cart.contracts]
 +177 
 +178 [environments.staging.workers.shop-cart.expects]
++179 
++180 [environments.staging.event_routes.shop-cart]
 -- call 15 fails: vectorize create shop-new-staging --dimensions 384 --metric euclidean
 stopped: exit 1: could not create the Vectorize index `shop-new-staging` for `shop`'s `VECTORIZE_NEW`: Cloudflare answered 500 to call 15
 +127 queues = [
@@ -2277,6 +2401,8 @@ stopped: exit 1: could not create the Vectorize index `shop-new-staging` for `sh
 +176 [environments.staging.workers.shop-cart.contracts]
 +177 
 +178 [environments.staging.workers.shop-cart.expects]
++179 
++180 [environments.staging.event_routes.shop-cart]
 -- call 17 fails: d1 create shop-new-staging
 stopped: exit 1: could not create the D1 database `shop-new-staging` for `shop`'s `D1_NEW`: Cloudflare answered 500 to call 17
 +127 queues = [
@@ -2319,6 +2445,8 @@ stopped: exit 1: could not create the D1 database `shop-new-staging` for `shop`'
 +179 [environments.staging.workers.shop-cart.contracts]
 +180 
 +181 [environments.staging.workers.shop-cart.expects]
++182 
++183 [environments.staging.event_routes.shop-cart]
 -- call 19 fails: hyperdrive create shop-main-staging db.example
 stopped: exit 1: could not create the Hyperdrive config `shop-main-staging` for `shop`'s `HYPERDRIVE_MAIN`: Cloudflare answered 500 to call 19
 +127 queues = [
@@ -2370,6 +2498,8 @@ stopped: exit 1: could not create the Hyperdrive config `shop-main-staging` for 
 +188 [environments.staging.workers.shop-cart.contracts]
 +189 
 +190 [environments.staging.workers.shop-cart.expects]
++191 
++192 [environments.staging.event_routes.shop-cart]
 -- call 20 fails: hyperdrive create shop-new-staging db.example
 stopped: exit 1: could not create the Hyperdrive config `shop-new-staging` for `shop`'s `HYPERDRIVE_NEW`: Cloudflare answered 500 to call 20
 +127 queues = [
@@ -2425,6 +2555,8 @@ stopped: exit 1: could not create the Hyperdrive config `shop-new-staging` for `
 +192 [environments.staging.workers.shop-cart.contracts]
 +193 
 +194 [environments.staging.workers.shop-cart.expects]
++195 
++196 [environments.staging.event_routes.shop-cart]
 -- call 23 fails: queues create outbound-staging
 stopped: exit 1: could not create the queue `outbound-staging`: Cloudflare answered 500 to call 23
 +127 queues = [
@@ -2499,6 +2631,8 @@ stopped: exit 1: could not create the queue `outbound-staging`: Cloudflare answe
 +211 [environments.staging.workers.shop-cart.contracts]
 +212 
 +213 [environments.staging.workers.shop-cart.expects]
++214 
++215 [environments.staging.event_routes.shop-cart]
 -- call 25 fails: d1 migrations apply D1_ORDERS --remote --env staging
 stopped: exit 1: could not apply the migrations of the D1 database `shop-orders-staging` for `shop`'s `D1_ORDERS`, so nothing was pushed: ✘ [ERROR] the stand-in failed call 25
 +127 queues = [
@@ -2581,6 +2715,8 @@ stopped: exit 1: could not apply the migrations of the D1 database `shop-orders-
 +219 [environments.staging.workers.shop-cart.contracts]
 +220 
 +221 [environments.staging.workers.shop-cart.expects]
++222 
++223 [environments.staging.event_routes.shop-cart]
 -- call 26 fails: queues consumer detach old-jobs-staging shop-staging
 stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the queue `old-jobs-staging`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 26. Run `bynk deploy --env staging` again to retry the detach, or detach it by hand (`wrangler queues consumer remove old-jobs-staging shop-staging`)
 +127 queues = [
@@ -2663,6 +2799,8 @@ stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the
 +219 [environments.staging.workers.shop-cart.contracts]
 +220 
 +221 [environments.staging.workers.shop-cart.expects]
++222 
++223 [environments.staging.event_routes.shop-cart]
 -- call 27 fails: queues consumer detach outbound-staging shop-staging
 stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the queue `outbound-staging`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 27. Run `bynk deploy --env staging` again to retry the detach, or detach it by hand (`wrangler queues consumer remove outbound-staging shop-staging`)
 +127 queues = [
@@ -2745,6 +2883,8 @@ stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the
 +219 [environments.staging.workers.shop-cart.contracts]
 +220 
 +221 [environments.staging.workers.shop-cart.expects]
++222 
++223 [environments.staging.event_routes.shop-cart]
 -- call 28 fails: queues consumer detach shared-feed-staging shop-staging
 stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the queue `shared-feed-staging`, which it no longer consumes, so it was not pushed (Cloudflare refuses a version without the queue's handler while the queue lists the Worker): Cloudflare answered 500 to call 28. Run `bynk deploy --env staging` again to retry the detach, or detach it by hand (`wrangler queues consumer remove shared-feed-staging shop-staging`)
 +127 queues = [
@@ -2827,6 +2967,8 @@ stopped: exit 1: could not detach the Worker `shop-staging` as a consumer of the
 +219 [environments.staging.workers.shop-cart.contracts]
 +220 
 +221 [environments.staging.workers.shop-cart.expects]
++222 
++223 [environments.staging.event_routes.shop-cart]
 -- call 29 fails: secret put API_TOKEN --env staging
 stopped: exit 1: could not set the secret `API_TOKEN` on `shop-staging`: ✘ [ERROR] the stand-in failed call 29
 +127 queues = [
@@ -2909,6 +3051,8 @@ stopped: exit 1: could not set the secret `API_TOKEN` on `shop-staging`: ✘ [ER
 +219 [environments.staging.workers.shop-cart.contracts]
 +220 
 +221 [environments.staging.workers.shop-cart.expects]
++222 
++223 [environments.staging.event_routes.shop-cart]
 -- call 30 fails: deploy --env staging
 stopped: exit 1: wrangler deploy failed for `shop-staging` (exit 1)
 +127 queues = [
@@ -2991,6 +3135,8 @@ stopped: exit 1: wrangler deploy failed for `shop-staging` (exit 1)
 +219 [environments.staging.workers.shop-cart.contracts]
 +220 
 +221 [environments.staging.workers.shop-cart.expects]
++222 
++223 [environments.staging.event_routes.shop-cart]
 -- call 31 fails: queues delete old-jobs-staging
 stopped: exit 1: could not delete the orphaned queue `old-jobs-staging`: Cloudflare answered 500 to call 31
 +127 queues = [
@@ -3079,17 +3225,21 @@ stopped: exit 1: could not delete the orphaned queue `old-jobs-staging`: Cloudfl
 +225 
 +226 [environments.staging.workers.shop-cart.expects]
 +227 
-+228 [environments.staging.deleted_classes]
-+229 shop = ["Legacy"]
-+230 
-+231 [environments.staging.renamed_classes.shop]
-+232 Basket = "Cart"
-+233 
-+234 [environments.staging.agent_jurisdictions.shop]
-+235 Cart = "none"
-+236 
-+237 [environments.staging.email_addresses]
-+238 shop = ["orders@example.com"]
++228 [environments.staging.event_routes.shop]
++229 
++230 [environments.staging.event_routes.shop-cart]
++231 
++232 [environments.staging.deleted_classes]
++233 shop = ["Legacy"]
++234 
++235 [environments.staging.renamed_classes.shop]
++236 Basket = "Cart"
++237 
++238 [environments.staging.agent_jurisdictions.shop]
++239 Cart = "none"
++240 
++241 [environments.staging.email_addresses]
++242 shop = ["orders@example.com"]
 -- write 1 fails
 stopped: exit 1: created KV namespace `KV_SESSIONS` for `shop-cart` but could not record it in <root>/bynk.deploy.lock: the disk is full
   (unchanged)
@@ -3143,6 +3293,8 @@ stopped: exit 1: created KV namespace `KV_CART` for `shop` but could not record 
 +159 [environments.staging.workers.shop-cart.contracts]
 +160 
 +161 [environments.staging.workers.shop-cart.expects]
++162 
++163 [environments.staging.event_routes.shop-cart]
 -- write 6 fails
 stopped: exit 1: created KV namespace `KV_SESSIONS` for `shop` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3168,6 +3320,8 @@ stopped: exit 1: created KV namespace `KV_SESSIONS` for `shop` but could not rec
 +162 [environments.staging.workers.shop-cart.contracts]
 +163 
 +164 [environments.staging.workers.shop-cart.expects]
++165 
++166 [environments.staging.event_routes.shop-cart]
 -- write 7 fails
 stopped: exit 1: created the R2 bucket `shop-archive-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3193,6 +3347,8 @@ stopped: exit 1: created the R2 bucket `shop-archive-staging` but could not reco
 +162 [environments.staging.workers.shop-cart.contracts]
 +163 
 +164 [environments.staging.workers.shop-cart.expects]
++165 
++166 [environments.staging.event_routes.shop-cart]
 -- write 8 fails
 stopped: exit 1: created the R2 bucket `shop-files-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3222,6 +3378,8 @@ stopped: exit 1: created the R2 bucket `shop-files-staging` but could not record
 +166 [environments.staging.workers.shop-cart.contracts]
 +167 
 +168 [environments.staging.workers.shop-cart.expects]
++169 
++170 [environments.staging.event_routes.shop-cart]
 -- write 9 fails
 stopped: exit 1: created the R2 bucket `shop-new-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3254,6 +3412,8 @@ stopped: exit 1: created the R2 bucket `shop-new-staging` but could not record i
 +169 [environments.staging.workers.shop-cart.contracts]
 +170 
 +171 [environments.staging.workers.shop-cart.expects]
++172 
++173 [environments.staging.event_routes.shop-cart]
 -- write 10 fails
 stopped: exit 1: provisioned the Vectorize index `shop-docs-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3289,6 +3449,8 @@ stopped: exit 1: provisioned the Vectorize index `shop-docs-staging` but could n
 +172 [environments.staging.workers.shop-cart.contracts]
 +173 
 +174 [environments.staging.workers.shop-cart.expects]
++175 
++176 [environments.staging.event_routes.shop-cart]
 -- write 11 fails
 stopped: exit 1: provisioned the Vectorize index `shop-new-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3328,6 +3490,8 @@ stopped: exit 1: provisioned the Vectorize index `shop-new-staging` but could no
 +176 [environments.staging.workers.shop-cart.contracts]
 +177 
 +178 [environments.staging.workers.shop-cart.expects]
++179 
++180 [environments.staging.event_routes.shop-cart]
 -- write 12 fails
 stopped: exit 1: created the D1 database `shop-new-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3370,6 +3534,8 @@ stopped: exit 1: created the D1 database `shop-new-staging` but could not record
 +179 [environments.staging.workers.shop-cart.contracts]
 +180 
 +181 [environments.staging.workers.shop-cart.expects]
++182 
++183 [environments.staging.event_routes.shop-cart]
 -- write 13 fails
 stopped: exit 1: changed the Hyperdrive config `hd-adopted-on-account` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3416,6 +3582,8 @@ stopped: exit 1: changed the Hyperdrive config `hd-adopted-on-account` but could
 +183 [environments.staging.workers.shop-cart.contracts]
 +184 
 +185 [environments.staging.workers.shop-cart.expects]
++186 
++187 [environments.staging.event_routes.shop-cart]
 -- write 14 fails
 stopped: exit 1: changed the Hyperdrive config `shop-main-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3467,6 +3635,8 @@ stopped: exit 1: changed the Hyperdrive config `shop-main-staging` but could not
 +188 [environments.staging.workers.shop-cart.contracts]
 +189 
 +190 [environments.staging.workers.shop-cart.expects]
++191 
++192 [environments.staging.event_routes.shop-cart]
 -- write 15 fails
 stopped: exit 1: changed the Hyperdrive config `shop-new-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3522,6 +3692,8 @@ stopped: exit 1: changed the Hyperdrive config `shop-new-staging` but could not 
 +192 [environments.staging.workers.shop-cart.contracts]
 +193 
 +194 [environments.staging.workers.shop-cart.expects]
++195 
++196 [environments.staging.event_routes.shop-cart]
 -- write 16 fails
 stopped: exit 1: linked `shop`'s Secrets Store secrets but could not record them in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3581,6 +3753,8 @@ stopped: exit 1: linked `shop`'s Secrets Store secrets but could not record them
 +196 [environments.staging.workers.shop-cart.contracts]
 +197 
 +198 [environments.staging.workers.shop-cart.expects]
++199 
++200 [environments.staging.event_routes.shop-cart]
 -- write 17 fails
 stopped: exit 1: linked `shop`'s mTLS certificates but could not record them in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3645,6 +3819,8 @@ stopped: exit 1: linked `shop`'s mTLS certificates but could not record them in 
 +201 [environments.staging.workers.shop-cart.contracts]
 +202 
 +203 [environments.staging.workers.shop-cart.expects]
++204 
++205 [environments.staging.event_routes.shop-cart]
 -- write 18 fails
 stopped: exit 1: linked `shop`'s AI Search instances but could not record them in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3713,6 +3889,8 @@ stopped: exit 1: linked `shop`'s AI Search instances but could not record them i
 +205 [environments.staging.workers.shop-cart.contracts]
 +206 
 +207 [environments.staging.workers.shop-cart.expects]
++208 
++209 [environments.staging.event_routes.shop-cart]
 -- write 19 fails
 stopped: exit 1: allocated `shop`'s rate limiter ids but could not record them in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3784,6 +3962,8 @@ stopped: exit 1: allocated `shop`'s rate limiter ids but could not record them i
 +208 [environments.staging.workers.shop-cart.contracts]
 +209 
 +210 [environments.staging.workers.shop-cart.expects]
++211 
++212 [environments.staging.event_routes.shop-cart]
 -- write 20 fails
 stopped: exit 1: provisioned the queue `intake-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3858,6 +4038,8 @@ stopped: exit 1: provisioned the queue `intake-staging` but could not record it 
 +211 [environments.staging.workers.shop-cart.contracts]
 +212 
 +213 [environments.staging.workers.shop-cart.expects]
++214 
++215 [environments.staging.event_routes.shop-cart]
 -- write 21 fails
 stopped: exit 1: provisioned the queue `outbound-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -3936,6 +4118,8 @@ stopped: exit 1: provisioned the queue `outbound-staging` but could not record i
 +215 [environments.staging.workers.shop-cart.contracts]
 +216 
 +217 [environments.staging.workers.shop-cart.expects]
++218 
++219 [environments.staging.event_routes.shop-cart]
 -- write 22 fails
 stopped: exit 1: could not record the container images of `shop` in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -4015,6 +4199,8 @@ stopped: exit 1: could not record the container images of `shop` in <root>/bynk.
 +216 [environments.staging.workers.shop-cart.contracts]
 +217 
 +218 [environments.staging.workers.shop-cart.expects]
++219 
++220 [environments.staging.event_routes.shop-cart]
 -- write 23 fails
 stopped: bynk: error: deployed `shop-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 
@@ -4098,6 +4284,8 @@ stopped: bynk: error: deployed `shop-staging` but could not record it in <root>/
 +219 [environments.staging.workers.shop-cart.contracts]
 +220 
 +221 [environments.staging.workers.shop-cart.expects]
++222 
++223 [environments.staging.event_routes.shop-cart]
 -- write 24 fails
 stopped: exit 1: deleted the orphaned queue `old-jobs-staging` but could not record it in <root>/bynk.deploy.lock: the disk is full
 +127 queues = [
@@ -4186,14 +4374,18 @@ stopped: exit 1: deleted the orphaned queue `old-jobs-staging` but could not rec
 +225 
 +226 [environments.staging.workers.shop-cart.expects]
 +227 
-+228 [environments.staging.deleted_classes]
-+229 shop = ["Legacy"]
-+230 
-+231 [environments.staging.renamed_classes.shop]
-+232 Basket = "Cart"
-+233 
-+234 [environments.staging.agent_jurisdictions.shop]
-+235 Cart = "none"
-+236 
-+237 [environments.staging.email_addresses]
-+238 shop = ["orders@example.com"]
++228 [environments.staging.event_routes.shop]
++229 
++230 [environments.staging.event_routes.shop-cart]
++231 
++232 [environments.staging.deleted_classes]
++233 shop = ["Legacy"]
++234 
++235 [environments.staging.renamed_classes.shop]
++236 Basket = "Cart"
++237 
++238 [environments.staging.agent_jurisdictions.shop]
++239 Cart = "none"
++240 
++241 [environments.staging.email_addresses]
++242 shop = ["orders@example.com"]

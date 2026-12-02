@@ -232,8 +232,8 @@ export async function admitQueueBody(
 // #3899 signed queue message whose body is `{ type, payload, envelope }`, signed by the context that
 // declares `E` under its edge key to the subscriber. The entry verifies before it decodes, claims the
 // `eventId` for the subscriber (D11), checks the body against the signer, decodes, runs the guard and
-// the handler, and acknowledges or retries (D5). Nothing sends to these queues before the cut-over
-// (slice 4): the legacy `/_bynk/event/` route still delivers.
+// the handler, and acknowledges or retries (D5). The queue is how events are delivered: the legacy
+// `/_bynk/event/` route is gone (slice 8).
 
 // ---- Event queue routing (#3898 3c, #4662) ----
 //

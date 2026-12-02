@@ -319,7 +319,6 @@ impl WorkersEmit<'_> {
             queues,
             queue_deliveries,
             addresses: bynk_check::email::routed_addresses(table),
-            has_events: own_handles_events(table),
             has_migrate: !migratable.is_empty(),
             has_inspect: !inspect_classes.is_empty(),
             inspect_classes,
@@ -677,7 +676,6 @@ impl WorkersEmit<'_> {
             members: &facts,
             forwards: &forwards,
             container_classes: &emitter::container_class_names(bindings),
-            has_events: members.iter().any(|(parts, _)| parts.has_events),
             has_migrate: members.iter().any(|(parts, _)| parts.has_migrate),
             has_inspect: members.iter().any(|(parts, _)| parts.has_inspect),
         })
@@ -905,8 +903,6 @@ pub(crate) struct MemberParts {
     /// #3877: its consumers' `delivery { }` settings.
     queue_deliveries: Vec<bynk_check::symbols::QueueDelivery>,
     addresses: Vec<String>,
-    /// Whether it subscribes to events (answers `/_bynk/event/`).
-    has_events: bool,
     /// Whether it hosts a migratable agent (answers `/_bynk/migrate/`).
     has_migrate: bool,
     /// Whether it hosts an agent a `bynk dev` build can inspect.
@@ -1028,18 +1024,6 @@ fn json_string_array(items: &[String], indent: usize) -> String {
         .map(|item| format!("{pad}  {}", bynk_project::json_string(item)))
         .collect();
     format!("[\n{}\n{pad}]", lines.join(",\n"))
-}
-
-/// Whether any service of `table` has an `on event` handler.
-fn own_handles_events(table: &UnitTable) -> bool {
-    table.services.values().any(|s| {
-        s.handlers.iter().any(|h| {
-            matches!(
-                bynk_model::lower_handler_kind_ir(&h.kind),
-                bynk_model::IrHandlerKind::Event
-            )
-        })
-    })
 }
 
 /// The plan's unit for a context the driver is emitting. Every grouped context
