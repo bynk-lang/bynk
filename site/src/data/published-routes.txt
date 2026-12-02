@@ -2621,6 +2621,7 @@
 /reference/releases/v0-79-0/
 /reference/releases/v0-80-0/
 /reference/releases/v0-884-5/
+/reference/releases/v0-884-8/
 /reference/releases/v0-97-0/
 /reference/releases/v0-98-0/
 /reference/releases/v0-99-0/
