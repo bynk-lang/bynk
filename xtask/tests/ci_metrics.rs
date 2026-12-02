@@ -568,7 +568,7 @@ fn replay_lists_the_last_runs_and_audit_compares_with_the_audits_figures() {
             leak(format!("repos/o/r/actions/runs/{id}/artifacts")),
             artifacts(&[]),
         );
-        fixtures.insert(leak(format!("repos/o/r/commits/abc/pulls")), b"[]".to_vec());
+        fixtures.insert("repos/o/r/commits/abc/pulls", b"[]".to_vec());
     }
     let stub = Stub::new("replay", &fixtures);
     let out = stub.command().args(["replay", "2"]).output().unwrap();
