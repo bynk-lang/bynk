@@ -1,0 +1,230 @@
+# The CI gate registry (#4827; D8 of design/tracks/ci-cd-redesign.md).
+#
+# Every job of every workflow in `.github/workflows` belongs to exactly one gate, and every gate
+# has an owner who acts on its failure. `cargo xtask gates --check` fails on a job that is in no
+# gate, a job that is in two, a gate that names a workflow or job that does not exist, a gate with
+# no owner, and a gate other than `ci-green` that is `blocking`. It runs in `cargo xtask ci`
+# (so in the pre-push hook) and in the xtask test suite, which CI runs.
+#
+# Adding a job to a workflow means adding it to a gate here, in the same pull request. Handing a
+# gate to someone else is an edit to its `owner`.
+#
+# - `owner`    the GitHub login that acts on the gate's failure. At settling (2 December 2026)
+#              the maintainer owns every gate.
+# - `cadence`  the longest gap between runs that is normal: per-merge | daily | weekly |
+#              on-dispatch. A job that runs more often than daily says `daily`.
+# - `blocking` only `ci-green` is a required status check; every other gate is not.
+# - `alerts`   where a failure is seen: `pull-request` (the required check's own red status) or
+#              `ci-health` (the one tracking issue, edited in place: `cargo xtask gates --alert`).
+# - `workflow` the workflow file the jobs are in, and `jobs` their ids there.
+
+# The pipeline `CI green` aggregates: the only required status check. A failure is the pull request's red status.
+[gate."ci-green"]
+owner = "accuser"
+cadence = "per-merge"
+blocking = true
+alerts = "pull-request"
+workflow = ".github/workflows/ci.yml"
+jobs = [
+  "changes",
+  "lint",
+  "clippy",
+  "api-docs",
+  "test",
+  "test-os",
+  "test-system",
+  "node-floor",
+  "msrv",
+  "wasm",
+  "registry-core-wasm",
+  "web-assets",
+  "site",
+  "grammar",
+  "runtime",
+  "drift",
+  "dependency-review",
+  "devcontainer-feature",
+  "installers-lint-ps",
+  "installers-smoke",
+  "apple-cross-build",
+  "ci-fast",
+  "ready-gate",
+  "ci-green",
+]
+
+# Report-only coverage; it gates nothing.
+[gate."ci-coverage"]
+owner = "accuser"
+cadence = "per-merge"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/ci.yml"
+jobs = ["coverage"]
+
+# Marks a green draft ready for review.
+[gate."ci-promote"]
+owner = "accuser"
+cadence = "per-merge"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/ci.yml"
+jobs = ["promote"]
+
+# Reports the result of the scheduled full pipeline.
+[gate."ci-nightly"]
+owner = "accuser"
+cadence = "daily"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/ci.yml"
+jobs = ["nightly-report"]
+
+# Re-triggers a pull request whose event was dropped (runs every 30 minutes).
+[gate."ci-sweep"]
+owner = "accuser"
+cadence = "daily"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/ci-sweep.yml"
+jobs = ["sweep"]
+
+# CodeQL on the repository's own code.
+[gate."codeql"]
+owner = "accuser"
+cadence = "daily"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/codeql.yml"
+jobs = ["analyze"]
+
+# CodeQL on the code the compiler emits.
+[gate."codeql-emitted"]
+owner = "accuser"
+cadence = "daily"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/codeql-emitted.yml"
+jobs = ["scan", "report"]
+
+# Deploys the documentation site.
+[gate."deploy-site"]
+owner = "accuser"
+cadence = "per-merge"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/deploy-site.yml"
+jobs = ["decide", "deploy"]
+
+# Tests and publishes the Dev Container feature.
+[gate."devcontainer-feature-publish"]
+owner = "accuser"
+cadence = "per-merge"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/devcontainer-feature-publish.yml"
+jobs = ["test", "publish"]
+
+# The libFuzzer targets.
+[gate."fuzz"]
+owner = "accuser"
+cadence = "daily"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/fuzz.yml"
+jobs = ["fuzz"]
+
+# Refreshes the trend rows of the greenfield status table.
+[gate."greenfield-trends"]
+owner = "accuser"
+cadence = "weekly"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/greenfield-trends.yml"
+jobs = ["refresh"]
+
+# Verifies the emitted TypeScript on macOS.
+[gate."macos-tsc"]
+owner = "accuser"
+cadence = "per-merge"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/macos-tsc.yml"
+jobs = ["tsc-verify"]
+
+# The registry canary and its report.
+[gate."registry-canary"]
+owner = "accuser"
+cadence = "daily"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/registry-canary.yml"
+jobs = ["canary", "report"]
+
+# The release run.
+[gate."release"]
+owner = "accuser"
+cadence = "on-dispatch"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/release.yml"
+jobs = [
+  "verify",
+  "plan",
+  "test",
+  "tests-passed",
+  "binaries",
+  "web-assets",
+  "registry-core-wasm",
+  "editor-contract",
+  "release-notes",
+  "github-release",
+  "canary",
+  "publish-crates",
+  "publish-npm",
+  "release-complete",
+]
+
+# The first-publish bootstrap.
+[gate."release-bootstrap"]
+owner = "accuser"
+cadence = "on-dispatch"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/release-bootstrap.yml"
+jobs = ["verify", "publish-crates", "publish-npm"]
+
+# OpenSSF Scorecard.
+[gate."scorecard"]
+owner = "accuser"
+cadence = "weekly"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/scorecard.yml"
+jobs = ["analysis"]
+
+# The merge-time stamp, run by hand.
+[gate."stamp"]
+owner = "accuser"
+cadence = "on-dispatch"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/stamp.yml"
+jobs = ["stamp"]
+
+# The batched stamp (runs every 3 hours).
+[gate."stamp-batch"]
+owner = "accuser"
+cadence = "daily"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/stamp-batch.yml"
+jobs = ["stamp"]
+
+# The alert sink itself: edits the one `CI health` issue.
+[gate."ci-health"]
+owner = "accuser"
+cadence = "on-dispatch"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/ci-health.yml"
+jobs = ["alert"]
