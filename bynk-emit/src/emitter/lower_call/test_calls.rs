@@ -343,7 +343,7 @@ pub(in crate::emitter) fn lower_system_schedule_call(
             Some(HandlerAddress::Message { .. }) => cx.system_message_driver(&id.name),
             // Queue-batch-handler track, slice 5: the batch double's driver.
             Some(HandlerAddress::Batch) if is_system_batch_service(cx, &id.name) => {
-                Some(format!("__sysdrive_message_{}", id.name))
+                Some(["__sysdrive_message_", id.name.as_str()].concat())
             }
             // #3898 (3b): an event is delivered through the subscriber's event queue.
             Some(HandlerAddress::Event) => system_event_driver(cx, &id.name),

@@ -397,7 +397,7 @@ fn batch_driver(
         params.push(TsParam::optional("identity", Some(any_type())));
     }
     Some(async_driver(
-        format!("__sysdrive_message_{}", site.service),
+        ["__sysdrive_message_", site.service].concat(),
         params,
         vec![harness_const(), ret(delivered)],
     ))
