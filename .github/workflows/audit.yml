@@ -7,6 +7,8 @@ name: Audit
 # weeks (the nightly's cron is removed by S3.5, not here). A new RUSTSEC advisory is caught within a day
 # of the next merge either way, and the release dispatch runs the audit fresh.
 #
+# A failed run is reported to the CI-health issue by `ci-health-runs.yml` (#4919), like every periodic gate's.
+#
 # No cron of its own: `due.yml` is its trigger, and a person can start it by hand. `via` says who did
 # (`due` from the lazy trigger) and is echoed into the run name so the trigger is readable later.
 on:
@@ -66,19 +68,3 @@ jobs:
             exit 1
           fi
           echo "All three trees passed the npm audit gate."
-
-  # A failed audit is a finding about the dependencies, not about this workflow: it goes to the one CI-health
-  # issue (D8) so it is seen, since nobody is waiting on a run that nothing gates.
-  report:
-    name: Report a failed audit
-    needs: audit
-    if: needs.audit.result == 'failure'
-    permissions:
-      contents: read
-      issues: write
-    uses: ./.github/workflows/ci-health.yml
-    with:
-      gate: audit
-      state: failing
-      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      note: "The dependency and advisory audit failed (cargo audit, cargo-deny or the npm audit gate): the run linked above says which."

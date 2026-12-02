@@ -1,0 +1,80 @@
+name: CI health (runs)
+
+# #4919 (D8 and D10 of design/tracks/ci-cd-redesign.md): a periodic run that FAILS reports to the CI-health issue,
+# and clears when it passes again. `due.yml` alerts when a scheduled workflow goes missing; this is the other half.
+# The typed-HTML fuzz target failed every day for six days (#4914) and the issue said nothing.
+#
+# It is generic, not a `report` job per workflow: one place for every present and future periodic gate, and it also
+# sees a run that crashed, timed out or never reached its own report job. `scripts/ci/run-report.py` maps the
+# finished run's workflow file to its gate in `.github/gates.toml` (daily or weekly, alerting to ci-health, the only gate
+# of its workflow) and decides failing, passing or nothing. A test pins that the list below is exactly those
+# workflows' names, so a new periodic workflow cannot go unwatched. Workflows that open an issue of their own keep it.
+#
+# Trust. `workflow_run` runs THIS FILE as it stands on the default branch with a write token, for runs that may
+# belong to anything, so (each pinned by a test): the workflow holds no permissions of its own; nothing of the
+# triggering run's ref or head is ever checked out or run (the default branch's scripts only); every
+# `github.event.workflow_run.*` value reaches the script through `env:`, never inside a `run:` block, and is
+# treated as data (the script rebuilds the URL and the note itself); and it acts only on a run of this repository
+# on `main`. Only the call of the sink holds `issues: write`.
+on:
+  workflow_run:
+    workflows:
+      - "Audit"
+      - "CI flaky tests"
+      - "CI sweep"
+      - "CodeQL"
+      - "CodeQL (emitted TypeScript)"
+      - "fuzz"
+      - "Greenfield trend rows"
+      - "Registry canary"
+      - "Scorecard"
+      - "Stamp batch"
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  decide:
+    name: Decide what the run says
+    if: github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read # the sink's comments, to clear only a failure this reporter raised
+    outputs:
+      gate: ${{ steps.decide.outputs.gate }}
+      state: ${{ steps.decide.outputs.state }}
+      url: ${{ steps.decide.outputs.url }}
+      note: ${{ steps.decide.outputs.note }}
+    steps:
+      # The default branch's scripts and gates.toml, never the triggering run's code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_PATH: ${{ github.event.workflow_run.path }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 -I scripts/ci/run-report.py
+
+  report:
+    name: Report to the CI-health issue
+    needs: decide
+    if: needs.decide.outputs.gate != ''
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: ${{ needs.decide.outputs.gate }}
+      state: ${{ needs.decide.outputs.state }}
+      url: ${{ needs.decide.outputs.url }}
+      note: ${{ needs.decide.outputs.note }}

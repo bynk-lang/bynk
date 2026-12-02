@@ -8,9 +8,10 @@
 #
 # Nightly toolchain (libFuzzer instrumentation); seeded from the fixture
 # corpus so runs start deep in the grammar. Crashing inputs are uploaded as
-# artifacts — add each fix's reproducer to the in-tree smoke test
-# (bynk-tests/tests/fuzz_smoke.rs), which runs the same invariants on every
-# ordinary CI pass.
+# artifacts. Add each fix's reproducer to the kept seeds under fuzz/seeds/<target>
+# (for the typed-HTML tokeniser, fuzz/seeds/template); the in-tree test
+# `every_kept_fuzz_reproducer_passes_the_oracle` (#4915) runs every kept seed
+# through the same oracle on every ordinary CI pass.
 name: fuzz
 
 on:
