@@ -113,6 +113,10 @@ registry's reason, naming the dependency: publish the dependency first, then
 the package that needs it. Which dependencies satisfy the rule is the
 registry's policy, not the protocol's.
 
+The rule doesn't check for yanks. A project with no lock entry for the
+dependency never newly chooses a yanked version, so before you publish, check
+that the dependency's range still admits a version that isn't yanked.
+
 ## Publish from CI
 
 The first-party registry, once it is live, will let a GitHub Actions job

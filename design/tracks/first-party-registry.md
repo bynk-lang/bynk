@@ -336,7 +336,7 @@ be ordered earlier there (§13), and adds nothing to that track's scope.
 - **The publication rule** (packaging §6.2, Decision D of #2413). The
   service refuses a package unless each registry dependency resolves on the
   first-party registry: a valid `org/package` name, an organisation that is
-  claimed and not blocked, a package with lines, and some version in the range
+  claimed and not blocked, a package with at least one version, and some version in the range
   that isn't withdrawn (a yanked one still counts). There is no check that an
   organisation is "a first-party organisation". It is the service's policy, not
   the protocol's; `path` and `git` dependencies are refused earlier, by
