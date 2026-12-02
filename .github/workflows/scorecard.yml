@@ -14,7 +14,7 @@ name: Scorecard
 # design/tracks/ci-cd-redesign.md). The checks audit repository settings, workflows and dependency pins,
 # which move far more slowly than `main` does, so a score per commit was 17 runner-hours of the same
 # answer. `due.yml` raises an alert on the CI-health issue if the weekly run goes quiet (the `scorecard`
-# gate in `.github/gates.toml`). A manual dispatch re-scores on demand. `xtask/tests/gates.rs` fails if a
+# gate in `.github/gates.toml`). A manual dispatch re-scores on demand. `xtask/tests/ci_triggers.rs` fails if a
 # `push` or `pull_request` trigger comes back.
 on:
   # Re-score whenever a branch-protection rule changes — Scorecard's headline

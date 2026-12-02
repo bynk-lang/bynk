@@ -16,7 +16,7 @@ name: CodeQL
 # on a pull request's diff (design Q10, accepted). A finding now surfaces within a day on the
 # default branch, and `due.yml` raises an alert on the CI-health issue if the daily run goes quiet
 # (the `codeql` gate in `.github/gates.toml`). Do not add a `push` or `pull_request` trigger
-# back without reading D12; `xtask/tests/gates.rs` fails on one.
+# back without reading D12; `xtask/tests/ci_triggers.rs` fails on one.
 #
 # A manual dispatch runs it on demand. It has no `merge_group` trigger, which is safe precisely
 # because it is not required: do not make it required without adding one.
