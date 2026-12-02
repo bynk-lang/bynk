@@ -185,12 +185,11 @@ pub(super) fn emit_call_wrapper(
 
 /// Events track, slice 0 (spine #936): the compose-surface wrapper for a
 /// `from Events(E)` service's `on event` handler. Reached by
-/// `emit_worker_entry`'s `/_bynk/event/<sname>` route (which the *publisher*
-/// context's fan-out DO calls over this subscriber's Service Binding) — never
+/// the subscriber's event-queue entry (`event_queue_dispatch`) — never
 /// by an HTTP route, so no path/CORS/actor plumbing to mirror from
 /// `emit_call_wrapper`.
 ///
-/// Slice 2: the route above always passes both `payload` and `envelope`
+/// Slice 2: the queue entry always passes both `payload` and `envelope`
 /// uniformly; this wrapper is the one place that knows whether *this*
 /// subscriber's handler actually declared the optional second
 /// `env: EventEnvelope` parameter (`h.params.len() == 2`, already enforced

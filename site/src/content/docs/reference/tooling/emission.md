@@ -279,7 +279,8 @@ context's closure, so the config always matches what the code actually reaches:
   agent (binding name is the class in screaming-snake-case, e.g. `OrderEntity` →
   `ORDER_ENTITY`), plus an `exports` entry declaring each class a SQLite-backed
   Durable Object (`type = "durable-object"`, `storage = "sqlite"`). A context whose
-  handlers emit events gets one more of each, for the `__EventsFanout` class. There
+  handlers emit events gets no extra class: it sends to its subscribers' event queues
+  through producer bindings. There
   is no `[[migrations]]` block: Cloudflare reconciles the declared `exports` against
   the Worker's namespaces on every deploy, so an agent added later is registered too.
 - **`[triggers] crons`** — every `on cron` schedule in the context, aggregated.
@@ -391,7 +392,7 @@ present a live `CallerId`.
 The callee proves that name (#1971). Each pair of contexts that talk, a caller
 and a callee or a publisher and a subscriber, shares a key of its own:
 `BYNK_CALL_TO_<CALLEE>` on the sender, `BYNK_CALL_FROM_<CALLER>` on the
-receiver. `callService` and the events fan-out sign every request with it
+receiver. `callService` and the event queue messages sign every request with it
 (HMAC-SHA256 over the caller, the callee, the path, the contract and wire
 headers, a timestamp and the body). Every Worker refuses a `/_bynk/call/` or
 `/_bynk/event/` request whose signature does not verify under the key it holds

@@ -549,11 +549,10 @@ pub fn emit_worker_compose(
                 // Events track, slice 0 (spine #936): unlike the WS
                 // lifecycle handlers above, an `on event` handler's body
                 // *does* need a compose-surface wrapper — it is reached from
-                // `/_bynk/event/<sname>` (`emit_worker_entry`), the route a
-                // *subscriber* Worker's own fan-out delivery lands on (not
-                // this context's edge traffic, and not HTTP-routable, hence
-                // no route table entry — just a plain wrapper like `on
-                // call`'s).
+                // the subscriber's event-queue entry (`event_queue_dispatch`),
+                // not from this context's edge traffic, and is not
+                // HTTP-routable, hence no route table entry — just a plain
+                // wrapper like `on call`'s.
                 bynk_model::IrHandlerKind::Event => {
                     return_entries.push(emit_event_wrapper(
                         sname,

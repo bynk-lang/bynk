@@ -14,7 +14,6 @@ import {
 } from "../src/traceparent.ts";
 import {
   callService,
-  deliverEvent,
   deserialiseEventEnvelope,
   eventEnvelopeOf,
   signedHeaders,
@@ -120,37 +119,6 @@ test("a malformed traceparent on a verified call is ignored, not refused", async
   });
   assert.equal(await verifyCall(req, CALLEE_ENV, "shop.payment"), "{}");
   assert.equal(admittedTrace(req), undefined);
-});
-
-test("deliverEvent: sends the traceparent of the envelope's trace, which the delivery outside the request has no scope for", async () => {
-  let header: string | null = null;
-  const binding: ServiceBinding = {
-    fetch: async (req) => {
-      header = req.headers.get(W3C_TRACEPARENT_HEADER);
-      return new Response(null, { status: 204 });
-    },
-  };
-  await deliverEvent(binding, "svc", {}, { trace: TRACE }, { BYNK_CALL_TO_SHOP__AUDIT: "k" }, "shop.orders", "shop.audit");
-  assert.match(header ?? "", new RegExp(`^00-${TRACE}-`));
-  header = null;
-  await deliverEvent(binding, "svc", {}, {}, { BYNK_CALL_TO_SHOP__AUDIT: "k" }, "shop.orders", "shop.audit");
-  assert.equal(header, null);
-  await deliverEvent(binding, "svc", {}, { trace: "nope" }, { BYNK_CALL_TO_SHOP__AUDIT: "k" }, "shop.orders", "shop.audit");
-  assert.equal(header, null, "a malformed trace is not sent");
-});
-
-test("deliverEvent: an envelope with no trace sends none, even from inside a trace", async () => {
-  let header: string | null = "unset";
-  const binding: ServiceBinding = {
-    fetch: async (req) => {
-      header = req.headers.get(W3C_TRACEPARENT_HEADER);
-      return new Response(null, { status: 204 });
-    },
-  };
-  await runInTrace(TRACE, () => deliverEvent(binding, "svc", {}, {}, { BYNK_CALL_TO_SHOP__AUDIT: "k" }, "shop.orders", "shop.audit"));
-  assert.equal(header, null, "the delivery reads the envelope, never the request scope");
-  await runInTrace(TRACE, () => deliverEvent(binding, "svc", {}, { trace: "nope" }, { BYNK_CALL_TO_SHOP__AUDIT: "k" }, "shop.orders", "shop.audit"));
-  assert.equal(header, null);
 });
 
 const BASE = { eventId: "e", publisherId: "shop.orders", emittedAt: 1, schemaVersion: 1 };

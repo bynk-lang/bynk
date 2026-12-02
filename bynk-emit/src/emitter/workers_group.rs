@@ -75,8 +75,6 @@ pub struct GroupEntry<'a> {
     pub forwards: &'a [GroupForward],
     /// The container classes of `containers.ts`, exported once for the Worker.
     pub container_classes: &'a [String],
-    /// Whether any member subscribes to events (answers `/_bynk/event/`).
-    pub has_events: bool,
     /// Whether any member hosts a migratable agent (answers `/_bynk/migrate/`).
     pub has_migrate: bool,
     /// Whether this is a `bynk dev` build with agents to inspect (answers
@@ -228,12 +226,6 @@ fn unclaimed(entry: &GroupEntry<'_>) -> TsStmt {
             Some(allow(wf::CALL_METHOD)),
         )],
     ));
-    if entry.has_events {
-        body.push(guard(
-            method_call(ident("path"), "startsWith", vec![str_lit("/_bynk/event/")]),
-            ret(call(ident("__refused"), vec![verify_call()])),
-        ));
-    }
     let caller_gate = |caller: &str, body: &str| {
         guard(
             binary(
@@ -1156,7 +1148,6 @@ mod tests {
             members,
             forwards: &[],
             container_classes: &[],
-            has_events: false,
             has_migrate: false,
             has_inspect: false,
         }
@@ -1296,7 +1287,7 @@ mod tests {
 
     /// The entry binds every name it uses: the member imports, the handler types
     /// and the runtime's `__verifyCall` account for all of them, in every shape of
-    /// group (a lone member, several; fan-out, events, migrate, inspect).
+    /// group (a lone member, several; fan-out, migrate, inspect).
     #[test]
     fn the_entry_binds_every_name_it_uses() {
         let sets = [
@@ -1304,11 +1295,10 @@ mod tests {
             vec![member("app.a"), member("app.b"), member("app.c")],
         ];
         for members in &sets {
-            for bits in 0..8u32 {
+            for bits in 0..4u32 {
                 let mut entry = entry_of(members);
-                entry.has_events = bits & 1 != 0;
-                entry.has_migrate = bits & 2 != 0;
-                entry.has_inspect = bits & 4 != 0;
+                entry.has_migrate = bits & 1 != 0;
+                entry.has_inspect = bits & 2 != 0;
                 let unbound = bynk_ts::unbound_names(&emit_group_entry(&entry));
                 assert!(
                     unbound.is_empty(),

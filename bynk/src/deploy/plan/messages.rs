@@ -173,6 +173,64 @@ pub(crate) fn event_subscribers_not_ready_refusal(
     )
 }
 
+/// #3898 (slice 8): the refusal of a `--context` deploy of a subscriber that a publisher still on the
+/// pre-cut-over fan-out would deliver to over the route the subscriber no longer serves. Pure, so the
+/// wording is goldened.
+pub(crate) fn event_publishers_pre_cutover_refusal(
+    environment: &str,
+    worker: &str,
+    stranded: &[String],
+) -> String {
+    format!(
+        "bynk: error: {} {} last deployed before durable event delivery and still deliver{} to `{}` through the old fan-out, over a route this version no longer serves.\n  Every event {} emit{} to it would be dropped until {} redeployed.\n  Deploy {} first: {}; or the whole project (`{}`). `--force` deploys anyway.\n",
+        stranded
+            .iter()
+            .map(|p| format!("`{}`", deployed_worker_name(environment, p)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        if stranded.len() == 1 { "was" } else { "were" },
+        if stranded.len() == 1 { "s" } else { "" },
+        deployed_worker_name(environment, worker),
+        if stranded.len() == 1 { "it" } else { "they" },
+        if stranded.len() == 1 { "s" } else { "" },
+        if stranded.len() == 1 {
+            "it is"
+        } else {
+            "they are"
+        },
+        if stranded.len() == 1 { "it" } else { "each" },
+        stranded
+            .iter()
+            .map(|p| format!("`{} --context {p}`", deploy_command(environment)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        deploy_command(environment)
+    )
+}
+
+/// The note `--force` leaves when it deploys over [`event_publishers_pre_cutover_refusal`].
+pub(crate) fn event_publishers_pre_cutover_forced_note(
+    environment: &str,
+    worker: &str,
+    stranded: &[String],
+) -> String {
+    format!(
+        "bynk: note: deploying `{}` while {} still deliver{} through the old fan-out: their events to it are dropped until {} redeployed.\n",
+        deployed_worker_name(environment, worker),
+        stranded
+            .iter()
+            .map(|p| format!("`{}`", deployed_worker_name(environment, p)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        if stranded.len() == 1 { "s" } else { "" },
+        if stranded.len() == 1 {
+            "it is"
+        } else {
+            "they are"
+        },
+    )
+}
+
 /// #3898 (D6, slice 6): the warning of a `--context` deploy of a subscriber whose pattern or
 /// `via schema` guard differs from the one its publishers were compiled with. Pure, so the
 /// wording is goldened.

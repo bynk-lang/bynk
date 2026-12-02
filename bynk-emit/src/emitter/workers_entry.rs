@@ -26,7 +26,6 @@ mod admin;
 mod call;
 mod email;
 mod event_queue;
-mod events;
 mod field_specs;
 mod http;
 mod http_policy;
@@ -41,7 +40,6 @@ mod wire;
 pub(crate) use admin::INSPECT_PREFIX;
 use admin::{admin_routes, inspect_registry_export};
 use call::{FOREIGN_CALLERS, call_dispatch};
-use events::events_delivery_route;
 pub(crate) use field_specs::{
     cookies_record_names, enum_wire_names, query_leaf_kind, record_field_specs,
 };
@@ -540,14 +538,6 @@ pub fn emit_worker_entry(
     // 1.5. WebSocket upgrade dispatch: see `ws_upgrade_dispatch`.
     if !ws_open_routes.is_empty() {
         try_body.push(ws_upgrade_dispatch(&ws_open_routes, table, context));
-        try_body.push(TsStmt::blank(None));
-    }
-
-    // 1.6. Events dispatch: see `events_delivery_route`.
-    if let Some(events) =
-        events_delivery_route(context, member_mode, table, &service_names, &runtime_use)
-    {
-        try_body.push(events);
         try_body.push(TsStmt::blank(None));
     }
 

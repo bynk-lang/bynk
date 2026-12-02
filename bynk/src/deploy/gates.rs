@@ -134,6 +134,29 @@ pub(crate) fn stale_event_guards(
     stale
 }
 
+/// #3898 (slice 8, D8): the publishers outside this run that send events to `worker`'s queue but
+/// were last pushed before the cut-over: they still deliver through the fan-out to the subscriber's
+/// `/_bynk/event/` route, which a current subscriber no longer serves, so deploying `worker` alone
+/// would drop every event they emit until they are redeployed.
+pub(crate) fn stranded_event_publishers(
+    worker: &str,
+    selected: &[String],
+    resources: &BTreeMap<String, Resources>,
+    lock: &DeployLock,
+    environment: &str,
+) -> Vec<String> {
+    let mut stranded: Vec<String> = resources
+        .iter()
+        .filter(|(publisher, _)| publisher.as_str() != worker && !selected.contains(publisher))
+        .filter(|(_, r)| r.event_sends.iter().any(|send| send.subscriber == worker))
+        .filter(|(publisher, _)| lock.is_deployed(environment, publisher))
+        .filter(|(publisher, _)| !lock.sent_events_by_queue(environment, publisher))
+        .map(|(publisher, _)| publisher.clone())
+        .collect();
+    stranded.sort();
+    stranded
+}
+
 /// (D4) `--context` does not deploy a dependency closure. A binding to a
 /// Worker that has never been pushed fails at upload, so say which one
 /// rather than letting Cloudflare's own error carry it. Then the contract
@@ -195,6 +218,32 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
                 ));
             }
             colour::eprint(&event_subscribers_forced_note(env, worker, &unready));
+        }
+
+        // #3898 (slice 8, D8): a subscriber no longer serves the legacy event route, so a publisher
+        // still on the fan-out would drop its events to it.
+        let stranded = stranded_event_publishers(worker, selected, resources, lock, env);
+        if !stranded.is_empty() {
+            if !opts.force {
+                return Err(Stop::printed(
+                    code::EVENT_PUBLISHER_PRE_CUTOVER,
+                    &event_publishers_pre_cutover_refusal(env, worker, &stranded),
+                    &[
+                        ("worker", deployed_worker_name(env, worker).into()),
+                        (
+                            "publishers",
+                            stranded
+                                .iter()
+                                .map(|a| deployed_worker_name(env, a))
+                                .collect::<Vec<_>>()
+                                .into(),
+                        ),
+                    ],
+                ));
+            }
+            colour::eprint(&event_publishers_pre_cutover_forced_note(
+                env, worker, &stranded,
+            ));
         }
 
         // #3898 (D6): a subscriber deployed alone with a pattern its publishers were not compiled

@@ -877,6 +877,16 @@ impl DeployLock {
             .is_some_and(|queues| queues.contains(queue))
     }
 
+    /// #3898 (slice 8): whether `worker`'s last successful push in `environment` sent events by
+    /// queue, that is, recorded a routing table. A deployed publisher with no such record was
+    /// last pushed by a build that delivered through the fan-out Durable Object (before the
+    /// cut-over, v0.884), over a route the subscribers no longer serve.
+    pub(crate) fn sent_events_by_queue(&self, environment: &str, worker: &str) -> bool {
+        self.environments
+            .get(environment)
+            .is_some_and(|env| env.event_routes.contains_key(worker))
+    }
+
     /// #3898 (D6): the guard `worker`'s last successful push in `environment` was compiled to
     /// evaluate for the event queue `queue`: `None` when it has no record of that queue, and
     /// `Some(None)` when it sends there unfiltered.

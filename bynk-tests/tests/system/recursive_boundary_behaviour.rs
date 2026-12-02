@@ -8,9 +8,10 @@
 //! - `2704_recursive_event_payload`: a `/_bynk/call/` argument nested 257 levels
 //!   deep is a `400` `StructuralMismatch`, and one at the bound is answered. An
 //!   event payload carrying a recursive field is decoded by the *subscriber's*
-//!   `/_bynk/event/` route, which refuses one past the bound the same way and
-//!   accepts one at it, and a payload far deeper than the host's stack allows
-//!   is refused rather than faulting. The compile also asserts the subscribing
+//!   payload decoder, the one its event-queue entry hands to the runtime
+//!   (`handlers.__deserialise_Planted`), which refuses one past the bound the
+//!   same way and accepts one at it, and a payload far deeper than the host's
+//!   stack allows is refused rather than faulting. The compile also asserts the subscribing
 //!   context's listener is emitted, since the issue recorded that the fixture
 //!   harness had not emitted it.
 //! - `2704_recursive_cycle_across_files`: type cycles that cross two files of a
@@ -218,7 +219,7 @@ fn bound() -> String {
 }
 
 const EVENT_DRIVER_TS: &str = r#"import provider from "./workers/rec-provider/index.js";
-import listener from "./workers/rec-listener/index.js";
+import * as listener from "./workers/rec-listener/handlers.js";
 import { EDGE_TO_PREFIX, signedHeaders } from "./__bynk_runtime/boundary.js";
 
 const BOUND = __BOUND__;
@@ -230,7 +231,6 @@ function assert(cond: boolean, msg: string): void {
 
 const KEY = "edge-key";
 const providerEnv: any = { BYNK_CALL_FROM_DRIVER: KEY };
-const listenerEnv: any = { BYNK_CALL_FROM_REC__PROVIDER: KEY };
 
 // The JSON text of a `Tree` `levels` values deep, built without recursion: a
 // left spine of `Node`s ending in a `Leaf`.
@@ -263,17 +263,10 @@ async function call(args: string): Promise<Response> {
   );
 }
 
-async function deliver(payload: string): Promise<Response> {
-  const body = `{"payload":{"tree":${payload}},"envelope":{"eventId":"e1","publisherId":"rec.provider","emittedAt":1700000000000,"schemaVersion":1}}`;
-  const signed = await signedHeaders({ [EDGE_TO_PREFIX + "REC__LISTENER"]: KEY }, "rec.provider", "rec.listener", "/_bynk/event/OnPlanted", "", "1", body, "test");
-  return listener.fetch(
-    new Request("http://internal/_bynk/event/OnPlanted", {
-      method: "POST",
-      headers: { "content-type": "application/json", ...signed },
-      body,
-    }),
-    listenerEnv,
-  );
+// The subscriber's own decoder of an event payload: what its event-queue entry passes to the runtime, which
+// dead-letters a message the decoder refuses (the legacy `/_bynk/event/` route that once answered 400 is gone).
+function decode(payload: string): { tag: string; error?: any } {
+  return (listener as any).__deserialise_Planted(JSON.parse(`{"tree":${payload}}`), "$.payload") as { tag: string; error?: any };
 }
 
 async function expectDepthError(r: Response, path: string, what: string): Promise<void> {
@@ -285,6 +278,14 @@ async function expectDepthError(r: Response, path: string, what: string): Promis
   assert(err.expected === `a value nested at most ${BOUND} levels deep`, `${what} names the bound: ${text.slice(0, 300)}`);
 }
 
+function expectDepthRefusal(r: { tag: string; error?: any }, path: string, what: string): void {
+  assert(r.tag === "Err", `${what} is refused`);
+  const err = r.error as { kind?: string; path?: string; expected?: string };
+  assert(err.kind === "StructuralMismatch", `${what} is a StructuralMismatch: ${JSON.stringify(err).slice(0, 300)}`);
+  assert(err.path === path, `${what} is refused at the level that crosses the bound: ${JSON.stringify(err).slice(0, 300)}`);
+  assert(err.expected === `a value nested at most ${BOUND} levels deep`, `${what} names the bound: ${JSON.stringify(err).slice(0, 300)}`);
+}
+
 async function main(): Promise<void> {
   // /_bynk/call/: the argument and the result.
   const ok = await call(tree(BOUND));
@@ -294,11 +295,10 @@ async function main(): Promise<void> {
   // Deep enough to overflow the decoder's stack before #2656.
   await expectDepthError(await call(tree(5000)), "$" + DEEP_PATH, "a call argument far past the bound");
 
-  // /_bynk/event/: the subscriber's own decoder of the payload.
-  const delivered = await deliver(tree(BOUND));
-  assert(delivered.status === 204, `an event payload at the bound is delivered, got ${delivered.status}`);
-  await expectDepthError(await deliver(tree(BOUND + 1)), "$.payload.tree" + DEEP_PATH, "an event payload one past the bound");
-  await expectDepthError(await deliver(tree(5000)), "$.payload.tree" + DEEP_PATH, "an event payload far past the bound");
+  // The subscriber's own decoder of the payload (its event-queue entry hands it to the runtime).
+  assert(decode(tree(BOUND)).tag === "Ok", "an event payload at the bound is decoded");
+  expectDepthRefusal(decode(tree(BOUND + 1)), "$.payload.tree" + DEEP_PATH, "an event payload one past the bound");
+  expectDepthRefusal(decode(tree(5000)), "$.payload.tree" + DEEP_PATH, "an event payload far past the bound");
 
   console.log("ALL OK");
 }
@@ -323,7 +323,8 @@ fn call_arguments_and_event_payloads_nested_past_the_bound_are_a_400() {
     // either path shows.
     let entry = c.doc("workers/rec-listener/index.ts");
     assert!(
-        entry.contains("case \"OnPlanted\"") && entry.contains("handlers.__deserialise_Planted("),
+        entry.contains("__bynkEventQueueDeliver")
+            && entry.contains("handlers.__deserialise_Planted("),
         "the subscribing context must emit its listener and payload decoder:\n{entry}"
     );
     assert!(

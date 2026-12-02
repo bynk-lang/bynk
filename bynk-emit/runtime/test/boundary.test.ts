@@ -12,7 +12,6 @@ import {
   FAULT_HEADER,
   checkStoredLayout,
   checkStoredSchemaVersion,
-  deliverEvent,
   deserialiseEventEnvelope,
   edgeSuffix,
   migrationFailed,
@@ -711,18 +710,6 @@ test("callService: refuses to send without the edge's key, naming it", async () 
     /BYNK_CALL_TO_SHOP__PAYMENT is not set/,
   );
   assert.equal(sent, false);
-});
-
-test("deliverEvent: signs the delivery for the subscriber, as the publisher", async () => {
-  let verified: string | Response | undefined;
-  const binding: ServiceBinding = {
-    fetch: async (req) => {
-      verified = await verifyCall(req, { BYNK_CALL_FROM_SHOP__ORDERS: "s3cret" }, "shop.audit");
-      return new Response(null, { status: 204 });
-    },
-  };
-  await deliverEvent(binding, "svc", { n: 1 }, {}, { BYNK_CALL_TO_SHOP__AUDIT: "s3cret" }, "shop.orders", "shop.audit");
-  assert.equal(verified, JSON.stringify({ payload: { n: 1 }, envelope: {} }));
 });
 
 // I3 (#1971): foreign callers, checked under their own declared secret.

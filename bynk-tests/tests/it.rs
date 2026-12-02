@@ -409,12 +409,12 @@ mod system {
     mod eval_behaviour;
     #[path = "events_behaviour.rs"]
     mod events_behaviour;
-    #[path = "events_boundary_workerd.rs"]
-    mod events_boundary_workerd;
     #[path = "events_envelope_behaviour.rs"]
     mod events_envelope_behaviour;
     #[path = "events_pattern_behaviour.rs"]
     mod events_pattern_behaviour;
+    #[path = "events_payload_decoder_behaviour.rs"]
+    mod events_payload_decoder_behaviour;
     #[path = "events_schema_dispatch_behaviour.rs"]
     mod events_schema_dispatch_behaviour;
     #[path = "events_schema_version_behaviour.rs"]

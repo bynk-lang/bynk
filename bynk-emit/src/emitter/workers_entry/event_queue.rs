@@ -6,8 +6,8 @@
 //! decoded (D2), claims its `eventId` for the subscriber (D11), and acknowledges, retries or
 //! dead-letters it (D5, D9). What the entry knows at compile time it passes in: the subscriber's
 //! qualified name, the event, its owner, the dead-letter producer binding, the payload's
-//! deserialiser and the compose surface's subscriber method, the one the legacy `/_bynk/event/`
-//! route calls too.
+//! deserialiser and the compose surface's subscriber method. (The legacy `/_bynk/event/` route that
+//! once called the same method is gone: #3898 slice 8.)
 
 use super::wire::deserialise_call;
 use crate::emitter::RuntimeUse;

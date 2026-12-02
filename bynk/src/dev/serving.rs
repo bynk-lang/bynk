@@ -128,9 +128,9 @@ fn port_is_in_use(port: u16) -> bool {
 ///
 /// I2 (#1971): and the local key for each edge the Worker is on (`edge_keys`,
 /// its [`crate::deploy::local_edge_keys`]), as `--var`s rather than a file:
-/// every internal request (`/_bynk/call/`, `/_bynk/event/`) is signed under
-/// its edge's key, and a lone context still delivers its own events to
-/// itself. The fixed [`bynk_emit::LOCAL_CALL_KEY`], so two `bynk dev
+/// every internal request (`/_bynk/call/`) is signed under
+/// its edge's key, and the queue messages of a context's events are signed
+/// under the key of the edge to the subscriber, a lone context's own included. The fixed [`bynk_emit::LOCAL_CALL_KEY`], so two `bynk dev
 /// --context` sessions run side by side admit each other's calls.
 /// The keys `bynk dev` gives each Worker through `--var`: the local edge keys (I2, #1971), and
 /// (#3386) a local signing key for each `SignedCookie` binding: derived from the binding's name,
