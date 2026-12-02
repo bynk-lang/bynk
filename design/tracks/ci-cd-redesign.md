@@ -1,9 +1,10 @@
 # CI/CD redesign: one release action, a Linux-first merge path, and no dependence on GitHub's cron
 
-- **Status:** Settling. The directions in §2 are the maintainer's, given on 2 December 2026 after
-  reading the audit. Everything below them (the mechanisms, the slice order, the numbers) is for
-  review, and §10 lists the questions that still need the maintainer. Spine: not yet opened (lanes
-  do not open issues; the coordinator opens it, and this doc then cites it).
+- **Status:** Settled (2 December 2026). The maintainer gave the directions in §2 and, the same
+  day, answered every question in §10: they agree with each leaning, and for Q5 the maintainer owns
+  all the gates for now. Spine: not yet opened (lanes do not open issues; the coordinator opens it
+  when this merges, with one sub-issue per slice from §9's index). Some mechanisms still need a
+  live check on GitHub (§10, after the table); the slices that depend on one say so.
 - **Evidence:** [`../reviews/2026-12-01-ci-cd-audit.md`](../reviews/2026-12-01-ci-cd-audit.md). A
   reference of the form "audit §4.3" is to that document. Its measurements cover 10 November to 1
   December 2026 and are not repeated here beyond what a decision rests on.
@@ -13,7 +14,7 @@
   in `release.yml`'s header and `design/README.md`'s "Versioning & release" (a hand-cut page and a
   hand-pushed tag).
 - **Posture:** Feature track per [ADR 0076](../decisions/0076-feature-track-posture.md). It
-  qualifies on two axes: it spans many increments (§9), and its shape is not yet settled (§10).
+  qualifies on two axes: it spans many increments (§9), and its shape was not settled until §10 closed.
   It is also a security boundary in one place: the release run gains the right to push a commit
   and a tag to `main` (§3.1).
 - **Not a build authorisation.** Merging this doc settles direction. Each slice in §9 is cut as an
@@ -443,7 +444,7 @@ gate is declared in one file, `.github/gates.toml`:
 
 ```toml
 [gate."codeql"]
-owner = "@maintainer-handle"          # a person or team that acts on it
+owner = "maintainer"                    # a person or team that acts on it
 cadence = "daily"                      # per-merge | daily | weekly | on-dispatch
 blocking = false                       # only `ci-green` is required
 alerts = "ci-health"                   # the one tracking issue
@@ -456,8 +457,9 @@ tracking issue ("CI health"), edited in place by a bot (one comment per gate, up
 run, closed items struck through), assigned to the gate's owner; the issue is where a failure is
 noticed. The required check's own failure is the pull request's red status, as now.
 
-**Answers audit §6 Q3.** Required: `CI green`. Owners: declared in `gates.toml`, reviewed with
-the file (the names are for the maintainer; §10 Q5). Every red non-required gate has an owner and
+**Answers audit §6 Q3.** Required: `CI green`. Owners: declared in `gates.toml` and reviewed with
+the file. At settling the maintainer owns every gate (§10 Q5); S0.2 writes the real handle, and
+handing a gate to someone else is an edit to that file. Every red non-required gate has an owner and
 one place to be seen.
 
 **Alternatives rejected.** Making more checks required (more things that can wedge the queue; the
@@ -639,6 +641,50 @@ Ordered. Every slice is small, mergeable on its own, and leaves CI and the relea
 removes the old mechanism until its replacement has run beside it. Where a slice changes a
 workflow that another lane has unmerged, it says so.
 
+### 9.0 Slice index and start order
+
+One line and one acceptance criterion for each slice, in the order I would start them, for cutting
+into per-slice issues. "Wave" is the start order: a slice starts once the slices it depends on have
+merged. **Release in flight:** slices that touch `release.yml`, the stamp (`stamp-batch.yml`,
+`stamp.yml`) or the release plan wait until no release is in flight (at settling, v0.884.8 was not
+yet tagged; another lane also holds an unmerged `release.yml` test-job change that S5.3 follows).
+The "Before the tag" column says which slices may begin at once.
+
+| Wave | Slice | Title | Acceptance criterion | Before the tag? |
+|---|---|---|---|---|
+| 1 | S0.1 | Collect CI metrics | An orphan `ci-metrics` branch gets one file per completed `CI` run, and the last 20 runs' rows match the audit's figures | Yes |
+| 1 | S0.2 | Gate registry and the CI-health issue | `cargo xtask gates --check` fails on an unmapped job; every gate has the maintainer as owner; one issue is edited in place | Yes |
+| 1 | S0.5 | Report `FLAKY` counts | A step records the retried-test count per run, equal to `grep FLAKY` on three sampled runs | Yes |
+| 1 | S1.1 | Deduplicate the goldens' shared support files | Every fixture passes against the shared tree plus its `.shared` manifest; a support-file change is one blessed diff; a fixture that stops emitting a listed file fails | Yes |
+| 1 | S2.1 | Measure the OS tier | The OS-sensitive test count and the Windows compile of the candidate crates alone are recorded in §8 | Yes |
+| 1 | S2.6 | Cross-target `cargo check` on Linux | The job fails on a deliberate `cfg(windows)` or Apple-only break and replaces `apple-cross-build` | Yes |
+| 1 | S3.3 | Sweep on event and a `/ci` command | A pull request whose event was dropped (a stale head) is found within one merge; `/ci` re-triggers it | Yes |
+| 1 | S3.4 | CodeQL daily, Scorecard weekly, retire `macos-tsc`, one docs deploy | The per-commit runs stop; the daily and weekly runs appear; a paused one alerts; a merge produces one docs deploy | Yes |
+| 2 | S0.3 | `due.yml`: lazy trigger and dead-man's switch | A quiet sweep or stamp batch raises an alert on its first run, and `due.yml` runs when the suite is red or cancelled | Yes |
+| 2 | S1.3 | Queue-branch experiment | Whether a workflow can push to a merge-queue branch is recorded in §10 and D7.3's form is chosen | Yes |
+| 2 | S2.2 | OS-tier convention, profile and `tier-probe` assertion | `ci-os-tier` selects the seed tests, `tier-probe` asserts the OS tier is a subset of the normal tiers, and the total test count is unchanged | Yes |
+| 2 | S3.1 | `Suite record (full)` check run | Each merged commit's post-merge run ends with a record created by the `github-actions` app that agrees with its jobs | Yes |
+| 3 | S2.3 | OS tier beside the full suite on ready pull requests | Two weeks of comparisons are recorded and every pull request the full suite failed and the OS tier passed has a fix or a new test | Yes |
+| 3 | S2.4 | `os-probe` and the baseline registry | A new OS-touching file without an entry fails in the Linux job; every `covers` resolves; the `triage` count only falls | Yes |
+| 3 | S3.2 | The nightly's content onto the lazy trigger | Audit, canary, fuzz and trends run from `due.yml` on merges for two weeks with the crons still in place | Yes |
+| 4 | S2.5 | Switch the pull request OS legs to the OS tier | Ready-stage Windows and macOS legs run only the OS tier, the post-merge full suite passes, and a revert has been rehearsed once | Yes (gated by S2.3 and S3.1) |
+| 5 | S0.4 | One `xtask release` command; sidebar and routes (#4805) | A dry run writes the page, the sidebar and the published route, and `verify` checks all three | **No** (`release.yml`) |
+| 5 | S5.1 | Release dry run | On a throwaway branch it produces the diff a hand release produces, refuses a diff outside the allowlist and runs the generated-content checks | **No** |
+| 5 | S4.1 | `xtask sync` for the Wrangler pin | A simulated Dependabot bump passes with no hand step and the workflows read the manifest | **No** (workflow pre-warm lines, `release.yml`) |
+| 6 | S1.2 | Move the generated-content checks to the release run | They no longer run on pull request, queue or post-merge, and the release dry run fails on a stale generated file | **No** |
+| 6 | S4.2 | `tools.toml` for the other pins | Bumping one tool changes one file | **No** (`with:` blocks in `release.yml`) |
+| 6 | S4.3 | Dev Container feature generated by `sync` | The feature script and its version move together with the pin | **No** |
+| 6 | S5.2 | Atomic push and tag (behind `dry_run: false`) | An `-rc` release end to end; a `main` move mid-run aborts before any publish; `main` and the tag go in one atomic push | **No** |
+| 7 | S5.3 | Replace `plan` and `test` with the suite record | A release with a record runs no tests; one without waits (bounded) then proceeds or fails; no test job runs at release | **No** |
+| 7 | S5.4 | Resumable release steps | A release with a failed leg completes via "Re-run failed jobs", and a second dispatch of the same version is a reported no-op | **No** |
+| 8 | S3.5 | Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
+| 8 | S5.5 | Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
+
+Wave 1 slices share no dependency and may run in parallel lanes; the first to start should be S1.1
+(it removes the largest cause of queue failure) and S0.1 (it measures whether it did).
+
+The detail of each slice follows, by phase.
+
 **Phase 0: measure, and fix what is cheap and independent.**
 
 | # | Slice | Depends on | Risk | Verified by |
@@ -654,7 +700,7 @@ workflow that another lane has unmerged, it says so.
 | # | Slice | Depends on | Risk | Verified by |
 |---|---|---|---|---|
 | S1.1 | Deduplicate the goldens' shared support files (D7.1): the shared snapshot tree, the harness overlay, a migration that removes the duplicates, and `BYNK_BLESS` writing the shared tree once | none | Medium: it changes the fixture layout of 289 directories | Every fixture still passes; a blessed change to a support file is one diff; two pull requests (one changing a support file, one adding a fixture) queue together and pass. The queue-ejection metric (S0.1) falls |
-| S1.2 | Derive the tables and ledgers (D7.2): move `greenfield_status_table_is_current` and the generated-page checks to the release run; keep the growth probes | S0.4 | Medium: it changes what a pull request can break | The remaining checks catch a deliberate regression in a test pull request; the audit's 7 table failures per 34 do not recur |
+| S1.2 | Derive the tables and ledgers (D7.2): move `greenfield_status_table_is_current`, the generated-page and the editor-contract checks from the pull request, queue and post-merge gates to the release run (D1 step 3); keep the growth probes | S0.4, S5.1 (the checks need a release run to move to; the dry run is enough) | Medium: it changes what a pull request can break | The remaining checks catch a deliberate regression in a test pull request; the audit's 7 table failures per 34 do not recur |
 | S1.3 | The queue-branch experiment and, from its result, D7.3's form | S1.1 | Low | The experiment's result recorded in this doc's §10 Q4 |
 
 **Phase 2: the OS tier.**
@@ -676,7 +722,7 @@ workflow that another lane has unmerged, it says so.
 | S3.2 | Move the nightly's content (D6): the `audit` job and the periodic workflows onto the lazy trigger; keep the cron as a second trigger until the lazy one has run for two weeks | S0.3, S3.1 | Low | Each periodic workflow's run times show it ran on merges; the dead-man's switch is quiet |
 | S3.3 | `ci-sweep` becomes sweep-on-event, with the `/ci` command (D9) | S0.3 | Low | A pull request whose `pull_request` event is dropped (simulated by a stale head) is found within a merge |
 | S3.4 | CodeQL and Scorecard cadence (D12); retire `macos-tsc.yml` (E2); one docs deploy trigger (D13a) | S0.3 | Low | The per-commit runs stop; the daily and weekly runs appear; the alert fires if one is paused |
-| S3.5 | Remove the nightly and sweep crons (the stamp batch's schedule stays until S5.5) | S3.2 to S3.4 | Low | Two weeks with none, and the dead-man's switch quiet |
+| S3.5 | Remove the nightly and sweep crons (the stamp batch's schedule stays until S5.5) | S3.2 to S3.4, and S5.3 (the release plan reads the nightly until the suite record replaces it) | Low | Two weeks with none, and the dead-man's switch quiet |
 
 **Phase 4: one source for each shared fact.**
 
@@ -697,30 +743,36 @@ workflow that another lane has unmerged, it says so.
 | S5.5 | Retire `stamp-batch.yml` (with its schedule) and `stamp.yml`; stamping only in the release (D9) | S5.2 to S5.4 used for at least two releases | Medium: pending files accumulate between releases | Two releases stamped by the run alone; the ledgers agree with the old process on a replay |
 
 **Order and parallelism.** Phase 0 first, because it gives the numbers every later slice is judged by
-and an alert for what is silent today. Phase 1 then removes the largest single cause of queue
-failure without waiting for anything else. Phases 2, 3 and 4 are independent of each other and can
-run in parallel lanes (S2.5 waits for S3.1). Phase 5 is last because it carries the only high-risk
-slice, and by then the record (S3.1), the generated page (S0.4) and the sync (Phase 4) exist.
+and an alert for what is silent today. S1.1 (the golden dedupe) removes the largest single cause of
+queue failure without waiting for anything else; S1.2 (generated-content checks to the release run)
+cannot land before a release run exists, so it follows S5.1. Phases 2, 3 and 4 are otherwise
+independent and can run in parallel lanes (S2.5 waits for S2.3 and S3.1). Phase 5 carries the only
+high-risk slice (S5.2), and by then the record (S3.1), the generated page (S0.4) and the sync
+(S4.1) exist. S3.5 and S5.5, the two slices that remove a cron, come last: the nightly is read by
+the release plan until S5.3, and the stamp batch is what stamps until S5.5.
 
 ---
 
-## 10. Open questions for the maintainer
+## 10. Questions for the maintainer, and what was decided
 
-| # | Question | Why it matters | My lean |
-|---|---|---|---|
-| Q1 | Is a direct push to `main` by the release run, through the ruleset bypass the stamp App already holds, acceptable for a commit the allowlist proves is stamp-class only? | D1; the alternative is a release pull request and its 33 to 98 minute wait | Yes, with the allowlist, the fast-forward guard and a dry-run period |
-| Q2 | When the post-merge full suite fails on an OS the OS tier missed, what happens: block the queue, revert, or fix forward with an alert to the gate's owner? | D6, S2.5; a break can reach `main` for about 25 minutes | Fix forward with the owner alerted, a block only for a failure the release depends on (the release dispatch refuses without the record) |
-| Q3 | Does the macOS leg run on pull requests at all (OS tier), or only post-merge? | The audit found macOS runner concurrency "materially tighter", and `MACOS_ON_PRS` is the existing switch | OS tier on Windows in pull requests, macOS post-merge until S2.3's comparison says macOS-only gaps exist |
-| Q4 | Can a workflow push a commit to a merge-queue branch? | D7.3 chooses between blessing in the queue and a one-click patch; S1.3 runs the experiment, but you may know | Assume not and build the patch form |
-| Q5 | Who owns each gate (D8)? | The owner field is blank until you fill it | |
-| Q6 | Who may dispatch a release, and should it use a protected Environment? | `release.yml` records that the trusted publishers on crates.io and npm are registered with "no environment"; adding one means re-registering them | Maintainers only; an Environment is a separate decision (the notes in `release.yml`) |
-| Q7 | Should the deferred `v*` tag ruleset land with S5.2? | Tags are not covered by the `main` ruleset today; a dispatched release that pushes a tag is the natural point | Yes: restrict tag creation to the maintainer and the release App |
-| Q8 | Must `Suite record (full)` exist before a release can be dispatched, or only be checked by the run (which pins the newest recorded commit and waits, bounded, for an in-flight one)? | D1 step 1, D2; the first refuses early, the second absorbs the usual 25-minute gap after a merge | Checked by the run |
-| Q9 | Is an external trigger (a Cloudflare Worker cron or a GitHub App heartbeat) acceptable as the upgrade if the lazy trigger proves too coarse? | D9; it adds a second system holding a credential that can start workflows | Not now; revisit if the lazy trigger's period is missed |
-| Q10 | Is losing per-pull-request CodeQL annotations acceptable? | D12 | Yes, none is required; CodeQL's default setup is the fallback if wanted |
-| Q11 | Does `cargo check --target aarch64-apple-darwin` and `--target x86_64-pc-windows-msvc` work on Linux for the workspace (build scripts, `cc` crates)? | E6; a failure means the job stays | Try in S2.6 |
-| Q12 | Release cadence: on demand only, or also automatically after N merged increments? | D1 is on demand; an automatic release is a trigger problem (D9) | On demand |
-| Q13 | Is the golden layout change (D7.1) acceptable for review? | A fixture's directory no longer shows its full expected output | Yes: the shared snapshot is reviewed once and a fixture shows only what is its own |
+| # | Question | Why it matters | My lean | Decided (2 December 2026) |
+|---|---|---|---|---|
+| Q1 | Is a direct push to `main` by the release run, through the ruleset bypass the stamp App already holds, acceptable for a commit the allowlist proves is stamp-class only? | D1; the alternative is a release pull request and its 33 to 98 minute wait | Yes, with the allowlist, the fast-forward guard and a dry-run period | Agreed as leaned |
+| Q2 | When the post-merge full suite fails on an OS the OS tier missed, what happens: block the queue, revert, or fix forward with an alert to the gate's owner? | D6, S2.5; a break can reach `main` for about 25 minutes | Fix forward with the owner alerted, a block only for a failure the release depends on (the release dispatch refuses without the record) | Agreed as leaned |
+| Q3 | Does the macOS leg run on pull requests at all (OS tier), or only post-merge? | The audit found macOS runner concurrency "materially tighter", and `MACOS_ON_PRS` is the existing switch | OS tier on Windows in pull requests, macOS post-merge until S2.3's comparison says macOS-only gaps exist | Agreed as leaned |
+| Q4 | Can a workflow push a commit to a merge-queue branch? | D7.3 chooses between blessing in the queue and a one-click patch; S1.3 runs the experiment, but you may know | Assume not and build the patch form | Agreed as leaned |
+| Q5 | Who owns each gate (D8)? | The owner field is blank until you fill it | | The maintainer owns all gates for now |
+| Q6 | Who may dispatch a release, and should it use a protected Environment? | `release.yml` records that the trusted publishers on crates.io and npm are registered with "no environment"; adding one means re-registering them | Maintainers only; an Environment is a separate decision (the notes in `release.yml`) | Agreed as leaned |
+| Q7 | Should the deferred `v*` tag ruleset land with S5.2? | Tags are not covered by the `main` ruleset today; a dispatched release that pushes a tag is the natural point | Yes: restrict tag creation to the maintainer and the release App | Agreed as leaned |
+| Q8 | Must `Suite record (full)` exist before a release can be dispatched, or only be checked by the run (which pins the newest recorded commit and waits, bounded, for an in-flight one)? | D1 step 1, D2; the first refuses early, the second absorbs the usual 25-minute gap after a merge | Checked by the run | Agreed as leaned |
+| Q9 | Is an external trigger (a Cloudflare Worker cron or a GitHub App heartbeat) acceptable as the upgrade if the lazy trigger proves too coarse? | D9; it adds a second system holding a credential that can start workflows | Not now; revisit if the lazy trigger's period is missed | Agreed as leaned |
+| Q10 | Is losing per-pull-request CodeQL annotations acceptable? | D12 | Yes, none is required; CodeQL's default setup is the fallback if wanted | Agreed as leaned |
+| Q11 | Does `cargo check --target aarch64-apple-darwin` and `--target x86_64-pc-windows-msvc` work on Linux for the workspace (build scripts, `cc` crates)? | E6; a failure means the job stays | Try in S2.6 | Agreed as leaned |
+| Q12 | Release cadence: on demand only, or also automatically after N merged increments? | D1 is on demand; an automatic release is a trigger problem (D9) | On demand | Agreed as leaned |
+| Q13 | Is the golden layout change (D7.1) acceptable for review? | A fixture's directory no longer shows its full expected output | Yes: the shared snapshot is reviewed once and a fixture shows only what is its own | Agreed as leaned |
+
+All thirteen were answered on 2 December 2026 as the last column records. What remains open is
+factual, not a decision:
 
 **Live checks the design needs on GitHub (none done here):** that the stamp App's bypass covers a
 tag and a `main` push from a `workflow_dispatch` run; that `git push` of a fast-forward under that
