@@ -104,20 +104,47 @@ same version is refused.
 
 A registry can require that everything a package depends on can be resolved
 on that same registry, so a dependency can never be redirected to a stranger's
-package of the same name. The first-party registry will apply such a rule. A
-refusal is `bynk.registry.publish_refused`, with the registry's reason: publish
-the dependency first, then the package that needs it. Which dependencies
-satisfy the rule is the registry's policy, not the protocol's.
+package of the same name. The first-party registry will apply such a rule: each
+registry dependency must have a valid `org/package` name, in an organisation
+that is claimed and not blocked, and the package must have at least one
+version in the dependency's range that is not withdrawn. A yanked version
+still counts. A refusal is `bynk.registry.publish_refused`, with the
+registry's reason, naming the dependency: publish the dependency first, then
+the package that needs it. Which dependencies satisfy the rule is the
+registry's policy, not the protocol's.
 
 ## Publish from CI
 
-The first-party registry, once it is live, can exchange a CI job's identity
-token (for example, GitHub Actions') for a short-lived publish token, bound to
-the repository and workflow the organisation's owner configured, so no
-long-lived secret sits in CI. This guide doesn't cover setting that up yet:
-follow the registry service's own documentation. Until then, mint a token with
-`bynk org token mint` and store it as a CI secret, in
-`BYNK_REGISTRY_<NAME>_TOKEN`, which overrides any saved token.
+The first-party registry, once it is live, will let a GitHub Actions job
+publish with no long-lived secret in CI. The job's OIDC token is exchanged for
+a publish token that lasts 15 minutes. Only GitHub Actions is supported.
+
+**Register the publisher.** The organisation's owner, signed in with their
+account token, registers the repository and workflow that may publish. The
+registry stores the repository by GitHub's numeric id, so renaming,
+transferring or recreating a repository doesn't inherit the trust. The
+workflow must be a file directly in `.github/workflows/` ending in `.yml` or
+`.yaml`, no longer than 200 characters. An optional GitHub environment narrows
+the trust further, and an environment-bound publisher wins over an
+any-environment one: protect that environment with required reviewers. The
+`bynk` CLI has no command for this yet; it is a call to the registry's account
+API, which that service documents.
+
+**In the workflow.** Grant `id-token: write` and `contents: read`, request an
+OIDC token with the audience `bynk-registry`, and send it as a bearer token to
+the registry's trusted-publishing exchange, naming the organisation. Put the
+publish token it returns in `BYNK_REGISTRY_<NAME>_TOKEN` (`<NAME>` is the
+registry's `[registries]` name in upper case, with `-` as `_`) and run
+`bynk publish`.
+
+An exchange is refused when the repository and workflow aren't registered for
+the organisation, or the organisation is blocked (`403`), or the audience is
+wrong or the token has expired (`401`). Each OIDC token can be exchanged once,
+and a repository is limited to 10 exchanges a minute (`429`).
+
+Until the first-party registry is live, or for a registry without trusted
+publishing, mint a token with `bynk org token mint` and store it as a CI
+secret in the same variable, which overrides any saved token.
 
 ## Yank, and what a takedown does to your users
 
