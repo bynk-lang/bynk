@@ -10,6 +10,12 @@ name: Scorecard
 # SHA-pinned (with the human-readable tag in a trailing comment), the same
 # posture this workflow scores the repo on.
 
+# Weekly, and when a branch-protection rule changes; not on every push to `main` (S3.4, #4897; D12 of
+# design/tracks/ci-cd-redesign.md). The checks audit repository settings, workflows and dependency pins,
+# which move far more slowly than `main` does, so a score per commit was 17 runner-hours of the same
+# answer. `due.yml` raises an alert on the CI-health issue if the weekly run goes quiet (the `scorecard`
+# gate in `.github/gates.toml`). A manual dispatch re-scores on demand. `xtask/tests/gates.rs` fails if a
+# `push` or `pull_request` trigger comes back.
 on:
   # Re-score whenever a branch-protection rule changes — Scorecard's headline
   # checks are about exactly that surface.
@@ -17,8 +23,7 @@ on:
   # Weekly drift check, offset from CI's Monday 07:00 so the two don't contend.
   schedule:
     - cron: "20 7 * * 1"
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 # Least privilege by default; the analysis job opts into the writes it needs.
 permissions:
@@ -29,16 +34,6 @@ jobs:
     name: Scorecard analysis
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Skip the stamp commit's push: it changes only version strings, the
-    # changelog and design docs — none of the repo settings, workflows or
-    # dependency pins Scorecard audits — and the parent push was just scored.
-    # Identified as ci.yml identifies it: the `chore(stamp):` prefix AND the
-    # stamp App's bot author. No concurrency group here, so a skipped run
-    # displaces no real one.
-    if: >-
-      github.event_name != 'push'
-      || !startsWith(github.event.head_commit.message, 'chore(stamp):')
-      || github.event.head_commit.author.name != 'bynk-stamp[bot]'
     permissions:
       # Upload the SARIF result to the code-scanning dashboard.
       security-events: write
