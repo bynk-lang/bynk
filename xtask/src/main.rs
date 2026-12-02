@@ -29,6 +29,10 @@
 //! - `gates` (#4827) checks `.github/gates.toml` against the workflows (`--check`: every job is in
 //!   exactly one gate, every gate has an owner), and `--alert` records a gate's failure or recovery on
 //!   the one "CI health" issue, edited in place.
+//! - `sync` (S4.1, #4890) copies the Wrangler version in `bynk-tests/tests/wrangler/package.json`
+//!   (the one source, which Dependabot bumps) to `pins.rs`, the goldens, the docs pages and the Dev
+//!   Container feature, moving the feature's version with its script; `--check` fails when a copy
+//!   is out of step, or a workflow hard-codes the version instead of reading the manifest.
 //! - `ci` runs the gates CI runs, locally, in CI's own cheapest-first order —
 //!   `--fast` stops before the test suite (fmt, clippy, rustdoc).
 
@@ -40,6 +44,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("check-pending") => check_pending(),
         Some("sorted-lists") => sorted_lists(),
+        Some("sync") => sync(&args[1..]),
         Some("gates") => gates(&args[1..]),
         Some("greenfield-status") => {
             let mut rest = args[1..].iter();
@@ -213,6 +218,57 @@ fn repo_root() -> PathBuf {
 
 /// #2096: write `bynk.toml`'s JSON Schema, or with `--check` fail when the
 /// committed one is stale.
+/// `cargo xtask sync [--check]` (S4.1): the Wrangler version copied from its manifest.
+fn sync(args: &[String]) -> ExitCode {
+    let check = match args {
+        [] => false,
+        [flag] if flag == "--check" => true,
+        _ => {
+            eprintln!("xtask sync: expected no argument or `--check`");
+            usage();
+            return ExitCode::from(2);
+        }
+    };
+    let root = repo_root();
+    let result = if check {
+        xtask::sync::drift(&root).map(|drift| {
+            for line in &drift {
+                eprintln!("sync: {line}");
+            }
+            if drift.is_empty() {
+                println!("sync: every copy of the Wrangler version matches the manifest");
+            } else {
+                eprintln!("sync: run `cargo xtask sync`");
+            }
+            drift.is_empty()
+        })
+    } else {
+        xtask::sync::apply(&root).and_then(|written| {
+            for path in &written {
+                println!("sync: wrote {}", path.display());
+            }
+            if written.is_empty() {
+                println!("sync: nothing to change");
+            }
+            // The workflows hold no copy, so a hard-coded one is for a person to fix.
+            xtask::sync::drift(&root).map(|rest| {
+                for line in &rest {
+                    eprintln!("sync: {line}");
+                }
+                rest.is_empty()
+            })
+        })
+    };
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("sync: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn manifest_schema(check: bool) -> ExitCode {
     use xtask::manifest_schema::{SCHEMA_PATH, render, write};
     let root = repo_root();
@@ -1333,7 +1389,7 @@ fn release_page(apply: bool) -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "usage: cargo xtask <check-pending | sorted-lists | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes <vX.Y.Z> | release-page [--apply] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
+        "usage: cargo xtask <check-pending | sorted-lists | sync [--check] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes <vX.Y.Z> | release-page [--apply] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
     );
 }
 

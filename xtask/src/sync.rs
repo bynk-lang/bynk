@@ -1,0 +1,242 @@
+//! `cargo xtask sync` (CI/CD redesign S4.1, D4): the Wrangler version, written once and copied by
+//! the tool instead of by hand.
+//!
+//! The one source is `bynk-tests/tests/wrangler/package.json`, where Dependabot proposes a bump.
+//! The version is in two kinds of place:
+//!
+//! - Files that carry a copy: `WRANGLER_SPEC` in `bynk-driver/src/tools/pins.rs`, and every
+//!   install command the goldens of `bynk doctor` and `bynk dev`'s preflight, the editor-contract
+//!   snapshot, three docs pages and the Dev Container feature print. [`plan`] works out their new
+//!   text and [`apply`] writes it. A changed feature script ships only with a new feature
+//!   `version`, so the same run moves that by one patch.
+//! - The workflows' pre-warm steps, which read the version from the manifest through
+//!   `scripts/ci/wrangler-spec.sh` and so hold no copy. [`drift`] reports one that does.
+//!
+//! `cargo xtask sync --check` fails on any difference. `tests/wrangler_pin_sync.rs` runs the same
+//! check over the real tree, and a simulated Dependabot bump (edit the manifest, run [`apply`])
+//! leaves nothing else to do by hand.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// The manifest Dependabot bumps: the one source of the Wrangler version.
+pub const MANIFEST: &str = "bynk-tests/tests/wrangler/package.json";
+
+/// Where the version is a Rust constant, `pub const WRANGLER_SPEC: &str = "wrangler@<v>";`.
+pub const PINS_RS: &str = "bynk-driver/src/tools/pins.rs";
+
+/// The Dev Container feature's install script, whose pinned Wrangler ships only with a new feature
+/// `version`, and the manifest that holds it.
+pub const FEATURE_SCRIPT: &str = "features/src/bynk/install.sh";
+pub const FEATURE_JSON: &str = "features/src/bynk/devcontainer-feature.json";
+
+/// The files, relative to the repository root, that print the pinned Wrangler in an install
+/// command: the goldens of `bynk doctor` and `bynk dev`'s preflight, the editor contract snapshot
+/// taken from the doctor golden, the reference and install pages that print one, and the Dev
+/// Container feature that installs it. Every `wrangler@<v>` in them is the pin.
+pub const PIN_PRINTERS: [&str; 9] = [
+    "bynk/tests/golden/dev-preflight.txt",
+    "bynk/tests/golden/doctor.json",
+    "bynk/tests/golden/doctor.short",
+    "bynk-lsp/editor-contract.json",
+    "site/src/content/docs/reference/tooling/editor-and-tooling/doctor.md",
+    "site/src/content/docs/reference/tooling/bynk-cli.md",
+    FEATURE_SCRIPT,
+    FEATURE_JSON,
+    "site/src/content/docs/book/introduction/install.md",
+];
+
+/// The workflows whose pre-warm step names the pinned Wrangler (`registry-canary.yml` does not: it
+/// checks the registry service against the newest release, floating on purpose).
+pub const PIN_WORKFLOWS: [&str; 3] = ["ci.yml", "release.yml", "release-bootstrap.yml"];
+
+/// What a pre-warm step runs: the version comes from the manifest, so there is nothing to keep in
+/// step. `shell: bash` makes the `$(...)` the same on every runner.
+pub const PREWARM_COMMAND: &str = "npx -y \"$(scripts/ci/wrangler-spec.sh)\" --version";
+
+/// The script that prints `wrangler@<version>` from the manifest.
+pub const SPEC_SCRIPT: &str = "scripts/ci/wrangler-spec.sh";
+
+/// A file's new text, where it differs from what is on disk.
+#[derive(Debug, PartialEq)]
+pub struct Edit {
+    /// Relative to the repository root.
+    pub path: &'static str,
+    pub text: String,
+}
+
+/// The `wrangler` version `package.json` pins.
+pub fn pinned_version(root: &Path) -> Result<String, String> {
+    let path = root.join(MANIFEST);
+    let text = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let key = "\"wrangler\": \"";
+    let at = text
+        .find(key)
+        .ok_or_else(|| format!("{MANIFEST} has no `wrangler` dependency"))?
+        + key.len();
+    let version = text[at..].split('"').next().unwrap_or_default().to_string();
+    if !is_exact(&version) {
+        return Err(format!(
+            "{MANIFEST} pins `{version}`: an exact version (`4.169.1`), not a range or a tag"
+        ));
+    }
+    Ok(version)
+}
+
+/// Three numbers and no range: `4.169.1`, never `4`, `^4.169.1` or `latest`.
+pub fn is_exact(version: &str) -> bool {
+    let parts: Vec<&str> = version.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `text` with every `wrangler@<digits and dots>` made `spec`.
+pub fn with_spec_tokens(text: &str, spec: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("wrangler@") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + "wrangler@".len()..];
+        let len = after
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(after.len());
+        out.push_str(spec);
+        rest = &after[len..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `text` with the string in `pub const WRANGLER_SPEC: &str = "…";` made `spec`.
+pub fn with_spec_constant(text: &str, spec: &str) -> Result<String, String> {
+    let head = "pub const WRANGLER_SPEC: &str = \"";
+    let from = text
+        .find(head)
+        .ok_or_else(|| format!("{PINS_RS} has no `WRANGLER_SPEC` constant"))?
+        + head.len();
+    let to = from
+        + text[from..]
+            .find('"')
+            .ok_or_else(|| format!("{PINS_RS}: the `WRANGLER_SPEC` string is not closed"))?;
+    Ok(format!("{}{spec}{}", &text[..from], &text[to..]))
+}
+
+/// `manifest` with the patch number of its `"version": "x.y.z"` raised by one.
+pub fn with_bumped_patch(manifest: &str) -> Result<String, String> {
+    let key = "\"version\": \"";
+    let at = manifest
+        .find(key)
+        .ok_or_else(|| format!("{FEATURE_JSON} has no `version`"))?
+        + key.len();
+    let end = at
+        + manifest[at..]
+            .find('"')
+            .ok_or_else(|| format!("{FEATURE_JSON}: the `version` string is not closed"))?;
+    let mut parts = manifest[at..end]
+        .split('.')
+        .map(|n| {
+            n.parse::<u64>()
+                .map_err(|_| format!("{FEATURE_JSON}: `{n}` is not a number"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    *parts
+        .last_mut()
+        .ok_or("the feature version has no patch number")? += 1;
+    let bumped: Vec<String> = parts.iter().map(u64::to_string).collect();
+    Ok(format!(
+        "{}{}{}",
+        &manifest[..at],
+        bumped.join("."),
+        &manifest[end..]
+    ))
+}
+
+fn read(root: &Path, relative: &str) -> Result<String, String> {
+    let path = root.join(relative);
+    fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))
+}
+
+/// The files whose text is not what the manifest's version makes it, with the text it should be.
+pub fn plan(root: &Path) -> Result<Vec<Edit>, String> {
+    let want = format!("wrangler@{}", pinned_version(root)?);
+    let mut edits = Vec::new();
+    let mut push = |path: &'static str, before: &str, after: String| {
+        if before != after {
+            edits.push(Edit { path, text: after });
+        }
+    };
+
+    let pins = read(root, PINS_RS)?;
+    push(PINS_RS, &pins, with_spec_constant(&pins, &want)?);
+
+    for relative in PIN_PRINTERS {
+        let text = read(root, relative)?;
+        if !text.contains("wrangler@") {
+            return Err(format!(
+                "{relative} names no Wrangler to sync: drop it from PIN_PRINTERS"
+            ));
+        }
+        push(relative, &text, with_spec_tokens(&text, &want));
+    }
+
+    // The feature publishes only a version GHCR does not have yet, so a changed install script
+    // with the same `version` would reach nobody: the version moves with the script.
+    if edits.iter().any(|e| e.path == FEATURE_SCRIPT) {
+        let json = read(root, FEATURE_JSON)?;
+        // The manifest itself prints the pin too, so the version bump goes on its synced text.
+        let synced = edits
+            .iter()
+            .position(|e| e.path == FEATURE_JSON)
+            .map(|i| edits.remove(i).text)
+            .unwrap_or(json);
+        edits.push(Edit {
+            path: FEATURE_JSON,
+            text: with_bumped_patch(&synced)?,
+        });
+    }
+    Ok(edits)
+}
+
+/// What is out of step with the manifest, one line each: a file [`plan`] would change, and a
+/// workflow whose pre-warm step is not the one that reads the manifest.
+pub fn drift(root: &Path) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = plan(root)?
+        .iter()
+        .map(|e| format!("{} is not what the manifest's version makes it", e.path))
+        .collect();
+    for name in PIN_WORKFLOWS {
+        let yaml = read(root, &format!(".github/workflows/{name}"))?;
+        if !yaml.contains(&format!("run: {PREWARM_COMMAND}")) {
+            out.push(format!(
+                "{name} has no pre-warm step `run: {PREWARM_COMMAND}`: a workflow reads the \
+                 version from the manifest and does not write it"
+            ));
+        }
+        if let Some(line) = yaml
+            .lines()
+            .find(|l| l.trim_start().starts_with("run:") && l.contains("npx -y wrangler@"))
+        {
+            out.push(format!(
+                "{name} hard-codes a Wrangler version: `{}`",
+                line.trim()
+            ));
+        }
+    }
+    if !root.join(SPEC_SCRIPT).is_file() {
+        out.push(format!("{SPEC_SCRIPT} is missing"));
+    }
+    Ok(out)
+}
+
+/// Write every file [`plan`] changes; the paths written, in order.
+pub fn apply(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut written = Vec::new();
+    for edit in plan(root)? {
+        let path = root.join(edit.path);
+        fs::write(&path, edit.text).map_err(|e| format!("write {}: {e}", path.display()))?;
+        written.push(path);
+    }
+    Ok(written)
+}

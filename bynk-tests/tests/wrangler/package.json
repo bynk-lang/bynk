@@ -1,7 +1,7 @@
 {
   "name": "bynk-wrangler-pin",
   "private": true,
-  "description": "The one Wrangler version the test harness runs (`wrangler::SPEC`) and CI pre-warms. Nothing here is installed or shipped: Dependabot tracks the version; system/wrangler_prewarm.rs fails until `BYNK_BLESS=1 cargo test -p bynk-tests --test it the_wrangler_pin` has copied it to the places that name it.",
+  "description": "The one Wrangler version the test harness runs (`wrangler::SPEC`) and CI pre-warms. Nothing here is installed or shipped: Dependabot tracks the version; the workflows read it from here, and `cargo xtask sync` copies it to the places that print it (`cargo xtask sync --check` fails until it has).",
   "devDependencies": {
     "wrangler": "4.169.1"
   }

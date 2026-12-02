@@ -96,7 +96,8 @@ jobs:
       # wrangler is optional in this job.
       - name: Pre-warm the npx cache for wrangler
         if: ${{ inputs.run_tests }}
-        run: npx -y wrangler@4.169.1 --version
+        shell: bash
+        run: npx -y "$(scripts/ci/wrangler-spec.sh)" --version
         continue-on-error: true
       - name: Run tests
         if: ${{ inputs.run_tests }}
