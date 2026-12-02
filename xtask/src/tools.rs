@@ -259,6 +259,12 @@ pub fn drift(root: &Path) -> Result<Vec<String>, String> {
             "{DEPLOY_WORKFLOW} does not read its Wrangler into a variable with `version=\"$(bash scripts/ci/read-pin.sh wrangler-deploy)\"`, which is what makes a failed read stop the step"
         ));
     }
+    // And only a full x.y.z may reach npx (the maintainer's ruling on #4918).
+    if !read(root, DEPLOY_WORKFLOW)?.contains("=~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]") {
+        out.push(format!(
+            "{DEPLOY_WORKFLOW} does not refuse a Wrangler version that is not a full x.y.z before it reaches npx"
+        ));
+    }
     let binaryen = read(root, INSTALL_BINARYEN)?;
     for (n, line) in binaryen.lines().enumerate() {
         let code = line.trim_start();

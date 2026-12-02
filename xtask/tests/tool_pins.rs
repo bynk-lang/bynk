@@ -210,12 +210,18 @@ fn drift_of_each_kind_is_named() {
             DEPLOY_WORKFLOW,
             Box::new(|t| {
                 t.replacen(
-                    "version=\"$(bash scripts/ci/read-pin.sh wrangler-deploy)\"\n          echo \"spec=wrangler@$version\"",
-                    "echo \"spec=wrangler@$(bash scripts/ci/read-pin.sh wrangler-deploy)\"",
+                    "version=\"$(bash scripts/ci/read-pin.sh wrangler-deploy)\"",
+                    "echo \"spec=wrangler@$(bash scripts/ci/read-pin.sh wrangler-deploy)\" >> \"$GITHUB_OUTPUT\"",
                     1,
                 )
             }),
             "does not read its Wrangler into a variable",
+        ),
+        (
+            "wrangler-guard-removed",
+            DEPLOY_WORKFLOW,
+            Box::new(|t| t.replacen("=~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]", "=~ ^.*$ ]]", 1)),
+            "does not refuse a Wrangler version that is not a full x.y.z",
         ),
         (
             "binaryen-version-in-the-script",
@@ -704,11 +710,30 @@ fn a_failed_read_stops_the_deploys_wrangler_step() {
         .collect();
     let empty = good.replace("wrangler-deploy = \"4.112.0\"", "wrangler-deploy = \"\"");
     let twice = format!("{good}wrangler-deploy = \"4.1.0\"\n");
-    for (what, broken) in [
+    // A value that is not a full x.y.z must not reach npx either (the ruling on #4918).
+    let with = |v: &str| {
+        good.replace(
+            "wrangler-deploy = \"4.112.0\"",
+            &format!("wrangler-deploy = \"{v}\""),
+        )
+    };
+    let mut cases = vec![
         ("a missing key", no_key),
         ("an empty value", empty),
         ("a repeated key", twice),
+    ];
+    for v in [
+        "4",
+        "4.112",
+        "latest",
+        "^4.112.0",
+        "4.112.0-rc.1",
+        "4.112.0 --yes",
+        "v4.112.0",
     ] {
+        cases.push((v, with(v)));
+    }
+    for (what, broken) in cases {
         fs::write(root.join(TOOLS_FILE), broken).unwrap();
         let (ok, written) = run(&root);
         assert!(!ok, "{what} must stop the step");

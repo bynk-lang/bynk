@@ -391,6 +391,11 @@ jobs:
         # Cloudflare token. Assigned, a failed read stops this step.
         run: |
           version="$(bash scripts/ci/read-pin.sh wrangler-deploy)"
+          # Only a full x.y.z reaches npx: not `4`, `latest`, a range or a value with a flag in it.
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::tools.toml's wrangler-deploy is '$version': expected an exact x.y.z version"
+            exit 1
+          }
           echo "spec=wrangler@$version" >> "$GITHUB_OUTPUT"
       # Single Pages project at the apex (no sandbox split — this is static
       # content, not a code-execution surface). `--branch=main` publishes to the
