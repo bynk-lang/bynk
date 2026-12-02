@@ -1,0 +1,89 @@
+name: Due
+
+# S0.3 (#4881; D9 and D10 of design/tracks/ci-cd-redesign.md): the lazy trigger and dead-man's switch
+# for the schedules the repository still has. GitHub's scheduler runs late or not at all (the audit
+# measured daily crons 7 to 18 h late and sub-hourly ones at about 7 % of the expected rate), so a cron
+# cannot be what notices that a cron is quiet. This workflow runs on EVENTS: every push to `main`, and
+# pull request events. A repository with no events has nothing to protect.
+#
+# For every gate in `.github/gates.toml` that is `daily` or `weekly` and whose workflow still has a
+# `schedule:` trigger, `scripts/ci/due-check.py` compares the last completed scheduler-started run with
+# twice the gate's cadence and reports a quiet one as failing on the CI-health issue (`ci-health.yml`,
+# #4875), and a recovered one as passing. It is idempotent: a gate already reported quiet is not
+# reported again on every merge.
+#
+# It does NOT depend on the suite: no `needs` on, and no trigger from, `ci.yml`, so it runs when the
+# suite is red or cancelled. Its concurrency group does not cancel: one pending run is enough because
+# the newest sees the latest state, and a run in progress is left to finish. Nothing moves off cron
+# yet and nothing is dispatched here; that is a later slice (D9). A `pull_request` run from a fork gets
+# a read-only token, so its reports are skipped (a push to `main` is the dependable trigger either way).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: due
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    name: Find overdue scheduled workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read # the last scheduled run of each workflow
+      contents: read
+      issues: read # the CI-health issue's comments, to stay idempotent
+    outputs:
+      overdue: ${{ steps.check.outputs.overdue }}
+      recovered: ${{ steps.check.outputs.recovered }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -I scripts/ci/due-check.py
+
+  report-overdue:
+    name: Report a quiet schedule
+    needs: scan
+    if: needs.scan.outputs.overdue != '[]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        report: ${{ fromJSON(needs.scan.outputs.overdue) }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: ${{ matrix.report.gate }}
+      state: failing
+      url: ${{ matrix.report.url }}
+      note: ${{ matrix.report.note }}
+
+  report-recovered:
+    name: Report a schedule that is running again
+    needs: scan
+    if: needs.scan.outputs.recovered != '[]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        report: ${{ fromJSON(needs.scan.outputs.recovered) }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: ${{ matrix.report.gate }}
+      state: passing
+      url: ${{ matrix.report.url }}
+      note: ${{ matrix.report.note }}

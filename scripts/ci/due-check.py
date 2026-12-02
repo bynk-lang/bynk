@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""S0.3 (#4881; D9 and D10 of design/tracks/ci-cd-redesign.md): the dead-man's switch for scheduled workflows.
+
+    due-check.py     # env: GH_REPO GH_TOKEN [GH] [NOW]; writes `overdue` and `recovered` to $GITHUB_OUTPUT
+                     # (and prints the same JSON to stdout)
+
+For every gate in `.github/gates.toml` that is `daily` or `weekly` and whose workflow still has a
+`schedule:` trigger, this looks up the workflow's last COMPLETED run started by the scheduler
+(`event=schedule`) and compares its age with twice the gate's cadence. A gate whose scheduled run
+is older, or that has none, is `overdue`: the caller reports it as failing through the CI-health sink
+(`ci-health.yml`, #4875). The check is event-driven (see due.yml), so a silent scheduler cannot
+silence it.
+
+It reads the one open "CI health" issue so that it is idempotent and owns only its own reports:
+
+  - an overdue gate whose comment already says it is quiet (carries QUIET_TAG) is not reported again;
+  - a gate whose comment says it is quiet and that has a recent scheduled run again is `recovered`;
+  - a failing comment WITHOUT the tag (the gate's own job failed) is never touched, and comments by
+    anyone but `github-actions[bot]` are ignored (a marker is text anyone can type).
+
+Nothing here dispatches a workflow or moves anything off cron: that is a later slice (D9).
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tomllib
+from datetime import datetime, timezone
+
+QUIET_TAG = "Quiet scheduler (due.yml)"
+LABEL = "ci-health"
+TRUSTED = "github-actions[bot]"
+CADENCE_HOURS = {"daily": 24, "weekly": 24 * 7}
+MARKER = re.compile(r"<!-- ci-health gate=(\S+) state=(failing|passing) -->")
+
+
+def gh(args):
+    program = os.environ.get("GH", "gh")
+    out = subprocess.run([program, "api", *args], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise RuntimeError(f"gh api {' '.join(args)} failed: {out.stderr.strip()}")
+    return json.loads(out.stdout or "null")
+
+
+def parse_time(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def has_schedule(workflow_text):
+    """True when the workflow's `on:` block has a `schedule:` trigger (two-space indent)."""
+    return re.search(r"^  schedule:\s*$", workflow_text, re.MULTILINE) is not None
+
+
+def last_scheduled_run(repo, workflow_file):
+    """(updated_at, html_url) of the last completed scheduler-started run, or None."""
+    name = os.path.basename(workflow_file)
+    data = gh([f"repos/{repo}/actions/workflows/{name}/runs?event=schedule&status=completed&per_page=1"])
+    runs = (data or {}).get("workflow_runs") or []
+    if not runs:
+        return None
+    return runs[0]["updated_at"], runs[0].get("html_url", "")
+
+
+def quiet_reports(repo):
+    """{gate: state} for the sink's own comments that carry the quiet tag."""
+    issues = gh([f"repos/{repo}/issues?labels={LABEL}&state=open&sort=created&direction=asc&per_page=1"]) or []
+    if not issues:
+        return {}
+    comments = gh([f"repos/{repo}/issues/{issues[0]['number']}/comments?per_page=100"]) or []
+    seen = {}
+    for c in comments:
+        if (c.get("user") or {}).get("login") != TRUSTED:
+            continue
+        m = MARKER.search(c.get("body", ""))
+        if not m or m.group(1) in seen:
+            continue
+        # The first comment per gate is the sink's one comment for it.
+        seen[m.group(1)] = (m.group(2), QUIET_TAG in c.get("body", ""))
+    return seen
+
+
+def main():
+    repo = os.environ["GH_REPO"]
+    root = os.environ.get("DUE_ROOT", ".")
+    now = parse_time(os.environ["NOW"]) if os.environ.get("NOW") else datetime.now(timezone.utc)
+    with open(os.path.join(root, ".github/gates.toml"), "rb") as f:
+        gates = tomllib.load(f)["gate"]
+    reports = quiet_reports(repo)
+
+    overdue, recovered = [], []
+    for gate, spec in sorted(gates.items()):
+        hours = CADENCE_HOURS.get(spec["cadence"])
+        if hours is None or spec.get("alerts") != "ci-health":
+            continue
+        path = os.path.join(root, spec["workflow"])
+        with open(path, encoding="utf-8") as f:
+            if not has_schedule(f.read()):
+                continue
+        limit = 2 * hours
+        last = last_scheduled_run(repo, spec["workflow"])
+        age = None if last is None else (now - parse_time(last[0])).total_seconds() / 3600
+        state, quiet = reports.get(gate, (None, False))
+        if age is None or age > limit:
+            if state == "failing" and quiet:
+                continue  # already reported; edit nothing
+            when = "no scheduled run found" if age is None else f"last scheduled run {age:.0f} h ago"
+            overdue.append({
+                "gate": gate,
+                "url": last[1] if last else "",
+                "note": f"{QUIET_TAG}: {when}; the limit is {limit} h (twice the {spec['cadence']} cadence). "
+                        f"A schedule that never fires is the failure D10 watches for.",
+            })
+        elif state == "failing" and quiet:
+            recovered.append({
+                "gate": gate,
+                "url": last[1],
+                "note": f"{QUIET_TAG}: the scheduled run of {last[0]} is within the limit of {limit} h.",
+            })
+
+    result = {"overdue": overdue, "recovered": recovered}
+    print(json.dumps(result))
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(f"overdue={json.dumps(overdue)}\n")
+            f.write(f"recovered={json.dumps(recovered)}\n")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:  # a lookup error fails the job loudly rather than reading as "nothing overdue"
+        print(f"::error::due-check: {e}", file=sys.stderr)
+        sys.exit(1)
