@@ -56,6 +56,11 @@ pub(crate) fn witness_claims_node(
                 let value = match value {
                     WitnessValue::True => TsExpr::Lit(bynk_ts::TsLit::Bool(true)),
                     WitnessValue::Str(v) => TsExpr::Lit(bynk_ts::TsLit::Str(v.clone())),
+                    WitnessValue::StrList(xs) => TsExpr::array(
+                        xs.iter()
+                            .map(|x| TsExpr::Lit(bynk_ts::TsLit::Str(x.clone())))
+                            .collect(),
+                    ),
                 };
                 bynk_ts::TsObjectEntry::prop(
                     format!("\"{}\"", bynk_ts::escape_ts_literal(name)),

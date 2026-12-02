@@ -1,0 +1,42 @@
+context r
+
+type UserId = String where NonEmpty
+
+actor User { auth = Bearer(secret = "AUTH_JWT_SECRET"), identity = UserId }
+
+// The exact rewrite of `claimEquals("role", "ops")`, and a negated presence test.
+actor Operator = User where claims.get("role") == Some("ops") && !claims.has("suspended")
+
+// The per-type replacements of `hasClaim`.
+actor Admin = User where claims.getBool("admin") == Some(true)
+
+actor Staff = User where claims.get("role") is Some(s) && s != ""
+
+actor Auditor = User where claims.getList("groups") is Some(xs) && !xs.isEmpty()
+
+actor Reader = User where claims.getList("amr") is Some(_)
+
+actor Member = User where claims.has("member")
+
+actor Either = User where claims.has("a") || claims.getBool("b") == Some(true)
+
+// Outside the forms a witness is derived from: a case must give its claims itself.
+actor Odd = User where claims.get("x") != Some("y")
+
+service api from http {
+	on GET("/ops") () -> Effect[HttpResult[String]] by o: Operator { Ok(o.identity) }
+
+	on GET("/admin") () -> Effect[HttpResult[String]] by a: Admin { Ok(a.identity) }
+
+	on GET("/staff") () -> Effect[HttpResult[String]] by s: Staff { Ok(s.identity) }
+
+	on GET("/audit") () -> Effect[HttpResult[String]] by a: Auditor { Ok(a.identity) }
+
+	on GET("/read") () -> Effect[HttpResult[String]] by r: Reader { Ok(r.identity) }
+
+	on GET("/member") () -> Effect[HttpResult[String]] by m: Member { Ok(m.identity) }
+
+	on GET("/either") () -> Effect[HttpResult[String]] by e: Either { Ok(e.identity) }
+
+	on GET("/odd") () -> Effect[HttpResult[String]] by o: Odd { Ok(o.identity) }
+}

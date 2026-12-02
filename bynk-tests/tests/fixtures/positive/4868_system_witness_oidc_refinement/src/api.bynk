@@ -1,0 +1,15 @@
+context api
+
+type UserId = String where NonEmpty
+
+actor User { auth = Oidc(issuer = "https://issuer.example.com", audience = "my-api", jwks = "https://issuer.example.com/.well-known/jwks.json"), identity = UserId }
+
+actor Admin = User where claims.getBool("admin") == Some(true)
+
+actor Ops = User where claims.get("role") == Some("ops")
+
+service api from http {
+	on GET("/admin") () -> Effect[HttpResult[String]] by a: Admin { Ok(a.identity) }
+
+	on GET("/ops") () -> Effect[HttpResult[String]] by o: Ops { Ok(o.identity) }
+}

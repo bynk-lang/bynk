@@ -333,6 +333,62 @@ fn a_refinement_actor_signs_the_claims_its_predicate_needs() {
     assert!(!out.ok && out.stderr.contains("ReaderId"), "{}", out.stderr);
 }
 
+/// S3 (#4868): the ordinary expressions the deprecation suggests are read, each signed as the
+/// reader it names accepts: a boolean as a boolean, a string as a string, a list as an array.
+#[test]
+fn the_expressions_that_replace_the_catalogue_sign_the_claims_they_read() {
+    let env = [("READER_SECRET", SECRET)];
+    let claims = |actor: &str| {
+        let out = token(&[actor, "--sub", "ann"], &env);
+        assert!(out.ok, "{actor}: {}", out.stderr);
+        claims_of(out.stdout.trim())
+    };
+    assert_eq!(claims("Flagged")["flag"], true);
+    assert_eq!(claims("Grouped")["groups"], serde_json::json!(["w"]));
+    assert_eq!(claims("Staffed")["role"], "w");
+    let present = claims("Present");
+    assert_eq!(present["seen"], true);
+    assert!(
+        present.get("banned").is_none(),
+        "a negated test signs nothing"
+    );
+    let eq_ops = claims("EqOps");
+    assert_eq!(eq_ops["role"], "ops");
+    assert_eq!(eq_ops["mod"], true);
+}
+
+#[test]
+fn a_predicate_outside_the_known_forms_says_so_and_asks_for_explicit_claims() {
+    let env = [("READER_SECRET", SECRET)];
+    let out = token(&["Odd", "--sub", "ann"], &env);
+    assert!(!out.ok);
+    assert!(
+        out.stderr.contains("`Odd`")
+            && out.stderr.contains("cannot tell which claims")
+            && out.stderr.contains("--claim")
+            && out.stderr.contains("`Reader`"),
+        "{}",
+        out.stderr
+    );
+    assert_eq!(out.stdout, "", "no token is minted");
+    // The advice works: the base actor with the claim given.
+    let out = token(&["Reader", "--sub", "ann", "--claim", "x=z"], &env);
+    assert!(out.ok, "{}", out.stderr);
+    assert_eq!(claims_of(out.stdout.trim())["x"], "z");
+}
+
+#[test]
+fn an_unsatisfiable_expression_is_refused_like_an_unsatisfiable_catalogue() {
+    let out = token(&["Never2", "--sub", "ann"], &[]);
+    assert!(!out.ok);
+    assert!(
+        out.stderr.contains("`Never2`") && out.stderr.contains("no set of claims"),
+        "{}",
+        out.stderr
+    );
+    assert_eq!(out.stdout, "");
+}
+
 #[test]
 fn claim_flags_add_claims_with_and_without_a_value() {
     let env = [("READER_SECRET", SECRET)];
@@ -437,6 +493,7 @@ fn bare_token_lists_the_bearer_actors_and_their_secrets() {
     assert!(out.stdout.contains("api.Admin") && out.stdout.contains("ADMIN_SECRET"));
     assert!(!out.stdout.contains("Hook") && !out.stdout.contains("Sso"));
     assert!(!out.stdout.contains("Moderator"));
+    assert!(!out.stdout.contains("Flagged") && !out.stdout.contains("Odd"));
 }
 
 /// `bynk token` in the `token_claims` fixture, the actors of which declare `issuer` and `audience`.

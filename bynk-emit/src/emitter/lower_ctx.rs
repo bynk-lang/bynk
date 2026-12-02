@@ -1275,10 +1275,15 @@ impl<'a> LowerCtx<'a> {
                     .call_site_claim_lines
                     .clone()
                     .unwrap_or_else(|| bynk_ts::TsExpr::array(vec![]));
-                Some({
-                    let c = vec![lines];
-                    call(ident("__bynkClaimLines"), c)
-                })
+                // S3: an `Oidc` refinement's witness claims, under the case's own lines.
+                let witness = system_http_claims.witness_on(route, self.call_site_actor.as_ref());
+                let presented = Some(call(ident("__bynkClaimLines"), vec![lines]));
+                Some(
+                    self.no_witness(system_http_claims, route)
+                        .unwrap_or_else(|| {
+                            super::claim_predicate::bearer_claims_node(witness, presented)
+                        }),
+                )
             }
             // #3937: a `Bearer` route whose binder reads `.claims` signs the principal's own lines
             // beside a refinement's witness claims (which the lines override), or just the witness
@@ -1291,23 +1296,30 @@ impl<'a> LowerCtx<'a> {
                     let c = vec![lines];
                     call(ident("__bynkClaimLines"), c)
                 });
-                Some(super::claim_predicate::bearer_claims_node(
-                    witness, presented,
-                ))
+                Some(
+                    self.no_witness(system_http_claims, route)
+                        .unwrap_or_else(|| {
+                            super::claim_predicate::bearer_claims_node(witness, presented)
+                        }),
+                )
             }
+            // S3: a refinement-guarded route signs its actor's witness claims, and the case's own
+            // lines over them (`by User("ada", TokenClaims.of([...]))` presents exactly those).
             BodyMode::IntegrationCase {
                 system_http_claims, ..
-            } if system_http_claims.routes.contains(route) => Some(
-                match self
-                    .call_site_actor
-                    .as_ref()
-                    .and_then(|a| system_http_claims.actors.get(a))
-                {
-                    // The actor's witness claims, as `{ "name": value, … }`.
-                    Some(witness) => super::claim_predicate::witness_claims_node(witness),
-                    None => bynk_ts::TsExpr::object(vec![]),
-                },
-            ),
+            } if system_http_claims.routes.contains(route) => {
+                let witness = system_http_claims.witness_on(route, self.call_site_actor.as_ref());
+                let presented = self.call_site_claim_lines.clone().map(|lines| {
+                    let c = vec![lines];
+                    call(ident("__bynkClaimLines"), c)
+                });
+                Some(
+                    self.no_witness(system_http_claims, route)
+                        .unwrap_or_else(|| {
+                            super::claim_predicate::bearer_claims_node(witness, presented)
+                        }),
+                )
+            }
             BodyMode::Method
             | BodyMode::FreeFn
             | BodyMode::GivenFn { .. }
@@ -1324,6 +1336,24 @@ impl<'a> LowerCtx<'a> {
         }
     }
 
+    /// S3: the failing expression a `system` call acting as a refinement actor whose predicate has no
+    /// derivable witness evaluates to, when the case gives no claims of its own: it throws, naming
+    /// the actor and what to do, instead of sending a token the seam answers with a bare `403`.
+    fn no_witness(
+        &self,
+        claims: &super::ctx::SystemHttpClaims,
+        route: &(String, String, String),
+    ) -> Option<bynk_ts::TsExpr> {
+        if self.call_site_claim_lines.is_some() {
+            return None;
+        }
+        let (actor, why) = claims.unwitnessed_on(route, self.call_site_actor.as_ref())?;
+        Some(call(
+            ident("__bynkNoWitness"),
+            vec![str_lit(actor), str_lit(why)],
+        ))
+    }
+
     /// #3052, #3937: whether this body is a `system` case on a target with a route that mints
     /// its token's claims from `TokenClaims.of` lines (`Oidc`, or a `Bearer` whose binder reads them).
     pub(crate) fn is_system_claims_body(&self) -> bool {
@@ -1332,6 +1362,7 @@ impl<'a> LowerCtx<'a> {
             BodyMode::IntegrationCase { system_http_claims, .. }
                 if !system_http_claims.oidc_routes.is_empty()
                     || !system_http_claims.bearer_claim_routes.is_empty()
+                    || !system_http_claims.routes.is_empty()
         )
     }
 
