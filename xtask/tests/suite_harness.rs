@@ -101,6 +101,10 @@ struct CiJob {
     name: String,
     job_limit: Option<u64>,
     run_step_limit: Option<u64>,
+    /// The text of a run step's `timeout-minutes` that is not a plain number,
+    /// such as an expression: it may cancel the run at a value the guard cannot
+    /// see, so it is reported instead of skipped.
+    unreadable_run_step_limit: Option<String>,
 }
 
 impl CiJob {
@@ -110,6 +114,36 @@ impl CiJob {
             (Some(j), Some(s)) => Some(j.min(s)),
             (j, s) => j.or(s),
         }
+    }
+
+    /// Why this job cannot outlast a hung test and its retry (`need` minutes),
+    /// or `None` when it can.
+    fn limit_problem(&self, need: u64) -> Option<String> {
+        if self.job_limit.is_none() {
+            return Some(format!(
+                "job `{}` runs the ci profile with no `timeout-minutes`",
+                self.name
+            ));
+        }
+        if let Some(text) = &self.unreadable_run_step_limit {
+            return Some(format!(
+                "job `{}`: the step that runs the tests has `timeout-minutes: {text}`, which \
+                 is not a plain number, so the guard cannot tell whether it outlasts a hung \
+                 test: write the limit as a number",
+                self.name
+            ));
+        }
+        let minutes = self.effective_limit().unwrap_or(0);
+        (minutes < need).then(|| {
+            format!(
+                "job `{}` is cancelled after {minutes} minutes (the lower of the job's \
+                 `timeout-minutes` and that of the step that runs the tests), less than the \
+                 {need} a hung test and its retry need under `.config/nextest.toml`'s \
+                 `slow-timeout` and `retries`, with the build and the rest of the suite: \
+                 raise that limit to at least {need}, or tighten the profile",
+                self.name
+            )
+        })
     }
 }
 
@@ -124,7 +158,7 @@ impl CiJob {
 fn ci_profile_jobs(yaml: &str) -> Vec<CiJob> {
     #[derive(Default)]
     struct Step {
-        limit: Option<u64>,
+        limit: Option<String>,
         builds: bool,
         runs: bool,
     }
@@ -132,9 +166,14 @@ fn ci_profile_jobs(yaml: &str) -> Vec<CiJob> {
         let step = std::mem::take(step);
         job.1 |= step.runs || step.builds;
         if step.runs
-            && let Some(m) = step.limit
+            && let Some(text) = step.limit
         {
-            job.0.run_step_limit = Some(job.0.run_step_limit.map_or(m, |c| c.min(m)));
+            match text.parse::<u64>() {
+                Ok(m) => {
+                    job.0.run_step_limit = Some(job.0.run_step_limit.map_or(m, |c| c.min(m)));
+                }
+                Err(_) => job.0.unreadable_run_step_limit = Some(text),
+            }
         }
     }
     let mut out: Vec<(CiJob, bool)> = Vec::new();
@@ -166,6 +205,7 @@ fn ci_profile_jobs(yaml: &str) -> Vec<CiJob> {
                     name: name.to_string(),
                     job_limit: None,
                     run_step_limit: None,
+                    unreadable_run_step_limit: None,
                 },
                 false,
             ));
@@ -174,7 +214,7 @@ fn ci_profile_jobs(yaml: &str) -> Vec<CiJob> {
                 job.0.job_limit = m.trim().parse().ok();
             }
             if let Some(m) = raw.strip_prefix("        timeout-minutes:") {
-                step.limit = m.trim().parse().ok();
+                step.limit = Some(m.trim().to_string());
             }
             let line = raw.trim();
             if line.contains("cargo nextest run") && line.contains("--profile ci") {
@@ -210,23 +250,9 @@ fn every_ci_profile_job_outlasts_a_hung_test_and_its_retry() {
     for name in SUITE_WORKFLOWS {
         for job in ci_profile_jobs(&workflow(name)) {
             seen += 1;
-            assert!(
-                job.job_limit.is_some(),
-                "{name} job `{}` runs the ci profile with no `timeout-minutes`",
-                job.name
-            );
-            let minutes = job.effective_limit().unwrap_or(0);
-            assert!(
-                minutes >= need,
-                "{name} job `{}` is cancelled after {minutes} minutes (the lower of the \
-                 job's `timeout-minutes` and that of the step that runs the tests), but a \
-                 hung test and its retry take {} minutes under `.config/nextest.toml`'s \
-                 `slow-timeout` and `retries`, plus {HEADROOM_MINUTES} for the build and \
-                 the rest of the suite: raise that limit to at least {need}, or tighten \
-                 the profile",
-                job.name,
-                need - HEADROOM_MINUTES
-            );
+            if let Some(problem) = job.limit_problem(need) {
+                panic!("{name} {problem}");
+            }
         }
     }
     assert!(
@@ -266,6 +292,7 @@ jobs:
         name: name.to_string(),
         job_limit,
         run_step_limit,
+        unreadable_run_step_limit: None,
     };
     assert_eq!(
         ci_profile_jobs(yaml),
@@ -277,28 +304,73 @@ jobs:
     );
 }
 
-/// The run step's limit can be the one that cuts a hung test short, so a job
-/// whose run step is limited below the budget is caught even when the job's
-/// own limit is generous (the bot's finding on #4813).
+/// One job running the tests, its job limit and its run step's limit as written.
+fn job_with_run_step(job_limit: u64, step_limit: &str) -> CiJob {
+    let yaml = format!(
+        "\
+jobs:
+  build:
+    timeout-minutes: {job_limit}
+    steps:
+      - name: Run tests
+        run: cargo nextest run --workspace --locked --profile ci
+        timeout-minutes: {step_limit}
+"
+    );
+    let mut jobs = ci_profile_jobs(&yaml);
+    assert_eq!(jobs.len(), 1);
+    jobs.remove(0)
+}
+
+/// The run step's limit can be the one that cuts a hung test short, so the
+/// guard rejects a run step limited below the hang budget even when the job's
+/// own limit is generous, and accepts one that clears it (the bot's finding on
+/// #4813). This runs the guard's own comparison, not just the parse.
 #[test]
-fn a_run_step_limited_below_the_hang_budget_is_caught() {
-    let yaml = "\
+fn a_run_step_limited_below_the_hang_budget_is_rejected() {
+    let need = 35;
+    let short = job_with_run_step(100, "10");
+    assert_eq!(short.effective_limit(), Some(10));
+    let problem = short
+        .limit_problem(need)
+        .expect("a run step of 10 is rejected");
+    assert!(problem.contains("cancelled after 10 minutes"), "{problem}");
+    assert_eq!(
+        job_with_run_step(100, "60").limit_problem(need),
+        None,
+        "a run step of 60 under a job of 100 is enough"
+    );
+    assert!(
+        job_with_run_step(20, "60").limit_problem(need).is_some(),
+        "and a short job limit is still caught"
+    );
+}
+
+/// A run step whose limit is not a plain number, such as an expression, can
+/// cancel a hung test at a value the guard cannot read, so it is a failure;
+/// a step that does not run the tests may set one.
+#[test]
+fn a_run_step_limit_the_guard_cannot_read_is_rejected() {
+    let expr = "${{ matrix.os == 'windows-latest' && 10 || 60 }}";
+    let problem = job_with_run_step(100, expr)
+        .limit_problem(35)
+        .expect("an expression limit on the run step is rejected");
+    assert!(problem.contains("not a plain number"), "{problem}");
+    let yaml = format!(
+        "\
 jobs:
   build:
     timeout-minutes: 100
     steps:
+      - name: Cache
+        run: echo hi
+        timeout-minutes: {expr}
       - name: Run tests
         run: cargo nextest run --workspace --locked --profile ci
-        timeout-minutes: 10
-";
-    let jobs = ci_profile_jobs(yaml);
-    assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0].job_limit, Some(100));
-    assert_eq!(
-        jobs[0].effective_limit(),
-        Some(10),
-        "the run step's 10 minutes, not the job's 100, is what cancels a hung test"
+        timeout-minutes: 60
+"
     );
+    assert_eq!(ci_profile_jobs(&yaml)[0].limit_problem(35), None);
 }
 
 /// C4c (#2940): the PR gate runs the Linux suite as two parallel jobs, one per
