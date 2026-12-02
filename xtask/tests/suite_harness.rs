@@ -96,6 +96,9 @@ fn hang_budget_minutes() -> u64 {
 /// Each workflow job that runs nextest under `--profile ci`, with its
 /// `timeout-minutes` (`None` when it sets none). Jobs are the two-space keys
 /// under `jobs:`; a step is the job's when it falls before the next such key.
+/// The job's own limit is the four-space `timeout-minutes:` key: a step's, at
+/// eight spaces, limits that step and not the job (`release.yml` gives its
+/// build and run steps their own).
 fn ci_profile_jobs(yaml: &str) -> Vec<(String, Option<u64>)> {
     let mut out: Vec<(String, Option<u64>, bool)> = Vec::new();
     let mut in_jobs = false;
@@ -117,7 +120,7 @@ fn ci_profile_jobs(yaml: &str) -> Vec<(String, Option<u64>)> {
             out.push((name.to_string(), None, false));
         } else if let Some(job) = out.last_mut() {
             let line = raw.trim();
-            if let Some(m) = line.strip_prefix("timeout-minutes:") {
+            if let Some(m) = raw.strip_prefix("    timeout-minutes:") {
                 job.1 = m.trim().parse().ok();
             }
             if line.contains("cargo nextest run") && line.contains("--profile ci") {
@@ -162,6 +165,38 @@ fn every_ci_profile_job_outlasts_a_hung_test_and_its_retry() {
     assert!(
         seen >= SUITE_WORKFLOWS.len(),
         "found only {seen} ci-profile jobs"
+    );
+}
+
+/// A step's own `timeout-minutes` is not the job's: `release.yml`'s test job
+/// limits its build step and its run step separately, below the job's, and the
+/// guard once read the last such line in the job as the job's limit.
+#[test]
+fn a_steps_timeout_is_not_the_jobs() {
+    let yaml = "\
+jobs:
+  build:
+    timeout-minutes: 100
+    steps:
+      - name: Build the tests
+        run: cargo nextest run --workspace --locked --profile ci --no-run
+        timeout-minutes: 35
+      - name: Run tests
+        run: cargo nextest run --workspace --locked --profile ci
+        timeout-minutes: 10
+  lint:
+    timeout-minutes: 5
+    steps:
+      - run: cargo clippy
+  bare:
+    steps:
+      - run: cargo nextest run --workspace --locked --profile ci
+        timeout-minutes: 60
+";
+    assert_eq!(
+        ci_profile_jobs(yaml),
+        vec![("build".to_string(), Some(100)), ("bare".to_string(), None)],
+        "the job's own limit, and none for a job that sets only a step's"
     );
 }
 

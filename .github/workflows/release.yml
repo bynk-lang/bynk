@@ -187,7 +187,11 @@ jobs:
     # result, but runs on the Intel runner: an arm64 macOS runner shortage must not hold the
     # gate that every publish waits on (#4263).
     runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
-    timeout-minutes: 40
+    # The job's limit covers its two long steps and the setup before them: "Build the tests"
+    # (35) and "Run tests" (60), each with its own limit below. One 40-minute limit over both
+    # cancelled the v0.884.5 release twice (#4263): on the Intel macOS runner the suite takes
+    # about 15 minutes to compile cold, and then more than 23 minutes of tests, with none failing.
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -236,8 +240,19 @@ jobs:
       - name: Pre-warm the npx cache for wrangler
         run: npx -y wrangler@4.169.1 --version
         continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
+      # Compile the test binaries on their own, so the compile has a limit of its own (35 minutes:
+      # about 15 on a cold Intel macOS runner, with room for a slower one) and a hung or slow
+      # compile is named as that, not as a suite that ran out of time. The tests run the next step
+      # from what this built. The BYNK_REQUIRE_* variables are read when the tests run, not when
+      # they compile, so they stay on that step.
+      - name: Build the tests
+        run: cargo nextest run --workspace --locked --profile ci --no-run
+        timeout-minutes: 35
+      # The suite itself: on an Intel macOS runner more than 23 minutes once built, so it gets
+      # its own 60.
       - name: Run tests
         run: cargo nextest run --workspace --locked --profile ci
+        timeout-minutes: 60
         env:
           BYNK_REQUIRE_TSC: "1"
           # Empty off Linux, and empty means "not required" — the contract lives
