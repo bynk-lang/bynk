@@ -566,7 +566,10 @@ fn the_first_party_default_suggests_a_registry() {
     let (code, _, err) = bynk(&root, &["login"], &[]);
     assert_eq!(code, 1);
     assert!(
-        err.contains("isn't live yet") && err.contains("--registry <name>"),
+        err.contains("the first-party registry is unavailable")
+            && err.contains("this release of `bynk` has no first-party registry")
+            && err.contains("--registry <name>")
+            && !err.contains("isn't live yet"),
         "{err}"
     );
 }

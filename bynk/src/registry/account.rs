@@ -66,7 +66,7 @@ impl Api for Live {
         self.client
             .account_call(&self.registry, method, path, body, self.bearer.as_deref())
             .map_err(|mut e| {
-                // The first-party registry isn't live yet: name the way round.
+                // The first-party registry is unavailable in this build: name the way round.
                 if e.code == super::UNAVAILABLE && self.registry == FIRST_PARTY_REGISTRY {
                     e.message
                         .push_str(" — or pass `--registry <name>` to use a configured registry");

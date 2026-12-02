@@ -63,7 +63,7 @@ fn an_unknown_table_fails_loudly_instead_of_being_silently_ignored() {
 
 /// #2207 (packaging slice 1, decision A), narrowed by #2223 and #2274: a
 /// registry dependency whose organisation no registry serves is refused —
-/// the first-party registry isn't live — rather than built while ignored.
+/// this build has no first-party registry — rather than built while ignored.
 #[test]
 fn declared_dependencies_are_refused_until_they_can_be_resolved() {
     let (ok, out) = check("tests/fixtures/behaviour/declared_dependencies");
@@ -72,7 +72,7 @@ fn declared_dependencies_are_refused_until_they_can_be_resolved() {
     // is the resolver's: the same cause, worded for the registry layer.
     assert!(
         out.contains("bynk.registry.unavailable")
-            && out.contains("the first-party registry isn't live yet"),
+            && out.contains("this release of `bynk` has no first-party registry to resolve it on"),
         "got:\n{out}"
     );
 }

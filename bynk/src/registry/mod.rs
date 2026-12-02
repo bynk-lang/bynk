@@ -25,7 +25,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bynk_project::RegistryConfig;
-use bynk_project::lock::{FIRST_PARTY_REGISTRY, Lock, LockedRegistry, first_party, store_dir};
+use bynk_project::lock::{
+    FIRST_PARTY_REGISTRY, FIRST_PARTY_UNAVAILABLE, FIRST_PARTY_UNAVAILABLE_FIX, Lock,
+    LockedRegistry, first_party, store_dir,
+};
 
 use crate::fetch::{FetchError, fail};
 use protocol::{Config, ConfigTrust, IndexLine, fingerprint, verify};
@@ -117,12 +120,14 @@ impl Client {
         if self.opened.contains_key(name) {
             return Ok(self.opened.get_mut(name).expect("checked"));
         }
-        // The first-party registry isn't live until its key ships: nothing —
-        // not even a mirror of it — may be trusted for it on first use.
+        // With no pinned first-party key in this build, nothing — not even a
+        // mirror of it — may be trusted for it on first use.
         if name == FIRST_PARTY_REGISTRY && first_party().is_none() {
             return Err(fail(
                 UNAVAILABLE,
-                "the first-party registry isn't live yet: add a `[registries.<name>]` whose `organisations` lists the organisation",
+                format!(
+                    "the first-party registry is unavailable: {FIRST_PARTY_UNAVAILABLE} — {FIRST_PARTY_UNAVAILABLE_FIX}"
+                ),
             ));
         }
         // Where to read it from: a mirror of it, else itself.
@@ -153,7 +158,9 @@ impl Client {
                 None => {
                     return Err(fail(
                         UNAVAILABLE,
-                        "the first-party registry isn't live yet: add a `[registries.<name>]` whose `organisations` lists the organisation",
+                        format!(
+                            "the first-party registry is unavailable: {FIRST_PARTY_UNAVAILABLE} — {FIRST_PARTY_UNAVAILABLE_FIX}"
+                        ),
                     ));
                 }
             },

@@ -59,6 +59,18 @@ pub fn first_party() -> Option<(String, String)> {
     FIRST_PARTY.map(|(index, key)| (index.to_string(), key.to_string()))
 }
 
+/// R6.2 (#2413): why an unrouted organisation can't resolve while
+/// [`first_party`] is `None`. The one wording every site uses (the resolver,
+/// the graph check and the account commands), so it changes in one place when
+/// the pin is set. It says what is true of *this* build, and promises nothing
+/// about when that changes.
+pub const FIRST_PARTY_UNAVAILABLE: &str =
+    "this release of `bynk` has no first-party registry to resolve it on";
+
+/// What a user can do while the first-party registry is unavailable.
+pub const FIRST_PARTY_UNAVAILABLE_FIX: &str =
+    "add a `[registries.<name>]` whose `organisations` lists the organisation";
+
 /// The lock's file name, beside `bynk.toml` (or the workspace root's).
 pub const LOCK_FILE: &str = "bynk.lock";
 
