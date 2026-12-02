@@ -196,6 +196,15 @@ alerts = "ci-health"
 workflow = ".github/workflows/greenfield-trends.yml"
 jobs = ["refresh"]
 
+# Keeps a Dependabot bump of the Wrangler pin complete: runs `cargo xtask sync` over the pull request and pushes the result to its branch (S4.1, D4).
+[gate."dependabot-sync"]
+owner = "accuser"
+cadence = "weekly"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/dependabot-sync.yml"
+jobs = ["sync", "report-failure"]
+
 # The registry canary and its report.
 [gate."registry-canary"]
 owner = "accuser"

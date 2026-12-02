@@ -218,18 +218,31 @@ fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-/// `cargo xtask sync [--check]` (S4.1): the Wrangler version copied from its manifest.
+/// `cargo xtask sync [--check] [--root DIR]` (S4.1): the Wrangler version copied from its manifest.
+/// `--root` runs it over another checkout of the repository, so the tool built from `main` can sync a
+/// pull request's tree without running anything from it (`dependabot-sync.yml`).
 fn sync(args: &[String]) -> ExitCode {
-    let check = match args {
-        [] => false,
-        [flag] if flag == "--check" => true,
-        _ => {
-            eprintln!("xtask sync: expected no argument or `--check`");
-            usage();
-            return ExitCode::from(2);
+    let mut check = false;
+    let mut root = None;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--check" => check = true,
+            "--root" => match rest.next() {
+                Some(dir) => root = Some(PathBuf::from(dir)),
+                None => {
+                    eprintln!("xtask sync: `--root` needs a directory");
+                    return ExitCode::from(2);
+                }
+            },
+            _ => {
+                eprintln!("xtask sync: unknown argument {arg:?}");
+                usage();
+                return ExitCode::from(2);
+            }
         }
-    };
-    let root = repo_root();
+    }
+    let root = root.unwrap_or_else(repo_root);
     let result = if check {
         xtask::sync::drift(&root).map(|drift| {
             for line in &drift {
@@ -1572,7 +1585,7 @@ fn os_probe(args: &[String]) -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "usage: cargo xtask <check-pending | sorted-lists | sync [--check] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes <vX.Y.Z> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
+        "usage: cargo xtask <check-pending | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes <vX.Y.Z> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
     );
 }
 

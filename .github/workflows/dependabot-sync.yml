@@ -1,0 +1,180 @@
+name: Dependabot sync
+
+# Keeps a Dependabot bump of the Wrangler pin complete (CI/CD S4.1, #4890; D4 of
+# design/tracks/ci-cd-redesign.md). The pin is in ONE file, bynk-tests/tests/wrangler/package.json,
+# and Dependabot changes only that file. `cargo xtask sync` copies the new version to the files that
+# print it (pins.rs, the goldens, the docs, the Dev Container feature), and `xtask/tests/
+# wrangler_pin_sync.rs` fails until that has been done. This workflow does it: it runs `sync` over the
+# pull request and pushes the result to the pull request's branch as one commit.
+#
+# NOTHING FROM THE PULL REQUEST IS EXECUTED. The trigger is `pull_request_target`, so this file and
+# every script it runs come from `main`, not from the branch. The tool is built from a checkout of
+# `main` and pointed at a second checkout of the branch (`--root`), which it only reads and writes as
+# data: no build script, test or script of the branch ever runs. Three gates stand in front of that,
+# all checked through the API before anything is checked out:
+#   - the pull request is from `dependabot[bot]`, and from a branch of this repository, not a fork;
+#   - every commit on it is by `dependabot[bot]`;
+#   - its changed files are EXACTLY bynk-tests/tests/wrangler/package.json, modified.
+# A pull request that fails a gate is skipped, not failed. After the push the branch has more files
+# than that, so the run it triggers skips too: no loop. When Dependabot rebases the branch the sync
+# commit goes, and the next run puts it back.
+#
+# The push uses a GitHub App token, not the GITHUB_TOKEN, because a push made with the GITHUB_TOKEN
+# starts no workflow runs and the synced head would never get CI. As in stamp-batch.yml, the token is
+# minted only after the last step that handles the pull request's files, is limited to
+# Contents: write, and is handed to the push alone, never written to .git/config. The push is not a
+# force: it fails if Dependabot moved the branch since the head this run checked.
+#
+# SETUP (a maintainer's, once; nothing in this repository makes it):
+#   1. A GitHub App (say `bynk-sync`) with ONE repository permission, Contents: Read and write,
+#      installed on this repository only.
+#   2. Its ID and a private key as Dependabot secrets SYNC_APP_ID and SYNC_APP_KEY (Settings >
+#      Secrets and variables > Dependabot): a run of Dependabot's own pull request is given
+#      Dependabot secrets, not Actions secrets. Add the same two as Actions secrets too if a run
+#      reports them empty.
+# Until then the "Mint the token" step fails, the run is red on the Dependabot pull request, and the
+# pull request waits for `cargo xtask sync` by hand, as before.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    paths:
+      - bynk-tests/tests/wrangler/package.json
+
+# The jobs ask for what they need.
+permissions: {}
+
+# One run per pull request; a newer push supersedes a run that has not pushed yet.
+concurrency:
+  group: dependabot-sync-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    name: Sync the Wrangler pin
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Cheap checks first; the steps below re-check through the API.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check that this is only a Wrangler bump
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          skip() {
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped: $1" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          authors="$(gh api --paginate "repos/$REPO/pulls/$PR/commits" --jq '.[].author.login // "none"' | sort -u)"
+          [ "$authors" = "dependabot[bot]" ] || skip "a commit on the pull request is not by dependabot[bot] ($(echo $authors))."
+          files="$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | "\(.status) \(.filename)"')"
+          [ "$files" = "modified bynk-tests/tests/wrangler/package.json" ] || skip "the changed files are not exactly bynk-tests/tests/wrangler/package.json ($(echo $files))."
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
+
+      # The tooling: `main`, as reviewed. Never the pull request.
+      - name: Check out the tooling from the default branch
+        if: steps.gate.outputs.eligible == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: tool
+          persist-credentials: false
+
+      # The pull request, as data to sync. The exact head the gate saw.
+      - name: Check out the pull request
+        if: steps.gate.outputs.eligible == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          persist-credentials: false
+
+      - if: steps.gate.outputs.eligible == 'true'
+        uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+      # Restore only: this run may not write the cache `main`'s runs read.
+      - if: steps.gate.outputs.eligible == 'true'
+        uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+        with:
+          workspaces: tool
+          save-if: "false"
+
+      - name: Sync the pull request's tree
+        id: sync
+        if: steps.gate.outputs.eligible == 'true'
+        working-directory: tool
+        run: |
+          set -euo pipefail
+          cargo run --quiet --locked --package xtask -- sync --root ../pr
+          # Only tracked files that `sync` changed. The manifest is Dependabot's, never ours.
+          git -C ../pr add --update
+          if git -C ../pr diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing to sync: every copy already matches the manifest." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if git -C ../pr diff --cached --name-only | grep -qx 'bynk-tests/tests/wrangler/package.json'; then
+            echo "::error::sync changed the manifest, which is the source."
+            exit 1
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Synced the Wrangler pin"
+            echo
+            git -C ../pr diff --cached --stat
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Only now, after the last step that handles the pull request's files, mint the token.
+      - name: Mint the token
+        id: app-token
+        if: steps.sync.outputs.changed == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.SYNC_APP_ID }}
+          private-key: ${{ secrets.SYNC_APP_KEY }}
+          permission-contents: write
+
+      - name: Push the sync to the pull request
+        if: steps.sync.outputs.changed == 'true'
+        working-directory: pr
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          # A branch name is the pull request's to choose: it goes in as data, never into the script.
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          uid="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${uid}+${APP_SLUG}[bot]@users.noreply.github.com"
+          version="$(node -p "require('./bynk-tests/tests/wrangler/package.json').devDependencies.wrangler")"
+          git commit -q -m "chore(deps): sync the Wrangler pin to ${version}" \
+            -m "cargo xtask sync, run by .github/workflows/dependabot-sync.yml: pins.rs, the goldens, the docs and the Dev Container feature follow the manifest."
+          # Not a force: it fails if Dependabot moved the branch since the head this run checked.
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/${HEAD_REF}"
+          echo "Pushed the sync to ${HEAD_REF}." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # A failed sync (the App token is missing, the push was refused) is seen on the CI health issue as
+  # well as on the pull request.
+  report-failure:
+    name: Report a failed sync
+    needs: sync
+    if: always() && needs.sync.result == 'failure'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: dependabot-sync
+      state: failing
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      note: "The Wrangler pin sync for a Dependabot pull request failed (dependabot-sync.yml): the pull request needs `cargo xtask sync` by hand. If the App token step failed, SYNC_APP_ID and SYNC_APP_KEY are missing as Dependabot secrets."
