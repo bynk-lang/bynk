@@ -6,7 +6,9 @@
   through R5a.2 and L6 has shipped. On 2026-10-24 the maintainer moved
   extraction before go-live and Q7 was re-settled (#2415): the service now
   lives at [`bynk-lang/registry`](https://github.com/bynk-lang/registry),
-  built on a pinned `bynk` release. L7 (#2414) and R6 (#2413) remain. Spine
+  built on a pinned `bynk` release. L7 (#2414), R7 and R6.1 are done; R6.2
+  (#2413, go-live) remains: the key ceremony, the Cloudflare zone and the first
+  production deploy, then `FIRST_PARTY` set in a toolchain release. Spine
   [#2308](https://github.com/bynk-lang/bynk/issues/2308). This track is packaging
   slice 4b ([#843](https://github.com/bynk-lang/bynk/issues/843),
   [`packaging.md`](packaging.md) §9). The packaging track deferred the
@@ -511,7 +513,7 @@ filed as a sub-issue of this track's spine.
 | R5b | Key delegation and revocation (D5): `delegations` and `revoked` in `config.json`, re-signable `sig`, the client's verification rules, operator tooling for the offline ceremony, `bynk registry serve` support, conformance checks. **Done** (#2316): protocol 2; `rotate`, `delegate`, `revoke`, `resign` | — |
 | L7 | Purgeable edge caching (#2414). **Done:** `bynk.cloudflare.EdgeCache`; declaring an instance turns Workers Cache on for the context's Worker (`[cache] enabled = true`), `purge(prefixes) -> Effect[Bool]` purges by path prefix, and an opted-in Worker sends `no-store` on every `GET`/`HEAD` answer but a `@cache` route's `2xx`, so a `404` is never cached. Refused from agents, queue consumers and `on schedule` (deployed, a cron run's purge clears nothing). The service's adoption is R6.1 (#2413) | L3 |
 | R7 | Extraction to its own repository, `bynk-lang/registry`, before go-live (#2415): filtered history, a pinned `bynk` release, CI and deploys on it, a canary here. **Done**: the import is bynk-lang/registry#1, pinned to v0.403.3 | R5.3, a `bynk` release |
-| R6 | Go-live (#2413): the offline root and online key; `FIRST_PARTY` set in a toolchain release; the publication rule enforced; docs (a "Publish a package" guide); packaging §9 4b marked done. Caching archives at the edge must let a takedown purge one, or not cache them as immutable (R5a.2): L7 | R3, R5, R5a, R5b, L3, L7, R7 |
+| R6 | Go-live (#2413): the offline root and online key; `FIRST_PARTY` set in a toolchain release; the publication rule enforced; docs (a "Publish a package" guide); packaging §9 4b marked done. Caching archives at the edge must let a takedown purge one, or not cache them as immutable (R5a.2): L7. **In progress:** R6.1, the service's readiness, is done (bynk-lang/registry#2). R6.2's repository work lands as three PRs: the first-party id and trust checks with the Decision E seam (#4878), the "no first-party registry" wording (#4888), and the guide and this status wording. **Not done, and the maintainer's:** the key ceremony, the zone and the first production deploy, then `FIRST_PARTY` set in the go-live release, which also marks packaging §9 4b done | R3, R5, R5a, R5b, L3, L7, R7 |
 
 ## 11. Settling-review questions (all resolved)
 

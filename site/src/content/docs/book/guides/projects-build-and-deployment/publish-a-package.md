@@ -1,0 +1,159 @@
+---
+title: Publish a package
+---
+**Goal:** publish a package to a registry that has accounts, so other projects
+can depend on it by version.
+
+A registry's **accounts** let people sign in, claim an organisation and mint
+publish tokens, with no one handing out signing keys. That is what the hosted
+first-party registry serves beside its publish API.
+
+> **This release of `bynk` has no first-party registry.** An organisation no
+> `[registries]` entry lists can't resolve (`bynk.registry.unavailable`), and
+> `bynk login` and `bynk org` with no `--registry` say so. Every step below
+> works against a registry that has accounts, once your project routes to it:
+> name it with `--registry <name>` (its `[registries]` name), as the commands
+> show. A registry you run yourself with `bynk registry serve` has a publish
+> API but no accounts; for that, see
+> [Run a private registry](/book/guides/projects-build-and-deployment/run-a-private-registry/).
+
+## Before you start
+
+The package needs a `[package]` table with its organisation and package name
+and a `version`, and its registry dependencies must be ones the registry can
+resolve. A package with a `path` or `git` dependency can't be published:
+`bynk publish` refuses it. See
+[Share code between projects](/book/guides/projects-build-and-deployment/share-code-between-projects/)
+for the package itself.
+
+```toml
+[package]
+name = "acme/money"
+version = "1.0.0"
+```
+
+The project that publishes routes its organisation to the registry in
+`[registries]`:
+
+```toml
+[registries.hosted]
+index = "https://registry.example.com/"
+organisations = ["acme"]
+key = "ed25519:…"
+```
+
+## Sign in
+
+```bash
+bynk login --registry hosted
+```
+
+`bynk login` runs GitHub's device flow. It prints a URL and a code; approve
+the code in your browser, and only a code you just asked for. The registry
+keeps no password. The session token it returns lasts 30 days and is kept in
+your credentials file, apart from publish tokens. `bynk logout` ends it.
+
+## Claim your organisation
+
+```bash
+bynk org claim acme --registry hosted
+```
+
+Names are first come, first served, and you become the owner and first member.
+Some names are reserved for the toolchain and platform (`bynk` itself, and
+names like `bynk-*`). A reserved name is refused; an operator can claim it
+for an owner they choose.
+
+To hold a name you aren't publishing under yet, claim it with `--block`. A
+blocked organisation serves no packages and refuses every publish, so nobody
+else can register a package under that name and have your projects resolve it
+by mistake.
+
+Owners add members, who may mint publish tokens. Removing a member ends every
+token they minted:
+
+```bash
+bynk org member add acme ann --registry hosted
+bynk org show acme --registry hosted
+```
+
+## Mint a publish token and publish
+
+```bash
+bynk org token mint acme --registry hosted --save
+bynk publish --dry-run
+bynk publish
+```
+
+`token mint` makes a token that can publish, yank, or both (the default), for
+1 to 365 days (90 by default). `--save` writes it to the organisation's own
+slot in your credentials file, where `bynk publish` and `bynk yank` look; with
+no `--save` the token is printed once, alone on stdout, so you can pipe it
+into a CI secret. A token acts for one organisation.
+
+`bynk publish --dry-run` checks and packs the package, and lists what would go
+up. `bynk publish` checks it again, uploads it, and then reads the line the
+registry signed back, verifying its signature and that its checksum is the
+tree you sent. A package that doesn't check isn't published.
+
+A published version is permanent. A version number is never reused: publishing
+the same tree again changes nothing, and a different tree under the same
+version is refused.
+
+## The publication rule
+
+A registry can require that everything a package depends on can be resolved
+on that same registry, so a dependency can never be redirected to a stranger's
+package of the same name. The first-party registry applies this rule: when it
+refuses a package for it, the refusal names the dependency. Publish the
+dependency first, then the package that needs it. Which dependencies satisfy
+the rule is the registry's policy, not the protocol's.
+
+## Publish from CI
+
+The hosted registry can exchange a CI job's identity token (for example,
+GitHub Actions') for a short-lived publish token, bound to the repository and
+workflow the organisation's owner configured, so no long-lived secret sits in
+CI. This guide doesn't cover setting that up yet: follow the registry
+service's own documentation. Until then, mint a token with
+`bynk org token mint` and store it as a CI secret, in
+`BYNK_REGISTRY_<NAME>_TOKEN`, which overrides any saved token.
+
+## Yank, and what a takedown does to your users
+
+If a version is broken, **yank** it:
+
+```bash
+bynk yank acme/money 1.0.0          # yank it
+bynk yank acme/money 1.0.0 --undo   # clear the yank
+```
+
+A yanked version is kept for builds whose `bynk.lock` already names it, and is
+never newly chosen. Nothing is deleted.
+
+A **takedown** is different, and the registry's operators do it, not you, for
+a legal reason or confirmed malware. The version is yanked, its archive is
+deleted, and its reason is recorded. A project that needs it then fails as
+`bynk.registry.withdrawn`, quoting the reason, and `bynk update <alias>` moves
+it to another version. A build whose tree is already in a user's
+`$BYNK_HOME` keeps working until that entry is gone. A takedown can't reach
+copies a registry doesn't hold: a mirror, a proxy, or a browser cache may
+keep serving the archive after it is withdrawn, which is why a client reads
+`withdrawn` from the index before it fetches.
+
+## Report a problem
+
+To report malware, or to ask for a takedown, use the route in the
+repository's
+[`SECURITY.md`](https://github.com/bynk-lang/bynk/blob/main/SECURITY.md). A
+name dispute (someone holds a name you have a claim to) goes to the registry's
+operators; open an issue on the repository.
+
+## Related
+
+- [`bynk publish`, `bynk yank`, `bynk login` and `bynk org`](/reference/tooling/bynk-cli/#bynk-publish)
+  in the CLI reference.
+- [Registry protocol](/reference/tooling/registry-protocol/), for the index,
+  signatures and takedowns.
+- [Run a private registry](/book/guides/projects-build-and-deployment/run-a-private-registry/)
+- [Share code between projects](/book/guides/projects-build-and-deployment/share-code-between-projects/)
