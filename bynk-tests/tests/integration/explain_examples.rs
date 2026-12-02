@@ -463,19 +463,41 @@ fn side_settings(
 /// Compile a project tree as the project-mode negative fixtures are, reading
 /// each error's line in the file it is attributed to. The tree is only read.
 fn project_errors(root: &Path) -> Vec<Reported> {
+    // A side with `check_only.txt` is checked, not built: its subject is a check, and the emitter
+    // does not yet accept the program (`on batch`, #3882, until its slice 3).
+    if root.join("check_only.txt").is_file() {
+        let check = super::e2e::check_fixture(root);
+        return reported_in(
+            check.errors.iter().filter(|a| {
+                bynk_syntax::Severity::for_error(&a.error) == bynk_syntax::Severity::Error
+            }),
+            &check.snapshots,
+        );
+    }
     let (target, schema) = side_settings(root);
     let Err(failure) = super::e2e::compile_fixture_with(root, target, schema) else {
         return Vec::new();
     };
-    failure
-        .errors
-        .iter()
-        .filter(|a| bynk_syntax::Severity::for_error(&a.error) != bynk_syntax::Severity::Hint)
+    reported_in(
+        failure
+            .errors
+            .iter()
+            .filter(|a| bynk_syntax::Severity::for_error(&a.error) != bynk_syntax::Severity::Hint),
+        &failure.snapshots,
+    )
+}
+
+/// Each error with the line it is attributed to, read from the snapshot of its file.
+fn reported_in<'a>(
+    errors: impl Iterator<Item = &'a bynk_driver::project::AttributedError>,
+    snapshots: &[(PathBuf, String)],
+) -> Vec<Reported> {
+    errors
         .map(|attributed| {
             let text = attributed
                 .source_path
                 .as_deref()
-                .and_then(|path| failure.snapshots.iter().find(|(p, _)| p == path))
+                .and_then(|path| snapshots.iter().find(|(p, _)| p == path))
                 .map(|(_, text)| text.clone());
             let start = attributed.error.span.start;
             Reported {

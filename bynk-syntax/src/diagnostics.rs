@@ -4695,7 +4695,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.queue.batch_unavailable",
-        blurb: "`on batch` is being added in steps. The handler is parsed and checked, but until the compiler generates the route that hands it a queue's batch, a program using it would check clean and build a Worker that never consumes its queue, so every otherwise-valid `on batch` handler is refused here. This is temporary: the step that generates the route removes it. Until then use `on message`, which is called once per message. A handler with a fault of its own reports that fault, not this.",
+        blurb: "`on batch` is being added in steps. The handler is parsed and checked, but until the compiler generates the route that hands it a queue's batch, a program using it would check clean and build a Worker that never consumes its queue, so every otherwise-valid `on batch` handler is refused here, by `bynk check` and again by `bynk build`, which refuses it even where `[unstable] allow` has opened the checker's gate. This is temporary: the step that generates the route removes it. Until then use `on message`, which is called once per message. A handler with a fault of its own reports that fault, not this.",
         example: "service rollup from queue(\"page-views\") {\n    on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by Producer { … }   // ✗ not available yet\n    on message(view: PageView) -> Effect[QueueResult] by Producer { … }   // ✓ one message at a time\n}",
     },
     Explain {
