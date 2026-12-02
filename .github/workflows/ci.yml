@@ -28,7 +28,7 @@ name: CI
 #   push (main)    The backstop: every job the queue did NOT pass on this
 #                  commit (see `queue_passed`), which now includes the ready
 #                  set, plus what only `main` does (saving Rust caches;
-#                  deploy-site.yml follows this run).
+#                  deploy-site.yml deploys a queue merge from its own push, not from this run).
 #   schedule       Nightly, on `main`, unfiltered: every job, the full `ci`
 #                  profile on all three OSes, coverage, the Dev Container
 #                  feature and installer smokes. A failure opens (or comments
@@ -96,9 +96,9 @@ on:
 # queue already waits on.
 #
 # Nothing downstream waits on a particular commit's push run: deploy-site.yml
-# deploys a queue merge from its `merge_group` run, and anything else from
-# whichever push run on `main` passes next. It has its own non-cancelling
-# concurrency group.
+# deploys a queue merge from its `merge_group` run, and a commit the queue did
+# not test (the stamp, a direct push) with the next merge's deploy. It has its
+# own non-cancelling concurrency group.
 #
 # The nightly gets a group of its own. A concurrency group keeps only one
 # PENDING run, so sharing `main`'s group would let the next push to `main`
@@ -935,8 +935,10 @@ jobs:
       # a failure. Warming the cache means every test finds a complete cache
       # and installs nothing.
       #
-      # The spec must stay in step with the tests' own; a drift guard
-      # (bynk-tests/tests/wrangler/mod.rs) fails if it doesn't.
+      # The spec is the tests' own by construction: the step reads the version
+      # from bynk-tests/tests/wrangler/package.json (scripts/ci/wrangler-spec.sh)
+      # instead of repeating it, and `cargo xtask sync --check` fails if a
+      # workflow writes one (S4.1, #4890).
       #
       # This step runs only off Linux (the Linux system tier is the
       # `test-system` job, which pre-warms too and makes wrangler mandatory).
@@ -946,7 +948,8 @@ jobs:
       # macOS, where the smokes may still skip.
       - name: Pre-warm the npx cache for wrangler
         if: matrix.os != 'ubuntu-latest'
-        run: npx -y wrangler@4.169.1 --version
+        shell: bash
+        run: npx -y "$(bash scripts/ci/wrangler-spec.sh)" --version
         continue-on-error: ${{ matrix.os != 'windows-latest' }}
       # `cargo nextest run --workspace` runs every crate's suite. nextest cannot
       # run rustdoc doctests; the only ones in the tree are the crate READMEs'
@@ -1175,7 +1178,8 @@ jobs:
       # See the `test` job's note on why wrangler is provisioned once, serially,
       # before the suite. Mandatory on Linux (BYNK_REQUIRE_WORKERD).
       - name: Pre-warm the npx cache for wrangler
-        run: npx -y wrangler@4.169.1 --version
+        shell: bash
+        run: npx -y "$(bash scripts/ci/wrangler-spec.sh)" --version
       # #3918: the browser test (system/sse_browser.rs) drives a real Chromium's
       # `EventSource` at a compiled handler. Playwright is installed from its own
       # pinned lockfile, and the action serves Chromium's apt packages from the

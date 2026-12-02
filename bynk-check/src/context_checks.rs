@@ -366,8 +366,17 @@ fn check_handler_inputs_not_external_opaque(
             if crate::http_pass_through::is_inbound_request(&p.type_ref, &typed.types) {
                 continue;
             }
+            // Queue-batch-handler track (#3882): an `on batch` handler's `Queued` elements are
+            // built by the entry, which mints their `Handle`s; only the decoded message `T` is an
+            // input in this sense.
+            let input = if h.kind == HandlerKind::Batch {
+                crate::queue_batch::batch_message_type(&p.type_ref, &typed.types)
+                    .unwrap_or(&p.type_ref)
+            } else {
+                &p.type_ref
+            };
             let mut names = Vec::new();
-            crate::project_model::type_ref_names(&p.type_ref, &HashSet::new(), &mut names);
+            crate::project_model::type_ref_names(input, &HashSet::new(), &mut names);
             if let Some((name, owner)) = external_opaque_reaching(names, typed, consumed) {
                 errors.push(
                     CompileError::new(
@@ -1913,6 +1922,9 @@ pub(crate) fn check_service_protocols(
                     | (ServiceProtocol::Http, HandlerKind::Rejected)
                     | (ServiceProtocol::Cron, HandlerKind::Cron { .. })
                     | (ServiceProtocol::Queue { .. }, HandlerKind::Message)
+                    // Queue-batch-handler track (#3882): `on batch` takes a queue consumer's
+                    // whole batch, on a `from queue` service only.
+                    | (ServiceProtocol::Queue { .. }, HandlerKind::Batch)
                     | (ServiceProtocol::Email { .. }, HandlerKind::Message)
                     // v0.103/v0.106: a `from websocket` admits `on open` (the
                     // upgrade), and the inbound/close lifecycle `on message`/`on
@@ -2025,6 +2037,12 @@ pub(crate) fn check_service_protocols(
                 }
                 continue;
             }
+            // Queue-batch-handler track (#3882): `on batch` is refused by protocol, with its own
+            // diagnostic, wherever the service is not a queue consumer.
+            if handler.kind == HandlerKind::Batch {
+                errors.push(batch_wrong_protocol(handler, &service.protocol));
+                continue;
+            }
             match &service.protocol {
                 ServiceProtocol::Call => {
                     let suggested = match &handler.kind {
@@ -2064,6 +2082,81 @@ pub(crate) fn check_service_protocols(
                 }
             }
         }
+    }
+}
+
+/// v0.10b: validate `on message` and `on batch` handler shapes and check for duplicate consumers
+/// across all services in this context (the generated `queue` dispatcher routes on `batch.queue`,
+/// so two consumers of the same queue are ambiguous).
+fn check_queue_consumers(
+    table: &UnitTable,
+    policy: &crate::stability::StabilityPolicy,
+    errors: &mut Vec<CompileError>,
+) {
+    let mut consumer_first_span: HashMap<String, (Span, bool)> = HashMap::new();
+    for service in table.services.values() {
+        let ServiceProtocol::Queue { name } = &service.protocol else {
+            continue;
+        };
+        for handler in &service.handlers {
+            let is_batch = match handler.kind {
+                HandlerKind::Message => false,
+                // Queue-batch-handler track (#3882): `on batch` is a consumer of the queue too.
+                HandlerKind::Batch => true,
+                _ => continue,
+            };
+            if is_batch {
+                crate::queue_batch::validate_batch_handler(handler, name, table, policy, errors);
+            } else {
+                validate_queue_handler(handler, name, table, errors);
+            }
+            if let Some((prev, prev_batch)) = consumer_first_span.get(name).copied() {
+                let mut error = CompileError::new(
+                    "bynk.queue.duplicate_consumer",
+                    handler.span,
+                    format!("duplicate queue consumer: another handler already consumes `{name}`"),
+                )
+                .with_label(prev, "previously declared here");
+                if is_batch || prev_batch {
+                    error = error.with_note(
+                        "a queue has one consumer: `on batch` and `on message` cannot share a queue, in one service or two",
+                    );
+                }
+                errors.push(error);
+            } else {
+                consumer_first_span.insert(name.clone(), (handler.span, is_batch));
+            }
+        }
+    }
+}
+
+/// `bynk.queue.batch_on_event_subscriber` or `bynk.queue.batch_not_queue`: an `on batch` handler on
+/// a service that is not a `from queue` consumer.
+fn batch_wrong_protocol(handler: &Handler, protocol: &ServiceProtocol) -> CompileError {
+    if matches!(protocol, ServiceProtocol::Events { .. }) {
+        CompileError::new(
+            "bynk.queue.batch_on_event_subscriber",
+            handler.span,
+            "`on batch` is not available on a `from Events` subscriber",
+        )
+        .with_note(
+            "a subscriber's handler is `on event`, and its delivery is idempotent per event, which a batch would not extend; `on batch` is for a `from queue` consumer",
+        )
+    } else {
+        CompileError::new(
+            "bynk.queue.batch_not_queue",
+            handler.span,
+            format!(
+                "`on batch` is the handler of a `from queue` consumer, but this service is `{}`",
+                match protocol {
+                    ServiceProtocol::Call => "a service with no `from` clause",
+                    other => protocol_label(other),
+                }
+            ),
+        )
+        .with_note(
+            "a batch is what a queue consumer receives; to handle one message at a time use `on message`, and other protocols have their own handlers",
+        )
     }
 }
 
@@ -3143,7 +3236,7 @@ fn check_missing_by(handler: &Handler, protocol: &ServiceProtocol, errors: &mut 
     }
     // #3899: a queue consumer states who may send to it.
     if matches!(protocol, ServiceProtocol::Queue { .. }) {
-        if handler.kind == HandlerKind::Message {
+        if matches!(handler.kind, HandlerKind::Message | HandlerKind::Batch) {
             errors.push(missing_by_on_queue(handler));
         }
         return;
@@ -4096,36 +4189,7 @@ fn check_service_decls(
         }
     }
 
-    // v0.10b: validate `on queue` handler shape and check for duplicate
-    // consumers across all services in this context (the generated `queue`
-    // dispatcher routes on `batch.queue`, so two consumers of the same queue
-    // are ambiguous).
-    let mut consumer_first_span: HashMap<String, Span> = HashMap::new();
-    for service in table.services.values() {
-        let ServiceProtocol::Queue { name } = &service.protocol else {
-            continue;
-        };
-        for handler in &service.handlers {
-            if !matches!(handler.kind, HandlerKind::Message) {
-                continue;
-            }
-            validate_queue_handler(handler, name, table, errors);
-            if let Some(prev) = consumer_first_span.get(name).copied() {
-                errors.push(
-                    CompileError::new(
-                        "bynk.queue.duplicate_consumer",
-                        handler.span,
-                        format!(
-                            "duplicate queue consumer: another handler already consumes `{name}`",
-                        ),
-                    )
-                    .with_label(prev, "previously declared here"),
-                );
-            } else {
-                consumer_first_span.insert(name.clone(), handler.span);
-            }
-        }
-    }
+    check_queue_consumers(table, &resolved.stability.policy, errors);
 
     // Check service handlers.
     for service in table.services.values() {
@@ -8764,6 +8828,13 @@ fn validate_queue_handler(
     table: &UnitTable,
     errors: &mut Vec<CompileError>,
 ) {
+    validate_queue_name(handler, name, errors);
+    validate_queue_handler_shape(handler, table, errors);
+}
+
+/// The queue name of a `from queue("name")` service's handler: non-empty, one Cloudflare accepts,
+/// and not under a prefix Bynk reserves. Shared by `on message` and `on batch`.
+pub(crate) fn validate_queue_name(handler: &Handler, name: &str, errors: &mut Vec<CompileError>) {
     if name.is_empty() {
         errors.push(CompileError::new(
             "bynk.queue.invalid_name",
@@ -8784,6 +8855,14 @@ fn validate_queue_handler(
     } else if let Some(error) = crate::queue_reserved::reserved_name_error(name, handler.span) {
         errors.push(error);
     }
+}
+
+/// The parameters and return of an `on message` handler (the queue name is checked beside it).
+fn validate_queue_handler_shape(
+    handler: &Handler,
+    table: &UnitTable,
+    errors: &mut Vec<CompileError>,
+) {
     // #3880: the delivery parameter is the `QueueDelivery` of `bynk.cloudflare`. A type of the
     // same name that this context declares is the author's own, not the platform's, and is
     // refused rather than taken for it, since later stages recognise the parameter by its name.

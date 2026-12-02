@@ -1,0 +1,12 @@
+{
+  "blurb": "`on batch` hands a handler the whole decoded batch that a queue delivered, so it is the handler of a `from queue(\"…\")` service and of nothing else. An HTTP route, a cron schedule, a WebSocket, an email address and a service with no `from` clause have no batch to receive. Move the handler to a `from queue` service, or use the handler form of the protocol the service has. Event subscribers have their own diagnostic, `bynk.queue.batch_on_event_subscriber`.",
+  "category": "Queue",
+  "categoryAnchor": "queue",
+  "code": "bynk.queue.batch_not_queue",
+  "constructs": [
+    "batch_handler"
+  ],
+  "example": "service api from http {\n    on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Visitor { … }   // ✗ an HTTP service has no batch\n}\n\nservice rollup from queue(\"jobs\") {\n    on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer { … }   // ✓ a queue consumer\n}",
+  "severity": "error",
+  "summary": "An `on batch` handler is on a service that is not a `from queue` consumer."
+}

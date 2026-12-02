@@ -1,0 +1,6 @@
+[project]
+name = "4836-handle-escapes-queue-send"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.cloudflare.Queue"]

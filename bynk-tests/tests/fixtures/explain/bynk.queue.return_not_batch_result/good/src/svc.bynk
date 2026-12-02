@@ -1,0 +1,12 @@
+context svc
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+type Job = { id: String }
+
+service rollup from queue("jobs") {
+  delivery { deadLetter: None }
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {
+    BatchResult {}
+  }
+}

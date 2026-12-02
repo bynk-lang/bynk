@@ -84,6 +84,32 @@
       "summary": "Expected a base type."
     }
   ],
+  "batch_handler": [
+    {
+      "code": "bynk.queue.bad_params",
+      "summary": "An `on message` handler does not take exactly one `message` parameter, or an `on batch` handler does not take exactly the batch as `List[Queued[T]]`."
+    },
+    {
+      "code": "bynk.queue.batch_by_sum",
+      "summary": "An `on batch` handler names a `by` sum, which a list of messages has no place to carry a signer for."
+    },
+    {
+      "code": "bynk.queue.batch_not_queue",
+      "summary": "An `on batch` handler is on a service that is not a `from queue` consumer."
+    },
+    {
+      "code": "bynk.queue.batch_on_event_subscriber",
+      "summary": "An `on batch` handler is on a `from Events` subscriber, which is delivered one event at a time."
+    },
+    {
+      "code": "bynk.queue.batch_unavailable",
+      "summary": "A valid `on batch` handler, which is refused until the compiler generates its batch route (temporary)."
+    },
+    {
+      "code": "bynk.queue.duplicate_consumer",
+      "summary": "Two handlers (`on message` or `on batch`), in one context or in two, consume the same queue."
+    }
+  ],
   "binary_expr": [
     {
       "code": "bynk.parse.non_associative",
@@ -1052,6 +1078,10 @@
       "summary": "An unknown handler form (expected `call`, an HTTP method, `schedule`, or `message`)."
     },
     {
+      "code": "bynk.queue.return_not_batch_result",
+      "summary": "An `on batch` handler does not return `Effect[BatchResult]`."
+    },
+    {
       "code": "bynk.queue.return_not_queue_result",
       "summary": "An `on message` handler does not return `Effect[QueueResult]`."
     }
@@ -1663,11 +1693,11 @@
   "queue_handler": [
     {
       "code": "bynk.queue.bad_params",
-      "summary": "An `on message` handler does not take exactly one `message` parameter."
+      "summary": "An `on message` handler does not take exactly one `message` parameter, or an `on batch` handler does not take exactly the batch as `List[Queued[T]]`."
     },
     {
       "code": "bynk.queue.duplicate_consumer",
-      "summary": "Two `on message` handlers, in one context or in two, consume the same queue."
+      "summary": "Two handlers (`on message` or `on batch`), in one context or in two, consume the same queue."
     },
     {
       "code": "bynk.queue.invalid_name",

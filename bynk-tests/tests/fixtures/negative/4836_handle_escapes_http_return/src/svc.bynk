@@ -1,0 +1,10 @@
+context svc
+
+consumes bynk.cloudflare { Handle }
+
+// A response body is a boundary value, so a `Handle` cannot be returned from a route.
+service api from http {
+  on GET("/h") () -> Effect[HttpResult[Handle]] by Visitor {
+    Effect.pure(HttpResult.NotFound)
+  }
+}

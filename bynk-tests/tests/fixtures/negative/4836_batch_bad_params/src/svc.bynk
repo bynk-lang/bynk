@@ -1,0 +1,18 @@
+context svc
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+type Job = { id: String }
+
+// The whole batch is one `List[Queued[T]]` parameter.
+service one from queue("one-jobs") {
+  on batch(job: Job) -> Effect[BatchResult] by Producer {
+    BatchResult {}
+  }
+}
+
+service two from queue("two-jobs") {
+  on batch(items: List[Queued[Job]], more: Int) -> Effect[BatchResult] by Producer {
+    BatchResult {}
+  }
+}

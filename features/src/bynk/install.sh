@@ -21,8 +21,8 @@ BIN_DIR="/usr/local/bin"
 
 # The npm versions bynk is verified against, pinned exactly. WRANGLER_SPEC is
 # the pin in bynk-tests/tests/wrangler/package.json, copied here by
-# `BYNK_BLESS=1 cargo test -p bynk-tests --test it the_wrangler_pin` (#4578),
-# which also bumps devcontainer-feature.json's version: don't edit it by hand.
+# `cargo xtask sync` (#4578, #4890), which also bumps devcontainer-feature.json's
+# version: don't edit it by hand.
 # TypeScript 7 is bynk_emit::TYPESCRIPT_MAJOR_TESTED, bumped deliberately.
 WRANGLER_SPEC="wrangler@4.169.1"
 TYPESCRIPT_SPEC="typescript@7.0.2"

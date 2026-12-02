@@ -115,6 +115,15 @@ alerts = "ci-health"
 workflow = ".github/workflows/ci-metrics.yml"
 jobs = ["record"]
 
+# Reports the tests the retry hid, from the ci-metrics rows (S0.5). Failing while a test retried more than the limit.
+[gate."ci-flaky"]
+owner = "accuser"
+cadence = "on-dispatch"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/ci-flaky.yml"
+jobs = ["digest", "report"]
+
 # CodeQL on the repository's own code.
 [gate."codeql"]
 owner = "accuser"
@@ -168,15 +177,6 @@ blocking = false
 alerts = "ci-health"
 workflow = ".github/workflows/greenfield-trends.yml"
 jobs = ["refresh"]
-
-# Verifies the emitted TypeScript on macOS.
-[gate."macos-tsc"]
-owner = "accuser"
-cadence = "per-merge"
-blocking = false
-alerts = "ci-health"
-workflow = ".github/workflows/macos-tsc.yml"
-jobs = ["tsc-verify"]
 
 # The registry canary and its report.
 [gate."registry-canary"]

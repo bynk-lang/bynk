@@ -34,6 +34,7 @@ pub mod site_page;
 pub mod sorted_lists;
 pub mod stamp;
 pub mod stamped;
+pub mod sync;
 pub mod tiers;
 
 /// The bump level an increment declares. The stamp turns this into the next

@@ -412,6 +412,31 @@ fn every_watched_gate_is_a_daily_or_weekly_gate_whose_workflow_has_a_cron() {
     );
 }
 
+/// S3.4 (#4897): CodeQL and Scorecard run on a schedule only, so a paused schedule is the one way they
+/// go quiet. They must be among the watched gates, or nothing would say so.
+#[test]
+fn the_scans_are_watched_so_a_paused_one_alerts() {
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(root().join("scripts/ci/due-check.py"))
+        .arg("--watched")
+        .env("DUE_ROOT", root())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let got: Vec<String> = serde_json::from_slice(&out.stdout).unwrap();
+    for scan in ["codeql", "codeql-emitted", "scorecard"] {
+        assert!(
+            got.iter().any(|g| g == scan),
+            "{scan} must be watched by due.yml: {got:?}"
+        );
+    }
+}
+
 /// due.yml without its comment lines, so a note about `ci.yml` is not read as a dependency.
 fn due_yml() -> String {
     let text =
@@ -427,7 +452,14 @@ fn due_yml_has_its_own_triggers_a_non_cancelling_group_and_no_dependency_on_the_
     let t = due_yml();
     assert!(t.contains("\n  push:\n    branches: [main]"), "{t}");
     assert!(t.contains("\n  pull_request:"), "{t}");
-    assert!(t.contains("group: due\n  cancel-in-progress: false"), "{t}");
+    // Never cancels, and a pull request run cannot share a group with `main`'s runs: a newer pending
+    // run replaces an older one in the same group, so PR traffic would cancel main's scans.
+    assert!(
+        t.contains(
+            "group: due-${{ github.event_name == 'pull_request' && github.ref || 'main' }}\n  cancel-in-progress: false"
+        ),
+        "{t}"
+    );
     assert!(
         !t.contains("workflow_run"),
         "due.yml must not be triggered by the suite"

@@ -96,8 +96,10 @@ fn read_marker(body: &str) -> Option<(String, State)> {
     Some((gate.to_string(), State::parse(state)?))
 }
 
-/// A gate's comment: a failure in full, a recovery with the failure struck through.
-pub fn render_comment(alert: &Alert<'_>) -> String {
+/// A gate's comment: a failure in full, a recovery with the failure struck through. A passing report
+/// is a *recovery* only when the gate's comment said it was failing (`was_failing`): a gate that
+/// reports `passing` every healthy run (the flaky-test digest does) is not "passing again".
+pub fn render_comment(alert: &Alert<'_>, was_failing: bool) -> String {
     let gate = alert.gate;
     let link = alert
         .url
@@ -110,10 +112,11 @@ pub fn render_comment(alert: &Alert<'_>) -> String {
         .unwrap_or_default();
     let head = match alert.state {
         State::Failing => format!("**`{gate}` is failing** (reported {}).", alert.at),
-        State::Passing => format!(
+        State::Passing if was_failing => format!(
             "~~`{gate}` was failing~~\n\n**Passing again** (reported {}).",
             alert.at
         ),
+        State::Passing => format!("**`{gate}` is passing** (reported {}).", alert.at),
     };
     format!("{}\n{head}{link}{note}", marker(gate, alert.state))
 }
@@ -219,11 +222,12 @@ pub fn record(
     }
     let issue = the_issue(gh, gates)?;
     let comments = gh.comments(issue)?;
-    let body = render_comment(alert);
-    match own_reports(&comments, trusted)
+    let previous = own_reports(&comments, trusted)
         .into_iter()
-        .find(|(_, g, _)| g == alert.gate)
-    {
+        .find(|(_, g, _)| g == alert.gate);
+    let was_failing = matches!(previous, Some((_, _, State::Failing)));
+    let body = render_comment(alert, was_failing);
+    match previous {
         Some((existing, _, _)) => gh.update_comment(existing.id, &body)?,
         None => gh.create_comment(issue, &body)?,
     }
@@ -592,6 +596,32 @@ mod tests {
     }
 
     #[test]
+    fn a_gate_that_was_never_failing_is_not_passing_again() {
+        let mut gh = Fake::default();
+        // A first report that is already passing, then another: neither is a recovery.
+        for at in ["t1", "t2"] {
+            record(&mut gh, &gates(), &alert("fuzz", State::Passing, at), BOT).unwrap();
+            assert_eq!(gh.comments.len(), 1);
+            let text = &gh.comments[0].3;
+            assert!(text.contains("**`fuzz` is passing**"), "{text}");
+            assert!(
+                !text.contains("was failing") && !text.contains("Passing again"),
+                "{text}"
+            );
+        }
+        // After a failure the recovery is struck through as before, and a later passing report is plain.
+        record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t3"), BOT).unwrap();
+        record(&mut gh, &gates(), &alert("fuzz", State::Passing, "t4"), BOT).unwrap();
+        assert!(gh.comments[0].3.contains("~~`fuzz` was failing~~"));
+        record(&mut gh, &gates(), &alert("fuzz", State::Passing, "t5"), BOT).unwrap();
+        assert!(
+            gh.comments[0].3.contains("**`fuzz` is passing**"),
+            "{}",
+            gh.comments[0].3
+        );
+    }
+
+    #[test]
     fn an_unknown_gate_and_the_required_gate_are_refused() {
         let mut gh = Fake::default();
         let err = record(&mut gh, &gates(), &alert("nope", State::Failing, "t"), BOT).unwrap_err();
@@ -673,7 +703,7 @@ mod tests {
     /// A report that lands while this one rewrites the body is in the body when this call returns.
     #[test]
     fn a_report_that_lands_during_the_write_is_not_lost_from_the_body() {
-        let late = render_comment(&alert("codeql", State::Failing, "t0"));
+        let late = render_comment(&alert("codeql", State::Failing, "t0"), false);
         let mut gh = Fake {
             landing_comment: Some(late),
             ..Fake::default()

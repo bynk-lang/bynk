@@ -1,0 +1,12 @@
+{
+  "blurb": "A `from Events(E)` subscriber is delivered one event at a time, and its delivery is idempotent per event: a redelivered event is recognised and skipped. A batch would not extend that guarantee, so a subscriber keeps `on event` and `on batch` is refused on it. To process messages in bulk, consume a queue directly with a `from queue(\"…\")` service and `on batch`.",
+  "category": "Queue",
+  "categoryAnchor": "queue",
+  "code": "bynk.queue.batch_on_event_subscriber",
+  "constructs": [
+    "batch_handler"
+  ],
+  "example": "service onPaid from Events(Paid) {\n    on batch(items: List[Queued[Paid]]) -> Effect[BatchResult] { … }   // ✗ a subscriber's handler is `on event`\n    on event(e: Paid) -> Effect[()] { … }   // ✓\n}",
+  "severity": "error",
+  "summary": "An `on batch` handler is on a `from Events` subscriber, which is delivered one event at a time."
+}

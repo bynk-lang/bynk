@@ -4685,8 +4685,28 @@ agent Cart {
     },
     Explain {
         code: "bynk.queue.bad_params",
-        blurb: "A queue consumer is invoked once per message, so `on message` takes the message, of any type that can be decoded from the queue body, and optionally one more parameter of type `QueueDelivery` (from `bynk.cloudflare`), the message's attempt count and send time, in either order. Any other second parameter has nothing to supply it, a second `QueueDelivery` is one too many, and a handler whose only parameter is the `QueueDelivery` has no message. Put what you need into the message type itself: a record with those fields is one parameter. Name the parameter `message` by convention.",
-        example: "type Msg = { a: String }\n\non message(message: Msg, extra: String) -> Effect[QueueResult] by Producer { … }   // ✗ two parameters\n\non message(message: Msg) -> Effect[QueueResult] by Producer { … }   // ✓ one message",
+        blurb: "A queue consumer is invoked once per message, so `on message` takes the message, of any type that can be decoded from the queue body, and optionally one more parameter of type `QueueDelivery` (from `bynk.cloudflare`), the message's attempt count and send time, in either order. Any other second parameter has nothing to supply it, a second `QueueDelivery` is one too many, and a handler whose only parameter is the `QueueDelivery` has no message. Put what you need into the message type itself: a record with those fields is one parameter. Name the parameter `message` by convention. An `on batch` handler takes exactly one parameter instead, the whole batch as `List[Queued[T]]` (`consumes bynk.cloudflare { Queued, BatchResult }`): each element carries the `message`, its `delivery` metadata and the `handle` to retry it by, so a separate `QueueDelivery` parameter is not taken. A `Queued`, `Handle` or `BatchResult` that the context declares itself is not the platform's and is refused.",
+        example: "type Msg = { a: String }\n\non message(message: Msg, extra: String) -> Effect[QueueResult] by Producer { … }   // ✗ two parameters\n\non message(message: Msg) -> Effect[QueueResult] by Producer { … }   // ✓ one message\n\non batch(message: Msg) -> Effect[BatchResult] by Producer { … }   // ✗ a batch handler takes the whole list\n\non batch(items: List[Queued[Msg]]) -> Effect[BatchResult] by Producer { … }   // ✓ the whole batch",
+    },
+    Explain {
+        code: "bynk.queue.batch_by_sum",
+        blurb: "A signed queue consumer admits each message under its own signer, and a `by` sum (`by who: A | B`) hands each message the actor that signed it. An `on batch` handler receives its messages as one list, which has no place to carry a signer per element, so a sum is refused there. Name one actor: `by Producer`, a refinement of `Producer`, or a lone `Foreign` actor, none of which binds an identity. Where each message needs to know its signer, use `on message`, which is called once per message.",
+        example: "service rollup from queue(\"page-views\") {\n    on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by who: Legacy | Partner { … }   // ✗ a list carries no signer per message\n    on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by Producer { … }   // ✓ one actor\n}",
+    },
+    Explain {
+        code: "bynk.queue.batch_not_queue",
+        blurb: "`on batch` hands a handler the whole decoded batch that a queue delivered, so it is the handler of a `from queue(\"…\")` service and of nothing else. An HTTP route, a cron schedule, a WebSocket, an email address and a service with no `from` clause have no batch to receive. Move the handler to a `from queue` service, or use the handler form of the protocol the service has. Event subscribers have their own diagnostic, `bynk.queue.batch_on_event_subscriber`.",
+        example: "service api from http {\n    on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Visitor { … }   // ✗ an HTTP service has no batch\n}\n\nservice rollup from queue(\"jobs\") {\n    on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer { … }   // ✓ a queue consumer\n}",
+    },
+    Explain {
+        code: "bynk.queue.batch_on_event_subscriber",
+        blurb: "A `from Events(E)` subscriber is delivered one event at a time, and its delivery is idempotent per event: a redelivered event is recognised and skipped. A batch would not extend that guarantee, so a subscriber keeps `on event` and `on batch` is refused on it. To process messages in bulk, consume a queue directly with a `from queue(\"…\")` service and `on batch`.",
+        example: "service onPaid from Events(Paid) {\n    on batch(items: List[Queued[Paid]]) -> Effect[BatchResult] { … }   // ✗ a subscriber's handler is `on event`\n    on event(e: Paid) -> Effect[()] { … }   // ✓\n}",
+    },
+    Explain {
+        code: "bynk.queue.batch_unavailable",
+        blurb: "`on batch` is being added in steps. The handler is parsed and checked, but until the compiler generates the route that hands it a queue's batch, a program using it would check clean and build a Worker that never consumes its queue, so every otherwise-valid `on batch` handler is refused here, by `bynk check` and again by `bynk build`, which refuses it even where `[unstable] allow` has opened the checker's gate. This is temporary: the step that generates the route removes it. Until then use `on message`, which is called once per message. A handler with a fault of its own reports that fault, not this.",
+        example: "service rollup from queue(\"page-views\") {\n    on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by Producer { … }   // ✗ not available yet\n    on message(view: PageView) -> Effect[QueueResult] by Producer { … }   // ✓ one message at a time\n}",
     },
     Explain {
         code: "bynk.queue.dead_letter_signing_mismatch",
@@ -4710,8 +4730,13 @@ agent Cart {
     },
     Explain {
         code: "bynk.queue.duplicate_consumer",
-        blurb: "The context's `queue` entry point picks the handler by the queue's name. Two `on message` handlers for the same name would leave it with two to run. Merge them into one handler, or move one to a `from queue` service for another queue. The rule holds across the project too: Cloudflare accepts one consumer Worker per queue, so two contexts consuming one queue, in a `[deploy.workers]` group or not, could never both deploy. Move the queue to one context; any number of contexts may still send to it.",
+        blurb: "The context's `queue` entry point picks the handler by the queue's name. Two handlers for the same name, two `on message` handlers or an `on batch` beside an `on message` or another `on batch`, would leave it with two to run, so a queue has one consumer. Merge them into one handler, or move one to a `from queue` service for another queue. The rule holds across the project too: Cloudflare accepts one consumer Worker per queue, so two contexts consuming one queue, in a `[deploy.workers]` group or not, could never both deploy. Move the queue to one context; any number of contexts may still send to it.",
         example: "service worker from queue(\"jobs\") {\n    on message(message: String) -> Effect[QueueResult] by Producer { … }\n    on message(message: String) -> Effect[QueueResult] by Producer { … }   // ✗ `jobs` already has a consumer\n}\n\nservice audit from queue(\"audit\") {\n    on message(message: String) -> Effect[QueueResult] by Producer { … }   // ✓ a queue of its own\n}",
+    },
+    Explain {
+        code: "bynk.queue.handle_escapes",
+        blurb: "A `Handle` names one message of one invocation's batch: an `on batch` handler reads it from the `handle` of a `Queued` element and names the messages to retry with it in the `BatchResult`. It means nothing outside that invocation, so it is not a wire value and is refused wherever a value is stored, sent or called across a boundary: an agent `store` field, an event or message payload, an `on call` signature, a `Queue.send*` body and `Json`. Pick the handles to retry inside the handler and return them in `BatchResult { retry: … }`; to carry what identifies a message across invocations, send its own key (an id in the message) instead.",
+        example: "event Failed = { handle: Handle }   // ✗ a `Handle` is not a wire value\n\nevent Failed = { id: String }   // ✓ send the message's own key\n\non batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {\n    BatchResult { retry: items.filter((i) => i.message.failed).map((i) => i.handle) }   // ✓ handles stay inside the handler\n}",
     },
     Explain {
         code: "bynk.queue.invalid_name",
@@ -4742,6 +4767,11 @@ agent Cart {
         code: "bynk.queue.retry_delay_out_of_range",
         blurb: "`RetryAfter(reason, delay)` retries a message after `delay`, and Cloudflare retries after a whole number of seconds, from 1 second to 24 hours. A delay written as a literal outside that range is refused here: under a second it would round to no delay at all, and over 24 hours the platform would not honour it. Write a delay between 1 second and 24 hours. A delay computed at run time, such as `30.seconds * delivery.attempts`, cannot be checked, so it is rounded up to whole seconds and clamped to the range, with the clamp logged. A fault would retry with no delay, the opposite of what the handler asked for.",
         example: "on message(job: Job) -> Effect[QueueResult] by Producer {\n    RetryAfter(\"smtp unavailable\", 25.hours)   // ✗ at most 24 hours\n}\n\non message(job: Job) -> Effect[QueueResult] by Producer {\n    RetryAfter(\"smtp unavailable\", 30.seconds)   // ✓\n}",
+    },
+    Explain {
+        code: "bynk.queue.return_not_batch_result",
+        blurb: "An `on batch` handler answers the queue with the messages it wants redelivered, so its return type is fixed at `Effect[BatchResult]`. `BatchResult {}` acknowledges the whole batch; `BatchResult { retry: … }` names the messages to retry, by their `handle`, and acknowledges the rest. A `QueueResult`, a `Result` or a bare value is not a verdict a batch understands. The per-message counterpart is `bynk.queue.return_not_queue_result`.",
+        example: "on batch(items: List[Queued[Job]]) -> Effect[QueueResult] by Producer { … }   // ✗ a batch verdict is a `BatchResult`\n\non batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer { … }   // ✓ `BatchResult {}` acknowledges all",
     },
     Explain {
         code: "bynk.queue.return_not_queue_result",
@@ -11017,8 +11047,28 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.queue.bad_params",
-        "An `on message` handler does not take exactly one `message` parameter.",
-        &["queue_handler"],
+        "An `on message` handler does not take exactly one `message` parameter, or an `on batch` handler does not take exactly the batch as `List[Queued[T]]`.",
+        &["queue_handler", "batch_handler"],
+    ),
+    dg(
+        "bynk.queue.batch_by_sum",
+        "An `on batch` handler names a `by` sum, which a list of messages has no place to carry a signer for.",
+        &["batch_handler"],
+    ),
+    dg(
+        "bynk.queue.batch_not_queue",
+        "An `on batch` handler is on a service that is not a `from queue` consumer.",
+        &["batch_handler"],
+    ),
+    dg(
+        "bynk.queue.batch_on_event_subscriber",
+        "An `on batch` handler is on a `from Events` subscriber, which is delivered one event at a time.",
+        &["batch_handler"],
+    ),
+    dg(
+        "bynk.queue.batch_unavailable",
+        "A valid `on batch` handler, which is refused until the compiler generates its batch route (temporary).",
+        &["batch_handler"],
     ),
     d(
         "bynk.queue.dead_letter_signing_mismatch",
@@ -11041,8 +11091,12 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.queue.duplicate_consumer",
-        "Two `on message` handlers, in one context or in two, consume the same queue.",
-        &["queue_handler"],
+        "Two handlers (`on message` or `on batch`), in one context or in two, consume the same queue.",
+        &["queue_handler", "batch_handler"],
+    ),
+    d(
+        "bynk.queue.handle_escapes",
+        "A `Handle`, or a type that holds one, is stored, sent or called across a boundary, though it names one message of one batch.",
     ),
     dg(
         "bynk.queue.invalid_name",
@@ -11069,6 +11123,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.queue.retry_delay_out_of_range",
         "A `RetryAfter` delay written as a literal is under 1 second or over 24 hours.",
+    ),
+    dg(
+        "bynk.queue.return_not_batch_result",
+        "An `on batch` handler does not return `Effect[BatchResult]`.",
+        &["handler"],
     ),
     dg(
         "bynk.queue.return_not_queue_result",

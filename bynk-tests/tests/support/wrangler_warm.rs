@@ -44,8 +44,8 @@ use std::time::Duration;
 /// (`bynk_driver::tools::pins::WRANGLER_SPEC`, #4578), so the CLI, the harness and CI's pre-warm
 /// steps run one Wrangler, and a release that is broken or half-published cannot reach any of them
 /// on its own. It is the version in `wrangler/package.json`, which Dependabot tracks;
-/// `system/wrangler_prewarm.rs` fails until `pins.rs`, the workflows' pre-warm steps and the
-/// goldens that print it say the same (`BYNK_BLESS=1` copies it).
+/// `cargo xtask sync` copies it to `pins.rs`, the goldens, the docs and the Dev Container feature
+/// (and fails when one differs); the workflows' pre-warm steps read it from the manifest.
 pub const SPEC: &str = bynk_driver::tools::pins::WRANGLER_SPEC;
 
 /// How long a marker vouches for the cache. Long enough for a day's runs,

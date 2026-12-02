@@ -644,6 +644,10 @@
             "link": "/book/guides/projects-build-and-deployment/share-code-between-projects/"
           },
           {
+            "label": "Publish a package",
+            "link": "/book/guides/projects-build-and-deployment/publish-a-package/"
+          },
+          {
             "label": "Run a private registry",
             "link": "/book/guides/projects-build-and-deployment/run-a-private-registry/"
           },

@@ -241,14 +241,17 @@ jobs:
       # BYNK_REQUIRE_WORKERD — a red release from a green tree. Warming the
       # cache here means every test finds a complete cache and installs nothing.
       #
-      # The spec must stay in step with the tests' own; a drift guard
-      # (bynk-tests/tests/wrangler/mod.rs) fails if it doesn't.
+      # The spec is the tests' own by construction: the step reads the version
+      # from bynk-tests/tests/wrangler/package.json (scripts/ci/wrangler-spec.sh)
+      # instead of repeating it, and `cargo xtask sync --check` fails if a
+      # workflow writes one (S4.1, #4890).
       #
       # Not fatal off Linux, where the smokes are allowed to skip anyway. On
       # Linux BYNK_REQUIRE_WORKERD makes wrangler mandatory, so a failure here
       # is a real failure and going red now beats going red 180s later.
       - name: Pre-warm the npx cache for wrangler
-        run: npx -y wrangler@4.169.1 --version
+        shell: bash
+        run: npx -y "$(bash scripts/ci/wrangler-spec.sh)" --version
         continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
       # Compile the test binaries on their own, so the compile has a limit of its own (35 minutes:
       # about 15 on a cold Intel macOS runner, with room for a slower one) and a hung or slow

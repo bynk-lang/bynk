@@ -5,7 +5,7 @@
 //! line and `bynk doctor`'s install hints read it. It is one exact version, the one the test
 //! suite runs, so the CLI, the harness and CI's pre-warm steps all use the same Wrangler (#4578).
 //! `bynk-tests/tests/wrangler/package.json` is where Dependabot proposes a bump, and
-//! `BYNK_BLESS=1 cargo test -p bynk-tests --test it the_wrangler_pin` copies it here.
+//! `cargo xtask sync` copies it here.
 
 /// The TypeScript package a runner fetches when `tsc` is not installed:
 /// `typescript@<major>`, the major the generated output is verified against

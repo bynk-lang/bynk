@@ -628,6 +628,27 @@ The choices the table above leaves open:
   with jitter, because several runs end within seconds. A re-run of a run replaces its file. A failed
   API or git call fails the job; it never writes a partial row.
 
+**S0.5 as built (#4886).** The rows already carry the retried tests (S0.1); S0.5 checks them against the
+logs and surfaces them.
+
+- *Checked against `grep FLAKY`.* nextest prints one `FLAKY n/m [time] (i/N) <binary> <test>` line per flaky
+  test in a job's log, and the row's `junit.flaky[].test` is the JUnit `classname` and `name`, which is the
+  same `<binary> <test>`. `ci-metrics.sh flaky-check <run-id>` compares the recorded row with the logs of the
+  run's test jobs as sets of test names (a Windows log has carriage returns and colour codes, stripped
+  first). On 2 Dec 2026 it matched on three runs, one on each OS that had a flaky test that day: a macOS run
+  (`dev_inspect_agents`), and two Windows runs (`stream_request_body_workerd` and `shared_snapshots`, the
+  tests #4578 and #4815 are about). The scan read 15,000 to 23,000 testcases per run, so it reads the real
+  XML, not only the shape the tests assume.
+- *The digest.* `ci-metrics.sh digest [DAYS]` writes, from the rows of the last DAYS days, the runs by
+  event and conclusion, the queue ejections with their failing jobs, the time to merge, and a table of the
+  retried tests (the runs each retried in and its retries). `ci-flaky.yml` posts it on the "CI health"
+  issue through the alert sink as the gate `ci-flaky`: failing while a test retried more than
+  `MAX_RETRIES` (3) times in the window, passing otherwise, so a flake is found once it recurs more than that. The
+  digest is the note in either state (the sink now says "is passing", not "passing again", for a gate that
+  was not failing); a digest that cannot be written reports failing, never silence. It
+  runs by dispatch and by `workflow_call`; the lazy trigger (S0.3) will call it weekly, as D9 wants, and
+  nothing here is on a schedule.
+
 **Alternatives rejected.** An external dashboard (another system); `actions/variables` for the
 numbers (not a history); computing on demand from the API (the audit did this once; it took
 hundreds of requests and cannot see `FLAKY` at all).
@@ -659,7 +680,7 @@ decisions and the evidence for each; savings are in §8.
 | # | Change | Evidence | Saves |
 |---|---|---|---|
 | E1 | OS tier on Windows and macOS pull request legs (D5) | Windows 735 and macOS 244 of 2,577 pull request runner-hours (est.); Windows leg 14 to 26 min, compile 6 to 10 of it | Runner-hours and the pull request critical path: Windows is the long pole |
-| E2 | Retire `macos-tsc.yml` | 1,210 runs, 59 runner-hours; 34 % cancelled; `ci.yml` records that the tsc passes are OS-independent and run on Linux | 59 macOS runner-hours; a run per merge |
+| E2 | Retire `macos-tsc.yml` (**done in S3.4, #4897**) | 1,210 runs, 59 runner-hours; 34 % cancelled; `ci.yml` records that the tsc passes are OS-independent and run on Linux. What it checked that Linux does not is the corpus `tsc` pass's *memory* on a 7 GB macOS runner (v0.512.7). Today the post-merge macOS leg runs `ci-os`, which leaves that pass out, so until D6 makes the post-merge run the full suite the check runs on macOS in the nightly's full `ci` profile (daily) and in the release gate | 59 macOS runner-hours; a run per merge |
 | E3 | CodeQL and Scorecard off the per-commit path (D12) | 308 and 17 runner-hours | About 300 runner-hours |
 | E4 | One docs deploy run per merge (D13a) | 2,087 runs, 648 skipped, two triggers (`workflow_run` and `push`) per merge | About 25 runner-hours and the skip noise |
 | E5 | No re-test at release (D2) | About 3.5 runner-hours and about 15 min per release | The release critical path |
@@ -670,8 +691,15 @@ decisions and the evidence for each; savings are in §8.
 
 **D13a. One docs deploy.** `deploy-site.yml` decides in `decide` whether to deploy (it compares the
 changed paths against the last deployed commit and reads `ci.yml` results). Keep the logic, and
-trigger on the post-merge `CI` completion only (D6), so a merge produces one run, not a `push`
-run and a `workflow_run` one.
+trigger on one event only, so a merge produces one run, not a `push` run and a `workflow_run` one.
+
+*Done in S3.4 (#4897), and the event kept is `push`, not the post-merge `CI` completion this text
+first named.* A merge through the queue has a passed `merge_group` run when it lands, so its `push`
+can deploy at once. The `workflow_run` on `main`'s own run waits for a run that D6 keeps replaceable
+by a newer one (one pending run per concurrency group), and on 22 November 2026 that left the site
+65 minutes stale (ADR 0884). So `workflow_run` went, and the backstop it was (a commit the queue did
+not test, such as the stamp's, deploys with the next merge's range, which `decide` now bounds by queue-passed commits alone so that the stamp's commit is inside it, instead of on its own run; a failed
+deploy is re-run by hand) is what the one trigger gives up.
 
 **Evidence the audit rules out as a saving.** The Linux unit and system tiers each compile the
 workspace, but with a cache hit the compile is 14 to 19 s and 0.06 to 0.14 s (the system tier

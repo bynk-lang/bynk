@@ -11,6 +11,7 @@ Workers.
 - [Start a new project](/book/guides/projects-build-and-deployment/start-a-project/)
 - [Lay out a project](/book/guides/projects-build-and-deployment/layout/)
 - [Share code between projects](/book/guides/projects-build-and-deployment/share-code-between-projects/)
+- [Publish a package](/book/guides/projects-build-and-deployment/publish-a-package/)
 - [Run a private registry](/book/guides/projects-build-and-deployment/run-a-private-registry/)
 - [Apply a breaking-change migration without an editor](/book/guides/projects-build-and-deployment/apply-a-migration-without-an-editor/)
 - [Run your project locally](/book/guides/projects-build-and-deployment/run-locally/)

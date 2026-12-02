@@ -51,6 +51,11 @@ pub(crate) fn json_codable(
         Ty::Error | Ty::Never => true,
         // #2784: a `bynk.crypto` key is non-extractable and never sent, so it has no codec.
         Ty::Named { name, .. } if crate::context_checks::is_crypto_key_type(name, types) => false,
+        // Queue-batch-handler track (#3882): a `Handle` names one message of one batch and is not a
+        // wire value, nor is a type that holds one (`Queued`).
+        Ty::Named { name, .. } if crate::queue_batch::type_name_carries_handle(name, types) => {
+            false
+        }
         // #4111: a `Secret` is never encoded, stored, sent or returned across a boundary.
         Ty::Named { name, .. } if crate::context_checks::type_carries_secret(name, types) => false,
         // #3927: nor `Html`, or a type that holds one: markup from outside would skip the
@@ -184,6 +189,11 @@ pub(crate) fn check_codable(ctx: &mut Ctx, ty: TyId, span: Span, site: &CodableS
             "a `Codable` type",
             &statement,
         ));
+        return false;
+    }
+    if crate::queue_batch::ty_carries_handle(ty, &ctx.input.types, tys) {
+        ctx.errors
+            .push(crate::queue_batch::handle_escapes(span, "a `Codable` type"));
         return false;
     }
     if !json_codable(ty, &ctx.input.types, tys, &ctx.type_vars) || ty == tys.intern(Ty::Unit) {
