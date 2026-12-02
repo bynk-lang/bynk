@@ -22,9 +22,9 @@ name: Due
 # `main` is the dependable trigger either way).
 #
 # The lazy trigger proper (S3.2, #4902): on a push to `main`, and only there, the `dispatch` job starts
-# each periodic workflow listed in `.github/due.toml` (the audit, the registry canary, fuzz, the trend
-# rows) whose last run is older than its cadence window, with `via=due`, so each runs at most once per
-# window however often `main` moves, side by side with its cron for two weeks (the crons go in S3.5).
+# each periodic workflow listed in `.github/due.toml` (the list is kept there, not here) whose last run
+# is older than its cadence window, with `via=due`, so each runs at most once per window however often
+# `main` moves, side by side with its cron for two weeks (the crons go in S3.5).
 # `actions: write` is held by that one job, which no pull request can reach.
 on:
   push:

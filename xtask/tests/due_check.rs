@@ -888,12 +888,11 @@ fn the_flaky_digest_is_started_weekly_by_due_with_least_privilege() {
             "{input} must default to {default}:\n{block}"
         );
     }
-    // No clock of its own: a schedule that goes quiet is what due.yml exists to catch.
-    let triggers = y.split("\njobs:\n").next().unwrap();
+    // No clock of its own: a schedule that goes quiet is what due.yml exists to catch. The test is the scan's
+    // own (`has_schedule` in due-check.py looks for `cron:`), so the flow-style `on: {schedule: ...}` counts too.
     assert!(
-        !triggers
-            .lines()
-            .any(|l| !l.trim_start().starts_with('#') && l.trim_start().starts_with("schedule:")),
+        !y.lines()
+            .any(|l| !l.trim_start().starts_with('#') && l.contains("cron:")),
         "ci-flaky.yml must not carry a cron of its own"
     );
 
@@ -905,7 +904,7 @@ fn the_flaky_digest_is_started_weekly_by_due_with_least_privilege() {
         .expect("a digest job");
     assert!(digest.contains("contents: read"));
     assert!(
-        !digest.contains("write"),
+        !digest.contains(": write"),
         "the digest job must not hold a write permission:\n{digest}"
     );
     let report = y.split("\n  report:\n").nth(1).expect("a report job");
