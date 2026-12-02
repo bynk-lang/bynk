@@ -45,50 +45,62 @@ fn crc32(data: &[u8]) -> u32 {
 
 /// A zip holding one stored (uncompressed) file: enough for `unzip -p`.
 fn zip(name: &str, data: &[u8]) -> Vec<u8> {
-    let crc = crc32(data);
-    let len = u32::try_from(data.len()).unwrap();
-    let nlen = u16::try_from(name.len()).unwrap();
+    zip_files(&[(name, data)])
+}
+
+/// A zip of stored (uncompressed) files, as `upload-artifact` makes of several paths.
+fn zip_files(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
-    let header = |out: &mut Vec<u8>, central: bool| {
-        out.extend(
-            if central {
-                0x0201_4b50u32
-            } else {
-                0x0403_4b50u32
+    let mut central = Vec::new();
+    for (name, data) in files {
+        let crc = crc32(data);
+        let len = u32::try_from(data.len()).unwrap();
+        let nlen = u16::try_from(name.len()).unwrap();
+        let offset = u32::try_from(out.len()).unwrap();
+        for is_central in [false, true] {
+            let buf: &mut Vec<u8> = if is_central { &mut central } else { &mut out };
+            buf.extend(
+                if is_central {
+                    0x0201_4b50u32
+                } else {
+                    0x0403_4b50u32
+                }
+                .to_le_bytes(),
+            );
+            if is_central {
+                buf.extend(20u16.to_le_bytes()); // made by
             }
-            .to_le_bytes(),
-        );
-        if central {
-            out.extend(20u16.to_le_bytes()); // made by
+            buf.extend(20u16.to_le_bytes()); // needed
+            buf.extend(0u16.to_le_bytes()); // flags
+            buf.extend(0u16.to_le_bytes()); // stored
+            buf.extend(0u16.to_le_bytes()); // time
+            buf.extend(0x5821u16.to_le_bytes()); // date: 2024-01-01
+            buf.extend(crc.to_le_bytes());
+            buf.extend(len.to_le_bytes());
+            buf.extend(len.to_le_bytes());
+            buf.extend(nlen.to_le_bytes());
+            buf.extend(0u16.to_le_bytes()); // extra
+            if is_central {
+                buf.extend(0u16.to_le_bytes()); // comment
+                buf.extend(0u16.to_le_bytes()); // disk
+                buf.extend(0u16.to_le_bytes()); // internal attrs
+                buf.extend(0u32.to_le_bytes()); // external attrs
+                buf.extend(offset.to_le_bytes()); // local header offset
+            }
+            buf.extend(name.as_bytes());
+            if !is_central {
+                buf.extend(*data);
+            }
         }
-        out.extend(20u16.to_le_bytes()); // needed
-        out.extend(0u16.to_le_bytes()); // flags
-        out.extend(0u16.to_le_bytes()); // stored
-        out.extend(0u16.to_le_bytes()); // time
-        out.extend(0x5821u16.to_le_bytes()); // date: 2024-01-01
-        out.extend(crc.to_le_bytes());
-        out.extend(len.to_le_bytes());
-        out.extend(len.to_le_bytes());
-        out.extend(nlen.to_le_bytes());
-        out.extend(0u16.to_le_bytes()); // extra
-        if central {
-            out.extend(0u16.to_le_bytes()); // comment
-            out.extend(0u16.to_le_bytes()); // disk
-            out.extend(0u16.to_le_bytes()); // internal attrs
-            out.extend(0u32.to_le_bytes()); // external attrs
-            out.extend(0u32.to_le_bytes()); // local header offset
-        }
-        out.extend(name.as_bytes());
-    };
-    header(&mut out, false);
-    out.extend(data);
+    }
     let cd = u32::try_from(out.len()).unwrap();
-    header(&mut out, true);
-    let cd_len = u32::try_from(out.len()).unwrap() - cd;
+    let cd_len = u32::try_from(central.len()).unwrap();
+    let n = u16::try_from(files.len()).unwrap();
+    out.extend(central);
     out.extend(0x0605_4b50u32.to_le_bytes());
     out.extend([0u8; 4]); // disks
-    out.extend(1u16.to_le_bytes());
-    out.extend(1u16.to_le_bytes());
+    out.extend(n.to_le_bytes());
+    out.extend(n.to_le_bytes());
     out.extend(cd_len.to_le_bytes());
     out.extend(cd.to_le_bytes());
     out.extend(0u16.to_le_bytes());
@@ -773,6 +785,159 @@ fn replay_lists_the_last_runs_and_audit_compares_with_the_audits_figures() {
     assert!(
         text.contains("push cancelled"),
         "a category with no runs still has its row:\n{text}"
+    );
+}
+
+/// A JUnit document of (class, name, failed) cases.
+fn junit_of(cases: &[(&str, &str, bool)]) -> String {
+    let body: String = cases
+        .iter()
+        .map(|(c, n, failed)| {
+            if *failed {
+                format!(r#"<testcase name="{n}" classname="{c}" time="0.1"><failure type="test failure">x</failure></testcase>"#)
+            } else {
+                format!(r#"<testcase name="{n}" classname="{c}" time="0.1"/>"#)
+            }
+        })
+        .collect();
+    format!(
+        r#"<?xml version="1.0"?><testsuites><testsuite name="x">{body}</testsuite></testsuites>"#
+    )
+}
+
+/// The row of run 9, whose Windows artifact holds the given files.
+fn os_tier_row(tag: &str, files: &[(&str, &[u8])]) -> serde_json::Value {
+    let fixtures = BTreeMap::from([
+        (
+            "repos/o/r/actions/runs/9",
+            run_json(9, "pull_request", r#""feature""#, "failure", ""),
+        ),
+        ("repos/o/r/actions/runs/9/jobs", JOBS.as_bytes().to_vec()),
+        (
+            "repos/o/r/actions/runs/9/artifacts",
+            artifacts(&[(1, "nextest-junit-windows-latest")]),
+        ),
+        ("repos/o/r/actions/artifacts/1/zip", zip_files(files)),
+    ]);
+    let stub = Stub::new(tag, &fixtures);
+    row_of(&stub.command().args(["row", "9"]).output().unwrap())
+}
+
+#[test]
+fn the_os_tier_is_compared_with_the_full_suite_and_not_counted_twice() {
+    if !tools() {
+        return;
+    }
+    // The full (`ci-os`) run: three tests, `x` failed. The tier holds `a` and `b`, which passed.
+    let full = junit_of(&[
+        ("bynk", "a", false),
+        ("bynk", "b", false),
+        ("bynk", "x", true),
+    ]);
+    let tier = junit_of(&[("bynk", "a", false), ("bynk", "b", false)]);
+    let row = os_tier_row(
+        "os-tier-gap",
+        &[
+            ("ci-os/junit.xml", full.as_bytes()),
+            ("ci-os-tier/junit.xml", tier.as_bytes()),
+        ],
+    );
+    let junit = &row["junit"];
+    // The tier's file is left out of the totals: its tests are the full run's, so they would count twice.
+    assert_eq!(junit["testcases"], 3, "{junit}");
+    assert_eq!(junit["failed_tests"], 1, "{junit}");
+    let ot = &junit["os_tier"][0];
+    assert_eq!(ot["artifact"], "nextest-junit-windows-latest");
+    assert_eq!(ot["tier_tests"], 2);
+    assert_eq!(ot["full_tests"], 3);
+    assert_eq!(ot["tier_passed"], true);
+    assert_eq!(ot["full_passed"], false);
+    // A test the full suite failed that the tier does not contain: a tagging gap.
+    assert_eq!(
+        ot["full_failed_outside_tier"],
+        serde_json::json!(["bynk x"])
+    );
+    assert_eq!(ot["gap"], true);
+}
+
+#[test]
+fn a_failure_inside_the_tier_is_not_a_gap() {
+    if !tools() {
+        return;
+    }
+    let full = junit_of(&[("bynk", "a", true), ("bynk", "b", false)]);
+    let tier = junit_of(&[("bynk", "a", true)]);
+    let row = os_tier_row(
+        "os-tier-inside",
+        &[
+            ("ci-os/junit.xml", full.as_bytes()),
+            ("ci-os-tier/junit.xml", tier.as_bytes()),
+        ],
+    );
+    let ot = &row["junit"]["os_tier"][0];
+    assert_eq!(ot["tier_passed"], false);
+    assert_eq!(ot["full_failed_outside_tier"], serde_json::json!([]));
+    assert_eq!(ot["gap"], false);
+    // In the tier and failed in the full run but passed in the tier: reported, not a gap.
+    let full = junit_of(&[("bynk", "a", true)]);
+    let tier = junit_of(&[("bynk", "a", false)]);
+    let row = os_tier_row(
+        "os-tier-flaky",
+        &[
+            ("ci-os/junit.xml", full.as_bytes()),
+            ("ci-os-tier/junit.xml", tier.as_bytes()),
+        ],
+    );
+    let ot = &row["junit"]["os_tier"][0];
+    assert_eq!(
+        ot["full_failed_in_tier_but_passed_there"],
+        serde_json::json!(["bynk a"])
+    );
+    assert_eq!(ot["gap"], false);
+}
+
+#[test]
+fn an_artifact_without_the_tier_run_has_no_comparison() {
+    if !tools() {
+        return;
+    }
+    let full = junit_of(&[("bynk", "a", false)]);
+    let row = os_tier_row("os-tier-absent", &[("ci-os/junit.xml", full.as_bytes())]);
+    assert_eq!(row["junit"]["available"], true);
+    assert_eq!(row["junit"]["os_tier"], serde_json::json!([]));
+    assert_eq!(row["junit"]["testcases"], 1);
+}
+
+#[test]
+fn the_os_tier_failure_lists_are_capped_and_the_counts_are_not() {
+    if !tools() {
+        return;
+    }
+    // A broad Windows break: 105 failures in the full run, none of them in the tier.
+    let names: Vec<String> = (0..105).map(|i| format!("t{i:03}")).collect();
+    let mut cases: Vec<(&str, &str, bool)> =
+        names.iter().map(|n| ("bynk", n.as_str(), true)).collect();
+    cases.push(("bynk", "ok", false));
+    let full = junit_of(&cases);
+    let tier = junit_of(&[("bynk", "ok", false)]);
+    let row = os_tier_row(
+        "os-tier-cap",
+        &[
+            ("ci-os/junit.xml", full.as_bytes()),
+            ("ci-os-tier/junit.xml", tier.as_bytes()),
+        ],
+    );
+    let ot = &row["junit"]["os_tier"][0];
+    assert_eq!(ot["full_failed"].as_array().unwrap().len(), 100);
+    assert_eq!(
+        ot["full_failed_outside_tier"].as_array().unwrap().len(),
+        100
+    );
+    assert_eq!(ot["full_failed_count"], 105);
+    assert_eq!(ot["full_failed_outside_tier_count"], 105);
+    assert_eq!(
+        ot["gap"], true,
+        "the verdict is computed on the uncapped lists"
     );
 }
 

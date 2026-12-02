@@ -77,10 +77,34 @@ def job_fields:
     duration_s: secs(.started_at; .completed_at) };
 '
 
+# The OS tier beside the full suite on one OS leg (S2.3, #4899; D5 of the track): `$full` is the leg's
+# `ci-os` JUnit counts, `$tier` the `ci-os-tier` run's. Which tests the full run failed that the tier
+# does not even contain (`full_failed_outside_tier`) is what the two weeks of comparisons look for: a
+# test the tier would have missed is a tagging gap, to be moved into it or tagged. `gap` is the
+# sharp form: the full suite failed, only outside the tier, and the tier passed.
+OS_TIER_LIB='
+def os_tier_of($full; $tier; $cap):
+  ($full.failed | map(select(. as $t | ($tier.names | index($t)) == null))) as $outside
+  | ($full.failed | map(select(. as $t | ($tier.names | index($t)) != null and ($tier.failed | index($t)) == null))) as $inside_passed
+  | { tier_tests: $tier.testcases,
+      tier_failed: ($tier.failed | .[:$cap]),
+      tier_failed_count: ($tier.failed | length),
+      full_tests: $full.testcases,
+      full_failed: ($full.failed | .[:$cap]),
+      full_failed_count: ($full.failed | length),
+      tier_passed: ($tier.failed | length == 0),
+      full_passed: ($full.failed | length == 0),
+      full_failed_outside_tier: ($outside | .[:$cap]),
+      full_failed_outside_tier_count: ($outside | length),
+      full_failed_in_tier_but_passed_there: ($inside_passed | .[:$cap]),
+      full_failed_in_tier_but_passed_there_count: ($inside_passed | length),
+      gap: (($tier.failed | length == 0) and ($outside | length > 0)) };
+'
+
 die() { echo "ci-metrics: $*" >&2; exit 1; }
 check_id() { case $1 in '' | *[!0-9]*) die "not a run id: '$1'" ;; esac; }
 
-# Count nextest JUnit events on stdin. Prints {flaky:[{test,tries}],failed:[test]}.
+# Count nextest JUnit events on stdin. Prints {testcases,names:[test],flaky:[{test,tries}],failed:[test]}.
 junit_counts() {
   head -c "$MAX_XML_BYTES" \
     | grep -oE '<testcase [^>]*>|<flakyFailure|<flakyError|<failure|<error|</testcase>' \
@@ -97,6 +121,7 @@ junit_counts() {
     | jq -R -s '
         split("\n") | map(select(length > 0) | split("\t") | {k: .[0], t: .[1]}) as $e
         | { testcases: ($e | map(select(.k == "T")) | length),
+            names: ($e | map(select(.k == "T") | .t) | unique),
             flaky: ($e | map(select(.k == "F")) | group_by(.t) | map({test: .[0].t, tries: length})),
             failed: ($e | map(select(.k == "X") | .t) | unique) }' \
     || true
@@ -145,7 +170,7 @@ merge_of() {
 
 # The nextest JUnit artifacts of a run, scanned. Prints a JSON object. A fork's run is not read.
 junit_of() {
-  local id=$1 fork=$2 listing names tmp name aid counts unreadable
+  local id=$1 fork=$2 listing names tmp name aid counts tier unreadable
   if [ "$fork" = true ]; then
     echo '{"available":false,"reason":"fork"}'
     return
@@ -166,8 +191,16 @@ junit_of() {
     check_id "$aid"
     counts=""
     if gh api "repos/$repo/actions/artifacts/$aid/zip" >"$tmp/a.zip" 2>/dev/null; then
-      counts=$(unzip -p "$tmp/a.zip" '*.xml' 2>/dev/null | junit_counts \
+      # The `ci-os-tier` JUnit (S2.3) holds tests the full run's JUnit also holds, so it stays out of the
+      # totals (it would count them twice) and is read on its own, for the comparison.
+      counts=$(unzip -p "$tmp/a.zip" '*.xml' -x '*ci-os-tier*' 2>/dev/null | junit_counts \
         | jq -c --arg a "$name" 'select(.testcases > 0) | . + {artifact: $a}' || true)
+      tier=$(unzip -p "$tmp/a.zip" '*ci-os-tier/junit.xml' 2>/dev/null | junit_counts \
+        | jq -c 'select(.testcases > 0)' || true)
+      if [ -n "$counts" ] && [ -n "$tier" ]; then
+        counts=$(jq -c --argjson tier "$tier" --argjson cap "$MAX_LISTED" "$OS_TIER_LIB"'
+          . + {os_tier: os_tier_of(.; $tier; $cap)}' <<<"$counts")
+      fi
     fi
     # An artifact that could not be read is named, so a partial read cannot pass for a complete one.
     if [ -n "$counts" ]; then printf '%s\n' "$counts" >>"$tmp/counts.jsonl"; else printf '%s\n' "$name" >>"$tmp/unreadable.txt"; fi
@@ -182,7 +215,8 @@ junit_of() {
         flaky_tests: (map(.flaky | length) | add),
         flaky: ([.[] | .artifact as $a | .flaky[] | {test, artifact: $a, tries}] | .[:$cap]),
         failed_tests: (map(.failed | length) | add),
-        failed: ([.[] | .artifact as $a | .failed[] | {test: ., artifact: $a}] | .[:$cap]) }' \
+        failed: ([.[] | .artifact as $a | .failed[] | {test: ., artifact: $a}] | .[:$cap]),
+        os_tier: ([.[] | select(.os_tier) | {artifact} + .os_tier]) }' \
       "$tmp/counts.jsonl"
   else
     jq -n -c --argjson unreadable "$unreadable" '{available: false, reason: "unreadable", unreadable: $unreadable}'

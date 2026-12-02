@@ -144,6 +144,9 @@ pub fn check_lower(
 /// The OS tier is a subset of the normal tiers, not a fourth partition: every test it selects is in
 /// the full list and in exactly one of `tiers`, and it selects something (a probe that listed
 /// nothing must not read as a pass). Run on more machines, it duplicates no test within a machine.
+// In `probe` this runs after `check_partition` has passed, so every test of `all` is already in exactly
+// one tier and `os` comes from the same list: the two membership checks cannot fire there, and the
+// non-empty check is the one that bites. They guard the function's reuse, not a second guarantee.
 pub fn check_os_subset(
     os: &BTreeSet<String>,
     all: &BTreeSet<String>,

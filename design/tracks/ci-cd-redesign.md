@@ -363,7 +363,18 @@ Linux list), `bynk::stop` (signals: five tests, now `stop::tests::os::*`; the mo
 their normal tier. Moving them changed their names and nothing else: the 6 listed tests before and
 after are the same set, and the only other change to the suite is the two tests of the assertion. The
 larger strict set of §8.1 (about 550 tests) moves in as S2.3's side-by-side run shows tagging gaps, and
-`os-probe` (S2.4) decides the 132-file surface. No CI leg uses the profile yet (S2.5).
+`os-probe` (S2.4) decides the 132-file surface.
+
+*Side by side (S2.3, #4899).* On the Windows leg of a ready pull request, a step runs `ci-os-tier` after the
+full (`ci-os`) run, on the same build (so it costs seconds), with `continue-on-error` and `!cancelled()`: it
+gates nothing and runs when the suite failed. Its JUnit goes up beside the leg's, and `ci-metrics.sh` adds
+`junit.os_tier` to the run's row: the tier's tests and failures, the full run's failures, the full failures
+**outside the tier** (a test the tier would have missed), the ones in the tier that passed there, and `gap`
+(the full suite failed on a test outside the tier while the tier itself passed). The tier's JUnit is kept out of the
+row's totals so its tests are not counted twice. The CI-health digest (D11) does not exist yet, so the
+comparison is read from the rows (`ci-metrics.sh replay`) and counted in the two-week review; the slice's
+own acceptance, a fix or a new OS-tier test for every `gap`, is that review. No leg runs only the tier yet
+(S2.5).
 
 **Answers audit §6 Q4.** Neither macOS nor Windows needs the full suite on every pull request:
 they run the OS tier and a build check (D13), and the full suite runs after merge (D6). The
@@ -920,7 +931,7 @@ The detail of each slice follows, by phase.
 |---|---|---|---|---|
 | S2.1 | Measure: the OS-sensitive tests' count and the Windows compile of the candidate crates alone, on a branch: **done by #4852 (2 December 2026); no slice remains** | none | n/a | The numbers are in §8.1 |
 | S2.2 | **Done 2 December 2026 (#4887).** The convention and the seed set: `os_*` binaries and `mod os`, the `ci-os-tier` profile, and the `tier-probe` assertion | S2.1 | Low: tests move, none is removed | `tier-probe` passes; the full suite's test count is unchanged |
-| S2.3 | Run the OS tier and the full suite side by side on ready pull requests behind a repository variable (the existing `MACOS_ON_PRS` shows the pattern), and compare | S2.2 | Medium: both run, so it costs more for the trial | For two weeks: every pull request where the full suite failed on an OS and the OS tier passed is a tagging gap; add tests until none |
+| S2.3 | **Wired (#4899); the two-week review closes it.** Run the OS tier and the full suite side by side on ready pull requests, and compare | S2.2 | Medium: both run, so it costs more for the trial | For two weeks: every pull request where the full suite failed on an OS and the OS tier passed is a tagging gap; add tests until none |
 | S2.4 | `os-probe` and the baseline registry (D5), in the Linux pull request job | S2.2 | Low: it starts as a ratchet over the existing 132 files | The probe fails for a new file in a test pull request; the baseline count falls as files are triaged |
 | S2.5 | Switch the ready-stage Windows and macOS legs to the OS tier; the full suite stays post-merge | S2.3 clean, S3.1 (so the post-merge record exists) | Medium: an OS-only break reaches `main` and is found post-merge | The post-merge record; the policy of §10 Q2; a revert path rehearsed once |
 | S2.6 | Linux `cargo check --target` for Windows and Apple in place of `apple-cross-build` (E6): **tried (#4829); fails in the C build scripts, so the job stays and no slice remains** (§10 Q11) | none | n/a | A zig cc or cargo-xwin route would reopen it |
