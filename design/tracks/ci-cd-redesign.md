@@ -67,7 +67,7 @@ guarded.
 behaviour differs by OS (file and folder actions, process actions: spawn, signals, paths, line
 endings). The maintainer suggests tagged tests; this doc designs how, with a guard so new code that
 touches fs or process APIs is tagged or caught. The full three-OS suite runs after merge or
-nightly, not on the scheduler. Shared goldens are already shared (#4235), tables and ledgers are derived,
+nightly, not on the scheduler. Shared goldens are no longer duplicated (#4235), tables and ledgers are derived,
 and a stale fixture golden is fixed by a one-click patch, with the change visible, rather than regenerated in the queue. One required check. Every other gate reports to one
 place with a named owner.
 
@@ -784,7 +784,7 @@ dependencies have merged); the ones marked No wait for the release to be tagged 
 | 1 | S0.2 | Gate registry and the CI-health issue | `cargo xtask gates --check` fails on an unmapped job; every gate has the maintainer as owner; one issue is edited in place | Yes |
 | 1 | S0.4 | One `xtask release` command; sidebar and routes (#4805) | A dry run writes the page, the sidebar and the published route, and `verify` checks all three | **No** (`release.yml`) |
 | 1 | S1.1 | Deduplicate the goldens' shared support files | **Done by #4235 (24 November 2026):** shared sources are one snapshot under `fixtures/shared/` and each fixture's `expected/` file is a marker, checked strictly both ways | Done |
-| 1 | S1.3 | Queue-branch experiment and the fixture-output conflict class (**done 2 December 2026**) | Whether a workflow can push to a merge-queue branch is recorded in §10 Q4; the frequency and causes of fixture-own-output queue failures (contract hashes, test and handler files) are measured; D7.3's form is proposed from both | Yes |
+| 1 | S1.3 | Queue-branch experiment and the fixture-output conflict class (**done 2 December 2026**) | Whether a workflow can push to a merge-queue branch is recorded in §10 Q4; the frequency and causes of fixture-own-output queue failures (contract hashes, test and handler files) are measured; D7.3's form is proposed from both | Done |
 | 1 | S2.1 | Measure the OS tier | **Done (#4852):** the OS-sensitive test count and the Windows compile of the candidate crates alone are recorded in §8.1 | Done |
 | 1 | S2.6 | Cross-target `cargo check` on Linux | **Tried in S2.6 (#4829): fails on a stock Linux runner, so `apple-cross-build` stays; see §10 Q11.** A zig cc or cargo-xwin route is untried | Decided |
 | 1 | S4.1 | `xtask sync` for the Wrangler pin | A simulated Dependabot bump passes with no hand step and the workflows read the manifest | **No** (workflow pre-warm lines, `release.yml`) |
@@ -808,8 +808,8 @@ dependencies have merged); the ones marked No wait for the release to be tagged 
 | 5 | S3.5 | Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
 | 5 | S5.5 | Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
 
-Wave 1 slices have no dependencies. Those that may begin at once (marked Yes) are S0.1, S0.2,
-S1.3 (S1.1, S1.3 and S2.1 are done, and S2.6 was tried and decided: the job stays, §10 Q11); the first to start should be S0.1 (it measures whether a fix lowers the queue's ejections; S1.3 decided that the remaining ones get the one-click patch). S0.4 and S4.1 are also in Wave 1 but wait for the tag.
+Wave 1 slices have no dependencies. Those that may begin at once (marked Yes) are S0.1 and S0.2
+(S1.1, S1.3 and S2.1 are done, and S2.6 was tried and decided: the job stays, §10 Q11); the first to start should be S0.1 (it measures whether a fix lowers the queue's ejections; S1.3 decided that the remaining ones get the one-click patch). S0.4 and S4.1 are also in Wave 1 but wait for the tag.
 
 The detail of each slice follows, by phase.
 
