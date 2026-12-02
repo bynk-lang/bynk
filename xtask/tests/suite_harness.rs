@@ -105,6 +105,12 @@ struct CiJob {
     /// such as an expression: it may cancel the run at a value the guard cannot
     /// see, so it is reported instead of skipped.
     unreadable_run_step_limit: Option<String>,
+    /// The `timeout-minutes` of each step that runs nextest under a `ci*` profile with
+    /// `continue-on-error: true` (an observation-only step, S2.3), `None` for one with none or a
+    /// limit that is not a plain number. Such a step gates nothing, so a hung test in it need not
+    /// outlast `slow-timeout` and its retry; it must instead be cut short, or it could eat the
+    /// job's own limit and cancel the leg that carries it.
+    observing_steps: Vec<Option<u64>>,
 }
 
 impl CiJob {
@@ -161,10 +167,17 @@ fn ci_profile_jobs(yaml: &str) -> Vec<CiJob> {
         limit: Option<String>,
         builds: bool,
         runs: bool,
+        observes: bool,
     }
     fn end_step(step: &mut Step, job: &mut (CiJob, bool)) {
         let step = std::mem::take(step);
         job.1 |= step.runs || step.builds;
+        if step.runs && step.observes {
+            job.0
+                .observing_steps
+                .push(step.limit.as_deref().and_then(|t| t.parse().ok()));
+            return;
+        }
         if step.runs
             && let Some(text) = step.limit
         {
@@ -206,6 +219,7 @@ fn ci_profile_jobs(yaml: &str) -> Vec<CiJob> {
                     job_limit: None,
                     run_step_limit: None,
                     unreadable_run_step_limit: None,
+                    observing_steps: Vec::new(),
                 },
                 false,
             ));
@@ -215,6 +229,9 @@ fn ci_profile_jobs(yaml: &str) -> Vec<CiJob> {
             }
             if let Some(m) = raw.strip_prefix("        timeout-minutes:") {
                 step.limit = Some(m.trim().to_string());
+            }
+            if raw.trim() == "continue-on-error: true" && raw.starts_with("        ") {
+                step.observes = true;
             }
             let line = raw.trim();
             if line.contains("cargo nextest run") && line.contains("--profile ci") {
@@ -242,6 +259,8 @@ fn ci_profile_jobs(yaml: &str) -> Vec<CiJob> {
 /// every later job skipped: the v0.330.4 release (#1929).
 #[test]
 fn every_ci_profile_job_outlasts_a_hung_test_and_its_retry() {
+    /// The longest an observation-only nextest step may run before it is cut short.
+    const OBSERVATION_STEP_MAX_MINUTES: u64 = 10;
     /// The build and the rest of the suite, alongside the hang. A cold
     /// Windows leg takes about 10 minutes end to end.
     const HEADROOM_MINUTES: u64 = 15;
@@ -252,6 +271,19 @@ fn every_ci_profile_job_outlasts_a_hung_test_and_its_retry() {
             seen += 1;
             if let Some(problem) = job.limit_problem(need) {
                 panic!("{name} {problem}");
+            }
+            // An observation-only step (`continue-on-error: true`, S2.3) gates nothing, so it need not
+            // outlast a hang; it must be cut short instead, or a hang in it eats the job's limit.
+            for limit in &job.observing_steps {
+                match limit {
+                    Some(m) if *m <= OBSERVATION_STEP_MAX_MINUTES => {}
+                    other => panic!(
+                        "{name} job `{}`: a `continue-on-error` nextest step must set a plain \
+                         `timeout-minutes` of at most {OBSERVATION_STEP_MAX_MINUTES} so a hang in \
+                         it cannot cancel the leg, not {other:?}",
+                        job.name
+                    ),
+                }
             }
         }
     }
@@ -293,6 +325,7 @@ jobs:
         job_limit,
         run_step_limit,
         unreadable_run_step_limit: None,
+        observing_steps: Vec::new(),
     };
     assert_eq!(
         ci_profile_jobs(yaml),
@@ -403,5 +436,35 @@ fn the_pr_gate_runs_the_linux_tiers_as_parallel_jobs() {
             .iter()
             .any(|l| l.contains("scripts/ci/run-unless-sibling-fails.sh")),
         "test-system must run under the sibling watcher"
+    );
+}
+
+/// S2.3: the OS tier runs beside the full suite on the Windows leg as an observation (`continue-on-error`),
+/// bounded by its own step limit. It is not a gating run step, so it does not have to clear the hang
+/// budget, and it is recorded apart from the run steps.
+#[test]
+fn an_observation_step_is_told_apart_from_the_gating_run_step() {
+    let yaml = "\
+jobs:
+  build:
+    timeout-minutes: 40
+    steps:
+      - name: Run tests
+        run: cargo nextest run --workspace --locked --profile ci
+      - name: Beside it
+        continue-on-error: true
+        timeout-minutes: 6
+        run: cargo nextest run --workspace --locked --profile ci-os-tier
+";
+    let jobs = ci_profile_jobs(yaml);
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(
+        jobs[0].run_step_limit, None,
+        "the observation step is not the gating run step"
+    );
+    assert_eq!(jobs[0].observing_steps, vec![Some(6)]);
+    assert!(
+        jobs[0].limit_problem(35).is_none(),
+        "the job's 40 clears the budget"
     );
 }

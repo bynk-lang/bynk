@@ -60,7 +60,7 @@ retries = { backoff = "fixed", count = 1, delay = "1s" }
 # `immediate-final`, not `final`: under `final` only a test's last try is
 # printed, so a test that failed and then passed on its retry (FLAKY) left
 # nothing but its name and time. A Windows FLAKY in
-# `bynk job::tests::a_killed_wrappers_orphans_are_stopped_with_the_job`, and
+# `bynk job::tests::os::a_killed_wrappers_orphans_are_stopped_with_the_job`, and
 # the first tries of the workerd smokes that #2299 fixed the retries of, could
 # not be diagnosed for that reason. `immediate` prints each failing try's
 # output as it fails; `final` repeats a test that still failed in the summary.
