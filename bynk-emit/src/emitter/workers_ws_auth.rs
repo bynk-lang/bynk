@@ -114,21 +114,33 @@ fn bearer_stmts(seam: &BearerSeam) -> WsVerified {
         strict_eq(member(ident("__claims"), "tag"), str_lit("Err")),
         unauthorized(),
     ));
-    // A refinement actor's authorisation invariant: scheme verified (401 above), a failed claim
-    // predicate is 403, checked against verified claims.
+    // The seam order (envelope-refinement track, D1), as on HTTP: verify (401 above), project the
+    // identity (401) when there is a binder or an open predicate reads it, then the admission
+    // predicate (403, a refinement actor's authorisation invariant), then forward.
+    let sub = member(member(ident("__claims"), "value"), "sub");
+    let has_identity = seam.binder.is_some();
+    if has_identity || seam.admission.as_ref().is_some_and(|a| a.reads_identity) {
+        stmts.extend(identity_stmts(&seam.identity_type, sub));
+    }
+    let forbidden = || {
+        return_(Some(new_response(vec![
+            str_lit("Forbidden"),
+            status_object("403"),
+        ])))
+    };
     if let Some(pred) = &seam.authorization {
         stmts.push(if_(
             super::claim_predicate::claim_predicate_denied(pred),
-            return_(Some(new_response(vec![
-                str_lit("Forbidden"),
-                status_object("403"),
-            ]))),
+            forbidden(),
         ));
     }
-    let sub = member(member(ident("__claims"), "value"), "sub");
-    let has_identity = seam.binder.is_some();
-    if has_identity {
-        stmts.extend(identity_stmts(&seam.identity_type, sub));
+    if let Some(admission) = &seam.admission {
+        stmts.push(if_(
+            crate::ts_build::not_expr(super::claim_predicate::admission_call(
+                admission, "__claims",
+            )),
+            forbidden(),
+        ));
     }
     WsVerified {
         stmts,

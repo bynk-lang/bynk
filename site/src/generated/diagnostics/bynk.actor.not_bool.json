@@ -1,0 +1,10 @@
+{
+  "blurb": "An admission predicate (the `where` of a refinement over a `Bearer` actor, as an ordinary expression over `identity` and `claims`) says whether a verified token is admitted, so it must be a `Bool`. A predicate of another type, such as a bare `claims.get(\"role\")`, which is an `Option[String]`, admits nothing and is refused. Compare it, or test it with `is`.",
+  "category": "Actors",
+  "categoryAnchor": "actors",
+  "code": "bynk.actor.not_bool",
+  "constructs": [],
+  "example": "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where claims.get(\"role\")   // ✗ an `Option[String]`, not a `Bool`\n\nactor Admin = User where claims.get(\"role\") == Some(\"admin\")   // ✓",
+  "severity": "error",
+  "summary": "An admission predicate does not have type `Bool`."
+}

@@ -48,7 +48,7 @@ export const api = {
     }
     throw new globalThis.Error("non-exhaustive match");
   },
-  async http_POST_token(body: Event, deps: { who: { tag: "Machine"; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } } | { tag: "Hook" } }): globalThis.Promise<HttpResult<string>> {
+  async http_POST_token(body: Event, deps: { who: { tag: "Machine"; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; getBool(name: string): { readonly tag: "Some"; readonly value: boolean } | { readonly tag: "None" }; getList(name: string): { readonly tag: "Some"; readonly value: readonly string[] } | { readonly tag: "None" }; has(name: string): boolean } } | { tag: "Hook" } }): globalThis.Promise<HttpResult<string>> {
     switch (deps.who.tag) {
       case "Machine": {
         const m = deps.who.identity;

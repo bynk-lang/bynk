@@ -289,8 +289,26 @@ pub(crate) fn token_claims_ts_type() -> TsType {
         )]),
     ]);
     let name = || bynk_ts::TsParam::new("name".to_string(), Some(TsType::named("string")));
+    let some_of = |ty: TsType| {
+        TsType::union(vec![
+            TsType::Object(vec![
+                bynk_ts::TsTypeMember::readonly_prop("tag", TsType::named("\"Some\"")),
+                bynk_ts::TsTypeMember::readonly_prop("value", ty),
+            ]),
+            TsType::Object(vec![bynk_ts::TsTypeMember::readonly_prop(
+                "tag",
+                TsType::named("\"None\""),
+            )]),
+        ])
+    };
     TsType::Object(vec![
         bynk_ts::TsTypeMember::method("get", vec![name()], opt),
+        bynk_ts::TsTypeMember::method("getBool", vec![name()], some_of(TsType::named("boolean"))),
+        bynk_ts::TsTypeMember::method(
+            "getList",
+            vec![name()],
+            some_of(TsType::named("readonly string[]")),
+        ),
         bynk_ts::TsTypeMember::method("has", vec![name()], TsType::named("boolean")),
     ])
 }

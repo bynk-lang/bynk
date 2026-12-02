@@ -140,7 +140,7 @@ export const api = {
     }
     throw new globalThis.Error("non-exhaustive match");
   },
-  async http_POST_exchange(deps: { Clock: bynk.Clock; env: { LOGINS: __DurableObjectNamespace }; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
+  async http_POST_exchange(deps: { Clock: bynk.Clock; env: { LOGINS: __DurableObjectNamespace }; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; getBool(name: string): { readonly tag: "Some"; readonly value: boolean } | { readonly tag: "None" }; getList(name: string): { readonly tag: "Some"; readonly value: readonly string[] } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     const __r0 = await __makeLogins("all", deps.env).bump(deps);
     const c = await (async () => __issueSessionCookie(__sessionKeysOf(deps, "Member"), "Member", "__Host-session", "Lax", deps.identity, 43200, await deps.Clock.now()))();
     return ((__r: any) => ({ ...__r, cookies: [...(__r.cookies ?? []), (c)] }))(HttpResult.Created("exchanged"));

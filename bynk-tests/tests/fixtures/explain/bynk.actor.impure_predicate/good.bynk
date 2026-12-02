@@ -1,0 +1,7 @@
+context shop
+
+type UserId = String where NonEmpty
+
+actor User { auth = Bearer(secret = "JWT_KEY"), identity = UserId }
+
+actor Staff = User where claims.get("role") == Some("staff")

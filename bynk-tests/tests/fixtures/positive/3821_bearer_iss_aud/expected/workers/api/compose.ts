@@ -62,9 +62,9 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret, { issuer: "agilearn-web", audience: "agilearn-api" });
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      if (!(globalThis.Boolean(__claims.value.claims["admin"]))) return HttpResult.Forbidden;
       const __id = handlers.LearnerId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
+      if (!(globalThis.Boolean(__claims.value.claims["admin"]))) return HttpResult.Forbidden;
       return handlers.api.http_GET_admin({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
     async http_GET_either(request: globalThis.Request) {

@@ -39,7 +39,7 @@ export const Slug = {
 };
 
 export const api = {
-  async http_GET_s_Param_slug(slug: Slug, deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_s_Param_slug(slug: Slug, deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; getBool(name: string): { readonly tag: "Some"; readonly value: boolean } | { readonly tag: "None" }; getList(name: string): { readonly tag: "Some"; readonly value: readonly string[] } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(`${String(slug)} for ${String(deps.identity)}`);
   },
 };

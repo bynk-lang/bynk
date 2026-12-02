@@ -1,0 +1,8 @@
+context shop
+
+type UserId = String where NonEmpty
+
+actor User { auth = Bearer(secret = "JWT_KEY"), identity = UserId }
+
+fn isStaff(id: UserId) -> Bool { true }
+actor Staff = User where isStaff(identity)

@@ -2745,9 +2745,18 @@ The **refinement form** `actor Admin = User where <predicate>` (v0.53) declares
 an **authorisation invariant**: an `Admin` is a `User` who additionally satisfies
 the predicate. Its base MUST be a declared `Bearer` actor — only `Bearer` carries
 claims to authorise against (`bynk.actor.refinement_base_unsupported`) — and its
-`where` predicate MUST be in the closed claim-predicate set: `hasClaim("name")`
+`where` predicate is either the closed claim-predicate set, `hasClaim("name")`
 (the claim is present and truthy) and `claimEquals("name", "value")` (string
-equality), composed with `&&`, `||`, `!` (`bynk.actor.refinement_predicate_unsupported`).
+equality) composed with `&&`, `||`, `!` (`bynk.actor.refinement_predicate_unsupported`),
+or an **open admission predicate**: a pure `Bool` expression over `identity` (the
+base actor's identity) and `claims` (a `TokenClaims`), which MUST type to `Bool`
+(`bynk.actor.not_bool`) and MUST NOT perform an effect or call a function of the
+program (`bynk.actor.impure_predicate`). The seam evaluates an open predicate
+fail-closed: an evaluation that throws is **403**, never an admission. The seam
+order is verify (401), project the identity (401), evaluate the predicate (403),
+and the identity is projected only when the handler has a binder or the predicate
+reads `identity`; a token that fails both the predicate and the identity's own
+refinement is therefore 401.
 A refinement actor over a `Bearer` actor is a handler's sole `by` contract,
 never a sum member (`bynk.actor.refinement_in_sum`, §5.7a.1).
 

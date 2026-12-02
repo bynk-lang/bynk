@@ -769,6 +769,18 @@ pub fn check_context_declarations(
         &mut errors,
         tys,
     );
+    // The envelope-refinement track (S1): the open admission predicates of refinement actors.
+    check_admission_predicates(
+        typed,
+        table,
+        &resolved,
+        refs,
+        hints,
+        locals,
+        requirements,
+        &mut errors,
+        tys,
+    );
     check_given_fns(
         typed,
         cross_context,
@@ -3378,7 +3390,12 @@ fn check_refinement_actor(
                 ),
             );
         }
-        if let Err(span) = actors::parse_claim_predicate(&r.predicate) {
+        // The envelope-refinement track (S1): an ordinary expression over `identity` and `claims`
+        // is an open admission predicate, type-checked by `check_admission_predicates`; only a
+        // malformed catalogue predicate is still this error.
+        if !actors::is_open_admission(&r.predicate)
+            && let Err(span) = actors::parse_claim_predicate(&r.predicate)
+        {
             errors.push(
                     CompileError::new(
                         "bynk.actor.refinement_predicate_unsupported",
@@ -3392,6 +3409,58 @@ fn check_refinement_actor(
                     ),
                 );
         }
+    }
+}
+
+/// The envelope-refinement track (S1): type-check each refinement over a declared `Bearer` actor
+/// whose `where` is an open admission predicate (not the closed catalogue), over `identity` and
+/// `claims`, into the unit's `expr_types` so the emitter can lower it at the seam.
+#[allow(clippy::too_many_arguments)]
+fn check_admission_predicates(
+    typed: &mut checker::TypedCommons,
+    table: &UnitTable,
+    resolved: &ResolvedCommons,
+    refs: &mut RefSink,
+    hints: &mut HintSink,
+    locals: &mut LocalsSink,
+    requirements: &mut RequirementSink,
+    errors: &mut Vec<CompileError>,
+    tys: &Arc<Types>,
+) {
+    use crate::actors::{self, Scheme};
+    let mut names: Vec<&String> = table.actors.keys().collect();
+    names.sort();
+    for name in names {
+        let actor = &table.actors[name];
+        let Some(r) = &actor.refinement else { continue };
+        if !actors::is_open_admission(&r.predicate) {
+            continue;
+        }
+        // Only a refinement of a declared, unrefined `Bearer` actor carries claims to read; any
+        // other base is `bynk.actor.refinement_base_unsupported`.
+        let base_is_bearer = table.actors.get(&r.base.name).is_some_and(|b| {
+            b.refinement.is_none()
+                && b.auth.as_ref().and_then(|a| Scheme::from_name(&a.name)) == Some(Scheme::Bearer)
+        });
+        if !base_is_bearer {
+            continue;
+        }
+        refs.set_owner(&actor.name.name);
+        let identity_ty = actor_identity_ty(name, table, resolved, tys);
+        checker::check_admission_predicate(
+            name,
+            &r.predicate,
+            identity_ty,
+            resolved,
+            tys,
+            &mut typed.expr_types,
+            errors,
+            refs,
+            hints,
+            locals,
+            requirements,
+            &mut typed.callees,
+        );
     }
 }
 

@@ -581,13 +581,15 @@ on GET("/reports") () -> Effect[HttpResult[String]] by u: User {
 }
 ```
 
-A refinement's binder (`by a: Admin`, where `actor Admin = User where hasClaim("admin")`) carries its
+A refinement's binder (`by a: Admin`, where `actor Admin = User where claims.get("role") == Some("admin")`) carries its
 base's claims, the same token's. The claims are the token's whether or not a refinement's predicate
 reads them. A route with no binder (`by User`) verifies the token and reads nothing.
 
 | Method | Returns | Reads |
 |---|---|---|
 | `get(name)` | `Option[String]` | the claim when it is a JSON string; `None` for any other type, or none at all |
+| `getBool(name)` | `Option[Bool]` | the claim when it is a JSON boolean; `None` for any other type, or none at all |
+| `getList(name)` | `Option[List[String]]` | the claim when it is a JSON array of strings, `Some([])` for an empty array; `None` for any other shape (an array holding a non-string included), or none at all |
 | `has(name)` | `Bool` | whether the claim is present, of any type |
 
 Every claim comes from a token whose signature, `iss`, `aud` and `exp` the seam
@@ -754,8 +756,18 @@ by <binder>: <A> | <B> | …      // an ordered sum of peer actors, first-wins
   Several `Foreign` peers may share a sum; each has its own secret.
 - **Refinement actors** (`<Admin> = <User> where <pred>`) add an authorisation
   invariant over a `Bearer` base: scheme failure is `401`, predicate failure is
-  `403`. The predicate is a closed set — `hasClaim("n")`, `claimEquals("n","v")`,
-  composed with `&&`/`||`/`!`. An `Admin` is usable wherever its base is.
+  `403`. The predicate is an ordinary pure `Bool` expression over `identity` (the base
+  actor's identity) and `claims` (a `TokenClaims`): comparisons, `&&`/`||`/`!`, `is`
+  patterns and built-in methods, for instance `claims.get("role") == Some("admin")` or
+  `claims.getList("groups") is Some(gs) && gs.contains("staff")`. It cannot perform an
+  effect or call a function of your own (`bynk.actor.impure_predicate`) and must be a
+  `Bool` (`bynk.actor.not_bool`). Evaluation fails closed: a predicate that throws is
+  `403`, never an admission. The seam runs in a fixed order — verify (`401`), project the
+  identity (`401`), evaluate the predicate (`403`) — and projects the identity only when the
+  handler has a binder or the predicate reads `identity`; so a token that fails both the
+  predicate and the identity's own refinement is `401`, where the predicate used to run
+  first and answer `403`. The closed `hasClaim("n")` and `claimEquals("n","v")` forms still
+  compile for now. An `Admin` is usable wherever its base is.
   `Caller` is a refinement base too, with its own predicate (next bullet).
 - **Refinements over `Caller`** (`actor Admin = Caller where IsContext(shop.admin)`)
   name the contexts that may call a service. `IsContext(<context>, …)` takes one

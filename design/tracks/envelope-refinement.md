@@ -1,4 +1,4 @@
-# Envelope refinement: admission as one predicate over what verification produced and what the request carried
+# Envelope refinement: admission as one predicate over what verification produced, and discrimination over what the request carried
 
 - **Status:** Settled (2 December 2026). The maintainer ruled on 2 December 2026 that #918 is
   resolved **before 1.0**, including its slice 2, the breaking removal of the claim-predicate
@@ -44,11 +44,12 @@ secret, and sends a dozen event kinds to it, each with a different body shape, d
 workaround: one `@raw` route, a hand-read header, a deliberately small shared body envelope, and a
 hand-written dedupe on `X-GitHub-Delivery` (spine comment of 3 November 2026).
 
-The end state this track settles: **an actor's admission is one ordinary predicate over two
-things, what verification produced (identity and claims) and what the request carried (declared
-envelope fields); a route can carry sibling handlers discriminated by provably disjoint predicates;
-and the closed claim catalogue is retired**, because a general predicate over typed inputs
-supersedes it.
+The end state this track settles: **an actor's admission is one ordinary predicate over what
+verification produced (identity and claims), and nothing else; what the request carried (declared
+envelope fields) is read by a separate kind of predicate that selects among the handlers a route
+carries, and never admits (D10); sibling handlers are discriminated by provably disjoint
+predicates; and the closed claim catalogue is retired**, because a general predicate over typed
+inputs supersedes it.
 
 ## 2. The current surface
 

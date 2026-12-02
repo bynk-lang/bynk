@@ -218,6 +218,12 @@ pub struct BearerSeam {
     /// then checks this predicate against the verified claims (403 fail-closed),
     /// then mints the (base) identity. `None` for a plain Bearer actor.
     pub authorization: Option<ClaimPredicate>,
+    /// The envelope-refinement track (S1): the open admission predicate when the `by` actor is a
+    /// refinement whose `where` is an ordinary expression over `identity` and `claims` rather than
+    /// the closed catalogue. The seam verifies the scheme (401), projects the identity (401) when
+    /// the handler has a binder or the predicate reads `identity`, then evaluates the predicate
+    /// (403, fail-closed). `None` for a plain Bearer actor and for a catalogue refinement.
+    pub admission: Option<OpenAdmission>,
     /// #3821: the `iss`/`aud` the actor's tokens must carry, and the variable that can replace them.
     pub claims: BearerClaims,
 }
@@ -324,6 +330,59 @@ pub fn by_clause_has_sessions(by: &ByClause, actors: &HashMap<String, ActorDecl>
             .is_some_and(|s| s.sessions)
 }
 
+/// An open admission predicate at a `Bearer` seam: the refinement actor it belongs to, whose
+/// predicate the emitter lowers into one pure function, and whether it reads `identity`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenAdmission {
+    /// The refinement actor's name.
+    pub actor: String,
+    /// Whether the predicate mentions `identity`, which makes the seam project the identity
+    /// before the predicate even for a binder-less `by`.
+    pub reads_identity: bool,
+}
+
+/// The name of the emitted function that evaluates `actor`'s open admission predicate. It takes
+/// the projected identity and the verified claims and answers a `boolean`.
+pub fn admission_fn_name(actor: &str) -> String {
+    format!("__admit_{actor}")
+}
+
+/// Whether a `Bearer` refinement's `where` is an open admission predicate (an ordinary expression
+/// over `identity` and `claims`) rather than a closed-catalogue predicate. A predicate that parses
+/// as the catalogue is the catalogue. One that names `hasClaim` or `claimEquals` but is not a
+/// well-formed catalogue predicate, or a closed descriptor of another base (`IsContext`, `Dmarc`:
+/// capitalised heads are never open-predicate names, ADR `predicate-case-rule`), stays
+/// `bynk.actor.refinement_predicate_unsupported`, not an unresolved-name error.
+pub fn is_open_admission(predicate: &Expr) -> bool {
+    parse_claim_predicate(predicate).is_err() && !mentions_catalogue_call(predicate)
+}
+
+fn mentions_catalogue_call(e: &Expr) -> bool {
+    if let ExprKind::Call { name, .. } = &e.kind
+        && matches!(
+            name.name.as_str(),
+            "hasClaim" | "claimEquals" | "IsContext" | "Dmarc"
+        )
+    {
+        return true;
+    }
+    bynk_syntax::ast::expr_children(e)
+        .into_iter()
+        .any(mentions_catalogue_call)
+}
+
+/// Whether an open admission predicate mentions `identity`.
+pub fn admission_reads_identity(e: &Expr) -> bool {
+    if let ExprKind::Ident(id) = &e.kind
+        && id.name == "identity"
+    {
+        return true;
+    }
+    bynk_syntax::ast::expr_children(e)
+        .into_iter()
+        .any(admission_reads_identity)
+}
+
 pub fn bearer_seam_for(
     handler: &Handler,
     actors: &HashMap<String, ActorDecl>,
@@ -332,12 +391,21 @@ pub fn bearer_seam_for(
     let named = actors.get(&by.primary().name)?;
     // Follow a refinement to its base; carry the authorisation predicate. The
     // checker guarantees a refinement's base is Bearer and its predicate parses.
-    let (base, authorization) = match &named.refinement {
+    let (base, authorization, admission) = match &named.refinement {
+        Some(r) if is_open_admission(&r.predicate) => (
+            actors.get(&r.base.name)?,
+            None,
+            Some(OpenAdmission {
+                actor: named.name.name.clone(),
+                reads_identity: admission_reads_identity(&r.predicate),
+            }),
+        ),
         Some(r) => (
             actors.get(&r.base.name)?,
             parse_claim_predicate(&r.predicate).ok(),
+            None,
         ),
-        None => (named, None),
+        None => (named, None, None),
     };
     if Scheme::from_name(base.auth.as_ref()?.name.as_str()) != Some(Scheme::Bearer) {
         return None;
@@ -351,6 +419,7 @@ pub fn bearer_seam_for(
         secret,
         identity_type: id.name.clone(),
         authorization,
+        admission,
         claims: BearerClaims::of(base),
     })
 }
@@ -379,6 +448,7 @@ pub fn ws_principal_seam_for(
         secret: String::new(),
         identity_type,
         authorization: None,
+        admission: None,
         claims: BearerClaims::default(),
     })
 }

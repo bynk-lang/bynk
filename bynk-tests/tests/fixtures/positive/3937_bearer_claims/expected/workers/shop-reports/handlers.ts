@@ -21,11 +21,11 @@ export const UserId = {
 };
 
 export const api = {
-  async http_GET_who(deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_who(deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; getBool(name: string): { readonly tag: "Some"; readonly value: boolean } | { readonly tag: "None" }; getList(name: string): { readonly tag: "Some"; readonly value: readonly string[] } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     const tenant = ((__o: Option<string>, __d: string) => __o.tag === "Some" ? __o.value : __d)(deps.claims.get("tenant"), "default");
     return HttpResult.Ok(`${String(deps.identity)} ${String(tenant)} ${String(deps.claims.has("beta"))}`);
   },
-  async http_GET_admin(deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_admin(deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; getBool(name: string): { readonly tag: "Some"; readonly value: boolean } | { readonly tag: "None" }; getList(name: string): { readonly tag: "Some"; readonly value: readonly string[] } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     const tenant = ((__o: Option<string>, __d: string) => __o.tag === "Some" ? __o.value : __d)(deps.claims.get("tenant"), "default");
     return HttpResult.Ok(`${String(deps.identity)} ${String(tenant)}`);
   },

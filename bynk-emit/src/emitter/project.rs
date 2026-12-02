@@ -10,11 +10,11 @@ use super::ctx::UnitFacts;
 use super::ts_types::asset_ts_type;
 use super::{InternalFault, emit, ts_ident};
 use super::{
-    emit_agent, emit_capability, emit_consts, emit_consumed_type_reexports, emit_context_rebrands,
-    emit_cross_context_namespace_imports, emit_derived_capability, emit_free_fn,
-    emit_json_codec_helpers, emit_make_surface, emit_messages_bundle, emit_project_imports,
-    emit_provider, emit_service, emit_type, external_references_of, extra_import_stmts,
-    type_shape_for, used_external_names, write_commons_doc, write_header,
+    emit_admission_fns, emit_agent, emit_capability, emit_consts, emit_consumed_type_reexports,
+    emit_context_rebrands, emit_cross_context_namespace_imports, emit_derived_capability,
+    emit_free_fn, emit_json_codec_helpers, emit_make_surface, emit_messages_bundle,
+    emit_project_imports, emit_provider, emit_service, emit_type, external_references_of,
+    extra_import_stmts, type_shape_for, used_external_names, write_commons_doc, write_header,
 };
 use crate::emit_model::EmitProjectCtx;
 use bynk_check::checker::CheckedProgram;
@@ -166,6 +166,8 @@ pub fn emit_project(
             body.extend(item_stmts);
         }
     }
+    // The envelope-refinement track (S1): an open admission predicate as one pure function.
+    body.extend(emit_admission_fns(commons, ctx));
     // message-bundles slice 2 (#874): every `messages` block in the commons
     // is emitted together, once, as a single multi-locale bundle — not
     // per-item like the other behavioural kinds below — so the generated

@@ -51,7 +51,7 @@ export type Archiver = bynk_cloudflare.Container;
 export const __ArchiverToken: symbol = globalThis.Symbol("Archiver");
 
 export const api = {
-  async http_POST_archive(deps: { Archiver: Archiver; identity: TenantId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
+  async http_POST_archive(deps: { Archiver: Archiver; identity: TenantId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; getBool(name: string): { readonly tag: "Some"; readonly value: boolean } | { readonly tag: "None" }; getList(name: string): { readonly tag: "Some"; readonly value: readonly string[] } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     const req = { method: Method.Post, url: "http://renderer/archive", contentType: { tag: "None" as const }, authorization: { tag: "None" as const }, headers: new globalThis.Map(), body: { tag: "None" as const } };
     const res = await deps.Archiver.sendBytes(primary(), req, new globalThis.TextEncoder().encode("data"));
     switch (res.tag) {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bearerTrust, verifyBearerJwtHs256, verifySignatureHmacSha256, verifyOidcJwt } from "../src/auth.ts";
+import { admissionPredicateHolds, bearerTrust, tokenClaims, verifyBearerJwtHs256, verifySignatureHmacSha256, verifyOidcJwt } from "../src/auth.ts";
 
 const enc = new TextEncoder();
 
@@ -452,4 +452,40 @@ test("Bearer trustFrom: unset leaves the declaration, a JSON object replaces it,
   } finally {
     console.error = log;
   }
+});
+
+// The envelope-refinement track (S1): an open admission predicate fails closed.
+test("admissionPredicateHolds: only an exact true admits; a throw, a non-boolean or a falsy result refuse", () => {
+  assert.equal(admissionPredicateHolds(() => true), true);
+  assert.equal(admissionPredicateHolds(() => false), false);
+  assert.equal(
+    admissionPredicateHolds(() => {
+      throw new Error("predicate fault");
+    }),
+    false,
+  );
+  for (const v of [undefined, null, 1, "true", [], {}, 0, ""]) {
+    assert.equal(admissionPredicateHolds((() => v) as unknown as () => boolean), false, `result ${JSON.stringify(v)}`);
+  }
+});
+
+test("TokenClaims.getBool: Some only for a JSON boolean", () => {
+  const c = tokenClaims({ yes: true, no: false, s: "true", n: 1, z: 0, e: "", nul: null, a: [], o: {} });
+  assert.deepEqual(c.getBool("yes"), { tag: "Some", value: true });
+  assert.deepEqual(c.getBool("no"), { tag: "Some", value: false });
+  for (const k of ["s", "n", "z", "e", "nul", "a", "o", "absent"]) {
+    assert.deepEqual(c.getBool(k), { tag: "None" }, k);
+  }
+});
+
+test("TokenClaims.getList: Some only for an array of strings, [] included", () => {
+  const c = tokenClaims({ none: [], ab: ["a", "b"], mixed: ["a", 1], nums: [1], s: "a", o: {}, nul: null, t: true });
+  assert.deepEqual(c.getList("none"), { tag: "Some", value: [] });
+  assert.deepEqual(c.getList("ab"), { tag: "Some", value: ["a", "b"] });
+  for (const k of ["mixed", "nums", "s", "o", "nul", "t", "absent"]) {
+    assert.deepEqual(c.getList(k), { tag: "None" }, k);
+  }
+  // A claim name that is an Object.prototype member is absent, not inherited.
+  assert.deepEqual(tokenClaims({}).getList("constructor"), { tag: "None" });
+  assert.deepEqual(tokenClaims({}).getBool("toString"), { tag: "None" });
 });

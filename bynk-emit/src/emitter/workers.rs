@@ -981,18 +981,15 @@ fn bearer_seam_stmts(
         strict_eq(member(ident("__claims"), "tag"), str_lit("Err")),
         refused(failure, "Unauthorized"),
     ));
-    // v0.53: a refinement actor's authorisation invariant — the scheme
-    // verified (else 401 above), so a failed claim predicate is 403, not
-    // 401. Checked against the *verified* claims, before the identity mints
-    // or the body runs.
-    if let Some(pred) = &seam.authorization {
-        stmts.push(if_(
-            super::claim_predicate::claim_predicate_denied(pred),
-            refused(failure, "Forbidden"),
-        ));
-    }
+    // The seam order (envelope-refinement track, D1): verify (401 above), project the identity
+    // (401), then the admission predicate (403), then the body. The identity is projected only when
+    // the handler has a binder or an open predicate reads `identity`, so a binder-less handler
+    // whose predicate does not read it is unchanged. A token that fails both the predicate and the
+    // identity projection is therefore 401, where the predicate used to run first and answer 403.
+    let projects_identity =
+        seam.binder.is_some() || seam.admission.as_ref().is_some_and(|a| a.reads_identity);
     let mut extras: Vec<TsObjectEntry> = Vec::new();
-    if seam.binder.is_some() {
+    if projects_identity {
         // Capture the identity: construct the declared type from `sub`
         // (fail-closed on a refinement violation) and thread it into deps.
         stmts.push(const_(
@@ -1007,6 +1004,28 @@ fn bearer_seam_stmts(
             strict_eq(member(ident("__id"), "tag"), str_lit("Err")),
             refused(failure, "Unauthorized"),
         ));
+    }
+    // v0.53: a refinement actor's authorisation invariant — the scheme verified (else 401 above),
+    // so a failed claim predicate is 403, not 401. Checked against the *verified* claims, after
+    // the identity projects and before the body runs.
+    if let Some(pred) = &seam.authorization {
+        stmts.push(if_(
+            super::claim_predicate::claim_predicate_denied(pred),
+            refused(failure, "Forbidden"),
+        ));
+    }
+    // An open admission predicate: one emitted pure function over the projected identity and the
+    // verified claims, called through the runtime's `__admits`, which answers `false` for a throw
+    // or anything but `true`. Not admitted is 403, never allow.
+    if let Some(admission) = &seam.admission {
+        stmts.push(if_(
+            not_expr(super::claim_predicate::admission_call(
+                admission, "__claims",
+            )),
+            refused(failure, "Forbidden"),
+        ));
+    }
+    if seam.binder.is_some() {
         extras.push(TsObjectEntry::prop(
             "identity".to_string(),
             member(ident("__id"), "value"),

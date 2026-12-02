@@ -2658,7 +2658,9 @@ pub(crate) fn check_request_cookies_method(
 
 /// #2380 (L5): type a method on an `Oidc` binder's `claims` (`TokenClaims`).
 /// `get(name)` is the claim when it is a JSON string (`Option[String]`);
-/// `has(name)` is whether the claim is present, of any type.
+/// `getBool(name)` is the claim when it is a JSON boolean (`Option[Bool]`);
+/// `getList(name)` is the claim when it is a JSON array of strings (`Option[List[String]]`,
+/// `Some([])` for an empty array); `has(name)` is whether the claim is present, of any type.
 pub(crate) fn check_token_claims_method(
     method: &Ident,
     op: Option<TokenClaimsOp>,
@@ -2671,12 +2673,14 @@ pub(crate) fn check_token_claims_method(
     let ret = match op {
         Some(TokenClaimsOp::Get) => Ty::Option(string),
         Some(TokenClaimsOp::Has) => Ty::Base(BaseType::Bool),
+        Some(TokenClaimsOp::GetBool) => Ty::Option(tys.intern(Ty::Base(BaseType::Bool))),
+        Some(TokenClaimsOp::GetList) => Ty::Option(tys.intern(Ty::List(string))),
         None => {
             ctx.errors.push(CompileError::new(
                 "bynk.types.method_not_found",
                 method.span,
                 format!(
-                    "`TokenClaims` has no method `{}` — it has `get(name)` and `has(name)`",
+                    "`TokenClaims` has no method `{}` — it has `get(name)`, `getBool(name)`, `getList(name)` and `has(name)`",
                     method.name
                 ),
             ));

@@ -1,0 +1,10 @@
+{
+  "blurb": "An admission predicate (the `where` of a refinement over a `Bearer` actor, as an ordinary expression over `identity` and `claims`) is evaluated at the request seam, after the token verifies, and decides `403`. So it must be pure: no effect, no capability, no `?`, no test-only construct, and no call to a function of your own. It may read `identity` and `claims`, use variant constructors, a refined type's `of`, and the built-in methods. Write the condition from those, and do any further check in the handler.",
+  "category": "Actors",
+  "categoryAnchor": "actors",
+  "code": "bynk.actor.impure_predicate",
+  "constructs": [],
+  "example": "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nfn isStaff(id: UserId) -> Bool { true }\nactor Staff = User where isStaff(identity)   // ✗ calls a function of your own\n\nactor Staff = User where claims.get(\"role\") == Some(\"staff\")   // ✓ reads the claims",
+  "severity": "error",
+  "summary": "An admission predicate performs an effect, uses a test-only construct, or calls a function of your own; it must be pure."
+}

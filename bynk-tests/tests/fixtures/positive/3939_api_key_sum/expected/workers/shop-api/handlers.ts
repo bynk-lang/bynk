@@ -75,7 +75,7 @@ export type PerIp = bynk_cloudflare.RateLimit;
 export const __PerIpToken: symbol = globalThis.Symbol("PerIp");
 
 export const api = {
-  async http_GET_whoami(deps: { who: { tag: "Partner"; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } } | { tag: "Client"; identity: UserId } | { tag: "Robot"; identity: UserId } | { tag: "Browser"; identity: UserId } }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_whoami(deps: { who: { tag: "Partner"; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; getBool(name: string): { readonly tag: "Some"; readonly value: boolean } | { readonly tag: "None" }; getList(name: string): { readonly tag: "Some"; readonly value: readonly string[] } | { readonly tag: "None" }; has(name: string): boolean } } | { tag: "Client"; identity: UserId } | { tag: "Robot"; identity: UserId } | { tag: "Browser"; identity: UserId } }): globalThis.Promise<HttpResult<string>> {
     switch (deps.who.tag) {
       case "Partner": {
         const p = deps.who.identity;
@@ -96,7 +96,7 @@ export const api = {
     }
     throw new globalThis.Error("non-exhaustive match");
   },
-  async http_GET_headers(headers: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> }, deps: { who: { tag: "Partner"; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } } | { tag: "Client"; identity: UserId } | { tag: "Robot"; identity: UserId } }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_headers(headers: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> }, deps: { who: { tag: "Partner"; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; getBool(name: string): { readonly tag: "Some"; readonly value: boolean } | { readonly tag: "None" }; getList(name: string): { readonly tag: "Some"; readonly value: readonly string[] } | { readonly tag: "None" }; has(name: string): boolean } } | { tag: "Client"; identity: UserId } | { tag: "Robot"; identity: UserId } }): globalThis.Promise<HttpResult<string>> {
     const a = ((__o: Option<string>, __d: string) => __o.tag === "Some" ? __o.value : __d)(headers.get("authorization"), "none");
     const k = ((__o: Option<string>, __d: string) => __o.tag === "Some" ? __o.value : __d)(headers.get("x-api-key"), "none");
     return HttpResult.Ok(`${String(a)} ${String(k)}`);

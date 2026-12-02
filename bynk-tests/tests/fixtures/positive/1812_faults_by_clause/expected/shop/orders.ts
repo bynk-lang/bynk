@@ -42,7 +42,7 @@ export class RealLedger implements Ledger {
 export const __RealLedgerProvider = { token: __LedgerToken, factory: () => new RealLedger() };
 
 export const api = {
-  async http_POST_orders(body: Order, deps: { Ledger: Ledger; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<number>> {
+  async http_POST_orders(body: Order, deps: { Ledger: Ledger; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; getBool(name: string): { readonly tag: "Some"; readonly value: boolean } | { readonly tag: "None" }; getList(name: string): { readonly tag: "Some"; readonly value: readonly string[] } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<number>> {
     const n = await deps.Ledger.post(deps.identity, body.sku);
     return HttpResult.Created(n);
   },

@@ -275,6 +275,11 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "actor Principal { auth = Internal, identity = Int }   // ✗ `Int` is not owned by this context\n\ntype PrincipalId = Int where NonNegative\nactor Principal { auth = Internal, identity = PrincipalId }   // ✓ minted only here",
     },
     Explain {
+        code: "bynk.actor.impure_predicate",
+        blurb: "An admission predicate (the `where` of a refinement over a `Bearer` actor, as an ordinary expression over `identity` and `claims`) is evaluated at the request seam, after the token verifies, and decides `403`. So it must be pure: no effect, no capability, no `?`, no test-only construct, and no call to a function of your own. It may read `identity` and `claims`, use variant constructors, a refined type's `of`, and the built-in methods. Write the condition from those, and do any further check in the handler.",
+        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nfn isStaff(id: UserId) -> Bool { true }\nactor Staff = User where isStaff(identity)   // ✗ calls a function of your own\n\nactor Staff = User where claims.get(\"role\") == Some(\"staff\")   // ✓ reads the claims",
+    },
+    Explain {
         code: "bynk.actor.missing_by_on_call",
         blurb: "An `on call` handler is reachable by every context that consumes this one, and which of them may call it is an access decision, so the handler must say, with a `by` clause. `by Caller` is the explicit \"any consuming context\"; a refinement over `Caller`, a `Foreign` actor or a sum narrows it. The error's fix inserts `by Caller`, which is what the handler did before the clause was required, and `bynk check --fix=bynk.actor.missing_by_on_call` migrates a whole project. A header default, `service pay by Caller`, covers every handler without its own `by`. Agents, cron and `Events` handlers have no caller to name, so they are unchanged.",
         example: "context shop\n\nservice authorise {\n\x20 on call(total: Int) -> Effect[Int] {   // ✗ who may call this?\n\x20   total\n\x20 }\n}\n\nservice authorise {\n\x20 on call(total: Int) -> Effect[Int] by Caller {   // ✓ any consuming context, said outright\n\x20   total\n\x20 }\n}",
@@ -309,6 +314,11 @@ pub const EXPLANATIONS: &[Explain] = &[
         code: "bynk.actor.missing_by_on_queue",
         blurb: "A queue consumer reads whatever reaches its queue, and any Worker on the Cloudflare account that has a producer binding can put a message there, so who may send to it is an access decision and the handler must say, with a `by` clause. `by Producer` is the explicit \"anyone on the account\", which is what an `on message` handler meant before the clause was required. The error's fix inserts `by Producer`, and `bynk check --fix=bynk.actor.missing_by_on_queue` migrates a whole project. A header default, `service fulfil from queue(\"orders\") by Producer`, covers every handler without its own `by`. Cron and `Events` handlers have no sender to name, so they are unchanged.",
         example: "service fulfil from queue(\"orders\") {\n  on message(order: Order) -> Effect[QueueResult] {   // ✗ who may send to this queue?\n    Ack\n  }\n}\n\nservice fulfil from queue(\"orders\") {\n  on message(order: Order) -> Effect[QueueResult] by Producer {   // ✓ anyone on the account, said outright\n    Ack\n  }\n}",
+    },
+    Explain {
+        code: "bynk.actor.not_bool",
+        blurb: "An admission predicate (the `where` of a refinement over a `Bearer` actor, as an ordinary expression over `identity` and `claims`) says whether a verified token is admitted, so it must be a `Bool`. A predicate of another type, such as a bare `claims.get(\"role\")`, which is an `Option[String]`, admits nothing and is refused. Compare it, or test it with `is`.",
+        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where claims.get(\"role\")   // ✗ an `Option[String]`, not a `Bool`\n\nactor Admin = User where claims.get(\"role\") == Some(\"admin\")   // ✓",
     },
     Explain {
         code: "bynk.actor.oidc_identity_not_string_constructible",
@@ -362,8 +372,8 @@ pub const EXPLANATIONS: &[Explain] = &[
     },
     Explain {
         code: "bynk.actor.refinement_predicate_unsupported",
-        blurb: "A refinement actor's `where` is checked against a token's claims, which are untyped JSON, so the predicate is a closed vocabulary: `hasClaim(\"name\")` and `claimEquals(\"name\", \"value\")`, composed with `&&`, `||` and `!`. Express the condition with those. Anything else, such as a call to a function of your own, is refused.",
-        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where isAdmin(user)   // ✗ not a claim predicate\n\nactor Admin = User where hasClaim(\"admin\")   // ✓",
+        blurb: "A refinement actor's `where` may be the closed claim vocabulary, `hasClaim(\"name\")` and `claimEquals(\"name\", \"value\")`, each taking string literals and composed with `&&`, `||` and `!`. A use of one of those names with anything else as an argument, or with the wrong number of arguments, is refused here. Write the name as a string literal, or write the condition as an ordinary expression over `claims`, such as `claims.get(\"role\") == Some(\"admin\")`.",
+        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where hasClaim(isAdmin)   // ✗ the claim name must be a string literal\n\nactor Admin = User where hasClaim(\"admin\")   // ✓",
     },
     Explain {
         code: "bynk.actor.reserved_principal_name",
@@ -8042,6 +8052,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "An actor identity type is not a context-ownable (sealed) value type.",
     ),
     d(
+        "bynk.actor.impure_predicate",
+        "An admission predicate performs an effect, uses a test-only construct, or calls a function of your own; it must be pure.",
+    ),
+    d(
         "bynk.actor.missing_by_on_call",
         "An `on call` handler lacks the required `by` actor clause.",
     ),
@@ -8056,6 +8070,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.actor.missing_by_on_queue",
         "An `on message` handler lacks the required `by` actor clause.",
+    ),
+    d(
+        "bynk.actor.not_bool",
+        "An admission predicate does not have type `Bool`.",
     ),
     d(
         "bynk.actor.oidc_identity_not_string_constructible",
@@ -8099,7 +8117,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.actor.refinement_predicate_unsupported",
-        "A refinement actor's `where` predicate is outside the closed claim-predicate set.",
+        "A refinement actor's `where` names `hasClaim` or `claimEquals` with arguments outside the closed claim-predicate form.",
     ),
     d(
         "bynk.actor.reserved_principal_name",

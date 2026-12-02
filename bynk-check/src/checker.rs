@@ -3694,6 +3694,167 @@ pub(crate) fn predicate_impure_construct(e: &Expr) -> Option<Span> {
     }
 }
 
+/// The envelope-refinement track's admission predicate (S1, ADR `admission-predicate-open-pure`): the
+/// `where` of a refinement over a `Bearer` actor, as an open pure `Bool` expression over `identity`
+/// (the base actor's identity type) and `claims` (a `TokenClaims`). Typed into `expr_types` and
+/// `callees` so the emitter lowers it with the ordinary expression lowerer.
+///
+/// Refused, each with its own diagnostic:
+///
+/// - `bynk.actor.impure_predicate` — an effectful or test-only construct, an expression typed
+///   `Effect[_]`, or a call to anything but a variant constructor, a refined type's `of`, or a
+///   built-in kernel method (no user function calls at 1.0);
+/// - `bynk.actor.not_bool` — the predicate does not type to `Bool`.
+///
+/// Returns whether the predicate is well formed, so a caller does not lower one that is not.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn check_admission_predicate(
+    actor_name: &str,
+    predicate: &Expr,
+    identity_ty: TyId,
+    input: &ResolvedCommons,
+    tys: &Types,
+    expr_types: &mut HashMap<ExprId, TypedExpr>,
+    errors: &mut Vec<CompileError>,
+    refs: &mut RefSink,
+    hints: &mut HintSink,
+    locals: &mut LocalsSink,
+    requirements: &mut RequirementSink,
+    callees: &mut HashMap<ExprId, Callee>,
+) -> bool {
+    if let Some(span) = predicate_impure_construct(predicate) {
+        errors.push(admission_impure_error(
+            actor_name,
+            span,
+            "an effectful or test-only construct",
+        ));
+        return false;
+    }
+    let bool_ty = tys.intern(Ty::Base(BaseType::Bool));
+    let errors_before = errors.len();
+    let mut scope: HashMap<String, TyId> = HashMap::new();
+    scope.insert("identity".to_string(), identity_ty);
+    scope.insert("claims".to_string(), tys.intern(Ty::TokenClaims));
+    let mut ctx = Ctx {
+        input,
+        tys,
+        expr_types,
+        errors,
+        refs,
+        hints,
+        locals,
+        requirements,
+        callees,
+        scopes: vec![scope],
+        list_lens: HashMap::new(),
+        row_links: HashMap::new(),
+        is_binding_cache: HashMap::new(),
+        admitted_literals: HashMap::new(),
+        pattern_binding_types: HashMap::new(),
+        let_else_removals: HashMap::new(),
+        store_writing_lambdas: HashMap::new(),
+        question_let_binders: HashMap::new(),
+        return_ty: bool_ty,
+        return_ty_span: predicate.span,
+        effectful: false,
+        agent_state_ty: None,
+        commit_seen: false,
+        fold_init_expected: None,
+        caps: CapabilityCtx {
+            capabilities: HashMap::new(),
+            declared_capabilities: HashMap::new(),
+            given_remaining: HashSet::new(),
+            given_used: HashSet::new(),
+            given_entries: Vec::new(),
+            given_anchor: None,
+            ..Default::default()
+        },
+        in_test_body: false,
+        lambda_depth: 0,
+        claims_binder: None,
+        claims_sum_arms: Vec::new(),
+        test_services: HashMap::new(),
+        test_actors: HashMap::new(),
+        type_vars: HashSet::new(),
+        eq: EqScope::default(),
+        last_witness: None,
+        store_fields: HashMap::new(),
+        in_agent_handler: false,
+        in_service_handler: false,
+        http_non_get: false,
+        in_fn_body: false,
+        test_values: false,
+    };
+    let pred_ty = type_of(predicate, Some(bool_ty), &mut ctx);
+    let typed_bool = pred_ty.is_some_and(|t| t.base(tys) == Some(BaseType::Bool));
+    if let Some(t) = pred_ty
+        && t.base(tys) != Some(BaseType::Bool)
+    {
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.actor.not_bool",
+                predicate.span,
+                format!(
+                    "the admission predicate of `{actor_name}` has type `{}`, but it must be `Bool`",
+                    t.display(tys)
+                ),
+            )
+            .with_note(
+                "an admission predicate is a `Bool` over `identity` and `claims`, \
+                 e.g. `claims.get(\"role\") == Some(\"admin\")`",
+            ),
+        );
+    }
+    let clean = ctx.errors.len() == errors_before && typed_bool;
+    if clean {
+        // The predicate typed cleanly: now the purity walks that read the checked types.
+        if let Some(span) = effect_in_predicate(predicate, ctx.expr_types, tys) {
+            ctx.errors
+                .push(admission_impure_error(actor_name, span, "an effect"));
+            return false;
+        }
+        if let Some(span) = admission_disallowed_call(predicate, ctx.callees) {
+            ctx.errors.push(
+                admission_impure_error(actor_name, span, "a call to a user function")
+                    .with_note("an admission predicate may use variant constructors, refined-type `of` and built-in methods; calling a function is an additive extension for later"),
+            );
+            return false;
+        }
+    }
+    clean
+}
+
+fn admission_impure_error(actor_name: &str, span: Span, what: &str) -> CompileError {
+    CompileError::new(
+        "bynk.actor.impure_predicate",
+        span,
+        format!(
+            "the admission predicate of `{actor_name}` contains {what}; an admission predicate must be pure"
+        ),
+    )
+    .with_note("an admission predicate reads `identity` and `claims` and uses pure built-in methods")
+}
+
+/// The first call in `e` whose resolved callee is not a variant constructor, a refined type's `of`
+/// or a built-in kernel method: a call of a user function (or a function-typed value, a static, a
+/// method), a capability or an actor operation.
+fn admission_disallowed_call(e: &Expr, callees: &HashMap<ExprId, Callee>) -> Option<Span> {
+    if let Some(callee) = callees.get(&e.id)
+        && !matches!(
+            callee,
+            Callee::Ctor { .. }
+                | Callee::Refine(_)
+                | Callee::EnumFromWireName(_)
+                | Callee::Kernel { .. }
+        )
+    {
+        return Some(e.span);
+    }
+    bynk_syntax::ast::expr_children(e)
+        .into_iter()
+        .find_map(|c| admission_disallowed_call(c, callees))
+}
+
 /// #3774 (ADR 0144 D3): the first sub-expression of a test predicate (an
 /// `expect`, or an observation's `with`) whose checked type is `Effect[_]`.
 ///

@@ -446,6 +446,8 @@ kernel_ops! {
     TokenClaimsOp {
         Get = "get", "get(name: String) -> Option[String]";
         Has = "has", "has(name: String) -> Bool";
+        GetBool = "getBool", "getBool(name: String) -> Option[Bool]";
+        GetList = "getList", "getList(name: String) -> Option[List[String]]";
     }
 /// `Secret` (#4111): the two ways a secret is used. Nothing else reads it: it has no `==`, no
 /// interpolation and no codec.

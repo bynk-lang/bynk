@@ -1,7 +1,7 @@
 //! #3937: tooling for `<binder>.claims` on a verified actor's binder (`by u: User`).
 //!
 //! The binder of an `Oidc` or `Bearer` actor reads the verified token's claims as a `TokenClaims`.
-//! Completion offers `claims` after such a binder, and hover on `claims` lists its two methods.
+//! Completion offers `claims` after such a binder, and hover on `claims` lists its methods.
 //! Both read the source, as the other editor surfaces do: completion cannot tell a `Bearer` actor's
 //! binder from any other `by` binder, so it is offered after any single-actor binder and the
 //! checker refuses it where the actor reads no token.
@@ -20,6 +20,8 @@ verification is `401` and never reaches it. Available on the binder of an `Oidc`
 actor, and of a refinement of one.\n\n\
 | Method | Returns | Reads |\n|---|---|---|\n\
 | `get(name)` | `Option[String]` | the claim when it is a JSON string; `None` for any other type, or none |\n\
+| `getBool(name)` | `Option[Bool]` | the claim when it is a JSON boolean; `None` for any other type, or none |\n\
+| `getList(name)` | `Option[List[String]]` | the claim when it is a JSON array of strings (`Some([])` for `[]`); `None` for any other shape, or none |\n\
 | `has(name)` | `Bool` | whether the claim is present, of any type |\n\n\
 A claim says what the token asserts, not whose data the handler may touch: object-level checks stay \
 in the handler. A `TokenClaims` cannot be a field, or cross a call, a message or an agent \
@@ -115,6 +117,7 @@ mod tests {
         let hover = describe_claims_at(text, at, &on_actor, tys).expect("claims hovers");
         assert!(hover.contains("claims: TokenClaims"));
         assert!(hover.contains("`get(name)`") && hover.contains("`has(name)`"));
+        assert!(hover.contains("`getBool(name)`") && hover.contains("`getList(name)`"));
         // A record that has a field named `claims` is no actor binder.
         let on_record = vec![(
             Span::new(8, 9),
