@@ -58,7 +58,9 @@ fn collection_refinement_unavailable(span: Span) -> CompileError {
         "length refinements on collections are not available yet",
     )
     .with_note(
-        "a bound on a `List`, `Map` or `Set` is recognised, but enforcing it at the boundary,          reporting it in the wire contract and versioning it in stored state land together (#3806);          until then it is refused so that no bound is written that nothing enforces",
+        "a bound on a `List`, `Map` or `Set` is recognised, but enforcing it at the boundary, \
+         reporting it in the wire contract and versioning it in stored state land together (#3806); \
+         until then it is refused so that no bound is written that nothing enforces",
     )
 }
 
@@ -140,6 +142,34 @@ fn check_collection_refinement(
             )
     }) {
         check_string_refinement_consistency(refinement, errors);
+    }
+}
+
+/// #3806: a refinement on a collection field of an `event`. An event body is a record body, but its
+/// fields' refinements are not otherwise validated here, so a bound on a collection would pass the
+/// gate unseen. Only the collection fields are checked: a scalar field's refinement keeps being
+/// read as it always was.
+pub(crate) fn check_event_collection_refinements(
+    e: &EventDecl,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    errors: &mut Vec<CompileError>,
+    collections_enabled: bool,
+) {
+    for f in &e.body.fields {
+        let Some(r) = &f.refinement else {
+            continue;
+        };
+        if field_base_type(&f.type_ref, types).is_some() {
+            continue;
+        }
+        let Some(kind) = field_collection_kind(&f.type_ref, types) else {
+            continue;
+        };
+        if collections_enabled {
+            check_collection_refinement(kind, f.type_ref.span(), r, errors);
+        } else {
+            errors.push(collection_refinement_unavailable(r.span));
+        }
     }
 }
 
@@ -2229,6 +2259,29 @@ mod collection_refinement_tests {
                 "{body}: {found:?}"
             );
         }
+    }
+
+    #[test]
+    fn an_event_field_meets_the_gate_too() {
+        for body in [
+            "event E = { lines: List[Line] where MaxLength(10) }",
+            "event E = { tags: Set[String] where NonEmpty }",
+            "event E = { attrs: Map[String, String] where Length(2) }",
+            "type Lines = List[Line] where MaxLength(3)\nevent E = { lines: Lines where MinLength(1) }",
+        ] {
+            let found = shipped(body);
+            assert!(found.contains(&GATE), "{body}: {found:?}");
+        }
+        // With the switch on, an event's collection bound is checked as a record field's is.
+        assert_clean_open("event E = { lines: List[Line] where MinLength(1) && MaxLength(10) }");
+        assert!(
+            open("event E = { lines: List[Line] where MaxLength(-1) }")
+                .contains(&"bynk.types.negative_length")
+        );
+        assert!(
+            open("event E = { lines: List[Int] where Positive }")
+                .contains(&"bynk.types.predicate_base_mismatch")
+        );
     }
 
     #[test]

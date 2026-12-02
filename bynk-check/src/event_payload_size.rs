@@ -47,8 +47,8 @@ pub(crate) fn check_event_payload_sizes<'a>(
             )
             .with_note(format!(
                 "on Workers an event must fit one queue message, about {EVENT_BUDGET_BYTES} bytes; \
-                 store a large value (R2, D1) and send a reference to it; a collection can instead be bounded \
-                 with a refinement such as `MaxLength(n)`"
+                 store a large value (R2, D1) and send a reference to it; a collection will be boundable \
+                 with a refinement such as `MaxLength(n)` once length refinements on collections are available"
             )),
         );
     }
@@ -103,10 +103,12 @@ fn unbounded(
                 }
                 TypeBody::Refined { .. } | TypeBody::Opaque { .. } => None,
                 // #3806: a named collection is bounded by an upper bound, not by any predicate.
-                TypeBody::RefinedCollection { refinement, .. } => {
-                    (!refinement.as_ref().is_some_and(has_upper_bound))
-                        .then(|| format!("`{}`, a collection with no upper bound", id.name))
-                }
+                // The type's own bound, or the one written on the field that holds it.
+                TypeBody::RefinedCollection {
+                    refinement: own, ..
+                } => (!own.as_ref().is_some_and(has_upper_bound)
+                    && !refinement.is_some_and(has_upper_bound))
+                .then(|| format!("`{}`, a collection with no upper bound", id.name)),
                 TypeBody::Record(body) => body
                     .fields
                     .iter()
@@ -187,6 +189,28 @@ mod tests {
             .into_iter()
             .filter(|c| *c == "bynk.event.unbounded_payload")
             .count()
+    }
+
+    #[test]
+    fn a_field_bound_on_a_named_collection_counts_with_the_types_own() {
+        // The type has only a lower bound; the field holding it adds the upper one.
+        assert_eq!(
+            warnings_open(
+                "type Lines = List[Line] where NonEmpty\nevent E = { lines: Lines where MaxLength(10) }"
+            ),
+            0
+        );
+        assert_eq!(
+            warnings_open("type Lines = List[Line] where NonEmpty\nevent E = { lines: Lines }"),
+            1
+        );
+        // And the other way round: the type bounds it, the field adds a lower bound.
+        assert_eq!(
+            warnings_open(
+                "type Lines = List[Line] where MaxLength(10)\nevent E = { lines: Lines where MinLength(1) }"
+            ),
+            0
+        );
     }
 
     #[test]

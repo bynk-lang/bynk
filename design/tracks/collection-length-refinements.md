@@ -589,6 +589,10 @@ the start of slice 2.
   `bynk.types.field_refinement_not_base`, and `Bytes` stays `bynk.types.predicate_base_mismatch`
   until slice 5.
 - `bynk.types.collection_type_needs_refinement` (D3) and the explain entries for it and for the gate.
+- An `event` body is a record body with per-field `where` clauses, but nothing validates an event field's
+  refinement today (a scalar `String where Positive` on an event field draws no diagnostic). Slice 1
+  routes only an event's **collection** fields through the same checks and the gate, so a bound cannot
+  reach an event unseen; the scalar fields' behaviour is unchanged and the gap is reported separately.
 - `bynk.event.unbounded_payload` requires an upper bound (§12, ADR `collection-bounds-on-the-wire`
   item 5), done here because the named-collection arm needed it; slice 3 has nothing left for it.
 - The audit of every `match` on `TypeBody`, in §11.1.
