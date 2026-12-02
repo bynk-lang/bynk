@@ -270,8 +270,8 @@ pub const VERSION_CONFLICT: &str = "bynk.package.version_conflict";
 pub const LOCK_INVALID: &str = "bynk.package.lock_invalid";
 /// #2274: a locked registry package whose organisation now routes elsewhere.
 pub const SOURCE_MISMATCH: &str = "bynk.registry.source_mismatch";
-/// #2274: an organisation no registry serves (the first-party registry isn't
-/// live yet).
+/// #2274: an organisation no registry serves (while this build has no
+/// first-party registry, [`crate::lock::FIRST_PARTY_UNAVAILABLE`]).
 pub const UNAVAILABLE: &str = "bynk.registry.unavailable";
 
 /// #2274: organisation → registry name, from the `[registries]` of the
@@ -446,8 +446,8 @@ pub fn resolve_graph(
                         problems.push(GraphProblem::new(
                             UNAVAILABLE,
                             format!(
-                                "{who}'s dependency `{}` is in the organisation `{org}`, which no registry serves — the first-party registry isn't live yet",
-                                spec.alias
+                                "{who}'s dependency `{}` is in the organisation `{org}`, which no registry serves — {}",
+                                spec.alias, crate::lock::FIRST_PARTY_UNAVAILABLE
                             ),
                         ).with_note(format!("add a `[registries.<name>]` whose `organisations` lists `{org}`")));
                     } else {

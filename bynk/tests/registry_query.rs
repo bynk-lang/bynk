@@ -284,7 +284,7 @@ fn search_fails_cleanly_for_an_unknown_package_and_an_unreachable_registry() {
     assert!(err.contains("not-a-package"), "{err}");
 
     // An organisation nothing routes goes to the first-party registry, which
-    // isn't live: the failure says so and exits non-zero (offline-tolerant).
+    // is unavailable in this build: the failure says so and exits non-zero (offline-tolerant).
     let (code, _, err) = bynk(
         &app,
         &home,
@@ -293,7 +293,9 @@ fn search_fails_cleanly_for_an_unknown_package_and_an_unreachable_registry() {
     );
     assert_eq!(code, 1);
     assert!(
-        err.contains("bynk.registry.unavailable") || err.contains("isn't live yet"),
+        err.contains("the first-party registry is unavailable")
+            && err.contains("this release of `bynk` has no first-party registry")
+            && !err.contains("isn't live yet"),
         "{err}"
     );
 }

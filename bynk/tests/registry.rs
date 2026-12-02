@@ -596,7 +596,9 @@ fn routing_mirrors_and_source_mismatch() {
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("error[bynk.registry.unavailable]"), "{out}");
     assert!(
-        out.contains("the first-party registry isn't live yet"),
+        out.contains("the first-party registry is unavailable: this release of `bynk` has no first-party registry to resolve it on")
+            && out.contains("add a `[registries.<name>]` whose `organisations` lists the organisation")
+            && !out.contains("isn't live yet"),
         "{out}"
     );
 
@@ -674,7 +676,7 @@ fn a_hostile_config_and_a_mirror_of_the_first_party_registry_are_refused() {
         "{out}"
     );
 
-    // A mirror of the first-party registry, which isn't live, trusts nothing.
+    // A mirror of the first-party registry, which this build has no pin for, trusts nothing.
     let app = root.join("app2");
     write(
         &app.join("bynk.toml"),

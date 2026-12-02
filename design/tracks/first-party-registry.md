@@ -135,7 +135,7 @@ dependencies.
     (`bynk publish`), yanks (`bynk yank`) and approves (`bynk approve`).
   - The `organisation → registry` routing falls back to the registry named
     `bynk`.
-- **The first-party registry isn't live yet.** `FIRST_PARTY` is `None`, so an
+- **This release has no first-party registry.** `FIRST_PARTY` is `None`, so an
   unrouted organisation is `bynk.registry.unavailable`. A mirror of `bynk` is
   refused for the same reason. Going live is setting that constant (an index
   URL and a pinned `ed25519:` key) in a toolchain release.
