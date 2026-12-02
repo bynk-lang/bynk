@@ -739,7 +739,7 @@ above, which are ratios, do not depend on which baseline is right. Re-baseline E
 
 Limits of the proxy: Linux debug units are not Windows ones. Cargo's timings include the link step
 on Linux, so what is missing is the difference between the MSVC linker and the Linux one, applied to
-each of the 182 test binaries. If a link weighs more on Windows, each set's share moves towards its
+each test binary. If a link weighs more on Windows, each set's share moves towards its
 share of the binaries (70 of 198 for the three crates, 125 of 198 with `bynk-lsp`), which is below its
 share of CPU (53 % and 74 %), so the proxy probably understates the saving for both sets. Cargo's
 unit times vary with the core count and with what ran in parallel. The Windows step durations are
@@ -775,8 +775,8 @@ dependencies have merged); the ones marked No wait for the release to be tagged 
 | 1 | S0.4 | One `xtask release` command; sidebar and routes (#4805) | A dry run writes the page, the sidebar and the published route, and `verify` checks all three | **No** (`release.yml`) |
 | 1 | S1.1 | Deduplicate the goldens' shared support files | **Done by #4235 (24 November 2026):** shared sources are one snapshot under `fixtures/shared/` and each fixture's `expected/` file is a marker, checked strictly both ways | Done |
 | 1 | S1.3 | Queue-branch experiment and the fixture-output conflict class | Whether a workflow can push to a merge-queue branch is recorded in §10 Q4; the frequency and causes of fixture-own-output queue failures (contract hashes, test and handler files) are measured; D7.3's form is proposed from both | Yes |
-| 1 | S2.1 | Measure the OS tier | The OS-sensitive test count and the Windows compile of the candidate crates alone are recorded in §8 | Yes |
-| 1 | S2.6 | Cross-target `cargo check` on Linux | The job fails on a deliberate `cfg(windows)` or Apple-only break and replaces `apple-cross-build` | Yes |
+| 1 | S2.1 | Measure the OS tier | **Done (#4852):** the OS-sensitive test count and the Windows compile of the candidate crates alone are recorded in §8.1 | Done |
+| 1 | S2.6 | Cross-target `cargo check` on Linux | **Tried in S2.6 (#4829): fails on a stock Linux runner, so `apple-cross-build` stays; see §10 Q11.** A zig cc or cargo-xwin route is untried | Decided |
 | 1 | S4.1 | `xtask sync` for the Wrangler pin | A simulated Dependabot bump passes with no hand step and the workflows read the manifest | **No** (workflow pre-warm lines, `release.yml`) |
 | 2 | S0.3 | `due.yml`: lazy trigger and dead-man's switch | A quiet sweep or stamp batch raises an alert on its first run, and `due.yml` runs when the suite is red or cancelled | Yes |
 | 2 | S0.5 | Report `FLAKY` counts | A step records the retried-test count per run, equal to `grep FLAKY` on three sampled runs | Yes |
@@ -799,7 +799,7 @@ dependencies have merged); the ones marked No wait for the release to be tagged 
 | 5 | S5.5 | Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
 
 Wave 1 slices have no dependencies. Those that may begin at once (marked Yes) are S0.1, S0.2,
-S1.3, S2.1 and S2.6 (S1.1 is done); the first to start should be S1.3 (it decides how the queue's
+S1.3 (S1.1 and S2.1 are done, and S2.6 was tried and decided: the job stays, §10 Q11); the first to start should be S1.3 (it decides how the queue's
 remaining ejections are handled) and S0.1 (it measures whether a fix lowers them). S0.4 and S4.1 are also in Wave 1 but wait for the tag.
 
 The detail of each slice follows, by phase.
@@ -826,12 +826,12 @@ The detail of each slice follows, by phase.
 
 | # | Slice | Depends on | Risk | Verified by |
 |---|---|---|---|---|
-| S2.1 | Measure: the OS-sensitive tests' count and the Windows compile of the candidate crates alone, on a branch | none | Low | The numbers replace the "(to measure)" in §8 |
+| S2.1 | Measure: the OS-sensitive tests' count and the Windows compile of the candidate crates alone, on a branch: **done by #4852 (2 December 2026); no slice remains** | none | n/a | The numbers are in §8.1 |
 | S2.2 | The convention and the seed set: `os_*` binaries and `mod os`, the `ci-os-tier` profile, and the `tier-probe` assertion | S2.1 | Low: tests move, none is removed | `tier-probe` passes; the full suite's test count is unchanged |
 | S2.3 | Run the OS tier and the full suite side by side on ready pull requests behind a repository variable (the existing `MACOS_ON_PRS` shows the pattern), and compare | S2.2 | Medium: both run, so it costs more for the trial | For two weeks: every pull request where the full suite failed on an OS and the OS tier passed is a tagging gap; add tests until none |
 | S2.4 | `os-probe` and the baseline registry (D5), in the Linux pull request job | S2.2 | Low: it starts as a ratchet over the existing 132 files | The probe fails for a new file in a test pull request; the baseline count falls as files are triaged |
 | S2.5 | Switch the ready-stage Windows and macOS legs to the OS tier; the full suite stays post-merge | S2.3 clean, S3.1 (so the post-merge record exists) | Medium: an OS-only break reaches `main` and is found post-merge | The post-merge record; the policy of §10 Q2; a revert path rehearsed once |
-| S2.6 | Linux `cargo check --target` for Windows and Apple in place of `apple-cross-build` (E6) | none | Low | The job fails on a deliberate `cfg(windows)` break |
+| S2.6 | Linux `cargo check --target` for Windows and Apple in place of `apple-cross-build` (E6): **tried (#4829); fails in the C build scripts, so the job stays and no slice remains** (§10 Q11) | none | n/a | A zig cc or cargo-xwin route would reopen it |
 
 **Phase 3: leave the cron, consolidate the periodic and per-commit workflows.**
 
@@ -887,7 +887,7 @@ the release plan until S5.3, and the stamp batch is what stamps until S5.5.
 | Q8 | Must `Suite record (full)` exist before a release can be dispatched, or only be checked by the run (which pins the newest recorded commit and waits, bounded, for an in-flight one)? | D1 step 1, D2; the first refuses early, the second absorbs the usual 25-minute gap after a merge | Checked by the run | Agreed as leaned |
 | Q9 | Is an external trigger (a Cloudflare Worker cron or a GitHub App heartbeat) acceptable as the upgrade if the lazy trigger proves too coarse? | D9; it adds a second system holding a credential that can start workflows | Not now; revisit if the lazy trigger's period is missed | Agreed as leaned |
 | Q10 | Is losing per-pull-request CodeQL annotations acceptable? | D12 | Yes, none is required; CodeQL's default setup is the fallback if wanted | Agreed as leaned |
-| Q11 | Does `cargo check --target aarch64-apple-darwin` and `--target x86_64-pc-windows-msvc` work on Linux for the workspace (build scripts, `cc` crates)? | E6; a failure means the job stays | Tried in S2.6 (2 December, Rust 1.98.0, Linux, `--locked`, `cargo check --workspace --target ...`): **it fails, so `apple-cross-build` stays.** Both targets fail in build scripts, before any Rust is checked. `psm` (assembly through `cc`; reached through `stacker`, `recursive`, `sqlparser` and `bynk-check`, so nearly every crate depends on it) fails with the host `gcc` on both targets (`-arch`, `-mmacosx-version-min` and the Windows `.def` directives are not understood). With `CC` set to the host `clang`, `psm` builds, but `stacker` (needs `windows.h`, for MSVC) and `libsqlite3-sys` (needs the target's libc headers, for Darwin) fail, and `ring` also compiles C. No target sysroot exists on a stock Linux runner. Untried, and a possible future route: `zig cc` as `CC` (bundles Darwin and mingw headers; the MSVC target would still need `windows.h`, and `ring` on MSVC may need `nasm`) or `cargo-xwin` for Windows (downloads the Microsoft CRT and SDK, which needs a network host the environment does not allow). Neither was tried, because both add a download or a setup step; revisit if the macOS minutes become worth it (about 8 per run of a job that runs only on release-workflow changes and the nightly) | Decided: the job stays |
+| Q11 | Does `cargo check --target aarch64-apple-darwin` and `--target x86_64-pc-windows-msvc` work on Linux for the workspace (build scripts, `cc` crates)? | E6; a failure means the job stays | Tried in S2.6 (2 December, Rust 1.98.0, Linux, `--locked`, `cargo check --workspace --target ...`): **it fails, so `apple-cross-build` stays.** Both targets fail in build scripts, before any Rust is checked. `psm` (assembly through `cc`; reached through `stacker`, `recursive`, `sqlparser` and `bynk-check`, so nearly every crate depends on it) fails with the host `gcc` on both targets (`-arch`, `-mmacosx-version-min` and the Windows `.def` directives are not understood). With `CC` set to the host `clang`, `psm` builds, but `stacker` (needs `windows.h`, for MSVC) and `libsqlite3-sys` (needs the target's libc headers, for Darwin) fail, and `ring` also compiles C. No target sysroot exists on a stock Linux runner. Untried, and a possible future route: `zig cc` as `CC` (bundles Darwin and mingw headers; the MSVC target would still need `windows.h`, and `ring` on MSVC may need `nasm`) or `cargo-xwin` for Windows (it downloads the Microsoft CRT and SDK, which the environment this was tried in could not reach; a GitHub-hosted runner can, so it is not ruled out). Neither was tried here: `zig cc` adds a setup step and `cargo-xwin` a download; revisit if the macOS minutes become worth it (about 8 per run of a job that runs only on release-workflow changes and the nightly) | Decided: the job stays |
 | Q12 | Release cadence: on demand only, or also automatically after N merged increments? | D1 is on demand; an automatic release is a trigger problem (D9) | On demand | Agreed as leaned |
 | Q13 | Is the golden layout change (D7.1) acceptable for review? | A fixture's directory no longer shows its full expected output | Yes: the shared snapshot is reviewed once and a fixture shows only what is its own | Agreed as leaned; moot, the layout has been in place since #4235 |
 
