@@ -1,7 +1,9 @@
 //! The release dry run's allowlist (S5.1, #4908; D1 step 3 of design/tracks/ci-cd-redesign.md).
 //!
 //! The real `stamp::apply` and `release_pages::apply_cut` run on a scratch git repository, and the
-//! diff they produce is inside `xtask::release_allowlist`: the list cannot drift from the tools.
+//! diff they produce is inside `xtask::release_allowlist`, so the list cannot drift from those two
+//! (the version bump is stood in for by a write to `Cargo.toml`; `scripts/bump-version.sh` itself is
+//! only exercised by the dry run).
 //! Then `cargo xtask release-diff` is run on that repository, with a stray change added, to show it
 //! refuses.
 
@@ -109,7 +111,7 @@ fn cut_release(root: &Path) -> Version {
         )
     })
     .expect("stamp");
-    apply_cut(root, version, "2026-12-02", &[]).expect("cut");
+    apply_cut(root, version, "2026-12-02", &["bynk.test.new_code"]).expect("cut");
     version
 }
 
@@ -140,6 +142,7 @@ fn what_a_hand_release_writes_is_inside_the_allowlist() {
     let page = format!("A\t{}", xtask::release_pages::release_page(version));
     for want in [
         "M\tCargo.toml",
+        "M\tbynk-syntax/shipped-codes.txt",
         "D\tdesign/pending/feat-thing.md",
         "M\tdesign/decisions/README.md",
         &page,

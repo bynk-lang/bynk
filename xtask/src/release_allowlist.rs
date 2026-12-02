@@ -7,13 +7,16 @@
 //! files those two commands are meant to write, and each in the way it is meant to: a pending file
 //! is deleted, never added or edited; a release page and an ADR are added, never rewritten. This
 //! module is the one list of them. [`violations`] names every change outside it, and
-//! `cargo xtask release-diff --check` fails on any, before anything leaves the runner.
+//! `cargo xtask release-diff [--base REV]` fails on any, before anything leaves the runner.
 //!
 //! The list is what the tools write, not what the stamp workflows stage (`git add` of `site` and
-//! `design` wholesale is much wider). `xtask/tests/release_diff.rs` runs the real stamp and cut
-//! on a scratch tree and asserts the diff they produce is inside this list, so the list cannot
-//! drift from the tools. D7.2's generated docs pages and the editor-contract snapshot are not
-//! release-time outputs yet and are not listed; the slice that moves them adds them.
+//! `design` wholesale is much wider). `xtask/tests/release_diff.rs` runs the real stamp and the
+//! real release cut (page, index, shipped codes, route, sidebar) on a scratch tree and asserts the
+//! diff they produce is inside this list, and replays the real v0.884.8 stamp commits. What it does
+//! not run is `scripts/bump-version.sh` (it needs `cargo update` and `npm`): the version files it
+//! edits are listed here by hand, and the dry run itself, which runs the real script, is what
+//! checks them. D7.2's generated docs pages and the editor-contract snapshot are not release-time
+//! outputs yet and are not listed; the slice that moves them adds them.
 
 /// How a path changed, as `git diff --name-status` letters it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

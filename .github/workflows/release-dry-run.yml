@@ -16,8 +16,9 @@ name: Release dry run
 # (design §10 Q7) and is not here. Dispatch is the maintainer's; lanes do not run it.
 #
 # `R`, the commit stamped, is the tip of the ref this is dispatched from. D1 pins `R` to the newest
-# commit with a green suite record (D2); that waits on the record's consumer (S5.3), so a dry run
-# from a commit whose suite has not finished says so in its summary and proves only the diff.
+# commit with a green suite record (D2); that waits on the record's consumer (S5.3), so this run does
+# not look at the suite: its summary names the commit and says the suite record is not checked, and
+# a green run proves the diff and the stamped tree's drift guards, nothing about the suite.
 on:
   workflow_dispatch:
 
@@ -54,8 +55,19 @@ jobs:
         id: base
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "Dry run from $(git rev-parse --short HEAD) on $GITHUB_REF_NAME." | tee -a "$GITHUB_STEP_SUMMARY"
-          find design/pending -maxdepth 1 -name '*.md' ! -name README.md | sort | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "Dry run from $(git rev-parse --short HEAD) on $GITHUB_REF_NAME."
+            echo "The suite record is NOT checked here: this proves the release diff and the stamped tree's drift guards, not that the suite is green."
+            echo "Pending increments:"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          pending="$(find design/pending -maxdepth 1 -name '*.md' ! -name README.md | sort)"
+          printf '%s\n' "${pending:-(none)}" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Nothing to release: no pending file and no row on Unreleased (the stamp batch may
+          # already have stamped the increments, in which case only the cut remains).
+          if [ -z "$pending" ] && ! grep -q '^| \*\*v' site/src/content/docs/reference/releases/unreleased.md; then
+            echo "::error::Nothing to release: no pending increment and no row on the Unreleased page."
+            exit 1
+          fi
 
       - name: Stamp the pending increments
         run: cargo run --quiet --locked --package xtask -- stamp --apply
@@ -91,7 +103,10 @@ jobs:
         if: always()
         env:
           BASE_SHA: ${{ steps.base.outputs.sha }}
-        run: git diff "$BASE_SHA" HEAD > release-dry-run.diff || true
+        # Staged, so a failed stamp or cut still shows what it had written, new files included.
+        run: |
+          git add -A || true
+          git diff --cached "$BASE_SHA" > release-dry-run.diff || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
