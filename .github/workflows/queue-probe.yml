@@ -8,8 +8,14 @@ name: Queue probe (temporary, #4833)
 #   (a) create a sibling ref in the queue namespace (`gh-readonly-queue/main/probe-<run>`),
 #       then delete it again;
 #   (b) push an EMPTY commit on top of the real queue branch;
-#   (c) print the queue branch's tip before and after a pause, so the log shows whether the queue
-#       branch moved and whether the queue's own run (or its group) was disturbed.
+#   (c) print the QUEUE'S OWN view of its entries (head commit and state, via GraphQL) before and
+#       after a pause. `git ls-remote` alone cannot show it: after an accepted push (b) the ref is
+#       the probe commit by definition. Read it as: did the entry's head commit follow the new SHA?
+#
+# Limit of the evidence: a push made with GITHUB_TOKEN starts no workflows, so CI never runs on the
+# probe commit even if (b) is accepted. This answers only whether the push lands and whether the
+# queue follows it; a real bless-in-the-queue design would need an App token or a PAT to get the
+# blessed SHA tested.
 #
 # NEVER-MERGES form: the run ends in failure on purpose, so the queue ejects this pull request and
 # nothing it does (including an accepted empty commit) reaches `main`. A job named `CI green` fails
@@ -34,13 +40,24 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write # the thing being tried
+      pull-requests: read # the queue's own view (c)
+    outputs:
+      probe_sha: ${{ steps.try.outputs.probe_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
       - name: Try to change the queue branch
+        id: try
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -u
+          queue_view() {
+            gh api graphql -f query='query($o:String!,$r:String!){repository(owner:$o,name:$r){mergeQueue(branch:"main"){entries(first:10){nodes{state headCommit{oid} pullRequest{number}}}}}}' \
+              -f o="${GITHUB_REPOSITORY%/*}" -f r="${GITHUB_REPOSITORY#*/}" --jq '.data.repository.mergeQueue.entries.nodes' || echo "(queue view unavailable)"
+          }
+          echo "RESULT (c) queue view before:"; queue_view
           echo "event=$GITHUB_EVENT_NAME ref=$GITHUB_REF sha=$GITHUB_SHA"
           git config user.name "queue-probe"
           git config user.email "queue-probe@users.noreply.github.com"
@@ -55,17 +72,18 @@ jobs:
 
           git commit --allow-empty -m "queue probe (#4833): an empty commit, not part of the change"
           echo "probe commit: $(git rev-parse HEAD)"
+          echo "probe_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           if git push origin "HEAD:${GITHUB_REF}"; then
             echo "RESULT (b) push to the queue branch: ACCEPTED"
           else
             echo "RESULT (b) push to the queue branch: REJECTED"
           fi
 
-          echo "RESULT (c) queue branch tip now:"
-          git ls-remote origin "${GITHUB_REF}"
+          echo "RESULT (c) queue branch ref now:"; git ls-remote origin "${GITHUB_REF}"
+          echo "RESULT (c) queue view now:"; queue_view
           sleep 60
-          echo "RESULT (c) queue branch tip after 60 s:"
-          git ls-remote origin "${GITHUB_REF}"
+          echo "RESULT (c) queue branch ref after 60 s:"; git ls-remote origin "${GITHUB_REF}"
+          echo "RESULT (c) queue view after 60 s:"; queue_view
 
   eject:
     name: CI green
@@ -75,11 +93,20 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write # cancel the CI run for this queue SHA
+      checks: write # a failing `CI green` on the probe commit, if (b) moved the queue branch
     steps:
       - name: Fail on purpose so the queue ejects this pull request
         env:
           GH_TOKEN: ${{ github.token }}
+          PROBE_SHA: ${{ needs.probe.outputs.probe_sha }}
         run: |
+          # The queue may have moved to the probe commit (pushed with GITHUB_TOKEN, so no workflow
+          # runs on it): give that SHA a failing `CI green` too, or it would sit until the timeout.
+          if [ -n "${PROBE_SHA}" ]; then
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/check-runs" -f name="CI green" -f head_sha="${PROBE_SHA}" \
+              -f status=completed -f conclusion=failure -f 'output[title]=queue probe (#4833)' \
+              -f 'output[summary]=Failing on purpose; this pull request must never merge.' || true
+          fi
           for id in $(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${GITHUB_SHA}&event=merge_group" \
               --jq '.workflow_runs[] | select(.name == "CI") | .id'); do
             gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/cancel" || true
