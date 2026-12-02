@@ -228,7 +228,9 @@ pub(crate) struct Environment {
     /// subscription that filters nothing. The routing table is fixed at the publisher's build, so
     /// a `--context` deploy of a subscriber whose pattern changed leaves the publisher on the old
     /// guard: the plan compares this record with the guard the source now compiles to and warns.
-    /// A record of what was pushed, never a claim about the account. Additive and `default`ed.
+    /// A record of what was pushed, never a claim about the account. Additive and `default`ed. Every push
+    /// records an entry for its Worker, empty when it sends nothing (#3898 slice 8: the absence of one marks a
+    /// Worker last pushed before the cut-over).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) event_routes: BTreeMap<String, BTreeMap<String, Option<String>>>,
     /// State-migrations S3 (#2248, #2253 review): per Worker, the agent classes
@@ -877,10 +879,10 @@ impl DeployLock {
             .is_some_and(|queues| queues.contains(queue))
     }
 
-    /// #3898 (slice 8): whether `worker`'s last successful push in `environment` sent events by
-    /// queue, that is, recorded a routing table. A deployed publisher with no such record was
-    /// last pushed by a build that delivered through the fan-out Durable Object (before the
-    /// cut-over, v0.884), over a route the subscribers no longer serve.
+    /// #3898 (slice 8): whether `worker`'s last successful push in `environment` recorded a routing
+    /// table, an empty one for a Worker that sends no events. A deployed Worker with no such record was
+    /// last pushed by an earlier toolchain, which may have delivered through the fan-out Durable
+    /// Object (before the cut-over, v0.884), over a route the subscribers no longer serve.
     pub(crate) fn sent_events_by_queue(&self, environment: &str, worker: &str) -> bool {
         self.environments
             .get(environment)
@@ -916,11 +918,9 @@ impl DeployLock {
             .environments
             .entry(environment.to_string())
             .or_default();
-        if routes.is_empty() {
-            env.event_routes.remove(worker);
-        } else {
-            env.event_routes.insert(worker.to_string(), routes);
-        }
+        // Recorded even when empty (#3898 slice 8): a Worker pushed by a build that sends no events still
+        // has a record, so "no record" means it was last pushed by a toolchain older than this one.
+        env.event_routes.insert(worker.to_string(), routes);
     }
 
     /// #3898 (4a): record the event queues a successful push of `worker` consumed, replacing what

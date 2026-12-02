@@ -145,6 +145,12 @@ pub(crate) fn stranded_event_publishers(
     lock: &DeployLock,
     environment: &str,
 ) -> Vec<String> {
+    // A fan-out delivers only over a Service Binding to a Worker that existed when the publisher was pushed
+    // (a push that binds an unpushed Worker is refused), so a subscriber never deployed here cannot be on a
+    // pre-cut-over publisher's delivery list: nothing is stranded by its first deploy.
+    if !lock.is_deployed(environment, worker) {
+        return Vec::new();
+    }
     let mut stranded: Vec<String> = resources
         .iter()
         .filter(|(publisher, _)| publisher.as_str() != worker && !selected.contains(publisher))

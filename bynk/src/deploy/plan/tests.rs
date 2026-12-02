@@ -4304,8 +4304,15 @@ fn a_pre_cutover_publisher_is_stranded_by_a_subscriber_deployed_alone() {
         gates::stranded_event_publishers("ledger", &only_ledger, &resources, &lock, "default")
             .is_empty()
     );
-    // Deployed, with no record of sending by queue: last pushed before the cut-over.
+    // Deployed, with no record of a routing table: last pushed before the cut-over. But a subscriber
+    // never deployed here cannot be on a fan-out's delivery list: its first deploy strands nothing.
     lock.record_deployed("default", "shop", None);
+    assert!(
+        gates::stranded_event_publishers("ledger", &only_ledger, &resources, &lock, "default")
+            .is_empty(),
+        "the first deploy of a subscriber is the documented subscriber-first order"
+    );
+    lock.record_deployed("default", "ledger", None);
     assert_eq!(
         gates::stranded_event_publishers("ledger", &only_ledger, &resources, &lock, "default"),
         ["shop"]
@@ -4350,6 +4357,39 @@ fn a_pre_cutover_publisher_is_stranded_by_a_subscriber_deployed_alone() {
     );
 }
 
+/// A push by a current toolchain records a routing table for its Worker even when the Worker sends
+/// nothing, so a publisher pushed while it had no subscribers is not mistaken for a pre-cut-over one
+/// when a subscriber is added (review of #4885).
+#[test]
+fn a_publisher_pushed_with_no_subscribers_is_not_taken_for_a_pre_cutover_one() {
+    let mut lock = DeployLock::default();
+    lock.record_deployed("default", "shop", None);
+    lock.record_deployed("default", "ledger", None);
+    let pushed = Resources::default();
+    run::record_pushed_tombstones(&mut lock, "default", "shop", &pushed);
+    assert!(lock.sent_events_by_queue("default", "shop"));
+    // The shop now declares a subscriber (ledger), not yet deployed with its consumer.
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    assert!(
+        gates::stranded_event_publishers(
+            "ledger",
+            &["ledger".to_string()],
+            &resources,
+            &lock,
+            "default"
+        )
+        .is_empty()
+    );
+    // A Worker recorded by an older ledger has no such marker.
+    assert!(!lock.sent_events_by_queue("default", "other"));
+}
+
 /// `context_gate` itself: refuses with its code and the stranded publishers, names the command that
 /// deploys each, and under `--force` goes on.
 #[test]
@@ -4363,6 +4403,7 @@ fn the_context_gate_refuses_to_strand_a_pre_cutover_publisher_and_force_passes_i
     ]);
     let (graph, mut lock) = (BTreeMap::new(), DeployLock::default());
     lock.record_deployed("default", "shop", None);
+    lock.record_deployed("default", "ledger", None);
     lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a"]));
     let root = std::env::temp_dir().join("bynk-event-gate-nowhere");
     let groups = GroupNames::of(&root);
