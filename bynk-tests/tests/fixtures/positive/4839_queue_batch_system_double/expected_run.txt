@@ -1,0 +1,2 @@
+# Queue batch handler (#4839): svc.batch at the system tier, through the Worker's real queue entry and a batch double.
+passed=10 failed=0

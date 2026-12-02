@@ -171,8 +171,9 @@ platform delivers it. A consumer that faults is retried, so the address yields
 A consumer that takes its whole batch (`on batch`) is addressed with
 `svc.batch(messages)` instead, which yields a `BatchOutcome` naming the positions
 acknowledged and retried; `svc.batch(messages, deliveries)` also gives each message its
-`QueueDelivery`, one per message. A handler that faults retries every message. Today
-this runs in unit and integration suites; the `system` tier follows.
+`QueueDelivery`, one per message. A handler that faults retries every message. At
+`system` the batch goes through the Worker's own `queue` entry, and a body that cannot be
+decoded, or a message the consumer refuses, shows in `skipped`.
 
 ## Send to the queue
 

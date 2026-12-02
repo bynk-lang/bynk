@@ -1,0 +1,12 @@
+{
+  "blurb": "`svc.batch(messages)` answers with `bynk.cloudflare`'s `BatchOutcome`, and `svc.batch(messages, deliveries)` takes its `QueueDelivery`. A type is known by its name, so a unit that declares its own `BatchOutcome` (or, for the two-argument form, its own `QueueDelivery`) would have the address read its type in the prelude's place: `r.acked` would be looked up on a record that has no such field. The case is refused instead. Rename your own type.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.queue_type_shadowed",
+  "constructs": [
+    "case"
+  ],
+  "example": "type BatchOutcome = { done: Int }\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✗ `BatchOutcome` is the unit's own\n\ntype Outcome = { done: Int }\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✓ the prelude's `BatchOutcome`",
+  "severity": "error",
+  "summary": "A test addresses an `on batch` consumer with `svc.batch(...)` in a unit that declares its own `BatchOutcome`, or its own `QueueDelivery` for the two-argument form, which the address would read in the prelude's place."
+}

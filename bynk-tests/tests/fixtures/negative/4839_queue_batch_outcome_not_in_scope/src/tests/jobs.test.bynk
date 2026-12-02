@@ -1,0 +1,6 @@
+suite demo.jobs as system {
+  case "a batch" {
+    let r <- bulk.batch([Job { id: "a" }])
+    expect r.acked == [0]
+  }
+}

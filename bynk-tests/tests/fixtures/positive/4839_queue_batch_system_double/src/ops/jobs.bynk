@@ -1,0 +1,49 @@
+context ops.jobs
+
+uses ops.codes
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+type Job = { id: String, fail: Bool, code: Code }
+
+// Retries the jobs that failed, by handle; the rest are acknowledged.
+service sweep from queue("jobs") {
+  delivery { deadLetter: None }
+
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {
+    BatchResult { retry: items.filter((i) => i.message.fail).map((i) => i.handle) }
+  }
+}
+
+// Retries nothing, so the entry acknowledges the whole batch at once.
+service calm from queue("calm-jobs") {
+  delivery { deadLetter: None }
+
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {
+    BatchResult {}
+  }
+}
+
+// Faults on any batch of more than one, so the entry retries it whole.
+service broken from queue("broken-jobs") {
+  delivery { deadLetter: None }
+
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {
+    if items.length() > 1 {
+      unreachable("a batch of more than one")
+    } else {
+      BatchResult {}
+    }
+  }
+}
+
+// A foreign producer signs each message; the consumer admits only its own.
+actor Legacy { auth = Foreign(secret = "LEGACY_QUEUE_KEY") }
+
+service signed from queue("signed-jobs") {
+  delivery { deadLetter: None }
+
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Legacy {
+    BatchResult { retry: items.filter((i) => i.message.fail).map((i) => i.handle) }
+  }
+}
