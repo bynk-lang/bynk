@@ -10,7 +10,7 @@ first-party registry serves beside its publish API.
 
 > **This release of `bynk` has no first-party registry.** An organisation no
 > `[registries]` entry lists can't resolve (`bynk.registry.unavailable`), and
-> `bynk login` and `bynk org` with no `--registry` say so. Every step below
+> `bynk login`, or `bynk org` for an organisation no entry lists, say so. Every step below
 > works against a registry that has accounts, once your project routes to it:
 > name it with `--registry <name>` (its `[registries]` name), as the commands
 > show. A registry you run yourself with `bynk registry serve` has a publish
@@ -104,18 +104,18 @@ version is refused.
 
 A registry can require that everything a package depends on can be resolved
 on that same registry, so a dependency can never be redirected to a stranger's
-package of the same name. The first-party registry applies this rule: when it
-refuses a package for it, the refusal names the dependency. Publish the
-dependency first, then the package that needs it. Which dependencies satisfy
-the rule is the registry's policy, not the protocol's.
+package of the same name. The first-party registry will apply such a rule. A
+refusal is `bynk.registry.publish_refused`, with the registry's reason: publish
+the dependency first, then the package that needs it. Which dependencies
+satisfy the rule is the registry's policy, not the protocol's.
 
 ## Publish from CI
 
-The hosted registry can exchange a CI job's identity token (for example,
-GitHub Actions') for a short-lived publish token, bound to the repository and
-workflow the organisation's owner configured, so no long-lived secret sits in
-CI. This guide doesn't cover setting that up yet: follow the registry
-service's own documentation. Until then, mint a token with
+The first-party registry, once it is live, can exchange a CI job's identity
+token (for example, GitHub Actions') for a short-lived publish token, bound to
+the repository and workflow the organisation's owner configured, so no
+long-lived secret sits in CI. This guide doesn't cover setting that up yet:
+follow the registry service's own documentation. Until then, mint a token with
 `bynk org token mint` and store it as a CI secret, in
 `BYNK_REGISTRY_<NAME>_TOKEN`, which overrides any saved token.
 
@@ -143,11 +143,13 @@ keep serving the archive after it is withdrawn, which is why a client reads
 
 ## Report a problem
 
-To report malware, or to ask for a takedown, use the route in the
-repository's
-[`SECURITY.md`](https://github.com/bynk-lang/bynk/blob/main/SECURITY.md). A
-name dispute (someone holds a name you have a claim to) goes to the registry's
-operators; open an issue on the repository.
+These routes are for the first-party registry. On a registry someone else
+operates, report to that operator. For the first-party registry, report
+malware, or ask for a takedown, through the route in the
+[`SECURITY.md`](https://github.com/bynk-lang/bynk/blob/main/SECURITY.md) of
+`bynk-lang/bynk` (it does not yet name the registry as in scope). A name
+dispute (someone holds a name you have a claim to) goes to the registry's
+operators: open an issue on `bynk-lang/bynk`.
 
 ## Related
 
