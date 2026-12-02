@@ -17,6 +17,9 @@ export function compose(env: Env) {
     async queue_calm_0(items: readonly handlers.Queued<handlers.Job>[]) {
       return handlers.calm.queue_calm_0(items, deps);
     },
+    async queue_patient_0(items: readonly handlers.Queued<handlers.Job>[]) {
+      return handlers.patient.queue_patient_0(items, deps);
+    },
     async queue_signed_0(items: readonly handlers.Queued<handlers.Job>[]) {
       return handlers.signed.queue_signed_0(items, deps);
     },

@@ -23,6 +23,10 @@ queue = "jobs"
 max_batch_size = 10
 
 [[queues.consumers]]
+queue = "patient-jobs"
+max_batch_size = 10
+
+[[queues.consumers]]
 queue = "signed-jobs"
 max_batch_size = 10
 

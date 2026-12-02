@@ -38,6 +38,10 @@ async function __sysdrive_message_calm(messages: any[], deliveries?: { attempts:
   const __h = __makeHarness();
   return __bynkDeliverBatch("calm-jobs", await globalThis.Promise.all(messages.map(async (m) => __ns_ops_jobs.__serialise_Job(m))), deliveries, (batch, exec) => worker___ns_ops_jobs.queue(batch, __h.env___ns_ops_jobs));
 }
+async function __sysdrive_message_patient(messages: any[], deliveries?: { attempts: number; sentAt: number }[]) {
+  const __h = __makeHarness();
+  return __bynkDeliverBatch("patient-jobs", await globalThis.Promise.all(messages.map(async (m) => __ns_ops_jobs.__serialise_Job(m))), deliveries, (batch, exec) => worker___ns_ops_jobs.queue(batch, __h.env___ns_ops_jobs));
+}
 async function __sysdrive_message_signed(messages: any[], deliveries?: { attempts: number; sentAt: number }[], as?: string, identity?: any) {
   const __h = __makeHarness();
   return __bynkDeliverBatch("signed-jobs", await globalThis.Promise.all(messages.map(async (m) => __bynkSysQueueBody(__h.env___ns_ops_jobs, { Legacy: "LEGACY_QUEUE_KEY" }, as, "signed-jobs", __ns_ops_jobs.__serialise_Job(m), identity))), deliveries, (batch, exec) => worker___ns_ops_jobs.queue(batch, __h.env___ns_ops_jobs));
@@ -144,15 +148,34 @@ async function test_a_fault_leaves_a_skipped_message_skipped() {
   }
 }
 
-async function test_deliveries_reach_the_handler__one_per_message() {
+async function test_each_message_is_given_its_own_delivery() {
   try {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const { Code, badCode, goodCode } = __ns_ops_codes;
     type Code = __ns_ops_codes.Code;
-    const r = await __sysdrive_message_calm([{ id: "a", fail: false, code: goodCode() }], [{ attempts: 2, sentAt: 0 }]);
-    if (!(__bynkEq(r.acked, [0]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:61:12", 1851, 1865, "expect r.acked == [0]\n  expected: r.acked == [0]\n  actual:   " + __bynkShow((r.acked)) + " == " + __bynkShow(([0]))); }
+    const r = await __sysdrive_message_patient([{ id: "a", fail: false, code: goodCode() }, { id: "b", fail: false, code: goodCode() }, { id: "c", fail: false, code: goodCode() }], [{ attempts: 1, sentAt: 0 }, { attempts: 3, sentAt: 0 }, { attempts: 1, sentAt: 0 }]);
+    if (!(__bynkEq(r.retried, [0, 2]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:69:12", 2141, 2160, "expect r.retried == [0, 2]\n  expected: r.retried == [0, 2]\n  actual:   " + __bynkShow((r.retried)) + " == " + __bynkShow(([0, 2]))); }
+    if (!(__bynkEq(r.acked, [1]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:70:12", 2172, 2186, "expect r.acked == [1]\n  expected: r.acked == [1]\n  actual:   " + __bynkShow((r.acked)) + " == " + __bynkShow(([1]))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+async function test_without_deliveries_every_message_is_a_first_attempt() {
+  try {
+    __bynkHarness = undefined;
+    __bynkClockNow = 0;
+    const deps = __makeHarness();
+    const { Code, badCode, goodCode } = __ns_ops_codes;
+    type Code = __ns_ops_codes.Code;
+    const r = await __sysdrive_message_patient([{ id: "a", fail: false, code: goodCode() }, { id: "b", fail: false, code: goodCode() }]);
+    if (!(__bynkEq(r.retried, [0, 1]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:78:12", 2409, 2428, "expect r.retried == [0, 1]\n  expected: r.retried == [0, 1]\n  actual:   " + __bynkShow((r.retried)) + " == " + __bynkShow(([0, 1]))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -170,8 +193,8 @@ async function test_a_signed_consumer_admits_what_its_producer_signs() {
     const { Code, badCode, goodCode } = __ns_ops_codes;
     type Code = __ns_ops_codes.Code;
     const r = await __sysdrive_message_signed([{ id: "a", fail: false, code: goodCode() }, { id: "b", fail: true, code: goodCode() }], undefined, "Legacy", undefined);
-    if (!(__bynkEq(r.acked, [0]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:69:12", 2093, 2107, "expect r.acked == [0]\n  expected: r.acked == [0]\n  actual:   " + __bynkShow((r.acked)) + " == " + __bynkShow(([0]))); }
-    if (!(__bynkEq(r.retried, [1]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:70:12", 2119, 2135, "expect r.retried == [1]\n  expected: r.retried == [1]\n  actual:   " + __bynkShow((r.retried)) + " == " + __bynkShow(([1]))); }
+    if (!(__bynkEq(r.acked, [0]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:86:12", 2656, 2670, "expect r.acked == [0]\n  expected: r.acked == [0]\n  actual:   " + __bynkShow((r.acked)) + " == " + __bynkShow(([0]))); }
+    if (!(__bynkEq(r.retried, [1]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:87:12", 2682, 2698, "expect r.retried == [1]\n  expected: r.retried == [1]\n  actual:   " + __bynkShow((r.retried)) + " == " + __bynkShow(([1]))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -189,7 +212,7 @@ async function test_a_signed_consumer_refuses_an_unsigned_message_and_skips_it()
     const { Code, badCode, goodCode } = __ns_ops_codes;
     type Code = __ns_ops_codes.Code;
     const r = await __sysdrive_message_signed([{ id: "u", fail: false, code: goodCode() }]);
-    if (!(__bynkEq(r.skipped, [0]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:75:12", 2298, 2314, "expect r.skipped == [0]\n  expected: r.skipped == [0]\n  actual:   " + __bynkShow((r.skipped)) + " == " + __bynkShow(([0]))); }
+    if (!(__bynkEq(r.skipped, [0]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:92:12", 2861, 2877, "expect r.skipped == [0]\n  expected: r.skipped == [0]\n  actual:   " + __bynkShow((r.skipped)) + " == " + __bynkShow(([0]))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -208,9 +231,9 @@ async function test_a_message_replayed_in_a_later_batch_is_refused_and_skipped()
     type Code = __ns_ops_codes.Code;
     const first = await __sysdrive_message_signed([{ id: "r", fail: false, code: goodCode() }], undefined, "Legacy", undefined);
     const again = await __sysdrive_message_signed([{ id: "r", fail: false, code: goodCode() }, { id: "s", fail: false, code: goodCode() }], undefined, "Legacy", undefined);
-    if (!(__bynkEq(first.acked, [0]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:87:12", 2900, 2918, "expect first.acked == [0]\n  expected: first.acked == [0]\n  actual:   " + __bynkShow((first.acked)) + " == " + __bynkShow(([0]))); }
-    if (!(__bynkEq(again.skipped, [0]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:88:12", 2930, 2950, "expect again.skipped == [0]\n  expected: again.skipped == [0]\n  actual:   " + __bynkShow((again.skipped)) + " == " + __bynkShow(([0]))); }
-    if (!(__bynkEq(again.acked, [1]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:89:12", 2962, 2980, "expect again.acked == [1]\n  expected: again.acked == [1]\n  actual:   " + __bynkShow((again.acked)) + " == " + __bynkShow(([1]))); }
+    if (!(__bynkEq(first.acked, [0]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:104:12", 3463, 3481, "expect first.acked == [0]\n  expected: first.acked == [0]\n  actual:   " + __bynkShow((first.acked)) + " == " + __bynkShow(([0]))); }
+    if (!(__bynkEq(again.skipped, [0]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:105:12", 3493, 3513, "expect again.skipped == [0]\n  expected: again.skipped == [0]\n  actual:   " + __bynkShow((again.skipped)) + " == " + __bynkShow(([0]))); }
+    if (!(__bynkEq(again.acked, [1]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:106:12", 3525, 3543, "expect again.acked == [1]\n  expected: again.acked == [1]\n  actual:   " + __bynkShow((again.acked)) + " == " + __bynkShow(([1]))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -228,8 +251,8 @@ async function test_a_duplicate_inside_one_batch_is_deferred__not_dropped() {
     const { Code, badCode, goodCode } = __ns_ops_codes;
     type Code = __ns_ops_codes.Code;
     const r = await __sysdrive_message_signed([{ id: "d", fail: false, code: goodCode() }, { id: "d", fail: false, code: goodCode() }], undefined, "Legacy", undefined);
-    if (!(__bynkEq(r.acked, [0]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:99:12", 3413, 3427, "expect r.acked == [0]\n  expected: r.acked == [0]\n  actual:   " + __bynkShow((r.acked)) + " == " + __bynkShow(([0]))); }
-    if (!(__bynkEq(r.retried, [1]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:100:12", 3439, 3455, "expect r.retried == [1]\n  expected: r.retried == [1]\n  actual:   " + __bynkShow((r.retried)) + " == " + __bynkShow(([1]))); }
+    if (!(__bynkEq(r.acked, [0]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:116:12", 3976, 3990, "expect r.acked == [0]\n  expected: r.acked == [0]\n  actual:   " + __bynkShow((r.acked)) + " == " + __bynkShow(([0]))); }
+    if (!(__bynkEq(r.retried, [1]))) { throw __bynkExpectFailure("tests/jobs_system.bynk:117:12", 4002, 4018, "expect r.retried == [1]\n  expected: r.retried == [1]\n  actual:   " + __bynkShow((r.retried)) + " == " + __bynkShow(([1]))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -241,7 +264,7 @@ async function test_a_duplicate_inside_one_batch_is_deferred__not_dropped() {
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a partial retry is read by position", "an undecodable body is skipped and never reaches the handler", "a batch that retries nothing is acknowledged whole", "a handler that faults has every message retried", "a fault leaves a skipped message skipped", "deliveries reach the handler, one per message", "a signed consumer admits what its producer signs", "a signed consumer refuses an unsigned message and skips it", "a message replayed in a later batch is refused and skipped", "a duplicate inside one batch is deferred, not dropped"];
+export const __bynkCases: readonly string[] = ["a partial retry is read by position", "an undecodable body is skipped and never reaches the handler", "a batch that retries nothing is acknowledged whole", "a handler that faults has every message retried", "a fault leaves a skipped message skipped", "each message is given its own delivery", "without deliveries every message is a first attempt", "a signed consumer admits what its producer signs", "a signed consumer refuses an unsigned message and skips it", "a message replayed in a later batch is refused and skipped", "a duplicate inside one batch is deferred, not dropped"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -276,9 +299,15 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
     results.push(r);
     if (onCase) onCase(r);
   }
-  if (want("deliveries reach the handler, one per message")) {
+  if (want("each message is given its own delivery")) {
     const started = __bynkCaseNow();
-    const r = { name: "deliveries reach the handler, one per message", ...(await test_deliveries_reach_the_handler__one_per_message()), durationMs: __bynkCaseSince(started) };
+    const r = { name: "each message is given its own delivery", ...(await test_each_message_is_given_its_own_delivery()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("without deliveries every message is a first attempt")) {
+    const started = __bynkCaseNow();
+    const r = { name: "without deliveries every message is a first attempt", ...(await test_without_deliveries_every_message_is_a_first_attempt()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

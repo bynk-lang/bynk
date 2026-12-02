@@ -53,12 +53,29 @@ suite ops.jobs as system {
     expect r.retried == [1, 2]
   }
 
-  case "deliveries reach the handler, one per message" {
-    let r <- calm.batch(
-      [Job { id: "a", fail: false, code: goodCode() }],
-      [QueueDelivery { attempts: 2, sentAt: Instant.fromEpochMillis(0) }]
+  case "each message is given its own delivery" {
+    let r <- patient.batch(
+      [
+        Job { id: "a", fail: false, code: goodCode() },
+        Job { id: "b", fail: false, code: goodCode() },
+        Job { id: "c", fail: false, code: goodCode() }
+      ],
+      [
+        QueueDelivery { attempts: 1, sentAt: Instant.fromEpochMillis(0) },
+        QueueDelivery { attempts: 3, sentAt: Instant.fromEpochMillis(0) },
+        QueueDelivery { attempts: 1, sentAt: Instant.fromEpochMillis(0) }
+      ]
     )
-    expect r.acked == [0]
+    expect r.retried == [0, 2]
+    expect r.acked == [1]
+  }
+
+  case "without deliveries every message is a first attempt" {
+    let r <- patient.batch([
+      Job { id: "a", fail: false, code: goodCode() },
+      Job { id: "b", fail: false, code: goodCode() }
+    ])
+    expect r.retried == [0, 1]
   }
 
   case "a signed consumer admits what its producer signs" {

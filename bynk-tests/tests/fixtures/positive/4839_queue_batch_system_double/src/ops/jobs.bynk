@@ -24,6 +24,15 @@ service calm from queue("calm-jobs") {
   }
 }
 
+// Retries a job on its first attempt, so its verdict depends on the delivery it is given.
+service patient from queue("patient-jobs") {
+  delivery { deadLetter: None }
+
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {
+    BatchResult { retry: items.filter((i) => i.delivery.attempts == 1).map((i) => i.handle) }
+  }
+}
+
 // Faults on any batch of more than one, so the entry retries it whole.
 service broken from queue("broken-jobs") {
   delivery { deadLetter: None }

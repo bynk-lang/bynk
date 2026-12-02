@@ -100,7 +100,7 @@ export default {
   async queue(batch: { readonly queue: string; readonly messages: ReadonlyArray<{ readonly body: unknown; readonly attempts: number; readonly timestamp: globalThis.Date; ack(): void; retry(): void }>; retryAll(): void; ackAll(): void }, env: Env, ctx?: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<void> {
     return __enterTrace(async () => {
       const surface = compose(env);
-      switch (__bynkQueueRoute(["broken-jobs", "calm-jobs", "jobs", "signed-jobs"], batch.queue, env as unknown)) {
+      switch (__bynkQueueRoute(["broken-jobs", "calm-jobs", "jobs", "patient-jobs", "signed-jobs"], batch.queue, env as unknown)) {
         case "broken-jobs": {
           const __brand = {};
           const __items: globalThis.Array<unknown> = [];
@@ -188,6 +188,36 @@ export default {
             }
           } catch (e) {
             globalThis.console.error("queue jobs threw", e instanceof globalThis.Error ? (e.stack || globalThis.String(e)) : e); __bynkReportFault(ctx, e); batch.retryAll();
+          }
+          return;
+        }
+        case "patient-jobs": {
+          const __brand = {};
+          const __items: globalThis.Array<unknown> = [];
+          const __at: globalThis.Array<{ ack(): void; retry(): void }> = [];
+          for (const msg of batch.messages) {
+            try {
+              const __r = handlers.__deserialise_Job((msg.body as __JsonValue), "$");
+              if (__r.tag === "Err") { await __bynkUndecodable(ctx, env, undefined, "patient-jobs", "Job", __r.error, msg); continue; }
+              __items.push({ message: __r.value, delivery: { attempts: msg.attempts, sentAt: msg.timestamp.getTime() }, handle: { __brand: __brand, i: __at.length } });
+              __at.push(msg);
+            } catch (e) {
+              globalThis.console.error("queue patient-jobs threw", e instanceof globalThis.Error ? (e.stack || globalThis.String(e)) : e); __bynkReportFault(ctx, e); msg.retry();
+            }
+          }
+          if (__items.length === 0) return;
+          try {
+            const result = await surface.queue_patient_0(__items as never);
+            const __retry = __bynkBatchRetries(result.retry, __brand, __at.length);
+            if (__retry.size === 0) batch.ackAll();
+            else {
+              for (const i of __at.keys()) {
+                if (__retry.has(i)) { __at[i].retry(); }
+                else { __at[i].ack(); }
+              }
+            }
+          } catch (e) {
+            globalThis.console.error("queue patient-jobs threw", e instanceof globalThis.Error ? (e.stack || globalThis.String(e)) : e); __bynkReportFault(ctx, e); batch.retryAll();
           }
           return;
         }

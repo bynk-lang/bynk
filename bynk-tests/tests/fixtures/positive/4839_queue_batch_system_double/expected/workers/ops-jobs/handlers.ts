@@ -39,9 +39,15 @@ export const calm = {
   },
 };
 
+export const patient = {
+  async queue_patient_0(items: readonly Queued<Job>[], deps: {}): globalThis.Promise<BatchResult> {
+    return { retry: ((items).filter((__x: Queued<Job>) => ((i: Queued<Job>) => i.delivery.attempts === 1)(__x))).map((__x: Queued<Job>) => ((i: Queued<Job>) => i.handle)(__x)) };
+  },
+};
+
 export const broken = {
   async queue_broken_0(items: readonly Queued<Job>[], deps: {}): globalThis.Promise<BatchResult> {
-    return ((items).length > 1 ? __fault("Unreachable", "a batch of more than one", "src/ops/jobs.bynk:33:7") : { retry: [] });
+    return ((items).length > 1 ? __fault("Unreachable", "a batch of more than one", "src/ops/jobs.bynk:42:7") : { retry: [] });
   },
 };
 
