@@ -1,0 +1,62 @@
+name: Queue probe (temporary, #4833)
+
+# TEMPORARY. One-off experiment for the CI/CD track (design/tracks/ci-cd-redesign.md, D7.3 and
+# §10 Q4): can a workflow change a merge-queue branch? It runs only when this very pull request
+# is in the merge queue, tries three things, prints what happened, and changes nothing the
+# pull request does not already change. The pull request that records the result deletes this file.
+#
+#   (a) create a sibling ref in the queue namespace (`gh-readonly-queue/main/probe-<run>`),
+#       then delete it again;
+#   (b) push an EMPTY commit on top of the real queue branch;
+#   (c) print the queue branch's tip before and after a pause, so the log shows whether the queue
+#       branch moved and whether the queue's own run (or its group) was disturbed.
+#
+# Run it only while the queue is otherwise empty: an entry behind this one is built on this group's
+# head, so moving that head would force it to be rebuilt.
+on:
+  merge_group:
+
+permissions: {}
+
+jobs:
+  probe:
+    name: Probe the queue branch
+    # Only this pull request's own queue entry: once merged, this file stays on `main` until the
+    # follow-up deletes it, and it must not touch any other entry's queue branch.
+    if: startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/pr-0-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the thing being tried
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: Try to change the queue branch
+        run: |
+          set -u
+          echo "event=$GITHUB_EVENT_NAME ref=$GITHUB_REF sha=$GITHUB_SHA"
+          git config user.name "queue-probe"
+          git config user.email "queue-probe@users.noreply.github.com"
+          sibling="gh-readonly-queue/main/probe-${GITHUB_RUN_ID}"
+
+          if git push origin "HEAD:refs/heads/${sibling}"; then
+            echo "RESULT (a) sibling ref in the queue namespace: ACCEPTED"
+            git push origin --delete "refs/heads/${sibling}" || echo "(a) cleanup failed: delete ${sibling} by hand"
+          else
+            echo "RESULT (a) sibling ref in the queue namespace: REJECTED"
+          fi
+
+          git commit --allow-empty -m "queue probe (#4833): an empty commit, not part of the change"
+          echo "probe commit: $(git rev-parse HEAD)"
+          if git push origin "HEAD:${GITHUB_REF}"; then
+            echo "RESULT (b) push to the queue branch: ACCEPTED"
+          else
+            echo "RESULT (b) push to the queue branch: REJECTED"
+          fi
+
+          echo "RESULT (c) queue branch tip now:"
+          git ls-remote origin "${GITHUB_REF}"
+          sleep 90
+          echo "RESULT (c) queue branch tip after 90 s:"
+          git ls-remote origin "${GITHUB_REF}"
