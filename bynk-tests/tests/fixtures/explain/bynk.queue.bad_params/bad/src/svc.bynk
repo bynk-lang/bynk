@@ -1,0 +1,20 @@
+context svc
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+type Msg = { a: String }
+
+service worker from queue("jobs") {
+
+  delivery { deadLetter: None }
+  on message(message: Msg, extra: String) -> Effect[QueueResult] by Producer {
+    Ack
+  }
+}
+
+service batcher from queue("batches") {
+  delivery { deadLetter: None }
+  on batch(message: Msg) -> Effect[BatchResult] by Producer {
+    BatchResult {}
+  }
+}

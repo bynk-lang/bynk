@@ -1,0 +1,6 @@
+context svc
+
+consumes bynk.cloudflare { Handle }
+
+// A `Handle` names one message of one batch; it is not a wire value.
+event Failed = { handle: Handle }

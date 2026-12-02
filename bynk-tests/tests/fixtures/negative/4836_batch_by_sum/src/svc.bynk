@@ -1,0 +1,15 @@
+context svc
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+actor Legacy { auth = Foreign(secret = "LEGACY_KEY") }
+actor Partner { auth = Foreign(secret = "PARTNER_KEY") }
+
+type Job = { id: String }
+
+// A list of messages has no place to carry each one's signer.
+service rollup from queue("jobs") {
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by who: Legacy | Partner {
+    BatchResult {}
+  }
+}

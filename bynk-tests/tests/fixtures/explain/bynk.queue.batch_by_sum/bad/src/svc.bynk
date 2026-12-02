@@ -1,0 +1,15 @@
+context svc
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+actor Legacy { auth = Foreign(secret = "LEGACY_KEY") }
+actor Partner { auth = Foreign(secret = "PARTNER_KEY") }
+
+type PageView = { path: String }
+
+service rollup from queue("page-views") {
+  delivery { deadLetter: None }
+  on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by who: Legacy | Partner {
+    BatchResult {}
+  }
+}

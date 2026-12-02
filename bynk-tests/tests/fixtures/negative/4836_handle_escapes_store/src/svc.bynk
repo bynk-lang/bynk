@@ -1,0 +1,12 @@
+context svc
+
+consumes bynk.cloudflare { Handle }
+
+agent Tracker {
+  key id: String
+  store pending: Cell[Option[Handle]]
+
+  on call noop() -> Effect[()] {
+    ()
+  }
+}

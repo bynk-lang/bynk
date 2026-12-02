@@ -1078,7 +1078,8 @@ pub fn queue_admission_of(
     handler: &Handler,
     actors: &HashMap<String, ActorDecl>,
 ) -> Option<QueueAdmission> {
-    if !matches!(handler.kind, HandlerKind::Message) {
+    // Queue-batch-handler track (#3882): an `on batch` admits per message, as `on message` does.
+    if !matches!(handler.kind, HandlerKind::Message | HandlerKind::Batch) {
         return None;
     }
     let by = handler.by_clause.as_ref()?;

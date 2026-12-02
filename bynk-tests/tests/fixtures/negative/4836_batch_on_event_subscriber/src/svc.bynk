@@ -1,0 +1,12 @@
+context svc
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+event Paid = { id: String }
+
+// A subscriber is delivered one event at a time; its handler is `on event`.
+service onPaid from Events(Paid) {
+  on batch(items: List[Queued[Paid]]) -> Effect[BatchResult] by Producer {
+    BatchResult {}
+  }
+}

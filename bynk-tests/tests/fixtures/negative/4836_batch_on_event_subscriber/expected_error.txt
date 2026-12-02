@@ -1,0 +1,1 @@
+bynk.queue.batch_on_event_subscriber

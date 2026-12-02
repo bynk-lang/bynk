@@ -1,0 +1,9 @@
+context svc
+
+consumes bynk.cloudflare { Handle }
+
+service relay {
+  on call(h: Handle) -> Effect[()] by Caller {
+    ()
+  }
+}

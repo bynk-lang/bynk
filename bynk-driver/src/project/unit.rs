@@ -292,6 +292,14 @@ fn emit_unit_program(
     source_name: &str,
     errors: &mut ErrorSink,
 ) -> Option<(bynk_ts::TsProgram, Option<String>)> {
+    // Queue-batch-handler track (#3882): until the emitter generates the batch route, a build must
+    // not produce a Worker that never consumes its queue, even for a project that opens the
+    // checker's gate (`[unstable] allow = ["bynk.queue.batch"]`). Slice 3 removes this.
+    let unemitted = batch_handlers_without_an_emitter(program);
+    if !unemitted.is_empty() {
+        errors.extend_for(Some(&pf.identity_path()), unemitted);
+        return None;
+    }
     match emitter::emit_project(program, emit_ctx, pf.source(), source_name) {
         Ok(emitted) => Some(emitted),
         Err(faults) => {
@@ -299,6 +307,36 @@ fn emit_unit_program(
             None
         }
     }
+}
+
+/// Queue-batch-handler track (#3882): one `bynk.queue.batch_unavailable` per `on batch` handler of
+/// the unit, while no emitter generates its route (temporary; slice 3 removes it).
+fn batch_handlers_without_an_emitter(
+    program: &checker::CheckedProgram,
+) -> Vec<bynk_syntax::error::CompileError> {
+    use bynk_syntax::ast::{CommonsItem, HandlerKind};
+    program
+        .program()
+        .commons
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            CommonsItem::Service(s) => Some(s),
+            _ => None,
+        })
+        .flat_map(|s| s.handlers.iter())
+        .filter(|h| h.kind == HandlerKind::Batch)
+        .map(|h| {
+            bynk_syntax::error::CompileError::new(
+                "bynk.queue.batch_unavailable",
+                h.span,
+                "`on batch` has no emitter yet (#3882 slice 3)",
+            )
+            .with_note(
+                "the handler checks, but no batch route is generated yet, so the Worker would never consume this queue; use `on message` until `on batch` is released",
+            )
+        })
+        .collect()
 }
 
 /// 1A.34: turn the checker facts the emitter needed and did not find into

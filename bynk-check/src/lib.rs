@@ -106,6 +106,7 @@ pub mod phase_timing;
 pub(crate) mod prelude_record;
 pub mod producer_admission;
 pub mod project_model;
+pub mod queue_batch;
 pub mod queue_consumers;
 pub mod queue_delivery;
 pub mod queue_producers;

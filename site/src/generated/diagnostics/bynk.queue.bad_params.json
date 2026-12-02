@@ -1,12 +1,13 @@
 {
-  "blurb": "A queue consumer is invoked once per message, so `on message` takes the message, of any type that can be decoded from the queue body, and optionally one more parameter of type `QueueDelivery` (from `bynk.cloudflare`), the message's attempt count and send time, in either order. Any other second parameter has nothing to supply it, a second `QueueDelivery` is one too many, and a handler whose only parameter is the `QueueDelivery` has no message. Put what you need into the message type itself: a record with those fields is one parameter. Name the parameter `message` by convention.",
+  "blurb": "A queue consumer is invoked once per message, so `on message` takes the message, of any type that can be decoded from the queue body, and optionally one more parameter of type `QueueDelivery` (from `bynk.cloudflare`), the message's attempt count and send time, in either order. Any other second parameter has nothing to supply it, a second `QueueDelivery` is one too many, and a handler whose only parameter is the `QueueDelivery` has no message. Put what you need into the message type itself: a record with those fields is one parameter. Name the parameter `message` by convention. An `on batch` handler takes exactly one parameter instead, the whole batch as `List[Queued[T]]` (`consumes bynk.cloudflare { Queued, BatchResult }`): each element carries the `message`, its `delivery` metadata and the `handle` to retry it by, so a separate `QueueDelivery` parameter is not taken. A `Queued`, `Handle` or `BatchResult` that the context declares itself is not the platform's and is refused.",
   "category": "Queue",
   "categoryAnchor": "queue",
   "code": "bynk.queue.bad_params",
   "constructs": [
-    "queue_handler"
+    "queue_handler",
+    "batch_handler"
   ],
-  "example": "type Msg = { a: String }\n\non message(message: Msg, extra: String) -> Effect[QueueResult] by Producer { … }   // ✗ two parameters\n\non message(message: Msg) -> Effect[QueueResult] by Producer { … }   // ✓ one message",
+  "example": "type Msg = { a: String }\n\non message(message: Msg, extra: String) -> Effect[QueueResult] by Producer { … }   // ✗ two parameters\n\non message(message: Msg) -> Effect[QueueResult] by Producer { … }   // ✓ one message\n\non batch(message: Msg) -> Effect[BatchResult] by Producer { … }   // ✗ a batch handler takes the whole list\n\non batch(items: List[Queued[Msg]]) -> Effect[BatchResult] by Producer { … }   // ✓ the whole batch",
   "severity": "error",
-  "summary": "An `on message` handler does not take exactly one `message` parameter."
+  "summary": "An `on message` handler does not take exactly one `message` parameter, or an `on batch` handler does not take exactly the batch as `List[Queued[T]]`."
 }

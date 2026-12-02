@@ -2848,6 +2848,7 @@ pub fn check_function_type_boundary_items(
             CommonsItem::Event(e) => {
                 for f in &e.body.fields {
                     reject_fn_types(&f.type_ref, "an event field", types, errors);
+                    crate::queue_batch::reject_handle(&f.type_ref, "an event field", types, errors);
                 }
             }
             CommonsItem::Capability(c) => {
@@ -2866,6 +2867,22 @@ pub fn check_function_type_boundary_items(
             CommonsItem::Service(s) => {
                 for h in &s.handlers {
                     for p in &h.params {
+                        // Queue-batch-handler track (#3882): an `on batch` handler's one parameter
+                        // is `List[Queued[T]]`, whose elements carry the `Handle` it is given. Only
+                        // `T` is a boundary value; a parameter of any other shape is refused as
+                        // `bynk.queue.bad_params`.
+                        if h.kind == HandlerKind::Batch {
+                            let element = crate::queue_batch::batch_message_type(&p.type_ref, types)
+                                .unwrap_or(&p.type_ref);
+                            reject_fn_types(element, "a service handler signature", types, errors);
+                            crate::queue_batch::reject_handle(
+                                element,
+                                "a service handler signature",
+                                types,
+                                errors,
+                            );
+                            continue;
+                        }
                         // #2341 (decision A): an HTTP handler's `headers` is
                         // the one place `RequestHeaders` may appear.
                         let http_headers = matches!(h.kind, HandlerKind::Http { .. })
@@ -2971,6 +2988,7 @@ pub fn check_function_type_boundary_items(
                                 "a service handler signature"
                             };
                             reject_fn_types(&p.type_ref, what, types, errors);
+                            crate::queue_batch::reject_handle(&p.type_ref, what, types, errors);
                         }
                     }
                     // #3752: a pass-through route returns `PassThrough`, which holds the
@@ -2978,15 +2996,35 @@ pub fn check_function_type_boundary_items(
                     if crate::http_pass_through::returns_pass_through(&h.return_type, types) {
                     } else if matches!(h.kind, HandlerKind::Http { .. }) {
                         crate::api_key::reject_http_result(&h.return_type, types, errors);
+                        // A response body is a boundary value like an `on call` result.
+                        crate::queue_batch::reject_handle(
+                            &h.return_type,
+                            "a service handler signature",
+                            types,
+                            errors,
+                        );
                     } else {
                         reject_fn_types(&h.return_type, "a service handler signature", types, errors);
+                        // An `on batch` handler returns the `BatchResult` that holds `Handle`s.
+                        if h.kind != HandlerKind::Batch {
+                            crate::queue_batch::reject_handle(
+                                &h.return_type,
+                                "a service handler signature",
+                                types,
+                                errors,
+                            );
+                        }
                     }
                 }
             }
             CommonsItem::Agent(a) => {
                 reject_fn_types(&a.key_type, "an agent key", types, errors);
+                crate::queue_batch::reject_handle(&a.key_type, "an agent key", types, errors);
                 for f in &a.store_fields {
                     validate_store_field_value_types(f, types, errors);
+                    for arg in &f.kind.args {
+                        crate::queue_batch::reject_handle(arg, "an agent store field", types, errors);
+                    }
                 }
                 for h in &a.handlers {
                     for p in &h.params {
@@ -2999,9 +3037,21 @@ pub fn check_function_type_boundary_items(
                                 types,
                                 errors,
                             );
+                            crate::queue_batch::reject_handle(
+                                &p.type_ref,
+                                "an agent handler signature",
+                                types,
+                                errors,
+                            );
                         }
                     }
                     reject_fn_types(&h.return_type, "an agent handler signature", types, errors);
+                    crate::queue_batch::reject_handle(
+                        &h.return_type,
+                        "an agent handler signature",
+                        types,
+                        errors,
+                    );
                 }
             }
             CommonsItem::Actor(a) => {

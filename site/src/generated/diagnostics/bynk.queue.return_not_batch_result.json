@@ -1,0 +1,12 @@
+{
+  "blurb": "An `on batch` handler answers the queue with the messages it wants redelivered, so its return type is fixed at `Effect[BatchResult]`. `BatchResult {}` acknowledges the whole batch; `BatchResult { retry: … }` names the messages to retry, by their `handle`, and acknowledges the rest. A `QueueResult`, a `Result` or a bare value is not a verdict a batch understands. The per-message counterpart is `bynk.queue.return_not_queue_result`.",
+  "category": "Queue",
+  "categoryAnchor": "queue",
+  "code": "bynk.queue.return_not_batch_result",
+  "constructs": [
+    "handler"
+  ],
+  "example": "on batch(items: List[Queued[Job]]) -> Effect[QueueResult] by Producer { … }   // ✗ a batch verdict is a `BatchResult`\n\non batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer { … }   // ✓ `BatchResult {}` acknowledges all",
+  "severity": "error",
+  "summary": "An `on batch` handler does not return `Effect[BatchResult]`."
+}
