@@ -196,7 +196,7 @@ const SETTLE_ROUNDS: usize = 3;
 ///
 /// Reports from different gates run at the same time, so nothing here assumes it is alone: the body
 /// is built from the comments as they are after this report's own, and rebuilt (up to
-/// [`SETTLE_ROUNDS`] times) while a report that landed in the meantime changes them, so the last
+/// `SETTLE_ROUNDS` times) while a report that landed in the meantime changes them, so the last
 /// writer's body holds every gate's state.
 pub fn record(
     gh: &mut dyn Github,
