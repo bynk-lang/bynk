@@ -27,6 +27,7 @@ pub mod grammar;
 pub mod greenfield_status;
 pub mod manifest_schema;
 pub mod module_lines;
+pub mod os_surface;
 pub mod pr_attribution;
 pub mod release_allowlist;
 pub mod release_notes;

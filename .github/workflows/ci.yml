@@ -1233,6 +1233,30 @@ jobs:
       # profile).
       - name: Test tier partition
         run: cargo run --locked --profile test -p xtask -- tier-probe
+      # S2.4 (#4909, D5): every product source file that uses an OS API has an entry in
+      # `.config/os-surface.toml`, and every `covers` names a test the OS tier lists (this needs
+      # `cargo nextest list`, so it is here beside `tier-probe`; it fails if the list errors or is
+      # empty). The static half also runs in `cargo xtask ci`.
+      - name: OS surface registry
+        run: cargo run --locked --profile test -p xtask -- os-probe --covers
+      # The undecided (`triage`) files may only fall: compared with the registry at the base
+      # revision, as the growth probes above are. Event values go through `env:`.
+      - name: OS surface only shrinks (against the base revision)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MQ_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          case "$EVENT_NAME" in
+            pull_request) BASE_SHA="$PR_BASE_SHA" ;;
+            merge_group) BASE_SHA="$MQ_BASE_SHA" ;;
+            *)
+              echo "Event $EVENT_NAME: skipping the growth-direction check."
+              exit 0
+              ;;
+          esac
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          cargo run --locked --profile test -p xtask -- os-probe --check-growth --base "$BASE_SHA"
       - name: Upload nextest JUnit
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
