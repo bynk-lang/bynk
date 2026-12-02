@@ -537,6 +537,8 @@ mod system {
     mod property_behaviour;
     #[path = "question_in_case_behaviour.rs"]
     mod question_in_case_behaviour;
+    #[path = "queue_batch_settle_behaviour.rs"]
+    mod queue_batch_settle_behaviour;
     #[path = "queue_delivery_workerd.rs"]
     mod queue_delivery_workerd;
     #[path = "queue_undecodable_workerd.rs"]
