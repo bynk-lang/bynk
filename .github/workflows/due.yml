@@ -13,8 +13,11 @@ name: Due
 # reported again on every merge.
 #
 # It does NOT depend on the suite: no `needs` on, and no trigger from, `ci.yml`, so it runs when the
-# suite is red or cancelled. Its concurrency group does not cancel: one pending run is enough because
-# the newest sees the latest state, and a run in progress is left to finish. Nothing moves off cron
+# suite is red or cancelled. Its concurrency group does not cancel a run in progress, and one pending
+# run is enough because the newest sees the latest state. But a group holds ONE pending run and a newer
+# pending run REPLACES it, so pull request traffic must not share a group with `main`: a pull request's
+# run could displace the pending scan of a push to `main` (or a manual dispatch), the one that matters.
+# So `main` (pushes and dispatches) has one group and each pull request its own. Nothing moves off cron
 # yet and nothing is dispatched here; that is a later slice (D9). A `pull_request` run from a fork gets
 # a read-only token, so its reports are skipped (a push to `main` is the dependable trigger either way).
 on:
@@ -27,7 +30,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: due
+  group: due-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: false
 
 jobs:

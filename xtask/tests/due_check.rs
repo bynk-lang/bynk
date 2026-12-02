@@ -427,7 +427,14 @@ fn due_yml_has_its_own_triggers_a_non_cancelling_group_and_no_dependency_on_the_
     let t = due_yml();
     assert!(t.contains("\n  push:\n    branches: [main]"), "{t}");
     assert!(t.contains("\n  pull_request:"), "{t}");
-    assert!(t.contains("group: due\n  cancel-in-progress: false"), "{t}");
+    // Never cancels, and a pull request run cannot share a group with `main`'s runs: a newer pending
+    // run replaces an older one in the same group, so PR traffic would cancel main's scans.
+    assert!(
+        t.contains(
+            "group: due-${{ github.event_name == 'pull_request' && github.ref || 'main' }}\n  cancel-in-progress: false"
+        ),
+        "{t}"
+    );
     assert!(
         !t.contains("workflow_run"),
         "due.yml must not be triggered by the suite"
