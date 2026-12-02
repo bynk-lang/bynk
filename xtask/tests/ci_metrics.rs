@@ -367,6 +367,69 @@ fn an_unreadable_artifact_is_reported_not_counted_as_zero_flaky() {
     let row = row_of(&stub.command().args(["row", "10"]).output().unwrap());
     assert_eq!(row["junit"]["available"], false);
     assert_eq!(row["junit"]["reason"], "unreadable");
+    assert_eq!(
+        row["junit"]["unreadable"],
+        serde_json::json!(["nextest-junit-system", "nextest-junit-windows-latest"])
+    );
+}
+
+#[test]
+fn a_partial_read_names_the_artifacts_it_could_not_read() {
+    if !tools() {
+        return;
+    }
+    let fixtures = BTreeMap::from([
+        (
+            "repos/o/r/actions/runs/13",
+            run_json(13, "pull_request", r#""x""#, "success", ""),
+        ),
+        ("repos/o/r/actions/runs/13/jobs", br#"{"jobs":[]}"#.to_vec()),
+        (
+            "repos/o/r/actions/runs/13/artifacts",
+            artifacts(&[
+                (1, "nextest-junit-ubuntu-latest"),
+                (2, "nextest-junit-windows-latest"),
+            ]),
+        ),
+        (
+            "repos/o/r/actions/artifacts/1/zip",
+            zip("junit.xml", JUNIT.as_bytes()),
+        ),
+        ("repos/o/r/actions/artifacts/2/zip", b"not a zip".to_vec()),
+        ("repos/o/r/commits/abc/pulls", b"[]".to_vec()),
+    ]);
+    let stub = Stub::new("partial", &fixtures);
+    let row = row_of(&stub.command().args(["row", "13"]).output().unwrap());
+    // The counts are the readable artifact's, and the gap is on the row.
+    assert_eq!(row["junit"]["available"], true);
+    assert_eq!(row["junit"]["flaky_tests"], 2);
+    assert_eq!(
+        row["junit"]["artifacts"],
+        serde_json::json!(["nextest-junit-ubuntu-latest"])
+    );
+    assert_eq!(
+        row["junit"]["unreadable"],
+        serde_json::json!(["nextest-junit-windows-latest"])
+    );
+}
+
+#[test]
+fn a_failed_artifact_listing_has_its_own_reason() {
+    if !tools() {
+        return;
+    }
+    // No artifacts fixture: the listing call fails.
+    let fixtures = BTreeMap::from([
+        (
+            "repos/o/r/actions/runs/14",
+            run_json(14, "pull_request", r#""x""#, "success", ""),
+        ),
+        ("repos/o/r/actions/runs/14/jobs", br#"{"jobs":[]}"#.to_vec()),
+        ("repos/o/r/commits/abc/pulls", b"[]".to_vec()),
+    ]);
+    let stub = Stub::new("listfail", &fixtures);
+    let row = row_of(&stub.command().args(["row", "14"]).output().unwrap());
+    assert_eq!(row["junit"]["reason"], "listing failed");
 }
 
 #[test]

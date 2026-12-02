@@ -135,29 +135,39 @@ merge_of() {
 
 # The nextest JUnit artifacts of a run, scanned. Prints a JSON object. A fork's run is not read.
 junit_of() {
-  local id=$1 fork=$2 listing names tmp name aid
+  local id=$1 fork=$2 listing names tmp name aid counts unreadable
   if [ "$fork" = true ]; then
     echo '{"available":false,"reason":"fork"}'
     return
   fi
-  listing=$(gh api "repos/$repo/actions/runs/$id/artifacts?per_page=100" 2>/dev/null || echo '{"artifacts":[]}')
+  if ! listing=$(gh api "repos/$repo/actions/runs/$id/artifacts?per_page=100" 2>/dev/null); then
+    echo '{"available":false,"reason":"listing failed"}'
+    return
+  fi
   names=$(jq -r '.artifacts[] | select((.name | startswith("nextest-junit-")) and (.expired | not)) | [.id, .name] | @tsv' <<<"$listing")
   if [ -z "$names" ]; then
     echo '{"available":false,"reason":"no artifacts"}'
     return
   fi
   tmp=$(mktemp -d)
+  : >"$tmp/counts.jsonl"
+  : >"$tmp/unreadable.txt"
   while IFS=$'\t' read -r aid name; do
     check_id "$aid"
+    counts=""
     if gh api "repos/$repo/actions/artifacts/$aid/zip" >"$tmp/a.zip" 2>/dev/null; then
-      unzip -p "$tmp/a.zip" '*.xml' 2>/dev/null | junit_counts \
-        | jq --arg a "$name" 'select(.testcases > 0) | . + {artifact: $a}' >>"$tmp/counts.jsonl" || true
+      counts=$(unzip -p "$tmp/a.zip" '*.xml' 2>/dev/null | junit_counts \
+        | jq -c --arg a "$name" 'select(.testcases > 0) | . + {artifact: $a}' || true)
     fi
+    # An artifact that could not be read is named, so a partial read cannot pass for a complete one.
+    if [ -n "$counts" ]; then printf '%s\n' "$counts" >>"$tmp/counts.jsonl"; else printf '%s\n' "$name" >>"$tmp/unreadable.txt"; fi
   done <<<"$names"
+  unreadable=$(jq -R -s -c 'split("\n") | map(select(length > 0))' "$tmp/unreadable.txt")
   if [ -s "$tmp/counts.jsonl" ]; then
-    jq -s --argjson cap "$MAX_LISTED" '
+    jq -s --argjson cap "$MAX_LISTED" --argjson unreadable "$unreadable" '
       { available: true,
         artifacts: map(.artifact),
+        unreadable: $unreadable,
         testcases: (map(.testcases) | add),
         flaky_tests: (map(.flaky | length) | add),
         flaky: ([.[] | .artifact as $a | .flaky[] | {test, artifact: $a, tries}] | .[:$cap]),
@@ -165,7 +175,7 @@ junit_of() {
         failed: ([.[] | .artifact as $a | .failed[] | {test: ., artifact: $a}] | .[:$cap]) }' \
       "$tmp/counts.jsonl"
   else
-    echo '{"available":false,"reason":"unreadable"}'
+    jq -n -c --argjson unreadable "$unreadable" '{available: false, reason: "unreadable", unreadable: $unreadable}'
   fi
   rm -rf "$tmp"
 }

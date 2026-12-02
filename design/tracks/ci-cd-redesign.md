@@ -540,6 +540,31 @@ flake is found at its first recurrence rather than at the first red run.
 
 **Answers audit §6 Q8.**
 
+**S0.1 as built (#4826).** `scripts/ci/ci-metrics.sh` builds each row from the API and the nextest JUnit
+artifacts and pushes it to `ci-metrics`; `.github/workflows/ci-metrics.yml` runs it on `workflow_run`.
+The choices the table above leaves open:
+
+- *Definitions are the audit's*, so its figures can be recomputed from rows: `duration_s` is
+  `run_started_at` to `updated_at`, a job's `queue_s` is `created_at` to `started_at`. `ci-metrics.sh
+  audit` replays the audit's window and reproduces every median of its §3.2; its run counts agree
+  within 0 to 4 per event and conclusion (the window has gained runs since). For an even count the
+  audit takes the element at index n/2 of the sorted durations, and so does the script.
+- *Time to merge* is recorded on the push-to-`main` row (the latest `ready_for_review`, else opened,
+  to `merged_at`), because a queue run ends before its pull request merges and a push run exists for
+  every merge, cancelled or not. An *ejection* is a failed `merge_group` run, with its failing jobs
+  and, where the artifacts are kept, its failed tests.
+- *FLAKY* is a testcase with `<flakyFailure>` or `<flakyError>`. The XML is scanned with `grep`, never
+  parsed, and capped; an artifact that holds no testcase, or cannot be read, is listed under
+  `unreadable` so a format change or a partial read cannot read as zero flaky tests.
+- *Trust.* A `workflow_run` job holds a write token and the run may be a fork's: it checks out the
+  default branch's `scripts/ci` only, takes the run id as a number, treats everything it reads as data
+  (`jq --arg`, never shell interpolation) and downloads no fork's artifacts. The token is `contents:
+  write` for the one branch, `actions: read` and `pull-requests: read`; the `main` ruleset covers only
+  the default branch, so no bypass is needed and the job cannot push to `main`.
+- *Writes.* Each attempt starts from the branch's current tip and pushes without force, up to 8 times
+  with jitter, because several runs end within seconds. A re-run of a run replaces its file. A failed
+  API or git call fails the job; it never writes a partial row.
+
 **Alternatives rejected.** An external dashboard (another system); `actions/variables` for the
 numbers (not a history); computing on demand from the API (the audit did this once; it took
 hundreds of requests and cannot see `FLAKY` at all).
