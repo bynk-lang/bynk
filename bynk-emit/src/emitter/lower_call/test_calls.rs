@@ -343,7 +343,9 @@ pub(in crate::emitter) fn lower_system_schedule_call(
             // Typed so the case's reads of the outcome still check; the case fails first.
             return Some(crate::ts_build::as_expr(
                 refused,
-                bynk_ts::TsType::named("globalThis.Promise<any>"),
+                bynk_ts::TsType::named(
+                    "globalThis.Promise<{ acked: number[]; retried: number[]; skipped: number[] }>",
+                ),
             ));
         }
         let driver = match &address {

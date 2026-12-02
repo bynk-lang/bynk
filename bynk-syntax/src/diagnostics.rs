@@ -6117,7 +6117,7 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     Explain {
         code: "bynk.test.queue_address_mismatch",
         blurb: "A queue consumer is addressed by the way it consumes: `svc.message(m)` for an `on message` handler, which takes one message, and `svc.batch(messages)` for an `on batch` handler, which takes the whole list and answers with a `BatchOutcome` (`acked`, `retried` and `skipped`, each the positions of the messages settled that way). A case that uses the other form is refused. `svc.batch` also pairs each message with an optional `QueueDelivery`, so a second list of a different length than the first has a delivery too many or too few: give one per message, or none to deliver each as a first attempt.",
-        example: "single.batch([Job { id: \"a\" }])   // ✗ `single` consumes with `on message`\n\nbulk.batch([Job { id: \"a\" }])   // ✓ `bulk` consumes with `on batch`",
+        example: "let r <- single.batch([Job { id: \"a\" }])   // ✗ `single` consumes with `on message`\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✓ `bulk` consumes with `on batch`",
     },
     Explain {
         code: "bynk.test.rest_argument",

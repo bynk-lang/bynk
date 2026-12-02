@@ -1,6 +1,6 @@
 context demo.jobs
 
-consumes bynk.cloudflare { Queued, BatchResult, QueueResult, QueueDelivery }
+consumes bynk.cloudflare { Queued, BatchResult, QueueDelivery }
 
 type Job = { id: String }
 

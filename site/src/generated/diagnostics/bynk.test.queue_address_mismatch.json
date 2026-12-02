@@ -6,7 +6,7 @@
   "constructs": [
     "case"
   ],
-  "example": "single.batch([Job { id: \"a\" }])   // ✗ `single` consumes with `on message`\n\nbulk.batch([Job { id: \"a\" }])   // ✓ `bulk` consumes with `on batch`",
+  "example": "let r <- single.batch([Job { id: \"a\" }])   // ✗ `single` consumes with `on message`\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✓ `bulk` consumes with `on batch`",
   "severity": "error",
   "summary": "A test addresses an `on batch` queue consumer with `svc.message(...)` or an `on message` one with `svc.batch(...)`, or pairs `svc.batch` messages with a different number of deliveries."
 }
