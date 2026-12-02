@@ -12,10 +12,10 @@
 //! named refined type is valid by construction (its `.of` is the only way to make one), and an
 //! event's collection-field bounds are the #3806 track's, behind its gate, as for #4904.
 
-use bynk_syntax::ast::{BaseType, PredKind, TypeBody, TypeRef};
 use bynk_ts::{TsExpr, TsLit, TsStmt};
 
 use super::super::lower_ctx::LowerCtx;
+use super::super::{BaseType, PredKind, TypeBody, TypeRef, in_check_order};
 use crate::ts_build::{block, call, const_, ident, if_, member, not_expr, paren, str_lit};
 
 /// One bounded field of an event: its name, its predicates and the scalar they apply to.
@@ -77,7 +77,7 @@ pub(in crate::emitter) fn check_event_payload(
     }
     let mut body = vec![const_("__p", payload)];
     for b in &bounds {
-        let local = format!("__{}", b.field);
+        let local = ["__", b.field.as_str()].concat();
         body.push(const_(local.clone(), member(ident("__p"), b.field.clone())));
         // #2622: a `Decimal` violation reports its canonical text, not a `bigint`.
         let shown = if b.base == BaseType::Decimal {
@@ -86,7 +86,7 @@ pub(in crate::emitter) fn check_event_payload(
         } else {
             ident(local.clone())
         };
-        for pred in bynk_syntax::ast::in_check_order(&b.predicates, |p| p) {
+        for pred in in_check_order(&b.predicates, |p| p) {
             let (cond, msg) =
                 super::super::pred_condition_and_message_for(pred, &local, Some(b.base));
             body.push(if_(
@@ -107,9 +107,9 @@ pub(in crate::emitter) fn check_event_payload(
 fn violation(event: &str, field: &str, msg: &str, pred: &PredKind, value: TsExpr) -> TsExpr {
     let error = TsExpr::New {
         callee: Box::new(member(ident("globalThis"), "Error")),
-        args: vec![str_lit(format!(
-            "bynk: event {event}: field `{field}` {msg}"
-        ))],
+        args: vec![str_lit(
+            ["bynk: event ", event, ": field `", field, "` ", msg].concat(),
+        )],
     };
     let details = TsExpr::object(vec![
         ("kind".to_string(), str_lit("RefinementViolation")),
@@ -120,7 +120,7 @@ fn violation(event: &str, field: &str, msg: &str, pred: &PredKind, value: TsExpr
                 ("field".to_string(), str_lit(field)),
                 (
                     "message".to_string(),
-                    TsExpr::Lit(TsLit::Raw(format!("\"{msg}\""))),
+                    TsExpr::Lit(TsLit::Raw(["\"", msg, "\""].concat())),
                 ),
                 ("rule".to_string(), bynk_ts::pred_rule_expr(pred)),
                 ("value".to_string(), value),
