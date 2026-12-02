@@ -159,7 +159,9 @@ jobs:
     name: Plan the test legs
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The plan waits, up to 30 polls a minute apart (PLAN_MAX_POLLS), for a job of the tagged
+    # commit's own CI run that is still running (#4807); 40 covers that plus the lookups.
+    timeout-minutes: 40
     permissions:
       contents: read
       actions: read # list ci.yml's runs and jobs for the tagged commit

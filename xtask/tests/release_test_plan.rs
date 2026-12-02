@@ -1,7 +1,10 @@
 //! #3391: `scripts/ci/release-test-plan.sh` drops the release's test legs that
 //! ci.yml already passed on the tagged commit, and fails closed otherwise. A
 //! stub `gh` serves canned API answers (one JSON file per URL, run through the
-//! script's real `--jq` filter by `jq`).
+//! script's real `--jq` filter by `jq`). A URL the fixture did not serve is an
+//! error, as it would be a lookup that matched nothing, so the fixture models the
+//! real API's filters: a push run is on `main`, a merge-queue run on its own
+//! `gh-readonly-queue/main/...` branch (#4807).
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -27,6 +30,23 @@ struct Fixture {
     dir: PathBuf,
 }
 
+/// The `jobs` answer for (job, conclusion) pairs; a conclusion of `null` is a job that has not
+/// finished.
+fn jobs_json(jobs: &[(&str, &str)]) -> String {
+    let list: Vec<String> = jobs
+        .iter()
+        .map(|(n, c)| {
+            let c = if *c == "null" {
+                "null".to_string()
+            } else {
+                format!("\"{c}\"")
+            };
+            format!(r#"{{"name":"{n}","conclusion":{c}}}"#)
+        })
+        .collect();
+    format!(r#"{{"jobs":[{}]}}"#, list.join(","))
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
@@ -49,6 +69,11 @@ for a in "$@"; do [ "$prev" = "--jq" ] && q=$a; prev=$a; done
 f="$STUB_DIR/$(printf %s "$url" | tr -c 'A-Za-z0-9' _).json"
 [ -f "$f" ] || exit 1
 jq -r "$q" "$f"
+# `<url>.next.json`, when present, replaces the answer after this call: a job
+# that is running on the first look and has finished on the next.
+n="${f%.json}.next.json"
+[ -f "$n" ] && mv "$n" "$f"
+exit 0
 "#,
         )
         .unwrap();
@@ -61,21 +86,47 @@ jq -r "$q" "$f"
     }
 
     /// A ci.yml run for `sha` under `event`, with the given (job, conclusion) pairs.
+    /// A conclusion of `null` is a job that has not finished.
     fn run(&self, sha: &str, event: &str, id: u32, jobs: &[(&str, &str)]) {
-        self.put(
-            &format!(
-                "repos/o/r/actions/workflows/ci.yml/runs?head_sha={sha}&event={event}&branch=main&per_page=1"
-            ),
-            &format!(r#"{{"workflow_runs":[{{"id":{id}}}]}}"#),
-        );
-        let list: Vec<String> = jobs
-            .iter()
-            .map(|(n, c)| format!(r#"{{"name":"{n}","conclusion":"{c}"}}"#))
-            .collect();
+        let runs = format!(r#"{{"workflow_runs":[{{"id":{id}}}]}}"#);
+        if event == "merge_group" {
+            // The real API: a queue run's head branch is not `main`, so the
+            // `branch=main` filter finds nothing and only the SHA lookup does.
+            self.put(
+                &format!(
+                    "repos/o/r/actions/workflows/ci.yml/runs?head_sha={sha}&event=merge_group&branch=main&per_page=1"
+                ),
+                r#"{"workflow_runs":[]}"#,
+            );
+            self.put(
+                &format!(
+                    "repos/o/r/actions/workflows/ci.yml/runs?head_sha={sha}&event=merge_group&per_page=1"
+                ),
+                &runs,
+            );
+        } else {
+            self.put(
+                &format!(
+                    "repos/o/r/actions/workflows/ci.yml/runs?head_sha={sha}&event={event}&branch=main&per_page=1"
+                ),
+                &runs,
+            );
+        }
         self.put(
             &format!("repos/o/r/actions/runs/{id}/jobs?per_page=100"),
-            &format!(r#"{{"jobs":[{}]}}"#, list.join(",")),
+            &jobs_json(jobs),
         );
+    }
+
+    /// What run `id`'s jobs answer from the call after the next one on: the
+    /// stub swaps it in once the current answer has been served.
+    fn then(&self, id: u32, jobs: &[(&str, &str)]) {
+        let url = format!("repos/o/r/actions/runs/{id}/jobs?per_page=100");
+        std::fs::write(
+            self.dir.join(format!("{}.next.json", slug(&url))),
+            jobs_json(jobs),
+        )
+        .unwrap();
     }
 
     /// The latest nightly (`schedule`) run on main, with the given jobs.
@@ -120,6 +171,10 @@ jq -r "$q" "$f"
             .env("REPO", "o/r")
             .env("SHA", sha)
             .env("EVENT", event)
+            // A bounded wait with no sleep: the stub cannot change over time, so a job that is
+            // still running either flips on a later call (`then`) or never does.
+            .env("PLAN_MAX_POLLS", "3")
+            .env("PLAN_POLL_SECONDS", "0")
             .env("GITHUB_OUTPUT", &out_file)
             .output()
             .unwrap();
@@ -410,5 +465,133 @@ fn a_non_linux_leg_also_needs_a_green_nightly_on_that_os() {
         if let Some(m) = f.plan("push", "aaa") {
             assert_eq!(m, expected, "{tag}");
         }
+    }
+}
+
+#[test]
+fn the_queue_run_is_found_by_sha_and_event_alone() {
+    // #4807: a queue run's head branch is `gh-readonly-queue/main/...`, so a lookup that
+    // filters on `branch=main` (which finds the push run) never matches it. Here the queue run
+    // is the only source of the Linux pair, as for a commit whose push run skipped them.
+    let f = Fixture::new("queuebranch");
+    f.nightly(&[(MAC, "success"), (WIN, "success")]);
+    f.commit("aaa", "feat: x", "someone", "p");
+    f.run("aaa", "push", 1, &[(MAC, "success"), (WIN, "success")]);
+    f.run(
+        "aaa",
+        "merge_group",
+        2,
+        &[(LINUX, "success"), (SYSTEM, "success")],
+    );
+    if let Some(m) = f.plan("push", "aaa") {
+        assert_eq!(m, "[]");
+    }
+}
+
+#[test]
+fn a_running_job_is_waited_for_and_then_counts_as_it_finished() {
+    // #4807: the tag is cut while the push run is still going. A running job reads `pending`
+    // (not `ran`), the plan polls, and the answer it then gets decides.
+    for (tag, finished, expected) in [("waitpass", "success", "[]"), ("waitfail", "failure", ALL)] {
+        let f = Fixture::new(tag);
+        f.nightly(&[(MAC, "success"), (WIN, "success")]);
+        f.commit("aaa", "feat: x", "someone", "p");
+        let jobs = |linux: &'static str| {
+            vec![
+                (LINUX, linux),
+                (SYSTEM, "success"),
+                (MAC, "success"),
+                (WIN, "success"),
+            ]
+        };
+        f.run("aaa", "push", 1, &jobs("null"));
+        f.then(1, &jobs(finished));
+        if let Some(m) = f.plan("push", "aaa") {
+            assert_eq!(m, expected, "{tag}");
+        }
+    }
+}
+
+#[test]
+fn a_job_that_never_finishes_falls_through_and_is_never_a_pass_or_a_failure() {
+    // The wait is bounded. With the budget spent the push run does not answer for the job, so
+    // the next source does (the queue's green Linux pair here); with no next source the leg
+    // runs. Either way a running job is not counted as a pass.
+    let f = Fixture::new("neverfinishes");
+    f.nightly(&[(MAC, "success"), (WIN, "success")]);
+    f.commit("aaa", "feat: x", "someone", "p");
+    f.run(
+        "aaa",
+        "push",
+        1,
+        &[
+            (LINUX, "null"),
+            (SYSTEM, "success"),
+            (MAC, "success"),
+            (WIN, "success"),
+        ],
+    );
+    f.run(
+        "aaa",
+        "merge_group",
+        2,
+        &[(LINUX, "success"), (SYSTEM, "success")],
+    );
+    if let Some(m) = f.plan("push", "aaa") {
+        assert_eq!(
+            m, "[]",
+            "the queue's green Linux answers once the wait is spent"
+        );
+    }
+
+    let g = Fixture::new("neverfinishes_noqueue");
+    g.nightly(&[(MAC, "success"), (WIN, "success")]);
+    g.commit("aaa", "feat: x", "someone", "p");
+    g.run(
+        "aaa",
+        "push",
+        1,
+        &[
+            (LINUX, "null"),
+            (SYSTEM, "success"),
+            (MAC, "success"),
+            (WIN, "success"),
+        ],
+    );
+    if let Some(m) = g.plan("push", "aaa") {
+        assert_eq!(m, ALL, "no other source: every leg runs");
+    }
+}
+
+#[test]
+fn a_failed_job_is_final_even_beside_one_that_is_still_running() {
+    // Two jobs of one name (a matrix): one failed, one still running. The failure is final, so
+    // there is nothing to wait for; the later answer (a pass) must not be consulted.
+    let f = Fixture::new("failedbesidepending");
+    f.nightly(&[(MAC, "success"), (WIN, "success")]);
+    f.commit("aaa", "feat: x", "someone", "p");
+    f.run(
+        "aaa",
+        "push",
+        1,
+        &[
+            (LINUX, "failure"),
+            (LINUX, "null"),
+            (SYSTEM, "success"),
+            (MAC, "success"),
+            (WIN, "success"),
+        ],
+    );
+    f.then(
+        1,
+        &[
+            (LINUX, "success"),
+            (SYSTEM, "success"),
+            (MAC, "success"),
+            (WIN, "success"),
+        ],
+    );
+    if let Some(m) = f.plan("push", "aaa") {
+        assert_eq!(m, ALL);
     }
 }

@@ -36,6 +36,24 @@
 # `merge_group` run (the queue passes the Linux legs and the push run then
 # skips them). The first run that has the job decides: a leg that ran and did
 # not succeed on the push run is never overridden by the queue's earlier pass.
+#
+# A queue run is found by `head_sha` and `event=merge_group` alone. Its head
+# branch is `gh-readonly-queue/main/pr-N-<sha>`, never `main`, so the `branch=main`
+# filter that finds the push run would never match it (#4807).
+#
+# A job that has not finished (null conclusion: queued or running) is
+# `pending`, not a failure. A release is usually tagged within minutes of the
+# merge, while the commit's own push run is still going, so a pending job is
+# waited for: polled every PLAN_POLL_SECONDS (default 60), at most PLAN_MAX_POLLS
+# times (default 30) across the whole script, so release.yml's `plan` job must
+# allow that long. Waiting beats falling through because only the push run has
+# the Windows and macOS legs: dropping to the queue run would re-run all of
+# them (and the queue's Linux result is the one the push run's still-running
+# Linux job would have repeated anyway). If the budget runs out the job counts as
+# absent (the next source answers, else the leg runs), still never as a pass or
+# as a failure. A run that does not exist yet is `none`, not pending: a commit
+# whose push run was cancelled before it started would otherwise wait for
+# nothing.
 # A `chore(stamp):` commit by the stamp bot changes no code and its run
 # deliberately skips legs its parent passed (see ci.yml's `test-os` step), so
 # for that commit the parent's runs are consulted for any job its own runs
@@ -63,11 +81,16 @@ if [ "$EVENT" != "push" ]; then
   emit "$all" "not a tag push; every leg runs."
 fi
 
-# `ok` when the run's job passed, `ran` when it ran and did not, `none` when
-# the run or the job is absent or the lookup failed. A job skipped by the
-# run's own gating counts as absent.
+# `ok` when the run's job passed, `ran` when it ran and did not pass, `pending`
+# when it has not finished (and nothing yet says it failed), `none` when the run
+# or the job is absent or the lookup failed. A job skipped by the run's own
+# gating counts as absent.
 job_state() {
-  run_state "head_sha=$1&event=$2&branch=main" "$3"
+  local sha=$1 event=$2 name=$3 branch=""
+  # The push run is on `main`; a queue run is on its own `gh-readonly-queue/...`
+  # branch, so it is found by SHA and event alone.
+  [ "$event" = "push" ] && branch="&branch=main"
+  run_state "head_sha=$sha&event=$event$branch" "$name"
 }
 
 # As `job_state`, for the newest run matching the query string `$1`.
@@ -78,7 +101,10 @@ run_state() {
   [ -n "$run_id" ] || { echo none; return; }
   gh api "repos/$REPO/actions/runs/$run_id/jobs?per_page=100" \
     --jq "[.jobs[] | select(.name == \"$name\" and .conclusion != \"skipped\") | .conclusion]
-          | if length == 0 then \"none\" elif all(. == \"success\") then \"ok\" else \"ran\" end" \
+          | if length == 0 then \"none\"
+            elif all(. == \"success\") then \"ok\"
+            elif any(. != null and . != \"success\") then \"ran\"
+            else \"pending\" end" \
     2>/dev/null || echo none
 }
 
@@ -90,11 +116,20 @@ if [[ "${subject:-}" == "chore(stamp):"* ]] && [ "${author:-}" = "bynk-stamp[bot
   candidates+=("$parent")
 fi
 
+polls_left="${PLAN_MAX_POLLS:-30}"
+poll_seconds="${PLAN_POLL_SECONDS:-60}"
+
 green() {
   local name=$1 sha event state
   for sha in "${candidates[@]}"; do
     for event in push merge_group; do
       state="$(job_state "$sha" "$event" "$name")"
+      while [ "$state" = pending ] && [ "$polls_left" -gt 0 ]; do
+        polls_left=$((polls_left - 1))
+        echo "release test plan: '$name' is still running on $sha ($event); waiting ($polls_left polls left)" >&2
+        sleep "$poll_seconds"
+        state="$(job_state "$sha" "$event" "$name")"
+      done
       case "$state" in
         ok) return 0 ;;
         ran) return 1 ;;
