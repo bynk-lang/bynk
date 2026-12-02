@@ -1,0 +1,3 @@
+# #4921: a test case's own record construction holds the field bound, as a handler's does.
+passed=1 failed=1
+fail a value outside a field's bound faults the construction

@@ -943,8 +943,7 @@ pub(in crate::emitter) fn lower_events_emit_call(
         let payload = pre.lower_node(&args[0], cx);
         // #4905: the event's own field bounds hold on publish, on every target.
         // A literal construction of the event is already checked where it is built (#4921).
-        let built_here = matches!(&args[0].kind, ExprKind::RecordConstruction { type_name, .. } if type_name.name == event_name)
-            && !cx.in_test_scaffold();
+        let built_here = matches!(&args[0].kind, ExprKind::RecordConstruction { type_name, .. } if type_name.name == event_name);
         let payload = if built_here {
             payload
         } else {

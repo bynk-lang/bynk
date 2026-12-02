@@ -1399,6 +1399,11 @@ impl<'a> LowerCtx<'a> {
     /// ever names an owned event, checker-enforced, so a miss here can only
     /// mean a broken build already reported elsewhere, and this degrades to
     /// today's pre-existing output rather than panicking).
+    pub(crate) fn is_local_event(&self, name: &str) -> bool {
+        self.module.event_schema_versions.contains_key(name)
+    }
+
+    /// The `@schema(N)` version of a locally-declared event (see [`Self::is_local_event`]).
     pub(crate) fn event_schema_version(&self, name: &str) -> i64 {
         self.module
             .event_schema_versions

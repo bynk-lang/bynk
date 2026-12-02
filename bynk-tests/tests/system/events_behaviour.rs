@@ -678,5 +678,10 @@ fn workers_the_publisher_checks_the_bounds_before_encoding() {
         "the bound check must run inside the encoder's argument:\n{publisher}"
     );
     assert!(publisher.contains("must be positive"), "{publisher}");
+    // An event built inline is labelled as an event, as one built elsewhere and emitted is (#4921).
+    assert!(
+        publisher.contains("bynk: event Placed: field `qty`"),
+        "{publisher}"
+    );
     let _ = fs::remove_dir_all(&tmp);
 }
