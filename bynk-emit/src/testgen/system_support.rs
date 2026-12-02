@@ -151,6 +151,44 @@ pub(super) fn signing_stmts(
     }
 }
 
+/// S3: each refinement actor's witness claims (the closed catalogue by its exact search, the
+/// ordinary-expression forms by the checked search), or why it has none.
+fn witness_actors(
+    actors: &HashMap<String, bynk_syntax::ast::ActorDecl>,
+    claims: &mut emitter::ctx::SystemHttpClaims,
+) {
+    use bynk_check::claim_witness::{
+        TOO_LARGE_HINT, UNSUPPORTED_HINT, Witness, refinement_witness,
+    };
+    for (name, decl) in actors {
+        let Some(r) = decl.refinement.as_ref() else {
+            continue;
+        };
+        match refinement_witness(&r.predicate) {
+            Witness::Claims(w) => {
+                claims.actors.insert(name.clone(), w);
+            }
+            Witness::Unsatisfiable => {
+                claims.unwitnessed.insert(
+                    name.clone(),
+                    "no set of claims satisfies its predicate, so no token can pass its seam"
+                        .to_string(),
+                );
+            }
+            Witness::Unsupported => {
+                claims
+                    .unwitnessed
+                    .insert(name.clone(), UNSUPPORTED_HINT.to_string());
+            }
+            Witness::TooLarge => {
+                claims
+                    .unwitnessed
+                    .insert(name.clone(), TOO_LARGE_HINT.to_string());
+            }
+        }
+    }
+}
+
 pub(super) fn emit_system_http_support(
     target: &str,
     unit_tables: &HashMap<String, UnitTable>,
@@ -195,37 +233,7 @@ pub(super) fn emit_system_http_support(
         actors: HashMap::new(),
         unwitnessed: HashMap::new(),
     };
-    // S3: each refinement actor's witness claims (the closed catalogue by its exact search, the
-    // ordinary-expression forms by the checked search), or why it has none.
-    for (name, decl) in &table.actors {
-        let Some(r) = decl.refinement.as_ref() else {
-            continue;
-        };
-        match bynk_check::claim_witness::refinement_witness(&r.predicate) {
-            bynk_check::claim_witness::Witness::Claims(w) => {
-                claims.actors.insert(name.clone(), w);
-            }
-            bynk_check::claim_witness::Witness::Unsatisfiable => {
-                claims.unwitnessed.insert(
-                    name.clone(),
-                    "no set of claims satisfies its predicate, so no token can pass its seam"
-                        .to_string(),
-                );
-            }
-            bynk_check::claim_witness::Witness::Unsupported => {
-                claims.unwitnessed.insert(
-                    name.clone(),
-                    bynk_check::claim_witness::UNSUPPORTED_HINT.to_string(),
-                );
-            }
-            bynk_check::claim_witness::Witness::TooLarge => {
-                claims.unwitnessed.insert(
-                    name.clone(),
-                    bynk_check::claim_witness::TOO_LARGE_HINT.to_string(),
-                );
-            }
-        }
-    }
+    witness_actors(&table.actors, &mut claims);
 
     // How a driver reads an actor's secret: the case's `env` entry (#2134),
     // else the fixed test secret in `process.env`.
