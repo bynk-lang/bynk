@@ -92,8 +92,8 @@ fn every_leg_passing_is_green_and_the_summary_names_the_run_and_legs() {
         "abc123",
         "run 42",
         "attempt 2",
-        "System tests (Linux) | passed",
-        "CI green | success",
+        "System tests (Linux) | ci | passed",
+        "CI green | - | success",
     ] {
         assert!(s.contains(want), "{want:?} missing from:\n{s}");
     }
@@ -140,7 +140,7 @@ fn a_skip_the_merge_queue_covers_counts_and_is_recorded_as_queue() {
         r#"["windows-latest"]"#,
     );
     assert_eq!(c, "success", "{s}");
-    assert!(s.contains(&format!("{MSRV} | queue")), "{s}");
+    assert!(s.contains(&format!("{MSRV} | - | queue")), "{s}");
 }
 
 #[test]
@@ -152,12 +152,31 @@ fn queue_cover_does_not_excuse_a_leg_that_ran_and_failed() {
 }
 
 #[test]
-fn an_empty_os_list_means_the_queue_passed_that_leg() {
+fn the_linux_test_leg_is_covered_only_by_its_own_name_in_queue_passed() {
     let rows = with("test", "skipped");
     let refs: Vec<(&str, &str)> = rows.iter().map(|(k, r)| (k.as_str(), r.as_str())).collect();
+    let covered = r#"["Test suite (ubuntu-latest)"]"#;
+    let (c, s) = record(&needs(&refs), covered, "[]", r#"["windows-latest"]"#);
+    assert_eq!(c, "success", "{s}");
+    assert!(s.contains("Test suite (ubuntu-latest) | ci | queue"), "{s}");
+    // An empty Linux list alone is not cover.
     let (c, _) = record(&needs(&refs), "[]", "[]", r#"["windows-latest"]"#);
-    assert_eq!(c, "success");
-    // A skipped `test` with a planned Linux leg is not covered.
+    assert_eq!(c, "failure");
+}
+
+#[test]
+fn a_stamp_commit_with_the_os_legs_left_to_its_parent_is_neutral_not_queue_cover() {
+    // `test-os` is skipped with an empty `test_other`: the parent passed macOS.
+    let rows = with("test-os", "skipped");
+    let refs: Vec<(&str, &str)> = rows.iter().map(|(k, r)| (k.as_str(), r.as_str())).collect();
+    let (c, s) = record(&needs(&refs), "[]", r#"["ubuntu-latest"]"#, "[]");
+    assert_eq!(c, "neutral", "{s}");
+    assert!(
+        s.contains("Test suite (windows/macos) | ci-os | parent"),
+        "{s}"
+    );
+    assert!(!s.contains("| queue"), "must not claim queue cover:\n{s}");
+    // A skipped OS job with legs planned is not the parent's cover.
     let (c, _) = record(
         &needs(&refs),
         "[]",
@@ -168,11 +187,32 @@ fn an_empty_os_list_means_the_queue_passed_that_leg() {
 }
 
 #[test]
-fn empty_or_unset_outputs_do_not_crash_the_script() {
-    // `changes` failing leaves its outputs empty strings.
-    let (c, _) = record(&needs(&ALL_GREEN), "", "", "");
-    // Empty OS lists are read as "the queue covered it"; the legs here all passed anyway.
-    assert_eq!(c, "success");
+fn a_failed_changes_job_is_red_and_claims_no_cover() {
+    // `changes` failed: its outputs are empty strings and the test legs were skipped.
+    let rows = [
+        ("test", "skipped"),
+        ("test-os", "skipped"),
+        ("test-system", "skipped"),
+        ("node-floor", "skipped"),
+        ("msrv", "skipped"),
+        ("ci-green", "failure"),
+    ];
+    let (c, s) = record(&needs(&rows), "", "", "");
+    assert_eq!(c, "failure", "{s}");
+    assert!(!s.contains("| queue") && !s.contains("| parent"), "{s}");
+    // Even if `ci-green` were green, unknown outputs are never read as cover.
+    let mut rows = rows;
+    rows[5] = ("ci-green", "success");
+    let (c, s) = record(&needs(&rows), "", "", "");
+    assert_eq!(c, "failure", "{s}");
+}
+
+#[test]
+fn the_summary_records_the_profile_each_leg_ran() {
+    let (_, s) = plain(&ALL_GREEN);
+    assert!(s.contains("Test suite (windows/macos) | ci-os |"), "{s}");
+    assert!(s.contains("System tests (Linux) | ci |"), "{s}");
+    assert!(s.contains("ci-os"), "{s}");
 }
 
 fn workflow() -> String {
