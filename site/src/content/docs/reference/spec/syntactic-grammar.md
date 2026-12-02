@@ -776,7 +776,7 @@ clause, and a block body. Valid only in a `from cron` service. Well-formedness: 
 queue("name")` header. Parameters, `->` `Effect[QueueResult]`, an optional
 `given` clause, and a block body. Well-formedness: §5.
 
-### §4.4.7b batch_handler
+### §4.4.7c batch_handler
 
 {{#grammar batch_handler}}
 
