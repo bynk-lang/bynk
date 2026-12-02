@@ -131,65 +131,70 @@ impl Drop for Job {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
+    // The OS tier (D5, S2.2): this module is wholly OS-sensitive (process control), so its tests
+    // sit in a nested `os` module and `--profile ci-os-tier` selects them by `::os::`. It is nested
+    // in `tests`, not a rename of it, because the greenfield probes recognise `mod tests` as test code.
+    mod os {
+        use super::super::*;
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
 
-    /// Wait up to ten seconds for the number of running processes in `job` to
-    /// satisfy `ok`, and return it. Panics on the timeout, naming `what` and
-    /// the last count, so a condition that never held fails the test rather
-    /// than handing a stale count to a looser assertion.
-    fn await_active(job: &Job, what: &str, ok: impl Fn(u32) -> bool) -> u32 {
-        let started = Instant::now();
-        loop {
-            let n = job.active().expect("the job can be queried");
-            if ok(n) {
-                return n;
+        /// Wait up to ten seconds for the number of running processes in `job` to
+        /// satisfy `ok`, and return it. Panics on the timeout, naming `what` and
+        /// the last count, so a condition that never held fails the test rather
+        /// than handing a stale count to a looser assertion.
+        fn await_active(job: &Job, what: &str, ok: impl Fn(u32) -> bool) -> u32 {
+            let started = Instant::now();
+            loop {
+                let n = job.active().expect("the job can be queried");
+                if ok(n) {
+                    return n;
+                }
+                assert!(
+                    started.elapsed() < Duration::from_secs(10),
+                    "timed out waiting for {what}: {n} process(es) running"
+                );
+                std::thread::sleep(Duration::from_millis(20));
             }
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "timed out waiting for {what}: {n} process(es) running"
-            );
-            std::thread::sleep(Duration::from_millis(20));
         }
-    }
 
-    /// A temp dir removed on drop, so a failing assertion does not leave it
-    /// behind.
-    struct TempDir(std::path::PathBuf);
+        /// A temp dir removed on drop, so a failing assertion does not leave it
+        /// behind.
+        struct TempDir(std::path::PathBuf);
 
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
         }
-    }
 
-    /// The #1762 regression, with a `.cmd` in place of wrangler: the script
-    /// starts three long-running background processes, as wrangler starts its
-    /// `workerd`s. Killing the `cmd.exe` wrapper outright, as `Child::kill` did,
-    /// orphans them, the way a crashed wrangler orphans its `workerd`s. They are
-    /// still in the job, and stopping the job must stop them.
-    ///
-    /// `ping -n 300` is the long-running process, not `timeout`, which exits at
-    /// once when its stdin is not a console.
-    ///
-    /// The test does not count the job's processes to know the pings are up
-    /// (#4314): `cmd.exe` and its console host (`conhost.exe`) are in the job
-    /// too, so a total of four was reached before all three pings were running
-    /// and the orphans came out as two. Instead the script writes a marker after
-    /// each `start /b` returns, which is after that ping's process exists, and
-    /// the test waits for all three markers. The script also waits for a `go`
-    /// file the test writes once the job is assigned, so no ping can start
-    /// outside the job (the assignment race the module documents).
-    #[test]
-    fn a_killed_wrappers_orphans_are_stopped_with_the_job() {
-        let dir = TempDir(std::env::temp_dir().join(format!("bynk-job-{}", std::process::id())));
-        let _ = std::fs::remove_dir_all(&dir.0);
-        std::fs::create_dir_all(&dir.0).expect("the temp dir is created");
-        let script = dir.0.join("fake-wrangler.cmd");
-        std::fs::write(
-            &script,
-            "@echo off\r\n\
+        /// The #1762 regression, with a `.cmd` in place of wrangler: the script
+        /// starts three long-running background processes, as wrangler starts its
+        /// `workerd`s. Killing the `cmd.exe` wrapper outright, as `Child::kill` did,
+        /// orphans them, the way a crashed wrangler orphans its `workerd`s. They are
+        /// still in the job, and stopping the job must stop them.
+        ///
+        /// `ping -n 300` is the long-running process, not `timeout`, which exits at
+        /// once when its stdin is not a console.
+        ///
+        /// The test does not count the job's processes to know the pings are up
+        /// (#4314): `cmd.exe` and its console host (`conhost.exe`) are in the job
+        /// too, so a total of four was reached before all three pings were running
+        /// and the orphans came out as two. Instead the script writes a marker after
+        /// each `start /b` returns, which is after that ping's process exists, and
+        /// the test waits for all three markers. The script also waits for a `go`
+        /// file the test writes once the job is assigned, so no ping can start
+        /// outside the job (the assignment race the module documents).
+        #[test]
+        fn a_killed_wrappers_orphans_are_stopped_with_the_job() {
+            let dir =
+                TempDir(std::env::temp_dir().join(format!("bynk-job-{}", std::process::id())));
+            let _ = std::fs::remove_dir_all(&dir.0);
+            std::fs::create_dir_all(&dir.0).expect("the temp dir is created");
+            let script = dir.0.join("fake-wrangler.cmd");
+            std::fs::write(
+                &script,
+                "@echo off\r\n\
              :gate\r\n\
              if not exist \"%~dp0go\" goto gate\r\n\
              start /b ping -n 300 127.0.0.1 >nul\r\n\
@@ -199,63 +204,64 @@ mod tests {
              start /b ping -n 300 127.0.0.1 >nul\r\n\
              echo.>\"%~dp0started3\"\r\n\
              ping -n 300 127.0.0.1 >nul\r\n",
-        )
-        .expect("the script is written");
-        let mut child = Command::new(&script)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("the .cmd spawns");
-        let job = Job::assign(&child).expect("the child is assigned to a job");
-        std::fs::write(dir.0.join("go"), "").expect("the script is released");
-        let started = Instant::now();
-        while !(1..=3).all(|i| dir.0.join(format!("started{i}")).exists()) {
+            )
+            .expect("the script is written");
+            let mut child = Command::new(&script)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("the .cmd spawns");
+            let job = Job::assign(&child).expect("the child is assigned to a job");
+            std::fs::write(dir.0.join("go"), "").expect("the script is released");
+            let started = Instant::now();
+            while !(1..=3).all(|i| dir.0.join(format!("started{i}")).exists()) {
+                assert!(
+                    started.elapsed() < Duration::from_secs(10),
+                    "timed out waiting for the script to start its three pings"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+
+            let _ = child.kill();
+            let _ = child.wait();
+            // The wrapper is gone. Each ping was started before its marker, so all
+            // three are still running, whatever else is or is not in the job.
+            let orphans = job.active().expect("the job can be queried");
             assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "timed out waiting for the script to start its three pings"
+                orphans >= 3,
+                "the pings should outlive their parent, as the workerds do: {orphans} \
+             process(es) left after the wrapper was killed"
             );
-            std::thread::sleep(Duration::from_millis(20));
+
+            job.terminate();
+            await_active(&job, "the job's termination to stop every process", |n| {
+                n == 0
+            });
         }
 
-        let _ = child.kill();
-        let _ = child.wait();
-        // The wrapper is gone. Each ping was started before its marker, so all
-        // three are still running, whatever else is or is not in the job.
-        let orphans = job.active().expect("the job can be queried");
-        assert!(
-            orphans >= 3,
-            "the pings should outlive their parent, as the workerds do: {orphans} \
-             process(es) left after the wrapper was killed"
-        );
-
-        job.terminate();
-        await_active(&job, "the job's termination to stop every process", |n| {
-            n == 0
-        });
-    }
-
-    /// Dropping the job stops the tree too: a context that exits on its own is
-    /// dropped from `bynk dev`'s list, and its orphans go with it.
-    #[test]
-    fn dropping_the_job_stops_the_tree() {
-        let mut child = Command::new("cmd")
-            .args(["/c", "ping -n 300 127.0.0.1 >nul"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("cmd spawns");
-        let job = Job::assign(&child).expect("the child is assigned to a job");
-        await_active(&job, "cmd to start ping", |n| n >= 2);
-        drop(job);
-        let started = Instant::now();
-        while child.try_wait().unwrap().is_none() {
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "the child survived its job being dropped"
-            );
-            std::thread::sleep(Duration::from_millis(20));
+        /// Dropping the job stops the tree too: a context that exits on its own is
+        /// dropped from `bynk dev`'s list, and its orphans go with it.
+        #[test]
+        fn dropping_the_job_stops_the_tree() {
+            let mut child = Command::new("cmd")
+                .args(["/c", "ping -n 300 127.0.0.1 >nul"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("cmd spawns");
+            let job = Job::assign(&child).expect("the child is assigned to a job");
+            await_active(&job, "cmd to start ping", |n| n >= 2);
+            drop(job);
+            let started = Instant::now();
+            while child.try_wait().unwrap().is_none() {
+                assert!(
+                    started.elapsed() < Duration::from_secs(10),
+                    "the child survived its job being dropped"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
         }
     }
 }

@@ -11,6 +11,9 @@
 //! [`probe`] gets the lists from `cargo nextest list`, so the filtersets are
 //! evaluated by nextest itself, not re-implemented here. It needs `cargo-nextest`
 //! and built test binaries, so CI runs it in the `test-system` job, where both exist.
+//! The OS tier (S2.2, `ci-os-tier`) is a subset of those tiers, not a fourth one:
+//! [`check_os_subset`] fails when a test it selects is in no normal tier or in two, or when it
+//! selects nothing.
 //! [`check_profiles`] is the static half (no build, no nextest): the three tier
 //! profiles exist, inherit `ci`, and carry a filter.
 
@@ -23,6 +26,10 @@ pub const TIERS: [&str; 3] = ["unit", "integration", "system"];
 
 /// The profile the Linux `test` job runs: everything but the system tier.
 pub const LOWER_PROFILE: &str = "ci-lower";
+
+/// The OS tier's profile (D5, S2.2): the tests whose result can differ by operating system, selected
+/// by the `os_*` binary and `mod os` convention. A cross-cutting selection, not a fourth tier.
+pub const OS_PROFILE: &str = "ci-os-tier";
 
 /// The tests a profile selects in `cargo nextest list --message-format json`
 /// output, one `<binary-id> <test name>` string each. Anything that is not that document
@@ -134,6 +141,41 @@ pub fn check_lower(
     }
 }
 
+/// The OS tier is a subset of the normal tiers, not a fourth partition: every test it selects is in
+/// the full list and in exactly one of `tiers`, and it selects something (a probe that listed
+/// nothing must not read as a pass). Run on more machines, it duplicates no test within a machine.
+pub fn check_os_subset(
+    os: &BTreeSet<String>,
+    all: &BTreeSet<String>,
+    tiers: &[(&str, BTreeSet<String>)],
+) -> Result<usize, Vec<String>> {
+    let mut problems = Vec::new();
+    if os.is_empty() {
+        problems.push(format!(
+            "the OS tier ({OS_PROFILE}) selects no test: the `os_*` / `mod os` convention matched nothing"
+        ));
+    }
+    for test in os {
+        if !all.contains(test) {
+            problems.push(format!(
+                "the OS tier selects a test the full list lacks: {test}"
+            ));
+            continue;
+        }
+        let n = tiers.iter().filter(|(_, set)| set.contains(test)).count();
+        if n != 1 {
+            problems.push(format!(
+                "the OS tier selects `{test}`, which is in {n} normal tiers (want exactly one)"
+            ));
+        }
+    }
+    if problems.is_empty() {
+        Ok(os.len())
+    } else {
+        Err(problems)
+    }
+}
+
 /// The static half: each tier profile exists in `nextest_toml`, inherits `ci`
 /// and has a non-empty `default-filter`.
 pub fn check_profiles(nextest_toml: &str) -> Result<(), Vec<String>> {
@@ -148,7 +190,7 @@ pub fn check_profiles(nextest_toml: &str) -> Result<(), Vec<String>> {
     let names = TIERS
         .iter()
         .map(|t| format!("ci-{t}"))
-        .chain([LOWER_PROFILE.to_string()]);
+        .chain([LOWER_PROFILE.to_string(), OS_PROFILE.to_string()]);
     for name in names {
         let Some(profile) = profiles.get(&name).and_then(|p| p.as_table()) else {
             problems.push(format!("[profile.{name}] is missing"));
@@ -210,10 +252,12 @@ pub fn probe(root: &Path) -> Result<String, Vec<String>> {
     let sizes = check_partition(&all, &sets)?;
     let lower = list(root, LOWER_PROFILE).map_err(|e| vec![e])?;
     check_lower(&lower, &sets[0].1, &sets[1].1)?;
+    let os = list(root, OS_PROFILE).map_err(|e| vec![e])?;
+    let os_n = check_os_subset(&os, &all, &sets)?;
     let total: usize = sizes.iter().map(|(_, n)| n).sum();
     let parts: Vec<String> = sizes.iter().map(|(t, n)| format!("{t} {n}")).collect();
     Ok(format!(
-        "{total} tests, each in exactly one tier ({})",
+        "{total} tests, each in exactly one tier ({}); the OS tier is a subset of {os_n} of them",
         parts.join(", ")
     ))
 }
