@@ -199,6 +199,14 @@ looked up with `actions/runs?head_sha=…&event=push&branch=main` for `ci.yml` (
 SHA on another branch may have used a narrower profile), the **latest attempt's** jobs and
 conclusions count when the run was re-run, and "green" is re-derived from those jobs rather than
 read from the check run's text.
+*The record states each leg's profile.* On a push the Linux legs run `ci` and Windows and macOS run
+`ci-os` (the `ci` profile minus the corpus-wide tsc/node passes, which run on Linux); only the
+nightly runs full `ci` off Linux. So until the OS tier (D5, D6) puts those passes on every OS in
+the post-merge run, the release must keep `release-test-plan.sh`'s condition that the latest
+nightly's leg on that OS passed (S5.3). A stamp commit whose parent already passed macOS runs
+Linux only and its record is `neutral` (`parent`), never `success`: the consumer reads the
+parent's record (the stamp-class rule above).
+
 The `v*` tag ruleset (§10 Q7) and the allowlist of workflows that may dispatch a release complete
 the picture.
 

@@ -15,7 +15,7 @@ use std::path::PathBuf;
 const CLAUSE: &str = "!contains(fromJSON(needs.changes.outputs.queue_passed), '";
 
 /// Jobs gated on `changes` that deliberately carry no clause, and why.
-const EXEMPT: [(&str, &str); 10] = [
+const EXEMPT: [(&str, &str); 11] = [
     // Matrix jobs: their legs are dropped from `test_os` instead.
     ("test", "legs dropped from test_os"),
     ("test-os", "legs dropped from test_os"),
@@ -31,6 +31,12 @@ const EXEMPT: [(&str, &str); 10] = [
     ("apple-cross-build", "rare trigger"),
     // Runs on the nightly only: never in the queue, never on a push.
     ("coverage", "nightly only"),
+    // Records the push run's own result; it must run on every push, and it reads
+    // `queue_passed` to say which legs the queue covered (S3.1, `suite-record.sh`).
+    (
+        "suite-record",
+        "records the push run; reads queue_passed itself",
+    ),
     // The complement of `test`'s gate: `all` is true on every push, so it
     // never runs on `main` at all.
     ("drift", "never runs on push"),
