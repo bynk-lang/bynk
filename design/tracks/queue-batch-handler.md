@@ -315,7 +315,7 @@ It yields a **`BatchOutcome`**, the *settled* verdict by position in the submitt
 type BatchOutcome = {
   acked: List[Int],        // positions in the list given to q.batch
   retried: List[Int],
-  undecodable: List[Int],  // #3878: left out of the handler's list
+  skipped: List[Int],      // #3878 and refusals: left out of the handler's list
 }
 ```
 
@@ -336,7 +336,7 @@ case "one bad row is retried and the rest saved" {
 - **`unit` and `integration`.** The test host builds the `Queued` list from the messages (JSON round
   trip, as `unit` does for `q.message`), mints handles, calls the handler once, and maps the returned
   `retry` back to positions. A handler that faults yields `retried` for every position the handler was given, as the entry
-  would; positions settled before it (undecodable or refused) keep their own list. No wire, no entry.
+  would; positions settled before it (undecodable or refused) keep their `skipped` entry. No wire, no entry.
 - **`system`.** The address calls the Worker's real `queue` entry with a **batch double**: N message
   doubles recording `ack()`/`retry()`, plus `ackAll`/`retryAll` recorders
   (`bynk-emit/runtime/src/testing/jobs.ts` and `bindings.ts` hold the message double today). The
@@ -357,7 +357,7 @@ case "one bad row is retried and the rest saved" {
   service, an HTTP service, or an agent); `Queued`, `BatchResult` and `Handle` in a `consumes
   bynk.cloudflare { … }` list; fields after `.` on an element; `retry:` inside a `BatchResult { … }`
   literal; `batch` versus `message` after `q.` by the consumer's handler kind; `acked`, `retried` and
-  `undecodable` after `r.` on a `BatchOutcome`.
+  `skipped` after `r.` on a `BatchOutcome`.
 - **Semantic tokens.** `batch` after `on` highlights as the handler keyword `message` does. It is
   contextual, so the token is lexical, like the `delivery` keyword
   (`bynk-ide/src/queue_delivery.rs`).
@@ -409,9 +409,9 @@ ADR number at merge, per ADR 0206 and `design/pending/README.md`).
 | 2 | Checker: handler shape, one consumer, protocol refusal, `Handle` containment | `validate_batch_handler` enforces §3.3; `on batch` on a `from Events` service is `bynk.queue.batch_on_event_subscriber` and on any other protocol `bynk.queue.batch_not_queue`; mixing `on batch` and `on message` for one queue is `bynk.queue.duplicate_consumer`; a `Handle` in a store field, payload, `on call` signature or `Queue.send*` is `bynk.queue.handle_escapes`; a `by` sum on `on batch` is refused (§3.5); a negative fixture per code, each with an `explain` example. |
 | 3 | Emitter: the batch route in the `queue` entry, group members and `compose` | A `from queue` service with `on batch` generates the §5 entry for single-context and worker-group output: per-message admission and decode first, one handler call over the list, per-message `ack()`/`retry()` from `retry`, `retryAll()` and a fault report on a throw or an invalid handle, no call on an empty list, `ackAll()` only when nothing is retried and the consumer is unsigned; positive golden fixtures for each, and `queue_route.test.ts` covers `__bynkBatchRetries` including a foreign and a repeated handle. |
 | 4 | Test address at `unit` and `integration`: `q.batch` and `BatchOutcome` | `q.batch(ms)` and `q.batch(ms, deliveries)` type-check, yield a `BatchOutcome` by position, and `bynk.test.queue_address_mismatch` refuses the wrong address on either consumer kind; a behavioural fixture shows `acked`, `retried` and a faulting handler reading as all retried. |
-| 5 | Test address at `system`: the batch double | `q.batch` at `system` drives the generated `queue` entry through a batch double with `ackAll`/`retryAll` recorders and reads the settled outcome under Cloudflare's precedence; a behavioural fixture (`expected_run.txt`) shows a partial retry, an undecodable body in `undecodable`, an all-acked batch (via `ackAll`) and a fault; a signed consumer's `q.batch(...) by A` works. |
+| 5 | Test address at `system`: the batch double | `q.batch` at `system` drives the generated `queue` entry through a batch double with `ackAll`/`retryAll` recorders and reads the settled outcome under Cloudflare's precedence; a behavioural fixture (`expected_run.txt`) shows a partial retry, an undecodable body in `skipped`, an all-acked batch (via `ackAll`) and a fault; a signed consumer's `q.batch(...) by A` works. |
 | 6 | Editor: hover, completion, semantic tokens, signature help | The four surfaces of §7 each have a test that fails without them, and the ADR 0156 coverage test includes `HandlerKind::Batch`. |
-| 7 | Docs close-out: guide, spec, book and the final version-history entry | The delta of §9 is complete; `guides/entry-points/queue.md` has a "Process a batch" recipe whose code compiles in the docs build; the roadmap row moves to done; every doc statement of "batch of 1 to `batchSize`" and "acknowledge all by default" matches a fixture. |
+| 7 | Docs close-out: guide, spec and book | The delta of §9 is complete; `guides/entry-points/queue.md` has a "Process a batch" recipe whose code compiles in the docs build; the roadmap row moves to done; every doc statement of "batch of 1 to `batchSize`" and "acknowledge all by default" matches a fixture. |
 
 Order: 0, then 1, then 2; 3, 4 and 6 can proceed in parallel once 2 lands; 5 needs 3 and 4; 7 closes.
 Slices 1 and 2 are additive and unreachable from a program without `on batch`; slice 3 is the first
