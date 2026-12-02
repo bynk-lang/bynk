@@ -1,11 +1,6 @@
----
-level: patch
-changelog: The Dev Container feature now installs the same exact Wrangler (4.169.1) as the CLI, so a container's `bynk dev` and the tests run one tested version (the feature publishes as 1.1.2 with the next release)
----
+# 1197 — The Dev Container feature's Wrangler is held to the one pin
 
-## ADR: the-dev-container-feature-installs-the-cli-s-wrangler
-title: The Dev Container feature's Wrangler is held to the one pin
-summary: `install.sh`, the feature's description and the install page are copied from `wrangler/package.json` by the pin guard and bless, like the CLI, the workflows and the goldens
+- **Status:** Accepted (v0.884.6)
 
 **Context.** The CLI, `bynk dev`, the tests and CI run one exact Wrangler (#4798). The Dev Container feature kept its own exact pin, `wrangler@4.162.0`, edited by hand, so a container could run a different Wrangler from the one the release was tested on, and a bump had one more place to forget.
 

@@ -1,11 +1,6 @@
----
-level: patch
-changelog: The typed-HTML fuzz and differential oracle no longer takes a marker string already in a template for the placeholder it filled in, which the first scheduled fuzz run read as a context disagreement (#4809)
----
+# 1198 — The HTML differential oracle chooses its marker strings from ones the input does not contain
 
-## ADR: oracle-fresh-markers
-title: The HTML differential oracle chooses its marker strings from ones the input does not contain
-summary: A literal that equals a marker made the oracle find it as the placeholder; the tokeniser was right
+- **Status:** Accepted (v0.884.7)
 
 **Context.** The differential oracle (`bynk-check/tests/support/html_oracle.rs`, used by the `html_template_differential` tests and the `template` fuzz target) fills each placeholder with a marker string, parses the result with html5ever and requires the marker to be where the tokeniser said the placeholder is. A template that already holds a marker as its own text puts it in the tree twice. The first scheduled fuzz run after #4760 found `<scripp type="applicazqmark0q/json">\(a\(b)/script>`: the literal `type` held `zqmark0q`, the marker for placeholder 0, so the oracle found it in an attribute and in the element text, and blamed the tokeniser, which was right (the placeholder is element text of the unknown element `<scripp>`).
 
