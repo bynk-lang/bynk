@@ -15,6 +15,7 @@ use bynk_check::html_template::{
 };
 use html5ever::tendril::TendrilSink;
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
+use std::collections::HashMap;
 
 /// What the text is: a template file, or the body of an `html"…"` fragment, which must also end
 /// in element text (§5.3).
@@ -530,6 +531,41 @@ struct BlockedCounts {
     js_urls: usize,
 }
 
+/// The HTML formatting elements: the ones a tree builder clones, attributes and all, when it runs the
+/// adoption agency algorithm or reconstructs the active formatting elements (`<a style=""><form><a>`
+/// holds a second `<a style="">`). A clone is the same construct as its source, blocked exactly as it
+/// is, so the property counts it once (#4873).
+const FORMATTING: &[&str] = &[
+    "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u",
+];
+
+/// What identifies a formatting element for telling a clone from its source: its name and its
+/// attribute names, in any order (not the values, which the tokeniser keeps undecoded and the tree
+/// builder decodes). `None` for any other element, which is never a clone.
+fn clone_key<'a>(name: &str, attrs: impl Iterator<Item = &'a str>) -> Option<String> {
+    if !FORMATTING.contains(&name) {
+        return None;
+    }
+    let mut names: Vec<&str> = attrs.collect();
+    names.sort_unstable();
+    Some(format!("{name} {}", names.join(" ")))
+}
+
+/// How many source start tags hold each formatting key. A clone only ever adds copies of a source tag,
+/// so the tree holds at least this many of a key and the surplus is the clones; counting no more than
+/// this many of a key removes exactly the clones, and two identical source tags both still count.
+fn source_caps(analysis: &TemplateAnalysis) -> HashMap<String, usize> {
+    let mut caps = HashMap::new();
+    for token in &analysis.analysis.tokens {
+        if let bynk_check::html_template::tokeniser::Token::StartTag { name, attrs, .. } = token
+            && let Some(key) = clone_key(name, attrs.iter().map(|(n, _)| n.as_str()))
+        {
+            *caps.entry(key).or_insert(0) += 1;
+        }
+    }
+    caps
+}
+
 /// Whether `value`, resolved as the URL standard resolves it on a page at `base`, is a URL that
 /// `'self'` does not match (a different scheme, host or port), and whether it is a `javascript:` URL.
 /// A value that is no URL is neither: a browser loads nothing from it.
@@ -631,7 +667,12 @@ fn count_loads(
     }
 }
 
-fn count_blocked(handle: &Handle, out: &mut BlockedCounts) {
+fn count_blocked(
+    handle: &Handle,
+    out: &mut BlockedCounts,
+    caps: &HashMap<String, usize>,
+    used: &mut HashMap<String, usize>,
+) {
     if let NodeData::Element {
         name,
         attrs,
@@ -647,6 +688,23 @@ fn count_blocked(handle: &Handle, out: &mut BlockedCounts) {
             .map(|a| (a.name.local.to_string(), a.value.to_string()))
             .collect();
         let has = |n: &str| attrs.iter().any(|(a, _)| a == n);
+        // A formatting element beyond the source tags that hold its key is a clone: counted with its
+        // source, not again.
+        let clone = clone_key(&local, attrs.iter().map(|(n, _)| n.as_str())).is_some_and(|key| {
+            let cap = caps.get(&key).copied().unwrap_or(0);
+            let n = used.entry(key).or_insert(0);
+            *n += 1;
+            *n > cap
+        });
+        if clone {
+            if let Some(t) = template_contents.borrow().as_ref() {
+                count_blocked(t, out, caps, used);
+            }
+            for c in handle.children.borrow().iter() {
+                count_blocked(c, out, caps, used);
+            }
+            return;
+        }
         for (a, _) in &attrs {
             if a == "style" {
                 out.style += 1;
@@ -670,12 +728,47 @@ fn count_blocked(handle: &Handle, out: &mut BlockedCounts) {
         let svg = name.ns == html5ever::ns!(svg);
         count_loads(&local, html, svg, &attrs, out);
         if let Some(t) = template_contents.borrow().as_ref() {
-            count_blocked(t, out);
+            count_blocked(t, out, caps, used);
         }
     }
     for c in handle.children.borrow().iter() {
-        count_blocked(c, out);
+        count_blocked(c, out, caps, used);
     }
+}
+
+/// What the compiler's listing counts, by kind: every listed construct, once each.
+fn listed_counts(found: &[bynk_check::html_template::Blocked]) -> BlockedCounts {
+    let mut c = BlockedCounts::default();
+    for b in found {
+        match b.kind {
+            BlockedKind::StyleAttribute => c.style += 1,
+            BlockedKind::EventHandler(_) => c.handlers += 1,
+            BlockedKind::BaseHref => c.base += 1,
+            BlockedKind::Plugin(_) => c.plugins += 1,
+            BlockedKind::SpeculationRules => c.rules += 1,
+            BlockedKind::CrossOriginScript(_) => c.script_loads += 1,
+            BlockedKind::CrossOriginStylesheet(_) => c.style_loads += 1,
+            BlockedKind::JavascriptUrl(_) => c.js_urls += 1,
+        }
+    }
+    c
+}
+
+/// How many `style` attributes the browser's tree holds, clones included: what a count that did not
+/// collapse them would see (#4873).
+pub fn browser_style_attributes(html: &str) -> usize {
+    fn walk(h: &Handle) -> usize {
+        let own = match &h.data {
+            NodeData::Element { attrs, .. } => attrs
+                .borrow()
+                .iter()
+                .filter(|a| &*a.name.local == "style")
+                .count(),
+            _ => 0,
+        };
+        own + h.children.borrow().iter().map(walk).sum::<usize>()
+    }
+    walk(&parse(html).document)
 }
 
 /// The constructs the compiler lists as blocked by a computed policy cover the ones the browser finds
@@ -688,21 +781,14 @@ pub fn blocked_agrees(
 ) -> Result<(), String> {
     let mut found = blocked_constructs(&analysis.analysis);
     tamper(&mut found);
-    let mut got = BlockedCounts::default();
-    for b in &found {
-        match b.kind {
-            BlockedKind::StyleAttribute => got.style += 1,
-            BlockedKind::EventHandler(_) => got.handlers += 1,
-            BlockedKind::BaseHref => got.base += 1,
-            BlockedKind::Plugin(_) => got.plugins += 1,
-            BlockedKind::SpeculationRules => got.rules += 1,
-            BlockedKind::CrossOriginScript(_) => got.script_loads += 1,
-            BlockedKind::CrossOriginStylesheet(_) => got.style_loads += 1,
-            BlockedKind::JavascriptUrl(_) => got.js_urls += 1,
-        }
-    }
+    let got = listed_counts(&found);
     let mut want = BlockedCounts::default();
-    count_blocked(&parse(html).document, &mut want);
+    count_blocked(
+        &parse(html).document,
+        &mut want,
+        &source_caps(analysis),
+        &mut HashMap::new(),
+    );
     // Nothing the browser finds may be missing from the listing. The listing may hold more: the tree
     // builder drops an element that is not allowed where it is (a `<tr style>` in the body), and the
     // listing, read from the tokens, still names it, which does no harm to a reader.

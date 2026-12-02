@@ -842,3 +842,93 @@ fn a_template_holding_the_oracles_own_marker_text_is_judged_by_its_placeholders(
         );
     }
 }
+
+/// #4873: the tree builder clones a formatting element, attributes and all, when it runs the adoption
+/// agency algorithm or reconstructs the active formatting elements. The clone is the same construct
+/// as its source and a computed policy blocks it as it blocks the source, so the property counts it
+/// once. The first scheduled differential failure on `main` was `<a style=""><form><a>`: the browser's
+/// tree holds two `style` attributes, the compiler lists one, and the lists are not wrong.
+#[test]
+fn a_cloned_formatting_element_is_the_same_construct_as_its_source() {
+    let page = "<a style=\"\"><form><a>";
+    // The cause, pinned: the browser holds a second `style`, and the compiler lists the one written.
+    assert_eq!(html_oracle::browser_style_attributes(page), 2);
+    let listed = bynk_check::html_template::blocked_constructs(
+        &bynk_check::html_template::analyse_template(page).analysis,
+    );
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    // And the property holds for it, in a template and in a fragment.
+    assert_eq!(html_oracle::check(page), Ok(true));
+    assert_eq!(html_oracle::check_fragment(page), Ok(true));
+}
+
+/// Every formatting element, in the shapes that clone one, for each construct a policy blocks that a
+/// formatting element can carry: the property holds, so no clone is read as a missing construct.
+#[test]
+fn every_formatting_element_clones_without_failing_the_property() {
+    const FORMATTING: [&str; 14] = [
+        "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt",
+        "u",
+    ];
+    // The adoption agency (a misnested end tag), reconstructing in a new block, and the `<a>` start
+    // tag that closes the active `<a>`.
+    let shapes = [
+        "<X A><form><X>",
+        "<p><X A></p><p>t</p>",
+        "<X A><p>t</X>u</p>",
+        "<X A><div><div><span>t</X>",
+        "<X A><table><X>",
+        "<X A><li><X>t",
+        "<p><X A><div>t</X>u</div>",
+    ];
+    for name in FORMATTING {
+        let mut attrs = vec!["style=\"\"", "onclick=\"x\"", "style=\"a\" onfocus=\"y\""];
+        if name == "a" {
+            attrs.push("href=\"javascript:x\"");
+        }
+        for shape in shapes {
+            for attr in &attrs {
+                let page = shape
+                    .replace("<X A>", &format!("<{name} {attr}>"))
+                    .replace("<X>", &format!("<{name}>"));
+                assert!(
+                    html_oracle::check(&page).is_ok(),
+                    "{page}: {:?}",
+                    html_oracle::check(&page)
+                );
+                assert!(
+                    html_oracle::check_fragment(&page).is_ok(),
+                    "{page}: {:?}",
+                    html_oracle::check_fragment(&page)
+                );
+            }
+        }
+    }
+}
+
+/// Two different formatting elements are two constructs, clones or not: collapsing a clone must not
+/// hide a distinct one.
+#[test]
+fn distinct_formatting_constructs_are_not_collapsed() {
+    use bynk_check::html_template::analyse_template;
+    // Two source tags, a clone of the first between them: the browser holds three, the compiler lists
+    // two, and dropping either listed construct must fail the property.
+    let distinct = "<a style=\"a\"><form><a style=\"b\">";
+    // Two identical source tags are two constructs, not one clone of the other.
+    let twin = "<b style=\"\">1</b><b style=\"\">2</b>";
+    for page in [distinct, twin, "<a style=\"\"><form><a>"] {
+        assert_eq!(html_oracle::check(page), Ok(true), "{page}");
+        let analysis = analyse_template(page);
+        let err = html_oracle::blocked_agrees(&analysis, page, &|found| found.clear())
+            .expect_err("an empty listing does not cover the page");
+        assert!(err.contains("the compiler lists"), "{err}");
+    }
+    for page in [distinct, twin] {
+        let analysis = analyse_template(page);
+        let err = html_oracle::blocked_agrees(&analysis, page, &|found| {
+            found.pop();
+        })
+        .expect_err("dropping one of two source constructs does not cover the page");
+        assert!(err.contains("the compiler lists"), "{err}");
+    }
+}
