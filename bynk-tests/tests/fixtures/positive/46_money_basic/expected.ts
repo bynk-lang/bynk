@@ -28,5 +28,12 @@ export const Money = {
 };
 
 export function build(minorUnits: number, cur: CurrencyCode): Money {
-  return { minorUnits: minorUnits, currency: cur };
+  return (() => {
+    const __p = { minorUnits: minorUnits, currency: cur };
+    const __f_minorUnits = __p.minorUnits;
+    if (!(__f_minorUnits >= 0)) {
+      throw globalThis.Object.assign(new globalThis.Error("bynk: record Money: field `minorUnits` must be non-negative"), { kind: "RefinementViolation", path: ".minorUnits", violation: { field: "minorUnits", message: "must be non-negative", rule: { tag: "NonNegative" }, value: __f_minorUnits } });
+    }
+    return __p;
+  })();
 }

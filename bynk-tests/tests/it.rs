@@ -547,6 +547,8 @@ mod system {
     mod queue_delivery_workerd;
     #[path = "queue_undecodable_workerd.rs"]
     mod queue_undecodable_workerd;
+    #[path = "record_bounds_behaviour.rs"]
+    mod record_bounds_behaviour;
     #[path = "recovery_never_emits.rs"]
     mod recovery_never_emits;
     #[path = "recursive_boundary_behaviour.rs"]

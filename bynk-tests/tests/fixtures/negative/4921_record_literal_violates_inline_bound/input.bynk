@@ -1,0 +1,9 @@
+commons demo {
+  type Line = { qty: Int where Positive, note: String }
+
+  // #4921: a literal written into a field with an inline refinement is checked where the record
+  // is built. `0` is not `Positive`, so this is a compile error, as it is for a refined type.
+  fn bad() -> Line {
+    Line { qty: 0, note: "n" }
+  }
+}

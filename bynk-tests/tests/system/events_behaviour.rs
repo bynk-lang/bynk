@@ -224,7 +224,7 @@ console.log("ALL OK");
 /// Compile `sources` (`(file under commerce/, text)`) to a bundle, type-check it and run `driver`
 /// under node. `None` when no toolchain is available (a loud skip, or a failure under
 /// `BYNK_REQUIRE_TSC`); otherwise node's combined output, after asserting that it printed `ALL OK`.
-fn run_bundle(
+pub(super) fn run_bundle(
     label: &str,
     sources: &[(&str, &str)],
     driver: &str,
@@ -454,7 +454,7 @@ service place {
 service placeTwo {
   on call() -> Effect[()] by Caller given Events {
     do Events.emit[Placed](Placed { id: "pair-first", qty: 1, note: "abc" })
-    Events.emit[Placed](Placed { id: "pair-second", qty: 0, note: "abc" })
+    Events.emit[Placed](Placed { id: "pair-second", qty: 1 - 1, note: "abc" })
   }
 }
 
@@ -477,25 +477,25 @@ service quoteOk {
 
 service quoteBadP {
   on call() -> Effect[()] by Caller given Events {
-    Events.emit[Quoted](Quoted { p: 0, price: 1.00d, code: "AB1", sku: "abcd" })
+    Events.emit[Quoted](Quoted { p: 1 - 1, price: 1.00d, code: "AB1", sku: "abcd" })
   }
 }
 
 service quoteBadPrice {
   on call() -> Effect[()] by Caller given Events {
-    Events.emit[Quoted](Quoted { p: 1, price: -1.00d, code: "AB1", sku: "abcd" })
+    Events.emit[Quoted](Quoted { p: 1, price: 0.00d - 1.00d, code: "AB1", sku: "abcd" })
   }
 }
 
 service quoteBadCode {
   on call() -> Effect[()] by Caller given Events {
-    Events.emit[Quoted](Quoted { p: 1, price: 1.00d, code: "ab1", sku: "abcd" })
+    Events.emit[Quoted](Quoted { p: 1, price: 1.00d, code: "\("ab")1", sku: "abcd" })
   }
 }
 
 service quoteBadSku {
-  on call() -> Effect[()] by Caller given Events {
-    Events.emit[Quoted](Quoted { p: 1, price: 1.00d, code: "AB1", sku: "abcde" })
+  on call(sku: Sku) -> Effect[()] by Caller given Events {
+    Events.emit[Quoted](Quoted { p: 1, price: 1.00d, code: "AB1", sku: sku })
   }
 }
 "#;
@@ -563,9 +563,9 @@ assert(pair !== null, "the second, out-of-bound emission must fault the handler"
 assert(pair.violation.field === "qty", "the pair's fault names the field");
 
 // The edge cases: each bad emission is refused with the right field and rule; the good one passes.
-async function quote(name: string): Promise<any> {
+async function quote(name: string, ...args: any[]): Promise<any> {
   try {
-    await app.order[name]();
+    await app.order[name](...args);
   } catch (e) {
     return e;
   }
@@ -580,7 +580,7 @@ assert(typeof badPrice.violation.value === "string", "a Decimal violation report
 const badCode: any = await quote("quoteBadCode");
 assert(badCode !== null && badCode.violation.field === "code", "a Matches miss is refused");
 assert(badCode.message.includes("must match /[A-Z]+\\d/"), "the message is escaped once: " + badCode.message);
-const badSku: any = await quote("quoteBadSku");
+const badSku: any = await quote("quoteBadSku", "abcde");
 assert(badSku !== null && badSku.violation.field === "sku", "an inline bound on a named refined type is checked");
 
 console.log("ALL OK");

@@ -2912,6 +2912,12 @@ faults the emitting handler with a `RefinementViolation` (the decode's own kind,
 naming the field, the rule and the value), so it emits nothing. A field of a named refined type is valid by construction and is
 not re-checked, and a bound on a collection field is not enforced here (#3806).
 
+A record's own inline field refinements hold wherever it is built (#4921). A literal written
+into such a field MUST satisfy the refinement (`bynk.refine.literal_violates`); a value that
+is not a literal is checked as the record is built, and a violation faults the handler with a
+`RefinementViolation` whose path is the decode's (`.field`, relative to the record). A record
+spread checks only the fields it overrides.
+
 **Subscription.** A `from Events(E)` service
 ([§4.4.7b](/reference/spec/syntactic-grammar/#447b-events-subscriptions-v0238)) MUST name an
 event declared in its own context or a consumed one
