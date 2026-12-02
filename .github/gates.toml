@@ -95,7 +95,7 @@ cadence = "daily"
 blocking = false
 alerts = "ci-health"
 workflow = ".github/workflows/audit.yml"
-jobs = ["audit", "report"]
+jobs = ["audit"]
 
 # The dead-man's switch for the schedules that remain (S0.3; D9, D10): runs on events, not on a cron.
 [gate."due"]
@@ -105,6 +105,15 @@ blocking = false
 alerts = "ci-health"
 workflow = ".github/workflows/due.yml"
 jobs = ["scan", "report-overdue", "report-recovered", "report-scan-failure", "dispatch", "report-dispatch-failure", "report-dispatch-recovered"]
+
+# Reports a periodic run that FAILS (and its recovery) to the CI-health issue (#4919): the other half of `due`.
+[gate."ci-health-runs"]
+owner = "accuser"
+cadence = "per-merge"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/ci-health-runs.yml"
+jobs = ["decide", "report", "report-self-failure", "report-self-recovered"]
 
 # Re-triggers a pull request whose event was dropped (runs every 30 minutes).
 [gate."ci-sweep"]
