@@ -8,6 +8,7 @@
 #   ci-metrics.sh audit               recompute the run-level figures of the 1 December audit; read-only
 #
 # Environment: GH_REPO (owner/name) always; GH_TOKEN for `gh`; for `publish` also GITHUB_SERVER_URL.
+# AUDIT_FROM / AUDIT_TO (dates) and AUDIT_ROWS (a file that caches the fetched rows) tune `audit`.
 # METRICS_BRANCH (default ci-metrics) and METRICS_REMOTE (a git URL, for tests) override the target.
 #
 # What a row holds. Run level: id, attempt, event, conclusion, branch, SHA, the three timestamps and
@@ -311,15 +312,23 @@ audit_window() {
 audit() {
   local d out
   out=$(mktemp)
-  d=$AUDIT_FROM
-  while [ "$(date -u -d "$d" +%s)" -le "$(date -u -d "$AUDIT_TO" +%s)" ]; do
-    audit_window "$d" "$d" >>"$out"
-    d=$(date -u -d "$d + 1 day" +%F)
-  done
+  if [ -n "${AUDIT_ROWS:-}" ] && [ -s "$AUDIT_ROWS" ]; then
+    # A previous run's fetched rows (the fetch takes minutes): compare again without it.
+    cp "$AUDIT_ROWS" "$out"
+  else
+    d=$AUDIT_FROM
+    while [ "$(date -u -d "$d" +%s)" -le "$(date -u -d "$AUDIT_TO" +%s)" ]; do
+      audit_window "$d" "$d" >>"$out"
+      d=$(date -u -d "$d + 1 day" +%F)
+    done
+    [ -z "${AUDIT_ROWS:-}" ] || cp "$out" "$AUDIT_ROWS"
+  fi
   echo "CI runs created $AUDIT_FROM to $AUDIT_TO: $(wc -l <"$out") (the audit counted 5,716)"
   jq -r -s --arg expected "$AUDIT_EXPECTED" '
-    def median: sort | if length == 0 then null else (length / 2 | floor) as $m
-      | (if length % 2 == 1 then .[$m] else (.[$m - 1] + .[$m]) / 2 end) end;
+    # The audit used the element at index floor(n / 2) of the sorted durations, so an even
+    # count takes the upper of the two middle values (it reads 28.2, not 25.5, for the eight failed
+    # scheduled runs).
+    def median: sort | if length == 0 then null else .[length / 2 | floor] end;
     (reduce ($expected | split("\n")[] | select(length > 0) | split(" ")) as $e ({};
        .[$e[0] + " " + $e[1]] = {runs: ($e[2] | tonumber), median: ($e[3] | tonumber)})) as $exp
     | ([.[] | select(.duration_s != null)] | group_by(.event + " " + .conclusion)
@@ -327,9 +336,9 @@ audit() {
               median: ((map(.duration_s) | median) / 60 * 10 | round / 10)})) as $got
     | (["event conclusion", "runs", "audit", "diff", "median_min", "audit", "diff"] | @tsv),
       ($exp | to_entries[] | .key as $k | .value as $v
-        | ($got[] | select(.key == $k)) as $g
-        | [$k, $g.runs, $v.runs, ($g.runs - $v.runs), $g.median, $v.median,
-           (($g.median - $v.median) * 10 | round / 10)] | @tsv)' "$out" \
+        | ($got | map(select(.key == $k))[0] // {runs: 0, median: null}) as $g
+        | [$k, $g.runs, $v.runs, ($g.runs - $v.runs), ($g.median // "-"), $v.median,
+           (if $g.median == null then "-" else (($g.median - $v.median) * 10 | round / 10) end)] | @tsv)' "$out" \
     | align
   rm -f "$out"
 }
