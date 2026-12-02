@@ -2299,12 +2299,13 @@ jobs:
       # EXEMPT is the honest record of what does not gate: `coverage` is
       # report-only by design (#520), `promote` only marks a draft ready (a
       # failed promotion must not block a merge), `ci-green` cannot need
-      # itself, and `nightly-report` needs `ci-green` (it reports the result).
+      # itself, `nightly-report` needs `ci-green` (it reports the result) and so does
+      # `suite-record` (it records it).
       - name: Every job is gated (or explicitly exempt)
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          EXEMPT="coverage promote ci-green nightly-report"
+          EXEMPT="coverage promote ci-green nightly-report suite-record"
           jobs="$(sed -n '/^jobs:$/,$p' .github/workflows/ci.yml \
                   | sed -n 's/^  \([a-z][a-z0-9-]*\):$/\1/p')"
           needed="$(printf '%s' "$NEEDS" | jq -r 'keys[]')"
@@ -2355,6 +2356,50 @@ jobs:
             exit 1
           fi
           echo "Stage $STAGE: the checks this stage requires have run."
+
+  # ---------------------------------------------------------------------------
+  # Suite record (S3.1, design/tracks/ci-cd-redesign.md D2). On the post-merge push run
+  # of `main` only, a check run named `Suite record (full)` says whether the full suite
+  # passed on this commit, derived from this run's own jobs by `scripts/ci/suite-record.sh`
+  # (green only if `CI green` and every leg passed, a leg the merge queue passed on this
+  # commit counting as passed; the summary lists which legs ran). A consumer trusts it only
+  # on the push run of `main` for that SHA, latest attempt, and re-derives "green" from the
+  # jobs rather than from the text. Not gating (see ci-green's EXEMPT): it reports `ci-green`.
+  # `checks: write` is held by this job alone.
+  # ---------------------------------------------------------------------------
+  suite-record:
+    name: Record the suite result
+    needs: [changes, test, test-os, test-system, node-floor, msrv, ci-green]
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create the Suite record (full) check run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          QUEUE_PASSED: ${{ needs.changes.outputs.queue_passed }}
+          TEST_LINUX: ${{ needs.changes.outputs.test_linux }}
+          TEST_OTHER: ${{ needs.changes.outputs.test_other }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          record="$(scripts/ci/suite-record.sh)"
+          echo "$record" | jq -r '.summary'
+          jq -n -c --argjson r "$record" --arg sha "$SHA" --arg url "$RUN_URL" \
+            --arg ext "${RUN_ID}/${RUN_ATTEMPT}" '{
+              name: "Suite record (full)", head_sha: $sha, status: "completed",
+              conclusion: $r.conclusion, external_id: $ext, details_url: $url,
+              output: {title: $r.title, summary: $r.summary}}' \
+            | gh api -X POST "repos/${GITHUB_REPOSITORY}/check-runs" --input - --jq '.html_url'
 
   # ---------------------------------------------------------------------------
   # Nightly failure report. The nightly is the only stage that runs the full
