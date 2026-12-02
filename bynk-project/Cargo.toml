@@ -31,3 +31,6 @@ schemars = { workspace = true, optional = true }
 
 [features]
 schema = ["dep:schemars"]
+# #2413 (Decision E): a build that may point the first-party pin at a local
+# registry. Never enabled in a release build; release.yml asserts it.
+test-first-party = []

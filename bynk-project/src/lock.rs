@@ -27,6 +27,36 @@ pub const FIRST_PARTY_REGISTRY: &str = "bynk";
 /// (`bynk.registry.unavailable`).
 pub const FIRST_PARTY: Option<(&str, &str)> = None;
 
+/// The environment variable a `test-first-party` build reads its first-party
+/// pin from: `<index URL> <ed25519:key>`, separated by one space.
+///
+/// It exists **only** in a build with the `test-first-party` feature (or this
+/// crate's own unit tests). A release build compiles it out, so no shipped
+/// binary reads it, and `release.yml` asserts that the feature is off
+/// (Decision E of #2413).
+#[cfg(any(test, feature = "test-first-party"))]
+pub const TEST_FIRST_PARTY_VAR: &str = "BYNK_TEST_FIRST_PARTY";
+
+/// The first-party registry's `(index URL, pinned key)`: the one place the pin
+/// is resolved. Production reads [`FIRST_PARTY`]. Only a build with the
+/// `test-first-party` feature may point it at a local registry, so an
+/// integration test can serve the first-party route without the network.
+///
+/// A malformed override resolves to `None` (the registry is unavailable): the
+/// seam fails closed, never open.
+pub fn first_party() -> Option<(String, String)> {
+    #[cfg(any(test, feature = "test-first-party"))]
+    if let Ok(value) = std::env::var(TEST_FIRST_PARTY_VAR) {
+        return match value.split_once(' ') {
+            Some((index, key)) if !index.is_empty() && !key.is_empty() => {
+                Some((index.to_string(), key.to_string()))
+            }
+            _ => None,
+        };
+    }
+    FIRST_PARTY.map(|(index, key)| (index.to_string(), key.to_string()))
+}
+
 /// The lock's file name, beside `bynk.toml` (or the workspace root's).
 pub const LOCK_FILE: &str = "bynk.lock";
 

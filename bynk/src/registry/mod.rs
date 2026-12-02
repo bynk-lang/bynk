@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bynk_project::RegistryConfig;
-use bynk_project::lock::{FIRST_PARTY, FIRST_PARTY_REGISTRY, Lock, LockedRegistry, store_dir};
+use bynk_project::lock::{FIRST_PARTY_REGISTRY, Lock, LockedRegistry, first_party, store_dir};
 
 use crate::fetch::{FetchError, fail};
 use protocol::{Config, ConfigTrust, IndexLine, fingerprint, verify};
@@ -119,7 +119,7 @@ impl Client {
         }
         // The first-party registry isn't live until its key ships: nothing —
         // not even a mirror of it — may be trusted for it on first use.
-        if name == FIRST_PARTY_REGISTRY && FIRST_PARTY.is_none() {
+        if name == FIRST_PARTY_REGISTRY && first_party().is_none() {
             return Err(fail(
                 UNAVAILABLE,
                 "the first-party registry isn't live yet: add a `[registries.<name>]` whose `organisations` lists the organisation",
@@ -131,7 +131,14 @@ impl Client {
             .iter()
             .find(|c| c.mirror_of.as_deref() == Some(name))
             .cloned();
-        let own = self.configs.iter().find(|c| c.name == name).cloned();
+        // The name `bynk` is the pinned first-party registry and nothing a
+        // project configures: a `[registries]` entry under it (the manifest
+        // reserves the name; this is the second line) is never read.
+        let own = if name == FIRST_PARTY_REGISTRY {
+            None
+        } else {
+            self.configs.iter().find(|c| c.name == name).cloned()
+        };
         let (index, pinned, reader) = match (&mirror, &own) {
             (Some(m), _) => (
                 m.index.clone(),
@@ -141,8 +148,8 @@ impl Client {
                 m.name.clone(),
             ),
             (None, Some(o)) => (o.index.clone(), o.key.clone(), o.name.clone()),
-            (None, None) if name == FIRST_PARTY_REGISTRY => match FIRST_PARTY {
-                Some((index, key)) => (index.to_string(), Some(key.to_string()), name.to_string()),
+            (None, None) if name == FIRST_PARTY_REGISTRY => match first_party() {
+                Some((index, key)) => (index, Some(key), name.to_string()),
                 None => {
                     return Err(fail(
                         UNAVAILABLE,
@@ -171,6 +178,30 @@ impl Client {
         })?;
         let config = Config::parse(&bytes)
             .map_err(|e| fail(UNAVAILABLE, format!("registry `{reader}`: {e}")))?;
+        // R6.2 (#2413): the id `bynk` belongs to the pinned first-party
+        // registry alone. A registry opened under any other name that serves
+        // it — configured directly, or a mirror read under its own name — is
+        // refused, because the first-use notice would otherwise read as the
+        // first-party registry's. And the first-party `config.json` must say
+        // `bynk`, so the pin covers the id as well as the key. Both run before
+        // the lock or a notice is consulted.
+        if name != FIRST_PARTY_REGISTRY && config.id == FIRST_PARTY_REGISTRY {
+            return Err(fail(
+                KEY_MISMATCH,
+                format!(
+                    "registry `{name}`'s `config.json` claims the id `{FIRST_PARTY_REGISTRY}`, which only the first-party registry may use"
+                ),
+            ));
+        }
+        if name == FIRST_PARTY_REGISTRY && config.id != FIRST_PARTY_REGISTRY {
+            return Err(fail(
+                KEY_MISMATCH,
+                format!(
+                    "the first-party registry's `config.json` (read from `{reader}`) says its id is `{}`, not `{FIRST_PARTY_REGISTRY}`",
+                    config.id
+                ),
+            ));
+        }
         let locked = self.locked.iter().find(|r| r.name == name).cloned();
         // The origin's id: the lock's record, else (first use) what it says.
         let id = match &locked {
@@ -569,9 +600,9 @@ fn scheme(url: &str) -> Option<String> {
 /// The first-party registry's pinned key, once live.
 fn first_party_key(name: &str) -> Option<String> {
     (name == FIRST_PARTY_REGISTRY)
-        .then_some(FIRST_PARTY)
+        .then(first_party)
         .flatten()
-        .map(|(_, key)| key.to_string())
+        .map(|(_, key)| key)
 }
 
 /// R3.2 (#2383, E): where a publish token was found. It names the place,

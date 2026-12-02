@@ -441,7 +441,7 @@ pub fn resolve_graph(
                     .filter(|d| d.is_dir());
                 let Some(store) = store else {
                     if routed == crate::lock::FIRST_PARTY_REGISTRY
-                        && crate::lock::FIRST_PARTY.is_none()
+                        && crate::lock::first_party().is_none()
                     {
                         problems.push(GraphProblem::new(
                             UNAVAILABLE,
