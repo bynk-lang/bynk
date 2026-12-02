@@ -113,7 +113,7 @@ cadence = "per-merge"
 blocking = false
 alerts = "ci-health"
 workflow = ".github/workflows/ci-health-runs.yml"
-jobs = ["decide", "report"]
+jobs = ["decide", "report", "report-self-failure", "report-self-recovered"]
 
 # Re-triggers a pull request whose event was dropped (runs every 30 minutes).
 [gate."ci-sweep"]

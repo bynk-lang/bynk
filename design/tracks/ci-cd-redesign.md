@@ -590,7 +590,7 @@ the release dispatch reads. It runs on every push to `main` and on pull request 
 cron remains (CodeQL, Scorecard), the same check is the alert. The check is itself event-driven, so
 a silent scheduler cannot silence it; a repository with no events has nothing to protect.
 
-*A failing run is reported too (#4919).* The check above alerts when a scheduled workflow goes missing; a workflow
+*A failing run is reported too (#4919).* The check above alerts when a scheduled workflow goes missing; a workflow The reporter reports its own failure too (`report-self-failure`, tag "Reporter failed (ci-health-runs)"), and a later clean run clears only that tag.
 that runs every day and fails every day (the typed-HTML fuzz target, #4914) is the other half. `ci-health-runs.yml`
 is triggered by the completion of each periodic workflow (the daily and weekly gates that are the only gate of their
 workflow, so not `ci.yml`), maps the run to its gate and reports `failure`, `timed_out` and `startup_failure` to the

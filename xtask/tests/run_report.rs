@@ -297,21 +297,37 @@ fn code() -> String {
 }
 
 #[test]
-fn the_workflow_holds_no_permissions_of_its_own_and_only_the_sink_call_writes() {
+fn the_workflow_holds_no_permissions_of_its_own_and_only_calls_of_the_sink_write() {
     let t = code();
     assert!(
         t.contains("\npermissions: {}\n"),
         "workflow-level permissions must be empty"
     );
-    let writes: Vec<&str> = t.lines().filter(|l| l.contains(": write")).collect();
-    assert_eq!(writes.len(), 1, "{writes:?}");
-    assert_eq!(writes[0].trim(), "issues: write");
-    // The one write sits in the `report` job (the call of the sink), not in `decide`.
-    let after_report = t.split("\n  report:\n").nth(1).expect("a report job");
-    assert!(
-        after_report.contains("issues: write")
-            && after_report.contains("uses: ./.github/workflows/ci-health.yml")
-    );
+    // Three jobs call the sink (a run's report and the reporter's own failure and recovery); each holds
+    // `issues: write` and `contents: read` and nothing more. `decide` never writes.
+    let mut jobs: Vec<String> = Vec::new();
+    for line in t.lines() {
+        let top =
+            line.starts_with("  ") && !line.starts_with("   ") && line.trim_end().ends_with(':');
+        if top {
+            jobs.push(String::new());
+        }
+        if let Some(j) = jobs.last_mut() {
+            j.push_str(line);
+            j.push('\n');
+        }
+    }
+    let writers: Vec<&String> = jobs.iter().filter(|j| j.contains(": write")).collect();
+    assert_eq!(writers.len(), 3, "{writers:?}");
+    for w in &writers {
+        assert!(w.contains("uses: ./.github/workflows/ci-health.yml"), "{w}");
+        assert_eq!(w.matches(": write").count(), 1, "{w}");
+        assert!(w.contains("contents: read"), "{w}");
+        assert!(
+            !w.contains("pull-requests") && !w.contains("actions:"),
+            "{w}"
+        );
+    }
     let decide = t
         .split("\n  decide:\n")
         .nth(1)
@@ -323,6 +339,53 @@ fn the_workflow_holds_no_permissions_of_its_own_and_only_the_sink_call_writes() 
         !decide.contains(": write"),
         "decide must not write:\n{decide}"
     );
+}
+
+#[test]
+fn the_reporter_reports_its_own_failure_and_recovery_with_its_own_tag() {
+    let t = code();
+    let failure = t
+        .split("\n  report-self-failure:\n")
+        .nth(1)
+        .expect("a self-failure job");
+    let failure = failure
+        .split("\n  report-self-recovered:\n")
+        .next()
+        .unwrap();
+    assert!(
+        failure.contains("needs: decide") && failure.contains("failure()"),
+        "{failure}"
+    );
+    assert!(failure.contains("gate: ci-health-runs") && failure.contains("state: failing"));
+    assert!(failure.contains("Reporter failed (ci-health-runs)"));
+    let recovered = t
+        .split("\n  report-self-recovered:\n")
+        .nth(1)
+        .expect("a self-recovered job");
+    assert!(
+        recovered.contains("needs.decide.outputs.self_clear == 'true'"),
+        "{recovered}"
+    );
+    assert!(recovered.contains("state: passing"));
+    // Nothing in either job reads the triggering run's event.
+    assert!(!failure.contains("workflow_run") && !recovered.contains("workflow_run"));
+}
+
+#[test]
+fn only_the_reporters_own_failure_is_cleared_by_a_clean_run() {
+    let fx = Fx::new("self-clear", GATES);
+    let own = format!(
+        "{}\n**`ci-health-runs` is failing**\n\nReporter failed (ci-health-runs): decide failed",
+        marker("ci-health-runs", "failing")
+    );
+    fx.issue(&[(BOT, &own)]);
+    assert_eq!(fx.run(&fuzz_run("cancelled"))["self_clear"], "true");
+    // Another reporter's failure of that gate, or a forged marker, is not cleared.
+    let other = format!("{}\nthe job failed", marker("ci-health-runs", "failing"));
+    fx.issue(&[(BOT, &other)]);
+    assert_eq!(fx.run(&fuzz_run("cancelled"))["self_clear"], "");
+    fx.issue(&[("mallory", &own)]);
+    assert_eq!(fx.run(&fuzz_run("cancelled"))["self_clear"], "");
 }
 
 #[test]

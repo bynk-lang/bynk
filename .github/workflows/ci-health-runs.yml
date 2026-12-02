@@ -47,6 +47,7 @@ jobs:
       state: ${{ steps.decide.outputs.state }}
       url: ${{ steps.decide.outputs.url }}
       note: ${{ steps.decide.outputs.note }}
+      self_clear: ${{ steps.decide.outputs.self_clear }}
     steps:
       # The default branch's scripts and gates.toml, never the triggering run's code.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,3 +79,33 @@ jobs:
       state: ${{ needs.decide.outputs.state }}
       url: ${{ needs.decide.outputs.url }}
       note: ${{ needs.decide.outputs.note }}
+
+  # This workflow is itself a watched thing: if `decide` fails (the sink unreadable, gates.toml broken) nobody else
+  # would say so. The tag is its own, so only this failure is ever cleared by a later good run.
+  report-self-failure:
+    name: Report this reporter failing
+    needs: decide
+    if: failure() && needs.decide.result == 'failure'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: ci-health-runs
+      state: failing
+      url: ${{ format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+      note: "Reporter failed (ci-health-runs): the decide job failed, so a failing scheduled run may have gone unreported; the run linked above says why."
+
+  report-self-recovered:
+    name: Clear this reporter's failure
+    needs: decide
+    if: needs.decide.result == 'success' && needs.decide.outputs.self_clear == 'true'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: ci-health-runs
+      state: passing
+      url: ${{ format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+      note: "Reporter failed (ci-health-runs): the reporter ran cleanly again."

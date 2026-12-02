@@ -18,6 +18,8 @@ CI-health and is the only gate of its workflow (a workflow with several gates, `
   failing   a run that concluded failure, timed_out or startup_failure
   passing   a run that concluded success, ONLY when the sink shows this gate failing with this reporter's own tag:
             the first success makes no comment, and a failure the gate reported itself (or `due.yml` did) is never cleared
+  self      a step that fails is reported by `ci-health-runs.yml` (tag SELF_TAG); a later run that gets this far
+            clears it (`self_clear`), but only a failure carrying that tag
   nothing   anything else (cancelled, skipped, a run of another branch or event)
 """
 import importlib.util
@@ -27,6 +29,8 @@ import sys
 import tomllib
 
 RUN_TAG = "Run failed (ci-health-runs)"
+SELF_GATE = "ci-health-runs"
+SELF_TAG = "Reporter failed (ci-health-runs)"
 FAILING = {"failure", "timed_out", "startup_failure"}
 PATH_RE = re.compile(r"^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$")
 
@@ -76,17 +80,22 @@ def decide(env, root, reports):
     return None
 
 
+def self_failing(reports):
+    """True when the sink shows THIS reporter failing with its own tag (the one a successful run clears)."""
+    state, body = reports.get(SELF_GATE, (None, ""))
+    return state == "failing" and SELF_TAG in body
+
+
 def main():
     root = os.environ.get("DUE_ROOT", ".")
     env = dict(os.environ)
     due = load_due_check()
-    reports = {}
-    # The sink is read only for a success, to know whether there is a failure of ours to clear.
-    if env.get("RUN_CONCLUSION") == "success":
-        reports = due.quiet_reports(env["GH_REPO"])
+    # The sink is read to know whether a failure of ours (a run's, or this reporter's own) is there to clear.
+    reports = due.quiet_reports(env["GH_REPO"])
     result = decide(env, root, reports)
     out = os.environ.get("GITHUB_OUTPUT")
     values = dict(zip(("gate", "state", "url", "note"), result or ("", "", "", "")))
+    values["self_clear"] = "true" if self_failing(reports) else ""
     print(values)
     if out:
         with open(out, "a", encoding="utf-8") as f:
