@@ -45,7 +45,7 @@ impl Fx {
         let fx = Fx { dir };
         // No CI-health issue yet unless a test makes one.
         fx.put(
-            &format!("repos/{REPO}/issues?labels=ci-health&state=open&sort=created&direction=asc&per_page=1"),
+            &format!("repos/{REPO}/issues?labels=ci-health&state=open&sort=created&direction=asc&per_page=30"),
             "[]",
         );
         fx
@@ -76,7 +76,7 @@ impl Fx {
     fn last_run(&self, file: &str, updated: Option<&str>) {
         let body = match updated {
             Some(t) => format!(
-                r#"{{"workflow_runs":[{{"updated_at":"{t}","html_url":"https://x/run/{file}"}}]}}"#
+                r#"{{"workflow_runs":[{{"created_at":"{t}","updated_at":"2026-12-02T11:59:00Z","html_url":"https://x/run/{file}"}}]}}"#
             ),
             None => r#"{"workflow_runs":[]}"#.to_string(),
         };
@@ -86,11 +86,12 @@ impl Fx {
         );
     }
 
-    /// The CI-health issue with the given (author, body) comments.
+    /// The CI-health issue with the given (author, body) comments. An older open pull request
+    /// carrying the label comes first in the list, as the issues endpoint lists them too.
     fn issue(&self, comments: &[(&str, &str)]) {
         self.put(
-            &format!("repos/{REPO}/issues?labels=ci-health&state=open&sort=created&direction=asc&per_page=1"),
-            r#"[{"number":9}]"#,
+            &format!("repos/{REPO}/issues?labels=ci-health&state=open&sort=created&direction=asc&per_page=30"),
+            r#"[{"number":3,"pull_request":{}},{"number":9}]"#,
         );
         let list: Vec<String> = comments
             .iter()
@@ -101,9 +102,11 @@ impl Fx {
                 )
             })
             .collect();
+        // Served as two pages, as `gh api --paginate --slurp` does, to prove they are flattened.
+        let (first, rest) = list.split_at(list.len().min(1));
         self.put(
             &format!("repos/{REPO}/issues/9/comments?per_page=100"),
-            &format!("[{}]", list.join(",")),
+            &format!("[[{}],[{}]]", first.join(","), rest.join(",")),
         );
     }
 
@@ -279,6 +282,87 @@ fn a_lookup_error_fails_the_script_rather_than_reading_as_nothing_overdue() {
     assert!(!out.status.success());
 }
 
+#[test]
+fn the_age_is_when_the_scheduler_started_the_run_not_when_it_was_last_touched() {
+    // `updated_at` is fresh (a manual re-run) but the scheduled run itself is old.
+    let fx = Fx::new("created");
+    fx.gates(&gate("sweep", "sweep.yml", "daily"));
+    fx.workflow("sweep.yml", true);
+    fx.last_run("sweep.yml", Some("2026-11-20T00:00:00Z"));
+    assert_eq!(names(&fx.run(), "overdue"), ["sweep"]);
+}
+
+#[test]
+fn a_comment_past_the_first_page_and_an_older_pull_request_do_not_hide_a_report() {
+    let fx = Fx::new("pages");
+    fx.gates(&gate("sweep", "sweep.yml", "daily"));
+    fx.workflow("sweep.yml", true);
+    fx.last_run("sweep.yml", None);
+    let other = format!("{}\n**`fuzz` is failing**", marker("fuzz", "failing"));
+    let mine = format!(
+        "{}\n**`sweep` is failing**\n\nQuiet scheduler (due.yml): no scheduled run found",
+        marker("sweep", "failing")
+    );
+    // The sweep report is on the second page; a labelled pull request (#3) is listed first.
+    fx.issue(&[(BOT, &other), (BOT, &mine)]);
+    assert!(
+        names(&fx.run(), "overdue").is_empty(),
+        "already reported: not reported again"
+    );
+}
+
+#[test]
+fn a_scan_that_works_again_clears_its_own_failure_report() {
+    let fx = Fx::new("scan-recover");
+    fx.gates(&gate("sweep", "sweep.yml", "daily"));
+    fx.workflow("sweep.yml", true);
+    fx.last_run("sweep.yml", Some("2026-12-02T06:00:00Z"));
+    let body = format!(
+        "{}\n**`due` is failing**\n\nScan failed (due.yml): the scan did not complete",
+        marker("due", "failing")
+    );
+    fx.issue(&[(BOT, &body)]);
+    assert_eq!(names(&fx.run(), "recovered"), ["due"]);
+}
+
+#[test]
+fn every_watched_gate_is_a_daily_or_weekly_gate_whose_workflow_has_a_cron() {
+    // The real repository: a regex that missed a schedule would silently stop watching its gate.
+    let gates = xtask::gates::load(&root()).expect("gates.toml");
+    let mut expected: Vec<String> = gates
+        .iter()
+        .filter(|(_, g)| {
+            matches!(g.cadence.as_str(), "daily" | "weekly") && g.alerts == "ci-health"
+        })
+        .filter(|(_, g)| {
+            std::fs::read_to_string(root().join(&g.workflow))
+                .unwrap()
+                .contains("cron:")
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    expected.sort();
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(root().join("scripts/ci/due-check.py"))
+        .arg("--watched")
+        .env("DUE_ROOT", root())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut got: Vec<String> = serde_json::from_slice(&out.stdout).unwrap();
+    got.sort();
+    assert_eq!(got, expected);
+    assert!(
+        got.len() >= 5,
+        "the repository has scheduled gates: {got:?}"
+    );
+}
+
 /// due.yml without its comment lines, so a note about `ci.yml` is not read as a dependency.
 fn due_yml() -> String {
     let text =
@@ -319,8 +403,8 @@ fn due_yml_permissions_are_least_privilege() {
         .lines()
         .filter(|l| l.trim().ends_with(": write") || l.contains(": write #"))
         .collect();
-    // `issues: write` only on the two jobs that call the sink, which needs it.
-    assert_eq!(writes.len(), 2, "{writes:?}");
+    // `issues: write` only on the three jobs that call the sink, which needs it.
+    assert_eq!(writes.len(), 3, "{writes:?}");
     assert!(
         writes.iter().all(|l| l.trim() == "issues: write"),
         "{writes:?}"
@@ -333,7 +417,19 @@ fn due_yml_skips_the_reports_on_a_fork_pull_request() {
     assert_eq!(
         t.matches("github.event.pull_request.head.repo.full_name == github.repository")
             .count(),
-        2,
-        "both report jobs must skip a fork's pull_request run, whose token is read-only"
+        3,
+        "all report jobs must skip a fork's pull_request run, whose token is read-only"
     );
+}
+
+#[test]
+fn due_yml_scans_the_default_branch_and_reports_its_own_failure() {
+    let t = due_yml();
+    assert!(
+        t.contains("ref: ${{ github.event.repository.default_branch }}"),
+        "a pull request event is only a heartbeat: watch what is on the default branch"
+    );
+    assert!(t.contains("report-scan-failure:"), "{t}");
+    assert!(t.contains("needs.scan.result == 'failure'"), "{t}");
+    assert!(t.contains("gate: due\n      state: failing"), "{t}");
 }

@@ -45,6 +45,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Watch what is on the default branch, not what a pull request proposes: a PR event is only
+          # a heartbeat here. A PR that changed a cadence, or added a schedule-only workflow (not yet
+          # registered off the default branch, so its runs would 404), must not alert or fail the scan.
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - id: check
         env:
@@ -87,3 +91,19 @@ jobs:
       state: passing
       url: ${{ matrix.report.url }}
       note: ${{ matrix.report.note }}
+
+  # The switch must not go dead unnoticed: a failed scan (an expired token, an API error) is reported
+  # as the `due` gate failing, and a scan that works again clears it (due-check.py reports `recovered`).
+  report-scan-failure:
+    name: Report a failed scan
+    needs: scan
+    if: always() && needs.scan.result == 'failure' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: due
+      state: failing
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      note: "Scan failed (due.yml): the scan of the scheduled workflows did not complete, so a quiet schedule would go unseen. Fix the run linked above."

@@ -29,6 +29,7 @@ import tomllib
 from datetime import datetime, timezone
 
 QUIET_TAG = "Quiet scheduler (due.yml)"
+SCAN_TAG = "Scan failed (due.yml)"
 LABEL = "ci-health"
 TRUSTED = "github-actions[bot]"
 CADENCE_HOURS = {"daily": 24, "weekly": 24 * 7}
@@ -43,31 +44,48 @@ def gh(args):
     return json.loads(out.stdout or "null")
 
 
+def gh_all(url):
+    """Every page of a list endpoint, flattened (`--paginate --slurp` gives a list of pages)."""
+    pages = gh([url, "--paginate", "--slurp"]) or []
+    flat = []
+    for page in pages:
+        flat.extend(page if isinstance(page, list) else [page])
+    return flat
+
+
 def parse_time(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
 def has_schedule(workflow_text):
-    """True when the workflow's `on:` block has a `schedule:` trigger (two-space indent)."""
-    return re.search(r"^  schedule:\s*$", workflow_text, re.MULTILINE) is not None
+    """True when the workflow has a cron entry. Looking for `cron:` rather than the `schedule:` key
+    survives a comment after the key, flow-style `on: {schedule: ...}`, and a job named `schedule`."""
+    return re.search(r"^\s*(-\s*)?cron:", workflow_text, re.MULTILINE) is not None
 
 
 def last_scheduled_run(repo, workflow_file):
-    """(updated_at, html_url) of the last completed scheduler-started run, or None."""
+    """(created_at, html_url) of the last completed scheduler-started run, or None.
+
+    `created_at`, not `updated_at`: re-running an old run by hand moves `updated_at` and would make a
+    quiet scheduler look healthy. `created_at` is when the scheduler started the run."""
     name = os.path.basename(workflow_file)
     data = gh([f"repos/{repo}/actions/workflows/{name}/runs?event=schedule&status=completed&per_page=1"])
     runs = (data or {}).get("workflow_runs") or []
     if not runs:
         return None
-    return runs[0]["updated_at"], runs[0].get("html_url", "")
+    return runs[0]["created_at"], runs[0].get("html_url", "")
 
 
 def quiet_reports(repo):
-    """{gate: state} for the sink's own comments that carry the quiet tag."""
-    issues = gh([f"repos/{repo}/issues?labels={LABEL}&state=open&sort=created&direction=asc&per_page=1"]) or []
+    """{gate: (state, body)} for the sink's own first comment per gate.
+
+    The issue is found as the sink finds it (`ci_health.rs`, `find_issue`): the lowest-numbered open
+    issue with the label, skipping pull requests (the issues endpoint lists them too)."""
+    issues = gh([f"repos/{repo}/issues?labels={LABEL}&state=open&sort=created&direction=asc&per_page=30"]) or []
+    issues = [i for i in issues if "pull_request" not in i]
     if not issues:
         return {}
-    comments = gh([f"repos/{repo}/issues/{issues[0]['number']}/comments?per_page=100"]) or []
+    comments = gh_all(f"repos/{repo}/issues/{issues[0]['number']}/comments?per_page=100")
     seen = {}
     for c in comments:
         if (c.get("user") or {}).get("login") != TRUSTED:
@@ -76,13 +94,29 @@ def quiet_reports(repo):
         if not m or m.group(1) in seen:
             continue
         # The first comment per gate is the sink's one comment for it.
-        seen[m.group(1)] = (m.group(2), QUIET_TAG in c.get("body", ""))
+        seen[m.group(1)] = (m.group(2), c.get("body", ""))
     return seen
 
 
+def watched(gates, root):
+    """The gates this check watches: daily or weekly, alerting to ci-health, workflow still on a cron."""
+    out = []
+    for gate, spec in sorted(gates.items()):
+        if CADENCE_HOURS.get(spec["cadence"]) is None or spec.get("alerts") != "ci-health":
+            continue
+        with open(os.path.join(root, spec["workflow"]), encoding="utf-8") as f:
+            if has_schedule(f.read()):
+                out.append(gate)
+    return out
+
+
 def main():
-    repo = os.environ["GH_REPO"]
     root = os.environ.get("DUE_ROOT", ".")
+    if "--watched" in sys.argv:
+        with open(os.path.join(root, ".github/gates.toml"), "rb") as f:
+            print(json.dumps(watched(tomllib.load(f)["gate"], root)))
+        return
+    repo = os.environ["GH_REPO"]
     now = parse_time(os.environ["NOW"]) if os.environ.get("NOW") else datetime.now(timezone.utc)
     with open(os.path.join(root, ".github/gates.toml"), "rb") as f:
         gates = tomllib.load(f)["gate"]
@@ -100,7 +134,8 @@ def main():
         limit = 2 * hours
         last = last_scheduled_run(repo, spec["workflow"])
         age = None if last is None else (now - parse_time(last[0])).total_seconds() / 3600
-        state, quiet = reports.get(gate, (None, False))
+        state, body = reports.get(gate, (None, ""))
+        quiet = QUIET_TAG in body
         if age is None or age > limit:
             if state == "failing" and quiet:
                 continue  # already reported; edit nothing
@@ -117,6 +152,15 @@ def main():
                 "url": last[1],
                 "note": f"{QUIET_TAG}: the scheduled run of {last[0]} is within the limit of {limit} h.",
             })
+
+    # The check's own failure is reported by due.yml (gate `due`); a scan that works again clears it.
+    state, body = reports.get("due", (None, ""))
+    if state == "failing" and SCAN_TAG in body:
+        recovered.append({
+            "gate": "due",
+            "url": "",
+            "note": f"{SCAN_TAG}: the scan ran again without error.",
+        })
 
     result = {"overdue": overdue, "recovered": recovered}
     print(json.dumps(result))
