@@ -1903,6 +1903,13 @@ pub fn claim_witness_js(pred: &ClaimPredicate) -> Option<String> {
             let value = match value {
                 WitnessValue::True => "true".to_string(),
                 WitnessValue::Str(v) => format!("\"{}\"", js_str_escape(&v)),
+                WitnessValue::StrList(xs) => format!(
+                    "[{}]",
+                    xs.iter()
+                        .map(|x| format!("\"{}\"", js_str_escape(x)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
             };
             format!("\"{}\": {value}", js_str_escape(&name))
         })
@@ -1921,6 +1928,8 @@ pub enum WitnessValue {
     True,
     /// A JSON string (`claimEquals`).
     Str(String),
+    /// A JSON array of strings (a `getList` test); empty or not as the predicate needs.
+    StrList(Vec<String>),
 }
 
 /// The claims, by name, that satisfy `pred` — the data behind

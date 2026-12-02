@@ -544,6 +544,10 @@ pub struct SystemHttpClaims {
     /// Each refinement actor's witness claims, name and value in order
     /// (`bynk_check::actors::claim_witness`), which the emitter builds into an object literal.
     pub actors: HashMap<String, Vec<(String, bynk_check::actors::WitnessValue)>>,
+    /// S3: each refinement actor no witness could be derived for, and why: its predicate is outside
+    /// the supported forms, or nothing satisfies it. A call acting as it with no claims of its own
+    /// fails with that reason, never a bare `403` the author has to puzzle over.
+    pub unwitnessed: HashMap<String, String>,
     /// #2155: each actor-sum route with a credentialed member, and its
     /// primary member — the actor a call with no principal acts as. Its
     /// signing drivers take the acting actor's name.
@@ -569,6 +573,20 @@ impl SystemHttpClaims {
             .contains(route)
             .then(|| actor.and_then(|a| self.actors.get(a)).map(Vec::as_slice))
             .flatten()
+    }
+
+    /// Why `actor` has no witness on `route`, when it is refinement-guarded and none was derived (S3).
+    pub(crate) fn unwitnessed_on(
+        &self,
+        route: &(String, String, String),
+        actor: Option<&String>,
+    ) -> Option<(&str, &str)> {
+        if !self.routes.contains(route) {
+            return None;
+        }
+        self.unwitnessed
+            .get_key_value(actor?)
+            .map(|(a, why)| (a.as_str(), why.as_str()))
     }
 
     /// Record a `Bearer` route (#2019, #3937) and say whether its drivers sign claims into the token:

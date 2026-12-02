@@ -42,3 +42,8 @@ function __bynkBearerClaimsOf(declared: { iss?: string; aud?: string }, raw: str
   if (aud !== undefined) claims.aud = wrong === "aud" ? `${aud}-not-the-expected` : aud;
   return claims;
 }
+// S3: a `system` call acting as a refinement actor whose predicate has no derivable witness fails with
+// the reason, instead of presenting a token its seam can only answer with a bare `403`.
+function __bynkNoWitness(actor: string, why: string): never {
+  throw new globalThis.Error(`cannot sign claims for \`${actor}\`: ${why}. Give the case its own claims: act as the base actor with \`TokenClaims.of(["name: value"])\`, or write the predicate in a form the test tooling can read`);
+}

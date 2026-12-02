@@ -1,0 +1,19 @@
+suite api as system {
+	// S3: an `Oidc` refinement is witnessed too: the test issuer signs the claims its predicate reads.
+	case "a boolean test over an Oidc actor is admitted" {
+		let r <- api.GET("/admin") by Admin("root")
+		expect r == Ok("root")
+	}
+
+	case "an equality test over an Oidc actor is admitted" {
+		let r <- api.GET("/ops") by Ops("ada")
+		expect r == Ok("ada")
+	}
+
+	case "the base Oidc actor is refused" {
+		let a <- api.GET("/admin") by User("x")
+		expect a is Forbidden
+		let o <- api.GET("/ops") by User("x")
+		expect o is Forbidden
+	}
+}

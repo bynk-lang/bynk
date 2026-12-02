@@ -1328,10 +1328,16 @@ private key. Both are refused with that explanation.
 `actor Moderator = Reader where hasClaim("mod")`, signs with the base actor's
 secret and carries the claims the predicate needs — the same ones the
 [`system` test harness](/reference/testing/) signs for
-`by Moderator("ann")`. A predicate no claims can satisfy
-(`hasClaim("a") && !hasClaim("a")`) is refused. To see the seam answer `403`,
-mint with the base actor, or override the claim:
-`bynk token Moderator --sub ann --claim mod=`.
+`by Moderator("ann")`. The predicate may be the closed catalogue or the ordinary
+expressions that replace it (`claims.get("n") == Some("v")`,
+`claims.getBool("n") == Some(true)`, a non-empty string or list test,
+`claims.has("n")`, joined by `&&`, `||` and `!`): a boolean claim is signed as a
+boolean, a string as a string and a list as an array. A predicate no claims can
+satisfy (`hasClaim("a") && !hasClaim("a")`) is refused. So is a predicate outside
+those forms (one over `identity`, say): the error says `bynk token` cannot tell
+which claims satisfy it, and asks you to mint with the base actor and pass the
+claims with `--claim`. To see the seam answer `403`, mint with the base actor, or
+override the claim: `bynk token Moderator --sub ann --claim mod=`.
 
 **The token** is an HS256 JWT with the claims `sub`, `exp`, under
 `--not-before` `nbf`, and any `--claim`s — the same header, claims and unpadded base64url the

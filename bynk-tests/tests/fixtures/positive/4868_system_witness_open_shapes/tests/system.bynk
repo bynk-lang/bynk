@@ -1,0 +1,98 @@
+suite r as system {
+	// S3: a case acting as a refinement presents the claims its predicate reads, for each form the
+	// deprecation suggests, so the Worker's seam admits it.
+	case "a claimEquals rewrite is admitted" {
+		let r <- api.GET("/ops") by Operator("ada")
+		expect r == Ok("ada")
+	}
+
+	case "a boolean test is admitted" {
+		let r <- api.GET("/admin") by Admin("root")
+		expect r == Ok("root")
+	}
+
+	case "a non-empty string test is admitted" {
+		let r <- api.GET("/staff") by Staff("bo")
+		expect r == Ok("bo")
+	}
+
+	case "a non-empty list test is admitted" {
+		let r <- api.GET("/audit") by Auditor("cy")
+		expect r == Ok("cy")
+	}
+
+	case "a list test is admitted" {
+		let r <- api.GET("/read") by Reader("di")
+		expect r == Ok("di")
+	}
+
+	case "a presence test is admitted" {
+		let r <- api.GET("/member") by Member("ed")
+		expect r == Ok("ed")
+	}
+
+	case "a disjunction is admitted" {
+		let r <- api.GET("/either") by Either("flo")
+		expect r == Ok("flo")
+	}
+
+	// The refusals: the base actor carries none of those claims, so each seam answers 403.
+	case "the base actor is refused by every form" {
+		let ops <- api.GET("/ops") by User("x")
+		expect ops is Forbidden
+		let admin <- api.GET("/admin") by User("x")
+		expect admin is Forbidden
+		let staff <- api.GET("/staff") by User("x")
+		expect staff is Forbidden
+		let audit <- api.GET("/audit") by User("x")
+		expect audit is Forbidden
+		let read <- api.GET("/read") by User("x")
+		expect read is Forbidden
+		let member <- api.GET("/member") by User("x")
+		expect member is Forbidden
+		let either <- api.GET("/either") by User("x")
+		expect either is Forbidden
+	}
+
+	// A case's own claims replace the witness: the right ones are admitted, a wrong one is refused.
+	case "explicit claims are admitted when they satisfy the predicate" {
+		let r <- api.GET("/ops") by User("ada", TokenClaims.of(["role: ops"]))
+		expect r == Ok("ada")
+	}
+
+	case "explicit claims are refused when they do not" {
+		let r <- api.GET("/ops") by User("ada", TokenClaims.of(["role: dev"]))
+		expect r is Forbidden
+	}
+
+	// A predicate over `identity` alone needs no claims: the case is admitted on `sub`, and a base
+	// actor whose identity it rejects is refused.
+	case "an identity-only refinement is admitted without claims" {
+		let r <- api.GET("/short") by Short("abcd")
+		expect r == Ok("abcd")
+	}
+
+	case "an identity-only refinement refuses the wrong identity" {
+		let r <- api.GET("/short") by User("abcde")
+		expect r is Forbidden
+	}
+
+	// A predicate outside the supported forms has no witness. Acting as it names that, rather than
+	// presenting a token the seam can only answer with a bare 403 (this case is expected to fail).
+	case "an unsupported predicate is not guessed" {
+		let r <- api.GET("/odd") by Odd("zed")
+		expect r == Ok("zed")
+	}
+
+	// With its own claims the same route is driven.
+	case "an unsupported predicate is driven with explicit claims" {
+		let r <- api.GET("/odd") by User("zed", TokenClaims.of(["x: z"]))
+		expect r == Ok("zed")
+	}
+
+	// ...and only those claims admit it: another value is refused.
+	case "an unsupported predicate refuses explicit claims that do not satisfy it" {
+		let r <- api.GET("/odd") by User("zed", TokenClaims.of(["x: q"]))
+		expect r is Forbidden
+	}
+}

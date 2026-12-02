@@ -151,6 +151,44 @@ pub(super) fn signing_stmts(
     }
 }
 
+/// S3: each refinement actor's witness claims (the closed catalogue by its exact search, the
+/// ordinary-expression forms by the checked search), or why it has none.
+fn witness_actors(
+    actors: &HashMap<String, bynk_syntax::ast::ActorDecl>,
+    claims: &mut emitter::ctx::SystemHttpClaims,
+) {
+    use bynk_check::claim_witness::{
+        TOO_LARGE_HINT, UNSUPPORTED_HINT, Witness, refinement_witness,
+    };
+    for (name, decl) in actors {
+        let Some(r) = decl.refinement.as_ref() else {
+            continue;
+        };
+        match refinement_witness(&r.predicate) {
+            Witness::Claims(w) => {
+                claims.actors.insert(name.clone(), w);
+            }
+            Witness::Unsatisfiable => {
+                claims.unwitnessed.insert(
+                    name.clone(),
+                    "no set of claims satisfies its predicate, so no token can pass its seam"
+                        .to_string(),
+                );
+            }
+            Witness::Unsupported => {
+                claims
+                    .unwitnessed
+                    .insert(name.clone(), UNSUPPORTED_HINT.to_string());
+            }
+            Witness::TooLarge => {
+                claims
+                    .unwitnessed
+                    .insert(name.clone(), TOO_LARGE_HINT.to_string());
+            }
+        }
+    }
+}
+
 pub(super) fn emit_system_http_support(
     target: &str,
     unit_tables: &HashMap<String, UnitTable>,
@@ -192,17 +230,10 @@ pub(super) fn emit_system_http_support(
         sum_routes: HashMap::new(),
         oidc_routes: std::collections::HashSet::new(),
         bearer_claim_routes: std::collections::HashSet::new(),
-        actors: table
-            .actors
-            .iter()
-            .filter_map(|(name, decl)| {
-                let pred =
-                    bynk_check::actors::parse_claim_predicate(&decl.refinement.as_ref()?.predicate)
-                        .ok()?;
-                Some((name.clone(), bynk_check::actors::claim_witness(&pred)?))
-            })
-            .collect(),
+        actors: HashMap::new(),
+        unwitnessed: HashMap::new(),
     };
+    witness_actors(&table.actors, &mut claims);
 
     // How a driver reads an actor's secret: the case's `env` entry (#2134),
     // else the fixed test secret in `process.env`.
@@ -394,7 +425,7 @@ pub(super) fn emit_system_http_support(
                     secrets.insert(seam.secret.clone());
                     signs_claims = claims.register_bearer(
                         (sname.clone(), method.as_str().to_string(), path.clone()),
-                        seam.authorization.is_some(),
+                        seam.authorization.is_some() || seam.admission.is_some(),
                         bynk_check::actors::claims_binder_for(h, &table.actors).is_some(),
                     );
                     let mut claim_entries = Vec::new();
@@ -445,11 +476,12 @@ pub(super) fn emit_system_http_support(
                         };
                         oidc_trust = Some(trust.clone());
                         signs_claims = true;
-                        claims.oidc_routes.insert((
-                            sname.clone(),
-                            method.as_str().to_string(),
-                            path.clone(),
-                        ));
+                        let oidc_route = (sname.clone(), method.as_str().to_string(), path.clone());
+                        if seam.admission.is_some() {
+                            // S3: an `Oidc` refinement signs its actor's witness claims too.
+                            claims.routes.insert(oidc_route.clone());
+                        }
+                        claims.oidc_routes.insert(oidc_route);
                         vec![header(
                             "authorization",
                             oidc_token(

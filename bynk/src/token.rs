@@ -213,25 +213,39 @@ fn parse_claims(raw: &[String]) -> Result<Vec<(String, serde_json::Value)>, Stri
 }
 
 /// The claims a refinement actor's predicate needs, as the `system` test
-/// harness signs them (`bynk_check::actors::claim_witness`); none for a plain
-/// actor.
+/// harness signs them (`bynk_check::claim_witness::refinement_witness`); none for a plain
+/// actor. The closed catalogue and the ordinary-expression forms that replace it are read; any other
+/// predicate is refused with what to do instead (S3).
 fn refinement_claims(f: &Found) -> Result<Vec<(String, serde_json::Value)>, String> {
     use bynk_check::actors::WitnessValue;
+    use bynk_check::claim_witness::{
+        TOO_LARGE_HINT, UNSUPPORTED_HINT, Witness, refinement_witness,
+    };
     let Some(r) = &f.decl.refinement else {
         return Ok(Vec::new());
     };
     let name = &f.decl.name.name;
-    let pred = bynk_check::actors::parse_claim_predicate(&r.predicate).map_err(|_| {
-        format!(
-            "`{name}`'s predicate uses more than `hasClaim`, `claimEquals`, `&&`, `||` and `!`, \
-             so `bynk token` cannot tell which claims satisfy it; mint with the base actor `{}` \
-             and pass the claims with `--claim`",
-            r.base.name
-        )
-    })?;
-    let witness = bynk_check::actors::claim_witness(&pred).ok_or_else(|| {
-        format!("no set of claims satisfies `{name}`'s predicate, so no token can pass its seam")
-    })?;
+    let witness = match refinement_witness(&r.predicate) {
+        Witness::Claims(w) => w,
+        w @ (Witness::Unsupported | Witness::TooLarge) => {
+            let why = if w == Witness::TooLarge {
+                TOO_LARGE_HINT
+            } else {
+                UNSUPPORTED_HINT
+            };
+            return Err(format!(
+                "`bynk token` cannot tell which claims satisfy `{name}`: {why}. Mint with the \
+                 base actor `{}` and pass the claims with `--claim name=value` (a bare `--claim name` signs the \
+                 boolean `true`)",
+                r.base.name
+            ));
+        }
+        Witness::Unsatisfiable => {
+            return Err(format!(
+                "no set of claims satisfies `{name}`'s predicate, so no token can pass its seam"
+            ));
+        }
+    };
     if let Some((n, _)) = witness
         .iter()
         .find(|(n, _)| RESERVED_CLAIMS.contains(&n.as_str()))
@@ -247,6 +261,9 @@ fn refinement_claims(f: &Found) -> Result<Vec<(String, serde_json::Value)>, Stri
             let v = match v {
                 WitnessValue::True => serde_json::Value::Bool(true),
                 WitnessValue::Str(s) => serde_json::Value::String(s),
+                WitnessValue::StrList(xs) => serde_json::Value::Array(
+                    xs.into_iter().map(serde_json::Value::String).collect(),
+                ),
             };
             (n, v)
         })

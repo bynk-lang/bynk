@@ -542,7 +542,18 @@ case "each owner's list is private" {
   `integration` tiers its claim is given, not checked. At the `system` tier the
   signed token carries claims that satisfy the refinement's predicate, so the
   Worker admits it, and a case acting as the base (`by User("root")`) gets the
-  `403` a real token lacking the claim would.
+  `403` a real token lacking the claim would. The claims are derived from the
+  predicate when it is a closed-catalogue predicate or is written in the forms
+  that replace it: `claims.get("n") == Some("v")`, `claims.getBool("n") == Some(true)`,
+  `claims.get("n") is Some(s) && s != ""`, `claims.getList("n") is Some(_)`,
+  `claims.getList("n") is Some(xs) && !xs.isEmpty()` and `claims.has("n")`, joined by
+  `&&`, `||` and `!`; the harness signs a boolean, a string or an array as the reader
+  accepts and checks the predicate holds on what it signs. For any other predicate
+  (one over `identity`, say, or a comparison outside those forms) the harness
+  cannot tell which claims satisfy it: a case acting as the refinement fails and says so, and
+  you give the claims yourself by acting as the base actor,
+  `by User("ada", TokenClaims.of(["role: ops"]))`. A case's own claims replace the
+  harness's. They are strings, as `TokenClaims.of` reads them.
 - `by Visitor` or `by User("ada")` on a handler guarded by an
   [actor sum](/book/guides/actors/multiple-callers/) (`by who: User | Visitor`)
   — the case names any member, with the identity that member carries, and the

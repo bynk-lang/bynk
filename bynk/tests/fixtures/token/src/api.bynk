@@ -9,6 +9,14 @@ actor Moderator = Reader where hasClaim("mod")
 actor Ops = Reader where claimEquals("role", "ops") && hasClaim("mod")
 actor Never = Reader where hasClaim("a") && !hasClaim("a")
 actor Rooted = Reader where claimEquals("sub", "root")
+// S3 (#4868): the ordinary expressions that replace the catalogue.
+actor Flagged = Reader where claims.getBool("flag") == Some(true)
+actor Grouped = Reader where claims.getList("groups") is Some(xs) && !xs.isEmpty()
+actor Staffed = Reader where claims.get("role") is Some(s) && s != ""
+actor Present = Reader where claims.has("seen") && !claims.has("banned")
+actor EqOps = Reader where claims.get("role") == Some("ops") && claims.getBool("mod") == Some(true)
+actor Odd = Reader where claims.get("x") is Some(s) && s == "z"
+actor Never2 = Reader where claims.has("a") && !claims.has("a")
 actor Hook { auth = Signature(secret = "HOOK_SECRET", header = "X-Signature") }
 actor Sso { auth = Oidc(issuer = "https://issuer.example", audience = "my-api", jwks = "https://issuer.example/jwks"), identity = AdminId }
 
