@@ -766,6 +766,18 @@ pub fn check_context_declarations(
         &mut errors,
         tys,
     );
+    // The envelope-refinement track (S1): the open admission predicates of refinement actors.
+    check_admission_predicates(
+        typed,
+        table,
+        &resolved,
+        refs,
+        hints,
+        locals,
+        requirements,
+        &mut errors,
+        tys,
+    );
     check_given_fns(
         typed,
         cross_context,
@@ -3936,17 +3948,6 @@ fn check_service_decls(
     // v0.45: actor-contract well-formedness and the handler `by`-clause checks.
     check_actor_contracts(table, resolved, refs, errors);
     errors.extend(crate::actors::reserved_principal_names(&table.actors));
-    check_admission_predicates(
-        typed,
-        table,
-        resolved,
-        refs,
-        hints,
-        locals,
-        requirements,
-        errors,
-        tys,
-    );
 
     // #2341 (decision C): the shape of each service's `on rejected`.
     check_rejected_handlers(table, errors);

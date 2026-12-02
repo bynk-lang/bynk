@@ -21,14 +21,14 @@ export const WorkloadId = {
 };
 
 export const api = {
-  async http_GET_who(deps: { identity: WorkloadId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_who(deps: { identity: WorkloadId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; getBool(name: string): { readonly tag: "Some"; readonly value: boolean } | { readonly tag: "None" }; getList(name: string): { readonly tag: "Some"; readonly value: readonly string[] } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     const repo = ((__o: Option<string>, __d: string) => __o.tag === "Some" ? __o.value : __d)(deps.claims.get("repository"), "-");
     return HttpResult.Ok(`${String(deps.identity)} ${String(repo)}`);
   },
   async http_POST_release(body: string, deps: {}): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(`released ${String(body)}`);
   },
-  async http_GET_pinned(deps: { identity: WorkloadId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_pinned(deps: { identity: WorkloadId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; getBool(name: string): { readonly tag: "Some"; readonly value: boolean } | { readonly tag: "None" }; getList(name: string): { readonly tag: "Some"; readonly value: readonly string[] } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(`pinned ${String(deps.identity)}`);
   },
 };

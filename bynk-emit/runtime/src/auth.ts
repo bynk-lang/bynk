@@ -397,7 +397,7 @@ export function tokenClaims(source: Readonly<Record<string, unknown>> | readonly
 // The envelope-refinement track (S1): an open admission predicate is evaluated here, never inline,
 // so that a throw is a refusal and not an admission. Only an exact `true` admits: a predicate that
 // throws, returns anything else, or is not a function is refused (`403`).
-export function admits(predicate: () => boolean): boolean {
+export function admissionPredicateHolds(predicate: () => boolean): boolean {
   try {
     return predicate() === true;
   } catch {

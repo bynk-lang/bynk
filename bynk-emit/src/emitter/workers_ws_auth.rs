@@ -136,7 +136,9 @@ fn bearer_stmts(seam: &BearerSeam) -> WsVerified {
     }
     if let Some(admission) = &seam.admission {
         stmts.push(if_(
-            crate::ts_build::not_expr(super::workers::admission_call(admission, "__claims")),
+            crate::ts_build::not_expr(super::claim_predicate::admission_call(
+                admission, "__claims",
+            )),
             forbidden(),
         ));
     }

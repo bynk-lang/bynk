@@ -930,48 +930,6 @@ pub(super) fn handler_return(
     )))
 }
 
-/// `__admits(() => handlers.__admit_<Actor>(identity, claims))`: the open admission predicate of
-/// `admission`, evaluated fail-closed. `claims_var` names the variable holding the verified-token
-/// result (`{ tag, value: { sub, claims } }`). The identity argument is `__id.value` when the seam
-/// projected it, and a placeholder otherwise (the predicate does not read it).
-pub(super) fn admission_call(
-    admission: &bynk_check::actors::OpenAdmission,
-    claims_var: &str,
-) -> TsExpr {
-    let identity = if admission.reads_identity {
-        member(ident("__id"), "value")
-    } else {
-        // Not read by the predicate, so not projected: pass a value of the parameter's type that
-        // cannot be used (`undefined as never`).
-        TsExpr::Paren(Box::new(TsExpr::As {
-            expr: Box::new(ident("undefined")),
-            ty: bynk_ts::TsType::named("never"),
-        }))
-    };
-    let claims = call(
-        ident("__tokenClaims"),
-        vec![member(member(ident(claims_var), "value"), "claims")],
-    );
-    call(
-        ident("__admits"),
-        vec![TsExpr::Arrow {
-            params: Vec::new(),
-            is_async: false,
-            generics: Vec::new(),
-            return_type: None,
-            body: Box::new(bynk_ts::TsArrowBody::Expr(Box::new(call(
-                member(
-                    ident("handlers"),
-                    crate::emitter::ts_ident(&bynk_check::actors::admission_fn_name(
-                        &admission.actor,
-                    )),
-                ),
-                vec![identity, claims],
-            )))),
-        }],
-    )
-}
-
 #[allow(clippy::vec_init_then_push)]
 /// A Bearer actor's verification: the header, the secret, the JWT, the claim predicate
 /// (a refinement actor's authorisation invariant, `403`) and the identity mint. Every
@@ -1061,7 +1019,9 @@ fn bearer_seam_stmts(
     // or anything but `true`. Not admitted is 403, never allow.
     if let Some(admission) = &seam.admission {
         stmts.push(if_(
-            not_expr(admission_call(admission, "__claims")),
+            not_expr(super::claim_predicate::admission_call(
+                admission, "__claims",
+            )),
             refused(failure, "Forbidden"),
         ));
     }

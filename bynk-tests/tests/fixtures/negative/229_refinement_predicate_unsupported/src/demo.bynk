@@ -3,7 +3,7 @@ context demo
 type UserId = String where NonEmpty
 
 actor User { auth = Bearer(secret = "S"), identity = UserId }
-actor Admin = User where isAdmin(user)
+actor Admin = User where hasClaim(isAdmin)
 
 service api from http {
   on GET("/x") () -> Effect[HttpResult[String]] by a: Admin {

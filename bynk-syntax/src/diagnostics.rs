@@ -372,8 +372,8 @@ pub const EXPLANATIONS: &[Explain] = &[
     },
     Explain {
         code: "bynk.actor.refinement_predicate_unsupported",
-        blurb: "A refinement actor's `where` is checked against a token's claims, which are untyped JSON, so the predicate is a closed vocabulary: `hasClaim(\"name\")` and `claimEquals(\"name\", \"value\")`, composed with `&&`, `||` and `!`. Express the condition with those. Anything else, such as a call to a function of your own, is refused.",
-        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where isAdmin(user)   // ✗ not a claim predicate\n\nactor Admin = User where hasClaim(\"admin\")   // ✓",
+        blurb: "A refinement actor's `where` may be the closed claim vocabulary, `hasClaim(\"name\")` and `claimEquals(\"name\", \"value\")`, each taking string literals and composed with `&&`, `||` and `!`. A use of one of those names with anything else as an argument, or with the wrong number of arguments, is refused here. Write the name as a string literal, or write the condition as an ordinary expression over `claims`, such as `claims.get(\"role\") == Some(\"admin\")`.",
+        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where hasClaim(isAdmin)   // ✗ the claim name must be a string literal\n\nactor Admin = User where hasClaim(\"admin\")   // ✓",
     },
     Explain {
         code: "bynk.actor.reserved_principal_name",
@@ -8107,7 +8107,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.actor.refinement_predicate_unsupported",
-        "A refinement actor's `where` predicate is outside the closed claim-predicate set.",
+        "A refinement actor's `where` names `hasClaim` or `claimEquals` with arguments outside the closed claim-predicate form.",
     ),
     d(
         "bynk.actor.reserved_principal_name",

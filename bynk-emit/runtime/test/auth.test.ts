@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { admits, bearerTrust, tokenClaims, verifyBearerJwtHs256, verifySignatureHmacSha256, verifyOidcJwt } from "../src/auth.ts";
+import { admissionPredicateHolds, bearerTrust, tokenClaims, verifyBearerJwtHs256, verifySignatureHmacSha256, verifyOidcJwt } from "../src/auth.ts";
 
 const enc = new TextEncoder();
 
@@ -455,17 +455,17 @@ test("Bearer trustFrom: unset leaves the declaration, a JSON object replaces it,
 });
 
 // The envelope-refinement track (S1): an open admission predicate fails closed.
-test("admits: only an exact true admits; a throw, a non-boolean or a falsy result refuse", () => {
-  assert.equal(admits(() => true), true);
-  assert.equal(admits(() => false), false);
+test("admissionPredicateHolds: only an exact true admits; a throw, a non-boolean or a falsy result refuse", () => {
+  assert.equal(admissionPredicateHolds(() => true), true);
+  assert.equal(admissionPredicateHolds(() => false), false);
   assert.equal(
-    admits(() => {
+    admissionPredicateHolds(() => {
       throw new Error("predicate fault");
     }),
     false,
   );
   for (const v of [undefined, null, 1, "true", [], {}, 0, ""]) {
-    assert.equal(admits((() => v) as unknown as () => boolean), false, `result ${JSON.stringify(v)}`);
+    assert.equal(admissionPredicateHolds((() => v) as unknown as () => boolean), false, `result ${JSON.stringify(v)}`);
   }
 });
 

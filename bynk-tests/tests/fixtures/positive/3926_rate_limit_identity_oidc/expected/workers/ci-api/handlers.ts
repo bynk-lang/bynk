@@ -27,7 +27,7 @@ export type ReleaseLimit = bynk_cloudflare.RateLimit;
 export const __ReleaseLimitToken: symbol = globalThis.Symbol("ReleaseLimit");
 
 export const api = {
-  async http_POST_release(body: string, deps: { identity: WorkloadId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
+  async http_POST_release(body: string, deps: { identity: WorkloadId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; getBool(name: string): { readonly tag: "Some"; readonly value: boolean } | { readonly tag: "None" }; getList(name: string): { readonly tag: "Some"; readonly value: readonly string[] } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(`released ${String(body)} by ${String(deps.identity)}`);
   },
 };
