@@ -843,19 +843,36 @@ fn a_template_holding_the_oracles_own_marker_text_is_judged_by_its_placeholders(
     }
 }
 
-/// #4914: every reproducer kept under `fuzz/seeds/template` passes the oracle, as a template and as a
-/// fragment. They are the crash inputs of the scheduled fuzz runs of 27 Nov to 1 Dec, each of which
+/// #4914: every reproducer kept under `fuzz/seeds/template` passes the fuzz target's two invariants: the oracle, as a template and as a
+/// fragment, and every refusal points inside the input, on a character boundary. They are the crash inputs of the scheduled fuzz runs of 27 Nov to 1 Dec, each of which
 /// already held `zqmark0q`, the oracle's first marker, as its own text (a title, an entity, an
 /// attribute value); the oracle now chooses markers the input lacks (#4810), and the checker was
 /// right on all of them. The directory is read, so a reproducer added later is checked too.
 #[test]
 fn every_kept_fuzz_reproducer_passes_the_oracle() {
+    use bynk_check::html_template::{At, analyse_fragment, analyse_template};
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fuzz/seeds/template");
     let (mut seen, mut accepted) = (0, 0);
     for entry in std::fs::read_dir(&dir).expect("the reproducer directory") {
         let path = entry.expect("an entry").path();
         let bytes = std::fs::read(&path).expect("a reproducer");
         let text = String::from_utf8(bytes).expect("a reproducer is UTF-8, as the target requires");
+        // The target's other invariant: every refusal points inside the input, on a character boundary.
+        for markup in [
+            analyse_template(&text).analysis.markup,
+            analyse_fragment(&text).analysis.markup,
+        ] {
+            for r in &markup {
+                if let At::Offset(o) = r.at {
+                    assert!(
+                        o <= text.len() && text.is_char_boundary(o),
+                        "{}: refusal at {o} in {} bytes",
+                        path.display(),
+                        text.len()
+                    );
+                }
+            }
+        }
         match html_oracle::check(&text) {
             Ok(true) => accepted += 1,
             Ok(false) => {}
