@@ -39,19 +39,29 @@
 //!
 //! - **Unix**: `rename(2)` replaces atomically, so a reader gets the old bytes or the new ones.
 //! - **Windows**: replacing an existing file is not guaranteed to leave the destination
-//!   openable for a concurrent opener, so a read can fail with `NotFound` for the moment of the
-//!   replace. Every reader of a snapshot therefore reads through [`read_snapshot`], which
-//!   retries `NotFound` and nothing else, at most [`READ_RETRIES`] times, [`READ_RETRY_PAUSE`]
-//!   apart (about 100 ms in all, far longer than a replace). A snapshot that really is missing
-//!   still fails, after that wait. There is no retry on Unix.
+//!   openable for a concurrent opener, so a read can fail for the moment of the replace, or
+//!   longer. Every reader of a snapshot therefore reads through [`read_snapshot`], which retries
+//!   `NotFound` and `PermissionDenied`, and nothing else, for at most [`READ_WINDOW`] of wall
+//!   clock, [`READ_RETRY_PAUSE`] apart. A snapshot that really is missing or unreadable still
+//!   fails, after that wait. There is no retry on Unix, where a `PermissionDenied` is a snapshot
+//!   that really cannot be read and must fail at once.
 //!
-//! `NotFound` is the one error the retry covers because it is the one that was observed (the
-//! Windows leg of #4769, a reader finding the snapshot missing). Another transient error is
-//! possible in principle (a delete-pending name, or a filter driver, answering
-//! `PermissionDenied`, and the writer's own `rename` failing the same way while a reader has the
-//! destination open), but none has been seen, and retrying `PermissionDenied` would also delay
-//! a genuinely unreadable snapshot. If the Windows leg shows one, it is added here with its own
-//! evidence, not guessed at.
+//! Both errors have been observed, on the Windows leg, each with its own evidence:
+//!
+//! - `NotFound` (#4769): a reader found the snapshot missing during a bless. #4770 retried it for
+//!   about 100 ms, a window never run on Windows when it was written.
+//! - Both, in one nightly run (#4815, run 46805498120): on one attempt all four readers got
+//!   `NotFound` on the same file after that 100 ms of retries, so the file was absent for longer
+//!   than a replace should take; on the next, two readers got `PermissionDenied` ("Access is
+//!   denied", os error 5), which was not retried. `PermissionDenied` is what a name in the
+//!   delete-pending state, or a filter driver holding the file, answers. The window is therefore
+//!   about 2 s, and counts time rather than retries, so a descheduled reader waits as long as one
+//!   that is not.
+//!
+//! What the 100 ms-plus absence says about the writer is not settled by this: a rename over an
+//! existing name should not leave it absent at all, so the writer may not be replacing
+//! atomically on Windows (a remove, then a write). The writer is unchanged, since that cannot be
+//! checked without a Windows machine; the retry is what keeps the readers whole meanwhile.
 
 // Each file that includes this module uses a part of it (see `it.rs` on `#[path]` helpers).
 #![allow(dead_code)]
@@ -72,25 +82,53 @@ pub fn shared_root() -> PathBuf {
         .join("shared")
 }
 
-/// How many times [`read_snapshot`] retries a `NotFound` on Windows (none elsewhere).
-const READ_RETRIES: u32 = if cfg!(windows) { 20 } else { 0 };
+/// How long [`read_snapshot`] keeps retrying a transient error on Windows (none elsewhere).
+const READ_WINDOW: std::time::Duration = if cfg!(windows) {
+    std::time::Duration::from_secs(2)
+} else {
+    std::time::Duration::ZERO
+};
 /// The pause between those retries.
 const READ_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(5);
 
-/// #4769: read a shared snapshot that a bless may be replacing. A `NotFound` is retried up to
-/// [`READ_RETRIES`] times (Windows only; see the module doc), any other error, and a snapshot
-/// still missing after the last retry, is returned as it is.
-pub fn read_snapshot(path: &Path) -> std::io::Result<String> {
-    read_retrying(path, READ_RETRIES, READ_RETRY_PAUSE)
+/// The errors a reader can get at the moment a bless replaces a snapshot (see the module doc): the
+/// name is momentarily absent, or is delete-pending or held, which answers `PermissionDenied`.
+fn is_transient(kind: std::io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+    )
 }
 
-/// [`read_snapshot`] with its bound given, so a test can check the retry on every platform.
-fn read_retrying(path: &Path, retries: u32, pause: std::time::Duration) -> std::io::Result<String> {
-    let mut left = retries;
+/// #4769, #4815: read a shared snapshot that a bless may be replacing. A `NotFound` or a
+/// `PermissionDenied` is retried until [`READ_WINDOW`] has passed (Windows only; see the module
+/// doc); any other error, and a snapshot still unreadable once the window has passed, is returned as
+/// it is.
+pub fn read_snapshot(path: &Path) -> std::io::Result<String> {
+    read_retrying(path, READ_WINDOW, READ_RETRY_PAUSE)
+}
+
+/// [`read_snapshot`] with its window given, so a test can check the retry on every platform.
+fn read_retrying(
+    path: &Path,
+    window: std::time::Duration,
+    pause: std::time::Duration,
+) -> std::io::Result<String> {
+    read_with(|| fs::read_to_string(path), window, pause)
+}
+
+/// The retry itself, over any read, so a test can make it fail in each way a platform can: calls
+/// `read` until it succeeds, fails with an error that is not transient, or fails with a transient
+/// one after `window` has passed since the first call. A zero `window` is no retry at all.
+fn read_with(
+    mut read: impl FnMut() -> std::io::Result<String>,
+    window: std::time::Duration,
+    pause: std::time::Duration,
+) -> std::io::Result<String> {
+    let deadline = std::time::Instant::now() + window;
     loop {
-        match fs::read_to_string(path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && left > 0 => {
-                left -= 1;
+        match read() {
+            Err(e) if is_transient(e.kind()) && std::time::Instant::now() < deadline => {
                 std::thread::sleep(pause);
             }
             other => return other,
@@ -480,20 +518,23 @@ mod write_tests {
                 fs::rename(&tmp, &path).unwrap();
             })
         };
-        // Far more retries than the 30 ms the file takes to appear.
-        assert_eq!(read_retrying(&path, 200, pause).unwrap(), "late\n");
+        // A window far longer than the 30 ms the file takes to appear.
+        let window = std::time::Duration::from_secs(5);
+        assert_eq!(read_retrying(&path, window, pause).unwrap(), "late\n");
         writer.join().unwrap();
-        // With no retries, a missing file is an error at once.
+        // With no window, a missing file is an error at once.
         let gone = root.join("never.ts");
         assert_eq!(
-            read_retrying(&gone, 0, pause).unwrap_err().kind(),
+            read_retrying(&gone, std::time::Duration::ZERO, pause)
+                .unwrap_err()
+                .kind(),
             std::io::ErrorKind::NotFound
         );
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// A snapshot that really is missing is an error, not an endless or silent retry (#4769), and
-    /// an error that is not `NotFound` is never retried.
+    /// A snapshot that really is missing is an error, not an endless or silent retry (#4769): the
+    /// real read path gives up inside its window.
     #[test]
     fn a_snapshot_that_stays_missing_is_still_an_error() {
         let root = scratch("missing");
@@ -501,16 +542,126 @@ mod write_tests {
         let err = read_snapshot(&root.join("no-such.ts")).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(5),
+            started.elapsed() < READ_WINDOW + std::time::Duration::from_secs(5),
             "the retry is bounded"
         );
-        fs::create_dir_all(&root).unwrap();
-        // A directory read as a file is an error that is not `NotFound`.
-        assert_ne!(
-            read_snapshot(&root).unwrap_err().kind(),
-            std::io::ErrorKind::NotFound
-        );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    const PAUSE: std::time::Duration = std::time::Duration::from_millis(1);
+
+    /// The error a platform can answer with while a snapshot is being replaced.
+    fn fail(kind: std::io::ErrorKind) -> std::io::Result<String> {
+        Err(std::io::Error::from(kind))
+    }
+
+    /// #4815: each transient error that clears is retried to success, on every platform: the first
+    /// reads fail, a later one succeeds.
+    #[test]
+    fn a_transient_error_that_clears_is_retried_to_success() {
+        use std::io::ErrorKind::{NotFound, PermissionDenied};
+        for kind in [NotFound, PermissionDenied] {
+            let mut calls = 0;
+            let read = read_with(
+                || {
+                    calls += 1;
+                    if calls < 6 {
+                        fail(kind)
+                    } else {
+                        Ok("whole\n".to_string())
+                    }
+                },
+                std::time::Duration::from_secs(5),
+                PAUSE,
+            );
+            assert_eq!(read.unwrap(), "whole\n", "{kind:?}");
+            assert_eq!(calls, 6, "{kind:?} was retried until it cleared");
+        }
+        // The two alternate, as they can while one replace is under way.
+        let mut calls = 0;
+        let read = read_with(
+            || {
+                calls += 1;
+                match calls {
+                    1 | 3 => fail(NotFound),
+                    2 | 4 => fail(PermissionDenied),
+                    _ => Ok("whole\n".to_string()),
+                }
+            },
+            std::time::Duration::from_secs(5),
+            PAUSE,
+        );
+        assert_eq!(read.unwrap(), "whole\n");
+    }
+
+    /// And one that never clears is the error it was, once the window has passed and not before:
+    /// neither an endless retry nor a give-up on the first failure.
+    #[test]
+    fn a_transient_error_that_never_clears_is_returned_after_the_window() {
+        use std::io::ErrorKind::{NotFound, PermissionDenied};
+        let window = std::time::Duration::from_millis(60);
+        for kind in [NotFound, PermissionDenied] {
+            let mut calls = 0;
+            let started = std::time::Instant::now();
+            let err = read_with(
+                || {
+                    calls += 1;
+                    fail(kind)
+                },
+                window,
+                PAUSE,
+            )
+            .unwrap_err();
+            assert_eq!(err.kind(), kind);
+            assert!(
+                started.elapsed() >= window,
+                "{kind:?} waited out the window"
+            );
+            assert!(calls > 1, "{kind:?} was retried");
+        }
+    }
+
+    /// An error that is not transient is never retried, and a zero window is no retry for any:
+    /// this is what a `PermissionDenied` is on Unix, a snapshot that cannot be read.
+    #[test]
+    fn an_error_that_is_not_transient_is_not_retried() {
+        use std::io::ErrorKind::{InvalidData, NotFound, PermissionDenied};
+        let window = std::time::Duration::from_secs(5);
+        let mut calls = 0;
+        let err = read_with(
+            || {
+                calls += 1;
+                fail(InvalidData)
+            },
+            window,
+            PAUSE,
+        )
+        .unwrap_err();
+        assert_eq!((err.kind(), calls), (InvalidData, 1));
+        for kind in [NotFound, PermissionDenied] {
+            let mut calls = 0;
+            let err = read_with(
+                || {
+                    calls += 1;
+                    fail(kind)
+                },
+                std::time::Duration::ZERO,
+                PAUSE,
+            )
+            .unwrap_err();
+            assert_eq!((err.kind(), calls), (kind, 1), "{kind:?} with no window");
+        }
+        // A read that succeeds the first time is not delayed at all.
+        let mut calls = 0;
+        let ok = read_with(
+            || {
+                calls += 1;
+                Ok("x".to_string())
+            },
+            window,
+            PAUSE,
+        );
+        assert_eq!((ok.unwrap().as_str(), calls), ("x", 1));
     }
 
     /// A bless removes the snapshots it no longer records, the directories they leave empty and
