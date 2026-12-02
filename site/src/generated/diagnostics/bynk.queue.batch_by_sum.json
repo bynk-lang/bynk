@@ -1,0 +1,12 @@
+{
+  "blurb": "A signed queue consumer admits each message under its own signer, and a `by` sum (`by who: A | B`) hands each message the actor that signed it. An `on batch` handler receives its messages as one list, which has no place to carry a signer per element, so a sum is refused there. Name one actor: `by Producer`, a refinement of `Producer`, or a lone `Foreign` actor, none of which binds an identity. Where each message needs to know its signer, use `on message`, which is called once per message.",
+  "category": "Queue",
+  "categoryAnchor": "queue",
+  "code": "bynk.queue.batch_by_sum",
+  "constructs": [
+    "batch_handler"
+  ],
+  "example": "service rollup from queue(\"page-views\") {\n    on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by who: Legacy | Partner { … }   // ✗ a list carries no signer per message\n    on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by Producer { … }   // ✓ one actor\n}",
+  "severity": "error",
+  "summary": "An `on batch` handler names a `by` sum, which a list of messages has no place to carry a signer for."
+}

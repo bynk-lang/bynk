@@ -1,0 +1,14 @@
+context svc
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+event Failed = { id: String }
+
+type Job = { id: String, failed: Bool }
+
+service rollup from queue("jobs") {
+  delivery { deadLetter: None }
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {
+    BatchResult { retry: items.filter((i) => i.message.failed).map((i) => i.handle) }
+  }
+}

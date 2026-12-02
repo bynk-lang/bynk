@@ -1,0 +1,11 @@
+context svc
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+type Job = { id: String }
+
+service api from http {
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Visitor {
+    BatchResult {}
+  }
+}

@@ -1,0 +1,5 @@
+context svc
+
+consumes bynk.cloudflare { Handle }
+
+event Failed = { handle: Handle }

@@ -1,0 +1,10 @@
+{
+  "blurb": "A `Handle` names one message of one invocation's batch: an `on batch` handler reads it from the `handle` of a `Queued` element and names the messages to retry with it in the `BatchResult`. It means nothing outside that invocation, so it is not a wire value and is refused wherever a value is stored, sent or called across a boundary: an agent `store` field, an event or message payload, an `on call` signature, a `Queue.send*` body and `Json`. Pick the handles to retry inside the handler and return them in `BatchResult { retry: … }`; to carry what identifies a message across invocations, send its own key (an id in the message) instead.",
+  "category": "Queue",
+  "categoryAnchor": "queue",
+  "code": "bynk.queue.handle_escapes",
+  "constructs": [],
+  "example": "event Failed = { handle: Handle }   // ✗ a `Handle` is not a wire value\n\nevent Failed = { id: String }   // ✓ send the message's own key\n\non batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {\n    BatchResult { retry: items.filter((i) => i.message.failed).map((i) => i.handle) }   // ✓ handles stay inside the handler\n}",
+  "severity": "error",
+  "summary": "A `Handle`, or a type that holds one, is stored, sent or called across a boundary, though it names one message of one batch."
+}
