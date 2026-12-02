@@ -1,0 +1,2 @@
+# Queue batch handler (#4838): svc.batch([...]) at the unit tier, read back by position.
+passed=4 failed=0

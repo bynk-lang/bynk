@@ -1157,6 +1157,9 @@ pub enum HandlerAddress {
     /// among the handler's parameters of its `QueueDelivery` one, which the address fills from
     /// its optional second argument, or from the default delivery.
     Message { delivery: Option<usize> },
+    /// `svc.batch(messages)` / `svc.batch(messages, deliveries)`: the queue `on batch` handler
+    /// (queue-batch-handler track, #3882).
+    Batch,
     /// `svc.event(payload, …)`: the `on event` handler.
     Event,
     /// A WebSocket lifecycle address on a `TestConnection`.
@@ -1235,6 +1238,7 @@ impl HandlerAddress {
                 expr: Some(expr), ..
             } => format!("schedule {expr}"),
             HandlerAddress::Message { .. } => "message".to_string(),
+            HandlerAddress::Batch => "batch".to_string(),
             HandlerAddress::Event => "event".to_string(),
             HandlerAddress::Ws(WsAddress::Open) => "ws open".to_string(),
             HandlerAddress::Ws(WsAddress::Message { .. }) => "ws message".to_string(),

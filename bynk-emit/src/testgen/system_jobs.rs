@@ -110,6 +110,14 @@ pub(super) fn emit_system_job_support(
                 services.cron.insert(sname.clone(), exprs);
             }
             ServiceProtocol::Queue { name } => {
+                if decl
+                    .handlers
+                    .iter()
+                    .any(|h| matches!(lower_handler_kind_ir(&h.kind), IrHandlerKind::Batch))
+                {
+                    services.batch.insert(sname.clone());
+                    continue;
+                }
                 let Some(h) = decl
                     .handlers
                     .iter()

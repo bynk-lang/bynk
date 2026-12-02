@@ -1,0 +1,42 @@
+suite ops.jobs {
+
+consumes bynk.cloudflare { QueueDelivery }
+
+  case "the handler's retries are read back by position" {
+    let r <- sweep.batch([
+      Job { id: "a", fail: false },
+      Job { id: "b", fail: true },
+      Job { id: "c", fail: false },
+      Job { id: "d", fail: true },
+    ])
+    expect r.acked == [0, 2]
+    expect r.retried == [1, 3]
+    expect r.skipped == []
+  }
+
+  case "an empty batch settles nothing" {
+    let r <- sweep.batch([])
+    expect r.acked == []
+    expect r.retried == []
+  }
+
+  case "deliveries ride beside the messages" {
+    let r <- patient.batch(
+      [Job { id: "a", fail: false }, Job { id: "b", fail: false }],
+      [
+        QueueDelivery { attempts: 1, sentAt: Instant.fromEpochMillis(0) },
+        QueueDelivery { attempts: 3, sentAt: Instant.fromEpochMillis(0) },
+      ]
+    )
+    expect r.retried == [0]
+    expect r.acked == [1]
+  }
+
+  case "a faulting handler retries every message" {
+    let r <- faulty.batch([Job { id: "a", fail: false }, Job { id: "b", fail: false }])
+    expect r.acked == []
+    expect r.retried == [0, 1]
+    let one <- faulty.batch([Job { id: "c", fail: false }])
+    expect one.acked == [0]
+  }
+}

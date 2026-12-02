@@ -1160,6 +1160,12 @@ impl<'a> LowerCtx<'a> {
         matches!(&self.mode, BodyMode::IntegrationCase { system_jobs, .. } if system_jobs.signed_queue.contains(service))
     }
 
+    /// Queue-batch-handler track: whether `service` is an `on batch` queue consumer of the system
+    /// target being driven.
+    pub(crate) fn is_system_batch_service(&self, service: &str) -> bool {
+        matches!(&self.mode, BodyMode::IntegrationCase { system_jobs, .. } if system_jobs.batch.contains(service))
+    }
+
     /// #2136: the `__sysdrive_message_<q>` driver for a queue address
     /// `q.message(m)` in a `system` case, when `q` is a queue service of the
     /// target.

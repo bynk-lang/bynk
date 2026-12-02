@@ -462,6 +462,24 @@ export const BatchResult = {
 };
 
 /**
+ * What a test's `svc.batch([…])` yields: how each message of the batch it
+ * submitted was settled, by position in that list (a test cannot name a
+ * `Handle`, and a position is what it wrote). `acked` and `retried` are the
+ * messages the handler's verdict acknowledged and retried; `skipped` are the
+ * ones settled before the handler ran (an undecodable body, or a message the
+ * consumer's `by` refused), which the handler never saw. A handler that
+ * faults retries every message it was given.
+ */
+export interface BatchOutcome {
+  readonly acked: readonly number[];
+  readonly retried: readonly number[];
+  readonly skipped: readonly number[];
+}
+
+export const BatchOutcome = {
+};
+
+/**
  * What Cloudflare knows about the connection of an `on http` request, as a
  * handler's `cf: RequestCf` parameter. Every field is optional and defaults
  * to `None`: Cloudflare derives them, a platform or a test may not supply
@@ -2803,6 +2821,31 @@ export function __deserialise_AnalyticsSqlStatistics(json: __JsonValue, path: st
   }
   const __bytesRead = obj["bytesRead"];
   return Ok({ elapsedMs: __elapsedMs, rowsRead: __rowsRead, bytesRead: __bytesRead } as AnalyticsSqlStatistics);
+}
+
+export function __serialise_BatchOutcome(value: BatchOutcome): __JsonValue {
+  return {
+    acked: __serialise_List_Int(value.acked),
+    retried: __serialise_List_Int(value.retried),
+    skipped: __serialise_List_Int(value.skipped),
+  };
+}
+
+export function __deserialise_BatchOutcome(json: __JsonValue, path: string = "$"): Result<BatchOutcome, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  const __r_acked = __deserialise_List_Int(obj["acked"], `${path}.acked`);
+  if (__r_acked.tag === "Err") return __r_acked;
+  const __acked = __r_acked.value;
+  const __r_retried = __deserialise_List_Int(obj["retried"], `${path}.retried`);
+  if (__r_retried.tag === "Err") return __r_retried;
+  const __retried = __r_retried.value;
+  const __r_skipped = __deserialise_List_Int(obj["skipped"], `${path}.skipped`);
+  if (__r_skipped.tag === "Err") return __r_skipped;
+  const __skipped = __r_skipped.value;
+  return Ok({ acked: __acked, retried: __retried, skipped: __skipped } as BatchOutcome);
 }
 
 export function __serialise_BatchResult(value: BatchResult): __JsonValue {
@@ -6006,6 +6049,29 @@ export function __deserialise_WorkerVersion(json: __JsonValue, path: string = "$
   return Ok({ id: __id, tag: __tag, deployed: __deployed } as WorkerVersion);
 }
 
+
+export function __serialise_List_Int(value: readonly number[]): __JsonValue {
+  return value.map((v) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(v));
+}
+
+export function __deserialise_List_Int(json: __JsonValue, path: string = "$"): Result<readonly number[], __BoundaryError> {
+  if (!globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
+  }
+  const out: number[] = [];
+  for (let i = 0; i < json.length; i++) {
+    const item = json[i];
+    if (typeof item !== "number") {
+      return Err({ kind: "StructuralMismatch", path: `${path}[${i}]`, expected: "number", actual: typeof item });
+    }
+    if (!globalThis.Number.isSafeInteger(item)) {
+      return Err({ kind: "StructuralMismatch", path: `${path}[${i}]`, expected: "safe integer", actual: globalThis.Number.isInteger(item) ? "integer outside the safe range" : "non-integer number" });
+    }
+    const __el = item;
+    out.push(__el as number);
+  }
+  return Ok(out);
+}
 
 export function __serialise_List_Handle(value: readonly Handle[]): __JsonValue {
   return value.map((v) => __serialise_Handle(v));

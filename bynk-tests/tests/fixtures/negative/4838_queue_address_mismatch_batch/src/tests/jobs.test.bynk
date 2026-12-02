@@ -1,0 +1,6 @@
+suite demo.jobs {
+  case "a delivery" {
+    let r <- bulk.message(Job { id: "a" })
+    expect r == Ack
+  }
+}

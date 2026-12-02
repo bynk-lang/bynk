@@ -3589,6 +3589,11 @@ pub fn remote_unsupported(
             "bynk.test.remote_unsupported_queue",
             "delivers a queue message",
         ),
+        (
+            "batch",
+            "bynk.test.remote_unsupported_queue",
+            "delivers a queue batch",
+        ),
         // #3898 (3b): at `system` an event is delivered through the subscriber's event queue, a
         // queue delivery a deployment exposes no public wire for.
         (
@@ -3608,6 +3613,11 @@ pub fn remote_unsupported(
                 address: checker::HandlerAddress::Message { .. },
                 ..
             } if address == "message" => Some(service.clone()),
+            Callee::TestService {
+                service,
+                address: checker::HandlerAddress::Batch,
+                ..
+            } if address == "batch" => Some(service.clone()),
             Callee::TestService {
                 service,
                 address: checker::HandlerAddress::Event,

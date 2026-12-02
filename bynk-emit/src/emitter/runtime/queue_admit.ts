@@ -355,6 +355,38 @@ export function batchRetries(retry: unknown, brand: object, count: number): Set<
   return named;
 }
 
+/**
+ * A test's `svc.batch([…])` (queue-batch-handler track, slice 4): mints a handle per message, calls
+ * the `on batch` handler once, and reads the entry's own verdict by position: a message the handler
+ * named is retried, the rest are acked; a fault, or a handle that is not in the batch, retries them
+ * all. A test's messages are already values, so none is skipped.
+ */
+export async function batchOutcome(
+  run: (items: unknown[]) => Promise<{ readonly retry?: unknown }>,
+  messages: readonly unknown[],
+  deliveries: readonly unknown[] | undefined,
+): Promise<{ acked: number[]; retried: number[]; skipped: number[] }> {
+  const brand = {};
+  const items = messages.map((message, i) => ({
+    message,
+    delivery: deliveries?.[i] ?? { attempts: 1, sentAt: 0 },
+    handle: { __brand: brand, i },
+  }));
+  const positions = messages.map((_, i) => i);
+  if (items.length === 0) return { acked: [], retried: [], skipped: [] };
+  let named: Set<number>;
+  try {
+    named = batchRetries((await run(items)).retry, brand, items.length);
+  } catch {
+    return { acked: [], retried: positions, skipped: [] };
+  }
+  return {
+    acked: positions.filter((i) => !named.has(i)),
+    retried: positions.filter((i) => named.has(i)),
+    skipped: [],
+  };
+}
+
 /** D5: the retries of an event queue's consumer, Cloudflare's default (3b has no `delivery { }` on events). */
 export const EVENT_QUEUE_RETRIES = 3;
 
@@ -670,4 +702,4 @@ export async function deliverInProcess(
 }
 
 // #1653: the `__` aliases emitted code imports.
-export { admitQueueBody as __bynkQueueAdmit, batchRetries as __bynkBatchRetries, deliverEventMessage as __bynkEventQueueDeliver, deliverInProcess as __bynkEventDeliverInProcess, eventQueueRoute as __bynkEventQueueRoute, queueRoute as __bynkQueueRoute, settleUnrouted as __bynkQueueUnrouted };
+export { admitQueueBody as __bynkQueueAdmit, batchRetries as __bynkBatchRetries, batchOutcome as __bynkBatchOutcome, deliverEventMessage as __bynkEventQueueDeliver, deliverInProcess as __bynkEventDeliverInProcess, eventQueueRoute as __bynkEventQueueRoute, queueRoute as __bynkQueueRoute, settleUnrouted as __bynkQueueUnrouted };

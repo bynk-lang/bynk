@@ -20,7 +20,7 @@ use super::super::lower::{Pre, settle_helper, settle_with};
 use super::super::lower_ctx::LowerCtx;
 use super::super::lower_list::{any_ty, take};
 use super::super::{Expr, ExprKind, Ident, TypeRef};
-use crate::ts_build::{arrow, bool_lit, call, ident, member, num_lit, paren, str_lit};
+use crate::ts_build::{arrow, bool_lit, call, ident, member, method_call, num_lit, paren, str_lit};
 use bynk_ts::TsParam;
 
 /// #2135, #4385: the bad-credential principal a `system` call drives: the driver's name (`"forged"`,
@@ -223,6 +223,7 @@ fn lower_args(args: &[Expr], cx: &mut LowerCtx, pre: &mut Pre) -> Vec<bynk_ts::T
 struct HandlerFacts {
     cron: Vec<String>,
     has_message: bool,
+    has_batch: bool,
     has_event: bool,
 }
 
@@ -243,6 +244,9 @@ fn handler_facts(cx: &LowerCtx, service: &str) -> Option<HandlerFacts> {
             has_message: handlers
                 .iter()
                 .any(|h| matches!(h, bynk_model::IrHandlerKind::Message)),
+            has_batch: handlers
+                .iter()
+                .any(|h| matches!(h, bynk_model::IrHandlerKind::Batch)),
             has_event: handlers
                 .iter()
                 .any(|h| matches!(h, bynk_model::IrHandlerKind::Event)),
@@ -322,6 +326,26 @@ pub(in crate::emitter) fn lower_system_schedule_call(
 ) -> Option<bynk_ts::TsExpr> {
     if let ExprKind::Ident(id) = &receiver.kind {
         let address = test_address(cx, e);
+        // Queue-batch-handler track: the `system` tier's batch double is slice 5; until it
+        // lands a case that addresses `svc.batch` fails saying so, rather than driving nothing.
+        if matches!(address, Some(HandlerAddress::Batch)) && cx.is_system_batch_service(&id.name) {
+            let refused = method_call(
+                ident("globalThis.Promise"),
+                "reject",
+                vec![crate::ts_build::new(
+                    ident("globalThis.Error"),
+                    vec![str_lit(
+                        "a `system` case cannot yet address `on batch` with `batch(...)`"
+                            .to_string(),
+                    )],
+                )],
+            );
+            // Typed so the case's reads of the outcome still check; the case fails first.
+            return Some(crate::ts_build::as_expr(
+                refused,
+                bynk_ts::TsType::named("globalThis.Promise<any>"),
+            ));
+        }
         let driver = match &address {
             Some(HandlerAddress::Schedule {
                 expr: Some(expr), ..
@@ -972,6 +996,40 @@ pub(in crate::emitter) fn lower_test_service_call(
                 return settle(inbound_email_call(&svc.name, &key, lowered.swap_remove(0)));
             }
             return settle(address_call(&svc.name, &key, lowered, deps));
+        }
+        // Queue-batch-handler track, slice 4: `svc.batch(messages[, deliveries])` hands the
+        // `on batch` handler one list of `Queued` items (a handle each) and reads the entry's
+        // verdict back by position, as `__bynkBatchOutcome`.
+        if matches!(address, Some(HandlerAddress::Batch)) && facts.has_batch {
+            let key = crate::emitter::queue_handler_method_name(&svc.name, 0);
+            let mut lowered = lower_args(args, cx, pre);
+            let deliveries = if lowered.len() > 1 {
+                lowered.swap_remove(1)
+            } else {
+                undefined_node()
+            };
+            let messages = if lowered.is_empty() {
+                cx.missing_fact(e.span, "message list of a `svc.batch` call")
+            } else {
+                lowered.swap_remove(0)
+            };
+            let run = arrow(
+                vec![TsParam::new("items", None)],
+                address_call(
+                    &svc.name,
+                    &key,
+                    // The items are the handler's own `Queued` list; the helper builds them untyped.
+                    vec![crate::ts_build::as_expr(
+                        ident("items"),
+                        bynk_ts::TsType::named("never"),
+                    )],
+                    deps,
+                ),
+            );
+            return settle(call(
+                ident("__bynkBatchOutcome"),
+                vec![run, messages, deliveries],
+            ));
         }
         // #2052: an event address delivers through the module's `__bynkEvent_<svc>` helper
         // (`tests_emit::event_delivery_helper`), which supplies the default envelope and calls
