@@ -65,16 +65,20 @@ jobs:
 
       # A throwaway branch: a local commit, never pushed. `release-diff` compares it with the base.
       - name: Commit on a throwaway branch
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
         run: |
           git switch -q -c release-dry-run
           git add -A
           git -c user.name=release-dry-run -c user.email=release-dry-run@invalid \
             commit -q -m "release dry run (not pushed)"
-          git diff --stat "${{ steps.base.outputs.sha }}" HEAD | tail -n 40 | tee -a "$GITHUB_STEP_SUMMARY"
+          git diff --stat "$BASE_SHA" HEAD | tail -n 40 | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Refuse any diff outside the allowlist, before anything else runs on it.
       - name: Refuse a diff outside the allowlist
-        run: cargo run --quiet --locked --package xtask -- release-diff --base "${{ steps.base.outputs.sha }}"
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: cargo run --quiet --locked --package xtask -- release-diff --base "$BASE_SHA"
 
       # The same validation the emergency stamp runs before it pushes (stamp.yml): the drift guards
       # over the tables, ledgers and generated pages, on the stamped tree.
@@ -85,7 +89,9 @@ jobs:
 
       - name: Keep the diff
         if: always()
-        run: git diff "${{ steps.base.outputs.sha }}" HEAD > release-dry-run.diff || true
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: git diff "$BASE_SHA" HEAD > release-dry-run.diff || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

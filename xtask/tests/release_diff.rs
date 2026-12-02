@@ -254,3 +254,72 @@ fn a_clean_tree_and_an_unknown_flag() {
     assert_eq!(out.status.code(), Some(2));
     let _ = fs::remove_dir_all(&root);
 }
+
+/// The real diffs of the v0.884.8 release: the two stamp commits and the cut that was made by
+/// hand (`xtask/tests/fixtures/release-v0.884.8-diffs.txt`, each commit against its parent).
+fn replay() -> Vec<(String, Vec<xtask::release_allowlist::Change>)> {
+    let text = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/release-v0.884.8-diffs.txt"),
+    )
+    .unwrap();
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in text.lines().filter(|l| !l.starts_with('#')) {
+        if let Some(label) = line.strip_prefix("== ") {
+            out.push((label.to_string(), String::new()));
+        } else if let Some((_, body)) = out.last_mut() {
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    out.into_iter()
+        .map(|(label, body)| {
+            (
+                label,
+                xtask::release_allowlist::parse_name_status(&body).unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_v0_884_8_stamp_commits_pass_the_allowlist() {
+    let all = replay();
+    let stamps: Vec<_> = all
+        .iter()
+        .filter(|(l, _)| l.contains("chore(stamp)"))
+        .collect();
+    assert_eq!(
+        stamps.len(),
+        2,
+        "the two stamp commits: {:?}",
+        all.iter().map(|(l, _)| l).collect::<Vec<_>>()
+    );
+    for (label, changes) in stamps {
+        assert!(!changes.is_empty(), "{label}");
+        assert_eq!(
+            xtask::release_allowlist::violations(changes),
+            Vec::<String>::new(),
+            "{label}: the allowlist refuses what the real stamp wrote"
+        );
+    }
+}
+
+/// The v0.884.8 cut was made by hand and also edited the page of v0.884.5 (never published), to
+/// say so. The cut tool does not do that, so the allowlist refuses exactly that path and nothing
+/// else; an automated release that wanted to annotate an old page would have to be widened on
+/// purpose (reported on #4908 rather than widened silently).
+#[test]
+fn the_v0_884_8_cut_passes_except_the_hand_edit_of_an_older_release_page() {
+    let all = replay();
+    let (label, changes) = all
+        .iter()
+        .find(|(l, _)| l.contains("Cut the v0.884.8"))
+        .expect("the cut commit");
+    let bad = xtask::release_allowlist::violations(changes);
+    assert_eq!(bad.len(), 1, "{label}: {bad:?}");
+    assert!(
+        bad[0].contains("M site/src/content/docs/reference/releases/v0-884-5.md")
+            && bad[0].contains("may only change by A"),
+        "{bad:?}"
+    );
+}

@@ -140,3 +140,36 @@ fn the_allowlist_gate_runs_after_the_cut_and_before_the_validation() {
         "no step may swallow a failure"
     );
 }
+
+/// A dispatch input is attacker-shaped text to a shell. The workflow takes none today; if one is
+/// added it must be validated first and reach a script only through `env:` (the ruling on #4908).
+#[test]
+fn an_expression_reaches_a_script_only_through_env_and_an_input_is_validated_first() {
+    let code = code();
+    for (i, line) in code.lines().enumerate() {
+        if !line.contains("${{") {
+            continue;
+        }
+        let trimmed = line.trim_start();
+        let is_env_assignment = trimmed.split_once(": ").is_some_and(|(name, value)| {
+            name.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+                && value.starts_with("${{")
+                && value.ends_with("}}")
+        });
+        assert!(
+            is_env_assignment,
+            "line {}: `${{{{ }}}}` may appear only as an `env:` value, never inside a script: {line}",
+            i + 1
+        );
+    }
+    assert!(
+        !code.contains("github.event.inputs"),
+        "read an input as `inputs.NAME` in an env value"
+    );
+    if code.contains("\n      ") && code.contains("inputs:") {
+        assert!(
+            code.contains("^[0-9]+\\.[0-9]+\\.[0-9]+$"),
+            "a workflow that takes an input must validate it against a strict semver pattern first"
+        );
+    }
+}

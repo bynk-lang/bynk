@@ -1,0 +1,31 @@
+# The real diffs of the v0.884.8 release (S5.1, #4908), each commit against its own parent:
+# the two stamp commits and the hand cut. Recorded with: git show --name-status --no-renames --format= <commit>
+== f7051e8a chore(stamp): assign version + ADR number(s) (#4812)
+M	Cargo.lock
+M	Cargo.toml
+A	design/decisions/1197-the-dev-container-feature-installs-the-cli-s-wrangler.md
+A	design/decisions/1198-oracle-fresh-markers.md
+M	design/decisions/README.md
+D	design/pending/claude-l11-feature-pin.md
+D	design/pending/claude-l25-4809-fuzz-marker-collision.md
+M	design/stamped.txt
+M	site/src/content/docs/reference/releases/unreleased.md
+M	tree-sitter-bynk/package-lock.json
+M	tree-sitter-bynk/package.json
+== d2ca4848 chore(stamp): assign version + ADR number(s) (#4814)
+M	Cargo.lock
+M	Cargo.toml
+A	design/decisions/1199-the-release-plan-waits-for-running-ci-jobs.md
+M	design/decisions/README.md
+D	design/pending/claude-l11-release-plan.md
+M	design/stamped.txt
+M	site/src/content/docs/reference/releases/unreleased.md
+M	tree-sitter-bynk/package-lock.json
+M	tree-sitter-bynk/package.json
+== eac4bfc2 Cut the v0.884.8 release page (#4816)
+M	site/src/content/docs/reference/releases/index.md
+M	site/src/content/docs/reference/releases/unreleased.md
+M	site/src/content/docs/reference/releases/v0-884-5.md
+A	site/src/content/docs/reference/releases/v0-884-8.md
+M	site/src/data/published-routes.txt
+M	site/src/generated/reference-sidebar.json
