@@ -2015,7 +2015,7 @@ pub(crate) fn check_service_protocols(
                     let suggested = match &handler.kind {
                         HandlerKind::Http { .. } | HandlerKind::Rejected => "from http",
                         HandlerKind::Cron { .. } => "from cron",
-                        HandlerKind::Message => "from queue(\"…\")",
+                        HandlerKind::Message | HandlerKind::Batch => "from queue(\"…\")",
                         HandlerKind::Open | HandlerKind::Close => "from websocket(in: …, out: …)",
                         HandlerKind::Event => "from Events(EventType)",
                         HandlerKind::Call => continue,

@@ -26,6 +26,9 @@
 //!   hand-written TypeScript twins (bundle size, start-up, request latency),
 //!   locally under workerd; `--record` writes `design/benchmarks/runtime/v<version>.json`.
 //! - `tier-probe` (C4b, #2940) fails when a test is in no test tier, or in two.
+//! - `gates` (#4827) checks `.github/gates.toml` against the workflows (`--check`: every job is in
+//!   exactly one gate, every gate has an owner), and `--alert` records a gate's failure or recovery on
+//!   the one "CI health" issue, edited in place.
 //! - `ci` runs the gates CI runs, locally, in CI's own cheapest-first order —
 //!   `--fast` stops before the test suite (fmt, clippy, rustdoc).
 
@@ -37,6 +40,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("check-pending") => check_pending(),
         Some("sorted-lists") => sorted_lists(),
+        Some("gates") => gates(&args[1..]),
         Some("greenfield-status") => {
             let mut rest = args[1..].iter();
             let mut unknown = None;
@@ -426,6 +430,113 @@ fn sorted_lists() -> ExitCode {
         problems.len()
     );
     ExitCode::FAILURE
+}
+
+/// `gates`: `--check` fails when `.github/gates.toml` and the workflows disagree (a job in no gate,
+/// a gate with no owner, ...); `--alert GATE --state failing|passing [--url U] [--note N]` records
+/// the gate's report on the one CI-health issue (#4827). Needs `gh` and `GH_TOKEN` and
+/// `GITHUB_REPOSITORY` for `--alert`.
+fn gates(args: &[String]) -> ExitCode {
+    match args.first().map(String::as_str) {
+        Some("--check") if args.len() == 1 => gates_check(),
+        Some("--alert") => gates_alert(&args[1..]),
+        _ => {
+            eprintln!("xtask gates: expected `--check` or `--alert GATE --state failing|passing`");
+            usage();
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn gates_check() -> ExitCode {
+    let problems = xtask::gates::check(&repo_root());
+    if problems.is_empty() {
+        println!("gates: every workflow job is in exactly one gate, and every gate has an owner");
+        return ExitCode::SUCCESS;
+    }
+    for p in &problems {
+        eprintln!("{p}");
+    }
+    eprintln!(
+        "gates: {} problem(s). Fix {}: map each job to a gate, name an owner for each gate, and keep \
+         each workflow and job it names real.",
+        problems.len(),
+        xtask::gates::REGISTRY
+    );
+    ExitCode::FAILURE
+}
+
+fn gates_alert(args: &[String]) -> ExitCode {
+    let mut rest = args.iter();
+    let Some(gate) = rest.next() else {
+        eprintln!("xtask gates --alert: name the gate");
+        return ExitCode::from(2);
+    };
+    let (mut state, mut url, mut note) = (None, None, None);
+    while let Some(flag) = rest.next() {
+        let value = rest.next();
+        match (flag.as_str(), value) {
+            ("--state", Some(v)) => match xtask::ci_health::State::parse(v) {
+                Some(s) => state = Some(s),
+                None => {
+                    eprintln!(
+                        "xtask gates --alert: `--state` is `failing` or `passing`, not {v:?}"
+                    );
+                    return ExitCode::from(2);
+                }
+            },
+            ("--url", Some(v)) => url = Some(v.as_str()),
+            ("--note", Some(v)) => note = Some(v.as_str()),
+            _ => {
+                eprintln!("xtask gates --alert: unexpected argument {flag:?}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let Some(state) = state else {
+        eprintln!("xtask gates --alert: `--state failing` or `--state passing` is required");
+        return ExitCode::from(2);
+    };
+    let Ok(repo) = std::env::var("GITHUB_REPOSITORY") else {
+        eprintln!("xtask gates --alert: GITHUB_REPOSITORY (owner/name) is not set");
+        return ExitCode::from(2);
+    };
+    let gates = match xtask::gates::load(&repo_root()) {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let at = xtask::ci_health::iso_utc(now);
+    let alert = xtask::ci_health::Alert {
+        gate,
+        state,
+        url,
+        note,
+        at: &at,
+    };
+    // The sink's own comments are the ones its workflow's token writes; others are ignored (a marker
+    // is text anyone can type). A local run with another identity names it here.
+    let trusted =
+        std::env::var("CI_HEALTH_AUTHOR").unwrap_or_else(|_| "github-actions[bot]".to_string());
+    let mut github = xtask::ci_health::GhCli {
+        repo,
+        program: "gh".to_string(),
+    };
+    match xtask::ci_health::record(&mut github, &gates, &alert, &trusted) {
+        Ok(issue) => {
+            println!("gates: recorded `{gate}` as {state:?} on issue #{issue}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("xtask gates --alert: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn stamp(apply: bool) -> ExitCode {
@@ -928,6 +1039,14 @@ fn ci_steps(fast: bool, nextest: bool) -> Vec<Step> {
             vec!["run", "--locked", "-q", "-p", "xtask", "--", "sorted-lists"],
             vec![],
         ),
+        // #4827: every workflow job is in a gate and every gate has an owner. Cheap, so before the builds.
+        (
+            "gate registry",
+            vec![
+                "run", "--locked", "-q", "-p", "xtask", "--", "gates", "--check",
+            ],
+            vec![],
+        ),
         // #3174: the examples are the corpus newcomers read, so they must be what
         // `bynk fmt` produces. (CI enforces the same via xtask's
         // `examples_fmt_clean` test.)
@@ -1214,7 +1333,7 @@ fn release_page(apply: bool) -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "usage: cargo xtask <check-pending | sorted-lists | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes <vX.Y.Z> | release-page [--apply] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
+        "usage: cargo xtask <check-pending | sorted-lists | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes <vX.Y.Z> | release-page [--apply] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
     );
 }
 
@@ -1237,14 +1356,15 @@ mod tests {
             [
                 "formatting",
                 "sorted lists",
+                "gate registry",
                 "examples formatting",
                 "clippy",
                 "docs"
             ]
         );
         assert_eq!(steps[0].1[0], "fmt");
-        assert_eq!(steps[3].1[0], "clippy");
-        assert_eq!(steps[4].1[0], "doc");
+        assert_eq!(steps[4].1[0], "clippy");
+        assert_eq!(steps[5].1[0], "doc");
     }
 
     /// Matches CI's `API docs (cargo doc)` job, in both `--fast` and the full
@@ -1284,6 +1404,7 @@ mod tests {
             [
                 "formatting",
                 "sorted lists",
+                "gate registry",
                 "examples formatting",
                 "clippy",
                 "docs",

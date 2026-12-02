@@ -36,7 +36,7 @@ The audit's findings, reduced to what the design has to move.
 
 | # | Fact (audit) | What it costs |
 |---|---|---|
-| 1 | 81 of 1,340 queue runs failed (6.0 %; 9.6 % in the week of 23 Nov); in a sample, 27 of 35 failures were `positive_fixtures`; 13 of those 27 are before 24 Nov and 14 after (see row 2) | An ejection, a re-queue and a re-run of every entry behind it, and the author's attention |
+| 1 | 81 of 1,340 queue runs failed (6.0 %; 9.6 % in the week of 23 Nov); in a sample, 27 of 35 failures were `positive_fixtures`; 13 of those 27 are before #4235 (24 Nov 21:12 UTC) and 14 after (see row 2) | An ejection, a re-queue and a re-run of every entry behind it, and the author's attention |
 | 2 | Until 24 Nov 2026 each fixture's golden held full copies of the std modules and the test runtime; #4235 replaced them with one-line markers (`<<bynk-shared: …>>`) and a shared snapshot tree, so 2,458 of the 7,091 positive-fixture `expected/` files are now such stubs (the count audit §4.1 first took for duplication) | Before #4235 one std change staled hundreds of goldens: 13 of the sample's 27 queue failures, all before 24 Nov 21:12 UTC. Since then the failures are a fixture's own output colliding with a concurrent emitter change (the other 14: `bynk-contracts.json` hashes, test and handler files); the std duplication is no longer a cause |
 | 3 | A merge is checked by the pull request run (median 22 min), the queue run (9.7) and the push run (24.8), and a release re-tests the suite unless the plan finds a green run | Windows 735 and macOS 244 of the pull request runs' 2,577 estimated runner-hours |
 | 4 | 29 % of `CI` runs end cancelled (1,682); about 650 runner-hours (est.) of pull request runs were superseded | Wasted compute and, on `main`, commits that never get their own run |
@@ -67,8 +67,8 @@ guarded.
 behaviour differs by OS (file and folder actions, process actions: spawn, signals, paths, line
 endings). The maintainer suggests tagged tests; this doc designs how, with a guard so new code that
 touches fs or process APIs is tagged or caught. The full three-OS suite runs after merge or
-nightly, not on the scheduler. Shared goldens, ratchets and ledgers are regenerated in the queue,
-with the change visible, rather than failing. One required check. Every other gate reports to one
+nightly, not on the scheduler. Shared goldens are no longer duplicated (#4235), tables and ledgers are derived,
+and a stale fixture golden is fixed by a one-click patch, with the change visible, rather than regenerated in the queue. One required check. Every other gate reports to one
 place with a named owner.
 
 **C. Safety nets.** Nothing that matters depends on GitHub's cron. Stamping moves into the release;
@@ -84,7 +84,7 @@ tests. CodeQL and Scorecard run daily or weekly, not per commit.
 | 2. Should a release be resumable? | D3 |
 | 3. Who owns each gate, and which are required? | D8 |
 | 4. Do macOS and Windows need the full suite on every pull request? | D5, D6 |
-| 5. Fewer entries stacked, or shared generated files not shared? | D7 (the second, with a residual path) |
+| 5. Fewer entries stacked, or shared generated files not shared? | D7 (the second is done by D7.1; D7.3, the one-click patch, is the main path for what remains) |
 | 6. What happens when a schedule goes silent? | D9, D10 |
 | 7. How are shared facts kept in step without a copy in each file? | D4 |
 | 8. What is measured continuously? | D11 |
@@ -393,9 +393,9 @@ missed (§10 Q2): the choices are block the queue until fixed, revert automatica
 with the failure raised to the gate's owner (D8). The audit's data cannot say how often this
 would happen; slice S2.3 measures it by running both for a period.
 
-### D7. Shared goldens, ratchets and ledgers: sharing already removed, derive the tables, regenerate the rest in the queue
+### D7. Shared goldens, ratchets and ledgers: sharing already removed, derive the tables, patch the rest (regeneration in the queue was ruled out, D7.3)
 
-The direction is to regenerate in the queue with the change visible, rather than fail. The audit
+The original direction was to regenerate in the queue with the change visible, rather than fail; the S1.3 experiment ruled the queue form out (D7.3, §10 Q4). The audit
 first read the root cause as duplicated support files in the goldens. That cause was real but had
 been removed on 24 November by #4235 (D7.1); what still ejects pull requests is a fixture's own
 output colliding with a concurrent change (D7.3). In order:
@@ -425,22 +425,32 @@ ceiling that a pull request lowers is still recorded in that pull request; one t
 pull request raised is not a conflict because the ceiling file is regenerated at release, not
 compared.
 
-**D7.3 The main remaining class: regeneration in the queue.** What remains after D7.1 (done) and
-D7.2 is genuine semantic conflict: two pull requests whose combined emitted output differs from each
-alone. In the 14 queue failures sampled after #4235 it is a fixture's own golden (a new or changed
+**D7.3 The main remaining class: a one-click patch, not regeneration in the queue.** What remains
+after D7.1 (done) and D7.2 is genuine semantic conflict: two pull requests whose combined emitted
+output differs from each alone. After #4235 it is a fixture's own golden (a new or changed
 fixture's `bynk-contracts.json` hashes, `*.test.ts` or handler output) going stale against an
-emitter change that merged ahead of it. It should be seen and reviewed, not hidden. The direction asks for regeneration with the change
-visible. A workflow cannot amend a merge-queue group (GitHub creates the `gh-readonly-queue/...`
-branch itself; whether a workflow may push to it is a live check, §10 Q4). The design therefore has
-two forms and picks one by that check:
+emitter change that merged ahead of it. It should be seen and reviewed, not hidden. The direction
+asked for regeneration with the change visible, in the queue. **The experiment (S1.3, 2 December
+2026, §10 Q4) ruled that out:** a workflow in a queue run can create refs in the queue namespace
+but cannot update the queue branch (`GH006 ... Branches that are queued for merging cannot be
+updated. To modify this branch, dequeue the associated pull request`), and the queue's own entry
+stayed on its original head. So the design is the second form: the queue run fails with a
+ready-to-apply patch artefact and a comment on the pull request; a bot applies the patch, restricted
+to golden paths, to the pull request branch on one click or `/regen`, and re-enqueues. It is still
+an ejection, but a one-step one, and a diff touching anything else fails as today. (A push made with
+`GITHUB_TOKEN` starts no workflows either, so even an accepted push would have needed an App token
+to get the new head tested.)
 
-- *If a workflow can push to the queue branch:* the queue run blesses (`BYNK_BLESS=1`), commits
-  only golden paths with a visible message, and the group continues. A diff touching anything else
-  fails as today.
-- *If not:* the queue run fails with a ready-to-apply patch artefact and a comment on the pull
-  request; a bot applies it to the pull request branch on one click or `/regen`, and re-enqueues. It
-  is still an ejection but a one-step one. Unlike the duplication D7.1 removed, this class is not
-rare: it is the whole remaining cause of the queue's ejections (S1.3 measures how often).
+*Measured (S1.3).* Counting by incident (a failing entry makes every group behind it fail too, then
+GitHub rebuilds without it), the 81 failed queue runs of the window are 30 incidents; since #4235
+that is 15 incidents (44 runs), of which 6 are the fixture-output class, all on 25 and 27 November
+(28 November had no queue runs). The fixtures involved are `4046_sql_column_types` (contract
+hashes), `3959_commons_suite_doubles` and `3959_context_suite_bound_instance` (`*.test.ts`),
+`3879_queue_typed_send`, `3937_bearer_claims`, `4181_commons_prelude_types_workers`,
+`4305_queue_dead_letter_structural` and `4619_system_consumed_prelude_types` (handler and emitted
+output). Each incident stalled the queue for about 25 minutes. The class is 6 of the 15 incidents
+since #4235; the other 9 were not broken down (D7.2's table and ratchet checks are the other known
+source), so it is a main remaining cause, not the whole, and it clusters around emitter changes. The culprit pull requests were not tabulated.
 
 **Answers audit §6 Q5.** The second option, shared generated files stop being shared, is done for
 the std and runtime sources (D7.1) and was the larger cause before 24 November; the remainder is
@@ -451,10 +461,10 @@ for every pull request.
 merge for fewer collisions without removing the cause. Auto-merge golden conflicts in git with a
 custom merge driver: a driver cannot know that a generated file is generated; the harness can.
 
-**Open questions.** The queue-branch check (§10 Q4), which now decides how the main remaining class
-is handled; and whether a fixture-own conflict is better avoided at the source (for example by
-making contract hashes insensitive to an unrelated emitter change) than regenerated, which S1.3's
-measurement will say.
+**Open questions.** Whether a fixture-own conflict is better avoided at the source (for example by
+making contract hashes insensitive to an unrelated emitter change) than patched: the measurement
+shows the class is bursty (six incidents on two days), so the patch is enough to start with, and
+this is revisited if the rate grows.
 
 ### D8. One required check; every other gate reports to one place with an owner
 
@@ -799,7 +809,7 @@ dependencies have merged); the ones marked No wait for the release to be tagged 
 | 1 | S0.2 | Gate registry and the CI-health issue | `cargo xtask gates --check` fails on an unmapped job; every gate has the maintainer as owner; one issue is edited in place | Yes |
 | 1 | S0.4 | One `xtask release` command; sidebar and routes (#4805) | A dry run writes the page, the sidebar and the published route, and `verify` checks all three | **No** (`release.yml`) |
 | 1 | S1.1 | Deduplicate the goldens' shared support files | **Done by #4235 (24 November 2026):** shared sources are one snapshot under `fixtures/shared/` and each fixture's `expected/` file is a marker, checked strictly both ways | Done |
-| 1 | S1.3 | Queue-branch experiment and the fixture-output conflict class | Whether a workflow can push to a merge-queue branch is recorded in §10 Q4; the frequency and causes of fixture-own-output queue failures (contract hashes, test and handler files) are measured; D7.3's form is proposed from both | Yes |
+| 1 | S1.3 | Queue-branch experiment and the fixture-output conflict class (**done 2 December 2026**) | Whether a workflow can push to a merge-queue branch is recorded in §10 Q4; the frequency and causes of fixture-own-output queue failures (contract hashes, test and handler files) are measured; D7.3's form is proposed from both | Done |
 | 1 | S2.1 | Measure the OS tier | **Done (#4852):** the OS-sensitive test count and the Windows compile of the candidate crates alone are recorded in §8.1 | Done |
 | 1 | S2.6 | Cross-target `cargo check` on Linux | **Tried in S2.6 (#4829): fails on a stock Linux runner, so `apple-cross-build` stays; see §10 Q11.** A zig cc or cargo-xwin route is untried | Decided |
 | 1 | S4.1 | `xtask sync` for the Wrangler pin | A simulated Dependabot bump passes with no hand step and the workflows read the manifest | **No** (workflow pre-warm lines, `release.yml`) |
@@ -823,9 +833,8 @@ dependencies have merged); the ones marked No wait for the release to be tagged 
 | 5 | S3.5 | Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
 | 5 | S5.5 | Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
 
-Wave 1 slices have no dependencies. Those that may begin at once (marked Yes) are S0.1, S0.2,
-S1.3 (S1.1 and S2.1 are done, and S2.6 was tried and decided: the job stays, §10 Q11); the first to start should be S1.3 (it decides how the queue's
-remaining ejections are handled) and S0.1 (it measures whether a fix lowers them). S0.4 and S4.1 are also in Wave 1 but wait for the tag.
+Wave 1 slices have no dependencies. Those that may begin at once (marked Yes) are S0.1 and S0.2
+(S1.1, S1.3 and S2.1 are done, and S2.6 was tried and decided: the job stays, §10 Q11); the first to start should be S0.1 (it measures whether a fix lowers the queue's ejections; S1.3 decided that the remaining ones get the one-click patch). S0.4 and S4.1 are also in Wave 1 but wait for the tag.
 
 The detail of each slice follows, by phase.
 
@@ -845,7 +854,7 @@ The detail of each slice follows, by phase.
 |---|---|---|---|---|
 | S1.1 | Deduplicate the goldens' shared support files (D7.1): **done by #4235 on 24 November 2026**; no slice remains | none | n/a | The shared-snapshot harness (`support/shared_snapshots.rs`) is already in `main` |
 | S1.2 | Derive the tables and ledgers (D7.2): move `greenfield_status_table_is_current`, the generated-page and the editor-contract checks from the pull request, queue and post-merge gates to the release run (D1 step 3); keep the growth probes | S0.4, S5.1 (the checks need a release run to move to; the dry run is enough) | Medium: it changes what a pull request can break | The remaining checks catch a deliberate regression in a test pull request; the audit's 7 table failures per 34 do not recur |
-| S1.3 | The queue-branch experiment, plus measuring the fixture-own-output conflict class (the queue failures since #4235: contract hashes, per-fixture test and handler output), and, from both, D7.3's form | none | Low | The experiment's result recorded in this doc's §10 Q4; a table of causes with counts and the pull requests involved; D7.3's form proposed |
+| S1.3 | **Done 2 December 2026** (result in §10 Q4 and D7.3). The queue-branch experiment, plus measuring the fixture-own-output conflict class (the queue failures since #4235: contract hashes, per-fixture test and handler output), and, from both, D7.3's form | none | Low | The experiment's result recorded in this doc's §10 Q4; causes with counts, as incident counts and the fixtures involved (the culprit pull requests were not tabulated in this pass; D7.3's form does not depend on them); D7.3's form proposed |
 
 **Phase 2: the OS tier.**
 
@@ -888,8 +897,7 @@ The detail of each slice follows, by phase.
 
 **Order and parallelism.** Phase 0 first, because it gives the numbers every later slice is judged by
 and an alert for what is silent today. S1.1 (the golden dedupe) is already done (#4235); S1.3 (the queue-branch experiment and the
-measurement of the remaining fixture-output conflicts) addresses the queue's remaining ejections
-without waiting for anything else; S1.2 (generated-content checks to the release run)
+measurement of the remaining fixture-output conflicts) is done and chose the one-click patch for the queue's remaining ejections; S1.2 (generated-content checks to the release run)
 cannot land before a release run exists, so it follows S5.1. Phases 2, 3 and 4 are otherwise
 independent and can run in parallel lanes (S2.5 waits for S2.3 and S3.1). Phase 5 carries the only
 high-risk slice (S5.2), and by then the record (S3.1), the generated page (S0.4) and the sync
@@ -905,7 +913,7 @@ the release plan until S5.3, and the stamp batch is what stamps until S5.5.
 | Q1 | Is a direct push to `main` by the release run, through the ruleset bypass the stamp App already holds, acceptable for a commit the allowlist proves is stamp-class only? | D1; the alternative is a release pull request and its 33 to 98 minute wait | Yes, with the allowlist, the fast-forward guard and a dry-run period | Agreed as leaned |
 | Q2 | When the post-merge full suite fails on an OS the OS tier missed, what happens: block the queue, revert, or fix forward with an alert to the gate's owner? | D6, S2.5; a break can reach `main` for about 25 minutes | Fix forward with the owner alerted, a block only for a failure the release depends on (the release dispatch refuses without the record) | Agreed as leaned |
 | Q3 | Does the macOS leg run on pull requests at all (OS tier), or only post-merge? | The audit found macOS runner concurrency "materially tighter", and `MACOS_ON_PRS` is the existing switch | OS tier on Windows in pull requests, macOS post-merge until S2.3's comparison says macOS-only gaps exist | Agreed as leaned |
-| Q4 | Can a workflow push a commit to a merge-queue branch? | D7.3 chooses between blessing in the queue and a one-click patch; S1.3 runs the experiment, but you may know | Assume not and build the patch form | Agreed as leaned |
+| Q4 | Can a workflow push a commit to a merge-queue branch? | D7.3 chooses between blessing in the queue and a one-click patch; S1.3 runs the experiment, but you may know | Assume not and build the patch form | Agreed as leaned. **Result (S1.3, 2 December 2026): no.** A workflow can create a ref in the queue namespace but a push to the queue branch is refused (`GH006`), and the queue's entry stays on its head; D7.3 is the patch form |
 | Q5 | Who owns each gate (D8)? | The owner field is blank until you fill it | | The maintainer owns all gates for now |
 | Q6 | Who may dispatch a release, and should it use a protected Environment? | `release.yml` records that the trusted publishers on crates.io and npm are registered with "no environment"; adding one means re-registering them | Maintainers only; an Environment is a separate decision (the notes in `release.yml`) | Agreed as leaned |
 | Q7 | Should the deferred `v*` tag ruleset land with S5.2? | Tags are not covered by the `main` ruleset today; a dispatched release that pushes a tag is the natural point | Yes: restrict tag creation to the maintainer and the release App | Agreed as leaned |
@@ -919,10 +927,10 @@ the release plan until S5.3, and the stamp batch is what stamps until S5.5.
 All thirteen were answered on 2 December 2026 as the last column records. What remains open is
 factual, not a decision:
 
-**Live checks the design needs on GitHub (none done here):** that the stamp App's bypass covers a
+**Live checks the design needs on GitHub (only the queue-branch push of Q4 was done, by S1.3):** that the stamp App's bypass covers a
 tag and a `main` push from a `workflow_dispatch` run; that `git push` of a fast-forward under that
 bypass fails safely when `main` moved; that the bypass accepts a merge commit on `main` (the ruleset
-may require linear history); the queue-branch push of Q4; that `workflow_run`-triggered
+may require linear history); that `workflow_run`-triggered
 metrics see merge-queue runs.
 
 ---
@@ -940,8 +948,8 @@ metrics see merge-queue runs.
 
 ## 12. Out of scope
 
-Language and compiler changes; the test suite's contents beyond moving OS-sensitive tests and
-deduplicating goldens; the registry service's own CI (`bynk-lang/registry`); the org canary
+Language and compiler changes; the test suite's contents beyond moving OS-sensitive tests; the registry
+service's own CI (`bynk-lang/registry`); the org canary
 (`bynk-lang/.github`); billing or runner purchasing (the repository is public); self-hosted
 runners (`SELF_HOSTED_LINUX` exists and is unused by any sampled job; a change in that
 variable is orthogonal to this design).

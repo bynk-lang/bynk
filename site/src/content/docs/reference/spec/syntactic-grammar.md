@@ -776,6 +776,16 @@ clause, and a block body. Valid only in a `from cron` service. Well-formedness: 
 queue("name")` header. Parameters, `->` `Effect[QueueResult]`, an optional
 `given` clause, and a block body. Well-formedness: §5.
 
+### §4.4.7c batch_handler
+
+{{#grammar batch_handler}}
+
+`on batch(items)` — a `from queue` consumer taking its whole decoded batch at
+once. Parameters, `->` `Effect[BatchResult]`, an optional `by` clause, an
+optional `given` clause, and a block body. `batch` is matched by identifier text
+right after `on`, as `message` is, and stays an ordinary identifier elsewhere.
+This slice defines the syntax only: checking and code generation follow.
+
 ### §4.4.7a WebSocket handlers (v0.103)
 
 A `from websocket(in: I, out: O)` service declares the connection-lifecycle

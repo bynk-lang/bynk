@@ -70,6 +70,14 @@ place, and move whole entries only: a table row, or a heading with its section.
 out of order and the one it should follow. Keys ignore case, backticks, symbols and a
 leading "The".
 
+**CI gates.** Every job of every workflow in `.github/workflows` belongs to one gate in
+`.github/gates.toml`, and every gate has an owner who acts on its failure. When you add a
+job, add it to a gate in the same pull request; `cargo xtask gates --check` (part of
+`cargo xtask ci --fast`) names any job that is in no gate, and any gate that names a
+workflow or job that is not there. Only `ci-green` is a required check; every other gate
+reports to the one "CI health" issue, which `.github/workflows/ci-health.yml` edits in
+place (a gate's own workflow calls it on a failure and on its recovery).
+
 ## Pull requests
 
 1. Branch from `main`. Keep the PR to one concern.

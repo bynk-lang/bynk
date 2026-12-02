@@ -315,6 +315,8 @@ jobs:
             global: &global
               - '.github/workflows/**'
               - '.github/actions/**'
+              # The gate registry (#4827): xtask's tests check it against the workflows.
+              - '.github/gates.toml'
               # CI's own scripts (the authenticated tool and tree-sitter
               # downloads the actions above call).
               - 'scripts/ci/**'

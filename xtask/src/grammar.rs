@@ -601,7 +601,8 @@ mod tests {
         // capability_bindings, capability_binding, _call_arguments. Net +4.
         // #3927 (typed HTML templates) added: template_decl. Net +1.
         // #3927 (typed HTML fragments, slice 3) added: html_string. Net +1.
-        assert_eq!(rules.len(), 215);
+        // Queue-batch-handler track (#3882, slice 1) added: batch_handler. Net +1.
+        assert_eq!(rules.len(), 216);
         assert!(rules.iter().any(|r| r == "http_handler"));
         assert!(rules.iter().any(|r| r == "_type_ref"));
         // The two trivial wrappers the display layer collapses are excluded.

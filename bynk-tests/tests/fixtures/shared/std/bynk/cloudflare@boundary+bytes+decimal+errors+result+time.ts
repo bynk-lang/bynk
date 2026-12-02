@@ -404,6 +404,64 @@ export const QueueSend = {
 };
 
 /**
+ * One message of a queue consumer's batch, as an `on batch` handler receives
+ * it in its `List[Queued[T]]`. `message` is the decoded body, `delivery` is
+ * the same `QueueDelivery` an `on message` handler can declare, and `handle`
+ * names this message in the `retry` list of the `BatchResult` the handler
+ * returns. The list holds only the messages that were decoded and admitted:
+ * one that could not be decoded, or was refused, is settled before the
+ * handler runs and is not in it.
+ */
+export interface Queued<T> {
+  readonly message: T;
+  readonly delivery: QueueDelivery;
+  readonly handle: Handle;
+}
+
+export const Queued = {
+};
+
+/**
+ * Names one message of one batch, so an `on batch` handler can ask for it to
+ * be retried. The only source of a `Handle` is the `handle` field of a
+ * `Queued` element the consumer gave the handler: it cannot be written,
+ * built from an `Int` or a `String`, stored, sent or put on the wire
+ * (`bynk.queue.handle_escapes`), and it is meaningless outside the batch it
+ * came from. It can be compared and kept in a `List`, so a handler can pick
+ * handles by predicate.
+ */
+export type Handle = number & { readonly __brand: "Handle" };
+
+export const Handle = {
+  __bynkCheck(value: number): Result<Handle, ValidationError> {
+    if (!globalThis.Number.isSafeInteger(value)) {
+      return Err({ field: "Handle", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
+    }
+    return Ok(value as Handle);
+  },
+  of(value: number): Result<Handle, ValidationError> {
+    return Handle.__bynkCheck(value);
+  },
+  unsafe(value: number): Handle {
+    return value as Handle;
+  },
+};
+
+/**
+ * What an `on batch` handler returns: the messages to retry. Every message
+ * of the batch that is not named in `retry` is acknowledged, so
+ * `BatchResult {}` acknowledges the whole batch and is the default. A message
+ * named more than once is retried once. A retry honours the consumer's
+ * `retryDelay`; there is no per-message delay.
+ */
+export interface BatchResult {
+  readonly retry: readonly Handle[];
+}
+
+export const BatchResult = {
+};
+
+/**
  * What Cloudflare knows about the connection of an `on http` request, as a
  * handler's `cf: RequestCf` parameter. Every field is optional and defaults
  * to `None`: Cloudflare derives them, a platform or a test may not supply
@@ -2747,6 +2805,24 @@ export function __deserialise_AnalyticsSqlStatistics(json: __JsonValue, path: st
   return Ok({ elapsedMs: __elapsedMs, rowsRead: __rowsRead, bytesRead: __bytesRead } as AnalyticsSqlStatistics);
 }
 
+export function __serialise_BatchResult(value: BatchResult): __JsonValue {
+  return {
+    retry: __serialise_List_Handle(value.retry),
+  };
+}
+
+export function __deserialise_BatchResult(json: __JsonValue, path: string = "$"): Result<BatchResult, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  const __d_retry: __JsonValue = "retry" in obj ? obj["retry"] : [];
+  const __r_retry = __deserialise_List_Handle(__d_retry, `${path}.retry`);
+  if (__r_retry.tag === "Err") return __r_retry;
+  const __retry = __r_retry.value;
+  return Ok({ retry: __retry } as BatchResult);
+}
+
 export function __serialise_ChatMessage(value: ChatMessage): __JsonValue {
   return {
     role: __serialise_ChatRole(value.role),
@@ -3364,6 +3440,21 @@ export function __deserialise_Generation(json: __JsonValue, path: string = "$"):
   if (__r_usage.tag === "Err") return __r_usage;
   const __usage = __r_usage.value;
   return Ok({ text: __text, usage: __usage } as Generation);
+}
+
+export function __serialise_Handle(value: Handle): __JsonValue {
+  return value as unknown as number;
+}
+
+export function __deserialise_Handle(json: __JsonValue, path: string = "$"): Result<Handle, __BoundaryError> {
+  if (typeof json !== "number") {
+    return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
+  }
+  const validated = (Handle as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
+  if (validated.tag === "Err") {
+    return Err({ kind: "RefinementViolation", path, violation: validated.error });
+  }
+  return Ok(validated.value as Handle);
 }
 
 export function __serialise_ImageFit(value: ImageFit): __JsonValue {
@@ -5915,6 +6006,25 @@ export function __deserialise_WorkerVersion(json: __JsonValue, path: string = "$
   return Ok({ id: __id, tag: __tag, deployed: __deployed } as WorkerVersion);
 }
 
+
+export function __serialise_List_Handle(value: readonly Handle[]): __JsonValue {
+  return value.map((v) => __serialise_Handle(v));
+}
+
+export function __deserialise_List_Handle(json: __JsonValue, path: string = "$"): Result<readonly Handle[], __BoundaryError> {
+  if (!globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
+  }
+  const out: Handle[] = [];
+  for (let i = 0; i < json.length; i++) {
+    const item = json[i];
+    const __r_el = __deserialise_Handle(item, `${path}[${i}]`);
+    if (__r_el.tag === "Err") return __r_el;
+    const __el = __r_el.value;
+    out.push(__el as Handle);
+  }
+  return Ok(out);
+}
 
 export function __serialise_Option_String(value: Option<string>): __JsonValue {
   if (value.tag === "Some") return { kind: "Some", value: value.value as __JsonValue };
