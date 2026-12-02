@@ -145,6 +145,34 @@ fn check_collection_refinement(
     }
 }
 
+/// #4879: an `event`'s fields get the refinement validation a `type` record's do. An event body is
+/// a record body, and the checker already sees an event as the synthetic record
+/// `EventDecl::as_type_decl` builds, but only a `type` was ever passed to [`check_type_decl`].
+///
+/// An event's *collection* fields keep what they had: a bound on one is neither validated nor
+/// refused here. `3898_event_unbounded_payload` carries one, and the #3806 track lifts that gate
+/// (and routes events through it) in its own slice, so this leaves those fields out and checks
+/// the scalar ones.
+pub(crate) fn check_event_decl(
+    e: &EventDecl,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    tys: &Types,
+    errors: &mut Vec<CompileError>,
+    collections_enabled: bool,
+) {
+    let mut decl = e.as_type_decl();
+    if let TypeBody::Record(r) = &mut decl.body {
+        for f in &mut r.fields {
+            if field_base_type(&f.type_ref, types).is_none()
+                && field_collection_kind(&f.type_ref, types).is_some()
+            {
+                f.refinement = None;
+            }
+        }
+    }
+    check_type_decl(&decl, types, tys, errors, collections_enabled);
+}
+
 pub(crate) fn check_type_decl(
     t: &TypeDecl,
     types: &HashMap<String, Arc<TypeDecl>>,
@@ -2401,5 +2429,76 @@ mod collection_refinement_tests {
         assert!(!no_root.collection_refinements);
         assert!(!StabilityPolicy::permissive().collection_refinements);
         assert!(!StabilityPolicy::default().collection_refinements);
+    }
+}
+
+/// #4879: an `event` field's refinement is validated as a `type` record field's is. An event body
+/// is a record body, but only a `type`'s reached `check_type_decl`, so `event E = { s: String where
+/// Positive }` compiled clean.
+#[cfg(test)]
+mod event_refinement_tests {
+    use crate::stability::StabilityPolicy;
+    use crate::testkit::{analyse, analyse_with};
+
+    fn event_source(decl: &str) -> String {
+        format!("context t.c\n\ntype Line = {{ sku: String }}\n\n{decl}\n")
+    }
+
+    fn found(decl: &str) -> Vec<&'static str> {
+        analyse(&[("t/c.bynk", &event_source(decl))]).categories()
+    }
+
+    #[test]
+    fn a_predicate_that_does_not_fit_its_event_field_is_refused() {
+        for decl in [
+            "event E = { s: String where Positive }",
+            "event E = { n: Int where MaxLength(2) }",
+            "event E = { ok: Int where Positive, s: String where Positive }",
+        ] {
+            let got = found(decl);
+            assert!(
+                got.contains(&"bynk.types.predicate_base_mismatch"),
+                "{decl}: {got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_event_field_is_refused_where_the_same_type_field_is() {
+        for body in [
+            "{ s: String where MinLength(5) where MaxLength(2) }",
+            "{ n: Int where AtLeast(5) where AtMost(2) }",
+        ] {
+            let as_type = found(&format!("type R = {body}"));
+            let as_event = found(&format!("event E = {body}"));
+            assert!(!as_type.is_empty(), "{body}: a `type` should refuse it");
+            assert_eq!(as_type, as_event, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_valid_scalar_bound_on_an_event_stays_clean() {
+        analyse(&[(
+            "t/c.bynk",
+            &event_source("event E = { n: Int where Positive, s: String where MaxLength(20) }"),
+        )])
+        .assert_clean();
+    }
+
+    /// Collection fields keep today's behaviour until the #3806 track lifts its gate: a bound on
+    /// one is not refused on an event, with the gate on or off.
+    #[test]
+    fn an_event_collection_bound_is_left_as_it_was() {
+        let decl = "event E = { lines: List[Line] where MaxLength(10) }";
+        analyse(&[("t/c.bynk", &event_source(decl))]).assert_clean();
+        let policy = StabilityPolicy::permissive().with_collection_refinements();
+        analyse_with(&[("t/c.bynk", &event_source(decl))], Some(policy)).assert_clean();
+    }
+
+    #[test]
+    fn a_scalar_next_to_a_collection_bound_is_still_checked() {
+        let got =
+            found("event E = { lines: List[Line] where MaxLength(10), s: String where Positive }");
+        assert_eq!(got, ["bynk.types.predicate_base_mismatch"], "{got:?}");
     }
 }

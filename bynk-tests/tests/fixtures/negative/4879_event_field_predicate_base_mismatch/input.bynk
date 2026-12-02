@@ -1,0 +1,5 @@
+context shop
+
+// #4879: an event field's refinement is validated like a record field's. `Positive` applies to
+// numbers, so it cannot bound a `String`.
+event Placed = { id: String where Positive, qty: Int where Positive }
