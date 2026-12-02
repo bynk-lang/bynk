@@ -79,6 +79,15 @@ alerts = "ci-health"
 workflow = ".github/workflows/ci.yml"
 jobs = ["nightly-report"]
 
+# Records the post-merge suite result as the `Suite record (full)` check run (S3.1, D2).
+[gate."ci-suite-record"]
+owner = "accuser"
+cadence = "per-merge"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/ci.yml"
+jobs = ["suite-record"]
+
 # The dead-man's switch for the schedules that remain (S0.3; D9, D10): runs on events, not on a cron.
 [gate."due"]
 owner = "accuser"
