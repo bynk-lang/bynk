@@ -3374,8 +3374,8 @@ fn check_refinement_actor(
             .filter(|b| b.refinement.is_none())
             .and_then(|b| b.auth.as_ref())
             .and_then(|a| Scheme::from_name(&a.name));
-        let base_is_bearer = matches!(base_scheme, Some(Scheme::Bearer | Scheme::Oidc));
-        if base_is_bearer {
+        let base_carries_claims = matches!(base_scheme, Some(Scheme::Bearer | Scheme::Oidc));
+        if base_carries_claims {
             refs.record(r.base.span, SymbolKind::Actor, &r.base.name);
         } else {
             errors.push(
@@ -3383,7 +3383,7 @@ fn check_refinement_actor(
                     "bynk.actor.refinement_base_unsupported",
                     r.base.span,
                     format!(
-                        "the base actor `{}` of refinement `{}` must be a declared `Bearer` actor",
+                        "the base actor `{}` of refinement `{}` must be a declared `Bearer` or `Oidc` actor",
                         r.base.name, actor.name.name,
                     ),
                 )

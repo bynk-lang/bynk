@@ -217,6 +217,49 @@ fn fix_of(pred: &str) -> (bynk_ide::Diagnostic, Option<String>) {
     (d, fixed)
 }
 
+/// The claim catalogue over an `Oidc` base is exactly one error, with no deprecation warning and
+/// no base-unsupported error beside it: an `Oidc` refinement takes the open predicate only.
+#[test]
+fn the_catalogue_over_an_oidc_base_is_one_error_and_no_warning() {
+    let oidc = r#"context api
+
+type UserId = String where NonEmpty
+
+actor Workload { auth = Oidc(issuer = "https://issuer.test", audience = "api", jwks = "https://issuer.test/jwks"), identity = UserId }
+"#;
+    for pred in [
+        r#"claimEquals("role", "admin")"#,
+        r#"hasClaim("admin")"#,
+        r#"claimEquals("a", "b") && hasClaim("c")"#,
+    ] {
+        let diags = diagnose(&format!("{oidc}actor Admin = Workload where {pred}\n"));
+        let cats: Vec<&str> = diags.iter().map(|d| d.error.category).collect();
+        assert_eq!(
+            cats,
+            vec!["bynk.actor.refinement_predicate_unsupported"],
+            "`{pred}` over an Oidc base"
+        );
+        assert!(
+            diags[0]
+                .error
+                .notes
+                .iter()
+                .any(|n| n.contains("claims.get(")),
+            "the note points at `claims`: {:?}",
+            diags[0].error.notes
+        );
+    }
+    // The open form over the same base is clean.
+    let ok = diagnose(&format!(
+        "{oidc}actor Admin = Workload where claims.get(\"role\") == Some(\"admin\")\n"
+    ));
+    assert!(
+        ok.is_empty(),
+        "the open form is clean: {:?}",
+        ok.iter().map(|d| d.error.category).collect::<Vec<_>>()
+    );
+}
+
 #[test]
 fn claim_fixes_are_exact_or_absent() {
     // Every `claimEquals` shape rewrites to the exact text, and the result compiles clean.
@@ -255,6 +298,14 @@ fn claim_fixes_are_exact_or_absent() {
             );
         }
     }
+
+    // The guidance names every distinct `hasClaim`, not only the first.
+    let (d, _) = fix_of(r#"hasClaim("a") || hasClaim("b") || hasClaim("a")"#);
+    let notes = d.error.notes.join("\n");
+    assert!(
+        notes.contains("`hasClaim(\"a\")`") && notes.contains("`hasClaim(\"b\")`"),
+        "every distinct hasClaim is named: {notes}"
+    );
 
     // A name or value that would need escaping: exact or absent, so absent.
     for pred in UNESCAPABLE {

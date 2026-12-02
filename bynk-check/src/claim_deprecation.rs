@@ -94,10 +94,16 @@ pub fn claim_equals_rewrite(name: &str, value: &str) -> String {
 pub fn claim_predicate_deprecated(actor: &str, predicate: &Expr) -> CompileError {
     let mut leaves = Vec::new();
     collect(predicate, true, &mut leaves);
-    let first_has = leaves.iter().find_map(|l| match l {
-        Leaf::Has { name } => Some(name.clone()),
-        Leaf::Equals { .. } => None,
-    });
+    // Every distinct `hasClaim` name, in source order: the guidance below applies to each.
+    let mut has_names: Vec<&str> = Vec::new();
+    for l in &leaves {
+        if let Leaf::Has { name } = l
+            && !has_names.contains(&name.as_str())
+        {
+            has_names.push(name.as_str());
+        }
+    }
+    let first_has = has_names.first().map(|n| n.to_string());
     let mut err = CompileError::new(
         "bynk.actor.claim_predicate_deprecated",
         predicate.span,
@@ -115,8 +121,20 @@ pub fn claim_predicate_deprecated(actor: &str, predicate: &Expr) -> CompileError
         );
     }
     if let Some(n) = &first_has {
+        let each = if has_names.len() > 1 {
+            format!(
+                "The replacements are written for `{n}`; the same decision applies to each of {}. ",
+                has_names
+                    .iter()
+                    .map(|h| format!("`hasClaim(\"{h}\")`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        } else {
+            String::new()
+        };
         err = err.with_note(format!(
-            "`hasClaim(\"{n}\")` is true for any truthy JSON value (`true`, a non-empty string, a non-zero number, \
+            "{each}`hasClaim(\"{n}\")` is true for any truthy JSON value (`true`, a non-empty string, a non-zero number, \
              and every array and object, `[]` and `{{}}` included), so no single rewrite means the same and none is \
              applied for you. Write the test for the claim's actual type, and check the tokens your identity provider issues:\n\
              - a boolean: `claims.getBool(\"{n}\") == Some(true)`\n\

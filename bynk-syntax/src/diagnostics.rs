@@ -367,7 +367,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     },
     Explain {
         code: "bynk.actor.refinement_base_unsupported",
-        blurb: "`actor Admin = User where …` adds an authorisation check on a token's claims, and only a `Bearer` actor carries claims. So the base must be a declared `Bearer` actor: not `Visitor`, `Internal` or `Signature`, and not another refinement. Name a `Bearer` actor as the base, declaring it if need be.",
+        blurb: "`actor Admin = User where …` adds an authorisation check on a token's claims, and only a `Bearer` or an `Oidc` actor carries claims. So the base must be a declared `Bearer` or `Oidc` actor: not `Visitor`, `Internal` or `Signature`, and not another refinement. Name a `Bearer` or `Oidc` actor as the base, declaring it if need be.",
         example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = Visitor where hasClaim(\"admin\")   // ✗ `Visitor` carries no claims\n\nactor Admin = User where hasClaim(\"admin\")   // ✓ a `Bearer` actor",
     },
     Explain {

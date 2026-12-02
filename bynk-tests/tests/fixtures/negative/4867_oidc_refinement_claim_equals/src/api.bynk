@@ -1,0 +1,10 @@
+context api
+
+type UserId = String where NonEmpty
+
+actor Workload { auth = Oidc(issuer = "https://issuer.test", audience = "api", jwks = "https://issuer.test/jwks"), identity = UserId }
+actor Admin = Workload where claimEquals("role", "admin")
+
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by Admin { Ok("x") }
+}
