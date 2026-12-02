@@ -31,7 +31,7 @@ All paths below are relative to the registry's **index URL**, the `index` of a
 | Field | Meaning |
 |---|---|
 | `protocol` | `1`, or `2` when the config has `delegations` or `revoked` (and only then). A client refuses any other. |
-| `id` | The registry's stable identity. Every signed index line binds it, so a line can't be replayed from another registry. |
+| `id` | The registry's stable identity. Every signed index line binds it, so a line can't be replayed from another registry. The id `bynk` is reserved for the first-party registry: a client refuses it from any other registry, and expects the first-party `config.json` to say it. |
 | `dl` | The archive base: absolute, or relative to the index (`dl`). |
 | `auth` | `none`, or `token` when requests need a bearer token. |
 | `api` | Optional. The [publish API](#publish-api) base: absolute, or relative to the index. Absent for a registry published to only by `bynk registry add`. |
