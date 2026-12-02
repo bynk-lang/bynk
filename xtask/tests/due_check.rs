@@ -38,7 +38,7 @@ impl Fx {
         let gh = dir.join("gh");
         std::fs::write(
             &gh,
-            "#!/bin/sh\nshift\nf=\"$STUB_DIR/$(printf %s \"$1\" | tr -c 'A-Za-z0-9' _).json\"\n[ -f \"$f\" ] || { echo \"stub gh: no answer for $1\" >&2; exit 1; }\ncat \"$f\"\n",
+            "#!/bin/sh\nshift\nf=\"$STUB_DIR/$(printf %s \"$1\" | tr -c 'A-Za-z0-9' _).json\"\n[ -f \"$f.fail1\" ] && { rm \"$f.fail1\"; echo 'unexpected end of JSON input' >&2; exit 1; }\n[ -f \"$f\" ] || { echo \"stub gh: no answer for $1\" >&2; exit 1; }\ncat \"$f\"\n",
         )
         .unwrap();
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -72,8 +72,20 @@ impl Fx {
         .unwrap();
     }
 
+    /// The workflow `file` was registered at `created`.
+    fn registered(&self, file: &str, created: &str) {
+        self.put(
+            &format!("repos/{REPO}/actions/workflows/{file}"),
+            &format!(r#"{{"created_at":"{created}"}}"#),
+        );
+    }
+
     /// The last completed scheduled run of `file`, `updated` (or none when `None`).
+    /// With no run, the workflow is old (registered long ago) unless a test says otherwise.
     fn last_run(&self, file: &str, updated: Option<&str>) {
+        if updated.is_none() {
+            self.registered(file, "2026-01-01T00:00:00Z");
+        }
         let body = match updated {
             Some(t) => format!(
                 r#"{{"workflow_runs":[{{"created_at":"{t}","updated_at":"2026-12-02T11:59:00Z","html_url":"https://x/run/{file}"}}]}}"#
@@ -119,6 +131,7 @@ impl Fx {
             .env("GH_REPO", REPO)
             .env("NOW", NOW)
             .env("DUE_ROOT", &self.dir)
+            .env("DUE_RETRY_SLEEP", "0")
             .output()
             .expect("run due-check.py");
         assert!(
@@ -277,9 +290,45 @@ fn a_lookup_error_fails_the_script_rather_than_reading_as_nothing_overdue() {
         .env("GH_REPO", REPO)
         .env("NOW", NOW)
         .env("DUE_ROOT", &fx.dir)
+        .env("DUE_RETRY_SLEEP", "0")
         .output()
         .unwrap();
     assert!(!out.status.success());
+}
+
+#[test]
+fn a_workflow_registered_a_minute_ago_is_not_overdue_before_its_cron_has_fired() {
+    let fx = Fx::new("new-workflow");
+    fx.gates(&gate("sweep", "sweep.yml", "daily"));
+    fx.workflow("sweep.yml", true);
+    fx.last_run("sweep.yml", None);
+    fx.registered("sweep.yml", "2026-12-02T11:59:00Z");
+    assert!(names(&fx.run(), "overdue").is_empty());
+    // Registered longer ago than the limit, still with no run: caught.
+    fx.registered("sweep.yml", "2026-11-28T00:00:00Z");
+    let r = fx.run();
+    assert_eq!(names(&r, "overdue"), ["sweep"]);
+    assert!(
+        r["overdue"][0]["note"]
+            .as_str()
+            .unwrap()
+            .contains("since the workflow was registered")
+    );
+}
+
+#[test]
+fn one_api_hiccup_is_retried_and_does_not_fail_the_scan() {
+    let fx = Fx::new("hiccup");
+    fx.gates(&gate("sweep", "sweep.yml", "daily"));
+    fx.workflow("sweep.yml", true);
+    fx.last_run("sweep.yml", Some("2026-12-02T06:00:00Z"));
+    // The runs lookup fails once (the stub removes the marker as it fails).
+    let url = format!(
+        "repos/{REPO}/actions/workflows/sweep.yml/runs?event=schedule&status=completed&per_page=1"
+    );
+    std::fs::write(fx.dir.join(format!("{}.json.fail1", slug(&url))), "").unwrap();
+    let r = fx.run();
+    assert!(names(&r, "overdue").is_empty());
 }
 
 #[test]

@@ -25,6 +25,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import tomllib
 from datetime import datetime, timezone
 
@@ -36,12 +37,26 @@ CADENCE_HOURS = {"daily": 24, "weekly": 24 * 7}
 MARKER = re.compile(r"<!-- ci-health gate=(\S+) state=(failing|passing) -->")
 
 
+ATTEMPTS = 3
+
+
 def gh(args):
+    """`gh api`, retried: the API fails now and then with an empty or truncated answer, and a scan
+    that dies on one hiccup would report itself failing for nothing."""
     program = os.environ.get("GH", "gh")
-    out = subprocess.run([program, "api", *args], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise RuntimeError(f"gh api {' '.join(args)} failed: {out.stderr.strip()}")
-    return json.loads(out.stdout or "null")
+    delay = float(os.environ.get("DUE_RETRY_SLEEP", "3"))
+    for attempt in range(1, ATTEMPTS + 1):
+        out = subprocess.run([program, "api", *args], capture_output=True, text=True)
+        if out.returncode == 0:
+            try:
+                return json.loads(out.stdout or "null")
+            except json.JSONDecodeError as e:
+                problem = f"unreadable answer: {e}"
+        else:
+            problem = out.stderr.strip()
+        if attempt == ATTEMPTS:
+            raise RuntimeError(f"gh api {' '.join(args)} failed after {ATTEMPTS} attempts: {problem}")
+        time.sleep(delay * attempt)
 
 
 def gh_all(url):
@@ -74,6 +89,14 @@ def last_scheduled_run(repo, workflow_file):
     if not runs:
         return None
     return runs[0]["created_at"], runs[0].get("html_url", "")
+
+
+def workflow_registered(repo, workflow_file):
+    """When the workflow was registered (its `created_at`): a gate with no scheduled run yet is measured
+    from here, so a workflow merged a minute ago is not reported before its cron has had a chance."""
+    name = os.path.basename(workflow_file)
+    data = gh([f"repos/{repo}/actions/workflows/{name}"]) or {}
+    return data.get("created_at")
 
 
 def quiet_reports(repo):
@@ -133,13 +156,21 @@ def main():
                 continue
         limit = 2 * hours
         last = last_scheduled_run(repo, spec["workflow"])
-        age = None if last is None else (now - parse_time(last[0])).total_seconds() / 3600
+        if last is not None:
+            age = (now - parse_time(last[0])).total_seconds() / 3600
+        else:
+            registered = workflow_registered(repo, spec["workflow"])
+            # No scheduled run at all: measured from when the workflow was registered.
+            age = (now - parse_time(registered)).total_seconds() / 3600 if registered else float("inf")
         state, body = reports.get(gate, (None, ""))
         quiet = QUIET_TAG in body
-        if age is None or age > limit:
+        if age > limit:
             if state == "failing" and quiet:
                 continue  # already reported; edit nothing
-            when = "no scheduled run found" if age is None else f"last scheduled run {age:.0f} h ago"
+            if last is None:
+                when = f"no scheduled run found in the {age:.0f} h since the workflow was registered"
+            else:
+                when = f"last scheduled run {age:.0f} h ago"
             overdue.append({
                 "gate": gate,
                 "url": last[1] if last else "",
