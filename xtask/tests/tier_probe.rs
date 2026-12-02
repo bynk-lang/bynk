@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use xtask::tiers::{check_lower, check_partition, check_profiles, parse_list};
+use xtask::tiers::{check_lower, check_os_subset, check_partition, check_profiles, parse_list};
 
 fn set(items: &[&str]) -> BTreeSet<String> {
     items.iter().map(|s| s.to_string()).collect()
@@ -95,6 +95,7 @@ fn profile_check_flags_a_missing_inherits_or_filter() {
     );
     assert!(err.contains("ci-system] is missing"), "{err}");
     assert!(err.contains("ci-lower] is missing"), "{err}");
+    assert!(err.contains("ci-os-tier] is missing"), "{err}");
     assert!(check_profiles("garbage = = =").is_err());
 }
 
@@ -115,4 +116,39 @@ fn the_lower_profile_must_be_exactly_unit_plus_integration() {
         err[0].contains("selects") && err[0].contains("b t3"),
         "{err:?}"
     );
+}
+
+#[test]
+fn the_os_tier_is_a_subset_of_the_normal_tiers() {
+    let all = set(&["a t1", "a t2", "b t3"]);
+    let tiers = [
+        ("unit", set(&["a t1"])),
+        ("integration", set(&["a t2"])),
+        ("system", set(&["b t3"])),
+    ];
+    // Tests spread over two tiers: fine, it is a cross-cutting selection.
+    assert_eq!(
+        check_os_subset(&set(&["a t1", "b t3"]), &all, &tiers),
+        Ok(2)
+    );
+}
+
+#[test]
+fn an_os_tier_that_selects_nothing_or_an_unknown_or_untiered_test_fails() {
+    let all = set(&["a t1", "a t2"]);
+    let tiers = [("unit", set(&["a t1"])), ("system", set(&["a t1"]))];
+    let err = check_os_subset(&set(&[]), &all, &tiers)
+        .unwrap_err()
+        .join("\n");
+    assert!(err.contains("selects no test"), "{err}");
+    let err = check_os_subset(&set(&["ghost t9"]), &all, &tiers)
+        .unwrap_err()
+        .join("\n");
+    assert!(err.contains("lacks: ghost t9"), "{err}");
+    // `a t2` is in no normal tier, `a t1` in two.
+    let err = check_os_subset(&set(&["a t1", "a t2"]), &all, &tiers)
+        .unwrap_err()
+        .join("\n");
+    assert!(err.contains("`a t1`, which is in 2 normal tiers"), "{err}");
+    assert!(err.contains("`a t2`, which is in 0 normal tiers"), "{err}");
 }

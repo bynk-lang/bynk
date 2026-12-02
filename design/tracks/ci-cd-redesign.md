@@ -353,6 +353,18 @@ ratchets work (`greenfield-status --check-growth`, `fn_length_ratchet`). New fil
 as `triage`. That makes the guard bite from day one without requiring 132 files to be classified
 before the first slice lands.
 
+*Done (S2.2, #4887).* The convention, the `ci-os-tier` profile (`binary(/^os_/) | test(/(^|::)os::/)`,
+in `.config/nextest.toml`) and the `tier-probe` assertion are in. The assertion (`check_os_subset`) fails
+when the tier selects nothing, or a test that is in no normal tier or in two; it runs in the
+`test-system` job with the rest of the probe. The seed is deliberately small: the modules and
+binaries that are wholly OS-sensitive, `bynk::job` (Windows job object; Windows-only, so absent from a
+Linux list), `bynk::stop` (signals: five tests, now `stop::tests::os::*`; the module is nested in `tests` rather than replacing it because the greenfield probes recognise `mod tests` as test code) and
+`bynk-driver`'s `os_tsx_fallback_timeout`; on Linux the tier selects 5 tests, all of which also run in
+their normal tier. Moving them changed their names and nothing else: the 6 listed tests before and
+after are the same set, and the only other change to the suite is the two tests of the assertion. The
+larger strict set of §8.1 (about 550 tests) moves in as S2.3's side-by-side run shows tagging gaps, and
+`os-probe` (S2.4) decides the 132-file surface. No CI leg uses the profile yet (S2.5).
+
 **Answers audit §6 Q4.** Neither macOS nor Windows needs the full suite on every pull request:
 they run the OS tier and a build check (D13), and the full suite runs after merge (D6). The
 guard answers "how does new OS-touching code not silently miss coverage".
@@ -869,7 +881,7 @@ The detail of each slice follows, by phase.
 | # | Slice | Depends on | Risk | Verified by |
 |---|---|---|---|---|
 | S2.1 | Measure: the OS-sensitive tests' count and the Windows compile of the candidate crates alone, on a branch: **done by #4852 (2 December 2026); no slice remains** | none | n/a | The numbers are in §8.1 |
-| S2.2 | The convention and the seed set: `os_*` binaries and `mod os`, the `ci-os-tier` profile, and the `tier-probe` assertion | S2.1 | Low: tests move, none is removed | `tier-probe` passes; the full suite's test count is unchanged |
+| S2.2 | **Done 2 December 2026 (#4887).** The convention and the seed set: `os_*` binaries and `mod os`, the `ci-os-tier` profile, and the `tier-probe` assertion | S2.1 | Low: tests move, none is removed | `tier-probe` passes; the full suite's test count is unchanged |
 | S2.3 | Run the OS tier and the full suite side by side on ready pull requests behind a repository variable (the existing `MACOS_ON_PRS` shows the pattern), and compare | S2.2 | Medium: both run, so it costs more for the trial | For two weeks: every pull request where the full suite failed on an OS and the OS tier passed is a tagging gap; add tests until none |
 | S2.4 | `os-probe` and the baseline registry (D5), in the Linux pull request job | S2.2 | Low: it starts as a ratchet over the existing 132 files | The probe fails for a new file in a test pull request; the baseline count falls as files are triaged |
 | S2.5 | Switch the ready-stage Windows and macOS legs to the OS tier; the full suite stays post-merge | S2.3 clean, S3.1 (so the post-merge record exists) | Medium: an OS-only break reaches `main` and is found post-merge | The post-merge record; the policy of §10 Q2; a revert path rehearsed once |

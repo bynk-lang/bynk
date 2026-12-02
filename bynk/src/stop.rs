@@ -201,145 +201,150 @@ pub fn name(sig: i32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // The OS tier (D5, S2.2): this module is wholly OS-sensitive (process control), so its tests
+    // sit in a nested `os` module and `--profile ci-os-tier` selects them by `::os::`. It is nested
+    // in `tests`, not a rename of it, because the greenfield probes recognise `mod tests` as test code.
+    mod os {
+        use super::super::*;
 
-    /// The handler `sig` currently has.
-    #[cfg(unix)]
-    fn disposition(sig: libc::c_int) -> libc::sighandler_t {
-        // SAFETY: a query; `current` is written by the call.
-        unsafe {
-            let mut current: libc::sigaction = std::mem::zeroed();
-            assert_eq!(libc::sigaction(sig, std::ptr::null(), &mut current), 0);
-            current.sa_sigaction
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_deferred_signal_is_recorded_and_the_old_disposition_comes_back() {
-        // #2055: what keeps `bynk deploy` alive to remove a secrets file.
-        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let before = [disposition(libc::SIGINT), disposition(libc::SIGTERM)];
-        {
-            let _deferred = defer();
-            assert_eq!(received(), None, "nothing carried over");
-            // Without the handler this would end the test binary.
-            // SAFETY: signalling this process, whose handler only records.
+        /// The handler `sig` currently has.
+        #[cfg(unix)]
+        fn disposition(sig: libc::c_int) -> libc::sighandler_t {
+            // SAFETY: a query; `current` is written by the call.
             unsafe {
-                libc::raise(libc::SIGTERM);
-                libc::raise(libc::SIGINT);
-            }
-            assert!(received().is_some(), "the signals were recorded");
-            // SAFETY: as above; the handler is not one-shot.
-            unsafe {
-                libc::raise(libc::SIGINT);
+                let mut current: libc::sigaction = std::mem::zeroed();
+                assert_eq!(libc::sigaction(sig, std::ptr::null(), &mut current), 0);
+                current.sa_sigaction
             }
         }
-        assert_eq!(
-            [disposition(libc::SIGINT), disposition(libc::SIGTERM)],
-            before,
-            "the dispositions in force before are restored"
-        );
-        RECEIVED.store(0, Ordering::SeqCst);
-    }
 
-    /// #4682: a guard taken while another is held (a secrets-file push inside a move) keeps the
-    /// signal the outer one recorded, its drop puts back the outer guard's handler rather than the
-    /// original disposition, and only the outermost guard clears what was recorded.
-    #[cfg(unix)]
-    #[test]
-    fn a_nested_guard_keeps_the_outer_signal_and_handler() {
-        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let before = [disposition(libc::SIGINT), disposition(libc::SIGTERM)];
-        {
-            let _outer = defer();
-            let held = [disposition(libc::SIGINT), disposition(libc::SIGTERM)];
-            assert_ne!(held, before, "the outer guard records instead");
-            // SAFETY: signalling this process, whose handler only records.
-            unsafe {
-                libc::raise(libc::SIGINT);
-            }
+        #[cfg(unix)]
+        #[test]
+        fn a_deferred_signal_is_recorded_and_the_old_disposition_comes_back() {
+            // #2055: what keeps `bynk deploy` alive to remove a secrets file.
+            let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let before = [disposition(libc::SIGINT), disposition(libc::SIGTERM)];
             {
-                let _inner = defer();
-                assert_eq!(received(), Some(libc::SIGINT), "the inner guard keeps it");
+                let _deferred = defer();
+                assert_eq!(received(), None, "nothing carried over");
+                // Without the handler this would end the test binary.
+                // SAFETY: signalling this process, whose handler only records.
+                unsafe {
+                    libc::raise(libc::SIGTERM);
+                    libc::raise(libc::SIGINT);
+                }
+                assert!(received().is_some(), "the signals were recorded");
+                // SAFETY: as above; the handler is not one-shot.
+                unsafe {
+                    libc::raise(libc::SIGINT);
+                }
             }
-            assert_eq!(received(), Some(libc::SIGINT), "and so does its drop");
             assert_eq!(
                 [disposition(libc::SIGINT), disposition(libc::SIGTERM)],
-                held,
-                "the inner drop puts back the outer guard's handler"
+                before,
+                "the dispositions in force before are restored"
             );
-            // SAFETY: as above: still the recording handler, so this does not end the binary.
-            unsafe {
-                libc::raise(libc::SIGTERM);
+            RECEIVED.store(0, Ordering::SeqCst);
+        }
+
+        /// #4682: a guard taken while another is held (a secrets-file push inside a move) keeps the
+        /// signal the outer one recorded, its drop puts back the outer guard's handler rather than the
+        /// original disposition, and only the outermost guard clears what was recorded.
+        #[cfg(unix)]
+        #[test]
+        fn a_nested_guard_keeps_the_outer_signal_and_handler() {
+            let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let before = [disposition(libc::SIGINT), disposition(libc::SIGTERM)];
+            {
+                let _outer = defer();
+                let held = [disposition(libc::SIGINT), disposition(libc::SIGTERM)];
+                assert_ne!(held, before, "the outer guard records instead");
+                // SAFETY: signalling this process, whose handler only records.
+                unsafe {
+                    libc::raise(libc::SIGINT);
+                }
+                {
+                    let _inner = defer();
+                    assert_eq!(received(), Some(libc::SIGINT), "the inner guard keeps it");
+                }
+                assert_eq!(received(), Some(libc::SIGINT), "and so does its drop");
+                assert_eq!(
+                    [disposition(libc::SIGINT), disposition(libc::SIGTERM)],
+                    held,
+                    "the inner drop puts back the outer guard's handler"
+                );
+                // SAFETY: as above: still the recording handler, so this does not end the binary.
+                unsafe {
+                    libc::raise(libc::SIGTERM);
+                }
             }
+            assert_eq!(
+                [disposition(libc::SIGINT), disposition(libc::SIGTERM)],
+                before,
+                "the outermost drop restores the dispositions in force before"
+            );
+            let _fresh = defer();
+            assert_eq!(
+                received(),
+                None,
+                "a new outermost guard clears what was recorded"
+            );
         }
-        assert_eq!(
-            [disposition(libc::SIGINT), disposition(libc::SIGTERM)],
-            before,
-            "the outermost drop restores the dispositions in force before"
-        );
-        let _fresh = defer();
-        assert_eq!(
-            received(),
-            None,
-            "a new outermost guard clears what was recorded"
-        );
-    }
 
-    #[test]
-    fn a_signal_stop_exits_like_a_signalled_child() {
-        assert_eq!(exit_byte(2), 0, "Ctrl-C is a clean stop");
-        assert_eq!(exit_byte(15), 143);
-    }
+        #[test]
+        fn a_signal_stop_exits_like_a_signalled_child() {
+            assert_eq!(exit_byte(2), 0, "Ctrl-C is a clean stop");
+            assert_eq!(exit_byte(15), 143);
+        }
 
-    /// #4708: a test that takes [`quiet`] starts with no signal recorded, whatever an earlier test
-    /// (or a signal sent while none held the lock) left behind.
-    #[test]
-    fn a_quiet_test_starts_with_no_signal_recorded() {
-        {
+        /// #4708: a test that takes [`quiet`] starts with no signal recorded, whatever an earlier test
+        /// (or a signal sent while none held the lock) left behind.
+        #[test]
+        fn a_quiet_test_starts_with_no_signal_recorded() {
+            {
+                let _quiet = quiet();
+                RECEIVED.store(15, Ordering::SeqCst);
+                assert_eq!(received(), Some(15));
+            }
             let _quiet = quiet();
-            RECEIVED.store(15, Ordering::SeqCst);
-            assert_eq!(received(), Some(15));
+            assert_eq!(received(), None);
         }
-        let _quiet = quiet();
-        assert_eq!(received(), None);
-    }
 
-    /// #4708: the tests that signal this process and those that poll [`received`] pass whatever
-    /// filter or order they run in. The three filters together are one process that is not
-    /// nextest's one-process-per-test, which is where a leaked stop state showed.
-    ///
-    /// Ignored, because it re-runs every move test, the end-to-end deploys among them: run it
-    /// after a change to the stop state or to a test that reads it, with
-    /// `cargo test -p bynk --lib -- --ignored the_stop_state_does_not_leak`.
-    #[cfg(unix)]
-    #[test]
-    #[ignore = "re-runs every move test in a child process; see the doc comment"]
-    fn the_stop_state_does_not_leak_between_tests_in_one_process() {
-        // The spawned run's filters do not match this test, but guard against it spawning itself.
-        if std::env::var_os("BYNK_STOP_ISOLATION_RUN").is_some() {
-            return;
+        /// #4708: the tests that signal this process and those that poll [`received`] pass whatever
+        /// filter or order they run in. The three filters together are one process that is not
+        /// nextest's one-process-per-test, which is where a leaked stop state showed.
+        ///
+        /// Ignored, because it re-runs every move test, the end-to-end deploys among them: run it
+        /// after a change to the stop state or to a test that reads it, with
+        /// `cargo test -p bynk --lib -- --ignored the_stop_state_does_not_leak`.
+        #[cfg(unix)]
+        #[test]
+        #[ignore = "re-runs every move test in a child process; see the doc comment"]
+        fn the_stop_state_does_not_leak_between_tests_in_one_process() {
+            // The spawned run's filters do not match this test, but guard against it spawning itself.
+            if std::env::var_os("BYNK_STOP_ISOLATION_RUN").is_some() {
+                return;
+            }
+            let exe = std::env::current_exe().expect("the test binary");
+            let out = std::process::Command::new(exe)
+                .args(["move_apply", "move_e2e", "move_run"])
+                .env("BYNK_STOP_ISOLATION_RUN", "1")
+                .output()
+                .expect("run the test binary");
+            assert!(
+                out.status.success(),
+                "the move tests failed together in one process:\n{}\n{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            // A filter that matched nothing passes with 0 tests: be sure they ran.
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                stdout.contains("move_apply::tests::")
+                    && stdout.contains("move_e2e_tests::")
+                    && stdout.contains("move_run::tests::"),
+                "the filters matched no move tests:\n{stdout}"
+            );
         }
-        let exe = std::env::current_exe().expect("the test binary");
-        let out = std::process::Command::new(exe)
-            .args(["move_apply", "move_e2e", "move_run"])
-            .env("BYNK_STOP_ISOLATION_RUN", "1")
-            .output()
-            .expect("run the test binary");
-        assert!(
-            out.status.success(),
-            "the move tests failed together in one process:\n{}\n{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        // A filter that matched nothing passes with 0 tests: be sure they ran.
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            stdout.contains("move_apply::tests::")
-                && stdout.contains("move_e2e_tests::")
-                && stdout.contains("move_run::tests::"),
-            "the filters matched no move tests:\n{stdout}"
-        );
     }
 }

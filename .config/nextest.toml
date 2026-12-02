@@ -151,6 +151,31 @@ default-filter = 'not (((binary_id(bynk-tests::it) & test(/^system::/)) | (binar
 inherits = "ci"
 default-filter = 'not ((binary_id(bynk-tests::it) & test(/^system::/)) | (binary_id(/^bynk::/) & not binary_id(/^bynk::(compile_once_strips_suites|dev|doctor|new)$/)) | binary_id(xtask::ci_command))'
 
+# The OS tier (D5 of design/tracks/ci-cd-redesign.md, S2.2): the tests whose result can differ by
+# operating system (files and folders, processes, signals, paths, line endings). It is NOT a fourth
+# partition. It is a cross-cutting selection of tests that also sit in their normal tier, so the
+# Windows and macOS legs can run just these (S2.5, not yet) while Linux runs everything.
+#
+# The convention, so that nextest can select by name with no tooling:
+#   - a test BINARY named `os_*` (for example `bynk-driver/tests/os_tsx_fallback_timeout.rs`); or
+#   - a module named `os`, for unit tests that must sit beside the code, so the test path contains
+#     `::os::` (for example `bynk/src/job.rs`'s `tests::os`, nested in `mod tests` because the greenfield
+#     probes recognise that name as test code).
+# A test moves into the tier by moving into such a binary or module. Nothing is renamed or removed
+# otherwise, so the suite's test count does not change, and `cargo xtask tier-probe` asserts that
+# every test this profile selects is also in a normal tier and that the tier is not empty.
+# Select by binary where it can be, because a small `os_*` binary compiles alone (S2.1, §8.1:
+# selecting by name inside a large binary saves test time but not compile time).
+#
+# The seed is the modules and binaries that are wholly OS-sensitive: `bynk::job` (the Windows job
+# object and process-group stop), `bynk::stop` (signal handling) and the `tsx` fallback timeout
+# (a child holding the pipes, killed on timeout). The larger strict set measured in §8.1 (about
+# 550 tests) is moved over as the side-by-side run (S2.3) shows tagging gaps, and `os-probe` (S2.4)
+# decides the 132-file surface.
+[profile.ci-os-tier]
+inherits = "ci"
+default-filter = 'binary(/^os_/) | test(/(^|::)os::/)'
+
 # The Windows and macOS legs in the merge queue and on `main` (ci.yml's
 # `test` job; the nightly runs the full `ci` profile there instead). The whole
 # suite minus the corpus-wide passes that type-check or run every fixture's
