@@ -806,3 +806,39 @@ fn the_blocked_listing_property_bites() {
         .is_err()
     );
 }
+
+/// #4809: the property fills placeholders with marker strings and looks for them in the browser's
+/// tree. A template that already holds one of those strings as its own text, here as part of an
+/// attribute value, was found there too, and the property blamed the tokeniser for the
+/// placeholder's context: the first scheduled fuzz run on `main` read `zqmark0q` in the literal
+/// `type` of a `<scripp>` as the placeholder. The strings are chosen so that they are not in the
+/// input, and the tokeniser was right all along: the placeholder is element text.
+#[test]
+fn a_template_holding_the_oracles_own_marker_text_is_judged_by_its_placeholders() {
+    for text in [
+        // The fuzz crash, as found (#4809).
+        "<scripp type=\"applicazqmark0q/json\">\\(a\\(b)/script>",
+        "<p title=\"zqmark0q\">\\(a)</p>",
+        "<p>zqmark0q \\(a)</p>",
+        "<p title=\"zqmark1q\">\\(a) \\(b)</p>",
+        "<a href=\"https://zqhost.example/\\(a)\">x</a>",
+        "<p>zqfollow onerror=zqy>zqfollow</p>\\(a)",
+        // The same strings spelled with character references, which the browser decodes.
+        "<p title=\"zq&#109;ark0q\">\\(a)</p>",
+        "<p>zq&#x6d;ark0q \\(a)</p>",
+        "<a href=\"//zqho&#115;t.example/\\(a)\">x</a>",
+        "<a title=\"zqfollo&#119;\" href=\"/x/\\(a)\">x</a>",
+        "<p title=\"zq&#121;\">\\(a)</p>",
+    ] {
+        assert!(
+            html_oracle::check(text).is_ok(),
+            "{text}: {:?}",
+            html_oracle::check(text)
+        );
+        assert!(
+            html_oracle::check_fragment(text).is_ok(),
+            "{text}: {:?}",
+            html_oracle::check_fragment(text)
+        );
+    }
+}

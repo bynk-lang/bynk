@@ -181,32 +181,79 @@ fn attr_values(handle: &Handle, needle: &str, out: &mut Vec<String>) {
     }
 }
 
-/// The host a placeholder after a URL prefix tries to choose.
-const HOST: &str = "zqhost.example";
+/// Every text, comment and attribute value in the tree, joined with a character no word holds:
+/// what [`find`] and [`attr_values`] search, which is `html` as the browser has decoded it.
+fn decoded_strings(handle: &Handle, out: &mut String) {
+    match &handle.data {
+        NodeData::Text { contents } => {
+            out.push_str(&contents.borrow());
+            out.push('\u{1}');
+        }
+        NodeData::Comment { contents } => {
+            out.push_str(contents);
+            out.push('\u{1}');
+        }
+        NodeData::Element {
+            attrs,
+            template_contents,
+            ..
+        } => {
+            for a in attrs.borrow().iter() {
+                out.push_str(&a.value);
+                out.push('\u{1}');
+            }
+            if let Some(t) = template_contents.borrow().as_ref() {
+                decoded_strings(t, out);
+            }
+        }
+        _ => {}
+    }
+    for c in handle.children.borrow().iter() {
+        decoded_strings(c, out);
+    }
+}
 
-/// For each placeholder after a URL prefix, filled with [`HOST`] while every other placeholder
+/// `base`, lengthened until neither `text` nor what a browser makes of it contains it. The property
+/// finds its own strings in the browser's tree, so a template that already holds one of them as its
+/// own text would be found there too, and the property would blame the tokeniser for a placeholder
+/// the literal text merely resembles (#4809). A character reference decodes to the characters it
+/// names, so `zq&#109;ark0q` in an attribute is the marker in the tree though it is not in the
+/// text: the tree is searched as well.
+fn fresh(text: &str, base: &str) -> String {
+    let mut decoded = String::new();
+    decoded_strings(&parse(text).document, &mut decoded);
+    let mut word = base.to_string();
+    while text.contains(&word) || decoded.contains(&word) {
+        word.push('x');
+    }
+    word
+}
+
+/// The host a placeholder after a URL prefix tries to choose, which `text` does not contain.
+fn host_for(text: &str) -> String {
+    format!("{}.example", fresh(text, "zqhost"))
+}
+
+/// For each placeholder after a URL prefix, filled with [`host_for`] while every other placeholder
 /// is empty (the worst case, since a value may be empty): the URL the browser resolves, against
-/// a page on `https://site.example`, has neither [`HOST`] in its host nor a scheme but `http` or
+/// a page on `https://site.example`, has neither that host in its host nor a scheme but `http` or
 /// `https`.
 fn host_is_fixed(text: &str, contexts: &[Context], mode: Mode) -> Result<(), String> {
     let base = url::Url::parse("https://site.example/dir/page").expect("a base URL");
+    let host = host_for(text);
     for (n, context) in contexts.iter().enumerate() {
         if !matches!(context, Context::Url { whole: false, .. }) {
             continue;
         }
         let value = |k: usize| {
-            if k == n {
-                HOST.to_string()
-            } else {
-                String::new()
-            }
+            if k == n { host.clone() } else { String::new() }
         };
         let (filled, _) = fill(text, &value, mode).expect("accepted once, accepted again");
         let mut values = Vec::new();
-        attr_values(&parse(&filled).document, HOST, &mut values);
+        attr_values(&parse(&filled).document, &host, &mut values);
         for v in values {
             let Ok(u) = base.join(&v) else { continue };
-            if u.host_str().is_some_and(|h| h.contains(HOST))
+            if u.host_str().is_some_and(|h| h.contains(&host))
                 || !matches!(u.scheme(), "http" | "https")
             {
                 return Err(format!(
@@ -340,17 +387,24 @@ pub fn check_fragment(text: &str) -> Result<bool, String> {
 }
 
 /// What follows a fragment in the page it is placed in: text a tag, a comment or an attribute
-/// the fragment left open would swallow, and a `<` it left pending would turn into an element.
-const FOLLOW: &str = "zqfollow onerror=zqy>zqfollow";
+/// the fragment left open would swallow, and a `<` it left pending would turn into an element. The
+/// two words are ones `filled` does not contain: the word of the text and the word of the
+/// attribute a swallowed tag would give it.
+fn follow(filled: &str) -> (String, String, String) {
+    let (word, onerror) = (fresh(filled, "zqfollow"), fresh(filled, "zqy"));
+    let tail = format!("{word} onerror={onerror}>{word}");
+    (word, onerror, tail)
+}
 
-/// After a fragment, [`FOLLOW`] is element text of an ordinary element, found twice and nowhere
-/// else, whatever the fragment's values were.
+/// After a fragment, the text of [`follow`] is element text of an ordinary element, found twice and
+/// nowhere else, whatever the fragment's values were.
 fn fragment_ends_in_text(filled: &str, what: &str) -> Result<(), String> {
-    let dom = parse(&format!("{filled}{FOLLOW}"));
+    let (word, onerror_word, tail) = follow(filled);
+    let dom = parse(&format!("{filled}{tail}"));
     let mut found = Vec::new();
-    find(&dom.document, "zqfollow", None, &mut found);
+    find(&dom.document, &word, None, &mut found);
     let mut onerror = Vec::new();
-    attr_values(&dom.document, "zqy", &mut onerror);
+    attr_values(&dom.document, &onerror_word, &mut onerror);
     if found.is_empty()
         || !found.iter().all(|f| expected_place(f, &Context::Text))
         || !onerror.is_empty()
@@ -669,7 +723,8 @@ pub fn blocked_agrees(
 }
 
 fn check_in(text: &str, mode: Mode) -> Result<bool, String> {
-    let marker = |n: usize| format!("zqmark{n}q");
+    let word = fresh(text, "zqmark");
+    let marker = |n: usize| format!("{word}{n}q");
     let Some((benign, contexts)) = fill(text, &marker, mode) else {
         return Ok(false);
     };

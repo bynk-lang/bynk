@@ -26,4 +26,9 @@ find ../bynk-tests/tests/fixtures -path '*/embeds/*.html' -type f | while read -
   cp "$f" "corpus/template/seed-$j.html"
 done
 
+# #4809: reproducers of past template-target crashes, kept in tree (the corpus directory is not).
+for f in seeds/template/*; do
+  [ -f "$f" ] && cp "$f" "corpus/template/repro-$(basename "$f")"
+done
+
 echo "seeded: $(ls corpus/parse | wc -l) inputs per target, $(ls corpus/template | wc -l) templates"
