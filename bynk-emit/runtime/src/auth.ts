@@ -356,6 +356,8 @@ export async function verifyOidcJwt(
 // `.claims` reads them — or, in a test, `"name: value"` lines (`TokenClaims.of`).
 export interface TokenClaims {
   get(name: string): Option<string>;
+  getBool(name: string): Option<boolean>;
+  getList(name: string): Option<readonly string[]>;
   has(name: string): boolean;
 }
 
@@ -375,8 +377,32 @@ export function tokenClaims(source: Readonly<Record<string, unknown>> | readonly
       const v = Object.prototype.hasOwnProperty.call(claims, name) ? claims[name] : undefined;
       return typeof v === "string" ? { tag: "Some", value: v } : { tag: "None" };
     },
+    // The claim when it is a JSON boolean; any other type, or an absent claim, is `None`.
+    getBool: (name) => {
+      const v = Object.prototype.hasOwnProperty.call(claims, name) ? claims[name] : undefined;
+      return typeof v === "boolean" ? { tag: "Some", value: v } : { tag: "None" };
+    },
+    // The claim when it is a JSON array whose every element is a string (`[]` included); anything
+    // else, including an array holding a non-string, is `None` (fail closed).
+    getList: (name) => {
+      const v = Object.prototype.hasOwnProperty.call(claims, name) ? claims[name] : undefined;
+      return Array.isArray(v) && v.every((x) => typeof x === "string")
+        ? { tag: "Some", value: [...(v as string[])] }
+        : { tag: "None" };
+    },
     has: (name) => Object.prototype.hasOwnProperty.call(claims, name),
   };
+}
+
+// The envelope-refinement track (S1): an open admission predicate is evaluated here, never inline,
+// so that a throw is a refusal and not an admission. Only an exact `true` admits: a predicate that
+// throws, returns anything else, or is not a function is refused (`403`).
+export function admits(predicate: () => boolean): boolean {
+  try {
+    return predicate() === true;
+  } catch {
+    return false;
+  }
 }
 
 // #2380 (L5): an `Oidc` actor's trust roots, overridden by its `trustFrom`

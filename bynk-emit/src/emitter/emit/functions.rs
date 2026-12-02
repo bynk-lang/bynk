@@ -535,6 +535,79 @@ pub(crate) fn emit_consts(commons: &TypedCommons, ctx: &EmitProjectCtx) -> Vec<b
     stmts
 }
 
+/// The envelope-refinement track (S1): each open admission predicate of a refinement over a
+/// `Bearer` actor, as one exported pure function the seam calls,
+///
+/// ```ts
+/// export function __admit_Admin(identity: UserId, claims: TokenClaims): boolean { return <predicate>; }
+/// ```
+///
+/// lowered by the ordinary expression lowerer from the checked predicate (`identity` and `claims`
+/// are its parameters, so a read of either is a read of the argument). The seam evaluates it
+/// inside a `try`, so a throw is a refusal, never an admission.
+pub(crate) fn emit_admission_fns(
+    commons: &TypedCommons,
+    ctx: &EmitProjectCtx,
+) -> Vec<bynk_ts::TsStmt> {
+    let mut stmts = Vec::new();
+    for item in &commons.commons.items {
+        let CommonsItem::Actor(actor) = item else {
+            continue;
+        };
+        let Some(r) = &actor.refinement else { continue };
+        if !bynk_check::actors::is_open_admission(&r.predicate) {
+            continue;
+        }
+        // The identity type is the unrefined `Bearer` base's. A base elsewhere, or one that is not
+        // a named identity, is a checker error and emits nothing here.
+        let Some(identity) = commons
+            .commons
+            .items
+            .iter()
+            .filter_map(CommonsItem::as_actor)
+            .find(|b| b.name.name == r.base.name && b.refinement.is_none())
+            .and_then(|b| b.identity.as_ref())
+        else {
+            continue;
+        };
+        let mut module = ModuleCtx::for_unit(commons, ctx);
+        module.target = ctx.target;
+        module.consumed_type_ns = consumed_type_ns(ctx);
+        module.consumed_type_declared = ctx.consumed_type_aliases.clone();
+        module.consumed_context_types = ctx.consumed_context_types();
+        let mut cx = LowerCtx::new(module, BodyMode::FreeFn);
+        cx.declare_binder("identity");
+        cx.declare_binder("claims");
+        let mut pre = Pre::new();
+        let predicate = pre.lower_node(&r.predicate, &mut cx);
+        let mut body = pre.ts_stmts();
+        body.push(bynk_ts::TsStmt::return_stmt(Some(predicate), None));
+        let function = bynk_ts::TsDecl::Function {
+            name: bynk_check::actors::admission_fn_name(&actor.name.name),
+            generics: Vec::new(),
+            params: vec![
+                bynk_ts::TsParam::new(
+                    "identity".to_string(),
+                    Some(ts_type_ref_to_ts_type(identity, None)),
+                ),
+                bynk_ts::TsParam::new(
+                    "claims".to_string(),
+                    Some(crate::emitter::ts_types::token_claims_ts_type()),
+                ),
+            ],
+            return_type: Some(bynk_ts::TsType::named("boolean")),
+            body,
+            is_async: false,
+            inline: false,
+        };
+        stmts.push(bynk_ts::TsStmt::decl(
+            bynk_ts::TsDecl::Export(Box::new(function)),
+            Some(actor.span),
+        ));
+    }
+    stmts
+}
+
 /// One constant's cached-function declaration (see [`emit_consts`]), lowered in
 /// the module context `module`.
 pub(super) fn emit_const_in(c: &ConstDecl, module: ModuleCtx<'_>) -> Vec<bynk_ts::TsStmt> {
