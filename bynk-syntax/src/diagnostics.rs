@@ -230,6 +230,11 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "// shop/billing.bynk\ncontext shop.billing\n\nactor Admin = Caller where IsContext(shop.admin)\n\nservice refunds {\n\x20 on call(id: String) -> Effect[Int] by Admin {\n\x20   Effect.pure(1)\n\x20 }\n}\n\nservice quote {\n\x20 on call(id: String) -> Effect[Int] by Caller {\n\x20   Effect.pure(2)\n\x20 }\n}\n\n// shop/orders.bynk\ncontext shop.orders\n\nconsumes shop.billing\n\nservice place {\n\x20 on call(id: String) -> Effect[Int] by Caller {\n\x20   shop.billing.refunds(id)   // ✗ `shop.orders` is not `shop.admin`\n\x20   shop.billing.quote(id)   // ✓ `quote` admits any consuming context\n\x20 }\n}",
     },
     Explain {
+        code: "bynk.actor.claim_predicate_deprecated",
+        blurb: "`hasClaim` and `claimEquals` are the closed claim vocabulary a refinement actor's `where` used before it became an ordinary expression over `identity` and `claims`. They still work, and this warning marks them for removal. `claimEquals(\"role\", \"admin\")` is exactly `claims.get(\"role\") == Some(\"admin\")`, and the fix writes that for a predicate made only of `claimEquals`, `&&`, `||` and `!`. `hasClaim(\"n\")` is JavaScript truthiness over any JSON value (`true`, a non-empty string, a non-zero number, and every array and object, an empty one included), so no single rewrite means the same and none is applied for you: write the test for the claim's actual type, `claims.getBool(\"n\") == Some(true)` for a boolean, `claims.getList(\"n\") is Some(_)` for an array, `claims.has(\"n\")` for presence alone. Check the tokens your identity provider issues first: a wrong guess either locks out every caller whose claim is an array or admits `false`.",
+        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where claimEquals(\"role\", \"admin\")   // warning: deprecated\n\nactor Admin = User where claims.get(\"role\") == Some(\"admin\")   // ✓",
+    },
+    Explain {
         code: "bynk.actor.duplicate_sum_scheme",
         blurb: "Peers in a `by who: A | B` clause are told apart by their authentication scheme, so two peers of the same scheme can't both be reached: the second would never be chosen. Keep one peer per scheme, or fold the two into a single actor. A catch-all peer placed too early is a different mistake, `bynk.actor.unreachable_sum_arm`.",
         example: "type UserId = String where NonEmpty\nactor One { auth = Bearer(secret = \"KEY_A\"), identity = UserId }\nactor Two { auth = Bearer(secret = \"KEY_B\"), identity = UserId }\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by who: One | Two {   // ✗ two `Bearer` peers\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by who: One | Visitor {   // ✓ one peer per scheme",
@@ -368,7 +373,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     Explain {
         code: "bynk.actor.refinement_in_sum",
         blurb: "A refinement actor has its base's scheme and only narrows it, and peers of a sum are told apart by scheme, so it can't stand beside its base as another choice. Name the base as the peer and test the extra condition in its arm, or give the refined route its own `by who: Admin`.",
-        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\nactor Admin = User where hasClaim(\"admin\")\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by who: User | Admin {   // ✗ `Admin` refines `User`\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by who: Admin {   // ✓ its own route",
+        example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\nactor Admin = User where claims.get(\"role\") == Some(\"admin\")\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by who: User | Admin {   // ✗ `Admin` refines `User`\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by who: Admin {   // ✓ its own route",
     },
     Explain {
         code: "bynk.actor.refinement_predicate_unsupported",
@@ -8015,6 +8020,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.actor.caller_not_admitted",
         "A call is made from a context the callee's `Caller` refinement does not admit.",
     ),
+    warn(d(
+        "bynk.actor.claim_predicate_deprecated",
+        "A refinement actor's `where` uses the deprecated claim catalogue (`hasClaim`, `claimEquals`) instead of an ordinary expression over `claims` (warning; the fix is offered only for `claimEquals`, never for `hasClaim`).",
+    )),
     d(
         "bynk.actor.duplicate_sum_scheme",
         "Two peers in a multi-actor sum share an authentication scheme.",

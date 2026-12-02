@@ -1532,8 +1532,13 @@ pub(super) fn oidc_verify_stmts(
         strict_eq(member(ident("__claims"), "tag"), str_lit("Err")),
         refused(failure, "Unauthorized"),
     ));
+    // The seam order (envelope-refinement track, D1), as for `Bearer`: verify (401 above), project
+    // the identity (401) when there is a binder or an open predicate reads it, then the admission
+    // predicate (403, through the runtime's fail-closed `__admits`), then the handler.
+    let projects_identity =
+        seam.binder.is_some() || seam.admission.as_ref().is_some_and(|a| a.reads_identity);
     let mut extras: Vec<TsObjectEntry> = Vec::new();
-    if seam.binder.is_some() {
+    if projects_identity {
         // Capture the identity: construct the declared type from the verified
         // `sub` (fail-closed on a refinement violation) and thread it into deps.
         stmts.push(const_(
@@ -1548,6 +1553,16 @@ pub(super) fn oidc_verify_stmts(
             strict_eq(member(ident("__id"), "tag"), str_lit("Err")),
             refused(failure, "Unauthorized"),
         ));
+    }
+    if let Some(admission) = &seam.admission {
+        stmts.push(if_(
+            not_expr(super::claim_predicate::admission_call(
+                admission, "__claims",
+            )),
+            refused(failure, "Forbidden"),
+        ));
+    }
+    if seam.binder.is_some() {
         // #2380 (L5): the binder's `.claims` read the verified token's claims.
         extras.push(TsObjectEntry::prop(
             "identity".to_string(),

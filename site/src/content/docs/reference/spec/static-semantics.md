@@ -2743,7 +2743,7 @@ faults the request, and the credential is hidden from the handler's `cookies` vi
 
 The **refinement form** `actor Admin = User where <predicate>` (v0.53) declares
 an **authorisation invariant**: an `Admin` is a `User` who additionally satisfies
-the predicate. Its base MUST be a declared `Bearer` actor — only `Bearer` carries
+the predicate. Its base MUST be a declared `Bearer` (or `Oidc`) actor — only these carry
 claims to authorise against (`bynk.actor.refinement_base_unsupported`) — and its
 `where` predicate is either the closed claim-predicate set, `hasClaim("name")`
 (the claim is present and truthy) and `claimEquals("name", "value")` (string
@@ -2757,6 +2757,12 @@ order is verify (401), project the identity (401), evaluate the predicate (403),
 and the identity is projected only when the handler has a binder or the predicate
 reads `identity`; a token that fails both the predicate and the identity's own
 refinement is therefore 401.
+The closed claim catalogue is **deprecated** (`bynk.actor.claim_predicate_deprecated`, a
+warning): it still compiles. The compiler offers a machine-applicable fix only for a predicate made
+entirely of `claimEquals`, `&&`, `||` and `!`, rewriting each `claimEquals("n", "v")` to the exact
+`claims.get("n") == Some("v")`; a predicate containing any `hasClaim` is never fixed automatically,
+because no single rewrite admits the same tokens. A refinement's base may also be a declared
+`Oidc` actor, whose predicate is the open form only.
 A refinement actor over a `Bearer` actor is a handler's sole `by` contract,
 never a sum member (`bynk.actor.refinement_in_sum`, §5.7a.1).
 

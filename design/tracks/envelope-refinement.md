@@ -302,7 +302,7 @@ and `collect_is_bindings_into` recurses through `BinOp::And` (spine, question 7)
 
 - **A (recommended).** The predicate reads `claims` as the existing `TokenClaims` (ADR 0985), plus
   **`getBool(name): Option[Bool]`** so a boolean claim is expressible, and a **list reader**
-  (`getList(name)`, spelling per the checker) that is `Some` for any JSON array, `[]` included, because
+  (`getList(name)`, spelling per the checker) that is `Some` for an array of strings, `[]` included (an array holding a non-string is `None`, which fails closed), because
   `hasClaim` admits an empty array and a presence test and a non-empty test are different replacements
   (a non-empty test composes from the reader). A typed `claims = <Record>`
   clause is a later, **opt-in, additive** improvement: an actor that declares none keeps `TokenClaims`,

@@ -1393,6 +1393,7 @@
 /reference/diagnostics/bynk.actor.binder_shadows_param/
 /reference/diagnostics/bynk.actor.by_on_agent/
 /reference/diagnostics/bynk.actor.caller_not_admitted/
+/reference/diagnostics/bynk.actor.claim_predicate_deprecated/
 /reference/diagnostics/bynk.actor.duplicate_sum_scheme/
 /reference/diagnostics/bynk.actor.foreign_context_name_unkeyable/
 /reference/diagnostics/bynk.actor.foreign_duplicate_secret/

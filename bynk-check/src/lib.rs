@@ -54,6 +54,7 @@ pub mod cap_params;
 pub mod capability_paths;
 pub mod check_pipeline;
 pub mod checker;
+pub mod claim_deprecation;
 pub mod consts;
 pub mod containers;
 pub mod context_checks;

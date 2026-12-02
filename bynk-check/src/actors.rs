@@ -289,16 +289,27 @@ pub fn by_clause_is_bearer(by: &ByClause, actors: &HashMap<String, ActorDecl>) -
         == Some(Scheme::Bearer)
 }
 
-/// #3052: whether a `by` clause names a single local `Oidc` actor (an `Oidc`
-/// actor is never a sum member or a refinement base), so the `system` driver
-/// can mint a token for it and its seam refuses a bad one.
+/// #3052: whether a `by` clause names a single local `Oidc` actor, or a refinement of one (an `Oidc`
+/// actor is never a sum member), so the `system` driver can mint a token for it and its seam refuses
+/// a bad one.
 pub fn by_clause_is_oidc(by: &ByClause, actors: &HashMap<String, ActorDecl>) -> bool {
-    !by.is_sum()
-        && actors
-            .get(&by.primary().name)
-            .and_then(|a| a.auth.as_ref())
-            .and_then(|a| Scheme::from_name(a.name.as_str()))
-            == Some(Scheme::Oidc)
+    if by.is_sum() {
+        return false;
+    }
+    let Some(named) = actors.get(&by.primary().name) else {
+        return false;
+    };
+    let base = match &named.refinement {
+        Some(r) => match actors.get(&r.base.name) {
+            Some(b) => b,
+            None => return false,
+        },
+        None => named,
+    };
+    base.auth
+        .as_ref()
+        .and_then(|a| Scheme::from_name(a.name.as_str()))
+        == Some(Scheme::Oidc)
 }
 
 /// Whether a route's seam refuses a forged or expired credential as a `401`: a `Bearer` route's
@@ -701,12 +712,17 @@ pub struct OidcSeam {
     /// #2380 (L5): the environment variable whose JSON, when set, overrides
     /// `issuer`/`audience`/`jwks` at run time.
     pub trust_from: Option<String>,
+    /// The envelope-refinement track (S2): the open admission predicate when the `by` actor is a
+    /// refinement of this `Oidc` actor. Verified (401), identity projected when there is a binder or
+    /// the predicate reads `identity` (401), then the predicate (403, fail-closed). `None` for a
+    /// plain `Oidc` actor and for a sum member.
+    pub admission: Option<OpenAdmission>,
 }
 
 /// Resolve a handler's OIDC seam, if its `by` clause names a single local
-/// `Oidc` actor. Returns `None` for non-Oidc handlers, for a multi-actor `by`
-/// clause (Oidc is single-actor this slice), and for a refinement (refinement
-/// over Oidc is a later slice) — those follow the existing seam paths. The
+/// `Oidc` actor or a refinement of one (an open admission predicate over `identity` and `claims`).
+/// Returns `None` for non-Oidc handlers and for a multi-actor `by` clause (Oidc is single-actor this
+/// slice) — those follow the existing seam paths. The
 /// checker guarantees `issuer`/`audience`/`jwks` are present and the identity
 /// is a string-constructible local type.
 pub fn oidc_seam_for(handler: &Handler, actors: &HashMap<String, ActorDecl>) -> Option<OidcSeam> {
@@ -715,7 +731,21 @@ pub fn oidc_seam_for(handler: &Handler, actors: &HashMap<String, ActorDecl>) -> 
         return None;
     }
     let actor = actors.get(&by.primary().name)?;
-    oidc_seam_of(actor, by.binder.as_ref().map(|b| b.name.clone()))
+    let binder = by.binder.as_ref().map(|b| b.name.clone());
+    if let Some(r) = &actor.refinement {
+        // A refinement of an `Oidc` actor takes the open predicate only: the claim catalogue is
+        // `Bearer`'s (`bynk.actor.refinement_predicate_unsupported` over an `Oidc` base).
+        if !is_open_admission(&r.predicate) {
+            return None;
+        }
+        let mut seam = oidc_seam_of(actors.get(&r.base.name)?, binder)?;
+        seam.admission = Some(OpenAdmission {
+            actor: actor.name.name.clone(),
+            reads_identity: admission_reads_identity(&r.predicate),
+        });
+        return Some(seam);
+    }
+    oidc_seam_of(actor, binder)
 }
 
 /// The seam of one `Oidc` actor declaration (a handler's single actor, or a member of a sum, #3936).
@@ -741,6 +771,7 @@ pub fn oidc_seam_of(actor: &ActorDecl, binder: Option<String>) -> Option<OidcSea
             .scheme_arg("trustFrom")
             .and_then(|a| a.value.as_str())
             .map(str::to_string),
+        admission: None,
     })
 }
 

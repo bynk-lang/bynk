@@ -357,6 +357,8 @@ mod system {
     mod check_reports_past_structural_error_behaviour;
     #[path = "check_warning_reporting_behaviour.rs"]
     mod check_warning_reporting_behaviour;
+    #[path = "claim_catalogue_deprecation.rs"]
+    mod claim_catalogue_deprecation;
     #[path = "cli_rooting.rs"]
     mod cli_rooting;
     #[path = "collection_rename_workerd.rs"]
@@ -515,6 +517,8 @@ mod system {
     mod observation_behaviour;
     #[path = "oidc_auth.rs"]
     mod oidc_auth;
+    #[path = "oidc_refinement_auth.rs"]
+    mod oidc_refinement_auth;
     #[path = "ord_order_lock.rs"]
     mod ord_order_lock;
     #[path = "package_dependencies.rs"]
