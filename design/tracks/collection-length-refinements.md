@@ -1,9 +1,9 @@
 # Collection length refinements — `MaxLength`, `MinLength`, `Length` and `NonEmpty` on `List`, `Map`, `Set` and `Bytes`
 
-- **Status:** Settling in the PR that adds this doc. The maintainer has ruled
-  that the length refinements on collections are resolved for v1; nothing else
-  is settled until the open questions (§14) are ruled. Spine issue: #3806,
-  which carries the live slice status.
+- **Status:** Settled (2 December 2026). The maintainer ruled that the length
+  refinements on collections are resolved for v1, and ruled all seven open
+  questions on 2 December 2026, each as recommended (§14). Slice 0 (the ADRs)
+  is next. Spine issue: #3806, which carries the live slice status.
 - **Realises:** the refined-type surface
   (`site/src/content/docs/reference/refined-types.md`) for the four bases that
   have a length and no way to bound it: `List`, `Map`, `Set` and `Bytes`. It
@@ -275,7 +275,7 @@ A scalar `type Id = Int` is a named, branded type with a total `.of`. A named
 collection with no predicate would be the first nominal `List`, and would force
 the questions of whether it inherits the kernel, how it compares with
 `List[Line]`, and what a literal means. None of that is the issue's subject,
-and each is additive later. Open question Q5.
+and each is additive later. Ruled as recommended (Q5, §14).
 
 ### 4.4 The in-memory value
 
@@ -290,7 +290,7 @@ it is what keeps the bound honest, since `append` could break it.
 admits integer, string, boolean and unit literals. A list literal `[a, b]`
 where a `Lines` is expected is not admitted; the author writes `Lines.of([a,
 b])`. A literal whose count is known at compile time could be admitted later,
-additively. Open question Q6.
+additively. Ruled as recommended (Q6, §14).
 
 `xs is Lines` runs the count check (`emitter/lower/is.rs`) and narrows `xs`
 in the guarded branch, as `n is Quantity` does for an `Int`.
@@ -452,7 +452,7 @@ exactly as before (§9.2).
 `bynk/refinedTypeModel` (`bynk-lsp/src/refined_request.rs`) powers the
 extension's "Try values…" panel for a refined type. For a collection it is out
 of scope for v1: the model reports the predicates and says examples are not
-offered, as it does for any base it cannot enumerate. Open question Q7.
+offered, as it does for any base it cannot enumerate. Ruled as recommended (Q7, §14).
 
 ### 8.2 OpenAPI, JSON Schema and the AI schema
 
@@ -511,7 +511,7 @@ unbounded until its author bounds it.
 |---|---|
 | **No default (recommended).** | Nothing changes for any project. The existing 1 MiB body cap (#3921) already bounds every route's list in bytes, and `unbounded_payload` already covers events. |
 | A default element cap on every boundary list (say 1,000). | **Breaking.** A project whose boundary lists are unbounded today and legitimately hold more starts answering `400`. The number is arbitrary, a type's honest limit is domain knowledge, and a default hides the fact that a list is unbounded rather than surfacing it. It would need a way to opt out, which is the unbounded spelling this track is adding in reverse. Rejected. |
-| A warning on an unbounded request-body collection (`bynk.boundary.unbounded_collection`). | Not breaking (a warning), and it teaches authors to bound lists. It is noisy on day one (almost every list field fires), and the only silence is a bound, which this track now provides. Deferred to a follow-up, ruled separately (Q4). |
+| A warning on an unbounded request-body collection (`bynk.boundary.unbounded_collection`). | Not breaking (a warning), and it teaches authors to bound lists. It is noisy on day one (almost every list field fires), and the only silence is a bound, which this track now provides. Ruled out of this track (Q4, §14); it can be proposed separately. |
 
 So the compatibility answer is: a project with unbounded boundary lists is not
 affected, a default limit would be a breaking change and is not proposed, and
@@ -700,30 +700,25 @@ the question does not reopen without a new argument.
   `collection_type_needs_refinement`.
 - The `bynk.event.unbounded_payload` note: the advice becomes reachable.
 
-## 14. Open questions for the maintainer
+## 14. Decided: the maintainer's answers (2 December 2026)
 
-1. **Q1: is `Set` in scope?** The issue names `List` and `Map`; the same code
-   treats `Set` as a third collection, its wire form is an array, and
-   `unbounded_payload` names it. Recommended: yes, it costs one more row and
-   avoids the one collection that cannot be bounded.
-2. **Q2: is `Bytes` in this track?** The amendment adds it. Recommended: yes,
-   as slice 5, since it needs a different encoding rule and can ship after
-   the others.
-3. **Q3: is `Length(n)` (exact) wanted on `Map` and `Set`?** Recommended: yes,
-   for uniformity with `String`; it costs nothing, since the domain is shared.
-4. **Q4: an unbounded-collection warning.** No default limit (D6) is
-   recommended. Should a later, separate decision add
-   `bynk.boundary.unbounded_collection` as an opt-in or a default warning? It
-   is outside this track unless ruled in.
-5. **Q5: a collection `type` without a predicate (D3).** Recommended: require
-   one in v1. The alternative, allowing `type Lines = List[Line]` as a named
-   collection like `type Id = Int`, introduces nominal collections and is
-   additive later.
-6. **Q6: admitting a list literal (D4).** Recommended: no in v1. Admitting a
-   literal of known count is additive later.
-7. **Q7: "Try values…" for a collection.** Recommended: not offered in v1.
-   The explorer enumerates scalars; offering lists means choosing an
-   element generator.
+The seven questions this doc raised were ruled on 2 December 2026, each as
+recommended. The text above already reads as decided.
+
+| Q | Question | Ruling |
+|---|---|---|
+| Q1 | Is `Set` in scope? | Yes. `Set` takes the length predicates beside `List` and `Map`. |
+| Q2 | Is `Bytes` in this track? | Yes, as slice 5 (octets, §5.3). |
+| Q3 | Is exact `Length(n)` wanted on `Map` and `Set`? | Yes, for uniformity with `String`. |
+| Q4 | An unbounded-collection warning? | None in this track. No default limit (D6) and no `bynk.boundary.unbounded_collection`; either can be proposed separately. |
+| Q5 | A collection `type` with no predicate? | A collection `type` must carry a predicate in v1 (D3). Plain named collections stay additive later, which keeps the alias-or-nominal choice open. |
+| Q6 | Admit a list literal where a refined collection is expected? | No in v1 (D4). `Lines.of([…])` is the way in. |
+| Q7 | "Try values…" for a collection? | Not offered in v1 (§8.1). |
+
+D1, D2, D5 and D6 were not asked as separate questions. They are recommendations
+that stand as written, and merging this doc settles direction under ADR 0167;
+a maintainer who disagrees with one raises it in review of this PR or of the
+slice that builds it. The issue's own decisions A, B and C are D1, §5.4 and D5.
 
 ## 15. Risks
 
@@ -744,12 +739,12 @@ the question does not reopen without a new argument.
 
 | Id | Decision | Recommendation | Status |
 |---|---|---|---|
-| D1 | Reuse `NonEmpty`, `MinLength`, `MaxLength`, `Length` on collections and `Bytes` | Reuse | For ruling |
-| D2 | AST: a new `TypeBody::RefinedCollection` variant | New variant | For ruling |
-| D3 | A collection `type` needs a predicate | Required in v1 | Q5 |
-| D4 | No literal admission of a list in v1 | None | Q6 |
-| D5 | Subtyping by interval containment, as for strings | As strings | For ruling |
-| D6 | No default limit on boundary collections | None | For ruling (Q4 is the related warning) |
-| Issue A | Reuse the length predicates | = D1 | For ruling |
-| Issue B | Element refinements stay separate | §5.4 | For ruling |
-| Issue C | Subtyping as for strings | = D5 | For ruling |
+| D1 | Reuse `NonEmpty`, `MinLength`, `MaxLength`, `Length` on collections and `Bytes` | Reuse | Settled, as recommended |
+| D2 | AST: a new `TypeBody::RefinedCollection` variant | New variant | Settled, as recommended |
+| D3 | A collection `type` needs a predicate | Required in v1 | Ruled (Q5) |
+| D4 | No literal admission of a list in v1 | None | Ruled (Q6) |
+| D5 | Subtyping by interval containment, as for strings | As strings | Settled, as recommended |
+| D6 | No default limit on boundary collections | None | Settled, as recommended (Q4 ruled no warning either) |
+| Issue A | Reuse the length predicates | = D1 | Settled |
+| Issue B | Element refinements stay separate | §5.4 | Settled |
+| Issue C | Subtyping as for strings | = D5 | Settled |
