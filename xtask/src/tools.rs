@@ -42,34 +42,37 @@ const OWNED_TOOLS: [&str; 4] = [
 ];
 
 /// The `key = "value"` lines of `tools.toml` text. Comments and blank lines are skipped; anything
-/// else, and a key given twice, is an error.
+/// else, and a key given twice, is an error. Reads exactly what `scripts/ci/read-pin.sh` reads.
 pub fn parse(text: &str) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
     for (n, line) in text.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
+        let at = n + 1;
+        // The same lines `read-pin.sh` reads: the key at column 0, a quoted value, and an optional
+        // trailing `# comment`. An indented line is an error here because the script would not
+        // find its key.
+        if line.trim().is_empty() || line.starts_with('#') {
             continue;
         }
-        let (key, value) = line
-            .split_once(" = \"")
-            .and_then(|(k, v)| v.strip_suffix('"').map(|v| (k, v)))
-            .ok_or_else(|| {
-                format!(
-                    "{TOOLS_FILE} line {}: expected `key = \"value\"`: {line}",
-                    n + 1
-                )
-            })?;
-        if value.contains('"') {
-            return Err(format!(
-                "{TOOLS_FILE} line {}: a value has no quote in it",
-                n + 1
-            ));
+        let bad = || {
+            format!(
+                "{TOOLS_FILE} line {at}: expected `key = \"value\"` at the start of the line, with an optional trailing `# comment`: {line}"
+            )
+        };
+        let (key, rest) = line.split_once(" = \"").ok_or_else(bad)?;
+        if key.is_empty()
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return Err(bad());
+        }
+        let (value, after) = rest.split_once('"').ok_or_else(bad)?;
+        let after = after.trim();
+        if !after.is_empty() && !after.starts_with('#') {
+            return Err(bad());
         }
         if out.insert(key.to_string(), value.to_string()).is_some() {
-            return Err(format!(
-                "{TOOLS_FILE} line {}: `{key}` is given twice",
-                n + 1
-            ));
+            return Err(format!("{TOOLS_FILE} line {at}: `{key}` is given twice"));
         }
     }
     Ok(out)
@@ -248,9 +251,12 @@ pub fn drift(root: &Path) -> Result<Vec<String>, String> {
         }
     }
 
-    if !read(root, DEPLOY_WORKFLOW)?.contains("read-pin.sh wrangler-deploy") {
+    // Assigned to a variable first: a failing command substitution inside an `echo` argument does
+    // not stop `bash -e`, and the deploy would then run the newest Wrangler (review of #4918).
+    if !read(root, DEPLOY_WORKFLOW)?.contains("=\"$(bash scripts/ci/read-pin.sh wrangler-deploy)\"")
+    {
         out.push(format!(
-            "{DEPLOY_WORKFLOW} does not read its Wrangler with `read-pin.sh wrangler-deploy`"
+            "{DEPLOY_WORKFLOW} does not read its Wrangler into a variable with `version=\"$(bash scripts/ci/read-pin.sh wrangler-deploy)\"`, which is what makes a failed read stop the step"
         ));
     }
     let binaryen = read(root, INSTALL_BINARYEN)?;
@@ -303,6 +309,16 @@ mod tests {
         assert!(parse("nextest = 0.9\n").is_err());
         assert!(parse("nextest = \"0.9\"\nnextest = \"0.8\"\n").is_err());
         assert!(parse("a = \"b\"c\"\n").is_err());
+        // What read-pin.sh could not find is an error here too: an indented key, a key with a
+        // character the script's pattern does not take, text after the value.
+        assert!(parse("  nextest = \"0.9\"\n").is_err());
+        assert!(parse("a.b = \"1\"\n").is_err());
+        assert!(parse("nextest = \"0.9\" extra\n").is_err());
+        // And what it reads is read here: a trailing comment.
+        assert_eq!(
+            parse("nextest = \"0.9\" # the line\n").unwrap()["nextest"],
+            "0.9"
+        );
     }
 
     #[test]

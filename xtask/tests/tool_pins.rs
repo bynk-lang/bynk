@@ -206,6 +206,18 @@ fn drift_of_each_kind_is_named() {
             "hard-codes a Wrangler version",
         ),
         (
+            "wrangler-read-inside-an-echo",
+            DEPLOY_WORKFLOW,
+            Box::new(|t| {
+                t.replacen(
+                    "version=\"$(bash scripts/ci/read-pin.sh wrangler-deploy)\"\n          echo \"spec=wrangler@$version\"",
+                    "echo \"spec=wrangler@$(bash scripts/ci/read-pin.sh wrangler-deploy)\"",
+                    1,
+                )
+            }),
+            "does not read its Wrangler into a variable",
+        ),
+        (
             "binaryen-version-in-the-script",
             INSTALL_BINARYEN,
             Box::new(|t| t.replacen("VERSION=\"$(\"$pin\" binaryen)\"", "VERSION=120", 1)),
@@ -641,5 +653,66 @@ fn a_wrong_binaryen_digest_still_fails_the_install() {
         "{said}"
     );
     assert!(!temp.join("path").exists(), "nothing is put on the path");
+    let _ = fs::remove_dir_all(root);
+}
+
+/// The deploy reads its Wrangler in a step of its own, and a failed read must stop that step: run
+/// the step's real script the way Actions does (`bash -eo pipefail`) against a pin file that cannot
+/// be read, and require it to fail and to write no `spec=` (review of #4918: an `echo` around the
+/// command substitution would have written `wrangler@`, which npm resolves to the newest release).
+#[test]
+fn a_failed_read_stops_the_deploys_wrangler_step() {
+    if !have_bash() {
+        return;
+    }
+    let root = scratch("deploy-step");
+    let yaml = read(&root, DEPLOY_WORKFLOW);
+    let after = yaml
+        .split("- name: Read the pinned Wrangler")
+        .nth(1)
+        .expect("the step");
+    let script: String = after
+        .lines()
+        .skip_while(|l| !l.trim_start().starts_with("run: |"))
+        .skip(1)
+        .take_while(|l| l.starts_with("          "))
+        .map(|l| format!("{}\n", l.trim_start()))
+        .collect();
+    assert!(script.contains("read-pin.sh wrangler-deploy"), "{script}");
+    let run = |root: &Path| {
+        let output = root.join("github-output");
+        let _ = fs::remove_file(&output);
+        let out = Command::new("bash")
+            .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", &script])
+            .env("GITHUB_OUTPUT", &output)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            fs::read_to_string(&output).unwrap_or_default(),
+        )
+    };
+    // With the pin readable, it writes the spec.
+    assert_eq!(run(&root), (true, "spec=wrangler@4.112.0\n".to_string()));
+    // With it missing, empty or repeated, the step fails and writes nothing.
+    let good = read(&root, TOOLS_FILE);
+    let no_key: String = good
+        .lines()
+        .filter(|l| !l.starts_with("wrangler-deploy ="))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let empty = good.replace("wrangler-deploy = \"4.112.0\"", "wrangler-deploy = \"\"");
+    let twice = format!("{good}wrangler-deploy = \"4.1.0\"\n");
+    for (what, broken) in [
+        ("a missing key", no_key),
+        ("an empty value", empty),
+        ("a repeated key", twice),
+    ] {
+        fs::write(root.join(TOOLS_FILE), broken).unwrap();
+        let (ok, written) = run(&root);
+        assert!(!ok, "{what} must stop the step");
+        assert_eq!(written, "", "{what}: the step wrote {written:?}");
+    }
     let _ = fs::remove_dir_all(root);
 }

@@ -386,7 +386,12 @@ jobs:
       - name: Read the pinned Wrangler
         id: wrangler
         working-directory: ${{ github.workspace }}
-        run: echo "spec=wrangler@$(bash scripts/ci/read-pin.sh wrangler-deploy)" >> "$GITHUB_OUTPUT"
+        # Assigned first: a failing command substitution inside an `echo` argument does not stop
+        # `bash -e`, and `wrangler@` alone would run the newest Wrangler in the step that holds the
+        # Cloudflare token. Assigned, a failed read stops this step.
+        run: |
+          version="$(bash scripts/ci/read-pin.sh wrangler-deploy)"
+          echo "spec=wrangler@$version" >> "$GITHUB_OUTPUT"
       # Single Pages project at the apex (no sandbox split — this is static
       # content, not a code-execution surface). `--branch=main` publishes to the
       # project's production deployment.
