@@ -50,9 +50,10 @@ conjunction, and no smaller set.
 
 The **Foundations layer** — "core Bynk" — is defined in the design notes §2
 (*Layered surface*): bounded contexts, the service/agent split, the whole actor
-surface (actor declarations, their authentication schemes, and the admission and
-authorisation refinements: the `where` predicates over a verified identity and over
-what the request carried), value types with opaque/transparent visibility, handlers
+surface (actor declarations; their authentication schemes; the admission and
+authorisation refinements, whose `where` predicates read only what verification produced
+(the identity and its claims); and the envelope discriminators, which select a handler
+from what the request carried and never admit), value types with opaque/transparent visibility, handlers
 returning `Result[T, E]`, atomic-handler semantics, the core storage surface
 (`store` fields and their write forms), and cross-agent calls — constructing an
 agent with its key and calling a handler, `Counter(id).bump()`, from a service or
