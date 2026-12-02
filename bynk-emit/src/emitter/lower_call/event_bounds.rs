@@ -77,7 +77,8 @@ pub(in crate::emitter) fn check_event_payload(
     }
     let mut body = vec![const_("__p", payload)];
     for b in &bounds {
-        let local = ["__", b.field.as_str()].concat();
+        // `__f_` keeps a field named `p` (or anything else) clear of the payload local `__p`.
+        let local = ["__f_", b.field.as_str()].concat();
         body.push(const_(local.clone(), member(ident("__p"), b.field.clone())));
         // #2622: a `Decimal` violation reports its canonical text, not a `bigint`.
         let shown = if b.base == BaseType::Decimal {
@@ -107,9 +108,11 @@ pub(in crate::emitter) fn check_event_payload(
 fn violation(event: &str, field: &str, msg: &str, pred: &PredKind, value: TsExpr) -> TsExpr {
     let error = TsExpr::New {
         callee: Box::new(member(ident("globalThis"), "Error")),
-        args: vec![str_lit(
-            ["bynk: event ", event, ": field `", field, "` ", msg].concat(),
-        )],
+        // `msg` is already escaped for a TS string literal (a `Matches` pattern is), so it is
+        // spliced raw, as `violation.message` is below.
+        args: vec![TsExpr::Lit(TsLit::Raw(
+            ["\"bynk: event ", event, ": field `", field, "` ", msg, "\""].concat(),
+        ))],
     };
     let details = TsExpr::object(vec![
         ("kind".to_string(), str_lit("RefinementViolation")),

@@ -23,9 +23,9 @@ export const api = {
       const __r0 = await (async () => {
         __events.push(__bynkMeasureEvent({ type: "Placed", payload: (() => {
           const __p = { qty: 3 };
-          const __qty = __p.qty;
-          if (!(__qty <= 100)) {
-            throw globalThis.Object.assign(new globalThis.Error("bynk: event Placed: field `qty` must be at most 100"), { kind: "RefinementViolation", path: "qty", violation: { field: "qty", message: "must be at most 100", rule: { tag: "AtMost", bound: { tag: "IntBound", value: 100 } }, value: __qty } });
+          const __f_qty = __p.qty;
+          if (!(__f_qty <= 100)) {
+            throw globalThis.Object.assign(new globalThis.Error("bynk: event Placed: field `qty` must be at most 100"), { kind: "RefinementViolation", path: "qty", violation: { field: "qty", message: "must be at most 100", rule: { tag: "AtMost", bound: { tag: "IntBound", value: 100 } }, value: __f_qty } });
           }
           return __p;
         })(), envelope: { eventId: globalThis.crypto.randomUUID(), publisherId: "shop.placed", emittedAt: globalThis.Date.now(), schemaVersion: 1, trace: __currentTraceId() } }));

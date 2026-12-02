@@ -2905,6 +2905,13 @@ foreign event, to subscribe to it, still cannot emit it. An emission is released
 only when the emitting handler commits ([§5.4](#54-agents--state)); a handler that
 faults, an `InvariantViolation` included, emits nothing.
 
+An event's own inline field refinements (`qty: Int where Positive`) MUST hold at the
+emission, on every target: `Events.emit` checks each such field before it buffers the
+payload, and before a target encodes it for delivery. An emission outside a bound
+faults the emitting handler with a `RefinementViolation` (the decode's own kind,
+naming the field, the rule and the value), so it emits nothing. A field of a named refined type is valid by construction and is
+not re-checked, and a bound on a collection field is not enforced here (#3806).
+
 **Subscription.** A `from Events(E)` service
 ([§4.4.7b](/reference/spec/syntactic-grammar/#447b-events-subscriptions-v0238)) MUST name an
 event declared in its own context or a consumed one

@@ -438,7 +438,7 @@ fn bundle_retries_a_faulting_subscriber_then_logs_it_dead_lettered() {
 // is plain otherwise.
 const SOURCE_BOUNDED_ORDER: &str = r#"context commerce.order
 
-exports transparent { Placed }
+exports transparent { Placed, Quoted }
 consumes bynk { Events }
 
 event Placed = { id: String, qty: Int where Positive, note: String where MaxLength(3) }
@@ -446,6 +446,56 @@ event Placed = { id: String, qty: Int where Positive, note: String where MaxLeng
 service place {
   on call(id: String, qty: Int, note: String) -> Effect[()] by Caller given Events {
     Events.emit[Placed](Placed { id: id, qty: qty, note: note })
+  }
+}
+
+// An in-bound emission and then an out-of-bound one in the same handler: the handler faults at the
+// second, so the first is not released either.
+service placeTwo {
+  on call() -> Effect[()] by Caller given Events {
+    do Events.emit[Placed](Placed { id: "pair-first", qty: 1, note: "abc" })
+    Events.emit[Placed](Placed { id: "pair-second", qty: 0, note: "abc" })
+  }
+}
+
+type Sku = String where MinLength(2)
+
+// The edge cases: a field named `p` (clear of the payload local), a `Decimal`, a `Matches`
+// pattern with a backslash, and a named refined type with an inline bound on top of its own.
+event Quoted = {
+  p: Int where Positive,
+  price: Decimal where Positive,
+  code: String where Matches("[A-Z]+\\d"),
+  sku: Sku where MaxLength(4),
+}
+
+service quoteOk {
+  on call() -> Effect[()] by Caller given Events {
+    Events.emit[Quoted](Quoted { p: 1, price: 1.00d, code: "AB1", sku: "abcd" })
+  }
+}
+
+service quoteBadP {
+  on call() -> Effect[()] by Caller given Events {
+    Events.emit[Quoted](Quoted { p: 0, price: 1.00d, code: "AB1", sku: "abcd" })
+  }
+}
+
+service quoteBadPrice {
+  on call() -> Effect[()] by Caller given Events {
+    Events.emit[Quoted](Quoted { p: 1, price: -1.00d, code: "AB1", sku: "abcd" })
+  }
+}
+
+service quoteBadCode {
+  on call() -> Effect[()] by Caller given Events {
+    Events.emit[Quoted](Quoted { p: 1, price: 1.00d, code: "ab1", sku: "abcd" })
+  }
+}
+
+service quoteBadSku {
+  on call() -> Effect[()] by Caller given Events {
+    Events.emit[Quoted](Quoted { p: 1, price: 1.00d, code: "AB1", sku: "abcde" })
   }
 }
 "#;
@@ -458,6 +508,12 @@ consumes bynk { Logger }
 service OnPlaced from Events(Placed) {
   on event(e: Placed) -> Effect[()] given Logger {
     Logger.info("got:\(e.id)")
+  }
+}
+
+service OnQuoted from Events(Quoted) {
+  on event(e: Quoted) -> Effect[()] given Logger {
+    Logger.info("quoted:\(e.code)")
   }
 }
 "#;
@@ -494,6 +550,39 @@ const long: any = await refused("bad-note", 1, "abcd");
 assert(long !== null, "an over-long note must refuse the publish");
 assert(long.violation.field === "note", "the fault names the field");
 
+// Two emissions in one handler, the second out of bound: the handler faults and neither is released.
+const pair: any = await (async () => {
+  try {
+    await app.order.placeTwo();
+  } catch (e) {
+    return e;
+  }
+  return null;
+})();
+assert(pair !== null, "the second, out-of-bound emission must fault the handler");
+assert(pair.violation.field === "qty", "the pair's fault names the field");
+
+// The edge cases: each bad emission is refused with the right field and rule; the good one passes.
+async function quote(name: string): Promise<any> {
+  try {
+    await app.order[name]();
+  } catch (e) {
+    return e;
+  }
+  return null;
+}
+assert((await quote("quoteOk")) === null, "an in-bound Quoted must be published");
+const badP: any = await quote("quoteBadP");
+assert(badP !== null && badP.violation.field === "p", "a field named `p` is checked, not shadowed");
+const badPrice: any = await quote("quoteBadPrice");
+assert(badPrice !== null && badPrice.violation.field === "price", "a negative Decimal is refused");
+assert(typeof badPrice.violation.value === "string", "a Decimal violation reports its canonical text");
+const badCode: any = await quote("quoteBadCode");
+assert(badCode !== null && badCode.violation.field === "code", "a Matches miss is refused");
+assert(badCode.message.includes("must match /[A-Z]+\\d/"), "the message is escaped once: " + badCode.message);
+const badSku: any = await quote("quoteBadSku");
+assert(badSku !== null && badSku.violation.field === "sku", "an inline bound on a named refined type is checked");
+
 console.log("ALL OK");
 "#;
 
@@ -513,6 +602,17 @@ fn bundle_an_event_field_bound_holds_on_publish() {
         msg.matches("got:ok").count(),
         1,
         "the in-bound event is delivered once:\n{msg}"
+    );
+    assert_eq!(
+        msg.matches("got:pair").count(),
+        0,
+        "an in-bound emission followed by an out-of-bound one in the same handler publishes \
+         neither (release at commit):\n{msg}"
+    );
+    assert_eq!(
+        msg.matches("quoted:").count(),
+        1,
+        "only the in-bound Quoted is delivered:\n{msg}"
     );
     assert_eq!(
         msg.matches("got:bad").count(),

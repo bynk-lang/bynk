@@ -763,7 +763,8 @@ contract (§7.3.4c), the body's JSON
 (the verified text, parsed, else `400 MalformedJson`), then the arguments
 (§7.3.4b). A record field's inline refinement is
 checked when the record is decoded, failing as a `RefinementViolation` at the
-field's path, and a `Duration` or `Instant` must be a safe integer wherever it
+field's path (an event's own inline field refinements are also checked where it is emitted,
+§5.7b), and a `Duration` or `Instant` must be a safe integer wherever it
 appears.
 
 ### §7.3.5 Tests
