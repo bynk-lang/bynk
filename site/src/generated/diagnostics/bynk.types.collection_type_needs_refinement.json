@@ -1,0 +1,10 @@
+{
+  "blurb": "A `type` declared over a `List`, `Map` or `Set` carries a length predicate: `type Lines = List[Line] where MaxLength(100)`. Without one it would be a plain name for the collection, which Bynk does not have. Add the predicate (once length refinements on collections are available), or write the collection where it is used, as `List[Line]`.",
+  "category": "Type checking",
+  "categoryAnchor": "type-checking",
+  "code": "bynk.types.collection_type_needs_refinement",
+  "constructs": [],
+  "example": "type Line = { sku: String }\ntype Lines = List[Line]    // ✗ no predicate\n\ntype Line = { sku: String }\ntype Order = { lines: List[Line] }    // ✓ write the collection where it is used",
+  "severity": "error",
+  "summary": "A `type` declared over a `List`, `Map` or `Set` carries no predicate."
+}

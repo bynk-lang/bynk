@@ -1,0 +1,4 @@
+commons demo
+
+type Line = { sku: String }
+type Lines = List[Line]
