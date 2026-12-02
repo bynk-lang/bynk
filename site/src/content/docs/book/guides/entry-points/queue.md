@@ -168,6 +168,12 @@ delivered through the deployable Worker's own `queue` entry point, as the
 platform delivers it. A consumer that faults is retried, so the address yields
 `Retry`. See [Cron and queue at `system`](/reference/testing/#cron-queue-system).
 
+A consumer that takes its whole batch (`on batch`) is addressed with
+`svc.batch(messages)` instead, which yields a `BatchOutcome` naming the positions
+acknowledged and retried; `svc.batch(messages, deliveries)` also gives each message its
+`QueueDelivery`, one per message. A handler that faults retries every message. Today
+this runs in unit and integration suites; the `system` tier follows.
+
 ## Send to the queue
 
 A context sends messages with a `bynk.cloudflare` `Queue` instance that names

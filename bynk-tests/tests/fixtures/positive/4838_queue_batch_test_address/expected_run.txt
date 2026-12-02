@@ -1,2 +1,7 @@
 # Queue batch handler (#4838): svc.batch([...]) at the unit tier, read back by position.
-passed=4 failed=0
+# A delivery list of another length fails the case rather than padding or truncating.
+# The system tier's batch double is slice 5 (#4839); its case fails until then.
+passed=4 failed=3
+fail a delivery list of another length fails the case
+fail an empty delivery list against messages fails the case
+fail a system case cannot yet address on batch

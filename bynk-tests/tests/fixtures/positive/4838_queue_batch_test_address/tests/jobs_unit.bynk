@@ -39,4 +39,19 @@ consumes bynk.cloudflare { QueueDelivery }
     let one <- faulty.batch([Job { id: "c", fail: false }])
     expect one.acked == [0]
   }
+
+  // Deliveries built some other way than as a literal are checked when the case runs.
+  case "a delivery list of another length fails the case" {
+    let jobs = [Job { id: "a", fail: false }, Job { id: "b", fail: false }]
+    let deliveries = [QueueDelivery { attempts: 1, sentAt: Instant.fromEpochMillis(0) }].map((d) => d)
+    let r <- patient.batch(jobs, deliveries)
+    expect r.acked == [0, 1]
+  }
+
+  case "an empty delivery list against messages fails the case" {
+    let jobs = [Job { id: "a", fail: false }]
+    let none = [QueueDelivery { attempts: 1, sentAt: Instant.fromEpochMillis(0) }].filter((d) => d.attempts > 1)
+    let r <- patient.batch(jobs, none)
+    expect r.acked == [0]
+  }
 }

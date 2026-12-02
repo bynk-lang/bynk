@@ -366,6 +366,11 @@ export async function batchOutcome(
   messages: readonly unknown[],
   deliveries: readonly unknown[] | undefined,
 ): Promise<{ acked: number[]; retried: number[]; skipped: number[] }> {
+  if (deliveries !== undefined && deliveries.length !== messages.length) {
+    throw new globalThis.Error(
+      `svc.batch pairs each message with its delivery, but ${messages.length} message(s) were given with ${deliveries.length} deliver${deliveries.length === 1 ? "y" : "ies"}`,
+    );
+  }
   const brand = {};
   const items = messages.map((message, i) => ({
     message,
