@@ -94,6 +94,11 @@ fn no_workflow_holds_a_wasm_bindgen_cli_version() {
 /// The reader answers with the lockfile's version: what the workflows install is the crate's own.
 #[test]
 fn the_pin_reader_answers_with_the_lockfiles_version() {
+    // The script is written for the bash of the workflow runners; on a Windows test runner `bash`
+    // can be another one (the WSL launcher), as in every other bash-driven test of this crate.
+    if !cfg!(unix) {
+        return;
+    }
     let out = std::process::Command::new("bash")
         .arg(repo().join("scripts/ci/read-pin.sh"))
         .arg(CLI)

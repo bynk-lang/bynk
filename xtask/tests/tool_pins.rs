@@ -48,6 +48,13 @@ fn changed(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) 
 }
 
 fn have_bash() -> bool {
+    // Only where the bash is the one the scripts are written for. On a Windows runner `bash` on
+    // the test's PATH is not the Git Bash the workflows use (it can be the WSL launcher), so a test
+    // that runs a script there sees nothing; every other bash-driven test in this crate is
+    // `cfg(unix)` for the same reason. Linux and macOS run them.
+    if !cfg!(unix) {
+        return false;
+    }
     let ok = Command::new("bash").arg("--version").output().is_ok();
     assert!(ok || !cfg!(target_os = "linux"), "bash is required");
     ok
@@ -739,5 +746,37 @@ fn a_failed_read_stops_the_deploys_wrangler_step() {
         assert!(!ok, "{what} must stop the step");
         assert_eq!(written, "", "{what}: the step wrote {written:?}");
     }
+    let _ = fs::remove_dir_all(root);
+}
+
+/// A Windows checkout may turn the files' line endings into CRLF. The reader must answer the same,
+/// for `tools.toml` and for the lockfile, and never with a trailing carriage return.
+#[test]
+fn the_reader_reads_crlf_files() {
+    if !have_bash() {
+        return;
+    }
+    let root = scratch("crlf");
+    let crlf = |t: String| t.replace("\r\n", "\n").replace('\n', "\r\n");
+    let toml = crlf(read(&root, TOOLS_FILE));
+    fs::write(root.join(TOOLS_FILE), toml).unwrap();
+    let lock = crlf(read(&root, "Cargo.lock"));
+    fs::write(root.join("Cargo.lock"), lock).unwrap();
+    let pins = load(&real_root()).unwrap();
+    for (key, value) in &pins {
+        let (ok, out, err) = try_read_pin(&root, key);
+        assert!(ok, "{key}: {err}");
+        assert_eq!(
+            out,
+            format!("{value}\n"),
+            "{key}: no carriage return in the answer"
+        );
+    }
+    let (ok, out, err) = try_read_pin(&root, "wasm-bindgen-cli");
+    assert!(ok, "{err}");
+    assert_eq!(
+        out,
+        format!("{}\n", read_pin(&real_root(), "wasm-bindgen-cli"))
+    );
     let _ = fs::remove_dir_all(root);
 }

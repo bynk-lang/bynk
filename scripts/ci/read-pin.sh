@@ -17,7 +17,9 @@ die() { echo "::error::read-pin: $*" >&2; exit 1; }
 if [[ "$key" == wasm-bindgen-cli ]]; then
   lock="$root/Cargo.lock"
   [[ -f "$lock" ]] || die "no Cargo.lock at $lock"
+  # CRLF-tolerant: a Windows checkout may have turned the lockfile's line endings.
   found="$(awk '
+    { sub(/\r$/, "") }
     /^name = "wasm-bindgen"$/ { want = 1; next }
     want && /^version = "/ { gsub(/^version = "|"$/, ""); print; want = 0; next }
     /^\[\[package\]\]$/ { want = 0 }
@@ -36,12 +38,15 @@ file="$root/tools.toml"
 # Fail closed: a missing key, a key given twice, a value that is not a quoted string and an empty
 # value each exit non-zero with a reason. An empty answer is never printed, because an installer
 # would read it as "the newest release" or "no version" and carry on.
-lines="$(grep -c "^$key = " "$file" || true)"
+# CRLF-tolerant: a Windows checkout may have turned the file's line endings, and a trailing carriage
+# return must never end up in an answer.
+content="$(tr -d '\r' < "$file")"
+lines="$(printf '%s\n' "$content" | grep -c "^$key = " || true)"
 [[ "$lines" != 0 ]] || die "tools.toml has no '$key'"
 [[ "$lines" == 1 ]] || die "tools.toml has '$key' $lines times"
-found="$(sed -n 's/^'"$key"' = "\([^"]*\)"[[:space:]]*\(#.*\)\{0,1\}$/\1/p' "$file")"
+found="$(printf '%s\n' "$content" | sed -n 's/^'"$key"' = "\([^"]*\)"[[:space:]]*\(#.*\)\{0,1\}$/\1/p')"
 if [[ -z "$found" ]]; then
-  if grep -q "^$key = \"\"" "$file"; then die "tools.toml has an empty value for '$key'"; fi
+  if printf '%s\n' "$content" | grep -q "^$key = \"\""; then die "tools.toml has an empty value for '$key'"; fi
   die "tools.toml's '$key' is not a quoted string"
 fi
 printf '%s\n' "$found"
