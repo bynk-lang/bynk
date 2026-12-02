@@ -549,6 +549,16 @@ about 60 times a day in the audit window, so the periods are met to within the g
 When no merges happen, no periodic check is overdue in any way that matters: nothing is being
 released or merged against it, and the release dispatch always runs the `audit` job fresh (D6).
 
+*Built (S3.2, #4902).* On a push to `main` (and only there: a pull request's run never reaches it), `due.yml`'s
+`dispatch` job starts each workflow listed in `.github/due.toml` (`audit.yml`, the registry canary, fuzz and the
+trend rows) whose last run, of any trigger and in any state, is older than its gate's cadence window, with
+`via=due`; so each runs at most once per window, and a cron that already ran it counts. `audit.yml` is new: the
+nightly's `cargo audit`, `cargo-deny` and npm audit gate as a workflow of their own, with no cron (the nightly
+keeps running them too). Each started workflow echoes `via` into its run name (`... (due.yml)`), so
+`due-check.py --compare` (also in the job summary) tells the cron's runs from `due.yml`'s and a person's.
+`actions: write` is held by that one job; the canary keeps its secrets scope and does not deploy. The crons
+stay for two weeks side by side; removing them is S3.5.
+
 **Answers audit §6 Q6.** A cron that fires late is a delay; a cron that never fires is detected by
 D10; and nothing correctness-bearing depends on it.
 
@@ -892,7 +902,7 @@ The detail of each slice follows, by phase.
 | # | Slice | Depends on | Risk | Verified by |
 |---|---|---|---|---|
 | S3.1 | The post-merge `Suite record (full)` check run (D2, D6) | S0.1 | Low: it adds a check run | The record exists on each merged commit; it agrees with the jobs |
-| S3.2 | Move the nightly's content (D6): the `audit` job and the periodic workflows onto the lazy trigger; keep the cron as a second trigger until the lazy one has run for two weeks | S0.3, S3.1 | Low | Each periodic workflow's run times show it ran on merges; the dead-man's switch is quiet |
+| S3.2 | **Wired (#4902); the two-week review closes it.** Move the nightly's content (D6): the `audit` job and the periodic workflows onto the lazy trigger; keep the cron as a second trigger until the lazy one has run for two weeks | S0.3, S3.1 | Low | Each periodic workflow's run times show it ran on merges; the dead-man's switch is quiet |
 | S3.3 | `ci-sweep` becomes sweep-on-event, with the `/ci` command (D9) | S0.3 | Low | A pull request whose `pull_request` event is dropped (simulated by a stale head) is found within a merge |
 | S3.4 | CodeQL and Scorecard cadence (D12); retire `macos-tsc.yml` (E2); one docs deploy trigger (D13a) | S0.3 | Low | The per-commit runs stop; the daily and weekly runs appear; the alert fires if one is paused |
 | S3.5 | Remove the nightly and sweep crons (the stamp batch's schedule stays until S5.5) | S3.2 to S3.4, and S5.3 (the release plan reads the nightly until the suite record replaces it) | Low | Two weeks with none, and the dead-man's switch quiet |

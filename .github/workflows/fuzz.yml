@@ -17,6 +17,14 @@ on:
   schedule:
     - cron: "14 3 * * *" # nightly, off the whole-hour rush
   workflow_dispatch:
+    inputs:
+      via:
+        description: "Who started this run: `due` (due.yml, the lazy trigger); leave empty by hand"
+        required: false
+        default: ""
+        type: string
+
+run-name: fuzz${{ inputs.via == 'due' && ' (due.yml)' || '' }}
 
 permissions:
   contents: read

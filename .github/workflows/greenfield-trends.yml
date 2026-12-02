@@ -55,11 +55,19 @@ on:
     # Mondays, 05:23 UTC (off the hour; the nightly CI is at 07:00).
     - cron: "23 5 * * 1"
   workflow_dispatch:
+    inputs:
+      via:
+        description: "Who started this run: `due` (due.yml, the lazy trigger); leave empty by hand"
+        required: false
+        default: ""
+        type: string
 
 # One at a time; never cancel a run mid-push.
 concurrency:
   group: greenfield-trends
   cancel-in-progress: false
+
+run-name: Greenfield trend rows${{ inputs.via == 'due' && ' (due.yml)' || '' }}
 
 permissions:
   contents: read

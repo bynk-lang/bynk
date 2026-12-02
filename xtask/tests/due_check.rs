@@ -38,7 +38,7 @@ impl Fx {
         let gh = dir.join("gh");
         std::fs::write(
             &gh,
-            "#!/bin/sh\nshift\nf=\"$STUB_DIR/$(printf %s \"$1\" | tr -c 'A-Za-z0-9' _).json\"\n[ -f \"$f.fail1\" ] && { rm \"$f.fail1\"; echo 'unexpected end of JSON input' >&2; exit 1; }\n[ -f \"$f\" ] || { echo \"stub gh: no answer for $1\" >&2; exit 1; }\ncat \"$f\"\n",
+            "#!/bin/sh\nshift\n# A POST (`-X POST url -f ...`) is logged and answered with {}.\nfor a in \"$@\"; do [ \"$a\" = -X ] && { printf '%s\\n' \"$*\" >> \"$STUB_DIR/posts.log\"; echo '{}'; exit 0; }; done\nf=\"$STUB_DIR/$(printf %s \"$1\" | tr -c 'A-Za-z0-9' _).json\"\n[ -f \"$f.fail1\" ] && { rm \"$f.fail1\"; echo 'unexpected end of JSON input' >&2; exit 1; }\n[ -f \"$f\" ] || { echo \"stub gh: no answer for $1\" >&2; exit 1; }\ncat \"$f\"\n",
         )
         .unwrap();
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -444,11 +444,8 @@ fn due_yml_has_its_own_triggers_a_non_cancelling_group_and_no_dependency_on_the_
         !t.contains("schedule:"),
         "due.yml must not itself rest on a cron"
     );
-    // Nothing is dispatched or moved off cron in this slice.
-    assert!(
-        !t.contains("workflow_dispatch:\n    inputs") && !t.contains("actions: write"),
-        "{t}"
-    );
+    // Nothing moves off cron; the dispatch job (S3.2) is checked on its own below.
+    assert!(!t.contains("workflow_dispatch:\n    inputs"), "{t}");
 }
 
 #[test]
@@ -459,12 +456,17 @@ fn due_yml_permissions_are_least_privilege() {
         .lines()
         .filter(|l| l.trim().ends_with(": write") || l.contains(": write #"))
         .collect();
-    // `issues: write` only on the three jobs that call the sink, which needs it.
-    assert_eq!(writes.len(), 3, "{writes:?}");
-    assert!(
-        writes.iter().all(|l| l.trim() == "issues: write"),
-        "{writes:?}"
-    );
+    // `issues: write` only on the three jobs that call the sink, which needs it, and `actions: write` on
+    // the dispatch job alone (checked below).
+    let issues = writes
+        .iter()
+        .filter(|l| l.trim() == "issues: write")
+        .count();
+    let actions = writes
+        .iter()
+        .filter(|l| l.trim().starts_with("actions: write"))
+        .count();
+    assert_eq!((issues, actions, writes.len()), (3, 1, 4), "{writes:?}");
 }
 
 #[test]
@@ -494,4 +496,243 @@ fn due_yml_scans_the_default_branch_and_reports_its_own_failure() {
     assert!(t.contains("report-scan-failure:"), "{t}");
     assert!(t.contains("needs.scan.result == 'failure'"), "{t}");
     assert!(t.contains("gate: due\n      state: failing"), "{t}");
+}
+
+/// A fixture root with `.github/due.toml` listing `workflows`, each with a gate of the given cadence.
+fn dispatch_fixture(tag: &str, workflows: &[(&str, &str)]) -> Fx {
+    let fx = Fx::new(tag);
+    let list: Vec<String> = workflows.iter().map(|(w, _)| format!("\"{w}\"")).collect();
+    std::fs::write(
+        fx.dir.join(".github/due.toml"),
+        format!("[dispatch]\nworkflows = [{}]\n", list.join(", ")),
+    )
+    .unwrap();
+    let gates: String = workflows
+        .iter()
+        .map(|(w, cadence)| gate(w.trim_end_matches(".yml"), w, cadence))
+        .collect();
+    fx.gates(&gates);
+    fx
+}
+
+/// The latest run of `wf` (any trigger and state) created at `created`, or none.
+fn latest_run(fx: &Fx, wf: &str, created: Option<&str>) {
+    let body = match created {
+        Some(t) => {
+            format!(r#"{{"workflow_runs":[{{"created_at":"{t}","status":"in_progress"}}]}}"#)
+        }
+        None => r#"{"workflow_runs":[]}"#.to_string(),
+    };
+    fx.put(
+        &format!("repos/{REPO}/actions/workflows/{wf}/runs?per_page=1"),
+        &body,
+    );
+}
+
+fn due_mode(fx: &Fx, mode: &str) -> serde_json::Value {
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(root().join("scripts/ci/due-check.py"))
+        .arg(mode)
+        .env("GH", fx.dir.join("gh"))
+        .env("STUB_DIR", &fx.dir)
+        .env("GH_REPO", REPO)
+        .env("NOW", NOW)
+        .env("DUE_ROOT", &fx.dir)
+        .env("DUE_RETRY_SLEEP", "0")
+        .output()
+        .expect("run due-check.py");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).expect("script prints JSON")
+}
+
+fn posts(fx: &Fx) -> String {
+    std::fs::read_to_string(fx.dir.join("posts.log")).unwrap_or_default()
+}
+
+#[test]
+fn a_workflow_whose_last_run_is_older_than_its_window_is_started_with_via_due() {
+    let fx = dispatch_fixture(
+        "dispatch",
+        &[("fuzz.yml", "daily"), ("trends.yml", "weekly")],
+    );
+    latest_run(&fx, "fuzz.yml", Some("2026-12-01T06:00:00Z")); // 30 h ago: due
+    latest_run(&fx, "trends.yml", Some("2026-11-30T12:00:00Z")); // 2 days ago: inside 7 days
+    let r = due_mode(&fx, "--dispatch");
+    let started: Vec<&str> = r["dispatched"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["workflow"].as_str().unwrap())
+        .collect();
+    assert_eq!(started, ["fuzz.yml"]);
+    let p = posts(&fx);
+    assert!(
+        p.contains("repos/o/r/actions/workflows/fuzz.yml/dispatches"),
+        "{p}"
+    );
+    assert!(
+        p.contains("inputs[via]=due") && p.contains("ref=main"),
+        "{p}"
+    );
+    assert!(
+        !p.contains("trends.yml"),
+        "a weekly workflow inside its window is not started:\n{p}"
+    );
+}
+
+#[test]
+fn a_run_in_any_state_counts_so_a_workflow_is_started_at_most_once_per_window() {
+    // The cron (or an earlier due.yml run) is still in progress: it is the window's run.
+    let fx = dispatch_fixture("once", &[("fuzz.yml", "daily")]);
+    latest_run(&fx, "fuzz.yml", Some("2026-12-02T11:00:00Z"));
+    let r = due_mode(&fx, "--dispatch");
+    assert!(r["dispatched"].as_array().unwrap().is_empty());
+    assert_eq!(posts(&fx), "");
+}
+
+#[test]
+fn a_listed_workflow_with_no_run_yet_is_started() {
+    let fx = dispatch_fixture("norun", &[("audit.yml", "daily")]);
+    latest_run(&fx, "audit.yml", None);
+    let r = due_mode(&fx, "--dispatch");
+    assert_eq!(r["dispatched"][0]["workflow"], "audit.yml");
+    assert_eq!(r["dispatched"][0]["reason"], "no run yet");
+}
+
+#[test]
+fn a_listed_workflow_without_a_periodic_gate_is_an_error() {
+    let fx = dispatch_fixture("nogate", &[("fuzz.yml", "per-merge")]);
+    latest_run(&fx, "fuzz.yml", None);
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(root().join("scripts/ci/due-check.py"))
+        .arg("--dispatch")
+        .env("GH", fx.dir.join("gh"))
+        .env("STUB_DIR", &fx.dir)
+        .env("GH_REPO", REPO)
+        .env("NOW", NOW)
+        .env("DUE_ROOT", &fx.dir)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no daily or weekly gate"));
+    assert_eq!(
+        posts(&fx),
+        "",
+        "nothing is started on a configuration error"
+    );
+}
+
+#[test]
+fn the_triggers_of_recent_runs_are_told_apart() {
+    let fx = dispatch_fixture("compare", &[("fuzz.yml", "daily")]);
+    fx.put(
+        &format!("repos/{REPO}/actions/workflows/fuzz.yml/runs?per_page=20"),
+        r#"{"workflow_runs":[
+            {"created_at":"2026-12-02T06:00:00Z","event":"workflow_dispatch","display_title":"fuzz (due.yml)","conclusion":"success"},
+            {"created_at":"2026-12-02T03:14:00Z","event":"schedule","display_title":"fuzz","conclusion":"success"},
+            {"created_at":"2026-12-01T09:00:00Z","event":"workflow_dispatch","display_title":"fuzz","conclusion":"failure"}]}"#,
+    );
+    let r = due_mode(&fx, "--compare");
+    let triggers: Vec<&str> = r["runs"]["fuzz.yml"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["trigger"].as_str().unwrap())
+        .collect();
+    assert_eq!(triggers, ["due", "cron", "manual"]);
+}
+
+#[test]
+fn every_dispatched_workflow_can_be_started_with_via_and_has_a_periodic_gate() {
+    // The real repository: a listed workflow that cannot take `via=due`, or has no cadence, would break the dispatch.
+    let text = std::fs::read_to_string(root().join(".github/due.toml")).expect("due.toml");
+    let doc: toml::Table = text.parse().expect("due.toml parses");
+    let listed: Vec<String> = doc["dispatch"]["workflows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    assert!(listed.len() >= 4, "{listed:?}");
+    let gates = xtask::gates::load(&root()).expect("gates.toml");
+    for wf in &listed {
+        let y = std::fs::read_to_string(root().join(".github/workflows").join(wf))
+            .unwrap_or_else(|e| panic!("{wf}: {e}"));
+        assert!(
+            y.contains("workflow_dispatch:"),
+            "{wf} has no workflow_dispatch trigger"
+        );
+        assert!(y.contains("      via:\n"), "{wf} has no `via` input");
+        assert!(
+            y.contains("run-name:") && y.contains("inputs.via == 'due'"),
+            "{wf} does not echo `via` into its run name"
+        );
+        assert!(
+            gates
+                .values()
+                .any(|g| g.workflow.ends_with(wf)
+                    && matches!(g.cadence.as_str(), "daily" | "weekly")),
+            "{wf} has no daily or weekly gate"
+        );
+    }
+}
+
+#[test]
+fn only_the_dispatch_job_holds_actions_write_and_a_pull_request_cannot_reach_it() {
+    let t = due_yml();
+    let grants = t
+        .lines()
+        .filter(|l| l.trim().starts_with("actions: write"))
+        .count();
+    assert_eq!(
+        grants, 1,
+        "`actions: write` belongs to the dispatch job alone"
+    );
+    let job = t.split("\n  dispatch:\n").nth(1).expect("a dispatch job");
+    assert!(
+        job.contains("if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')"),
+        "the dispatch job must run only for a push to main or a manual start on main:\n{job}"
+    );
+    assert!(
+        !job.contains("pull_request"),
+        "a pull request must not reach the dispatch job"
+    );
+}
+
+#[test]
+fn one_workflow_failing_to_start_does_not_stop_the_others_and_fails_the_job() {
+    let fx = dispatch_fixture("partial", &[("fuzz.yml", "daily"), ("audit.yml", "daily")]);
+    // `audit.yml` is not registered yet: its lookup has no answer (the stub fails it).
+    latest_run(&fx, "fuzz.yml", Some("2026-11-20T00:00:00Z"));
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(root().join("scripts/ci/due-check.py"))
+        .arg("--dispatch")
+        .env("GH", fx.dir.join("gh"))
+        .env("STUB_DIR", &fx.dir)
+        .env("GH_REPO", REPO)
+        .env("NOW", NOW)
+        .env("DUE_ROOT", &fx.dir)
+        .env("DUE_RETRY_SLEEP", "0")
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "a failed start must fail the job");
+    assert!(
+        posts(&fx).contains("fuzz.yml/dispatches"),
+        "the other workflow was still started"
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("audit.yml"));
+}
+
+#[test]
+fn a_compare_of_a_workflow_not_registered_yet_still_prints() {
+    let fx = dispatch_fixture("compare-new", &[("audit.yml", "daily")]);
+    let r = due_mode(&fx, "--compare");
+    assert_eq!(r["runs"]["audit.yml"], serde_json::json!([]));
 }
