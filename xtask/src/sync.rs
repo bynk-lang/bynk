@@ -245,6 +245,8 @@ pub fn drift(root: &Path) -> Result<Vec<String>, String> {
     if !root.join(SPEC_SCRIPT).is_file() {
         out.push(format!("{SPEC_SCRIPT} is missing"));
     }
+    // The other tool pins (S4.2): `tools.toml` and the files that read it.
+    out.extend(crate::tools::drift(root)?);
     Ok(out)
 }
 

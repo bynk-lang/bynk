@@ -28,6 +28,8 @@ fn inputs() -> Vec<String> {
     ];
     files.extend(PIN_PRINTERS.iter().map(|p| p.to_string()));
     files.extend(PIN_WORKFLOWS.iter().map(|n| workflow(n)));
+    // `sync --check` also checks the other tool pins (S4.2), which read these.
+    files.extend(xtask::tools::input_files(&real_root()));
     files.sort();
     files.dedup();
     files
@@ -264,4 +266,34 @@ fn the_spec_script_prints_the_manifests_version() {
         other if cfg!(target_os = "linux") => panic!("{SPEC_SCRIPT} did not run: {other:?}"),
         _ => eprintln!("skipped: could not run {SPEC_SCRIPT}"),
     }
+}
+
+/// S4.2 (#4910): `sync --check` is also the check on the other tool pins, so a workflow that writes
+/// a version for a tool `tools.toml` owns fails it, with the file and line named.
+#[test]
+fn a_version_written_for_a_tool_in_tools_toml_fails_the_sync_check() {
+    let root = scratch_copy("tools-drift");
+    assert_eq!(
+        drift(&root).unwrap(),
+        Vec::<String>::new(),
+        "the copy starts sound"
+    );
+    let ci = root.join(".github/workflows/ci.yml");
+    let text = fs::read_to_string(&ci).unwrap();
+    assert!(
+        text.contains("tool: nextest\n"),
+        "ci.yml installs nextest without a version"
+    );
+    fs::write(
+        &ci,
+        text.replacen("tool: nextest\n", "tool: nextest@0.8\n", 1),
+    )
+    .unwrap();
+    let found = drift(&root).unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("ci.yml:") && found[0].contains("names a version for `nextest`"),
+        "{found:?}"
+    );
+    let _ = fs::remove_dir_all(root);
 }

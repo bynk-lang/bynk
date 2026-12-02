@@ -37,6 +37,7 @@ pub mod stamp;
 pub mod stamped;
 pub mod sync;
 pub mod tiers;
+pub mod tools;
 
 /// The bump level an increment declares. The stamp turns this into the next
 /// `X.Y.Z` in merge order; the format never carries a concrete number.

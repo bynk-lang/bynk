@@ -218,7 +218,7 @@ jobs:
       # cannot fail here for a harness reason. Same install, same pin as ci.yml.
       - uses: ./.github/actions/install-tool
         with:
-          tool: nextest@0.9
+          tool: nextest
       # #1671: Node 22 (the floor, NODE_MAJOR_FLOOR) so tsc_verify's strip-types
       # checks run here; under BYNK_REQUIRE_TSC they fail rather than skip.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
@@ -453,7 +453,7 @@ jobs:
       # Same version as the wasm-bindgen crate in Cargo.lock; see ci.yml.
       - uses: ./.github/actions/install-tool
         with:
-          tool: wasm-bindgen-cli@0.2.127
+          tool: wasm-bindgen-cli
       # wasm-opt (binaryen) shrinks the module (-Oz, the size budget);
       # build-wasm.sh applies it only when present.
       - uses: ./.github/actions/binaryen

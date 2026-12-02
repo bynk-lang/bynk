@@ -6,7 +6,11 @@
 #
 #   install-tool.sh <tool>[@<version>]
 #
-# <version> is exact (0.2.127), a line (0.9 = newest 0.9.x), or absent (newest).
+# <version> is exact (0.2.127), a line (0.9 = newest 0.9.x), or absent. Absent means the pin, for a
+# tool CI pins (nextest: tools.toml; wasm-bindgen: the crate's version in Cargo.lock, both through
+# read-pin.sh, S4.2), and the newest release for one it does not (cargo-audit, cargo-llvm-cov). So a
+# workflow names `nextest` and not its version, and a bump is one edit to tools.toml. A version
+# given here still works; `cargo xtask sync --check` fails a workflow that gives one for a pinned tool.
 # The binaries go next to `cargo` (~/.cargo/bin), as install-action put them.
 # Only the tools and platforms CI uses are mapped; add a case to add one.
 set -euo pipefail
@@ -16,6 +20,12 @@ spec="${1:?usage: install-tool.sh <tool>[@<version>]}"
 tool="${spec%%@*}"
 want=""; [[ "$spec" == *@* ]] && want="${spec#*@}"
 fetch="$(dirname "$0")/gh-release-fetch.sh"
+if [[ -z "$want" ]]; then
+  case "$tool" in
+    nextest|cargo-nextest) want="$("$(dirname "$0")/read-pin.sh" nextest)" ;;
+    wasm-bindgen|wasm-bindgen-cli) want="$("$(dirname "$0")/read-pin.sh" wasm-bindgen-cli)" ;;
+  esac
+fi
 
 case "${RUNNER_OS:-}-${RUNNER_ARCH:-}" in
   Linux-X64) os=linux ;;

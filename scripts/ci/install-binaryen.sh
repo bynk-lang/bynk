@@ -12,12 +12,14 @@
 #
 # The version is the one that apt step installed (binaryen 120 on the Ubuntu
 # 26.04 image), so wasm-opt's output, and the size budgets measured after it,
-# do not move. To bump it, change VERSION and the digest together: the digest
-# is the asset's published `<asset>.sha256`. Only the platform CI uses is
-# recorded; add a case to add one.
+# do not move. The version and the digest live in tools.toml (S4.2): to bump
+# it, change `binaryen` and `binaryen-sha256-linux-x64` there, together. The
+# digest is the asset's published `<asset>.sha256`. Only the platform CI uses
+# is recorded; add a case (and a key) to add one.
 set -euo pipefail
 
-VERSION=120
+pin="$(dirname "$0")/read-pin.sh"
+VERSION="$("$pin" binaryen)"
 
 die() { echo "::error::install-binaryen: $*" >&2; exit 1; }
 : "${GITHUB_PATH:?install-binaryen adds to GITHUB_PATH}"
@@ -27,7 +29,7 @@ fetch="$(dirname "$0")/gh-release-fetch.sh"
 case "${RUNNER_OS:-}-${RUNNER_ARCH:-}" in
   Linux-X64)
     arch_os=x86_64-linux
-    sha256=ddb097af51d1bdb17300d986b0de7d97422f1933dedb4c9eda3510e0bf4076cc ;;
+    sha256="$("$pin" binaryen-sha256-linux-x64)" ;;
   *) die "no recorded binaryen $VERSION digest for ${RUNNER_OS:-?}-${RUNNER_ARCH:-?}" ;;
 esac
 asset="binaryen-version_$VERSION-$arch_os.tar.gz"

@@ -235,7 +235,7 @@ fn sync(args: &[String]) -> ExitCode {
                 eprintln!("sync: {line}");
             }
             if drift.is_empty() {
-                println!("sync: every copy of the Wrangler version matches the manifest");
+                println!("sync: every pinned version has one source and no copy has drifted");
             } else {
                 eprintln!("sync: run `cargo xtask sync`");
             }
