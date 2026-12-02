@@ -1268,57 +1268,33 @@ impl<'a> LowerCtx<'a> {
         route: &(String, String, String),
     ) -> Option<bynk_ts::TsExpr> {
         match &self.mode {
+            // #3052, #3937, S3: a route that mints its claims from the case: an `Oidc` route, a `Bearer`
+            // route whose binder reads `.claims`, or a refinement-guarded route. It signs the acting
+            // refinement's witness claims, under the case's own `TokenClaims.of` lines (which win), or
+            // fails with the reason when the actor has no witness and the case gives no lines.
             BodyMode::IntegrationCase {
                 system_http_claims, ..
-            } if system_http_claims.oidc_routes.contains(route) => {
-                let lines = self
-                    .call_site_claim_lines
-                    .clone()
-                    .unwrap_or_else(|| bynk_ts::TsExpr::array(vec![]));
-                // S3: an `Oidc` refinement's witness claims, under the case's own lines.
+            } if system_http_claims.oidc_routes.contains(route)
+                || system_http_claims.bearer_claim_routes.contains(route)
+                || system_http_claims.routes.contains(route) =>
+            {
+                if let Some(fail) = self.no_witness(system_http_claims, route) {
+                    return Some(fail);
+                }
                 let witness = system_http_claims.witness_on(route, self.call_site_actor.as_ref());
-                let presented = Some(call(ident("__bynkClaimLines"), vec![lines]));
-                Some(
-                    self.no_witness(system_http_claims, route)
-                        .unwrap_or_else(|| {
-                            super::claim_predicate::bearer_claims_node(witness, presented)
-                        }),
-                )
-            }
-            // #3937: a `Bearer` route whose binder reads `.claims` signs the principal's own lines
-            // beside a refinement's witness claims (which the lines override), or just the witness
-            // claims, or none, when it gives no lines.
-            BodyMode::IntegrationCase {
-                system_http_claims, ..
-            } if system_http_claims.bearer_claim_routes.contains(route) => {
-                let witness = system_http_claims.witness_on(route, self.call_site_actor.as_ref());
-                let presented = self.call_site_claim_lines.clone().map(|lines| {
-                    let c = vec![lines];
-                    call(ident("__bynkClaimLines"), c)
-                });
-                Some(
-                    self.no_witness(system_http_claims, route)
-                        .unwrap_or_else(|| {
-                            super::claim_predicate::bearer_claims_node(witness, presented)
-                        }),
-                )
-            }
-            // S3: a refinement-guarded route signs its actor's witness claims, and the case's own
-            // lines over them (`by User("ada", TokenClaims.of([...]))` presents exactly those).
-            BodyMode::IntegrationCase {
-                system_http_claims, ..
-            } if system_http_claims.routes.contains(route) => {
-                let witness = system_http_claims.witness_on(route, self.call_site_actor.as_ref());
-                let presented = self.call_site_claim_lines.clone().map(|lines| {
-                    let c = vec![lines];
-                    call(ident("__bynkClaimLines"), c)
-                });
-                Some(
-                    self.no_witness(system_http_claims, route)
-                        .unwrap_or_else(|| {
-                            super::claim_predicate::bearer_claims_node(witness, presented)
-                        }),
-                )
+                let lines = match (
+                    &self.call_site_claim_lines,
+                    system_http_claims.oidc_routes.contains(route),
+                ) {
+                    (Some(l), _) => Some(l.clone()),
+                    // An `Oidc` token always mints its claims from a lines list, empty when none.
+                    (None, true) => Some(bynk_ts::TsExpr::array(vec![])),
+                    (None, false) => None,
+                };
+                let presented = lines.map(|l| call(ident("__bynkClaimLines"), vec![l]));
+                Some(super::claim_predicate::bearer_claims_node(
+                    witness, presented,
+                ))
             }
             BodyMode::Method
             | BodyMode::FreeFn
