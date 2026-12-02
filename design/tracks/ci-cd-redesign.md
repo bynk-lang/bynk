@@ -368,6 +368,8 @@ after are the same set, and the only other change to the suite is the two tests 
 larger strict set of §8.1 (about 550 tests) moves in as S2.3's side-by-side run shows tagging gaps, and
 `os-probe` (S2.4) decides the 132-file surface.
 
+*Done (S2.4, #4909).* `cargo xtask os-probe` and the registry `.config/os-surface.toml` are in, as described above: the scan covers product `src/**` outside `#[cfg(test)]` modules, test files and comments, so it finds **113 files** (62 in `bynk`, 27 in `bynk-driver`, 16 in `bynk-project`, 6 in `bynk-lsp`, one each in `bynk-check` and `bynk-testkit`), not the 132 of the survey, which also counted uses inside test modules and prose (`bynk-emit` has none in production code, `bynk-check` one rather than five). All 113 start as `triage` under a ceiling of 113 that may only fall. The static rules run in `cargo xtask ci`; `os-probe --covers` (which needs `cargo nextest list`, and fails if it errors or returns nothing) and `--check-growth` run in the `test-system` job.
+
 *Side by side (S2.3, #4899).* On the Windows leg of a ready pull request, a step runs `ci-os-tier` after the
 full (`ci-os`) run, on the same build (so it costs seconds), with `continue-on-error` and `!cancelled()`: it
 gates nothing and runs when the suite failed. Its JUnit goes up beside the leg's, and `ci-metrics.sh` adds

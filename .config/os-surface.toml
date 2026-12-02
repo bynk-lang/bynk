@@ -1,0 +1,355 @@
+# The OS surface (CI/CD redesign S2.4, #4909; D5 of design/tracks/ci-cd-redesign.md).
+#
+# Every product source file that uses an OS API (files, processes, signals, the platform's
+# environment, `cfg` on the platform) has an entry. `cargo xtask os-probe` fails on a file with
+# none, on an entry for a file that is gone, on an `exempt` with no reason, and on a `covers`
+# that names a test the OS tier (`ci-os-tier`) does not list.
+#
+#   covers = ["<binary-id> <test name>"]   OS-tier tests that exercise it
+#   exempt = "why"                         not OS-dependent, with the reason
+#   triage = true                          not yet decided: the baseline state
+#
+# `triage` only falls: `triage_ceiling` may not rise and a file cannot become `triage`
+# (`cargo xtask os-probe --check-growth --base REV`). Decide a file by replacing `triage`
+# with `covers` or `exempt`, then run `cargo xtask os-probe --apply` to lower the ceiling.
+
+triage_ceiling = 113
+
+[files."bynk-check/src/templates.rs"]
+triage = true
+
+[files."bynk-driver/src/colour.rs"]
+triage = true
+
+[files."bynk-driver/src/compile_cmd.rs"]
+triage = true
+
+[files."bynk-driver/src/coverage.rs"]
+triage = true
+
+[files."bynk-driver/src/dev_run.rs"]
+triage = true
+
+[files."bynk-driver/src/discovery.rs"]
+triage = true
+
+[files."bynk-driver/src/eval.rs"]
+triage = true
+
+[files."bynk-driver/src/fix.rs"]
+triage = true
+
+[files."bynk-driver/src/lib.rs"]
+triage = true
+
+[files."bynk-driver/src/mutate.rs"]
+triage = true
+
+[files."bynk-driver/src/npm_install.rs"]
+triage = true
+
+[files."bynk-driver/src/output.rs"]
+triage = true
+
+[files."bynk-driver/src/probe.rs"]
+triage = true
+
+[files."bynk-driver/src/project/pipeline.rs"]
+triage = true
+
+[files."bynk-driver/src/project/worker_bindings.rs"]
+triage = true
+
+[files."bynk-driver/src/remote.rs"]
+triage = true
+
+[files."bynk-driver/src/schema_lock.rs"]
+triage = true
+
+[files."bynk-driver/src/smoke.rs"]
+triage = true
+
+[files."bynk-driver/src/snapshots.rs"]
+triage = true
+
+[files."bynk-driver/src/source_overlay.rs"]
+triage = true
+
+[files."bynk-driver/src/test_filter.rs"]
+triage = true
+
+[files."bynk-driver/src/test_runner.rs"]
+triage = true
+
+[files."bynk-driver/src/test_stream.rs"]
+triage = true
+
+[files."bynk-driver/src/tools/ladder.rs"]
+triage = true
+
+[files."bynk-driver/src/tools/mod.rs"]
+triage = true
+
+[files."bynk-driver/src/tools/wrangler.rs"]
+triage = true
+
+[files."bynk-driver/src/tsc_report.rs"]
+triage = true
+
+[files."bynk-driver/src/unsafe_html_cmd.rs"]
+triage = true
+
+[files."bynk-lsp/src/content.rs"]
+triage = true
+
+[files."bynk-lsp/src/contract_diff_request.rs"]
+triage = true
+
+[files."bynk-lsp/src/lib.rs"]
+triage = true
+
+[files."bynk-lsp/src/main.rs"]
+triage = true
+
+[files."bynk-lsp/src/project.rs"]
+triage = true
+
+[files."bynk-lsp/src/schema_lock.rs"]
+triage = true
+
+[files."bynk-project/src/assets.rs"]
+triage = true
+
+[files."bynk-project/src/containers.rs"]
+triage = true
+
+[files."bynk-project/src/dev_ack.rs"]
+triage = true
+
+[files."bynk-project/src/discovery.rs"]
+triage = true
+
+[files."bynk-project/src/email_deploy.rs"]
+triage = true
+
+[files."bynk-project/src/hyperdrive.rs"]
+triage = true
+
+[files."bynk-project/src/lock.rs"]
+triage = true
+
+[files."bynk-project/src/manifest.rs"]
+triage = true
+
+[files."bynk-project/src/packages.rs"]
+triage = true
+
+[files."bynk-project/src/paths.rs"]
+triage = true
+
+[files."bynk-project/src/snapshots.rs"]
+triage = true
+
+[files."bynk-project/src/trace_sample.rs"]
+triage = true
+
+[files."bynk-project/src/vars.rs"]
+triage = true
+
+[files."bynk-project/src/vectorize.rs"]
+triage = true
+
+[files."bynk-project/src/worker_groups.rs"]
+triage = true
+
+[files."bynk-project/src/workspace.rs"]
+triage = true
+
+[files."bynk-testkit/src/lib.rs"]
+triage = true
+
+[files."bynk/src/approve.rs"]
+triage = true
+
+[files."bynk/src/book.rs"]
+triage = true
+
+[files."bynk/src/bundle_size.rs"]
+triage = true
+
+[files."bynk/src/check.rs"]
+triage = true
+
+[files."bynk/src/cloudflare/error.rs"]
+triage = true
+
+[files."bynk/src/cloudflare/process.rs"]
+triage = true
+
+[files."bynk/src/compile.rs"]
+triage = true
+
+[files."bynk/src/deploy.rs"]
+triage = true
+
+[files."bynk/src/deploy/apply.rs"]
+triage = true
+
+[files."bynk/src/deploy/cancel_manifest.rs"]
+triage = true
+
+[files."bynk/src/deploy/config.rs"]
+triage = true
+
+[files."bynk/src/deploy/containers.rs"]
+triage = true
+
+[files."bynk/src/deploy/edge_slots.rs"]
+triage = true
+
+[files."bynk/src/deploy/first_deploy.rs"]
+triage = true
+
+[files."bynk/src/deploy/ledger.rs"]
+triage = true
+
+[files."bynk/src/deploy/move_run.rs"]
+triage = true
+
+[files."bynk/src/deploy/pins.rs"]
+triage = true
+
+[files."bynk/src/deploy/plan/report.rs"]
+triage = true
+
+[files."bynk/src/deploy/plan/run.rs"]
+triage = true
+
+[files."bynk/src/deploy/provisioning.rs"]
+triage = true
+
+[files."bynk/src/deploy/secrets.rs"]
+triage = true
+
+[files."bynk/src/deploy/vectorize.rs"]
+triage = true
+
+[files."bynk/src/dev/bindings.rs"]
+triage = true
+
+[files."bynk/src/dev/run.rs"]
+triage = true
+
+[files."bynk/src/dev/stand_ins.rs"]
+triage = true
+
+[files."bynk/src/dev/supervise.rs"]
+triage = true
+
+[files."bynk/src/dev/watch.rs"]
+triage = true
+
+[files."bynk/src/dev_hyperdrive.rs"]
+triage = true
+
+[files."bynk/src/dev_inspect.rs"]
+triage = true
+
+[files."bynk/src/dev_vectorize.rs"]
+triage = true
+
+[files."bynk/src/doctor.rs"]
+triage = true
+
+[files."bynk/src/eval.rs"]
+triage = true
+
+[files."bynk/src/explain.rs"]
+triage = true
+
+[files."bynk/src/fetch.rs"]
+triage = true
+
+[files."bynk/src/fmt.rs"]
+triage = true
+
+[files."bynk/src/http_client.rs"]
+triage = true
+
+[files."bynk/src/job.rs"]
+triage = true
+
+[files."bynk/src/lib.rs"]
+triage = true
+
+[files."bynk/src/lock.rs"]
+triage = true
+
+[files."bynk/src/logs.rs"]
+triage = true
+
+[files."bynk/src/main.rs"]
+triage = true
+
+[files."bynk/src/mcp/mod.rs"]
+triage = true
+
+[files."bynk/src/mcp/workspace.rs"]
+triage = true
+
+[files."bynk/src/migrate.rs"]
+triage = true
+
+[files."bynk/src/new.rs"]
+triage = true
+
+[files."bynk/src/openapi.rs"]
+triage = true
+
+[files."bynk/src/ready.rs"]
+triage = true
+
+[files."bynk/src/registry/account.rs"]
+triage = true
+
+[files."bynk/src/registry/archive.rs"]
+triage = true
+
+[files."bynk/src/registry/commands.rs"]
+triage = true
+
+[files."bynk/src/registry/conformance.rs"]
+triage = true
+
+[files."bynk/src/registry/mod.rs"]
+triage = true
+
+[files."bynk/src/registry/publish.rs"]
+triage = true
+
+[files."bynk/src/registry/serve.rs"]
+triage = true
+
+[files."bynk/src/registry/transport.rs"]
+triage = true
+
+[files."bynk/src/shell.rs"]
+triage = true
+
+[files."bynk/src/stop.rs"]
+triage = true
+
+[files."bynk/src/sweep.rs"]
+triage = true
+
+[files."bynk/src/tail.rs"]
+triage = true
+
+[files."bynk/src/test.rs"]
+triage = true
+
+[files."bynk/src/token.rs"]
+triage = true
+
+[files."bynk/src/workers.rs"]
+triage = true

@@ -217,7 +217,7 @@ pub fn check_profiles(nextest_toml: &str) -> Result<(), Vec<String>> {
     }
 }
 
-fn list(root: &Path, profile: &str) -> Result<BTreeSet<String>, String> {
+pub fn list(root: &Path, profile: &str) -> Result<BTreeSet<String>, String> {
     let out = Command::new("cargo")
         .args([
             "nextest",

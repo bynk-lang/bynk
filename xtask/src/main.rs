@@ -174,6 +174,7 @@ fn main() -> ExitCode {
             manifest_schema(args.iter().any(|a| a == "--check"))
         }
         Some("editor-contract") => editor_contract(&args[1..]),
+        Some("os-probe") => os_probe(&args[1..]),
         Some("tier-probe") => {
             if args.len() > 1 {
                 eprintln!("xtask tier-probe: takes no arguments");
@@ -1104,6 +1105,14 @@ fn ci_steps(fast: bool, nextest: bool) -> Vec<Step> {
             ],
             vec![],
         ),
+        // #4909: every product file that uses an OS API has an entry in `.config/os-surface.toml`.
+        // Cheap (a scan, no build), so before the builds. The half that needs `cargo nextest list`
+        // runs in CI's `test-system` job.
+        (
+            "OS surface",
+            vec!["run", "--locked", "-q", "-p", "xtask", "--", "os-probe"],
+            vec![],
+        ),
         // #3174: the examples are the corpus newcomers read, so they must be what
         // `bynk fmt` produces. (CI enforces the same via xtask's
         // `examples_fmt_clean` test.)
@@ -1445,9 +1454,125 @@ fn release_page(apply: bool) -> ExitCode {
     }
 }
 
+/// `os-probe [--covers | --apply | --check-growth --base REV]` (S2.4, #4909; D5): every product source
+/// file that uses an OS API has an entry in `.config/os-surface.toml`. Without a flag, the static
+/// rules (no build). `--covers` adds the one that needs `cargo nextest list` (every `covers` names a
+/// test the OS tier lists; fails if the list cannot be had or is empty). `--apply` writes the
+/// baseline, or prunes and lowers the ceiling. `--check-growth --base REV` compares with the
+/// registry at REV: `triage` may only fall.
+fn os_probe(args: &[String]) -> ExitCode {
+    use xtask::os_surface::{
+        REGISTRY, applied, covers_problems, growth_problems, load, problems, render, scan,
+    };
+    let mut covers = false;
+    let mut apply = false;
+    let mut growth = false;
+    let mut base: Option<&str> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--covers" => covers = true,
+            "--apply" => apply = true,
+            "--check-growth" => growth = true,
+            "--base" => match it.next() {
+                Some(rev) => base = Some(rev),
+                None => {
+                    eprintln!("xtask os-probe: --base needs a revision");
+                    return ExitCode::from(2);
+                }
+            },
+            bad => {
+                eprintln!("xtask os-probe: unknown argument {bad:?}");
+                usage();
+                return ExitCode::from(2);
+            }
+        }
+    }
+    if growth && base.is_none() {
+        eprintln!("xtask os-probe: --check-growth needs --base REV");
+        return ExitCode::from(2);
+    }
+    if apply && (covers || growth) {
+        eprintln!("xtask os-probe: --apply is on its own");
+        return ExitCode::from(2);
+    }
+    let root = repo_root();
+    let scanned = scan(&root);
+    if apply {
+        let existing = if root.join(xtask::os_surface::REGISTRY).exists() {
+            match load(&root) {
+                Ok(r) => Some(r),
+                Err(e) => {
+                    eprintln!(
+                        "os-probe: {e}; fix it before `--apply`, which would otherwise reset every decision"
+                    );
+                    return ExitCode::FAILURE;
+                }
+            }
+        } else {
+            None
+        };
+        let next = applied(existing.as_ref(), &scanned);
+        return match std::fs::write(root.join(REGISTRY), render(&next)) {
+            Ok(()) => {
+                println!(
+                    "os-probe: wrote {REGISTRY} ({} files, {} triage, ceiling {})",
+                    next.files.len(),
+                    next.triage().len(),
+                    next.triage_ceiling
+                );
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("os-probe: cannot write {REGISTRY}: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let registry = match load(&root) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("os-probe: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut found = problems(&registry, &scanned);
+    if covers {
+        match xtask::tiers::list(&root, xtask::tiers::OS_PROFILE) {
+            Ok(os_tests) => found.extend(covers_problems(&registry, &os_tests)),
+            Err(e) => found.push(e),
+        }
+    }
+    if let Some(rev) = base.filter(|_| growth) {
+        match xtask::os_surface::registry_at(&root, rev) {
+            Ok(Some(base_registry)) => found.extend(growth_problems(&registry, &base_registry)),
+            // The registry is introduced by this change: there is no base to grow from.
+            Ok(None) => println!("os-probe: no {REGISTRY} at {rev}, so nothing to compare with"),
+            Err(e) => found.push(e),
+        }
+    }
+    if found.is_empty() {
+        println!(
+            "os-probe: {} OS-using files, each with an entry ({} triage, ceiling {}){}",
+            scanned.len(),
+            registry.triage().len(),
+            registry.triage_ceiling,
+            if covers {
+                "; every `covers` is in the OS tier"
+            } else {
+                ""
+            }
+        );
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("os-probe failed:\n  {}", found.join("\n  "));
+        ExitCode::FAILURE
+    }
+}
+
 fn usage() {
     eprintln!(
-        "usage: cargo xtask <check-pending | sorted-lists | sync [--check] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes <vX.Y.Z> | release-page [--apply] | release-diff [--base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
+        "usage: cargo xtask <check-pending | sorted-lists | sync [--check] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes <vX.Y.Z> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
     );
 }
 
@@ -1471,14 +1596,15 @@ mod tests {
                 "formatting",
                 "sorted lists",
                 "gate registry",
+                "OS surface",
                 "examples formatting",
                 "clippy",
                 "docs"
             ]
         );
         assert_eq!(steps[0].1[0], "fmt");
-        assert_eq!(steps[4].1[0], "clippy");
-        assert_eq!(steps[5].1[0], "doc");
+        assert_eq!(steps[5].1[0], "clippy");
+        assert_eq!(steps[6].1[0], "doc");
     }
 
     /// Matches CI's `API docs (cargo doc)` job, in both `--fast` and the full
@@ -1519,6 +1645,7 @@ mod tests {
                 "formatting",
                 "sorted lists",
                 "gate registry",
+                "OS surface",
                 "examples formatting",
                 "clippy",
                 "docs",
