@@ -11,8 +11,14 @@ name: Queue probe (temporary, #4833)
 #   (c) print the queue branch's tip before and after a pause, so the log shows whether the queue
 #       branch moved and whether the queue's own run (or its group) was disturbed.
 #
+# NEVER-MERGES form: the run ends in failure on purpose, so the queue ejects this pull request and
+# nothing it does (including an accepted empty commit) reaches `main`. A job named `CI green` fails
+# at the end (the required check is matched by name), and the CI run for the same queue SHA is also
+# cancelled, so ejection does not depend on how duplicate check names are resolved.
+#
 # Run it only while the queue is otherwise empty: an entry behind this one is built on this group's
-# head, so moving that head would force it to be rebuilt.
+# head, so moving that head would force it to be rebuilt. Afterwards: close this pull request and
+# delete any `gh-readonly-queue/main/probe-*` refs.
 on:
   merge_group:
 
@@ -57,6 +63,26 @@ jobs:
 
           echo "RESULT (c) queue branch tip now:"
           git ls-remote origin "${GITHUB_REF}"
-          sleep 90
-          echo "RESULT (c) queue branch tip after 90 s:"
+          sleep 60
+          echo "RESULT (c) queue branch tip after 60 s:"
           git ls-remote origin "${GITHUB_REF}"
+
+  eject:
+    name: CI green
+    needs: probe
+    if: always() && startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/pr-0-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # cancel the CI run for this queue SHA
+    steps:
+      - name: Fail on purpose so the queue ejects this pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${GITHUB_SHA}&event=merge_group" \
+              --jq '.workflow_runs[] | select(.name == "CI") | .id'); do
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/cancel" || true
+          done
+          echo "queue probe (#4833): failing on purpose; this pull request must never merge"
+          exit 1
