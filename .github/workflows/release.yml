@@ -580,6 +580,38 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: "dist/*/*"
+      # The release body: the upgrading section, then GitHub's generated "What's
+      # Changed" list. The list is generated here, through the REST endpoint the
+      # action's `generate_release_notes` calls, and not by the action, because it
+      # copies PR titles verbatim and a title that names an attribute or an npm
+      # scope (`@rateLimit`, `@bynk-lang/site-theme`) is then an @mention of whoever
+      # owns that username, who is listed as a contributor and may be notified
+      # (v0.884.8). scripts/ci/release-notes-mentions.mjs wraps every `@token` that
+      # is not a real author in backticks, in the whole body (the upgrading section
+      # quotes contributor text too), and fails rather than let one through; a
+      # failure here stops the release before it is published, never publishes the
+      # unprocessed list. The endpoint needs the `contents: write` this job already
+      # holds. The script has no dependencies, so this job, which holds that and the
+      # attestation token, still builds and runs nothing from the crates or npm
+      # (#727, the comment on `release-notes`). The notes cross into the shell only
+      # on stdin and through files, never interpolated into it.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version: "24"
+      - name: Release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          UPGRADING: ${{ needs.release-notes.outputs.upgrading }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > "$RUNNER_TEMP/generated.md"
+          # The whole body goes through the script: the upgrading section quotes contributor-written
+          # `breaking:` text, which can carry a bare `@name(...)` as well.
+          {
+            if [ -n "$UPGRADING" ]; then printf '%s\n\n' "$UPGRADING"; fi
+            cat "$RUNNER_TEMP/generated.md"
+          } | node scripts/ci/release-notes-mentions.mjs > "$RUNNER_TEMP/release-body.md"
+          cat "$RUNNER_TEMP/release-body.md"
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
           files: |
@@ -587,10 +619,7 @@ jobs:
             dist/SHA256SUMS
             scripts/install.sh
             scripts/install.ps1
-          # The upgrading section leads; GitHub appends its generated
-          # "What's Changed" list after it.
-          body: ${{ needs.release-notes.outputs.upgrading }}
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/release-body.md
           fail_on_unmatched_files: true
 
   # Tell the bynk-lang org canary that this release exists. The canary
