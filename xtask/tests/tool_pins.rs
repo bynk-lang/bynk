@@ -267,6 +267,24 @@ fn drift_of_each_kind_is_named() {
             "has no `nextest`",
         ),
         (
+            "cargo-deny-back-on-the-container-action",
+            ".github/workflows/ci.yml",
+            Box::new(|t| {
+                t.replacen(
+                    "run: cargo deny --manifest-path",
+                    "uses: EmbarkStudios/cargo-deny-action@v2 # --manifest-path",
+                    1,
+                )
+            }),
+            "uses EmbarkStudios/cargo-deny-action",
+        ),
+        (
+            "cargo-deny-given-a-version-in-a-workflow",
+            ".github/workflows/audit.yml",
+            Box::new(|t| t.replacen("tool: cargo-deny", "tool: cargo-deny@0.22.2", 1)),
+            "names a version for `cargo-deny`",
+        ),
+        (
             "an-unknown-key",
             TOOLS_FILE,
             Box::new(|t| format!("{t}cargo-audit = \"0.21\"\n")),
@@ -850,4 +868,50 @@ fn the_reader_reads_crlf_files_and_never_lets_a_carriage_return_through() {
         "a carriage return reached the output: {seen:?}"
     );
     let _ = fs::remove_dir_all(root);
+}
+
+/// The cargo-deny steps run on the runner, from the pinned binary: neither workflow may use the
+/// container action again (its run-time toolchain install broke on rust-toolchain.toml, 2026-12-02).
+#[test]
+fn cargo_deny_runs_on_the_runner_from_the_pinned_binary() {
+    let root = real_root();
+    assert_eq!(load(&root).unwrap()["cargo-deny"], "0.22.2");
+    for file in [".github/workflows/ci.yml", ".github/workflows/audit.yml"] {
+        let text = read(&root, file);
+        let code: String = text
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            !code.contains("cargo-deny-action"),
+            "{file} uses the container action"
+        );
+        assert!(
+            code.contains("tool: cargo-deny\n"),
+            "{file} does not install cargo-deny"
+        );
+        // The same checks the action ran, and no way to soften them.
+        assert!(
+            code.contains(
+                "run: cargo deny --manifest-path ./Cargo.toml --all-features --log-level warn check\n"
+            ),
+            "{file} does not run `cargo deny check` with the action's arguments"
+        );
+        // Only that step: other steps of ci.yml may have their own `continue-on-error`.
+        let step = code
+            .split("      - name: Supply chain (cargo-deny)\n")
+            .nth(1)
+            .and_then(|rest| rest.split("\n      - ").next())
+            .unwrap_or_else(|| panic!("{file} has no cargo-deny step"));
+        assert!(
+            !step.contains("continue-on-error")
+                && !step.contains("--exclude")
+                && !step.contains("--hide-inclusion-graph")
+                && !step
+                    .lines()
+                    .any(|l| l.trim_start().starts_with("run:") && l.contains("||")),
+            "{file} softens the check:\n{step}"
+        );
+    }
 }

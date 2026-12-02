@@ -44,10 +44,13 @@ jobs:
           tool: cargo-audit
       - name: Audit dependencies (cargo audit)
         run: cargo audit
-      - name: Supply chain (cargo-deny)
-        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+      # Prebuilt binary, pinned in tools.toml, run on the runner with the repository's toolchain: the
+      # container action's run-time toolchain install refused rust-toolchain.toml's 1.98.0 (#4824).
+      - uses: ./.github/actions/install-tool
         with:
-          command: check
+          tool: cargo-deny
+      - name: Supply chain (cargo-deny)
+        run: cargo deny --manifest-path ./Cargo.toml --all-features --log-level warn check
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version: "24"

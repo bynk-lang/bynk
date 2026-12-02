@@ -29,3 +29,10 @@ binaryen-sha256-linux-x64 = "ddb097af51d1bdb17300d986b0de7d97422f1933dedb4c9eda3
 # The Wrangler the docs deploy (deploy-site.yml) runs to upload the site to Cloudflare Pages. Not
 # the product's Wrangler, which is the manifest above.
 wrangler-deploy = "4.112.0"
+
+# cargo-deny (the licence, duplicate and source policy of deny.toml), an exact release. CI installs the
+# prebuilt binary through install-tool and runs it on the runner with the repository's toolchain; it
+# does NOT use EmbarkStudios/cargo-deny-action, whose container installs rust-toolchain.toml's
+# toolchain at run time and has refused 1.98.0 (musl) since 2026-12-02 (#4824). The asset's digest is
+# checked from the release API at install time, as for nextest.
+cargo-deny = "0.22.2"
