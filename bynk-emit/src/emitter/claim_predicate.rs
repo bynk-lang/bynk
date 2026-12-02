@@ -83,40 +83,6 @@ pub(crate) fn bearer_claims_node(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bynk_ts::print_expr;
-
-    fn has(n: &str) -> Box<ClaimPredicate> {
-        Box::new(ClaimPredicate::HasClaim(n.to_string()))
-    }
-
-    #[test]
-    fn every_predicate_form_prints_with_its_brackets() {
-        let pred = ClaimPredicate::And(
-            Box::new(ClaimPredicate::ClaimEquals("role".into(), "admin".into())),
-            Box::new(ClaimPredicate::Or(
-                has("a"),
-                Box::new(ClaimPredicate::Not(has("b"))),
-            )),
-        );
-        assert_eq!(
-            print_expr(&claim_predicate_denied(&pred)),
-            "!(((__claims.value.claims[\"role\"] === \"admin\") && (globalThis.Boolean(__claims.value.claims[\"a\"]) || (!globalThis.Boolean(__claims.value.claims[\"b\"])))))"
-        );
-    }
-
-    #[test]
-    fn a_quote_and_a_backslash_in_a_claim_are_escaped() {
-        let pred = ClaimPredicate::ClaimEquals("a\"b".into(), "c\\d".into());
-        assert_eq!(
-            print_expr(&claim_predicate_denied(&pred)),
-            "!((__claims.value.claims[\"a\\\"b\"] === \"c\\\\d\"))"
-        );
-    }
-}
-
 /// `__admits(() => handlers.__admit_<Actor>(identity, claims))`: the open admission predicate of
 /// `admission`, evaluated fail-closed. `claims_var` names the variable holding the verified-token
 /// result (`{ tag, value: { sub, claims } }`). The identity argument is `__id.value` when the seam
@@ -157,4 +123,38 @@ pub(crate) fn admission_call(
             )))),
         }],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bynk_ts::print_expr;
+
+    fn has(n: &str) -> Box<ClaimPredicate> {
+        Box::new(ClaimPredicate::HasClaim(n.to_string()))
+    }
+
+    #[test]
+    fn every_predicate_form_prints_with_its_brackets() {
+        let pred = ClaimPredicate::And(
+            Box::new(ClaimPredicate::ClaimEquals("role".into(), "admin".into())),
+            Box::new(ClaimPredicate::Or(
+                has("a"),
+                Box::new(ClaimPredicate::Not(has("b"))),
+            )),
+        );
+        assert_eq!(
+            print_expr(&claim_predicate_denied(&pred)),
+            "!(((__claims.value.claims[\"role\"] === \"admin\") && (globalThis.Boolean(__claims.value.claims[\"a\"]) || (!globalThis.Boolean(__claims.value.claims[\"b\"])))))"
+        );
+    }
+
+    #[test]
+    fn a_quote_and_a_backslash_in_a_claim_are_escaped() {
+        let pred = ClaimPredicate::ClaimEquals("a\"b".into(), "c\\d".into());
+        assert_eq!(
+            print_expr(&claim_predicate_denied(&pred)),
+            "!((__claims.value.claims[\"a\\\"b\"] === \"c\\\\d\"))"
+        );
+    }
 }
