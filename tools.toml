@@ -1,0 +1,31 @@
+# The tool versions CI installs, in one file (CI/CD redesign S4.2, #4910; D4 of
+# design/tracks/ci-cd-redesign.md). Bumping a tool is an edit to this file and nothing else: no
+# workflow, action or script holds a version for a tool listed here. `scripts/ci/read-pin.sh <key>`
+# reads a value; `cargo xtask sync --check` (and so `cargo xtask ci`) fails on a workflow that names
+# a version for one of these tools, on a key that is missing or misshapen, and on a script that has
+# gone back to holding its own copy.
+#
+# Flat `key = "value"` lines only, so a shell script on any runner can read it with sed.
+#
+# NOT here, on purpose:
+#   - wasm-bindgen-cli: its version must equal the `wasm-bindgen` crate's in Cargo.lock (a matched
+#     pair; #1677), and Dependabot moves the lockfile. A second source here could disagree with it,
+#     so `read-pin.sh wasm-bindgen-cli` reads the lockfile.
+#   - Wrangler for the product (`bynk doctor`, the Dev Container): bynk-tests/tests/wrangler/package.json,
+#     which `cargo xtask sync` copies (S4.1).
+#   - The Node floor: NODE_MAJOR_FLOOR / NODE_MINOR_FLOOR in bynk-emit/src/lib.rs, which the product
+#     also reads.
+#   - cargo-audit and cargo-llvm-cov: installed at the newest release, as before.
+
+# cargo-nextest, as a line: the newest release of it (`0.9` is the newest 0.9.x).
+nextest = "0.9"
+
+# binaryen (wasm-opt): the release number, and the sha256 of its Linux x86-64 asset, the published
+# `<asset>.sha256`. Change both together. The version is the one the Ubuntu 26.04 image's apt package
+# had, so wasm-opt's output and the size budgets measured after it do not move.
+binaryen = "120"
+binaryen-sha256-linux-x64 = "ddb097af51d1bdb17300d986b0de7d97422f1933dedb4c9eda3510e0bf4076cc"
+
+# The Wrangler the docs deploy (deploy-site.yml) runs to upload the site to Cloudflare Pages. Not
+# the product's Wrangler, which is the manifest above.
+wrangler-deploy = "4.112.0"

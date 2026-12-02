@@ -317,6 +317,8 @@ jobs:
               - '.github/actions/**'
               # The gate registry (#4827): xtask's tests check it against the workflows.
               - '.github/gates.toml'
+              # The tool pins (S4.2): nextest, binaryen and the deploy's Wrangler.
+              - 'tools.toml'
               # CI's own scripts (the authenticated tool and tree-sitter
               # downloads the actions above call).
               - 'scripts/ci/**'
@@ -902,12 +904,12 @@ jobs:
       # nextest runs one process pool across every test binary at once (the
       # fixture corpus is dozens of separate binaries `cargo test` would run
       # serially), cutting this leg's wall-clock. Prebuilt binary — no compile.
-      # Pinned to the 0.9 line (like typescript@7): this now
+      # Pinned to the 0.9 line (tools.toml's `nextest`; like typescript@7): this now
       # gates every test run, so a future 0.10 with changed behaviour must not
       # turn CI red with no repo change.
       - uses: ./.github/actions/install-tool
         with:
-          tool: nextest@0.9
+          tool: nextest
       # #1671: Node 22 (the floor, NODE_MAJOR_FLOOR) so tsc_verify's strip-types
       # checks run here; under BYNK_REQUIRE_TSC they fail rather than skip.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
@@ -1161,7 +1163,7 @@ jobs:
           save-if: ${{ github.event_name != 'merge_group' }}
       - uses: ./.github/actions/install-tool
         with:
-          tool: nextest@0.9
+          tool: nextest
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version: "24"
@@ -1531,7 +1533,7 @@ jobs:
       # Same version as the wasm-bindgen crate in Cargo.lock, like release.yml.
       - uses: ./.github/actions/install-tool
         with:
-          tool: wasm-bindgen-cli@0.2.127
+          tool: wasm-bindgen-cli
       - uses: ./.github/actions/binaryen
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:

@@ -1,5 +1,6 @@
-//! Drift guard: #1677 — every workflow that installs `wasm-bindgen-cli` pins
-//! the exact version of the `wasm-bindgen` crate in `Cargo.lock`.
+//! Drift guard: #1677, since S4.2 (#4910) — no workflow holds a `wasm-bindgen-cli` version, because
+//! it must be the `wasm-bindgen` crate's in `Cargo.lock` and `scripts/ci/read-pin.sh` reads it
+//! from there. (Before S4.2 each workflow pinned the version and this checked the pin.)
 //!
 //! The CLI generates the JS glue for the module the crate compiled, and the two
 //! are a matched pair. The CLI's own check compares only a schema version, which
@@ -75,24 +76,49 @@ fn pins() -> Vec<(String, Option<String>)> {
     pins
 }
 
+/// Since S4.2 (#4910) no workflow holds the version: `tool: wasm-bindgen-cli` names none, and
+/// `scripts/ci/read-pin.sh wasm-bindgen-cli` (which `install-tool.sh` calls) reads it from
+/// `Cargo.lock`, so a lockfile bump needs no workflow edit and the pair cannot drift. A workflow
+/// that writes a version again is a second copy, and fails here.
 #[test]
-fn every_wasm_bindgen_cli_pin_matches_the_lockfile() {
-    let locked = locked_version();
+fn no_workflow_holds_a_wasm_bindgen_cli_version() {
     for (workflow, pin) in pins() {
-        let Some(version) = pin else {
-            panic!(
-                "{workflow} mentions `{CLI}` with no `@<version>` pin. Install it as \
-                 `{CLI}@{locked}` (the form `install-action` and `cargo install` both \
-                 accept), so the version is pinned and this guard can read it."
-            );
-        };
         assert_eq!(
-            version, locked,
-            "{workflow} installs `{CLI}@{version}`, but Cargo.lock has wasm-bindgen \
-             {locked}. The CLI must be the same version as the crate: bump the pin \
-             with the lockfile."
+            pin, None,
+            "{workflow} pins `{CLI}`; install it as `tool: {CLI}` (no version): the version is the \
+             `wasm-bindgen` crate's in Cargo.lock, read by scripts/ci/read-pin.sh"
         );
     }
+}
+
+/// The reader answers with the lockfile's version: what the workflows install is the crate's own.
+#[test]
+fn the_pin_reader_answers_with_the_lockfiles_version() {
+    // The script is written for the bash of the workflow runners; on a Windows test runner `bash`
+    // can be another one (the WSL launcher), as in every other bash-driven test of this crate.
+    if !cfg!(unix) {
+        return;
+    }
+    let out = std::process::Command::new("bash")
+        .arg(repo().join("scripts/ci/read-pin.sh"))
+        .arg(CLI)
+        .output();
+    // bash is on every runner CI uses; where it is missing the check cannot run, and on Linux that
+    // is a failure of the environment, not a reason to pass.
+    let out = match out {
+        Ok(out) => out,
+        Err(e) if cfg!(target_os = "linux") => panic!("bash is required: {e}"),
+        Err(_) => return,
+    };
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        locked_version()
+    );
 }
 
 /// Non-vacuity: the workflows that build the browser artefacts (the bynk-web

@@ -13,8 +13,12 @@ description: >-
 inputs:
   tool:
     description: >-
-      One tool, `name[@version]`: an exact version, a line (`nextest@0.9` is
-      the newest 0.9.x), or none (the newest release).
+      One tool, `name[@version]`. With no version, the pin: nextest from
+      tools.toml, wasm-bindgen-cli from the wasm-bindgen crate's version in
+      Cargo.lock (scripts/ci/read-pin.sh), and the newest release for a tool
+      CI does not pin (cargo-audit, cargo-llvm-cov). A version may still be
+      given (an exact one, or a line such as `0.9`), but not for a pinned
+      tool: `cargo xtask sync --check` fails the workflow that does.
     required: true
 
 runs:

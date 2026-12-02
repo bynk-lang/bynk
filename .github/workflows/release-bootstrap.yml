@@ -87,7 +87,7 @@ jobs:
       - uses: ./.github/actions/install-tool
         if: ${{ inputs.run_tests }}
         with:
-          tool: nextest@0.9
+          tool: nextest
       # Pre-warm the npx cache for wrangler, as ci.yml and release.yml do (see
       # the long note there). Under nextest the workerd smokes run as separate
       # processes, so they would race on a cold `~/.npm/_npx` install. Here the

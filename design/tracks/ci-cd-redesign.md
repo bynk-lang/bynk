@@ -276,6 +276,9 @@ it can.
 | Generated tables and ledgers | The code and `design/pending` | Committed tables compared by tests | Derived at release (D7) |
 | The release page and its sidebar and route files | `xtask release` | Three files that had to be run separately (#4805) | One command (D1) |
 
+
+*Done in S4.2 (#4910).* `tools.toml` holds nextest, binaryen with its digest, and the docs deploy's Wrangler; `scripts/ci/read-pin.sh` reads it, and `install-tool.sh`, `install-binaryen.sh` and the docs deploy call it, so no workflow, action or script holds a version for them. Two of the table's pins are not in the file, on purpose: `wasm-bindgen-cli` must equal the `wasm-bindgen` crate's version in `Cargo.lock`, so `read-pin.sh` reads the lockfile (a second source could disagree with what Dependabot moves), and the Node floor is `NODE_MAJOR_FLOOR` / `NODE_MINOR_FLOOR` in `bynk-emit`, which the product reads too and `ci.yml` already follows. `cargo xtask sync --check` fails on a version written for a tool the file owns, on a missing, unknown or misshapen key, and on a script that has gone back to holding its own copy.
+
 Where Dependabot cannot see a custom source (`tools.toml`), the source stays an npm or Cargo
 manifest that it can (as #4798 did), and the toml is generated from those.
 

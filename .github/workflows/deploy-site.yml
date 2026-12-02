@@ -381,6 +381,22 @@ jobs:
         run: npm run build
         env:
           BYNK_MERGE_SEARCH: ${{ steps.merge.outputs.flag }}
+      # The version is tools.toml's `wrangler-deploy` (S4.2). Read in a step of its own, so the
+      # repository script runs without the Cloudflare credentials, which only the step below holds.
+      - name: Read the pinned Wrangler
+        id: wrangler
+        working-directory: ${{ github.workspace }}
+        # Assigned first: a failing command substitution inside an `echo` argument does not stop
+        # `bash -e`, and `wrangler@` alone would run the newest Wrangler in the step that holds the
+        # Cloudflare token. Assigned, a failed read stops this step.
+        run: |
+          version="$(bash scripts/ci/read-pin.sh wrangler-deploy)"
+          # Only a full x.y.z reaches npx: not `4`, `latest`, a range or a value with a flag in it.
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "::error::tools.toml's wrangler-deploy is '$version': expected an exact x.y.z version"
+            exit 1
+          }
+          echo "spec=wrangler@$version" >> "$GITHUB_OUTPUT"
       # Single Pages project at the apex (no sandbox split — this is static
       # content, not a code-execution surface). `--branch=main` publishes to the
       # project's production deployment.
@@ -389,7 +405,8 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4.112.0 pages deploy dist --project-name=bynk-lang --branch=main
+          WRANGLER_SPEC: ${{ steps.wrangler.outputs.spec }}
+        run: npx --yes "$WRANGLER_SPEC" pages deploy dist --project-name=bynk-lang --branch=main
       - name: Note when deploy was skipped
         if: steps.gate.outputs.present == 'false'
         run: echo "::notice::Cloudflare secrets not set — built site/dist but skipped the upload. See site/README.md."
