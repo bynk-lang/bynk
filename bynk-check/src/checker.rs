@@ -1780,15 +1780,6 @@ pub fn check_record_in(
         })
         .collect();
     for item in &input.commons.items {
-        // #3806: an event field's collection refinement meets the same gate.
-        if let CommonsItem::Event(e) = item {
-            check_event_collection_refinements(
-                e,
-                &input.types,
-                &mut errors,
-                input.stability.policy.collection_refinements,
-            );
-        }
         if let CommonsItem::Type(t) = item {
             check_type_decl(
                 t,

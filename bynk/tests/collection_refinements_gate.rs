@@ -19,8 +19,6 @@ type Basket = {
   lines: List[Line] where MaxLength(3),
 }
 
-event Packed = { lines: List[Line] where MaxLength(3) }
-
 service api from http {
   on POST(\"/basket\") (body: Basket) -> Effect[HttpResult[Int]] by v: Visitor {
     Ok(body.lines.length())
@@ -119,27 +117,5 @@ fn no_command_line_flag_turns_the_gate_off() {
     }
     // And with the flags absent, the refusal is the gate, as above.
     let (_, text) = check(&dir, &[]);
-    assert!(text.contains(GATE), "{text}");
-}
-
-#[test]
-fn a_collection_bound_on_an_event_field_is_refused_too() {
-    // An event body is a record body with per-field `where` clauses; its collection bound meets the
-    // same gate, with nothing else in the project to draw the refusal.
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("collection-gate-event");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("src")).unwrap();
-    std::fs::write(
-        dir.join("bynk.toml"),
-        "[project]\nname = \"gate\"\nversion = \"0.1.0\"\n",
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("src/api.bynk"),
-        "context api\n\ntype Line = { sku: String }\n\nevent Packed = { lines: List[Line] where MaxLength(3) }\n",
-    )
-    .unwrap();
-    let (ok, text) = check(&dir, &[]);
-    assert!(!ok, "{text}");
     assert!(text.contains(GATE), "{text}");
 }

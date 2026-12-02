@@ -589,15 +589,12 @@ the start of slice 2.
   `bynk.types.field_refinement_not_base`, and `Bytes` stays `bynk.types.predicate_base_mismatch`
   until slice 5.
 - `bynk.types.collection_type_needs_refinement` (D3) and the explain entries for it and for the gate.
-- An `event` body is a record body with per-field `where` clauses, but nothing validates an event field's
-  refinement today (a scalar `String where Positive` on an event field draws no diagnostic). Slice 1
-  routes only an event's **collection** fields through the same checks and the gate, so a bound cannot
-  reach an event unseen; the scalar fields' behaviour is unchanged and the gap is reported separately.
 - `bynk.event.unbounded_payload` requires an upper bound (§12, ADR `collection-bounds-on-the-wire`
   item 5), done here because the named-collection arm needed it; slice 3 has nothing left for it.
 - The audit of every `match` on `TypeBody`, in §11.1.
 - **A gate.** Until slices 2, 3 and 4 have all landed, the checker refuses a collection refinement
-  in every position with `bynk.types.collection_refinement_unavailable` ("length refinements on
+  in every position it checks (a `type` declaration and a record field; an `event`'s fields are not
+  validated at all today, see §11.1) with `bynk.types.collection_refinement_unavailable` ("length refinements on
   collections are not available yet"). The syntax parses and formats, but no released compiler lets an
   author write a bound whose enforcement, contract entry, compatibility class and state schema are not
   all in place. Without the gate, slice 2 alone would let a bound reject requests and stored values
@@ -649,6 +646,7 @@ The deferred sites are the checklist the gate-lifting PR closes:
 | `contract_compat::shape` | carries the collection and its predicates; the compatibility class of a changed bound is not tested | slice 3 |
 | `bynk-model` (`entry`, `lower`) | shown as the named type; the IR carries the shape | slice 3 |
 | `contract::paths_in` (stored schema) | the collection's bound is the node's inline refinement; `bynk.agent.refinement_changed` is not yet extended | slice 4 |
+| an `event` field's refinement | **not validated anywhere today** (#4879): `event E = { s: String where Positive }` compiles clean, and a collection bound on an event field is accepted, as the `3898_event_unbounded_payload` fixture shows. Slice 1 leaves it as it was, since refusing it now would break a program that compiles | #4879, before the gate lifts: once an event's refinements are validated, its collection fields meet the gate like a record's |
 | tree-sitter grammar | not updated | the gate-lifting PR |
 
 Handled and neutral sites are not listed: the compiler's exhaustive matches found each, and none is
