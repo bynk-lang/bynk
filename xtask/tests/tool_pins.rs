@@ -750,33 +750,104 @@ fn a_failed_read_stops_the_deploys_wrangler_step() {
 }
 
 /// A Windows checkout may turn the files' line endings into CRLF. The reader must answer the same,
-/// for `tools.toml` and for the lockfile, and never with a trailing carriage return.
+/// for `tools.toml` and for the lockfile, and a carriage return must never reach its output: CRLF
+/// and mixed endings answer the exact value, a CR-only file or a CR inside a value fails closed.
 #[test]
-fn the_reader_reads_crlf_files() {
+fn the_reader_reads_crlf_files_and_never_lets_a_carriage_return_through() {
     if !have_bash() {
         return;
     }
     let root = scratch("crlf");
-    let crlf = |t: String| t.replace("\r\n", "\n").replace('\n', "\r\n");
-    let toml = crlf(read(&root, TOOLS_FILE));
-    fs::write(root.join(TOOLS_FILE), toml).unwrap();
-    let lock = crlf(read(&root, "Cargo.lock"));
-    fs::write(root.join("Cargo.lock"), lock).unwrap();
+    let toml = read(&root, TOOLS_FILE);
+    let lock = read(&root, "Cargo.lock");
     let pins = load(&real_root()).unwrap();
-    for (key, value) in &pins {
-        let (ok, out, err) = try_read_pin(&root, key);
-        assert!(ok, "{key}: {err}");
-        assert_eq!(
-            out,
-            format!("{value}\n"),
-            "{key}: no carriage return in the answer"
-        );
+    let locked = read_pin(&real_root(), "wasm-bindgen-cli");
+    let crlf = |t: &str| t.replace("\r\n", "\n").replace('\n', "\r\n");
+    // Every second line CRLF, the others LF.
+    let mixed = |t: &str| {
+        t.lines()
+            .enumerate()
+            .map(|(i, l)| {
+                if i % 2 == 0 {
+                    format!("{l}\r\n")
+                } else {
+                    format!("{l}\n")
+                }
+            })
+            .collect::<String>()
+    };
+    let mut seen = Vec::new();
+    for (what, toml_text, lock_text) in [
+        ("CRLF", crlf(&toml), crlf(&lock)),
+        ("mixed", mixed(&toml), mixed(&lock)),
+    ] {
+        fs::write(root.join(TOOLS_FILE), toml_text).unwrap();
+        fs::write(root.join("Cargo.lock"), lock_text).unwrap();
+        for (key, value) in &pins {
+            let (ok, out, err) = try_read_pin(&root, key);
+            assert!(ok, "{what} {key}: {err}");
+            assert_eq!(out, format!("{value}\n"), "{what} {key}");
+            seen.push(out);
+        }
+        let (ok, out, err) = try_read_pin(&root, "wasm-bindgen-cli");
+        assert!(ok, "{what}: {err}");
+        assert_eq!(out, format!("{locked}\n"), "{what}");
+        seen.push(out);
     }
-    let (ok, out, err) = try_read_pin(&root, "wasm-bindgen-cli");
-    assert!(ok, "{err}");
-    assert_eq!(
-        out,
-        format!("{}\n", read_pin(&real_root(), "wasm-bindgen-cli"))
+    // Refused, never passed on: a CR-only file (one long line, which no key matches), a CR inside
+    // a value, and a CR just before the closing quote.
+    fs::write(root.join(TOOLS_FILE), toml.replace('\n', "\r")).unwrap();
+    let (ok, out, err) = try_read_pin(&root, "nextest");
+    assert!(
+        !ok && out.is_empty(),
+        "a CR-only file must fail: {out:?} {err}"
+    );
+    for (what, broken) in [
+        (
+            "a CR inside a value",
+            toml.replace("nextest = \"0.9\"", "nextest = \"0.\r9\""),
+        ),
+        (
+            "a CR before the closing quote",
+            toml.replace("nextest = \"0.9\"", "nextest = \"0.9\r\""),
+        ),
+        (
+            "a CR before the closing quote, CRLF file",
+            crlf(&toml).replace("nextest = \"0.9\"", "nextest = \"0.9\r\""),
+        ),
+    ] {
+        fs::write(root.join(TOOLS_FILE), broken).unwrap();
+        let (ok, out, err) = try_read_pin(&root, "nextest");
+        assert!(!ok, "{what} must fail");
+        assert_eq!(out, "", "{what}: nothing on stdout");
+        assert!(err.contains("control character"), "{what}: {err}");
+    }
+    // The same for the lockfile.
+    fs::write(root.join(TOOLS_FILE), &toml).unwrap();
+    let entry = format!("name = \"wasm-bindgen\"\nversion = \"{locked}\"");
+    assert!(lock.contains(&entry));
+    for (what, broken) in [
+        ("a CR-only lockfile", lock.replace('\n', "\r")),
+        (
+            "a CR before the closing quote",
+            lock.replace(
+                &entry,
+                &format!("name = \"wasm-bindgen\"\nversion = \"{locked}\r\""),
+            ),
+        ),
+        (
+            "a CR inside the version",
+            lock.replace(&entry, "name = \"wasm-bindgen\"\nversion = \"0.2.1\r27\""),
+        ),
+    ] {
+        fs::write(root.join("Cargo.lock"), broken).unwrap();
+        let (ok, out, err) = try_read_pin(&root, "wasm-bindgen-cli");
+        assert!(!ok, "{what} must fail: {out:?}");
+        assert_eq!(out, "", "{what}: nothing on stdout: {err}");
+    }
+    assert!(
+        seen.iter().all(|o| !o.contains('\r')),
+        "a carriage return reached the output: {seen:?}"
     );
     let _ = fs::remove_dir_all(root);
 }
