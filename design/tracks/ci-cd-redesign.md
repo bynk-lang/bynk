@@ -36,7 +36,7 @@ The audit's findings, reduced to what the design has to move.
 
 | # | Fact (audit) | What it costs |
 |---|---|---|
-| 1 | 81 of 1,340 queue runs failed (6.0 %; 9.6 % in the week of 23 Nov); in a sample, 27 of 35 failures were `positive_fixtures`; 13 of those 27 are before 24 Nov and 14 after (see row 2) | An ejection, a re-queue and a re-run of every entry behind it, and the author's attention |
+| 1 | 81 of 1,340 queue runs failed (6.0 %; 9.6 % in the week of 23 Nov); in a sample, 27 of 35 failures were `positive_fixtures`; 13 of those 27 are before #4235 (24 Nov 21:12 UTC) and 14 after (see row 2) | An ejection, a re-queue and a re-run of every entry behind it, and the author's attention |
 | 2 | Until 24 Nov 2026 each fixture's golden held full copies of the std modules and the test runtime; #4235 replaced them with one-line markers (`<<bynk-shared: …>>`) and a shared snapshot tree, so 2,458 of the 7,091 positive-fixture `expected/` files are now such stubs (the count audit §4.1 first took for duplication) | Before #4235 one std change staled hundreds of goldens: 13 of the sample's 27 queue failures, all before 24 Nov 21:12 UTC. Since then the failures are a fixture's own output colliding with a concurrent emitter change (the other 14: `bynk-contracts.json` hashes, test and handler files); the std duplication is no longer a cause |
 | 3 | A merge is checked by the pull request run (median 22 min), the queue run (9.7) and the push run (24.8), and a release re-tests the suite unless the plan finds a green run | Windows 735 and macOS 244 of the pull request runs' 2,577 estimated runner-hours |
 | 4 | 29 % of `CI` runs end cancelled (1,682); about 650 runner-hours (est.) of pull request runs were superseded | Wasted compute and, on `main`, commits that never get their own run |
@@ -84,7 +84,7 @@ tests. CodeQL and Scorecard run daily or weekly, not per commit.
 | 2. Should a release be resumable? | D3 |
 | 3. Who owns each gate, and which are required? | D8 |
 | 4. Do macOS and Windows need the full suite on every pull request? | D5, D6 |
-| 5. Fewer entries stacked, or shared generated files not shared? | D7 (the second, with a residual path) |
+| 5. Fewer entries stacked, or shared generated files not shared? | D7 (the second is done by D7.1; D7.3, the one-click patch, is the main path for what remains) |
 | 6. What happens when a schedule goes silent? | D9, D10 |
 | 7. How are shared facts kept in step without a copy in each file? | D4 |
 | 8. What is measured continuously? | D11 |
@@ -425,22 +425,32 @@ ceiling that a pull request lowers is still recorded in that pull request; one t
 pull request raised is not a conflict because the ceiling file is regenerated at release, not
 compared.
 
-**D7.3 The main remaining class: regeneration in the queue.** What remains after D7.1 (done) and
-D7.2 is genuine semantic conflict: two pull requests whose combined emitted output differs from each
-alone. In the 14 queue failures sampled after #4235 it is a fixture's own golden (a new or changed
+**D7.3 The main remaining class: a one-click patch, not regeneration in the queue.** What remains
+after D7.1 (done) and D7.2 is genuine semantic conflict: two pull requests whose combined emitted
+output differs from each alone. After #4235 it is a fixture's own golden (a new or changed
 fixture's `bynk-contracts.json` hashes, `*.test.ts` or handler output) going stale against an
-emitter change that merged ahead of it. It should be seen and reviewed, not hidden. The direction asks for regeneration with the change
-visible. A workflow cannot amend a merge-queue group (GitHub creates the `gh-readonly-queue/...`
-branch itself; whether a workflow may push to it is a live check, §10 Q4). The design therefore has
-two forms and picks one by that check:
+emitter change that merged ahead of it. It should be seen and reviewed, not hidden. The direction
+asked for regeneration with the change visible, in the queue. **The experiment (S1.3, 2 December
+2026, §10 Q4) ruled that out:** a workflow in a queue run can create refs in the queue namespace
+but cannot update the queue branch (`GH006 ... Branches that are queued for merging cannot be
+updated. To modify this branch, dequeue the associated pull request`), and the queue's own entry
+stayed on its original head. So the design is the second form: the queue run fails with a
+ready-to-apply patch artefact and a comment on the pull request; a bot applies the patch, restricted
+to golden paths, to the pull request branch on one click or `/regen`, and re-enqueues. It is still
+an ejection, but a one-step one, and a diff touching anything else fails as today. (A push made with
+`GITHUB_TOKEN` starts no workflows either, so even an accepted push would have needed an App token
+to get the new head tested.)
 
-- *If a workflow can push to the queue branch:* the queue run blesses (`BYNK_BLESS=1`), commits
-  only golden paths with a visible message, and the group continues. A diff touching anything else
-  fails as today.
-- *If not:* the queue run fails with a ready-to-apply patch artefact and a comment on the pull
-  request; a bot applies it to the pull request branch on one click or `/regen`, and re-enqueues. It
-  is still an ejection but a one-step one. Unlike the duplication D7.1 removed, this class is not
-rare: it is the whole remaining cause of the queue's ejections (S1.3 measures how often).
+*Measured (S1.3).* Counting by incident (a failing entry makes every group behind it fail too, then
+GitHub rebuilds without it), the 81 failed queue runs of the window are 30 incidents; since #4235
+that is 15 incidents (44 runs), of which 6 are the fixture-output class, all on 25 and 27 November
+(28 November had no queue runs). The fixtures involved are `4046_sql_column_types` (contract
+hashes), `3959_commons_suite_doubles` and `3959_context_suite_bound_instance` (`*.test.ts`),
+`3879_queue_typed_send`, `3937_bearer_claims`, `4181_commons_prelude_types_workers`,
+`4305_queue_dead_letter_structural` and `4619_system_consumed_prelude_types` (handler and emitted
+output). Each incident stalled the queue for about 25 minutes. The class is therefore the largest
+remaining cause beside the table and ratchet checks D7.2 moves, not the whole of it, and it
+clusters around emitter changes. The culprit pull requests were not tabulated.
 
 **Answers audit §6 Q5.** The second option, shared generated files stop being shared, is done for
 the std and runtime sources (D7.1) and was the larger cause before 24 November; the remainder is
@@ -451,10 +461,10 @@ for every pull request.
 merge for fewer collisions without removing the cause. Auto-merge golden conflicts in git with a
 custom merge driver: a driver cannot know that a generated file is generated; the harness can.
 
-**Open questions.** The queue-branch check (§10 Q4), which now decides how the main remaining class
-is handled; and whether a fixture-own conflict is better avoided at the source (for example by
-making contract hashes insensitive to an unrelated emitter change) than regenerated, which S1.3's
-measurement will say.
+**Open questions.** Whether a fixture-own conflict is better avoided at the source (for example by
+making contract hashes insensitive to an unrelated emitter change) than patched: the measurement
+shows the class is bursty (six incidents on two days), so the patch is enough to start with, and
+this is revisited if the rate grows.
 
 ### D8. One required check; every other gate reports to one place with an owner
 
@@ -820,7 +830,7 @@ The detail of each slice follows, by phase.
 |---|---|---|---|---|
 | S1.1 | Deduplicate the goldens' shared support files (D7.1): **done by #4235 on 24 November 2026**; no slice remains | none | n/a | The shared-snapshot harness (`support/shared_snapshots.rs`) is already in `main` |
 | S1.2 | Derive the tables and ledgers (D7.2): move `greenfield_status_table_is_current`, the generated-page and the editor-contract checks from the pull request, queue and post-merge gates to the release run (D1 step 3); keep the growth probes | S0.4, S5.1 (the checks need a release run to move to; the dry run is enough) | Medium: it changes what a pull request can break | The remaining checks catch a deliberate regression in a test pull request; the audit's 7 table failures per 34 do not recur |
-| S1.3 | The queue-branch experiment, plus measuring the fixture-own-output conflict class (the queue failures since #4235: contract hashes, per-fixture test and handler output), and, from both, D7.3's form | none | Low | The experiment's result recorded in this doc's §10 Q4; a table of causes with counts and the pull requests involved; D7.3's form proposed |
+| S1.3 | **Done 2 December 2026** (result in §10 Q4 and D7.3). The queue-branch experiment, plus measuring the fixture-own-output conflict class (the queue failures since #4235: contract hashes, per-fixture test and handler output), and, from both, D7.3's form | none | Low | The experiment's result recorded in this doc's §10 Q4; a table of causes with counts and the pull requests involved; D7.3's form proposed |
 
 **Phase 2: the OS tier.**
 
@@ -880,7 +890,7 @@ the release plan until S5.3, and the stamp batch is what stamps until S5.5.
 | Q1 | Is a direct push to `main` by the release run, through the ruleset bypass the stamp App already holds, acceptable for a commit the allowlist proves is stamp-class only? | D1; the alternative is a release pull request and its 33 to 98 minute wait | Yes, with the allowlist, the fast-forward guard and a dry-run period | Agreed as leaned |
 | Q2 | When the post-merge full suite fails on an OS the OS tier missed, what happens: block the queue, revert, or fix forward with an alert to the gate's owner? | D6, S2.5; a break can reach `main` for about 25 minutes | Fix forward with the owner alerted, a block only for a failure the release depends on (the release dispatch refuses without the record) | Agreed as leaned |
 | Q3 | Does the macOS leg run on pull requests at all (OS tier), or only post-merge? | The audit found macOS runner concurrency "materially tighter", and `MACOS_ON_PRS` is the existing switch | OS tier on Windows in pull requests, macOS post-merge until S2.3's comparison says macOS-only gaps exist | Agreed as leaned |
-| Q4 | Can a workflow push a commit to a merge-queue branch? | D7.3 chooses between blessing in the queue and a one-click patch; S1.3 runs the experiment, but you may know | Assume not and build the patch form | Agreed as leaned |
+| Q4 | Can a workflow push a commit to a merge-queue branch? | D7.3 chooses between blessing in the queue and a one-click patch; S1.3 runs the experiment, but you may know | Assume not and build the patch form | Agreed as leaned. **Result (S1.3, 2 December 2026): no.** A workflow can create a ref in the queue namespace but a push to the queue branch is refused (`GH006`), and the queue's entry stays on its head; D7.3 is the patch form |
 | Q5 | Who owns each gate (D8)? | The owner field is blank until you fill it | | The maintainer owns all gates for now |
 | Q6 | Who may dispatch a release, and should it use a protected Environment? | `release.yml` records that the trusted publishers on crates.io and npm are registered with "no environment"; adding one means re-registering them | Maintainers only; an Environment is a separate decision (the notes in `release.yml`) | Agreed as leaned |
 | Q7 | Should the deferred `v*` tag ruleset land with S5.2? | Tags are not covered by the `main` ruleset today; a dispatched release that pushes a tag is the natural point | Yes: restrict tag creation to the maintainer and the release App | Agreed as leaned |
@@ -916,7 +926,7 @@ metrics see merge-queue runs.
 ## 12. Out of scope
 
 Language and compiler changes; the test suite's contents beyond moving OS-sensitive tests and
-deduplicating goldens; the registry service's own CI (`bynk-lang/registry`); the org canary
+moving OS-sensitive tests; the registry service's own CI (`bynk-lang/registry`); the org canary
 (`bynk-lang/.github`); billing or runner purchasing (the repository is public); self-hosted
 runners (`SELF_HOSTED_LINUX` exists and is unused by any sampled job; a change in that
 variable is orthogonal to this design).
