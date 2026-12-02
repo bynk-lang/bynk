@@ -38,6 +38,7 @@ from datetime import datetime, timezone
 
 QUIET_TAG = "Quiet scheduler (due.yml)"
 SCAN_TAG = "Scan failed (due.yml)"
+DISPATCH_TAG = "Dispatch failed (due.yml)"
 LABEL = "ci-health"
 TRUSTED = "github-actions[bot]"
 CADENCE_HOURS = {"daily": 24, "weekly": 24 * 7}
@@ -163,12 +164,15 @@ def dispatched_workflows(root):
 def dispatch(repo, root, now):
     """Start each listed workflow that is due. Returns ([{workflow, reason}] started, [error]).
 
+    Only runs on `main` count toward the window: crons run on the default branch and the start targets it, so a
+    run of a feature branch (someone trying the workflow out) must not suppress the real one.
+
     One workflow's failed lookup or start must not stop the others from being started, so errors are
     collected, the rest go ahead, and the caller fails the job at the end (never reading as "nothing due")."""
     started, errors = [], []
     for wf, window in dispatched_workflows(root):
         try:
-            data = gh([f"repos/{repo}/actions/workflows/{wf}/runs?per_page=1"]) or {}
+            data = gh([f"repos/{repo}/actions/workflows/{wf}/runs?branch=main&per_page=1"]) or {}
             runs = data.get("workflow_runs") or []
             if runs:
                 age = (now - parse_time(runs[0]["created_at"])).total_seconds() / 3600
@@ -200,7 +204,7 @@ def compare(repo, root):
     out = {}
     for wf, _ in dispatched_workflows(root):
         try:
-            data = gh([f"repos/{repo}/actions/workflows/{wf}/runs?per_page=20"]) or {}
+            data = gh([f"repos/{repo}/actions/workflows/{wf}/runs?branch=main&per_page=20"]) or {}
         except RuntimeError as e:
             # A summary only: a workflow not registered yet (just added) is shown as having no runs.
             print(f"::warning::due-check: {wf}: {e}", file=sys.stderr)
@@ -219,7 +223,16 @@ def main():
         now = parse_time(os.environ["NOW"]) if os.environ.get("NOW") else datetime.now(timezone.utc)
         if "--dispatch" in sys.argv:
             started, errors = dispatch(repo, root, now)
-            result = {"dispatched": started, "errors": errors}
+            result = {"dispatched": started, "errors": errors, "recovered": []}
+            # A dispatch that works again clears its own earlier failure report (gate `due`, tagged).
+            if not errors:
+                state, body = quiet_reports(repo).get("due", (None, ""))
+                if state == "failing" and DISPATCH_TAG in body:
+                    result["recovered"].append({
+                        "gate": "due",
+                        "url": "",
+                        "note": f"{DISPATCH_TAG}: the dispatch ran again without error.",
+                    })
             lines = [f"- `{d['workflow']}`: {d['reason']}" for d in result["dispatched"]] or ["- nothing is due"]
             summary = "### due.yml: periodic workflows started\n" + "\n".join(lines) + "\n"
         else:
@@ -234,6 +247,9 @@ def main():
         if step_summary:
             with open(step_summary, "a", encoding="utf-8") as f:
                 f.write(summary)
+        if "--dispatch" in sys.argv and os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                f.write(f"recovered={json.dumps(result['recovered'])}\n")
         if result.get("errors"):
             # After the others were started: a failed start is loud, not "nothing is due".
             raise RuntimeError("; ".join(result["errors"]))

@@ -135,18 +135,58 @@ jobs:
     permissions:
       actions: write # start a workflow_dispatch run
       contents: read
+      issues: read # its own earlier failure report, to clear it when dispatching works again
+    outputs:
+      recovered: ${{ steps.start.outputs.recovered }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Start what is due
+        id: start
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: python3 -I scripts/ci/due-check.py --dispatch
       # The side-by-side record: which trigger started the recent runs of each, readable in the summary.
       - name: Compare the triggers
+        if: ${{ !cancelled() }} # it tolerates a workflow not registered yet, so it also runs after a failed start
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: python3 -I scripts/ci/due-check.py --compare
+
+  # The lazy trigger must not break unseen: a failed dispatch (token scope, an API change, a renamed workflow) is
+  # reported as the `due` gate failing, and a dispatch that works again clears it. After S3.5 removes the crons,
+  # nothing else would notice that, say, the audit had stopped running. Only a push to `main` reaches these.
+  report-dispatch-failure:
+    name: Report a failed dispatch
+    needs: dispatch
+    if: always() && needs.dispatch.result == 'failure'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: due
+      state: failing
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      note: "Dispatch failed (due.yml): starting the periodic workflows did not complete, so they may stop running. Fix the run linked above."
+
+  report-dispatch-recovered:
+    name: Report a dispatch that works again
+    needs: dispatch
+    if: needs.dispatch.result == 'success' && needs.dispatch.outputs.recovered != '[]' && needs.dispatch.outputs.recovered != ''
+    strategy:
+      matrix:
+        report: ${{ fromJSON(needs.dispatch.outputs.recovered) }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: due
+      state: passing
+      url: ${{ matrix.report.url }}
+      note: ${{ matrix.report.note }}
+

@@ -38,7 +38,7 @@ impl Fx {
         let gh = dir.join("gh");
         std::fs::write(
             &gh,
-            "#!/bin/sh\nshift\n# A POST (`-X POST url -f ...`) is logged and answered with {}.\nfor a in \"$@\"; do [ \"$a\" = -X ] && { printf '%s\\n' \"$*\" >> \"$STUB_DIR/posts.log\"; echo '{}'; exit 0; }; done\nf=\"$STUB_DIR/$(printf %s \"$1\" | tr -c 'A-Za-z0-9' _).json\"\n[ -f \"$f.fail1\" ] && { rm \"$f.fail1\"; echo 'unexpected end of JSON input' >&2; exit 1; }\n[ -f \"$f\" ] || { echo \"stub gh: no answer for $1\" >&2; exit 1; }\ncat \"$f\"\n",
+            "#!/bin/sh\nshift\n# A POST (`-X POST url -f ...`) is logged and answered with {}.\nfor a in \"$@\"; do [ \"$a\" = -X ] && { printf '%s\\n' \"$*\" >> \"$STUB_DIR/posts.log\"; if [ -f \"$STUB_DIR/post.fail\" ] && printf '%s' \"$*\" | grep -q \"$(cat \"$STUB_DIR/post.fail\")\"; then echo 'HTTP 422: Workflow does not have workflow_dispatch trigger' >&2; exit 1; fi; echo '{}'; exit 0; }; done\nf=\"$STUB_DIR/$(printf %s \"$1\" | tr -c 'A-Za-z0-9' _).json\"\n[ -f \"$f.fail1\" ] && { rm \"$f.fail1\"; echo 'unexpected end of JSON input' >&2; exit 1; }\n[ -f \"$f\" ] || { echo \"stub gh: no answer for $1\" >&2; exit 1; }\ncat \"$f\"\n",
         )
         .unwrap();
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -456,7 +456,7 @@ fn due_yml_permissions_are_least_privilege() {
         .lines()
         .filter(|l| l.trim().ends_with(": write") || l.contains(": write #"))
         .collect();
-    // `issues: write` only on the three jobs that call the sink, which needs it, and `actions: write` on
+    // `issues: write` only on the five jobs that call the sink, which needs it, and `actions: write` on
     // the dispatch job alone (checked below).
     let issues = writes
         .iter()
@@ -466,7 +466,7 @@ fn due_yml_permissions_are_least_privilege() {
         .iter()
         .filter(|l| l.trim().starts_with("actions: write"))
         .count();
-    assert_eq!((issues, actions, writes.len()), (3, 1, 4), "{writes:?}");
+    assert_eq!((issues, actions, writes.len()), (5, 1, 6), "{writes:?}");
 }
 
 #[test]
@@ -524,7 +524,7 @@ fn latest_run(fx: &Fx, wf: &str, created: Option<&str>) {
         None => r#"{"workflow_runs":[]}"#.to_string(),
     };
     fx.put(
-        &format!("repos/{REPO}/actions/workflows/{wf}/runs?per_page=1"),
+        &format!("repos/{REPO}/actions/workflows/{wf}/runs?branch=main&per_page=1"),
         &body,
     );
 }
@@ -632,7 +632,7 @@ fn a_listed_workflow_without_a_periodic_gate_is_an_error() {
 fn the_triggers_of_recent_runs_are_told_apart() {
     let fx = dispatch_fixture("compare", &[("fuzz.yml", "daily")]);
     fx.put(
-        &format!("repos/{REPO}/actions/workflows/fuzz.yml/runs?per_page=20"),
+        &format!("repos/{REPO}/actions/workflows/fuzz.yml/runs?branch=main&per_page=20"),
         r#"{"workflow_runs":[
             {"created_at":"2026-12-02T06:00:00Z","event":"workflow_dispatch","display_title":"fuzz (due.yml)","conclusion":"success"},
             {"created_at":"2026-12-02T03:14:00Z","event":"schedule","display_title":"fuzz","conclusion":"success"},
@@ -735,4 +735,87 @@ fn a_compare_of_a_workflow_not_registered_yet_still_prints() {
     let fx = dispatch_fixture("compare-new", &[("audit.yml", "daily")]);
     let r = due_mode(&fx, "--compare");
     assert_eq!(r["runs"]["audit.yml"], serde_json::json!([]));
+}
+
+#[test]
+fn a_rejected_start_does_not_stop_the_others_and_fails_the_job() {
+    let fx = dispatch_fixture(
+        "post-fails",
+        &[("audit.yml", "daily"), ("fuzz.yml", "daily")],
+    );
+    latest_run(&fx, "audit.yml", Some("2026-11-20T00:00:00Z"));
+    latest_run(&fx, "fuzz.yml", Some("2026-11-20T00:00:00Z"));
+    // The `dispatches` call for audit.yml is refused (a 422, say, for an undeclared input).
+    std::fs::write(fx.dir.join("post.fail"), "audit.yml/dispatches").unwrap();
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(root().join("scripts/ci/due-check.py"))
+        .arg("--dispatch")
+        .env("GH", fx.dir.join("gh"))
+        .env("STUB_DIR", &fx.dir)
+        .env("GH_REPO", REPO)
+        .env("NOW", NOW)
+        .env("DUE_ROOT", &fx.dir)
+        .env("DUE_RETRY_SLEEP", "0")
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "a rejected start must fail the job");
+    let p = posts(&fx);
+    assert!(
+        p.contains("fuzz.yml/dispatches"),
+        "the other workflow was still started:\n{p}"
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("audit.yml") && err.contains("422"), "{err}");
+}
+
+#[test]
+fn a_feature_branch_run_does_not_count_toward_the_window() {
+    // The lookup is for runs on `main` only: a fixture served only for that URL proves it.
+    let fx = dispatch_fixture("branch", &[("fuzz.yml", "daily")]);
+    latest_run(&fx, "fuzz.yml", Some("2026-11-20T00:00:00Z"));
+    // A feature-branch run an hour ago would be served at the unfiltered URL; it must not be asked for.
+    fx.put(
+        &format!("repos/{REPO}/actions/workflows/fuzz.yml/runs?per_page=1"),
+        r#"{"workflow_runs":[{"created_at":"2026-12-02T11:00:00Z"}]}"#,
+    );
+    let r = due_mode(&fx, "--dispatch");
+    assert_eq!(r["dispatched"][0]["workflow"], "fuzz.yml");
+}
+
+#[test]
+fn a_dispatch_that_works_again_clears_its_own_failure_report() {
+    let fx = dispatch_fixture("dispatch-recover", &[("fuzz.yml", "daily")]);
+    latest_run(&fx, "fuzz.yml", Some("2026-12-02T06:00:00Z")); // inside the window: nothing to start
+    let body = format!(
+        "{}\n**`due` is failing**\n\nDispatch failed (due.yml): starting did not complete",
+        marker("due", "failing")
+    );
+    fx.issue(&[(BOT, &body)]);
+    let r = due_mode(&fx, "--dispatch");
+    assert_eq!(names(&r, "recovered"), ["due"]);
+    // A scan failure report is not the dispatch's to clear.
+    let fx = dispatch_fixture("dispatch-recover-scan", &[("fuzz.yml", "daily")]);
+    latest_run(&fx, "fuzz.yml", Some("2026-12-02T06:00:00Z"));
+    let body = format!(
+        "{}\n**`due` is failing**\n\nScan failed (due.yml): the scan did not complete",
+        marker("due", "failing")
+    );
+    fx.issue(&[(BOT, &body)]);
+    assert!(names(&due_mode(&fx, "--dispatch"), "recovered").is_empty());
+}
+
+#[test]
+fn the_dispatch_failure_is_reported_and_its_compare_step_survives_a_failed_start() {
+    let t = due_yml();
+    assert!(
+        t.contains("report-dispatch-failure:") && t.contains("report-dispatch-recovered:"),
+        "{t}"
+    );
+    assert!(t.contains("needs.dispatch.result == 'failure'"), "{t}");
+    let job = t.split("\n  dispatch:\n").nth(1).unwrap();
+    assert!(
+        job.contains("if: ${{ !cancelled() }}"),
+        "the compare step must run after a failed start:\n{job}"
+    );
 }
