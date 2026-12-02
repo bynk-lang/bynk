@@ -51,6 +51,7 @@ adapter bynk.cloudflare {
 		QueueSend,
 		Queued,
 		BatchResult,
+		BatchOutcome,
 		RequestCf,
 		DataPoint,
 		SqlValue,
@@ -503,6 +504,21 @@ adapter bynk.cloudflare {
 	---
 	type BatchResult = {
 		retry: List[Handle] = [],
+	}
+
+	---
+	What a test's `svc.batch([…])` yields: how each message of the batch it
+	submitted was settled, by position in that list (a test cannot name a
+	`Handle`, and a position is what it wrote). `acked` and `retried` are the
+	messages the handler's verdict acknowledged and retried; `skipped` are the
+	ones settled before the handler ran (an undecodable body, or a message the
+	consumer's `by` refused), which the handler never saw. A handler that
+	faults retries every message it was given.
+	---
+	type BatchOutcome = {
+		acked: List[Int],
+		retried: List[Int],
+		skipped: List[Int],
 	}
 
 	---

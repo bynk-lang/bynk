@@ -4953,6 +4953,11 @@ fn check_test_service_address(
         return check_message_address(sig, id, method, args, expr_id, ctx);
     }
 
+    // `svc.batch(msgs)` / `svc.batch(msgs, deliveries)` — the queue batch handler (#3882).
+    if method.name == "batch" && sig.handlers.iter().any(is_queue_consumer) {
+        return check_batch_address(sig, id, method, args, expr_id, ctx);
+    }
+
     // #2052: `svc.event(payload)` / `svc.event(payload, envelope)` — one
     // delivery to a `from Events(E)` service's `on event` handler.
     if method.name == "event"
@@ -5511,11 +5516,17 @@ fn check_message_address(
         },
     );
     let Some(handler) = matched else {
-        ctx.errors.push(CompileError::new(
-            "bynk.test.service_unknown_route",
-            method.span,
-            format!("`{}` declares no `on message(...)` handler", id.name),
-        ));
+        // A consumer that takes its batch whole is addressed with `batch`, and says so.
+        if sig.handlers.iter().any(|h| h.kind == HandlerKind::Batch) {
+            ctx.errors
+                .push(address_mismatch(&id.name, method.span, "batch", "message"));
+        } else {
+            ctx.errors.push(CompileError::new(
+                "bynk.test.service_unknown_route",
+                method.span,
+                format!("`{}` declares no `on message(...)` handler", id.name),
+            ));
+        }
         for a in args {
             let _ = type_of(a, None, ctx);
         }
@@ -5535,6 +5546,117 @@ fn check_message_address(
     }
     check_address_args(&id.name, "message", &params, args, method.span, ctx);
     handler_outcome(handler, ctx)
+}
+
+/// Whether `h` consumes a queue: `on message` or `on batch`.
+fn is_queue_consumer(h: &TestHandler) -> bool {
+    matches!(h.kind, HandlerKind::Message | HandlerKind::Batch)
+}
+
+/// `bynk.test.queue_address_mismatch`: `used` addresses a queue consumer that is taken by `right`.
+fn address_mismatch(service: &str, span: Span, right: &str, used: &str) -> CompileError {
+    let (on, other_on) = if right == "batch" {
+        ("on batch", "on message")
+    } else {
+        ("on message", "on batch")
+    };
+    CompileError::new(
+        "bynk.test.queue_address_mismatch",
+        span,
+        format!(
+            "`{service}` consumes its queue with `{on}`, so a case addresses it with `{service}.{right}(…)`, not `{service}.{used}(…)`"
+        ),
+    )
+    .with_note(format!(
+        "`{other_on}` is the other form of queue consumer; a queue has one, and `{used}` is its address"
+    ))
+}
+
+/// `svc.batch(messages)` / `svc.batch(messages, deliveries)` (queue-batch-handler track, #3882):
+/// the address of an `on batch` consumer, which yields the `BatchOutcome` of the batch: how each
+/// message was settled, by position. `messages` is a `List[T]` of the consumer's message type, and
+/// the optional `deliveries` a `List[QueueDelivery]` of the same length.
+fn check_batch_address(
+    sig: &TestServiceSig,
+    id: &Ident,
+    method: &Ident,
+    args: &[Expr],
+    expr_id: bynk_syntax::ast::ExprId,
+    ctx: &mut Ctx,
+) -> Option<TyId> {
+    ctx.callees.insert(
+        expr_id,
+        Callee::TestService {
+            service: id.name.clone(),
+            address: HandlerAddress::Batch,
+            extra_headers: false,
+        },
+    );
+    let Some(handler) = sig.handlers.iter().find(|h| h.kind == HandlerKind::Batch) else {
+        ctx.errors
+            .push(address_mismatch(&id.name, method.span, "message", "batch"));
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return None;
+    };
+    let element = handler
+        .params
+        .first()
+        .and_then(|p| crate::queue_batch::batch_message_type(&p.type_ref, &ctx.input.types));
+    let Some(element) = element else {
+        // A handler of another shape is `bynk.queue.bad_params`'s, reported where it is declared.
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return None;
+    };
+    let span = method.span;
+    let list = |t: bynk_syntax::ast::TypeRef| bynk_syntax::ast::TypeRef::List(Box::new(t), span);
+    let name = |n: &str| bynk_syntax::ast::Ident {
+        name: n.to_string(),
+        span,
+    };
+    let mut params = vec![bynk_syntax::ast::Param {
+        name: name("messages"),
+        type_ref: list(element.clone()),
+        span,
+    }];
+    if args.len() > 1 {
+        params.push(bynk_syntax::ast::Param {
+            name: name("deliveries"),
+            type_ref: list(bynk_syntax::ast::TypeRef::Named(name("QueueDelivery"))),
+            span,
+        });
+    }
+    check_address_args(&id.name, "batch", &params, args, method.span, ctx);
+    // Two list literals of different lengths cannot pair a delivery with each message.
+    if let [messages, deliveries] = args
+        && let (ExprKind::ListLit(m, ..), ExprKind::ListLit(d, ..)) =
+            (&messages.kind, &deliveries.kind)
+        && m.len() != d.len()
+    {
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.test.queue_address_mismatch",
+                deliveries.span,
+                format!(
+                    "`{}.batch` pairs each message with its delivery, but {} message(s) were given with {} deliver{}",
+                    id.name,
+                    m.len(),
+                    d.len(),
+                    if d.len() == 1 { "y" } else { "ies" },
+                ),
+            )
+            .with_note("give one `QueueDelivery` per message, or none to deliver each as a first attempt"),
+        );
+    }
+    let outcome = resolve_type_ref(
+        &bynk_syntax::ast::TypeRef::Named(name("BatchOutcome")),
+        &ctx.input.types,
+        ctx.tys,
+    )?;
+    Some(effect_of(outcome, ctx))
 }
 
 /// #3874: a cron handler's `CronSchedule` parameter is filled from the address's
@@ -5630,6 +5752,12 @@ fn resolve_test_address<'a>(
             .handlers
             .iter()
             .find(|h| matches!(&h.kind, HandlerKind::Message));
+    }
+    if method == "batch" {
+        return sig
+            .handlers
+            .iter()
+            .find(|h| matches!(&h.kind, HandlerKind::Batch));
     }
     // #3051: the websocket `on open` handler.
     if method == "open" && sig.ws_frames.is_some() {

@@ -1,0 +1,21 @@
+context demo.jobs
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+type Job = { id: String }
+
+service bulk from queue("bulk-jobs") {
+  delivery { deadLetter: None }
+
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {
+    BatchResult {}
+  }
+}
+
+service single from queue("single-jobs") {
+  delivery { deadLetter: None }
+
+  on message(job: Job) -> Effect[QueueResult] by Producer {
+    Ack
+  }
+}

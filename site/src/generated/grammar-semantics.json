@@ -396,6 +396,10 @@
       "summary": "A test drives an identity-carrying handler, or one guarded by an actor sum, with no call-site `by <Actor>`."
     },
     {
+      "code": "bynk.test.queue_address_mismatch",
+      "summary": "A test addresses an `on batch` queue consumer with `svc.message(...)` or an `on message` one with `svc.batch(...)`, or pairs `svc.batch` messages with a different number of deliveries."
+    },
+    {
       "code": "bynk.test.remote_clock_dependent",
       "summary": "Under `bynk test --against`, a `system` case's `expect` compares an `Instant` that isn't derived from the run (a constant such as `Instant.fromEpochMillis(0)`); in process the clock starts at the epoch, but a real runtime's Workers read wall-clock time."
     },

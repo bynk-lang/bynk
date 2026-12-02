@@ -508,6 +508,9 @@ pub struct SystemJobServices {
     pub cron: HashMap<String, Vec<String>>,
     /// The queue services.
     pub queue: HashSet<String>,
+    /// Queue-batch-handler track: the queue services whose consumer is an `on batch` handler. A
+    /// `svc.batch(...)` address on one is the `system` tier's batch double (slice 5).
+    pub batch: HashSet<String>,
     /// #3899: the queue services whose consumer admits only signed messages: their driver takes
     /// the foreign actor a case acts as, as its last argument.
     pub signed_queue: HashSet<String>,

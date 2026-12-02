@@ -1,0 +1,36 @@
+context ops.jobs
+
+consumes bynk.cloudflare { Queued, QueueDelivery, BatchResult }
+
+type Job = { id: String, fail: Bool }
+
+// Retries the jobs that failed, by handle; the rest are acknowledged.
+service sweep from queue("jobs") {
+  delivery { deadLetter: None }
+
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {
+    BatchResult { retry: items.filter((i) => i.message.fail).map((i) => i.handle) }
+  }
+}
+
+// Retries every job on its first attempt.
+service patient from queue("patient-jobs") {
+  delivery { deadLetter: None }
+
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {
+    BatchResult { retry: items.filter((i) => i.delivery.attempts == 1).map((i) => i.handle) }
+  }
+}
+
+// A handler that faults: the whole batch is retried, as the Worker does.
+service faulty from queue("faulty-jobs") {
+  delivery { deadLetter: None }
+
+  on batch(items: List[Queued[Job]]) -> Effect[BatchResult] by Producer {
+    if items.length() > 1 {
+      unreachable("a batch of more than one")
+    } else {
+      BatchResult {}
+    }
+  }
+}

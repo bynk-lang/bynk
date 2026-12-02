@@ -6115,6 +6115,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
                   let r <- api.GET(\"/items\") by User(\"ada\")   // ✓",
     },
     Explain {
+        code: "bynk.test.queue_address_mismatch",
+        blurb: "A queue consumer is addressed by the way it consumes: `svc.message(m)` for an `on message` handler, which takes one message, and `svc.batch(messages)` for an `on batch` handler, which takes the whole list and answers with a `BatchOutcome` (`acked`, `retried` and `skipped`, each the positions of the messages settled that way). A case that uses the other form is refused. `svc.batch` also pairs each message with an optional `QueueDelivery`, so a second list of a different length than the first has a delivery too many or too few: give one per message, or none to deliver each as a first attempt.",
+        example: "let r <- single.batch([Job { id: \"a\" }])   // ✗ `single` consumes with `on message`\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✓ `bulk` consumes with `on batch`",
+    },
+    Explain {
         code: "bynk.test.rest_argument",
         blurb: "A test case addresses a rest route by its pattern and then the rest, which the case gives as the router would bind it: `\"\"`, or text that starts with `/`, as a request carries it. At the `system` tier the rest is sent as written after the prefix, so a rest without its leading `/` would request another path (`/raw/*path` with `\"a/b\"` asks for `/rawa/b`), and the case would mean one thing at one tier and another at the next. So a literal rest is refused when it is neither `\"\"` nor starts with `/`, when it is `\"\"` under a root rest (which always holds at least `/`), or when it holds `?`, `#` or a `.` or `..` segment, which a path never brings to a rest. Write the rest as the request would.",
         example: "let r <- api.GET(\"/raw/*path\", \"a/b\") by Visitor   // ✗\n\nlet r <- api.GET(\"/raw/*path\", \"/a/b\") by Visitor   // ✓",
@@ -11986,6 +11991,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     dg(
         "bynk.test.principal_required",
         "A test drives an identity-carrying handler, or one guarded by an actor sum, with no call-site `by <Actor>`.",
+        &["case"],
+    ),
+    dg(
+        "bynk.test.queue_address_mismatch",
+        "A test addresses an `on batch` queue consumer with `svc.message(...)` or an `on message` one with `svc.batch(...)`, or pairs `svc.batch` messages with a different number of deliveries.",
         &["case"],
     ),
     warn(dg(

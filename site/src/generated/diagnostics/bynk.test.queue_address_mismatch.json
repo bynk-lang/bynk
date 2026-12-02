@@ -1,0 +1,12 @@
+{
+  "blurb": "A queue consumer is addressed by the way it consumes: `svc.message(m)` for an `on message` handler, which takes one message, and `svc.batch(messages)` for an `on batch` handler, which takes the whole list and answers with a `BatchOutcome` (`acked`, `retried` and `skipped`, each the positions of the messages settled that way). A case that uses the other form is refused. `svc.batch` also pairs each message with an optional `QueueDelivery`, so a second list of a different length than the first has a delivery too many or too few: give one per message, or none to deliver each as a first attempt.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.queue_address_mismatch",
+  "constructs": [
+    "case"
+  ],
+  "example": "let r <- single.batch([Job { id: \"a\" }])   // ✗ `single` consumes with `on message`\n\nlet r <- bulk.batch([Job { id: \"a\" }])   // ✓ `bulk` consumes with `on batch`",
+  "severity": "error",
+  "summary": "A test addresses an `on batch` queue consumer with `svc.message(...)` or an `on message` one with `svc.batch(...)`, or pairs `svc.batch` messages with a different number of deliveries."
+}

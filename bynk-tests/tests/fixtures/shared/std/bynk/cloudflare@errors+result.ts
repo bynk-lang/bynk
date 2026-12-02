@@ -458,6 +458,24 @@ export const BatchResult = {
 };
 
 /**
+ * What a test's `svc.batch([…])` yields: how each message of the batch it
+ * submitted was settled, by position in that list (a test cannot name a
+ * `Handle`, and a position is what it wrote). `acked` and `retried` are the
+ * messages the handler's verdict acknowledged and retried; `skipped` are the
+ * ones settled before the handler ran (an undecodable body, or a message the
+ * consumer's `by` refused), which the handler never saw. A handler that
+ * faults retries every message it was given.
+ */
+export interface BatchOutcome {
+  readonly acked: readonly number[];
+  readonly retried: readonly number[];
+  readonly skipped: readonly number[];
+}
+
+export const BatchOutcome = {
+};
+
+/**
  * What Cloudflare knows about the connection of an `on http` request, as a
  * handler's `cf: RequestCf` parameter. Every field is optional and defaults
  * to `None`: Cloudflare derives them, a platform or a test may not supply

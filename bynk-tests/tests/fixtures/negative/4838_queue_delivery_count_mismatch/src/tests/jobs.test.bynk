@@ -1,0 +1,6 @@
+suite demo.jobs {
+  case "a delivery" {
+    let r <- bulk.batch([Job { id: "a" }, Job { id: "b" }], [QueueDelivery { attempts: 1, sentAt: Instant.fromEpochMillis(0) }])
+    expect r.acked == [0, 1]
+  }
+}
