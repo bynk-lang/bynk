@@ -1,4 +1,4 @@
-context shop
+context shop.order
 
 // #4879: an event field's refinement is validated like a record field's. `Positive` applies to
 // numbers, so it cannot bound a `String`.
