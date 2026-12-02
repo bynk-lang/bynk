@@ -1,0 +1,18 @@
+context ingest
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+type PageView = {
+	path: String,
+}
+
+service rollup from queue("page-views") {
+	delivery {
+		batchSize: 50,
+	}
+
+	on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by Producer given Db {
+		let rows = items.map((i) => i.message)
+		BatchResult { retry: items.map((i) => i.handle) }
+	}
+}

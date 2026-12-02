@@ -2741,6 +2741,9 @@ impl<'a> Formatter<'a> {
             HandlerKind::Rejected => {
                 self.push("on rejected");
             }
+            HandlerKind::Batch => {
+                self.push("on batch");
+            }
         }
         // The param list follows the kind prefix directly — `on call(params)`,
         // `on open(params)` — while the Http/Cron prefixes already emit a trailing

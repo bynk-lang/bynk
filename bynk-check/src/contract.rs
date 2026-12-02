@@ -948,6 +948,7 @@ fn canon_handler_kind(k: &HandlerKindSignature) -> String {
         HandlerKindSignature::Close => "close".to_string(),
         HandlerKindSignature::Event => "event".to_string(),
         HandlerKindSignature::Rejected => "rejected".to_string(),
+        HandlerKindSignature::Batch => "batch".to_string(),
     }
 }
 

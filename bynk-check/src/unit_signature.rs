@@ -188,6 +188,7 @@ pub enum HandlerKindSignature {
     Close,
     Event,
     Rejected,
+    Batch,
 }
 
 fn handler_kind_signature(k: &HandlerKind) -> HandlerKindSignature {
@@ -203,6 +204,7 @@ fn handler_kind_signature(k: &HandlerKind) -> HandlerKindSignature {
         HandlerKind::Close => HandlerKindSignature::Close,
         HandlerKind::Event => HandlerKindSignature::Event,
         HandlerKind::Rejected => HandlerKindSignature::Rejected,
+        HandlerKind::Batch => HandlerKindSignature::Batch,
     }
 }
 

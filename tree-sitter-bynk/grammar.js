@@ -1340,6 +1340,9 @@ module.exports = grammar({
         $.http_handler,
         $.cron_handler,
         $.queue_handler,
+        // Queue-batch-handler track (#3882): `on batch` takes a `from queue`
+        // consumer's whole decoded batch.
+        $.batch_handler,
         // v0.103/v0.106: WebSocket lifecycle handlers. `on message` reuses the
         // queue-handler shape (the protocol on the service header disambiguates).
         $.ws_open_handler,
@@ -1447,6 +1450,23 @@ module.exports = grammar({
       seq(
         "on",
         "message",
+        "(",
+        optional(sep1($.param, ",")),
+        optional(","),
+        ")",
+        "->",
+        field("return_type", $._type_ref),
+        optional(field("by", $.by_clause)),
+        optional(field("given", $.given_clause)),
+        field("body", $.block),
+      ),
+    // Queue-batch-handler track (#3882): `on batch(items: List[Queued[T]]) ->
+    // Effect[BatchResult] { … }`. `batch` is contextual, like `open`/`close`
+    // (resolved by `word`): an ordinary identifier everywhere else.
+    batch_handler: ($) =>
+      seq(
+        "on",
+        "batch",
         "(",
         optional(sep1($.param, ",")),
         optional(","),

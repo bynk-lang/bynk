@@ -506,6 +506,9 @@ pub fn emit_worker_compose(
                     return_entries.push(entry);
                     queue_idx += 1;
                 }
+                // Queue-batch-handler track (#3882): the batch route is slice 3's; slice 1
+                // is syntax and model only, so nothing is emitted for it yet.
+                bynk_model::IrHandlerKind::Batch => continue,
                 bynk_model::IrHandlerKind::Open => {
                     // An actor sum (`by who: A | B`) resolves member by member at the
                     // edge; `bearer_seam_for` would see only its first member.

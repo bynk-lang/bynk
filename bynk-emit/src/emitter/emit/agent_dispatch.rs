@@ -259,6 +259,7 @@ pub(super) fn emit_agent_handlers(
                 IrHandlerKind::Http { .. }
                 | IrHandlerKind::Cron { .. }
                 | IrHandlerKind::Message
+                | IrHandlerKind::Batch
                 | IrHandlerKind::Open
                 | IrHandlerKind::Close
                 | IrHandlerKind::Event

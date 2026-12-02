@@ -1563,6 +1563,14 @@ The HTTP methods a route may handle.
 
 **See also.** [Queue](/reference/queue/) · [Process a queued message](/book/guides/entry-points/queue/).
 
+### batch_handler {#rule-batch_handler}
+
+{{#grammar batch_handler}}
+
+`from queue` — `on batch(items: List[Queued[T]])`, a handler taking the whole
+decoded batch and returning `Effect[BatchResult]`. The form parses and formats;
+it is not yet checked or emitted.
+
 ### ws_open_handler {#rule-ws_open_handler}
 
 {{#grammar ws_open_handler}}
