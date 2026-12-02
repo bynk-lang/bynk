@@ -314,6 +314,16 @@ pub(in crate::emitter) fn lower_test_asset_fetch_call(
     None
 }
 
+/// Queue-batch-handler track: whether `service` is an `on batch` queue consumer of the `system`
+/// target being driven.
+fn is_system_batch_service(cx: &LowerCtx, service: &str) -> bool {
+    matches!(
+        &cx.mode,
+        crate::emitter::ctx::BodyMode::IntegrationCase { system_jobs, .. }
+            if system_jobs.batch.contains(service)
+    )
+}
+
 /// Lower a `system`-tier cron or queue address, driven through the participant Worker, or `None`
 /// when the call is not one. #2136: the driver builds the platform-shaped event and settles the
 /// execution context itself.
@@ -328,7 +338,7 @@ pub(in crate::emitter) fn lower_system_schedule_call(
         let address = test_address(cx, e);
         // Queue-batch-handler track: the `system` tier's batch double is slice 5; until it
         // lands a case that addresses `svc.batch` fails saying so, rather than driving nothing.
-        if matches!(address, Some(HandlerAddress::Batch)) && cx.is_system_batch_service(&id.name) {
+        if matches!(address, Some(HandlerAddress::Batch)) && is_system_batch_service(cx, &id.name) {
             let refused = method_call(
                 ident("globalThis.Promise"),
                 "reject",
