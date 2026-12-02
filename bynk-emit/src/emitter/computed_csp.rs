@@ -114,6 +114,47 @@ mod tests {
         );
     }
 
+    /// #4873: why a parser's copy of a formatting element needs no accounting of its own. A copy has the
+    /// attributes of its source, and this policy allows no inline attribute at all: it sets no
+    /// `style-src-attr` or `script-src-attr` (so those fall back to `style-src` and `script-src`), those
+    /// hold only `'self'` and hashes, and there is no `'unsafe-inline'` or `'unsafe-hashes'` (the keyword
+    /// that lets a hash allow an attribute). So every `style` and `on*` attribute, a copy included, is
+    /// blocked, whatever the page's inline code is.
+    #[test]
+    fn the_policy_allows_no_inline_attribute_whatever_the_inline_code() {
+        let none = InlineCode::default();
+        let some = InlineCode {
+            scripts: vec!["a()".into(), "b()".into()],
+            styles: vec!["p{color:red}".into()],
+        };
+        for code in [&none, &some] {
+            for ancestors in ["'none'", "'self'"] {
+                let p = computed_policy(code, ancestors);
+                for banned in [
+                    "style-src-attr",
+                    "script-src-attr",
+                    "'unsafe-inline'",
+                    "'unsafe-hashes'",
+                    "'unsafe-eval'",
+                ] {
+                    assert!(!p.contains(banned), "{banned} in {p}");
+                }
+                // The only sources of script and style are the page's origin and hashes of its inline code.
+                for directive in p
+                    .split("; ")
+                    .filter(|d| d.starts_with("script-src ") || d.starts_with("style-src "))
+                {
+                    for source in directive.split(' ').skip(1) {
+                        assert!(
+                            source == "'self'" || source.starts_with("'sha256-"),
+                            "{source} in {p}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_policy_lists_each_text_once_and_sorted() {
         let code = InlineCode {
