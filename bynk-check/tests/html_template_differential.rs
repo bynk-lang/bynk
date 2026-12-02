@@ -911,14 +911,24 @@ fn every_formatting_element_clones_without_failing_the_property() {
 #[test]
 fn distinct_formatting_constructs_are_not_collapsed() {
     use bynk_check::html_template::analyse_template;
-    let page = "<a style=\"a\"><form><a style=\"b\">";
-    assert_eq!(html_oracle::check(page), Ok(true));
-    // The property fails when the compiler drops the one the browser also holds: with the list emptied
-    // it is not covered, for the cloned page as for any other.
-    for page in ["<a style=\"\"><form><a>", page] {
+    // Two source tags, a clone of the first between them: the browser holds three, the compiler lists
+    // two, and dropping either listed construct must fail the property.
+    let distinct = "<a style=\"a\"><form><a style=\"b\">";
+    // Two identical source tags are two constructs, not one clone of the other.
+    let twin = "<b style=\"\">1</b><b style=\"\">2</b>";
+    for page in [distinct, twin, "<a style=\"\"><form><a>"] {
+        assert_eq!(html_oracle::check(page), Ok(true), "{page}");
         let analysis = analyse_template(page);
         let err = html_oracle::blocked_agrees(&analysis, page, &|found| found.clear())
             .expect_err("an empty listing does not cover the page");
+        assert!(err.contains("the compiler lists"), "{err}");
+    }
+    for page in [distinct, twin] {
+        let analysis = analyse_template(page);
+        let err = html_oracle::blocked_agrees(&analysis, page, &|found| {
+            found.pop();
+        })
+        .expect_err("dropping one of two source constructs does not cover the page");
         assert!(err.contains("the compiler lists"), "{err}");
     }
 }
