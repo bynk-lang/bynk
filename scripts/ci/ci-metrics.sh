@@ -6,9 +6,18 @@
 #   ci-metrics.sh publish <row.json>  add runs/<run-id>.json to the orphan `ci-metrics` branch
 #   ci-metrics.sh replay [N]          rows of the last N completed CI runs (default 20); read-only
 #   ci-metrics.sh audit               recompute the run-level figures of the 1 December audit; read-only
+#   ci-metrics.sh digest [DAYS]       a Markdown digest of the rows of the last DAYS days (default 7), from
+#                                     the checkout of the ci-metrics branch in METRICS_DIR; read-only
+#   ci-metrics.sh flaky-over [DAYS] [N]
+#                                     how many tests retried more than N times in the last DAYS days
+#                                     (defaults 7 and 3), from the same rows
+#   ci-metrics.sh flaky-check <run-id>
+#                                     compare a run's FLAKY count in its row with `grep FLAKY` of its test
+#                                     jobs' logs; exits 1 when they differ; read-only
 #
 # Environment: GH_REPO (owner/name) always; GH_TOKEN for `gh`; for `publish` also GITHUB_SERVER_URL.
 # AUDIT_FROM / AUDIT_TO (dates) and AUDIT_ROWS (a file that caches the fetched rows) tune `audit`.
+# METRICS_DIR (a checkout of the ci-metrics branch) and NOW (epoch seconds, for tests) are for `digest`.
 # METRICS_BRANCH (default ci-metrics) and METRICS_REMOTE (a git URL, for tests) override the target.
 #
 # What a row holds. Run level: id, attempt, event, conclusion, branch, SHA, the three timestamps and
@@ -364,6 +373,103 @@ audit() {
   rm -f "$out"
 }
 
+# ---- The digest (S0.5) ----------------------------------------------------------------------------
+
+# The rows of the last $1 days (by the run's `created_at`), as one JSON array.
+rows_since() {
+  local days=$1 now=${NOW:-$(date -u +%s)}
+  case $days in '' | *[!0-9]*) die "DAYS must be a number" ;; esac
+  [ -d "${METRICS_DIR:-}/runs" ] || die "METRICS_DIR must be a checkout of the $branch branch (no runs/ in '${METRICS_DIR:-}')"
+  find "$METRICS_DIR/runs" -name '*.json' -exec cat {} + \
+    | jq -s --argjson since "$((now - days * 86400))" "$JQ_LIB"'
+        [.[] | select(.created_at != null and (.created_at | fromdateiso8601) >= $since)]'
+}
+
+# FLAKY per test over rows on stdin (an array): the runs it retried in and its retries, most first.
+# A row whose artifacts could not be read has no test results and counts for nothing here.
+FLAKY_BY_TEST='
+  [ .[] | select(.junit.available == true) | .run_id as $r
+    | .junit.flaky[]? | {test, artifact, tries, run: $r} ]
+  | group_by(.test)
+  | map({ test: .[0].test,
+          runs: (map(.run) | unique | length),
+          retries: (map(.tries) | add),
+          where: (map(.artifact) | unique | map(sub("^nextest-junit-"; "")) | join(", ")) })
+  | sort_by(-.retries, .test)'
+
+digest() {
+  local days=${1:-7} rows
+  rows=$(rows_since "$days")
+  jq -r --argjson days "$days" "$JQ_LIB"'
+    def median: sort | if length == 0 then null else .[length / 2 | floor] end;
+    def min1: if . == null then "-" else ((. / 60 * 10 | round) / 10 | tostring) end;
+    def pct($a; $b): if $b == 0 then "-" else ((100 * $a / $b * 10 | round) / 10 | tostring) + " %" end;
+    . as $rows
+    | ($rows | length) as $n
+    | ($rows | map(select(.junit.available == true)) | length) as $with_tests
+    | ($rows | map(select(.event == "merge_group")) ) as $queue
+    | ($rows | map(select(.merge != null and .merge.time_to_merge_s != null) | .merge.time_to_merge_s)) as $ttm
+    | ('"$FLAKY_BY_TEST"') as $flaky
+    | "## CI metrics, last \($days) days\n",
+      (if $n == 0 then "No `CI` run was recorded in this window." else
+        "\($n) runs of `CI`, \($with_tests) with test results (the nextest JUnit artifacts), from `\($rows | map(.created_at) | min)` to `\($rows | map(.created_at) | max)`.\n",
+        "| Event | Runs | Success | Failure | Cancelled | Median min |\n|---|---|---|---|---|---|",
+        ($rows | group_by(.event) | map(
+          . as $g | "| `\($g[0].event)` | \($g | length) | \($g | map(select(.conclusion == "success")) | length) | \($g | map(select(.conclusion == "failure")) | length) | \($g | map(select(.conclusion == "cancelled")) | length) | \($g | map(.duration_s | select(. != null)) | median | min1) |") | .[]),
+        "",
+        "**Queue ejections:** \($queue | map(select(.ejection)) | length) of \($queue | length) merge-queue runs (\(pct($queue | map(select(.ejection)) | length; $queue | length)))."
+          + (if ($queue | map(select(.ejection)) | length) > 0 then " Failing jobs: " + ($queue | map(select(.ejection) | .failed_jobs[]) | group_by(.) | map("`\(.[0])` ×\(length)") | join(", ")) + "." else "" end),
+        "",
+        "**Time to merge** (ready or opened, to merged): " + (if ($ttm | length) == 0 then "no merged pull request in this window." else "median \($ttm | median | min1) min over \($ttm | length) pull requests, longest \($ttm | max | min1) min." end),
+        "",
+        "**Retried tests (FLAKY):** " + (if $with_tests == 0 then "no run with test results in this window." else "\($flaky | length) tests retried, \($flaky | map(.retries) | add // 0) retries in all, over \($with_tests) runs with results." end),
+        (if ($flaky | length) > 0 then
+          "", "| Test | Runs it retried in | Retries | Where |", "|---|---|---|---|",
+          ($flaky[:20] | map("| `\(.test)` | \(.runs) | \(.retries) | \(.where) |") | .[]),
+          (if ($flaky | length) > 20 then "\n…and \(($flaky | length) - 20) more." else empty end)
+        else empty end),
+        (($rows | map(select(.junit.available == false and .junit.reason == "unreadable")) | length) as $u
+          | if $u > 0 then "\n\($u) run(s) had artifacts that could not be read; their tests are not counted above." else empty end)
+      end)' <<<"$rows"
+}
+
+flaky_over() {
+  local days=${1:-7} max=${2:-3}
+  case $max in '' | *[!0-9]*) die "N must be a number" ;; esac
+  rows_since "$days" | jq --argjson max "$max" '('"$FLAKY_BY_TEST"') | map(select(.retries > $max)) | length'
+}
+
+# A run's FLAKY count in its row against `grep FLAKY` of its test jobs' logs. The row counts a test once
+# however many tries failed; the log prints one FLAKY line per flaky test per job, so the two are
+# compared as sets of test names.
+flaky_check() {
+  local id=$1 rowjson jobs j logs=""
+  check_id "$id"
+  rowjson=$(row "$id")
+  jobs=$(gh api --paginate "repos/$repo/actions/runs/$id/jobs?per_page=100" \
+    | jq -r -s '.[].jobs[] | select((.name | test("^(Test suite|System tests)")) and (.conclusion == "success" or .conclusion == "failure")) | .id')
+  for j in $jobs; do
+    check_id "$j"
+    logs+=$(gh api "repos/$repo/actions/jobs/$j/logs" | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'FLAKY +[0-9]+/[0-9]+ ' || true)
+    logs+=$'\n'
+  done
+  # `FLAKY 2/2 [   0.5s] (  3/10) bynk job::tests::x` -> `bynk job::tests::x`
+  local from_log from_row
+  from_log=$(printf '%s' "$logs" | sed -E 's/^.*FLAKY +[0-9]+\/[0-9]+ +\[[^]]*\] +(\( *[0-9]+\/[0-9]+\) +)?//' | sed '/^$/d' | sort -u)
+  from_row=$(jq -r '.junit.flaky[]?.test' <<<"$rowjson" | sort -u)
+  local n_log n_row
+  n_log=$(printf '%s\n' "$from_log" | sed '/^$/d' | wc -l | tr -d ' ')
+  n_row=$(printf '%s\n' "$from_row" | sed '/^$/d' | wc -l | tr -d ' ')
+  echo "run $id: row flaky_tests=$(jq '.junit.flaky_tests' <<<"$rowjson") (distinct $n_row), log FLAKY tests=$n_log"
+  if [ "$from_log" = "$from_row" ]; then
+    echo "match"
+  else
+    echo "DIFFER"
+    diff <(printf '%s\n' "$from_log") <(printf '%s\n' "$from_row") || true
+    return 1
+  fi
+}
+
 cmd=${1:-}
 shift || true
 case $cmd in
@@ -371,5 +477,8 @@ case $cmd in
   publish) publish "${1:?usage: ci-metrics.sh publish <row.json>}" ;;
   replay) replay "${1:-20}" ;;
   audit) audit ;;
-  *) die "usage: ci-metrics.sh row <run-id> | publish <row.json> | replay [N] | audit" ;;
+  digest) digest "${1:-7}" ;;
+  flaky-over) flaky_over "${1:-7}" "${2:-3}" ;;
+  flaky-check) flaky_check "${1:?usage: ci-metrics.sh flaky-check <run-id>}" ;;
+  *) die "usage: ci-metrics.sh row <run-id> | publish <row.json> | replay [N] | audit | digest [DAYS] | flaky-over [DAYS] [N] | flaky-check <run-id>" ;;
 esac
