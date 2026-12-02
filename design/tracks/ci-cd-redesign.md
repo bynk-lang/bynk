@@ -620,7 +620,9 @@ logs and surfaces them.
   event and conclusion, the queue ejections with their failing jobs, the time to merge, and a table of the
   retried tests (the runs each retried in and its retries). `ci-flaky.yml` posts it on the "CI health"
   issue through the alert sink as the gate `ci-flaky`: failing while a test retried more than
-  `MAX_RETRIES` (3) times in the window, passing otherwise, so a flake is found at its first recurrence. It
+  `MAX_RETRIES` (3) times in the window, passing otherwise, so a flake is found once it recurs more than that. A
+  quiet week reports a one-line note (the digest is in the run's summary), because the sink heads a passing
+  report "was failing"; a digest that cannot be written reports failing, never silence. It
   runs by dispatch and by `workflow_call`; the lazy trigger (S0.3) will call it weekly, as D9 wants, and
   nothing here is on a schedule.
 

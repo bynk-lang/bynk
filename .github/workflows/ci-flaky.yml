@@ -7,7 +7,7 @@ name: CI flaky tests
 # last DAYS days of rows, writes the digest (scripts/ci/ci-metrics.sh digest) and reports it on the CI
 # health issue through the alert sink (ci-health.yml), as the gate `ci-flaky`: FAILING while a test
 # retried more than MAX_RETRIES times in the window, with the digest as the note, PASSING otherwise.
-# A flake is then found at its first recurrence, not at the first red run.
+# A flake is then found once it recurs more than MAX_RETRIES times in the window, not at the first red run.
 #
 # It runs by hand (`gh workflow run ci-flaky.yml`) and by `workflow_call`, which is how the lazy trigger
 # (S0.3, D9) will run it weekly; nothing here is on a schedule, since a schedule that goes quiet is the
@@ -79,7 +79,13 @@ jobs:
           over=$(bash scripts/ci/ci-metrics.sh flaky-over "$DAYS" "$MAX_RETRIES")
           if [ "$over" -gt 0 ]; then state=failing; else state=passing; fi
           # A comment holds 65,536 characters; the digest is cut well short of that.
-          note=$(head -c 20000 "$RUNNER_TEMP/digest.md")
+          # The sink heads a passing report "was failing / Passing again", so a quiet week gets a one-line
+          # note, not the whole digest: that is in the run's summary below.
+          if [ "$over" -gt 0 ]; then
+            note=$(head -c 20000 "$RUNNER_TEMP/digest.md")
+          else
+            note="No test retried more than $MAX_RETRIES times in the last $DAYS days. The full digest is in the run's summary."
+          fi
           {
             echo "state=$state"
             delim="note_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
@@ -93,12 +99,14 @@ jobs:
   report:
     name: Report on the CI health issue
     needs: digest
+    # Also when the digest itself broke: a gate that cannot run is failing, not silent.
+    if: always()
     permissions:
       contents: read
       issues: write
     uses: ./.github/workflows/ci-health.yml
     with:
       gate: ci-flaky
-      state: ${{ needs.digest.outputs.state }}
+      state: ${{ needs.digest.result == 'success' && needs.digest.outputs.state || 'failing' }}
       url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      note: ${{ needs.digest.outputs.note }}
+      note: ${{ needs.digest.result == 'success' && needs.digest.outputs.note || 'The digest job did not complete; see the run.' }}
