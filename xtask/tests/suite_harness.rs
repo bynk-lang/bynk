@@ -93,14 +93,52 @@ fn hang_budget_minutes() -> u64 {
     (period_secs * terminate_after * (retries + 1)).div_ceil(60)
 }
 
-/// Each workflow job that runs nextest under `--profile ci`, with its
-/// `timeout-minutes` (`None` when it sets none). Jobs are the two-space keys
-/// under `jobs:`; a step is the job's when it falls before the next such key.
-/// The job's own limit is the four-space `timeout-minutes:` key: a step's, at
-/// eight spaces, limits that step and not the job (`release.yml` gives its
-/// build and run steps their own).
-fn ci_profile_jobs(yaml: &str) -> Vec<(String, Option<u64>)> {
-    let mut out: Vec<(String, Option<u64>, bool)> = Vec::new();
+/// A workflow job that runs nextest under `--profile ci`, with the limits that
+/// can cancel its run: the job's own `timeout-minutes` and the lowest one on a
+/// step that runs the tests (`None` when it sets none).
+#[derive(Debug, PartialEq)]
+struct CiJob {
+    name: String,
+    job_limit: Option<u64>,
+    run_step_limit: Option<u64>,
+}
+
+impl CiJob {
+    /// The limit that cancels a hung run first: the lower of the two.
+    fn effective_limit(&self) -> Option<u64> {
+        match (self.job_limit, self.run_step_limit) {
+            (Some(j), Some(s)) => Some(j.min(s)),
+            (j, s) => j.or(s),
+        }
+    }
+}
+
+/// Each workflow job that runs nextest under `--profile ci`. Jobs are the
+/// two-space keys under `jobs:`; a step is the job's when it falls before the
+/// next such key, and starts at a six-space `- `. The job's own limit is the
+/// four-space `timeout-minutes:` key. A step's, at eight spaces, limits that
+/// step and not the job (`release.yml` gives its build and run steps their
+/// own); it is recorded when the step runs the tests, that is, runs nextest
+/// under the ci profile without `--no-run`, because that step's limit is the
+/// one that cuts a hung test short.
+fn ci_profile_jobs(yaml: &str) -> Vec<CiJob> {
+    #[derive(Default)]
+    struct Step {
+        limit: Option<u64>,
+        builds: bool,
+        runs: bool,
+    }
+    fn end_step(step: &mut Step, job: &mut (CiJob, bool)) {
+        let step = std::mem::take(step);
+        job.1 |= step.runs || step.builds;
+        if step.runs
+            && let Some(m) = step.limit
+        {
+            job.0.run_step_limit = Some(job.0.run_step_limit.map_or(m, |c| c.min(m)));
+        }
+    }
+    let mut out: Vec<(CiJob, bool)> = Vec::new();
+    let mut step = Step::default();
     let mut in_jobs = false;
     for raw in yaml.lines() {
         if raw.trim_start().starts_with('#') {
@@ -113,24 +151,47 @@ fn ci_profile_jobs(yaml: &str) -> Vec<(String, Option<u64>)> {
         if !in_jobs {
             continue;
         }
-        if let Some(key) = raw.strip_prefix("  ")
-            && !key.starts_with(' ')
-            && let Some(name) = key.strip_suffix(':')
+        let new_job = raw
+            .strip_prefix("  ")
+            .filter(|key| !key.starts_with(' '))
+            .and_then(|key| key.strip_suffix(':'));
+        if (new_job.is_some() || raw.starts_with("      - "))
+            && let Some(job) = out.last_mut()
         {
-            out.push((name.to_string(), None, false));
+            end_step(&mut step, job);
+        }
+        if let Some(name) = new_job {
+            out.push((
+                CiJob {
+                    name: name.to_string(),
+                    job_limit: None,
+                    run_step_limit: None,
+                },
+                false,
+            ));
         } else if let Some(job) = out.last_mut() {
-            let line = raw.trim();
             if let Some(m) = raw.strip_prefix("    timeout-minutes:") {
-                job.1 = m.trim().parse().ok();
+                job.0.job_limit = m.trim().parse().ok();
             }
+            if let Some(m) = raw.strip_prefix("        timeout-minutes:") {
+                step.limit = m.trim().parse().ok();
+            }
+            let line = raw.trim();
             if line.contains("cargo nextest run") && line.contains("--profile ci") {
-                job.2 = true;
+                if line.contains("--no-run") {
+                    step.builds = true;
+                } else {
+                    step.runs = true;
+                }
             }
         }
     }
+    if let Some(job) = out.last_mut() {
+        end_step(&mut step, job);
+    }
     out.into_iter()
-        .filter(|(_, _, runs)| *runs)
-        .map(|(name, minutes, _)| (name, minutes))
+        .filter(|(_, runs)| *runs)
+        .map(|(job, _)| job)
         .collect()
 }
 
@@ -147,17 +208,23 @@ fn every_ci_profile_job_outlasts_a_hung_test_and_its_retry() {
     let need = hang_budget_minutes() + HEADROOM_MINUTES;
     let mut seen = 0;
     for name in SUITE_WORKFLOWS {
-        for (job, minutes) in ci_profile_jobs(&workflow(name)) {
+        for job in ci_profile_jobs(&workflow(name)) {
             seen += 1;
-            let minutes = minutes.unwrap_or_else(|| {
-                panic!("{name} job `{job}` runs the ci profile with no `timeout-minutes`")
-            });
+            assert!(
+                job.job_limit.is_some(),
+                "{name} job `{}` runs the ci profile with no `timeout-minutes`",
+                job.name
+            );
+            let minutes = job.effective_limit().unwrap_or(0);
             assert!(
                 minutes >= need,
-                "{name} job `{job}` has `timeout-minutes: {minutes}`, but a hung test and \
-                 its retry take {} minutes under `.config/nextest.toml`'s `slow-timeout` \
-                 and `retries`, plus {HEADROOM_MINUTES} for the build and the rest of the \
-                 suite: raise the job's limit to at least {need}, or tighten the profile",
+                "{name} job `{}` is cancelled after {minutes} minutes (the lower of the \
+                 job's `timeout-minutes` and that of the step that runs the tests), but a \
+                 hung test and its retry take {} minutes under `.config/nextest.toml`'s \
+                 `slow-timeout` and `retries`, plus {HEADROOM_MINUTES} for the build and \
+                 the rest of the suite: raise that limit to at least {need}, or tighten \
+                 the profile",
+                job.name,
                 need - HEADROOM_MINUTES
             );
         }
@@ -170,7 +237,9 @@ fn every_ci_profile_job_outlasts_a_hung_test_and_its_retry() {
 
 /// A step's own `timeout-minutes` is not the job's: `release.yml`'s test job
 /// limits its build step and its run step separately, below the job's, and the
-/// guard once read the last such line in the job as the job's limit.
+/// guard once read the last such line in the job as the job's limit. The step
+/// that runs the tests is read too, because its limit is the one that cancels
+/// a hung test: a build step's is not.
 #[test]
 fn a_steps_timeout_is_not_the_jobs() {
     let yaml = "\
@@ -183,7 +252,7 @@ jobs:
         timeout-minutes: 35
       - name: Run tests
         run: cargo nextest run --workspace --locked --profile ci
-        timeout-minutes: 10
+        timeout-minutes: 60
   lint:
     timeout-minutes: 5
     steps:
@@ -193,10 +262,42 @@ jobs:
       - run: cargo nextest run --workspace --locked --profile ci
         timeout-minutes: 60
 ";
+    let job = |name: &str, job_limit, run_step_limit| CiJob {
+        name: name.to_string(),
+        job_limit,
+        run_step_limit,
+    };
     assert_eq!(
         ci_profile_jobs(yaml),
-        vec![("build".to_string(), Some(100)), ("bare".to_string(), None)],
-        "the job's own limit, and none for a job that sets only a step's"
+        vec![
+            job("build", Some(100), Some(60)),
+            job("bare", None, Some(60))
+        ],
+        "the job's own limit apart from the run step's, and none for a job that sets only a step's"
+    );
+}
+
+/// The run step's limit can be the one that cuts a hung test short, so a job
+/// whose run step is limited below the budget is caught even when the job's
+/// own limit is generous (the bot's finding on #4813).
+#[test]
+fn a_run_step_limited_below_the_hang_budget_is_caught() {
+    let yaml = "\
+jobs:
+  build:
+    timeout-minutes: 100
+    steps:
+      - name: Run tests
+        run: cargo nextest run --workspace --locked --profile ci
+        timeout-minutes: 10
+";
+    let jobs = ci_profile_jobs(yaml);
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].job_limit, Some(100));
+    assert_eq!(
+        jobs[0].effective_limit(),
+        Some(10),
+        "the run step's 10 minutes, not the job's 100, is what cancels a hung test"
     );
 }
 
@@ -219,7 +320,7 @@ fn the_pr_gate_runs_the_linux_tiers_as_parallel_jobs() {
     let jobs = ci_profile_jobs(&yaml);
     for job in ["test", "test-system"] {
         assert!(
-            jobs.iter().any(|(name, _)| name == job),
+            jobs.iter().any(|j| j.name == job),
             "ci.yml job `{job}` must run nextest under a `ci` profile"
         );
     }
