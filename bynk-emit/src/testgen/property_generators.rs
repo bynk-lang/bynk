@@ -717,6 +717,9 @@ pub(super) fn gen_ts_for_ty(
                 return missing_fact_named(site, "a declaration of the type", name);
             };
             match &decl.body {
+                TypeBody::RefinedCollection { .. } => {
+                    crate::emitter::refined_collection_not_emitted("the property generators")
+                }
                 TypeBody::Refined {
                     base, refinement, ..
                 }
@@ -865,6 +868,9 @@ pub(super) fn canon_ts_for_ty(
                 return missing_fact_named(site, "a declaration of the type", name);
             };
             match &decl.body {
+                TypeBody::RefinedCollection { .. } => {
+                    crate::emitter::refined_collection_not_emitted("the property generators")
+                }
                 TypeBody::Refined {
                     base, refinement, ..
                 }
@@ -1063,6 +1069,9 @@ pub(super) fn binding_gen(
             ))),
         ),
         checker::Ty::Named { name, .. } => match types.get(name).map(|d| &d.body) {
+            Some(TypeBody::RefinedCollection { .. }) => {
+                crate::emitter::refined_collection_not_emitted("the property generators")
+            }
             Some(TypeBody::Refined {
                 base, refinement, ..
             })

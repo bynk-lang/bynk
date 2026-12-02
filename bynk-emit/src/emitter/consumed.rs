@@ -417,6 +417,10 @@ pub(crate) fn rename_in_decl(decl: &TypeDecl, subst: &HashMap<String, String>) -
                 e.source_type = serialisation::rename_type_ref(&e.source_type, subst);
             }
         }
+        // #3806: the collection written as the base names types too.
+        TypeBody::RefinedCollection { shape, .. } => {
+            *shape = serialisation::rename_type_ref(shape, subst);
+        }
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
     }
     out

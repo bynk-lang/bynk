@@ -1137,7 +1137,10 @@ fn sum_static_member(decl: &TypeDecl, name: &str) -> bool {
                 || (name == crate::checker::enum_wire::FROM_WIRE_NAME
                     && crate::checker::enum_wire::is_enum(decl))
         }
-        TypeBody::Refined { .. } | TypeBody::Record(_) | TypeBody::Opaque { .. } => false,
+        TypeBody::Refined { .. }
+        | TypeBody::RefinedCollection { .. }
+        | TypeBody::Record(_)
+        | TypeBody::Opaque { .. } => false,
     }
 }
 
@@ -2110,6 +2113,11 @@ fn check_type_decl_refs(t: &TypeDecl, types: &HashMap<String, Arc<TypeDecl>>, er
         TypeBody::Opaque { .. } => {
             // Opaque-type bodies only reference base types directly.
         }
+        // #3806: the collection written as the base names types, which must resolve.
+        TypeBody::RefinedCollection { shape, .. } => {
+            check_type_ref_resolves_in(shape, types, &type_params, errors);
+            check_applied_bounds_at(shape, &type_params, &type_scope, types, errors);
+        }
         TypeBody::Record(r) => {
             // #3793: the source-only rules for `replaces`.
             for e in crate::field_renames::check_record(r) {
@@ -2682,6 +2690,7 @@ impl Gate<'_> {
                     }
                 }
             }
+            TypeBody::RefinedCollection { shape, .. } => self.type_ref(shape),
             TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
         }
     }

@@ -436,6 +436,18 @@ fn write_commons_doc(commons: &TypedCommons) -> Vec<bynk_ts::TsStmt> {
 /// character, so no other field can be spelled that way). Only the in-memory
 /// shape changes: the wire key stays the field's own name, and the codec maps
 /// between the two.
+/// #3806: a refined collection (`type Lines = List[Line] where MaxLength(100)`) reached code
+/// generation. The checker refuses every collection refinement
+/// (`bynk.types.collection_refinement_unavailable`) until the collection length refinements
+/// track's enforcement, contract and stored-state slices have all landed, so this cannot happen
+/// today. It fails loudly, never emitting a type whose bound nothing enforces.
+pub(crate) fn refined_collection_not_emitted(site: &str) -> ! {
+    panic!(
+        "bynk internal error (#3806): a refined collection reached {site}, but the checker \
+         refuses every collection refinement until the codecs enforce its bound"
+    )
+}
+
 pub(crate) fn payload_prop(field: &str) -> String {
     if field == "tag" {
         "$tag".to_string()

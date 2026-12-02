@@ -410,6 +410,21 @@ pub fn type_model(
                         )
                     }
                 }
+                // #3806: a refined collection shows its collection as the base.
+                TypeBody::RefinedCollection {
+                    shape, refinement, ..
+                } => (
+                    "refined",
+                    Vec::new(),
+                    Vec::new(),
+                    Some(RefinedInfo {
+                        base: type_ref_text(shape),
+                        predicates: refinement
+                            .as_ref()
+                            .map(predicate_strings)
+                            .unwrap_or_default(),
+                    }),
+                ),
                 TypeBody::Record(record) => {
                     ("record", fields_from_record(record), Vec::new(), None)
                 }

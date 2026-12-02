@@ -207,7 +207,9 @@ fn type_symbol(pm: &PositionMap, t: &TypeDecl) -> DocumentSymbol {
         TypeBody::Record(r) => (SymbolKind::STRUCT, record_field_symbols(pm, &r.fields)),
         TypeBody::Sum(s) => (SymbolKind::ENUM, variant_symbols(pm, &s.variants)),
         TypeBody::Opaque { .. } => (SymbolKind::CLASS, Vec::new()),
-        TypeBody::Refined { .. } => (SymbolKind::TYPE_PARAMETER, Vec::new()),
+        TypeBody::Refined { .. } | TypeBody::RefinedCollection { .. } => {
+            (SymbolKind::TYPE_PARAMETER, Vec::new())
+        }
     };
     make_symbol(
         t.name.name.clone(),

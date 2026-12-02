@@ -28,6 +28,7 @@ fn body_refs(decl: &TypeDecl) -> Vec<&TypeRef> {
             .iter()
             .flat_map(|v| v.payload.iter().map(|p| &p.type_ref))
             .collect(),
+        TypeBody::RefinedCollection { shape, .. } => vec![shape],
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => Vec::new(),
     }
 }

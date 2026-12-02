@@ -70,6 +70,8 @@ fn shape_of(
                     .collect()
             };
             match &decl.body {
+                // #3806: a refined collection shows no shape yet.
+                TypeBody::RefinedCollection { .. } => None,
                 TypeBody::Record(r) => {
                     let resolved: Vec<(String, TyId)> = r
                         .fields

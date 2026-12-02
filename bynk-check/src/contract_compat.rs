@@ -505,6 +505,16 @@ fn named_shape(
             base: base.name().to_string(),
             preds: refinement.as_ref().map(canon_pred_set).unwrap_or_default(),
         },
+        // #3806: a collection's shape is the named type with its collection as the base and
+        // its predicates, so a changed bound or a changed element is a changed shape. The
+        // compatibility class of a tightened or loosened bound is slice 3's.
+        TypeBody::RefinedCollection {
+            shape, refinement, ..
+        } => Shape::Refined {
+            name: name.to_string(),
+            base: bynk_syntax::print::type_ref_to_string(shape),
+            preds: refinement.as_ref().map(canon_pred_set).unwrap_or_default(),
+        },
         TypeBody::Opaque { base, .. } => Shape::Opaque {
             name: name.to_string(),
             base: base.name().to_string(),

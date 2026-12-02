@@ -674,6 +674,8 @@ fn can_mock_bare(
                 TypeBody::Refined { refinement, .. } => !refinement
                     .as_ref()
                     .is_some_and(refinement_needs_pin_without_example),
+                // #3806: a refined collection has no bare value yet (slice 2 gives it one).
+                TypeBody::RefinedCollection { .. } => false,
                 TypeBody::Opaque { .. } => true,
                 TypeBody::Sum(s) => s.variants.first().is_some_and(|v| {
                     v.payload.iter().all(|f| {
@@ -738,6 +740,8 @@ fn mock_pin_reason(
             .as_ref()
             .is_some_and(refinement_needs_pin_without_example)
             .then(|| format!("`{name}` has a `Matches`, `IsoDate` or `Cron` refinement")),
+        // #3806: a refined collection has no fabricated value yet (slice 2 gives it one).
+        TypeBody::RefinedCollection { .. } => Some(format!("`{name}` is a refined collection")),
         TypeBody::Opaque { .. } => None,
         TypeBody::Sum(s) => s
             .variants

@@ -396,6 +396,13 @@ pub enum TypeShape {
         refinement: Option<Refinement>,
         opaque: bool,
     },
+    /// #3806: `type X = List[T] where MaxLength(n)`: a named collection whose base is a `List`,
+    /// `Map` or `Set` (`shape`, the resolved collection type) and whose `refinement` bounds its
+    /// count. Behind the slice 1 gate until the codec and the contract carry it.
+    RefinedCollection {
+        shape: TyId,
+        refinement: Option<Refinement>,
+    },
 }
 
 /// An agent `store` field's storage shape (`design/bynk-greenfield-compiler.md`

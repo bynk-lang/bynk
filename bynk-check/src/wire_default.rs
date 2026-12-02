@@ -174,6 +174,10 @@ fn wire_in(
                         id.name
                     ))),
                 },
+                // #3806: a default for a refined collection is a later slice's.
+                TypeBody::RefinedCollection { .. } => Err(DefaultReason::from(
+                    "a default of a refined collection type is not supported yet".to_string(),
+                )),
                 TypeBody::Sum(s) => lower_sum_default(&id.name, &body_variants(s), init, types, cx),
                 TypeBody::Record(r) => lower_record_default(&body_fields(r), init, types, cx),
             }
@@ -652,6 +656,10 @@ fn value_in(
                         id.name
                     ))),
                 },
+                // #3806: see `wire_in`.
+                TypeBody::RefinedCollection { .. } => Err(DefaultReason::from(
+                    "a default of a refined collection type is not supported yet".to_string(),
+                )),
                 TypeBody::Sum(s) => value_sum(&id.name, &body_variants(s), init, types, cx),
                 TypeBody::Record(r) => value_record(&body_fields(r), init, types, cx),
             }

@@ -66,6 +66,9 @@ pub(crate) fn emit_type_in(
         stmts.push(bynk_ts::TsStmt::doc_comment(doc, None));
     }
     let mut shape_stmts = match shape {
+        TypeShape::RefinedCollection { .. } => {
+            crate::emitter::refined_collection_not_emitted("the type emitter")
+        }
         // `Opaque` and `Refined` lower almost identically: a branded base type
         // alias plus an `of` constructor object. The one difference (ADR 0182)
         // is `unsafe`: opaque exposes it (its defining commons needs a

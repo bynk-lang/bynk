@@ -65,7 +65,9 @@ fn walk_item(item: &CommonsItem, out: &mut Vec<(Span, bool)>) {
             match &t.body {
                 TypeBody::Record(r) => out.push((r.span, true)),
                 TypeBody::Sum(s) => out.push((s.span, true)),
-                TypeBody::Opaque { .. } | TypeBody::Refined { .. } => {}
+                TypeBody::Opaque { .. }
+                | TypeBody::Refined { .. }
+                | TypeBody::RefinedCollection { .. } => {}
             }
         }
         CommonsItem::Fn(f) => {

@@ -23,7 +23,10 @@ fn refined_default(decl: &TypeDecl) -> Option<bynk_ts::TsExpr> {
         TypeBody::Refined {
             base, refinement, ..
         } => refinement_default(*base, refinement.as_ref()),
-        TypeBody::Record(..) | TypeBody::Sum(..) | TypeBody::Opaque { .. } => None,
+        TypeBody::Record(..)
+        | TypeBody::Sum(..)
+        | TypeBody::Opaque { .. }
+        | TypeBody::RefinedCollection { .. } => None,
     }
 }
 
@@ -343,6 +346,9 @@ fn mock_value_of(
         Ty::Named { name, .. } => {
             let decl = cx.commons().types.get(name.as_str())?;
             match &decl.body {
+                TypeBody::RefinedCollection { .. } => {
+                    crate::emitter::refined_collection_not_emitted("a `Val`")
+                }
                 TypeBody::Refined { .. } => {
                     let d = refined_default(decl).unwrap_or_else(|| num_lit("0".to_string()));
                     unchecked_construct_test_node(name, d, false)

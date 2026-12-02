@@ -24,8 +24,8 @@
   [ADR 0182](../decisions/0182-refined-no-user-unsafe.md) (`.of` is the only
   runtime constructor),
   [ADR 0168](../decisions/0168-refined-types-inherit-base-kernel-methods.md)
-  (refined types inherit the base's read-only kernel). Two ADRs land up front
-  (§12).
+  (refined types inherit the base's read-only kernel). Two ADRs landed up front
+  (§12): `collection-length-predicates` and `collection-bounds-on-the-wire`.
 
 ## 1. The theme
 
@@ -567,48 +567,107 @@ and citing this doc. Acceptance criteria are what the slice's PR must show.
 
 ### Slice 0 — the ADRs
 
-Two ADRs, landed before any code (§12). Acceptance: both merged; this doc's §4,
-§5 and §9.3 cite them.
+Done (#4854). Two ADRs, landed before any code (§12): `collection-length-predicates` (§4, §5,
+§9.3) and `collection-bounds-on-the-wire` (§6, §8). The stamp numbers an ADR when it merges, so this
+doc names them by slug until the numbers are on `main`.
 
-### Slice 1 — the surface in the checker
+### Slice 1 — the surface and the gate
 
-- `TypeBody::RefinedCollection` (D2), the parser, the formatter, the
-  tree-sitter grammar and its conformance test, the checker's predicate table,
-  consistency rules, and `field_base_type` for a collection.
-- `bynk.types.collection_type_needs_refinement` (D3) and the explain entries.
-- The audit of every wildcard `match` on `TypeBody`, recorded in the PR.
-- `.of`, the brand, the inherited kernel and `is` narrowing, at the type
-  level (types and diagnostics; no codec yet).
-- **A gate.** Until slices 2, 3 and 4 have all landed, the checker refuses a
-  collection refinement in every position with a temporary diagnostic
-  (`bynk.types.collection_refinement_unavailable`, "length refinements on
-  collections are not available yet"). The syntax parses, the formatter and the
-  grammar know it, and the type-level tests run behind an internal switch, but
-  no released compiler lets an author write a bound whose enforcement, contract
-  entry, compatibility class and state schema are not all in place. Without the
-  gate, slice 2 alone would let a bound reject requests and stored values while
-  the contract, its hash, the compatibility check and the state schema version
-  all said nothing had changed (§8.3, §9.4).
+The slice splits the track's first plan (agreed with the coordinator while building it): the
+**surface** and the **gate** are slice 1, and the type-level semantics that need the emitter move to
+the start of slice 2.
 
-Acceptance: with the gate off (the internal switch), `type Lines = List[Line] where MaxLength(3)` and the field forms
-check; `List[Int] where Positive`, a negative length, an empty refinement and
-a `where` through an `Option` each produce the named diagnostic; every
-existing fixture is unchanged; and with the gate on (the released default) every
-collection refinement is `bynk.types.collection_refinement_unavailable`.
+- `TypeBody::RefinedCollection` (D2), the parser (`type Lines = List[Line] where …`, read with the
+  ordinary type parser, so a nested element parses as it does anywhere), the formatter, and the
+  checker's rules for a `List`, `Map` or `Set`: only the four length predicates apply
+  (`bynk.types.predicate_base_mismatch` otherwise), a negative argument and an empty range are
+  refused through the same interval the string rules use, a bound may be a constant (#3951), a
+  refinement on a collection takes no annotation, a collection type cannot be generic, and its
+  element types must resolve.
+- `field_base_type`'s sibling for a collection field, so `lines: List[Line] where MaxLength(3)` and
+  `lines: Lines where MinLength(1)` check. A `where` through an `Option` stays
+  `bynk.types.field_refinement_not_base`, and `Bytes` stays `bynk.types.predicate_base_mismatch`
+  until slice 5.
+- `bynk.types.collection_type_needs_refinement` (D3) and the explain entries for it and for the gate.
+- `bynk.event.unbounded_payload` requires an upper bound (§12, ADR `collection-bounds-on-the-wire`
+  item 5), done here because the named-collection arm needed it; slice 3 has nothing left for it.
+- The audit of every `match` on `TypeBody`, in §11.1.
+- **A gate.** Until slices 2, 3 and 4 have all landed, the checker refuses a collection refinement
+  in every position with `bynk.types.collection_refinement_unavailable` ("length refinements on
+  collections are not available yet"). The syntax parses and formats, but no released compiler lets an
+  author write a bound whose enforcement, contract entry, compatibility class and state schema are not
+  all in place. Without the gate, slice 2 alone would let a bound reject requests and stored values
+  while the contract, its hash, the compatibility check and the state schema version all said nothing
+  had changed (§8.3, §9.4).
+- **The internal switch.** The gate is a field of the checker's stability policy,
+  `collection_refinements`, `false` in every policy a project or the editor builds. Only a function that
+  exists in the checker's own test build, `with_collection_refinements`, sets it, through
+  `testkit::analyse_with`. No manifest key (`[unstable] allow` included), no flag and no editor setting
+  reaches it, and a unit test and a CLI test over the real binary say so. The slice that lifts the gate
+  deletes the field.
 
-### Slice 2 — runtime: `.of`, codecs, the boundary
+What the first plan had in slice 1 and this slice leaves out:
 
+- **To slice 2:** `.of`, the brand, the inherited kernel and `is` narrowing, at the type level (a
+  `NamedKind::RefinedCollection` that today is a nominal type with no base to widen to).
+- **To the PR that lifts the gate:** the tree-sitter grammar (`grammar.js` and the regenerated parser)
+  and its conformance case. Regenerating the parser needs the `tree-sitter` CLI, which the environment
+  this slice was built in could not fetch. Until then the editor's grammar reads a collection base as a
+  syntax error where the compiler reads it as the gated refusal; both are red, and no program can use
+  the form before the gate lifts.
+
+Acceptance, as built: with the internal switch on, `type Lines = List[Line] where MaxLength(3)` and the
+field forms check; `List[Int] where Positive`, a negative length, an empty refinement, a generic
+collection type, an unresolved element and a `where` through an `Option` each produce the named
+diagnostic; a constant bound resolves; a collection that names itself terminates; with the gate on (the
+shipped default) every collection refinement is `bynk.types.collection_refinement_unavailable` and
+nothing else; no manifest key or flag turns the gate off; every existing fixture is unchanged.
+
+#### 11.1 The audit of `match`es on `TypeBody`
+
+Slice 1 adds a variant, so every `match` on `TypeBody` or `NamedKind` was visited. Each is one of:
+
+- **Handled:** the collection is walked as a field type (reachability, recursion, names, renaming,
+  ordering, keying, equality) or reported as the refined type it is.
+- **Neutral:** a rule about scalars, columns or members, where a collection has nothing to say.
+- **Deferred, failing closed:** the site would drop the bound or has no wire form yet, so it refuses
+  or panics with a named message rather than carry on without the bound.
+
+The deferred sites are the checklist the gate-lifting PR closes:
+
+| Site | Today | Closed in |
+|---|---|---|
+| `wire::wire_type` | `None`: a refined collection has no wire form | slice 2 |
+| `wire_default` (two arms) | a default of a refined collection type is refused | slice 2 |
+| `emitter`: types, codecs, comparison, typed and HTTP client, `Val`, property and collection generators (`refined_collection_not_emitted`) | panics with `bynk internal error (#3806)` | slice 2 (codecs, types, client, comparison), slice 3 (generators, `Val`) |
+| `checker`: `can_mock_bare`, the `Val` pin reason, `prop_binding_generable`, the zero value | a refined collection has no bare value or generator | slices 2 and 3 |
+| `NamedKind::RefinedCollection` (`scalar_base`, kernel methods, ordering, equality) | a nominal type with no base to widen to | slice 2 |
+| `contract_compat::shape` | carries the collection and its predicates; the compatibility class of a changed bound is not tested | slice 3 |
+| `bynk-model` (`entry`, `lower`) | shown as the named type; the IR carries the shape | slice 3 |
+| `contract::paths_in` (stored schema) | the collection's bound is the node's inline refinement; `bynk.agent.refinement_changed` is not yet extended | slice 4 |
+| tree-sitter grammar | not updated | the gate-lifting PR |
+
+Handled and neutral sites are not listed: the compiler's exhaustive matches found each, and none is
+reachable with a bound behind the gate.
+
+### Slice 2 — runtime: the type, `.of`, codecs, the boundary
+
+- **First, the type-level work slice 1 left:** `.of`, the brand, the inherited kernel and `is`
+  narrowing for a refined collection, and the `NamedKind::RefinedCollection` semantics that go with
+  them (`scalar_base`, kernel methods, ordering and equality), replacing the nominal placeholder.
 - `.of`, `is`, the named-collection codec, the inline field check, and the
-  count-before-elements order (§6.1) for `List`, `Set` and `Map`.
+  count-before-elements order (§6.1) for `List`, `Set` and `Map`; `wire::wire_type` and
+  `wire_default` for a refined collection; the emitter's types, codecs, comparison and client, in place of
+  the panics.
 - Behaviour fixtures for lists and maps; a workerd system test that posts an
   over-bound body and reads the `400` body in §6.3.
 
-Acceptance (with slice 1's gate switched off): the issue's Done-when holds for `List`: a `List[T] where
+Acceptance (with slice 1's internal switch on): the issue's Done-when holds for `List`: a `List[T] where
 MaxLength(n)` field rejects an oversized body with `400 RefinementViolation`
 and the rule in §6.3, `.of` returns `Err` past the bound, `Json.decode`
 refuses it, and an element's own violation still reports its element path.
 A test pins that an over-bound payload with an invalid element reports the
-count, not the element (§6.1).
+count, not the element (§6.1). The deferred rows of §11.1 marked slice 2 are closed.
 
 ### Slice 3 — the contract surfaces
 
@@ -616,18 +675,14 @@ count, not the element (§6.1).
   Schema, OpenAPI and AI schema writers, the property and `Mock` generators
   (a generated collection respects its bound), and `bynk/refinedTypeModel`'s
   "not offered" answer.
-- `unbounded_payload` requires an *upper* bound: a collection is bounded only
-  by a `MaxLength` or `Length`, found through the `Domain::Length` interval
-  (an interval with a finite upper end), not by any refinement. The current
-  `refinement.is_some()` test is replaced, and its doc comment with it.
+- `unbounded_payload` already requires an *upper* bound (done in slice 1): a collection is
+  bounded only by a `MaxLength` or `Length`, not by any refinement.
 
 Acceptance: every existing contract hash and OpenAPI golden is byte-identical;
 a bounded collection's OpenAPI carries `minItems`, `maxItems` (and the Map and
 Set forms of §8.2); a request bound added in a compatibility fixture is
 breaking and a response bound is compatible; `bynk/wireContract` reports the
-bound; and a fixture shows that `List[Line] where NonEmpty` (a lower bound
-alone) still draws `bynk.event.unbounded_payload` while `where MaxLength(100)`
-does not.
+bound.
 
 ### Slice 4 — stored state and agents
 

@@ -327,7 +327,7 @@ pub(super) fn emit_context_rebrands(
 fn refined_or_opaque_base(decl: &TypeDecl) -> Option<BaseType> {
     match &decl.body {
         TypeBody::Refined { base, .. } | TypeBody::Opaque { base, .. } => Some(*base),
-        TypeBody::Record(_) | TypeBody::Sum(_) => None,
+        TypeBody::Record(_) | TypeBody::Sum(_) | TypeBody::RefinedCollection { .. } => None,
     }
 }
 

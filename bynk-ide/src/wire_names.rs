@@ -95,7 +95,9 @@ fn annotations(source: &str) -> Vec<Found> {
                             }
                         }
                     }
-                    TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
+                    TypeBody::Refined { .. }
+                    | TypeBody::RefinedCollection { .. }
+                    | TypeBody::Opaque { .. } => {}
                 }
             }
             CommonsItem::Event(e) => {

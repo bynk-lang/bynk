@@ -263,6 +263,9 @@ fn elem_shrink_ts(
             ),
         ),
         checker::Ty::Named { name, .. } => match types.get(name).map(|d| &d.body) {
+            Some(TypeBody::RefinedCollection { .. }) => {
+                crate::emitter::refined_collection_not_emitted("the collection generators")
+            }
             Some(TypeBody::Refined {
                 base, refinement, ..
             })

@@ -835,6 +835,7 @@ pub(crate) fn walk_decl(
             .iter()
             .flat_map(|v| v.payload.iter().map(|f| &f.type_ref))
             .collect(),
+        TypeBody::RefinedCollection { shape, .. } => vec![shape],
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => Vec::new(),
     };
     fields

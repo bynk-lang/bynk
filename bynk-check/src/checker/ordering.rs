@@ -66,7 +66,11 @@ pub(crate) fn not_orderable(ty: TyId, ctx: &Ctx) -> Option<NotOrd> {
                         });
                     }
                 }
-                NamedKind::Record | NamedKind::Sum | NamedKind::Opaque(_) => {
+                // #3806: a refined collection orders only if it derives `Ord`, as a record does.
+                NamedKind::Record
+                | NamedKind::Sum
+                | NamedKind::Opaque(_)
+                | NamedKind::RefinedCollection => {
                     let decl = ctx.input.types.get(name);
                     if !decl.is_some_and(|d| has_ord(&d.derives)) {
                         return Some(NotOrd {
@@ -329,6 +333,14 @@ pub(crate) fn check_derives(
                     base.name().to_string(),
                     *base_span,
                 );
+            }
+        }
+        // #3806: a named collection is orderable exactly when the collection it names is.
+        TypeBody::RefinedCollection {
+            shape, shape_span, ..
+        } => {
+            if let Some(part) = typeref_not_ord(shape, &params, types) {
+                fail("its representation".to_string(), part, *shape_span);
             }
         }
         // A refined type is `Ord` over an orderable base without declaring it.

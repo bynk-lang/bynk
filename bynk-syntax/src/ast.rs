@@ -3432,6 +3432,19 @@ pub enum TypeBody {
     Record(RecordBody),
     /// Sum type: pipe-form variants or `enum { ... }` shorthand.
     Sum(SumBody),
+    /// A collection base (#3806, the collection length refinements track):
+    /// `type Lines = List[Line] where MaxLength(100)`. `shape` is the `List`,
+    /// `Map` or `Set` written on the right-hand side. The refinement is optional
+    /// in the tree so that `type Lines = List[Line]` parses and the checker
+    /// reports `bynk.types.collection_type_needs_refinement`: a collection type
+    /// carries a predicate in v1 (ADR `collection-length-predicates`, D3).
+    /// Behind the gate `bynk.types.collection_refinement_unavailable` until the
+    /// enforcement, contract and state slices have landed.
+    RefinedCollection {
+        shape: TypeRef,
+        shape_span: Span,
+        refinement: Option<Refinement>,
+    },
     /// Opaque base type: `opaque BaseType (where refinement)?` (v0.3 §3.4).
     /// Identity is nominal; the base type is hidden outside the defining commons.
     Opaque {
@@ -4621,6 +4634,8 @@ pub fn stream_path(
                     })
                 })
                 .collect(),
+            // #3806: the collection written on the right-hand side is walked like a field.
+            TypeBody::RefinedCollection { shape, .. } => vec![(name.to_string(), shape)],
             TypeBody::Refined { .. } | TypeBody::Opaque { .. } => Vec::new(),
         };
         fields.into_iter().find_map(|(at, t)| {
@@ -4727,6 +4742,7 @@ fn body_heads(decl: &TypeDecl, out: &mut Vec<String>) {
                 }
             }
         }
+        TypeBody::RefinedCollection { shape, .. } => heads(shape, out),
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
     }
 }
@@ -4886,6 +4902,8 @@ pub fn recursive_generic_path(
                     })
                 })
                 .collect(),
+            // #3806: the collection written on the right-hand side is walked like a field.
+            TypeBody::RefinedCollection { shape, .. } => vec![(name.to_string(), shape)],
             TypeBody::Refined { .. } | TypeBody::Opaque { .. } => Vec::new(),
         };
         fields.into_iter().find_map(|(at, t)| {
@@ -4968,6 +4986,7 @@ pub fn polymorphic_recursion_edges(
                 }
             }
         }
+        TypeBody::RefinedCollection { shape, .. } => apps(shape, &mut found),
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
     }
     found

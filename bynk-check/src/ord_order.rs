@@ -65,6 +65,7 @@ pub fn signature(decl: &TypeDecl) -> Option<OrderEntry> {
                 })
                 .collect(),
         }),
+        TypeBody::RefinedCollection { .. } => None,
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => None,
     }
 }
@@ -203,6 +204,7 @@ fn member_spans(decl: &TypeDecl) -> Vec<Span> {
     match &decl.body {
         TypeBody::Record(r) => r.fields.iter().map(|f| f.span).collect(),
         TypeBody::Sum(s) => s.variants.iter().map(|v| v.span).collect(),
+        TypeBody::RefinedCollection { .. } => Vec::new(),
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => Vec::new(),
     }
 }

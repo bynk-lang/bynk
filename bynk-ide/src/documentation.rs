@@ -495,7 +495,8 @@ fn push_member_docs(out: &mut Vec<DocEntry>, t: &TypeDecl) {
                 }
             }
         }
-        TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
+        TypeBody::Refined { .. } | TypeBody::RefinedCollection { .. } | TypeBody::Opaque { .. } => {
+        }
     }
 }
 

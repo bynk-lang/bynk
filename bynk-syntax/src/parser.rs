@@ -5128,3 +5128,107 @@ mod qualified_uses_4045 {
         assert!(c.uses.is_empty());
     }
 }
+
+/// #3806: a collection base in a `type` declaration, the parse side of the collection length
+/// refinements (the checker refuses the form until they are enabled).
+#[cfg(test)]
+mod collection_type_decl {
+    use super::*;
+    use crate::lexer::tokenize;
+
+    fn types(src: &str) -> Vec<TypeDecl> {
+        let toks = tokenize(src).unwrap();
+        let commons = parse(&toks, src).unwrap_or_else(|e| panic!("{src}\n{e:?}"));
+        commons
+            .items
+            .into_iter()
+            .filter_map(|i| match i {
+                CommonsItem::Type(t) => Some(t),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn first_body(src: &str) -> TypeBody {
+        types(src).remove(0).body
+    }
+
+    #[test]
+    fn a_list_map_or_set_base_parses_with_its_refinement() {
+        for (src, expect) in [
+            (
+                "commons m\ntype Lines = List[Line] where MaxLength(100)\n",
+                "List",
+            ),
+            (
+                "commons m\ntype Attrs = Map[String, Int] where NonEmpty\n",
+                "Map",
+            ),
+            (
+                "commons m\ntype Tags = Set[String] where Length(3)\n",
+                "Set",
+            ),
+            (
+                "commons m\ntype Grid = List[List[Int]] where MinLength(1) && MaxLength(4)\n",
+                "List",
+            ),
+        ] {
+            match first_body(src) {
+                TypeBody::RefinedCollection {
+                    shape, refinement, ..
+                } => {
+                    let shown = crate::print::type_ref_to_string(&shape);
+                    assert!(shown.starts_with(expect), "{src}: {shown}");
+                    assert!(
+                        refinement.is_some_and(|r| !r.predicates.is_empty()),
+                        "{src}"
+                    );
+                }
+                other => panic!("{src}: expected a RefinedCollection, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_collection_base_with_no_where_parses_with_no_refinement() {
+        // It parses, so the checker can say a predicate is required (`collection_type_needs_refinement`).
+        match first_body("commons m\ntype Lines = List[Line]\n") {
+            TypeBody::RefinedCollection { refinement, .. } => assert!(refinement.is_none()),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_collection_base_does_not_change_what_follows() {
+        // The next declaration is read as its own, and a `derives` clause still attaches.
+        let decls = types(
+            "commons m\ntype A = List[Int] where MaxLength(2)\ntype B = Int where Positive\ntype C = { xs: List[Int] }\n",
+        );
+        assert_eq!(decls.len(), 3);
+        assert!(matches!(decls[0].body, TypeBody::RefinedCollection { .. }));
+        assert!(matches!(decls[1].body, TypeBody::Refined { .. }));
+        assert!(matches!(decls[2].body, TypeBody::Record(_)));
+    }
+
+    #[test]
+    fn only_a_list_map_or_set_head_is_a_collection_base() {
+        let bad = |src: &str| {
+            let toks = tokenize(src).unwrap();
+            parse(&toks, src).expect_err(src)
+        };
+        // A bare `List` (no `[`) and any other name keep the existing error.
+        for src in [
+            "commons m\ntype L = List where MaxLength(2)\n",
+            "commons m\ntype L = Option[Int] where NonEmpty\n",
+            "commons m\ntype L = Foo[Int] where NonEmpty\n",
+            "commons m\ntype L = Foo\n",
+        ] {
+            assert!(
+                bad(src)
+                    .iter()
+                    .any(|e| e.category == "bynk.parse.expected_base_type"),
+                "{src}"
+            );
+        }
+    }
+}

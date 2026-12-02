@@ -135,7 +135,7 @@ fn lower_consumed_refine(
         TypeBody::Opaque {
             base, refinement, ..
         } => (*base, refinement.as_ref(), true),
-        TypeBody::Record(_) | TypeBody::Sum(_) => return None,
+        TypeBody::Record(_) | TypeBody::Sum(_) | TypeBody::RefinedCollection { .. } => return None,
     };
     // The guards report the type as its owner declares it, so a violation reads
     // the same on every target; the brand cast keeps this module's own name.

@@ -738,7 +738,10 @@ fn reaches_brand(
         };
         let mut inner = HashSet::new();
         match &decl.body {
-            TypeBody::Refined { .. } | TypeBody::Opaque { .. } => return true,
+            // #3806: a refined collection is a refined type: a value of it is validated.
+            TypeBody::Refined { .. }
+            | TypeBody::RefinedCollection { .. }
+            | TypeBody::Opaque { .. } => return true,
             TypeBody::Record(r) => {
                 for f in &r.fields {
                     type_ref_names(&f.type_ref, &mut inner);

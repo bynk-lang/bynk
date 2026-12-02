@@ -5,13 +5,186 @@
 
 use super::*;
 
+/// #3806: the collections a length predicate can bound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CollectionKind {
+    List,
+    Map,
+    Set,
+}
+
+impl CollectionKind {
+    fn name(self) -> &'static str {
+        match self {
+            CollectionKind::List => "List",
+            CollectionKind::Map => "Map",
+            CollectionKind::Set => "Set",
+        }
+    }
+}
+
+/// #3806: the collection `r` is, if it is a `List`, `Map` or `Set`.
+fn collection_kind(r: &TypeRef) -> Option<CollectionKind> {
+    match r {
+        TypeRef::List(..) => Some(CollectionKind::List),
+        TypeRef::Map(..) => Some(CollectionKind::Map),
+        TypeRef::Set(..) => Some(CollectionKind::Set),
+        _ => None,
+    }
+}
+
+/// #3806: the collection a record field of type `r` holds: a written `List`, `Map` or `Set`, or a
+/// named type that is a refined collection. A collection under an `Option` is not one.
+fn field_collection_kind(
+    r: &TypeRef,
+    types: &HashMap<String, Arc<TypeDecl>>,
+) -> Option<CollectionKind> {
+    match r {
+        TypeRef::Named(id) => match types.get(&id.name).map(|t| &t.body) {
+            Some(TypeBody::RefinedCollection { shape, .. }) => collection_kind(shape),
+            _ => None,
+        },
+        other => collection_kind(other),
+    }
+}
+
+/// #3806: the refusal every collection refinement draws until the enforcement, the contract and
+/// the stored-state slices have all landed (the track's slice 1 gate). The syntax is understood;
+/// writing a bound is not yet allowed, so no program carries one that nothing enforces.
+fn collection_refinement_unavailable(span: Span) -> CompileError {
+    CompileError::new(
+        "bynk.types.collection_refinement_unavailable",
+        span,
+        "length refinements on collections are not available yet",
+    )
+    .with_note(
+        "a bound on a `List`, `Map` or `Set` is recognised, but enforcing it at the boundary,          reporting it in the wire contract and versioning it in stored state land together (#3806);          until then it is refused so that no bound is written that nothing enforces",
+    )
+}
+
+/// #3806: check a refinement on a collection of `kind`: only the length predicates apply, with the
+/// string rules for a negative argument and an empty range. `refinement` is the whole `where`
+/// clause. Called only once the collection refinements are enabled.
+fn check_collection_refinement(
+    kind: CollectionKind,
+    base_span: Span,
+    refinement: &Refinement,
+    errors: &mut Vec<CompileError>,
+) {
+    for ann in &refinement.annotations {
+        errors.push(
+            CompileError::new(
+                "bynk.types.unknown_annotation",
+                ann.name.span,
+                format!("unknown annotation `@{}` after a refinement", ann.name.name),
+            )
+            .with_note("a refinement on a collection takes no annotation"),
+        );
+    }
+    for pred in &refinement.predicates {
+        // A bound written as a constant that did not resolve is reported here, as for a string.
+        if pred.pending.is_some() {
+            errors.extend(crate::refinement_consts::pending_errors(
+                pred,
+                BaseType::String,
+            ));
+            continue;
+        }
+        if !matches!(
+            pred.kind,
+            PredKind::MinLength(_)
+                | PredKind::MaxLength(_)
+                | PredKind::Length(_)
+                | PredKind::NonEmpty
+        ) {
+            errors.push(
+                CompileError::new(
+                    "bynk.types.predicate_base_mismatch",
+                    pred.span,
+                    format!(
+                        "predicate `{}` cannot be applied to base type `{}`",
+                        pred.kind.name(),
+                        kind.name()
+                    ),
+                )
+                .with_label(
+                    base_span,
+                    format!("base type `{}` declared here", kind.name()),
+                )
+                .with_note(
+                    "only `NonEmpty`, `MinLength`, `MaxLength` and `Length` apply to a `List`, `Map` or `Set`",
+                ),
+            );
+            continue;
+        }
+        if let PredKind::MinLength(n) | PredKind::MaxLength(n) | PredKind::Length(n) = &pred.kind
+            && *n < 0
+        {
+            errors.push(CompileError::new(
+                "bynk.types.negative_length",
+                pred.span,
+                format!("length argument must be non-negative, got {n}"),
+            ));
+        }
+    }
+    // `NonEmpty` is `MinLength(1)` and the rest are counts, so the string rule for a range no
+    // length can satisfy is the collection's too.
+    if refinement.predicates.iter().all(|p| {
+        p.pending.is_none()
+            && matches!(
+                p.kind,
+                PredKind::MinLength(_)
+                    | PredKind::MaxLength(_)
+                    | PredKind::Length(_)
+                    | PredKind::NonEmpty
+            )
+    }) {
+        check_string_refinement_consistency(refinement, errors);
+    }
+}
+
 pub(crate) fn check_type_decl(
     t: &TypeDecl,
     types: &HashMap<String, Arc<TypeDecl>>,
     tys: &Types,
     errors: &mut Vec<CompileError>,
+    // #3806: whether a length refinement on a collection is accepted (the slice 1 gate).
+    collections_enabled: bool,
 ) {
     match &t.body {
+        TypeBody::RefinedCollection {
+            shape,
+            shape_span,
+            refinement,
+        } => {
+            let has_predicate = refinement
+                .as_ref()
+                .is_some_and(|r| !r.predicates.is_empty());
+            if !has_predicate {
+                // A collection type carries a predicate in v1 (D3): without one it would be the
+                // first nominal `List`, which is not decided.
+                errors.push(
+                    CompileError::new(
+                        "bynk.types.collection_type_needs_refinement",
+                        *shape_span,
+                        format!("type `{}` names a collection with no predicate", t.name.name),
+                    )
+                    .with_note(
+                        "a type declared over a `List`, `Map` or `Set` must carry a length predicate, \
+                         such as `where MaxLength(100)`; to use the collection as it is, write it \
+                         where it is used",
+                    ),
+                );
+            } else if let Some(r) = refinement
+                && let Some(kind) = collection_kind(shape)
+            {
+                if collections_enabled {
+                    check_collection_refinement(kind, *shape_span, r, errors);
+                } else {
+                    errors.push(collection_refinement_unavailable(r.span));
+                }
+            }
+        }
         TypeBody::Refined {
             base,
             base_span,
@@ -31,7 +204,16 @@ pub(crate) fn check_type_decl(
             for f in &r.fields {
                 if let Some(ref_r) = &f.refinement {
                     // Inline refinements on fields must apply to the field's base type.
-                    if let Some(b) = field_base_type(&f.type_ref, types) {
+                    if field_base_type(&f.type_ref, types).is_none()
+                        && let Some(kind) = field_collection_kind(&f.type_ref, types)
+                    {
+                        // #3806: a refinement on a collection field.
+                        if collections_enabled {
+                            check_collection_refinement(kind, f.type_ref.span(), ref_r, errors);
+                        } else {
+                            errors.push(collection_refinement_unavailable(ref_r.span));
+                        }
+                    } else if let Some(b) = field_base_type(&f.type_ref, types) {
                         check_refinement(b, f.type_ref.span(), Some(ref_r), errors);
                         // #2686: an example is the field's own value only where
                         // the field is a base type; a named type's example is
@@ -1166,6 +1348,8 @@ fn zero_value_inner(
                         None
                     }
                 }
+                // #3806: a refined collection has no zero value yet (slice 2 gives it one).
+                TypeBody::RefinedCollection { .. } => None,
                 TypeBody::Record(rec) => {
                     // A record cycle (`A = { b: B }`, `B = { a: A }`) has no
                     // finite zero value; without this guard the recursion is
@@ -1992,5 +2176,228 @@ mod locale_tag_tests {
         ] {
             assert!(!locale_tag_accepts(tag), "expected `{tag}` to be rejected");
         }
+    }
+}
+
+/// #3806 (the collection length refinements track, slice 1): the surface of a length refinement on
+/// a `List`, `Map` or `Set`, behind the gate that refuses it until the enforcement, the contract
+/// and the stored-state slices have all landed.
+#[cfg(test)]
+mod collection_refinement_tests {
+    use crate::stability::StabilityPolicy;
+    use crate::testkit::{analyse, analyse_with};
+
+    const GATE: &str = "bynk.types.collection_refinement_unavailable";
+
+    fn source(body: &str) -> String {
+        format!(
+            "context t.c\n\ntype Line = {{ sku: String }}\n\nconst MaxLines: Int = 3\n\n{body}\n"
+        )
+    }
+
+    /// The categories `body` draws as the compiler ships: the gate is on.
+    fn shipped(body: &str) -> Vec<&'static str> {
+        analyse(&[("t/c.bynk", &source(body))]).categories()
+    }
+
+    /// The categories `body` draws with the internal switch on, as the type-level tests see it.
+    fn open(body: &str) -> Vec<&'static str> {
+        let policy = StabilityPolicy::permissive().with_collection_refinements();
+        analyse_with(&[("t/c.bynk", &source(body))], Some(policy)).categories()
+    }
+
+    fn assert_clean_open(body: &str) {
+        let policy = StabilityPolicy::permissive().with_collection_refinements();
+        analyse_with(&[("t/c.bynk", &source(body))], Some(policy)).assert_clean();
+    }
+
+    #[test]
+    fn with_the_gate_on_every_collection_refinement_is_unavailable() {
+        for body in [
+            "type Lines = List[Line] where MaxLength(3)",
+            "type Tags = Set[String] where MinLength(1)",
+            "type Attrs = Map[String, String] where Length(2)",
+            "type Order = { lines: List[Line] where MaxLength(3) }",
+            "type Order = { tags: Set[String] where NonEmpty }",
+            "type Order = { attrs: Map[String, String] where MaxLength(5) }",
+            "type Lines = List[Line] where MaxLength(3)\ntype Order = { lines: Lines where MinLength(1) }",
+        ] {
+            let found = shipped(body);
+            assert!(found.contains(&GATE), "{body}: {found:?}");
+            assert!(
+                !found.contains(&"bynk.types.field_refinement_not_base"),
+                "{body}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_gate_is_the_only_new_refusal_of_a_well_formed_collection_refinement() {
+        let found = shipped("type Lines = List[Line] where MaxLength(3)");
+        assert_eq!(found, [GATE], "{found:?}");
+    }
+
+    #[test]
+    fn a_where_through_an_option_is_still_not_a_base() {
+        let body = "type Order = { lines: Option[List[Line]] where MaxLength(3) }";
+        for found in [shipped(body), open(body)] {
+            assert!(
+                found.contains(&"bynk.types.field_refinement_not_base"),
+                "{found:?}"
+            );
+            assert!(!found.contains(&GATE), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn bytes_stays_a_predicate_base_mismatch() {
+        let body = "type Order = { blob: Bytes where MaxLength(3) }";
+        for found in [shipped(body), open(body)] {
+            assert!(
+                found.contains(&"bynk.types.predicate_base_mismatch"),
+                "{found:?}"
+            );
+            assert!(!found.contains(&GATE), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn a_collection_type_without_a_predicate_is_an_error_with_or_without_the_gate() {
+        for body in [
+            "type Lines = List[Line]",
+            "type Tags = Set[String]",
+            "type Attrs = Map[String, String]",
+        ] {
+            for found in [shipped(body), open(body)] {
+                assert!(
+                    found.contains(&"bynk.types.collection_type_needs_refinement"),
+                    "{body}: {found:?}"
+                );
+                assert!(!found.contains(&GATE), "{body}: {found:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn with_the_switch_on_the_forms_check() {
+        assert_clean_open("type Lines = List[Line] where MaxLength(3)");
+        assert_clean_open("type Lines = List[Line] where NonEmpty && MaxLength(100)");
+        assert_clean_open("type Tags = Set[String] where MinLength(1) && MaxLength(10)");
+        assert_clean_open("type Attrs = Map[String, String] where Length(2)");
+        assert_clean_open("type Grid = List[List[Int]] where MaxLength(4)");
+        assert_clean_open(
+            "type Order = { lines: List[Line] where MinLength(1) && MaxLength(100) }",
+        );
+        assert_clean_open("type Order = { tags: Set[String] where NonEmpty }");
+        assert_clean_open("type Order = { attrs: Map[String, Line] where MaxLength(5) }");
+        // A bound is a constant under ADR 0826's rule, as a string's is.
+        assert_clean_open("type Lines = List[Line] where MaxLength(MaxLines)");
+        assert_clean_open("type Order = { lines: List[Line] where MaxLength(MaxLines) }");
+        // A named collection, with a further inline bound on the field holding it.
+        assert_clean_open(
+            "type Lines = List[Line] where MaxLength(10)\ntype Order = { lines: Lines where MinLength(1) }",
+        );
+    }
+
+    #[test]
+    fn with_the_switch_on_only_the_length_predicates_apply() {
+        for body in [
+            "type L = List[Int] where Positive",
+            "type L = List[Int] where NonNegative",
+            "type L = List[String] where Matches(\"a\")",
+            "type L = List[Int] where InRange(0, 5)",
+            "type O = { xs: List[Int] where Positive }",
+        ] {
+            let found = open(body);
+            assert!(
+                found.contains(&"bynk.types.predicate_base_mismatch"),
+                "{body}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn with_the_switch_on_a_negative_or_empty_range_is_refused() {
+        assert!(
+            open("type L = List[Int] where MaxLength(-1)").contains(&"bynk.types.negative_length")
+        );
+        assert!(
+            open("type L = Set[Int] where MinLength(-2)").contains(&"bynk.types.negative_length")
+        );
+        assert!(
+            open("type L = List[Int] where MinLength(5) && MaxLength(3)")
+                .contains(&"bynk.types.empty_refinement")
+        );
+        assert!(
+            open("type L = List[Int] where Length(2) && Length(3)")
+                .contains(&"bynk.types.empty_refinement")
+        );
+        assert!(
+            open("type O = { xs: Map[String, Int] where NonEmpty && MaxLength(0) }")
+                .contains(&"bynk.types.empty_refinement")
+        );
+    }
+
+    #[test]
+    fn with_the_switch_on_a_collection_refinement_takes_no_annotation() {
+        let found = open("type L = List[Int] where MaxLength(3) @example([1])");
+        assert!(
+            found.contains(&"bynk.types.unknown_annotation"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_collection_type_cannot_be_generic_and_its_elements_must_resolve() {
+        for found in [
+            shipped("type L[T] = List[T] where MaxLength(2)"),
+            open("type L[T] = List[T] where MaxLength(2)"),
+        ] {
+            assert!(
+                found.contains(&"bynk.generics.generic_non_record"),
+                "{found:?}"
+            );
+        }
+        for found in [
+            shipped("type L = List[Missing] where MaxLength(2)"),
+            open("type L = List[Missing] where MaxLength(2)"),
+        ] {
+            assert!(found.contains(&"bynk.resolve.unknown_type"), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn a_collection_type_that_names_itself_terminates() {
+        // A list may be empty, so it is not a direct containment cycle; the walks that follow a
+        // type's references must still stop.
+        let _ = shipped("type Tree = List[Tree] where MaxLength(2)");
+        let _ = open("type Tree = List[Tree] where MaxLength(2)");
+        let _ = open("type A = List[B] where MaxLength(2)\ntype B = Set[A] where MaxLength(2)");
+    }
+
+    #[test]
+    fn a_manifest_key_or_allow_entry_does_not_turn_the_gate_on() {
+        for manifest in [
+            "[project]\nname = \"t\"\n\n[unstable]\nallow = [\"collection_refinements\"]\n",
+            "[project]\nname = \"t\"\ncollection_refinements = true\n",
+            "[project]\nname = \"t\"\n\n[language]\ncollection_refinements = true\n",
+        ] {
+            let analysed = analyse(&[
+                ("bynk.toml", manifest),
+                (
+                    "t/c.bynk",
+                    &source("type Lines = List[Line] where MaxLength(3)"),
+                ),
+            ]);
+            assert!(analysed.categories().contains(&GATE), "{manifest}");
+        }
+    }
+
+    #[test]
+    fn no_policy_a_project_or_the_editor_builds_has_the_switch_on() {
+        let no_root = StabilityPolicy::for_project(None, &std::collections::HashMap::new());
+        assert!(!no_root.collection_refinements);
+        assert!(!StabilityPolicy::permissive().collection_refinements);
+        assert!(!StabilityPolicy::default().collection_refinements);
     }
 }

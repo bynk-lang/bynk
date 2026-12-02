@@ -314,6 +314,9 @@ fn emit_one(
         }
         // #1443 (Arc E slice 5): `emit_record` itself now builds real
         // `bynk_ts::TsDecl` nodes.
+        TypeBody::RefinedCollection { .. } => {
+            crate::emitter::refined_collection_not_emitted("the codec emitter")
+        }
         TypeBody::Record(_) => emit_record(name, decl, types, qual, codecs, ru),
         // #1445 (Arc E slice 6): `emit_sum` itself now builds real
         // `bynk_ts::TsDecl` nodes.

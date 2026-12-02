@@ -628,7 +628,9 @@ fn on_keyword_start(source: &str, h: &bynk_syntax::ast::Handler) -> usize {
 /// `platform_native` when the declaring unit is a platform adapter.
 fn symbol_modifiers(unit: &str, type_decl: Option<&TypeDecl>) -> crate::index::SymbolModifiers {
     let (refined, opaque) = match type_decl.map(|t| &t.body) {
-        Some(TypeBody::Refined { refinement, .. }) => (refinement.is_some(), false),
+        Some(
+            TypeBody::Refined { refinement, .. } | TypeBody::RefinedCollection { refinement, .. },
+        ) => (refinement.is_some(), false),
         Some(TypeBody::Opaque { refinement, .. }) => (refinement.is_some(), true),
         _ => (false, false),
     };
@@ -1493,8 +1495,14 @@ pub(crate) fn own_of_refusals<'a>(
         else {
             continue;
         };
-        let refined = type_of(&type_name.name)
-            .is_some_and(|d| matches!(d.body, TypeBody::Refined { .. } | TypeBody::Opaque { .. }));
+        let refined = type_of(&type_name.name).is_some_and(|d| {
+            matches!(
+                d.body,
+                TypeBody::Refined { .. }
+                    | TypeBody::RefinedCollection { .. }
+                    | TypeBody::Opaque { .. }
+            )
+        });
         if f.has_self || method_name.name != "of" || !refined {
             continue;
         }
@@ -3405,6 +3413,7 @@ fn rename_decl_refs(decl: &TypeDecl, subst: &HashMap<String, String>) -> TypeDec
                 rename_type_ref(&mut e.source_type, subst);
             }
         }
+        TypeBody::RefinedCollection { shape, .. } => rename_type_ref(shape, subst),
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
     }
     out

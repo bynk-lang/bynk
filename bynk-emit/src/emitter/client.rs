@@ -613,6 +613,9 @@ fn boundary_type(name: &str, decl: &TypeDecl) -> Vec<TsStmt> {
         .map(|p| p.name.name.clone())
         .collect();
     let d = match &decl.body {
+        TypeBody::RefinedCollection { .. } => {
+            crate::emitter::refined_collection_not_emitted("the typed client")
+        }
         TypeBody::Record(r) => TsDecl::Interface {
             name: name.to_string(),
             type_params: params,

@@ -6460,6 +6460,20 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
                   let repo = w.claims.get(\"repository\")            // ✓ keep the String",
     },
     Explain {
+        code: "bynk.types.collection_refinement_unavailable",
+        blurb: "A length predicate (`NonEmpty`, `MinLength`, `MaxLength`, `Length`) on a `List`, `Map` or `Set` is a coming feature: the compiler reads it, but it refuses it for now. Enforcing the bound at the boundary, reporting it in the wire contract and versioning it in stored state land together, and until they do a bound would be written that nothing enforces. Remove the `where`, or bound the count in the handler. A `String` is bounded as before.",
+        example: "type Lines = List[Line] where MaxLength(100)     // ✗ not available yet
+
+type Lines = List[Line]                          // (no bound yet)",
+    },
+    Explain {
+        code: "bynk.types.collection_type_needs_refinement",
+        blurb: "A `type` declared over a `List`, `Map` or `Set` carries a length predicate: `type Lines = List[Line] where MaxLength(100)`. Without one it would be a plain name for the collection, which Bynk does not have. Add the predicate, or write the collection where it is used, as `List[Line]`.",
+        example: "type Lines = List[Line]                           // ✗ no predicate
+
+type Lines = List[Line] where MaxLength(100)      // ✓",
+    },
+    Explain {
         code: "bynk.types.combinator_return_mismatch",
         blurb: "The function given to a combinator must return the shape the combinator \
                 chains on. `Option.andThen` wants an `Option` back and `Result.andThen` a \
@@ -12152,6 +12166,15 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.types.claims_at_boundary",
         "`TokenClaims` appears where a value is stored or sent: a field of a type, or a boundary such as a call, a message or an agent.",
+    ),
+    dg(
+        "bynk.types.collection_refinement_unavailable",
+        "A length refinement on a `List`, `Map` or `Set` is not available yet.",
+        &["refinement"],
+    ),
+    d(
+        "bynk.types.collection_type_needs_refinement",
+        "A `type` declared over a `List`, `Map` or `Set` carries no predicate.",
     ),
     dg(
         "bynk.types.combinator_return_mismatch",

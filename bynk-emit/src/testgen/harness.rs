@@ -886,7 +886,7 @@ pub(super) fn numeric_or_scalar_base(
         checker::Ty::Base(b) => Some(*b),
         checker::Ty::Named { name, .. } => match &types.get(name)?.body {
             TypeBody::Refined { base, .. } | TypeBody::Opaque { base, .. } => Some(*base),
-            TypeBody::Record(_) | TypeBody::Sum(_) => None,
+            TypeBody::Record(_) | TypeBody::Sum(_) | TypeBody::RefinedCollection { .. } => None,
         },
         checker::Ty::Error
         | checker::Ty::Never

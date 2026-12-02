@@ -515,7 +515,7 @@ fn equality_lowering(ty: TyId, tys: &Types) -> EqualityLowering {
             ..
         } => EqualityLowering::Host,
         Ty::Named {
-            kind: NamedKind::Record | NamedKind::Sum,
+            kind: NamedKind::Record | NamedKind::Sum | NamedKind::RefinedCollection,
             ..
         }
         | Ty::Option(_)

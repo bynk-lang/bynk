@@ -28,7 +28,10 @@ fn wire_names(decl: &TypeDecl) -> Vec<(String, String)> {
                 )
             })
             .collect(),
-        TypeBody::Refined { .. } | TypeBody::Record(_) | TypeBody::Opaque { .. } => Vec::new(),
+        TypeBody::Refined { .. }
+        | TypeBody::RefinedCollection { .. }
+        | TypeBody::Record(_)
+        | TypeBody::Opaque { .. } => Vec::new(),
     }
 }
 
