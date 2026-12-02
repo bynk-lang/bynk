@@ -1856,3 +1856,4 @@ claude-l11-wrangler-pin cdfc3ca8980afe54 0.884.4 adr:1195
 claude-l3-ev-4799 e0cfb74718182f04 0.884.5 adr:1196
 claude-l11-feature-pin d53bc370d6537dd0 0.884.6 adr:1197
 claude-l25-4809-fuzz-marker-collision 7eee0cfdfb76ed3a 0.884.7 adr:1198
+claude-l11-release-plan 7e4118307087d7a6 0.884.8 adr:1199

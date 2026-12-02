@@ -1,11 +1,6 @@
----
-level: patch
-changelog: Release workflow only: the release's test plan now finds the merge queue's CI run for the tagged commit and waits, up to 30 minutes, for a CI job that is still running or not yet created instead of counting it as a failure, so a release tagged soon after a merge re-uses the passing legs instead of running them all again
----
+# 1199 — The release test plan finds the queue run and waits for a running or not-yet-created job
 
-## ADR: the-release-plan-waits-for-running-ci-jobs
-title: The release test plan finds the queue run and waits for a running or not-yet-created job
-summary: `release-test-plan.sh` looks the merge-queue run up by SHA and event alone, and a job that has not finished, or is not yet in a run that is still going, is waited for at most 30 minutes, then treated as absent
+- **Status:** Accepted (v0.884.8)
 
 **Context.** `release.yml`'s `plan` job skips the test legs that `ci.yml` already passed on the tagged commit (#3391) and fails closed otherwise. For v0.884.5 it ran every leg, and the macOS leg then ran cold and timed out (the CI/CD audit, §4.3; #4807). Two causes in the script. The queue-run lookup used `branch=main`, but a queue run's head branch is `gh-readonly-queue/main/pr-N-...`, so the documented fallback from the push run to the queue run never matched (the stub tests served the queue run at the filtered URL, so they could not see it). And a job with a null conclusion (queued or running) was reported as `ran`, which ended the search at once: a release is tagged within minutes of the merge, while the push run is still going.
 
