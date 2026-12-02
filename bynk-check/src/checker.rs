@@ -4859,6 +4859,19 @@ pub(crate) fn unify(
                 true
             }
         },
+        // #3806: a refined collection binds a collection pattern through the collection it names, as
+        // `compatible` widens it (`count[T](xs: List[T])` called with a `Lines` binds `T` to the
+        // element). A name not yet resolved is nominal and binds nothing.
+        (
+            Ty::List(_) | Ty::Set(_) | Ty::Map(..),
+            Ty::Named {
+                name,
+                kind: NamedKind::RefinedCollection,
+                ..
+            },
+        ) => tys
+            .collection_base(name)
+            .is_none_or(|base| unify(pattern, base, subst, tys)),
         (Ty::Result(a1, b1), Ty::Result(a2, b2)) | (Ty::Map(a1, b1), Ty::Map(a2, b2)) => {
             unify(*a1, *a2, subst, tys) && unify(*b1, *b2, subst, tys)
         }

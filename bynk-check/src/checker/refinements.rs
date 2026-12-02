@@ -2475,6 +2475,20 @@ mod collection_refinement_tests {
     }
 
     #[test]
+    fn a_refined_collection_binds_a_generic_collection_parameter() {
+        // `unify` widens as `compatible` does, so `T` is bound from the collection it names.
+        let body = with_decls(
+            "fn count[T](xs: List[T]) -> Int {\n  xs.length()\n}\n\
+             fn countSet[T: Key](xs: Set[T]) -> Int {\n  xs.length()\n}\n\
+             fn countMap[V](m: Map[String, V]) -> Int {\n  m.length()\n}\n\
+             fn viaList(l: Lines) -> Int {\n  count(l)\n}\n\
+             fn viaSet(t: Tags) -> Int {\n  countSet(t)\n}\n\
+             fn viaMap(a: Attrs) -> Int {\n  countMap(a)\n}\n",
+        );
+        assert_clean_open(&body);
+    }
+
+    #[test]
     fn a_method_the_refined_collection_declares_wins_over_the_kernel() {
         // `length` here answers a `String`, which the kernel's `length` (an `Int`) never would.
         let body = with_decls(

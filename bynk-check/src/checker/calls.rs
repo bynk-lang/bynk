@@ -1917,6 +1917,23 @@ pub(super) fn record_capability_ref(span: Span, name: &str, ctx: &mut Ctx) {
     }
 }
 
+/// The type of a method call's receiver. #3806: a refined collection reads with the kernel of the
+/// collection it names, after any method it declares itself; its results are that collection's own,
+/// never the refined type.
+fn type_of_receiver(
+    receiver: &Expr,
+    expected: Option<TyId>,
+    method: &str,
+    ctx: &mut Ctx,
+) -> Option<TyId> {
+    let recv_ty = type_of(receiver, expected, ctx)?;
+    Some(if refined_collection_declares(recv_ty, method, ctx) {
+        recv_ty
+    } else {
+        super::widen_refined_collection(recv_ty, ctx.tys)
+    })
+}
+
 /// #3806: whether `recv_ty` is a refined collection that declares an instance method called `name`,
 /// which then wins over the collection's kernel (as a refined scalar's declared method does).
 fn refined_collection_declares(recv_ty: TyId, name: &str, ctx: &Ctx) -> bool {
@@ -2416,19 +2433,11 @@ pub(crate) fn check_static_call(
         return r;
     }
 
-    // 2) Built-in `of` constructor on refined or opaque types.
+    // 2) Built-in `of` constructor on refined, opaque or refined-collection types.
     if method.name == OF
-        && let Some(base) = type_decl_base(decl)
+        && let Some(result) = check_builtin_of(decl, type_name, args, span, expr_id, ctx)
     {
-        return check_of_constructor(decl, base, type_name, args, span, expr_id, ctx);
-    }
-
-    // 2a) #3806: `of` on a refined collection: one argument, the collection it names, answering a
-    // `Result` of the type (a collection type always carries a predicate, so `of` can always fail).
-    if method.name == OF
-        && let TypeBody::RefinedCollection { shape, .. } = &decl.body
-    {
-        return check_collection_of_constructor(decl, shape, type_name, args, span, expr_id, ctx);
+        return result;
     }
 
     // 2b) Built-in `unsafe` constructor on opaque types — only available
@@ -2556,6 +2565,29 @@ fn check_of_constructor(
         return None;
     }
     Some(of_result_ty(decl, base, tys))
+}
+
+/// The built-in `of` on a refined, opaque or (#3806) refined-collection type, or `None` for a type
+/// that has none. A collection type always carries a predicate, so its `of` can always fail.
+fn check_builtin_of(
+    decl: &Arc<TypeDecl>,
+    type_name: &Ident,
+    args: &[Expr],
+    span: Span,
+    expr_id: ExprId,
+    ctx: &mut Ctx,
+) -> Option<Option<TyId>> {
+    if let Some(base) = type_decl_base(decl) {
+        return Some(check_of_constructor(
+            decl, base, type_name, args, span, expr_id, ctx,
+        ));
+    }
+    if let TypeBody::RefinedCollection { shape, .. } = &decl.body {
+        return Some(check_collection_of_constructor(
+            decl, shape, type_name, args, span, expr_id, ctx,
+        ));
+    }
+    None
 }
 
 /// #3806: `T.of(value)` on a refined collection (the checker half of [`Callee::Refine`]): one
@@ -3784,14 +3816,7 @@ fn check_method_call_inner(
         }
         _ => None,
     };
-    let recv_ty = type_of(receiver, recv_expected, ctx)?;
-    // #3806: a refined collection reads with the kernel of the collection it names, after any method
-    // it declares itself; its results are that collection's own, never the refined type.
-    let recv_ty = if refined_collection_declares(recv_ty, &method.name, ctx) {
-        recv_ty
-    } else {
-        super::widen_refined_collection(recv_ty, ctx.tys)
-    };
+    let recv_ty = type_of_receiver(receiver, recv_expected, &method.name, ctx)?;
     // #4193: a `fold`'s result is its accumulator, so what the call is expected to
     // produce is what an empty `init` (`Set.empty()`) should take its type from.
     ctx.fold_init_expected = if method.name == "fold" {
