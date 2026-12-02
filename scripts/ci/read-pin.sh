@@ -22,7 +22,7 @@ if [[ "$key" == wasm-bindgen-cli ]]; then
     want && /^version = "/ { gsub(/^version = "|"$/, ""); print; want = 0; next }
     /^\[\[package\]\]$/ { want = 0 }
   ' "$lock")"
-  [[ -n "$found" ]] || die "Cargo.lock has no wasm-bindgen"
+  [[ -n "$found" ]] || die "Cargo.lock has no wasm-bindgen with a version"
   [[ "$(printf '%s\n' "$found" | wc -l | tr -d ' ')" == 1 ]] \
     || die "Cargo.lock has more than one wasm-bindgen: $(printf '%s' "$found" | tr '\n' ' ')"
   printf '%s\n' "$found"
@@ -33,7 +33,15 @@ file="$root/tools.toml"
 [[ -f "$file" ]] || die "no tools.toml at $file"
 # Only a plain key: no regex characters, so `a.b` cannot match `aXb`.
 [[ "$key" =~ ^[A-Za-z0-9_-]+$ ]] || die "'$key' is not a key"
+# Fail closed: a missing key, a key given twice, a value that is not a quoted string and an empty
+# value each exit non-zero with a reason. An empty answer is never printed, because an installer
+# would read it as "the newest release" or "no version" and carry on.
+lines="$(grep -c "^$key = " "$file" || true)"
+[[ "$lines" != 0 ]] || die "tools.toml has no '$key'"
+[[ "$lines" == 1 ]] || die "tools.toml has '$key' $lines times"
 found="$(sed -n 's/^'"$key"' = "\([^"]*\)"[[:space:]]*\(#.*\)\{0,1\}$/\1/p' "$file")"
-[[ -n "$found" ]] || die "tools.toml has no '$key'"
-[[ "$(printf '%s\n' "$found" | wc -l | tr -d ' ')" == 1 ]] || die "tools.toml has '$key' more than once"
+if [[ -z "$found" ]]; then
+  if grep -q "^$key = \"\"" "$file"; then die "tools.toml has an empty value for '$key'"; fi
+  die "tools.toml's '$key' is not a quoted string"
+fi
 printf '%s\n' "$found"
