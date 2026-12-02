@@ -315,7 +315,7 @@ tier and checks that every test falls in exactly one; the OS tier is a cross-cut
 Windows compile is long even with a cache hit, so selecting by name inside the single `it` binary
 saves test time but not compile time. A set of small `os_*` binaries in the product crates can
 be built alone (`cargo nextest run -p bynk-driver -p bynk-project -p bynk --test 'os_*'`), which
-is where the compile saving would come from. S2.1 measured it (§8.1): the compile of the three candidate crates is about 40 to 55 % of today's Windows compile, not a tenth of it, because the compiler crates are in their dependency closure.
+is where the compile saving would come from. S2.1 measured it (§8.1): the compile of the three candidate crates is about 38 to 53 % of today's Windows compile, not a tenth of it, because the compiler crates are in their dependency closure.
 
 *The guard: `cargo xtask os-probe`.* A registry, `.config/os-surface.toml`, lists every non-test
 source file that uses an OS-dependent API, with one of:
@@ -639,7 +639,7 @@ event; runner time is for the audit's 22-day window (so roughly three weeks).
 
 | Change | Runner time (22 days) | Wall-clock | Assumption |
 |---|---|---|---|
-| E1 OS tier on pull requests | Windows 735 h and macOS 244 h are 979 h of 2,577 pull request hours. If the OS tier is 10 % of the tests and its compile is half of today's, the legs fall to about 25 to 40 % of their cost: **about 600 to 700 h saved** (range 450 to 800) | Windows is the long pole of the pull request run (median job 16.7, p90 24; the run's median is 22 min). With it at 5 to 10 min the run is bounded by Linux (system tier 11 min median): **from about 22 to about 12 to 14 min** | Measured in S2.1 (§8.1): the OS tier is about 7 to 16 % of the tests, and the compile of the candidate crates is about 40 to 55 % of today's (so "half" holds, and the saving is nearer the low end of the range than the high end); if the tier were 25 % of tests the saving is closer to 450 h |
+| E1 OS tier on pull requests | Windows 735 h and macOS 244 h are 979 h of 2,577 pull request hours. If the OS tier is 10 % of the tests and its compile is half of today's, the legs fall to about 25 to 40 % of their cost: **about 600 to 700 h saved** (range 450 to 800) | Windows is the long pole of the pull request run (median job 16.7, p90 24; the run's median is 22 min). With it at 5 to 10 min the run is bounded by Linux (system tier 11 min median): **from about 22 to about 12 to 14 min** | Measured in S2.1 (§8.1): the OS tier is about 7 to 16 % of the tests, and the compile of the candidate crates is about 38 to 53 % of today's (so "half" holds, and the saving is nearer the low end of the range than the high end); if the tier were 25 % of tests the saving is closer to 450 h |
 | D12 CodeQL and Scorecard | 308 h and 17 h are 325 h; daily and weekly runs cost about 5 h: **about 300 h** | None on the merge path | Per-run duration unchanged |
 | E2 `macos-tsc` | **About 59 macOS h** | None | Its coverage is already in the post-merge run |
 | E4 docs deploy | **About 25 h** | None | Half of the 51 h is the duplicate trigger |
@@ -718,19 +718,30 @@ only, which is what `cargo nextest run -p ...` builds:
 The point of the table is that **the closure is the cost**. `bynk` and `bynk-driver` depend on
 `bynk-check`, `bynk-emit`, `bynk-ide`, `bynk-fmt` and `bynk-ts`, so the compiler is built whatever
 tests are selected, and only the test binaries and `bynk-lsp` come off. A set of small `os_*`
-binaries in those three crates would compile at about **40 to 55 % of today's Windows compile
-(about 3.7 to 5.3 min, a saving of about 4.4 to 6 min of the 9 m 40 s)**; the test time would fall with the
+binaries in those three crates would compile at about **38 to 53 % of today's Windows compile
+(about 3.7 to 5.1 min, a saving of about 4.5 to 6 min of the 9 m 40 s)**; the test time would fall with the
 selection (7 to 16 % of 13 min 25 s is 1 to 2 min, plus start-up), giving about 5 to 7 min of
 compile and test, so a Windows leg of about **8 to 10 min with about 3 min of fixed steps**, against
-about 26 today. That sits inside E1's "5 to 10 min" at its upper end, and does not support a leg much
+about 26 today (see the note on the baseline below). That sits inside E1's "5 to 10 min" at its upper end, and does not support a leg much
 below 8 min.
 The only way to go lower is to cut the closure: an OS-tier crate that depends on `bynk-project`
 and `bynk-syntax` alone is 8 % (about 50 s), which argues for placing the OS-sensitive code behind a
 small crate, as the rejected `bynk-os` wrapper in D5 would.
 
-Limits of the proxy: Linux debug units are not Windows ones. Windows links each of the 182 test
-binaries with the MSVC linker, which is slow and is not in CPU time here, so a 53 % share of CPU
-probably understates the saving for the 70-binary set and overstates it for `bynk-lsp`. Cargo's
+Which baseline: the audit's Windows job median of 16.7 min (p90 24) covers its whole 22-day window,
+and E1's "from about 22" run median rests on it. The 25 runs sampled here are the most recent, and
+their whole Windows job (start to finish, not the sum of two medians) has a median of 26.4 min
+(range 18.8 to 30.0). I could not reconcile the two beyond that: the suite has grown (7,463 to 7,510
+tests in the sample), and the audit's window includes earlier, shorter runs. So today's leg is
+probably longer than E1's baseline, which makes E1's wall-clock saving conservative; the shares
+above, which are ratios, do not depend on which baseline is right. Re-baseline E1 from the
+`Test suite (windows-latest)` durations when the slice lands.
+
+Limits of the proxy: Linux debug units are not Windows ones. Cargo's timings include the link step
+on Linux, so what is missing is the difference between the MSVC linker and the Linux one, applied to
+each of the 182 test binaries. If a link weighs more on Windows, each set's share moves towards its
+share of the binaries (70 of 198 for the three crates, 125 of 198 with `bynk-lsp`), which is below its
+share of CPU (53 % and 74 %), so the proxy probably understates the saving for both sets. Cargo's
 unit times vary with the core count and with what ran in parallel. The Windows step durations are
 those of one runner image; the cold-cache cost was not sampled. The share should be re-measured on a
 Windows runner once the S2.2 binaries exist (`cargo build --timings` in the `ci-os-tier` job's log
