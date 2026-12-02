@@ -2594,6 +2594,10 @@ mod record_literal_bound_tests {
         analyse(&[("t/c.bynk", &src)]).assert_clean();
     }
 
+    fn found_with(decls: &str, body: &str) -> Vec<&'static str> {
+        found(&format!("{decls}{body}"))
+    }
+
     #[test]
     fn a_literal_outside_an_inline_bound_is_refused_for_each_base() {
         for body in [
@@ -2646,6 +2650,23 @@ mod record_literal_bound_tests {
             "type R = { q: Int where Positive }\nevent E = { r: R }\nfn f() -> E { E { r: R { q: 0 } } }",
         );
         assert_eq!(found, [CODE], "{found:?}");
+    }
+
+    #[test]
+    fn a_generic_record_s_scalar_bound_is_checked_like_any_other() {
+        let generic = "type Page[T] = { items: List[T], n: Int where Positive }\n";
+        let found = found(&format!(
+            "{generic}fn f() -> Page[Int] {{ Page {{ items: [], n: 0 }} }}"
+        ));
+        assert_eq!(found, [CODE], "{found:?}");
+        let found = found_with(
+            generic,
+            "fn f(r: Page[Int]) -> Page[Int] { Page { ...r, n: 0 } }",
+        );
+        assert_eq!(found, [CODE], "{found:?}");
+        clean(&format!(
+            "{generic}fn f(k: Int) -> Page[Int] {{ Page {{ items: [], n: k }} }}\nfn g() -> Page[Int] {{ Page {{ items: [], n: 1 }} }}"
+        ));
     }
 
     #[test]

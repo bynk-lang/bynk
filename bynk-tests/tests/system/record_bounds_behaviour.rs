@@ -30,6 +30,8 @@ type Line = {
 
 type Order = { id: String, line: Line }
 
+type Page[T] = { items: List[T], n: Int where Positive }
+
 service buildLine {
   on call(p: Int, negPrice: Bool, code: String, sku: Sku) -> Effect[Int] by Caller {
     let price = if negPrice { 0.00d - 1.00d } else { 1.00d }
@@ -43,6 +45,13 @@ service respread {
     let line = Line { p: p, price: 1.00d, code: "AB1", sku: "abc", note: "n" }
     let again = Line { ...line, p: p - 1 }
     again.p
+  }
+}
+
+service buildPage {
+  on call(n: Int) -> Effect[Int] by Caller {
+    let page: Page[Int] = Page { items: [], n: n }
+    page.n
   }
 }
 
@@ -112,6 +121,12 @@ assert(sku !== null && sku.violation.field === "sku", "an inline bound on a name
 assert((await app.order.respread(5)) === 4, "a valid override is built");
 const spread: any = await fault(() => app.order.respread(1));
 assert(spread !== null && spread.violation.field === "p", "an overriding value outside the bound faults");
+
+// A generic record's scalar bound is checked like any other.
+assert((await app.order.buildPage(3)) === 3, "a valid generic record is built");
+const page: any = await fault(() => app.order.buildPage(0));
+assert(page !== null && page.violation.field === "n", "a generic record's bound is checked");
+assert(page.message.includes("record Page"), "the generic record is named: " + page.message);
 
 // A record nested in another is checked where it is built.
 assert((await app.order.buildOrder(2)) === "o1", "a valid nested record is built");
