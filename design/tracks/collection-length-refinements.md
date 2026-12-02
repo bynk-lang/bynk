@@ -149,11 +149,15 @@ constant under ADR 0826's rule (#3951); both are closed.
 
 - **`bynk.event.unbounded_payload`** (`bynk-check/src/event_payload_size.rs`)
   warns on an event whose payload reaches a `Bytes`, or a `List`, `Map` or `Set`
-  of a non-scalar type. Its function `unbounded` already says "a refinement on
-  the collection (`MaxLength(n)`) bounds it" and returns no warning when a
-  refinement is present, and its note tells the author to bound the collection
-  with `MaxLength(n)`. Both are unreachable today (§2.3). A `Bytes` "takes no
-  length refinement, so it always warns".
+  of a non-scalar type. Its function `unbounded` says "a refinement on
+  the collection (`MaxLength(n)`) bounds it", but it returns no warning for
+  *any* refinement (`refinement.is_some()`), and its doc comment says "any
+  refinement counts as a bound". Its note tells the author to bound the
+  collection with `MaxLength(n)`. Both are unreachable today (§2.3), so the
+  branch has never been exercised, and it is not correct as written: once a
+  collection can be refined, `where NonEmpty` or `where MinLength(1)` would
+  silence a warning about a collection that nothing bounds from above (§11,
+  slice 3). A `Bytes` "takes no length refinement, so it always warns".
 - **The body cap.** Every body-taking route has a 1 MiB cap by default (#3921),
   raised or lowered by `@limit(maxBody:)` or a service's `limits { maxBody }`.
   A list is therefore bounded in bytes on every HTTP route, and unbounded in
@@ -319,9 +323,13 @@ Standard padded base64 writes `n` octets as exactly `4 * ceil(n / 3)`
 characters, and the decoder already requires `length % 4 == 0` and `={0,2}`
 padding. The octet count of a valid string therefore follows from its length
 and its trailing `=` count, with no decoding: `3 * (len / 4) - padding`. The
-contract states the octet bound in its own terms (§8) and the base64
-`maxLength` it implies is derived, not authored. This is the amendment's point
-that the two numbers differ.
+contract states the octet bound in its own terms (§8). The base64
+`maxLength` it implies is derived, not authored, and it is a *necessary*
+condition only, not a sufficient one: `n` octets need at most `4 * ceil(n / 3)`
+characters, but that many characters can carry up to `3 * ceil(n / 3)` octets,
+so `MaxLength(4)` gives 8 characters, which can encode 6 octets. The `minLength`
+direction is loose the same way (4 characters carry 1 to 3 octets). This is the
+amendment's point that the two numbers differ.
 
 ### 5.4 Elements keep their own refinements
 
@@ -458,8 +466,11 @@ offered, as it does for any base it cannot enumerate. Open question Q7.
 
 `x-bynk-refinements` is the extension key a scalar already uses for what JSON
 Schema cannot say, so the octet bound is stated once in the contract's own
-terms, and `maxLength` is there only so a validator that ignores the extension
-still enforces the wire limit. The AI schema (`ai_schema.rs`) carries `maxItems`
+terms. The derived `maxLength` and `minLength` are necessary conditions only
+(§5.3): a validator that ignores the extension rejects what is plainly too long
+or too short, and still admits up to two octets past a `MaxLength` that is not a
+multiple of three. The octet bound is enforced by the check, not by the
+derived keyword, and the schema's `description` says so. The AI schema (`ai_schema.rs`) carries `maxItems`
 and `minItems` for the structured-output schema a model is held to, on the
 same keywords.
 
@@ -568,11 +579,22 @@ Two ADRs, landed before any code (§12). Acceptance: both merged; this doc's §4
 - The audit of every wildcard `match` on `TypeBody`, recorded in the PR.
 - `.of`, the brand, the inherited kernel and `is` narrowing, at the type
   level (types and diagnostics; no codec yet).
+- **A gate.** Until slices 2, 3 and 4 have all landed, the checker refuses a
+  collection refinement in every position with a temporary diagnostic
+  (`bynk.types.collection_refinement_unavailable`, "length refinements on
+  collections are not available yet"). The syntax parses, the formatter and the
+  grammar know it, and the type-level tests run behind an internal switch, but
+  no released compiler lets an author write a bound whose enforcement, contract
+  entry, compatibility class and state schema are not all in place. Without the
+  gate, slice 2 alone would let a bound reject requests and stored values while
+  the contract, its hash, the compatibility check and the state schema version
+  all said nothing had changed (§8.3, §9.4).
 
-Acceptance: `type Lines = List[Line] where MaxLength(3)` and the field forms
+Acceptance: with the gate off (the internal switch), `type Lines = List[Line] where MaxLength(3)` and the field forms
 check; `List[Int] where Positive`, a negative length, an empty refinement and
 a `where` through an `Option` each produce the named diagnostic; every
-existing fixture is unchanged.
+existing fixture is unchanged; and with the gate on (the released default) every
+collection refinement is `bynk.types.collection_refinement_unavailable`.
 
 ### Slice 2 — runtime: `.of`, codecs, the boundary
 
@@ -581,7 +603,7 @@ existing fixture is unchanged.
 - Behaviour fixtures for lists and maps; a workerd system test that posts an
   over-bound body and reads the `400` body in §6.3.
 
-Acceptance: the issue's Done-when holds for `List`: a `List[T] where
+Acceptance (with slice 1's gate switched off): the issue's Done-when holds for `List`: a `List[T] where
 MaxLength(n)` field rejects an oversized body with `400 RefinementViolation`
 and the rule in §6.3, `.of` returns `Err` past the bound, `Json.decode`
 refuses it, and an element's own violation still reports its element path.
@@ -594,14 +616,18 @@ count, not the element (§6.1).
   Schema, OpenAPI and AI schema writers, the property and `Mock` generators
   (a generated collection respects its bound), and `bynk/refinedTypeModel`'s
   "not offered" answer.
-- `unbounded_payload` is checked against a bounded collection (the existing
-  `refinement.is_some()` branch finally reachable).
+- `unbounded_payload` requires an *upper* bound: a collection is bounded only
+  by a `MaxLength` or `Length`, found through the `Domain::Length` interval
+  (an interval with a finite upper end), not by any refinement. The current
+  `refinement.is_some()` test is replaced, and its doc comment with it.
 
 Acceptance: every existing contract hash and OpenAPI golden is byte-identical;
 a bounded collection's OpenAPI carries `minItems`, `maxItems` (and the Map and
 Set forms of §8.2); a request bound added in a compatibility fixture is
 breaking and a response bound is compatible; `bynk/wireContract` reports the
-bound.
+bound; and a fixture shows that `List[Line] where NonEmpty` (a lower bound
+alone) still draws `bynk.event.unbounded_payload` while `where MaxLength(100)`
+does not.
 
 ### Slice 4 — stored state and agents
 
@@ -609,19 +635,27 @@ bound.
   bump, and a state-schema-lock test beside the record case.
 
 Acceptance: adding, tightening and loosening a bound on a stored collection
-field behaves as the string case does.
+field behaves as the string case does. Slices 2, 3 and 4 may land in any
+order behind the gate; the PR that lands the last of them lifts the gate, and
+its acceptance is that the three criteria above all hold on `main`.
 
 ### Slice 5 — `Bytes`
 
 - The octet predicates (§5.3), the `Base64Decode` path checking the count on the
   string before decoding, the contract's octet bound and derived base64 limit,
   and the removal of the "a `Bytes` always warns" rule in
-  `unbounded_payload`.
+  `unbounded_payload`, so that a `Bytes` is bounded only by an upper bound
+  (`Bytes where MinLength(1)` still warns). `Bytes` stays behind its own
+  `bynk.types.predicate_base_mismatch` until this slice lands, so it needs no
+  second gate.
 
 Acceptance: `type Avatar = Bytes where MaxLength(1048576)` is checked by
 `.of`, `Json.decode` and the HTTP boundary; an oversized upload is refused
 before it is decoded; the contract states the octet bound and the derived
-`maxLength`; the 4/3 arithmetic is pinned at 0, 1, 2, 3 and 4 octets.
+`maxLength`; the 4/3 arithmetic is pinned at 0, 1, 2, 3 and 4 octets, including
+the case the derived keyword cannot catch: with `MaxLength(4)`, an 8-character
+string that encodes 6 octets passes the derived `maxLength` and is refused by
+the check.
 
 ### Slice 6 — the editor and the docs
 
@@ -635,8 +669,9 @@ before it is decoded; the contract states the octet bound and the derived
 Acceptance: the docs build, the diagnostics pages regenerate, and the
 extension reads the bound from the contract.
 
-Slices 3 and 5 are independent of each other once slice 2 lands; slice 4
-follows slice 2.
+Slices 2, 3 and 4 are independent of one another and land behind slice 1's
+gate; slice 5 follows the gate's lifting or rides with it, since a `Bytes`
+bound needs the same enforcement, contract and state work.
 
 ## 12. ADRs to land up front
 
@@ -714,7 +749,7 @@ the question does not reopen without a new argument.
 | D3 | A collection `type` needs a predicate | Required in v1 | Q5 |
 | D4 | No literal admission of a list in v1 | None | Q6 |
 | D5 | Subtyping by interval containment, as for strings | As strings | For ruling |
-| D6 | No default limit on boundary collections | None | Q4 |
+| D6 | No default limit on boundary collections | None | For ruling (Q4 is the related warning) |
 | Issue A | Reuse the length predicates | = D1 | For ruling |
 | Issue B | Element refinements stay separate | §5.4 | For ruling |
 | Issue C | Subtyping as for strings | = D5 | For ruling |
