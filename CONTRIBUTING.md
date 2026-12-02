@@ -76,13 +76,18 @@ leading "The".
 2. Open it as a **draft** while you work; mark it ready when it is. Fill in the
    pull request template.
 3. Link the issue: `Closes #<n>` for the proposal or bug it implements.
-4. Add tests and fixtures with the change. A language or tooling change also
+4. Put attributes and `@`-scoped names in backticks in the PR title
+   (`` `@rateLimit` ``, `` `@types/node` ``). GitHub copies titles into the
+   release notes, where a bare `@name` is an @mention of whoever owns that
+   username. The release workflow backticks any that slip through, but the title
+   shows up in other places too.
+5. Add tests and fixtures with the change. A language or tooling change also
    updates the normative spec and the book (`site/src/content/docs/book/`) in the
    same PR: documentation is part of done.
-5. The required check is `CI green`. `main` is protected and merges go through
+6. The required check is `CI green`. `main` is protected and merges go through
    the merge queue, so you do not merge by hand and do not need to rebase just to
    stay current.
-6. CI runs in stages (the table at the top of `.github/workflows/ci.yml`):
+7. CI runs in stages (the table at the top of `.github/workflows/ci.yml`):
    - **Draft:** each push runs the fast Linux checks only, and `CI green` stays
      red, because the full check has not run.
    - **Ready for review:** adds the Windows leg (and macOS, when the
