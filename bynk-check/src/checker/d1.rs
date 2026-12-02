@@ -1144,6 +1144,7 @@ fn is_column(r: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> bool {
         TypeRef::Base(b, _) => is_column_base(*b),
         TypeRef::Named(id) => types.get(&id.name).is_some_and(|d| match &d.body {
             TypeBody::Refined { base, .. } | TypeBody::Opaque { base, .. } => is_column_base(*base),
+            TypeBody::RefinedCollection { .. } => false,
             TypeBody::Sum(sum) => sum.variants.iter().all(|v| v.payload.is_empty()),
             TypeBody::Record(_) => false,
         }),

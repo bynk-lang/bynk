@@ -275,6 +275,9 @@ fn external_opaque_reaching(
                     crate::project_model::type_ref_names(&p.type_ref, &vars, &mut found)
                 })
             }),
+            TypeBody::RefinedCollection { shape, .. } => {
+                crate::project_model::type_ref_names(shape, &vars, &mut found)
+            }
             TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
         }
         stack.extend(found);
@@ -8874,6 +8877,8 @@ pub fn validate_store_field_value_types(
 /// decides by them, so every caller names its position through these rather
 /// than a literal, and a reworded label can't silently change a check.
 pub const CAPABILITY_SIGNATURE: &str = "a capability operation signature";
+/// #3806: where a function type is refused in a collection type's base (`type L = List[…] where …`).
+pub const COLLECTION_BASE: &str = "a collection type";
 pub const RECORD_FIELD: &str = "a record field";
 pub const SUM_PAYLOAD: &str = "a sum-variant payload";
 /// #3343: the `cookies`, `query` or `@form` `body` record of an `on http` handler:

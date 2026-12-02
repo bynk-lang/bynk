@@ -48,6 +48,14 @@ pub struct StabilityPolicy {
     /// already carries (and is hashed into), so this rides with it rather than
     /// through each of the ways a unit is checked.
     pub pg_sql: bool,
+    /// #3806: whether a length refinement on a `List`, `Map` or `Set` is accepted. `false` in
+    /// every policy a project or the editor builds: until the enforcement, the contract and
+    /// the stored-state slices of the collection length refinements track have all landed,
+    /// `bynk.types.collection_refinement_unavailable` refuses one, so that no bound is
+    /// written that nothing enforces. Only a test turns it on, through
+    /// [`StabilityPolicy::with_collection_refinements`]; no manifest key does, and the
+    /// slice that lifts the gate deletes this field.
+    pub(crate) collection_refinements: bool,
 }
 
 impl Default for StabilityPolicy {
@@ -78,7 +86,17 @@ impl StabilityPolicy {
             allow,
             experimental: firstparty::experimental_items(),
             pg_sql,
+            collection_refinements: false,
         }
+    }
+
+    /// This policy with the collection length refinements accepted (#3806): the internal switch
+    /// the type-level tests use. It exists only in this crate's test build, so no code a user
+    /// runs can call it, and no manifest key or flag reaches the field.
+    #[cfg(test)]
+    pub(crate) fn with_collection_refinements(mut self) -> Self {
+        self.collection_refinements = true;
+        self
     }
 
     /// A policy under which nothing is experimental: for a first-party unit's
@@ -88,6 +106,7 @@ impl StabilityPolicy {
             allow: Vec::new(),
             experimental: Vec::new(),
             pg_sql: false,
+            collection_refinements: false,
         }
     }
 
@@ -180,6 +199,7 @@ mod tests {
             allow: allow.iter().map(|s| s.to_string()).collect(),
             experimental: experimental.iter().map(|s| s.to_string()).collect(),
             pg_sql: false,
+            collection_refinements: false,
         }
     }
 

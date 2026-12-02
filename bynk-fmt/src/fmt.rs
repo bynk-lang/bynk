@@ -1699,6 +1699,16 @@ impl<'a> Formatter<'a> {
                     self.format_refinement(r);
                 }
             }
+            // #3806: `type Lines = List[Line] where MaxLength(100)`.
+            TypeBody::RefinedCollection {
+                shape, refinement, ..
+            } => {
+                self.format_type_ref(shape);
+                if let Some(r) = refinement {
+                    self.push(" where ");
+                    self.format_refinement(r);
+                }
+            }
             TypeBody::Record(r) => self.format_record_body(r),
             TypeBody::Sum(s) => self.format_sum_body(s),
         }
@@ -4901,5 +4911,37 @@ mod snapshot_clause_tests {
     fn a_bare_matches_after_an_expect_is_the_next_statement() {
         let src = "suite demo\n\ncase \"c\" {\n\tlet matches = 1\n\texpect true\n\texpect matches == 1\n}\n";
         format_source(src, &FormatOptions::default()).expect("formats");
+    }
+}
+
+#[cfg(test)]
+mod collection_type_tests {
+    use super::*;
+
+    fn fmt(src: &str) -> String {
+        format_source(src, &FormatOptions::default()).expect("formats")
+    }
+
+    /// #3806: a collection base is written as it was, normalised and idempotent.
+    #[test]
+    fn a_collection_type_declaration_round_trips() {
+        let src = "commons m\n\ntype Lines = List[Line] where MaxLength(100)\n\ntype Tags = Set[String] where NonEmpty && MaxLength(10)\n\ntype Attrs = Map[String, Int] where Length(2)\n\ntype Grid = List[List[Int]] where MinLength(1)\n";
+        let out = fmt(src);
+        assert_eq!(out, src);
+        assert_eq!(fmt(&out), out);
+        // Spacing is normalised.
+        let squeezed =
+            fmt("commons m\n\ntype Lines   =   List[Line]   where   MaxLength( 100 )&&NonEmpty\n");
+        assert!(
+            squeezed.contains("type Lines = List[Line] where MaxLength(100) && NonEmpty"),
+            "{squeezed}"
+        );
+    }
+
+    /// A collection with no predicate still formats, so the checker can ask for one.
+    #[test]
+    fn a_collection_type_with_no_predicate_formats() {
+        let src = "commons m\n\ntype Lines = List[Line]\n";
+        assert_eq!(fmt(src), src);
     }
 }

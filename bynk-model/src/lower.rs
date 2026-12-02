@@ -319,6 +319,21 @@ fn lower_type_shape_in(decl: &Arc<TypeDecl>, program: &TypedCommons) -> TypeShap
             refinement: refinement.clone(),
             opaque: true,
         },
+        TypeBody::RefinedCollection {
+            shape, refinement, ..
+        } => {
+            let ty = resolve(shape).unwrap_or_else(|| {
+                panic!(
+                    "bynk internal error (ADR 0334): the collection of type `{}` does not \
+                     resolve, but the checker already accepted this declaration",
+                    decl.name.name
+                )
+            });
+            TypeShape::RefinedCollection {
+                shape: ty,
+                refinement: refinement.clone(),
+            }
+        }
     }
 }
 

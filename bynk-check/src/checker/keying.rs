@@ -127,6 +127,8 @@ fn walk_decl(
             .iter()
             .flat_map(|v| v.payload.iter())
             .find_map(|p| walk_ref(&p.type_ref, &params, types, visited)),
+        // #3806: a named collection is `Key` exactly when the collection it names is.
+        TypeBody::RefinedCollection { shape, .. } => walk_ref(shape, &params, types, visited),
         TypeBody::Opaque { base, .. } | TypeBody::Refined { base, .. } => (!base_is_key(*base))
             .then(|| NotKey {
                 part: base.name().to_string(),

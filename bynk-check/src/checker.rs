@@ -500,6 +500,11 @@ pub enum NamedKind {
     /// The recorded base is used by the type checker (for `.raw`, `.of`,
     /// `.unsafe`) and by the emitter, but not for compatibility widening.
     Opaque(BaseType),
+    /// #3806: a refined collection (`type Lines = List[Line] where MaxLength(100)`): a named
+    /// type whose base is a `List`, `Map` or `Set`. The type-level semantics (`.of`, the
+    /// inherited kernel, `is`) are slice 2's; until then it is a nominal type with no
+    /// base to widen to.
+    RefinedCollection,
 }
 
 impl Ty {
@@ -775,7 +780,7 @@ impl Ty {
                 ..
             } => Some(*b),
             Ty::Named {
-                kind: NamedKind::Record | NamedKind::Sum,
+                kind: NamedKind::Record | NamedKind::Sum | NamedKind::RefinedCollection,
                 ..
             }
             | Ty::Error
@@ -1776,7 +1781,13 @@ pub fn check_record_in(
         .collect();
     for item in &input.commons.items {
         if let CommonsItem::Type(t) = item {
-            check_type_decl(t, &input.types, &ty_intern, &mut errors);
+            check_type_decl(
+                t,
+                &input.types,
+                &ty_intern,
+                &mut errors,
+                input.stability.policy.collection_refinements,
+            );
             // #2607: a record field's default. A `migrate` step's old shape
             // is validated by its agent's own check, against the types the
             // agent sees, so it is skipped here rather than reported twice.
@@ -1979,7 +1990,13 @@ pub fn check_suite_decls(
     let mut callees = HashMap::new();
     let mut hints = HintSink::new();
     for t in types {
-        check_type_decl(t, &input.types, tys, errors);
+        check_type_decl(
+            t,
+            &input.types,
+            tys,
+            errors,
+            input.stability.policy.collection_refinements,
+        );
         check_record_field_defaults(
             t,
             input,
@@ -4211,6 +4228,7 @@ pub fn named_ty_with_args(decl: &TypeDecl, args: Vec<TyId>, tys: &Types) -> TyId
         TypeBody::Record(_) => NamedKind::Record,
         TypeBody::Sum(_) => NamedKind::Sum,
         TypeBody::Opaque { base, .. } => NamedKind::Opaque(*base),
+        TypeBody::RefinedCollection { .. } => NamedKind::RefinedCollection,
     };
     tys.intern(Ty::Named {
         name: decl.name.name.clone(),

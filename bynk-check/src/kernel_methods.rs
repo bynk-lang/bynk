@@ -122,7 +122,10 @@ pub fn is_ord_receiver(ty: TyId, tys: &Types, named_is_ord: &dyn Fn(&str) -> boo
         Ty::Named { name, kind, args } => {
             let own = match kind {
                 NamedKind::Refined(b) => !matches!(b, BaseType::Bool),
-                NamedKind::Record | NamedKind::Sum | NamedKind::Opaque(_) => named_is_ord(name),
+                NamedKind::Record
+                | NamedKind::Sum
+                | NamedKind::Opaque(_)
+                | NamedKind::RefinedCollection => named_is_ord(name),
             };
             own && args.iter().all(|a| is_ord_receiver(*a, tys, named_is_ord))
         }

@@ -162,6 +162,21 @@ impl<'a> Parser<'a> {
         Ok(decl)
     }
 
+    /// #3806: whether the cursor is at `List[`, `Set[` or `Map[`, the head of a collection
+    /// type on the right-hand side of a `type` declaration. `List`, `Set` and `Map` are
+    /// ordinary identifiers to the lexer, so this reads the word and the `[` after it.
+    fn at_collection_type_head(&self) -> bool {
+        let Some(t) = self.peek() else {
+            return false;
+        };
+        t.kind == TokenKind::Ident
+            && matches!(self.slice(t.span), "List" | "Set" | "Map")
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|n| n.kind == TokenKind::LBracket)
+    }
+
     pub(crate) fn parse_type_decl(&mut self) -> Result<TypeDecl, CompileError> {
         let kw = self.expect(TokenKind::Type, "to start a type declaration")?;
         let name = self.expect_ident("after `type`")?;
@@ -214,6 +229,30 @@ impl<'a> Parser<'a> {
                     TypeBody::Opaque {
                         base,
                         base_span,
+                        refinement,
+                    },
+                    end_span,
+                )
+            }
+            // #3806: a collection base, `type Lines = List[Line] where MaxLength(100)`.
+            // Read with the ordinary type parser so a `List[Map[K, V]]` element or a
+            // nested argument parses as it does anywhere else; the checker accepts
+            // only a `List`, `Map` or `Set` here and refuses the whole form until the
+            // collection refinements are enabled.
+            _ if self.at_collection_type_head() => {
+                let shape = self.parse_type_ref("as the collection type")?;
+                let shape_span = shape.span();
+                let mut refinement = None;
+                let mut end_span = shape_span;
+                if self.eat(TokenKind::Where).is_some() {
+                    let mut r = self.parse_refinement()?;
+                    end_span = self.parse_refinement_annotations(&mut r)?;
+                    refinement = Some(r);
+                }
+                (
+                    TypeBody::RefinedCollection {
+                        shape,
+                        shape_span,
                         refinement,
                     },
                     end_span,

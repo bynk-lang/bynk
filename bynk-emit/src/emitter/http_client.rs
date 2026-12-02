@@ -717,6 +717,9 @@ impl Gen {
             format!("{WIRE_PREFIX}{name}")
         };
         let d = match &decl.body {
+            TypeBody::RefinedCollection { .. } => {
+                crate::emitter::refined_collection_not_emitted("the HTTP client")
+            }
             TypeBody::Record(r) => {
                 let mut members = Vec::new();
                 for f in &r.fields {
@@ -842,6 +845,8 @@ impl Gen {
         let types = &self.sc.types;
         let d = types.get(decl)?;
         match &d.body {
+            // #3806: a refined collection has no variants to list.
+            TypeBody::RefinedCollection { .. } => None,
             TypeBody::Record(_) => {
                 let fields = if args.is_empty() {
                     let TypeBody::Record(r) = &d.body else {

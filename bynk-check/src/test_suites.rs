@@ -4910,6 +4910,8 @@ pub fn prop_binding_generable(
                 TypeBody::Refined { refinement, .. } | TypeBody::Opaque { refinement, .. } => {
                     !refinement_lacks_generator(refinement.as_ref())
                 }
+                // #3806: no generator for a refined collection yet (slice 3 gives it one).
+                TypeBody::RefinedCollection { .. } => false,
                 TypeBody::Sum(s) => s.variants.first().is_some_and(|v| {
                     v.payload.iter().all(|f| {
                         checker::resolve_type_ref(&f.type_ref, types, tys)
@@ -4985,6 +4987,8 @@ pub fn prop_binding_pin_reason(
             TypeBody::Refined { refinement, .. } | TypeBody::Opaque { refinement, .. } => {
                 refinement_pin_reason(refinement.as_ref()).map(|why| format!("`{name}`: {why}"))
             }
+            // #3806: no generator for a refined collection yet (slice 3 gives it one).
+            TypeBody::RefinedCollection { .. } => Some(format!("`{name}` is a refined collection")),
             TypeBody::Sum(s) => s
                 .variants
                 .first()

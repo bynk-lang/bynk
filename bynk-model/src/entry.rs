@@ -239,6 +239,9 @@ fn shape_of(id: TyId, scope_unit: &str, sc: &mut Scopes, open: &mut Open) -> Ent
                     name: name.clone(),
                     base: b.name(),
                 },
+                // #3806: a refined collection is shown as the named type it is until the model
+                // carries the bound (slice 3).
+                NamedKind::RefinedCollection => EntryShape::Other(id.display(&sc.tys)),
                 NamedKind::Record | NamedKind::Sum => {
                     let visible = sc.scope(scope_unit);
                     let Some(decl) = visible.get(name) else {
@@ -285,9 +288,9 @@ fn shape_of(id: TyId, scope_unit: &str, sc: &mut Scopes, open: &mut Open) -> Ent
                                 })
                                 .collect(),
                         },
-                        TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {
-                            EntryShape::Other(id.display(&sc.tys))
-                        }
+                        TypeBody::Refined { .. }
+                        | TypeBody::RefinedCollection { .. }
+                        | TypeBody::Opaque { .. } => EntryShape::Other(id.display(&sc.tys)),
                     };
                     open.pop();
                     shape

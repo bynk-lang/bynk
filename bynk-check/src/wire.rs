@@ -448,6 +448,9 @@ pub fn collect_boundary_types(
                     }
                 }
             }
+            TypeBody::RefinedCollection { shape, .. } => {
+                collect_type_names(shape, &mut stack, types, recursive);
+            }
             TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
         }
     }
@@ -888,6 +891,7 @@ fn named_codec_children(name: &str, types: &HashMap<String, Arc<TypeDecl>>) -> V
             .iter()
             .flat_map(|v| v.payload.iter().map(|p| p.type_ref.clone()))
             .collect(),
+        TypeBody::RefinedCollection { shape, .. } => vec![shape.clone()],
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => Vec::new(),
     }
 }
@@ -1061,6 +1065,9 @@ pub fn collect_codec_closure(
                     }
                 }
             }
+            TypeBody::RefinedCollection { shape, .. } => {
+                collect_type_names(shape, &mut stack, types, recursive);
+            }
             TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
         }
     }
@@ -1093,6 +1100,9 @@ pub fn collect_codec_closure(
                         );
                     }
                 }
+            }
+            TypeBody::RefinedCollection { shape, .. } => {
+                walk_generic_inst(shape, &mut insts, &mut inst_seen, types, recursive);
             }
             TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
         }
@@ -1182,6 +1192,9 @@ pub fn collect_generic_instantiations(
                         walk_generic_inst(&p.type_ref, &mut out, &mut seen, types, recursive);
                     }
                 }
+            }
+            TypeBody::RefinedCollection { shape, .. } => {
+                walk_generic_inst(shape, &mut out, &mut seen, types, recursive);
             }
             TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
         }
@@ -1653,6 +1666,8 @@ pub fn wire_type(
             fields: wire_fields(&r.fields, types),
         },
         TypeBody::Sum(s) => WireBody::Sum(wire_sum(s, decl.discriminator(), types)),
+        // #3806: the codec of a refined collection is slice 2's; until then it has no wire form.
+        TypeBody::RefinedCollection { .. } => return None,
     };
     Some(WireType {
         name: name.to_string(),

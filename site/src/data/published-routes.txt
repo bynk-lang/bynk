@@ -2344,6 +2344,8 @@
 /reference/diagnostics/bynk.types.cannot_infer_result_type_params/
 /reference/diagnostics/bynk.types.catastrophic_regex/
 /reference/diagnostics/bynk.types.claims_at_boundary/
+/reference/diagnostics/bynk.types.collection_refinement_unavailable/
+/reference/diagnostics/bynk.types.collection_type_needs_refinement/
 /reference/diagnostics/bynk.types.combinator_return_mismatch/
 /reference/diagnostics/bynk.types.constructor_arity/
 /reference/diagnostics/bynk.types.constructor_base_mismatch/

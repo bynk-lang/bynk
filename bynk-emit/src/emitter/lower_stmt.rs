@@ -1903,6 +1903,7 @@ fn mentions_decimal(ty: TyId, cx: &LowerCtx) -> bool {
             TypeBody::Refined { base, .. } | TypeBody::Opaque { base, .. } => {
                 *base == BaseType::Decimal
             }
+            TypeBody::RefinedCollection { shape, .. } => by_ref(shape, cx, seen),
             TypeBody::Record(r) => r.fields.iter().any(|f| by_ref(&f.type_ref, cx, seen)),
             TypeBody::Sum(s) => s
                 .variants

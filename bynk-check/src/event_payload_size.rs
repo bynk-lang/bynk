@@ -4,13 +4,14 @@
 //! An event will travel as one Cloudflare Queue message, which holds at most 128 KB (about
 //! 127,000 bytes of it the event's own), so a large event will fault its handler. The size is
 //! only known at run time, so this is a hint, not a check: it fires where large events come
-//! from, a `Bytes`, or a `List`, `Map` or `Set` of a non-scalar type that no refinement (such as
-//! `MaxLength(n)`) bounds. A `Bytes` takes no length refinement, so it always warns. A payload of scalars and `String`s does not warn, since nearly every event would.
+//! from, a `Bytes`, or a `List`, `Map` or `Set` of a non-scalar type that no upper bound
+//! (`MaxLength(n)` or `Length(n)`) bounds; a lower bound alone does not. A `Bytes` takes no
+//! length refinement, so it always warns. A payload of scalars and `String`s does not warn, since nearly every event would.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use bynk_syntax::ast::{BaseType, EventDecl, Refinement, TypeBody, TypeDecl, TypeRef};
+use bynk_syntax::ast::{BaseType, EventDecl, PredKind, Refinement, TypeBody, TypeDecl, TypeRef};
 use bynk_syntax::error::CompileError;
 
 use crate::context_checks::ts_type_ref_display;
@@ -46,8 +47,8 @@ pub(crate) fn check_event_payload_sizes<'a>(
             )
             .with_note(format!(
                 "on Workers an event must fit one queue message, about {EVENT_BUDGET_BYTES} bytes; \
-                 store a large value (R2, D1) and send a reference to it; a collection can instead be bounded \
-                 with a refinement such as `MaxLength(n)`"
+                 store a large value (R2, D1) and send a reference to it; a collection will be boundable \
+                 with a refinement such as `MaxLength(n)` once length refinements on collections are available"
             )),
         );
     }
@@ -65,8 +66,13 @@ fn unbounded(
         TypeRef::Base(BaseType::Bytes, _) if refinement.is_none() => Some("`Bytes`".into()),
         TypeRef::Base(..) => None,
         TypeRef::Option(inner, _) => unbounded(inner, refinement, types, seen),
-        // A refinement on the collection (`MaxLength(n)`) bounds it.
-        TypeRef::List(..) | TypeRef::Set(..) | TypeRef::Map(..) if refinement.is_some() => None,
+        // #3806: only an upper bound (`MaxLength(n)` or `Length(n)`) bounds a collection; a lower
+        // bound (`NonEmpty`, `MinLength(1)`) says nothing about how large it can grow.
+        TypeRef::List(..) | TypeRef::Set(..) | TypeRef::Map(..)
+            if refinement.is_some_and(has_upper_bound) =>
+        {
+            None
+        }
         TypeRef::List(elem, _) | TypeRef::Set(elem, _) if !is_scalar(elem, types) => Some(format!(
             "`{}`, a collection of a non-scalar type",
             ts_type_ref_display(t)
@@ -96,6 +102,13 @@ fn unbounded(
                     Some(format!("`{}` (`Bytes`)", id.name))
                 }
                 TypeBody::Refined { .. } | TypeBody::Opaque { .. } => None,
+                // #3806: a named collection is bounded by an upper bound, not by any predicate.
+                // The type's own bound, or the one written on the field that holds it.
+                TypeBody::RefinedCollection {
+                    refinement: own, ..
+                } => (!own.as_ref().is_some_and(has_upper_bound)
+                    && !refinement.is_some_and(has_upper_bound))
+                .then(|| format!("`{}`, a collection with no upper bound", id.name)),
                 TypeBody::Record(body) => body
                     .fields
                     .iter()
@@ -111,6 +124,14 @@ fn unbounded(
     }
 }
 
+/// #3806: whether `r` bounds a count from above: a `MaxLength` or a `Length`. A lower bound alone
+/// (`NonEmpty`, `MinLength(1)`) does not.
+fn has_upper_bound(r: &Refinement) -> bool {
+    r.predicates
+        .iter()
+        .any(|p| matches!(p.kind, PredKind::MaxLength(_) | PredKind::Length(_)))
+}
+
 /// A value as small as a scalar: a base type other than `Bytes`, a refined or opaque type over
 /// one, a sum whose variants carry no payload (an enum), or an `Option` of any of these.
 fn is_scalar(t: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> bool {
@@ -122,7 +143,7 @@ fn is_scalar(t: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>) -> bool {
                 *base != BaseType::Bytes
             }
             TypeBody::Sum(body) => body.variants.iter().all(|v| v.payload.is_empty()),
-            TypeBody::Record(_) => false,
+            TypeBody::Record(_) | TypeBody::RefinedCollection { .. } => false,
         }),
         _ => false,
     }
@@ -157,6 +178,80 @@ mod tests {
             ),
             0
         );
+    }
+
+    /// [`warnings`] with the collection refinements switched on, so a named collection can be written.
+    fn warnings_open(body: &str) -> usize {
+        let source = format!("context t.e\n\ntype Line = {{ sku: String }}\n\n{body}\n");
+        let policy = crate::stability::StabilityPolicy::permissive().with_collection_refinements();
+        crate::testkit::analyse_with(&[("t/e.bynk", &source)], Some(policy))
+            .categories()
+            .into_iter()
+            .filter(|c| *c == "bynk.event.unbounded_payload")
+            .count()
+    }
+
+    #[test]
+    fn a_field_bound_on_a_named_collection_counts_with_the_types_own() {
+        // The type has only a lower bound; the field holding it adds the upper one.
+        assert_eq!(
+            warnings_open(
+                "type Lines = List[Line] where NonEmpty\nevent E = { lines: Lines where MaxLength(10) }"
+            ),
+            0
+        );
+        assert_eq!(
+            warnings_open("type Lines = List[Line] where NonEmpty\nevent E = { lines: Lines }"),
+            1
+        );
+        // And the other way round: the type bounds it, the field adds a lower bound.
+        assert_eq!(
+            warnings_open(
+                "type Lines = List[Line] where MaxLength(10)\nevent E = { lines: Lines where MinLength(1) }"
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn only_an_upper_bound_bounds_a_collection() {
+        // #3806: a lower bound says nothing about how large a collection can grow.
+        for refinement in ["NonEmpty", "MinLength(1)", "NonEmpty && MinLength(3)"] {
+            assert_eq!(
+                warnings(&format!(
+                    "event E = {{ lines: List[Line] where {refinement} }}"
+                )),
+                1,
+                "{refinement}"
+            );
+            assert_eq!(
+                warnings_open(&format!(
+                    "type Lines = List[Line] where {refinement}\nevent E = {{ lines: Lines }}"
+                )),
+                1,
+                "{refinement}"
+            );
+        }
+        for refinement in [
+            "MaxLength(10)",
+            "Length(4)",
+            "MinLength(1) && MaxLength(10)",
+        ] {
+            assert_eq!(
+                warnings(&format!(
+                    "event E = {{ lines: List[Line] where {refinement} }}"
+                )),
+                0,
+                "{refinement}"
+            );
+            assert_eq!(
+                warnings_open(&format!(
+                    "type Lines = List[Line] where {refinement}\nevent E = {{ lines: Lines }}"
+                )),
+                0,
+                "{refinement}"
+            );
+        }
     }
 
     #[test]

@@ -123,6 +123,7 @@ impl<'a> CmpGen<'a> {
                 NamedKind::Refined(_)
                 | NamedKind::Record
                 | NamedKind::Sum
+                | NamedKind::RefinedCollection
                 | NamedKind::Opaque(_) => {
                     let arg_ws: Vec<TsExpr> = args.iter().map(|a| self.ty(*a, stack)).collect();
                     self.derive(name, arg_ws, stack)
@@ -200,6 +201,9 @@ impl<'a> CmpGen<'a> {
             used: false,
         });
         let body = match &decl.body {
+            TypeBody::RefinedCollection { .. } => {
+                crate::emitter::refined_collection_not_emitted("the comparison emitter")
+            }
             TypeBody::Record(r) => {
                 let fields: Vec<(String, &TypeRef)> = r
                     .fields

@@ -107,6 +107,7 @@ fn reach(t: &TypeRef, types: &HashMap<String, Arc<TypeDecl>>, out: &mut BTreeSet
                     .iter()
                     .flat_map(|v| &v.payload)
                     .for_each(|p| reach(&p.type_ref, types, out)),
+                TypeBody::RefinedCollection { shape, .. } => reach(shape, types, out),
                 TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
             }
         }

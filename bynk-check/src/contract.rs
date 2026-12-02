@@ -273,6 +273,17 @@ fn canon_named_in(
                 None => format!("|{}", variants.join("|")),
             }
         }
+        // #3806: a collection's form is its shape's form, then its predicates, as a field's
+        // inline refinement is. Written as a sorted set like a scalar's.
+        TypeBody::RefinedCollection {
+            shape, refinement, ..
+        } => {
+            let ty = canon_type_in(shape, types, seen, subst, mode);
+            match refinement.as_ref().filter(|_| mode.keeps_predicates()) {
+                Some(r) => format!("{ty} {}", canon_refinement(Some(r))),
+                None => ty,
+            }
+        }
         TypeBody::Refined {
             base, refinement, ..
         } => {
@@ -489,6 +500,11 @@ fn paths_in(
                         .collect();
                     sum_paths(name, &variants, path, default, types, seen, out);
                 }
+                // #3806: a refined collection is the collection it names on disk, its bound on
+                // that node (as a record field's inline refinement is).
+                TypeBody::RefinedCollection {
+                    shape, refinement, ..
+                } => paths_in(shape, path, default, refinement.as_ref(), types, seen, out),
                 // A refined or opaque type is its base on disk.
                 TypeBody::Refined { .. } | TypeBody::Opaque { .. } => leaf(out),
             }

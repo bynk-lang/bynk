@@ -2833,6 +2833,13 @@ pub fn check_function_type_boundary_items(
                         }
                     }
                 }
+                // #3806: the collection written as a type's base is a boundary position too.
+                TypeBody::RefinedCollection { shape, .. } => reject_fn_types(
+                    shape,
+                    crate::context_checks::COLLECTION_BASE,
+                    types,
+                    errors,
+                ),
                 TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
             },
             // Events track, slice 0 (spine #936): an event's fields are
@@ -3886,6 +3893,7 @@ pub fn phase_private_in_public(
                                 .iter()
                                 .flat_map(|v| v.payload.iter().map(|p| &p.type_ref))
                                 .collect(),
+                            TypeBody::RefinedCollection { shape, .. } => vec![shape],
                             TypeBody::Refined { .. } | TypeBody::Opaque { .. } => Vec::new(),
                         };
                         for r in positions {
@@ -7509,6 +7517,7 @@ pub(crate) fn type_decl_ref_names(d: &TypeDecl) -> Vec<String> {
                 }
             }
         }
+        TypeBody::RefinedCollection { shape, .. } => type_ref_names(shape, &vars, &mut out),
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
     }
     out
@@ -9156,6 +9165,11 @@ mod firstparty_injection_tests {
                                 for e in &s.embeds {
                                     super::type_ref_names(&e.source_type, &vars, &mut out);
                                 }
+                                out
+                            }
+                            TypeBody::RefinedCollection { shape, .. } => {
+                                let mut out = Vec::new();
+                                super::type_ref_names(shape, &vars, &mut out);
                                 out
                             }
                             TypeBody::Refined { .. } | TypeBody::Opaque { .. } => Vec::new(),

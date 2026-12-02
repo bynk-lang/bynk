@@ -576,6 +576,7 @@ fn decl_type_names(d: &TypeDecl) -> Vec<String> {
             .iter()
             .flat_map(|v| v.payload.iter().flat_map(|f| type_ref_names(&f.type_ref)))
             .collect(),
+        TypeBody::RefinedCollection { shape, .. } => type_ref_names(shape),
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => Vec::new(),
     }
 }

@@ -370,9 +370,39 @@ fn rewrite_fields(fields: &mut [RecordField], scope: &Scope, refs: &mut RefSink)
     for field in fields {
         if let Some(base) = field_base(field, scope) {
             changed |= resolve_refinement(&mut field.refinement, base, None, scope, refs);
+        } else if field_is_collection(field, scope) {
+            // #3806: a length predicate's bound is an `Int` constant whatever it bounds, and
+            // `String` is the base that says so.
+            changed |=
+                resolve_refinement(&mut field.refinement, BaseType::String, None, scope, refs);
         }
     }
     changed
+}
+
+/// #3806: whether a record field holds a `List`, `Map` or `Set`, written or through a named
+/// refined collection, so its length bound's constants resolve like a string's.
+fn field_is_collection(field: &RecordField, scope: &Scope) -> bool {
+    match &field.type_ref {
+        TypeRef::List(..) | TypeRef::Map(..) | TypeRef::Set(..) => true,
+        TypeRef::Named(id) => std::iter::once(scope.unit)
+            .chain(
+                scope
+                    .uses
+                    .get(scope.unit)
+                    .into_iter()
+                    .flatten()
+                    .map(String::as_str),
+            )
+            .any(|u| {
+                scope
+                    .tables
+                    .get(u)
+                    .and_then(|t| t.types.get(&id.name))
+                    .is_some_and(|d| matches!(d.body, TypeBody::RefinedCollection { .. }))
+            }),
+        _ => false,
+    }
 }
 
 /// #3889: `from email(Support)`: resolve the named constant to the literal it denotes
@@ -478,6 +508,17 @@ pub(crate) fn rewrite_type(decl: &mut TypeDecl, scope: &Scope, refs: &mut RefSin
         } => {
             changed |= resolve_refinement(refinement, *base, Some(&decl.name.name), scope, refs);
             changed |= rewrite_example(refinement, *base, scope, refs);
+        }
+        // #3806: a length predicate's bound is an `Int` constant, as a `String`'s is, and
+        // `String` is the base that says so.
+        TypeBody::RefinedCollection { refinement, .. } => {
+            changed |= resolve_refinement(
+                refinement,
+                BaseType::String,
+                Some(&decl.name.name),
+                scope,
+                refs,
+            );
         }
         TypeBody::Record(rec) => {
             changed |= rewrite_fields(&mut rec.fields, scope, refs);

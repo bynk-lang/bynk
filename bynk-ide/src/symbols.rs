@@ -1116,6 +1116,7 @@ pub fn describe_refinement_example_at(source: &str, offset: usize) -> Option<Str
         let CommonsItem::Type(t) = item else { continue };
         match &t.body {
             bynk_syntax::ast::TypeBody::Refined { refinement, .. }
+            | bynk_syntax::ast::TypeBody::RefinedCollection { refinement, .. }
             | bynk_syntax::ast::TypeBody::Opaque { refinement, .. } => {
                 if let Some(h) = refinement.as_ref().and_then(render) {
                     return Some(h);
@@ -1654,6 +1655,7 @@ pub fn handler_annotation_token_spans(source: &str) -> Vec<Span> {
         if let CommonsItem::Type(t) = item {
             match &t.body {
                 bynk_syntax::ast::TypeBody::Refined { refinement, .. }
+                | bynk_syntax::ast::TypeBody::RefinedCollection { refinement, .. }
                 | bynk_syntax::ast::TypeBody::Opaque { refinement, .. } => {
                     push_refinement(&mut spans, refinement)
                 }
@@ -3561,6 +3563,14 @@ pub(crate) fn describe_type(t: &TypeDecl) -> String {
             base, refinement, ..
         } => {
             out.push_str(base.name());
+            if let Some(r) = refinement {
+                out.push_str(&format!(" where {}", bynk_fmt::refinement_to_string(r)));
+            }
+        }
+        TypeBody::RefinedCollection {
+            shape, refinement, ..
+        } => {
+            out.push_str(&bynk_syntax::print::type_ref_to_string(shape));
             if let Some(r) = refinement {
                 out.push_str(&format!(" where {}", bynk_fmt::refinement_to_string(r)));
             }
