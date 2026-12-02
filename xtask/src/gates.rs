@@ -100,7 +100,7 @@ pub fn workflow_jobs(text: &str) -> Vec<String> {
     jobs
 }
 
-/// The workflows of `root` (`.github/workflows/*.yml`), each as its repository-relative path and
+/// The workflows of `root` (`.github/workflows/*.yml` and `*.yaml`), each as its repository-relative path and
 /// the jobs it declares.
 pub fn workflows(root: &Path) -> Result<BTreeMap<String, Vec<String>>, String> {
     let dir = root.join(".github/workflows");
@@ -108,7 +108,11 @@ pub fn workflows(root: &Path) -> Result<BTreeMap<String, Vec<String>>, String> {
     let mut out = BTreeMap::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("yml") {
+        // GitHub runs `.yaml` workflows as well as `.yml`.
+        if !matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("yml" | "yaml")
+        ) {
             continue;
         }
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {

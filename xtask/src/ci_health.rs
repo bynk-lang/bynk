@@ -62,13 +62,18 @@ pub struct Alert<'a> {
 #[derive(Debug, Clone)]
 pub struct Comment {
     pub id: u64,
+    /// The login that wrote it.
+    pub author: String,
     pub body: String,
 }
 
 /// What the sink needs of GitHub.
 pub trait Github {
-    /// The open issue labelled [`LABEL`], if there is one.
+    /// The open issue labelled [`LABEL`], if there is one: the lowest-numbered, so two reports that
+    /// each made one in the same moment agree on which stays.
     fn find_issue(&mut self) -> Result<Option<u64>, String>;
+    /// Close an issue the sink made that lost such a race.
+    fn close_issue(&mut self, number: u64) -> Result<(), String>;
     /// A new issue titled [`TITLE`] with the label, and the label made first if it is missing.
     fn create_issue(&mut self, body: &str, assignees: &[String]) -> Result<u64, String>;
     fn update_issue(&mut self, number: u64, body: &str, assignees: &[String])
@@ -147,12 +152,57 @@ fn failing_owners(gates: &BTreeMap<String, Gate>, states: &BTreeMap<String, Stat
     owners
 }
 
-/// Record `alert` on the one CI-health issue and return its number: make the issue if there is none,
-/// write or edit the gate's comment, and rewrite the body and assignees from the comments.
+/// The gate and state each of the sink's own comments names, first comment per gate. A comment by
+/// anyone else is ignored: in a public repository anyone can write a marker, and it must neither
+/// set a gate's state nor be edited as the gate's comment.
+fn own_reports<'a>(comments: &'a [Comment], trusted: &str) -> Vec<(&'a Comment, String, State)> {
+    let mut seen = std::collections::BTreeSet::new();
+    comments
+        .iter()
+        .filter(|c| c.author == trusted)
+        .filter_map(|c| read_marker(&c.body).map(|(gate, state)| (c, gate, state)))
+        .filter(|(_, gate, _)| seen.insert(gate.clone()))
+        .collect()
+}
+
+fn states_of(comments: &[Comment], trusted: &str) -> BTreeMap<String, State> {
+    own_reports(comments, trusted)
+        .into_iter()
+        .map(|(_, gate, state)| (gate, state))
+        .collect()
+}
+
+/// The one issue: found, or made. Two first reports at the same moment can each make one, so after
+/// making it the lowest-numbered issue is looked for again, and the loser closes its own.
+fn the_issue(gh: &mut dyn Github, gates: &BTreeMap<String, Gate>) -> Result<u64, String> {
+    if let Some(n) = gh.find_issue()? {
+        return Ok(n);
+    }
+    let mine = gh.create_issue(&render_body(gates, &BTreeMap::new()), &[])?;
+    match gh.find_issue()? {
+        Some(first) if first != mine => {
+            gh.close_issue(mine)?;
+            Ok(first)
+        }
+        _ => Ok(mine),
+    }
+}
+
+/// The most times the body is rewritten for a report that landed while it was being written.
+const SETTLE_ROUNDS: usize = 3;
+
+/// Record `alert` on the one CI-health issue and return its number: find or make the issue, write or
+/// edit the gate's comment, then rewrite the body and assignees from the comments `trusted` wrote.
+///
+/// Reports from different gates run at the same time, so nothing here assumes it is alone: the body
+/// is built from the comments as they are after this report's own, and rebuilt (up to
+/// [`SETTLE_ROUNDS`] times) while a report that landed in the meantime changes them, so the last
+/// writer's body holds every gate's state.
 pub fn record(
     gh: &mut dyn Github,
     gates: &BTreeMap<String, Gate>,
     alert: &Alert<'_>,
+    trusted: &str,
 ) -> Result<u64, String> {
     let Some(gate) = gates.get(alert.gate) else {
         return Err(format!(
@@ -167,29 +217,27 @@ pub fn record(
             alert.gate, gate.alerts
         ));
     }
-    let issue = match gh.find_issue()? {
-        Some(n) => n,
-        None => gh.create_issue(&render_body(gates, &BTreeMap::new()), &[])?,
-    };
+    let issue = the_issue(gh, gates)?;
     let comments = gh.comments(issue)?;
     let body = render_comment(alert);
-    match comments
-        .iter()
-        .find(|c| read_marker(&c.body).is_some_and(|(g, _)| g == alert.gate))
+    match own_reports(&comments, trusted)
+        .into_iter()
+        .find(|(_, g, _)| g == alert.gate)
     {
-        Some(existing) => gh.update_comment(existing.id, &body)?,
+        Some((existing, _, _)) => gh.update_comment(existing.id, &body)?,
         None => gh.create_comment(issue, &body)?,
     }
-    let mut states: BTreeMap<String, State> = comments
-        .iter()
-        .filter_map(|c| read_marker(&c.body))
-        .collect();
-    states.insert(alert.gate.to_string(), alert.state);
-    gh.update_issue(
-        issue,
-        &render_body(gates, &states),
-        &failing_owners(gates, &states),
-    )?;
+    for _ in 0..SETTLE_ROUNDS {
+        let states = states_of(&gh.comments(issue)?, trusted);
+        gh.update_issue(
+            issue,
+            &render_body(gates, &states),
+            &failing_owners(gates, &states),
+        )?;
+        if states_of(&gh.comments(issue)?, trusted) == states {
+            break;
+        }
+    }
     Ok(issue)
 }
 
@@ -275,7 +323,7 @@ impl GhCli {
 impl Github for GhCli {
     fn find_issue(&mut self) -> Result<Option<u64>, String> {
         let path = format!(
-            "repos/{}/issues?labels={LABEL}&state=open&per_page=30",
+            "repos/{}/issues?labels={LABEL}&state=open&sort=created&direction=asc&per_page=30",
             self.repo
         );
         let pages = Self::values(&self.api("GET", &path, None)?)?;
@@ -286,6 +334,15 @@ impl Github for GhCli {
             .flatten()
             .find(|i| i.get("pull_request").is_none())
             .and_then(|i| i["number"].as_u64()))
+    }
+
+    fn close_issue(&mut self, number: u64) -> Result<(), String> {
+        self.api(
+            "PATCH",
+            &format!("repos/{}/issues/{number}", self.repo),
+            Some(&serde_json::json!({ "state": "closed", "state_reason": "not_planned" })),
+        )
+        .map(drop)
     }
 
     fn create_issue(&mut self, body: &str, assignees: &[String]) -> Result<u64, String> {
@@ -345,6 +402,7 @@ impl Github for GhCli {
             .filter_map(|c| {
                 Some(Comment {
                     id: c["id"].as_u64()?,
+                    author: c["user"]["login"].as_str()?.to_string(),
                     body: c["body"].as_str()?.to_string(),
                 })
             })
@@ -374,26 +432,50 @@ impl Github for GhCli {
 mod tests {
     use super::*;
 
+    const BOT: &str = "github-actions[bot]";
+
     #[derive(Default)]
     struct Fake {
-        issues: Vec<(u64, String, Vec<String>)>,
-        comments: Vec<(u64, u64, String)>,
+        issues: Vec<(u64, String, Vec<String>, bool)>,
+        comments: Vec<(u64, u64, String, String)>,
         next: u64,
+        /// An issue another report makes between this one's lookup and its own creation.
+        racing_issue: bool,
+        /// A comment another report writes right after this one's first body update.
+        landing_comment: Option<String>,
+    }
+
+    impl Fake {
+        fn open(&self) -> Vec<&(u64, String, Vec<String>, bool)> {
+            self.issues.iter().filter(|i| i.3).collect()
+        }
     }
 
     impl Github for Fake {
         fn find_issue(&mut self) -> Result<Option<u64>, String> {
-            Ok(self.issues.first().map(|i| i.0))
+            Ok(self.issues.iter().filter(|i| i.3).map(|i| i.0).min())
+        }
+        fn close_issue(&mut self, n: u64) -> Result<(), String> {
+            self.issues.iter_mut().find(|i| i.0 == n).unwrap().3 = false;
+            Ok(())
         }
         fn create_issue(&mut self, body: &str, assignees: &[String]) -> Result<u64, String> {
+            if std::mem::take(&mut self.racing_issue) {
+                self.next += 1;
+                self.issues.push((self.next, String::new(), vec![], true));
+            }
             self.next += 1;
             self.issues
-                .push((self.next, body.into(), assignees.to_vec()));
+                .push((self.next, body.into(), assignees.to_vec(), true));
             Ok(self.next)
         }
         fn update_issue(&mut self, n: u64, body: &str, a: &[String]) -> Result<(), String> {
             let i = self.issues.iter_mut().find(|i| i.0 == n).unwrap();
             (i.1, i.2) = (body.into(), a.to_vec());
+            if let Some(late) = self.landing_comment.take() {
+                self.next += 1;
+                self.comments.push((n, self.next, BOT.into(), late));
+            }
             Ok(())
         }
         fn comments(&mut self, issue: u64) -> Result<Vec<Comment>, String> {
@@ -403,17 +485,19 @@ mod tests {
                 .filter(|c| c.0 == issue)
                 .map(|c| Comment {
                     id: c.1,
-                    body: c.2.clone(),
+                    author: c.2.clone(),
+                    body: c.3.clone(),
                 })
                 .collect())
         }
         fn create_comment(&mut self, issue: u64, body: &str) -> Result<(), String> {
             self.next += 1;
-            self.comments.push((issue, self.next, body.into()));
+            self.comments
+                .push((issue, self.next, BOT.into(), body.into()));
             Ok(())
         }
         fn update_comment(&mut self, id: u64, body: &str) -> Result<(), String> {
-            self.comments.iter_mut().find(|c| c.1 == id).unwrap().2 = body.into();
+            self.comments.iter_mut().find(|c| c.1 == id).unwrap().3 = body.into();
             Ok(())
         }
     }
@@ -447,12 +531,12 @@ mod tests {
     #[test]
     fn the_first_alert_makes_the_issue_and_the_gates_comment() {
         let mut gh = Fake::default();
-        let n = record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t1")).unwrap();
+        let n = record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t1"), BOT).unwrap();
         assert_eq!(gh.issues.len(), 1);
         assert_eq!(gh.comments.len(), 1);
-        assert!(gh.comments[0].2.contains("`fuzz` is failing"));
-        assert!(gh.comments[0].2.contains("https://example/run/1"));
-        let (num, body, assignees) = &gh.issues[0];
+        assert!(gh.comments[0].3.contains("`fuzz` is failing"));
+        assert!(gh.comments[0].3.contains("https://example/run/1"));
+        let (num, body, assignees, _) = &gh.issues[0];
         assert_eq!(*num, n);
         assert!(
             body.contains("| `fuzz` | @bob | daily | **failing** |"),
@@ -468,21 +552,27 @@ mod tests {
     #[test]
     fn a_second_alert_for_the_same_gate_edits_in_place() {
         let mut gh = Fake::default();
-        record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t1")).unwrap();
-        record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t2")).unwrap();
+        record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t1"), BOT).unwrap();
+        record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t2"), BOT).unwrap();
         assert_eq!(gh.issues.len(), 1, "one issue");
         assert_eq!(gh.comments.len(), 1, "one comment per gate");
-        assert!(gh.comments[0].2.contains("reported t2"));
+        assert!(gh.comments[0].3.contains("reported t2"));
     }
 
     #[test]
     fn each_gate_has_its_own_comment_on_the_same_issue() {
         let mut gh = Fake::default();
-        let a = record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t1")).unwrap();
-        let b = record(&mut gh, &gates(), &alert("codeql", State::Failing, "t2")).unwrap();
+        let a = record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t1"), BOT).unwrap();
+        let b = record(
+            &mut gh,
+            &gates(),
+            &alert("codeql", State::Failing, "t2"),
+            BOT,
+        )
+        .unwrap();
         assert_eq!(a, b);
         assert_eq!(gh.comments.len(), 2);
-        let (_, body, assignees) = &gh.issues[0];
+        let (_, body, assignees, _) = &gh.issues[0];
         assert!(body.contains("`fuzz` | @bob | daily | **failing**"));
         assert!(body.contains("`codeql` | @ann | daily | **failing**"));
         assert_eq!(assignees, &["ann".to_string(), "bob".to_string()]);
@@ -491,12 +581,12 @@ mod tests {
     #[test]
     fn a_recovery_strikes_the_comment_through_and_unassigns() {
         let mut gh = Fake::default();
-        record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t1")).unwrap();
-        record(&mut gh, &gates(), &alert("fuzz", State::Passing, "t2")).unwrap();
+        record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t1"), BOT).unwrap();
+        record(&mut gh, &gates(), &alert("fuzz", State::Passing, "t2"), BOT).unwrap();
         assert_eq!(gh.comments.len(), 1);
-        assert!(gh.comments[0].2.contains("~~`fuzz` was failing~~"));
-        assert!(gh.comments[0].2.contains("Passing again"));
-        let (_, body, assignees) = &gh.issues[0];
+        assert!(gh.comments[0].3.contains("~~`fuzz` was failing~~"));
+        assert!(gh.comments[0].3.contains("Passing again"));
+        let (_, body, assignees, _) = &gh.issues[0];
         assert!(body.contains("`fuzz` | @bob | daily | passing"), "{body}");
         assert!(assignees.is_empty(), "{assignees:?}");
     }
@@ -504,11 +594,101 @@ mod tests {
     #[test]
     fn an_unknown_gate_and_the_required_gate_are_refused() {
         let mut gh = Fake::default();
-        let err = record(&mut gh, &gates(), &alert("nope", State::Failing, "t")).unwrap_err();
+        let err = record(&mut gh, &gates(), &alert("nope", State::Failing, "t"), BOT).unwrap_err();
         assert!(err.contains("no gate `nope`"), "{err}");
-        let err = record(&mut gh, &gates(), &alert("ci-green", State::Failing, "t")).unwrap_err();
+        let err = record(
+            &mut gh,
+            &gates(),
+            &alert("ci-green", State::Failing, "t"),
+            BOT,
+        )
+        .unwrap_err();
         assert!(err.contains("not on the CI-health issue"), "{err}");
         assert!(gh.issues.is_empty(), "nothing is made for a refused alert");
+    }
+
+    /// A marker anyone can type must neither set a gate's state nor be edited as the gate's comment.
+    #[test]
+    fn a_marker_planted_by_someone_else_is_ignored() {
+        let mut gh = Fake::default();
+        record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t1"), BOT).unwrap();
+        // Before the gate's own comment, and for a gate that has not reported.
+        gh.comments.insert(
+            0,
+            (1, 900, "mallory".into(), marker("fuzz", State::Passing)),
+        );
+        gh.comments
+            .push((1, 901, "mallory".into(), marker("codeql", State::Failing)));
+        record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t2"), BOT).unwrap();
+        let mallory: Vec<&str> = gh
+            .comments
+            .iter()
+            .filter(|c| c.2 == "mallory")
+            .map(|c| c.3.as_str())
+            .collect();
+        assert_eq!(
+            mallory,
+            [
+                marker("fuzz", State::Passing),
+                marker("codeql", State::Failing)
+            ],
+            "a stranger's comment is never edited"
+        );
+        let own: Vec<_> = gh.comments.iter().filter(|c| c.2 == BOT).collect();
+        assert_eq!(
+            own.len(),
+            1,
+            "the sink's own comment is the only one it keeps"
+        );
+        assert!(own[0].3.contains("reported t2"));
+        let body = &gh.issues[0].1;
+        assert!(
+            body.contains("`fuzz` | @bob | daily | **failing**"),
+            "{body}"
+        );
+        assert!(
+            body.contains("`codeql` | @ann | daily | no report yet"),
+            "{body}"
+        );
+    }
+
+    /// Two first reports that each find no issue each make one; the lowest number stays.
+    #[test]
+    fn a_duplicate_issue_from_a_concurrent_first_report_is_closed() {
+        let mut gh = Fake {
+            racing_issue: true,
+            ..Fake::default()
+        };
+        let n = record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t1"), BOT).unwrap();
+        assert_eq!(n, 1, "the lower-numbered issue is the one");
+        assert_eq!(gh.open().len(), 1, "the other is closed");
+        assert!(gh.comments.iter().all(|c| c.0 == 1));
+        assert!(
+            gh.issues[0]
+                .1
+                .contains("`fuzz` | @bob | daily | **failing**")
+        );
+    }
+
+    /// A report that lands while this one rewrites the body is in the body when this call returns.
+    #[test]
+    fn a_report_that_lands_during_the_write_is_not_lost_from_the_body() {
+        let late = render_comment(&alert("codeql", State::Failing, "t0"));
+        let mut gh = Fake {
+            landing_comment: Some(late),
+            ..Fake::default()
+        };
+        record(&mut gh, &gates(), &alert("fuzz", State::Failing, "t1"), BOT).unwrap();
+        let (_, body, assignees, _) = &gh.issues[0];
+        assert!(
+            body.contains("`fuzz` | @bob | daily | **failing**"),
+            "{body}"
+        );
+        assert!(
+            body.contains("`codeql` | @ann | daily | **failing**"),
+            "{body}"
+        );
+        assert_eq!(assignees, &["ann".to_string(), "bob".to_string()]);
     }
 
     #[test]

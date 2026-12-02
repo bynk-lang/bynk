@@ -476,7 +476,15 @@ fn gates_alert(args: &[String]) -> ExitCode {
     while let Some(flag) = rest.next() {
         let value = rest.next();
         match (flag.as_str(), value) {
-            ("--state", Some(v)) => state = xtask::ci_health::State::parse(v),
+            ("--state", Some(v)) => match xtask::ci_health::State::parse(v) {
+                Some(s) => state = Some(s),
+                None => {
+                    eprintln!(
+                        "xtask gates --alert: `--state` is `failing` or `passing`, not {v:?}"
+                    );
+                    return ExitCode::from(2);
+                }
+            },
             ("--url", Some(v)) => url = Some(v.as_str()),
             ("--note", Some(v)) => note = Some(v.as_str()),
             _ => {
@@ -511,14 +519,15 @@ fn gates_alert(args: &[String]) -> ExitCode {
         note,
         at: &at,
     };
-    match xtask::ci_health::record(
-        &mut xtask::ci_health::GhCli {
-            repo,
-            program: "gh".to_string(),
-        },
-        &gates,
-        &alert,
-    ) {
+    // The sink's own comments are the ones its workflow's token writes; others are ignored (a marker
+    // is text anyone can type). A local run with another identity names it here.
+    let trusted =
+        std::env::var("CI_HEALTH_AUTHOR").unwrap_or_else(|_| "github-actions[bot]".to_string());
+    let mut github = xtask::ci_health::GhCli {
+        repo,
+        program: "gh".to_string(),
+    };
+    match xtask::ci_health::record(&mut github, &gates, &alert, &trusted) {
         Ok(issue) => {
             println!("gates: recorded `{gate}` as {state:?} on issue #{issue}");
             ExitCode::SUCCESS

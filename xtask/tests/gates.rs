@@ -23,7 +23,10 @@ fn scratch(name: &str) -> PathBuf {
     .expect("copy");
     for entry in fs::read_dir(root().join(".github/workflows")).expect("read workflows") {
         let path = entry.expect("entry").path();
-        if path.extension().and_then(|e| e.to_str()) == Some("yml") {
+        if matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("yml" | "yaml")
+        ) {
             fs::copy(&path, workflows.join(path.file_name().expect("name"))).expect("copy");
         }
     }
@@ -61,6 +64,25 @@ fn a_job_in_no_gate_fails_the_check() {
     assert!(
         problems[0].contains(".github/workflows/new.yml")
             && problems[0].contains("`sneaky` is in no gate"),
+        "{problems:?}"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// GitHub runs `.yaml` workflows too: one with a job in no gate fails the check like a `.yml` one.
+#[test]
+fn a_yaml_workflow_is_checked_too() {
+    let dir = scratch("yaml");
+    fs::write(
+        dir.join(".github/workflows/other.yaml"),
+        "name: other\non: workflow_dispatch\njobs:\n  quiet:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n",
+    )
+    .expect("add a workflow");
+    let problems = xtask::gates::check(&dir);
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("other.yaml") && p.contains("`quiet` is in no gate")),
         "{problems:?}"
     );
     let _ = fs::remove_dir_all(dir);

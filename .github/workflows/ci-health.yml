@@ -20,7 +20,8 @@ on:
       state:
         description: "failing, or passing once it has recovered"
         required: true
-        type: string
+        type: choice
+        options: [failing, passing]
       url:
         description: "The run (or other page) that shows it"
         required: false
@@ -50,11 +51,12 @@ on:
 
 permissions: {}
 
-# One writer at a time, so two gates reporting together do not race to create the issue or rewrite
-# its body. A queued report waits; none is dropped.
-concurrency:
-  group: ci-health
-  cancel-in-progress: false
+# No concurrency group, on purpose. A group holds one running and ONE pending run, and a newer run
+# cancels the pending one, so gates that report together (the nightly jobs do) would lose the middle
+# report, and a lost `passing` leaves its gate shown as failing. Reports run in parallel instead, and
+# `xtask/src/ci_health.rs` is written for that: two first reports each make an issue and the lowest
+# number stays, and the body is rebuilt from the comments after this report's own until they stop
+# changing. Only the sink's own comments (this job's token writes as `github-actions[bot]`) count.
 
 jobs:
   alert:

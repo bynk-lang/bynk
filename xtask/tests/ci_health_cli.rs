@@ -35,7 +35,7 @@ case "$method $path" in
   "POST repos/o/r/issues") echo '{"number":7}' ;;
   "GET repos/o/r/issues/7/comments?"*)
     if [ "$PHASE" = 1 ]; then echo '[]';
-    else printf '%s\n' '[{"id":99,"body":"<!-- ci-health gate=fuzz state=failing -->\nold"}]'; fi ;;
+    else printf '%s\n' '[{"id":99,"user":{"login":"github-actions[bot]"},"body":"<!-- ci-health gate=fuzz state=failing -->\nold"}]'; fi ;;
   "POST repos/o/r/issues/7/comments") echo '{}' ;;
   "PATCH repos/o/r/issues/comments/99") echo '{}' ;;
   "PATCH repos/o/r/issues/7") echo '{}' ;;
@@ -79,7 +79,7 @@ fn report(program: &Path, log: &Path, phase: &str, at: &str) -> u64 {
         note: None,
         at,
     };
-    record(&mut gh, &gates(), &alert).expect("the report is recorded")
+    record(&mut gh, &gates(), &alert, "github-actions[bot]").expect("the report is recorded")
 }
 
 #[test]
