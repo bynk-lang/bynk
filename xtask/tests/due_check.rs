@@ -844,3 +844,73 @@ fn the_dispatch_failure_is_reported_and_its_compare_step_survives_a_failed_start
         "the compare step must run after a failed start:\n{job}"
     );
 }
+
+/// S0.5 follow-up (#4907): the weekly FLAKY digest is started by `due.yml` and nothing else starts it on a
+/// clock. Pin the wiring and the least-privilege shape the digest was reviewed with.
+#[test]
+fn the_flaky_digest_is_started_weekly_by_due_with_least_privilege() {
+    let due: toml::Table = std::fs::read_to_string(root().join(".github/due.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let listed: Vec<&str> = due["dispatch"]["workflows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(
+        listed.contains(&"ci-flaky.yml"),
+        "due.toml must start ci-flaky.yml: {listed:?}"
+    );
+
+    // A weekly gate: the window due.yml starts it by is the gate's cadence (7 days).
+    let gates = xtask::gates::load(&root()).expect("gates.toml");
+    let gate = gates.get("ci-flaky").expect("the ci-flaky gate");
+    assert_eq!(gate.cadence, "weekly");
+    assert_eq!(gate.alerts, "ci-health");
+    assert!(!gate.blocking);
+
+    let y = std::fs::read_to_string(root().join(".github/workflows/ci-flaky.yml")).unwrap();
+    // Started with only `via`, so the other inputs' defaults are the weekly digest: 7 days, 3 retries.
+    let dispatch = y
+        .split("  workflow_dispatch:\n")
+        .nth(1)
+        .and_then(|s| s.split("  workflow_call:\n").next())
+        .expect("a workflow_dispatch block");
+    for (input, default) in [("days", "7"), ("max_retries", "3")] {
+        let block = dispatch
+            .split(&format!("      {input}:\n"))
+            .nth(1)
+            .unwrap_or_else(|| panic!("input {input}"));
+        assert!(
+            block.contains(&format!("default: \"{default}\"")),
+            "{input} must default to {default}:\n{block}"
+        );
+    }
+    // No clock of its own: a schedule that goes quiet is what due.yml exists to catch. The test is the scan's
+    // own (`has_schedule` in due-check.py looks for `cron:`), so the flow-style `on: {schedule: ...}` counts too.
+    assert!(
+        !y.lines()
+            .any(|l| !l.trim_start().starts_with('#') && l.contains("cron:")),
+        "ci-flaky.yml must not carry a cron of its own"
+    );
+
+    // The digest only reads; only the report job may write issues.
+    let digest = y
+        .split("\n  digest:\n")
+        .nth(1)
+        .and_then(|s| s.split("\n  report:\n").next())
+        .expect("a digest job");
+    assert!(digest.contains("contents: read"));
+    assert!(
+        !digest.contains(": write"),
+        "the digest job must not hold a write permission:\n{digest}"
+    );
+    let report = y.split("\n  report:\n").nth(1).expect("a report job");
+    assert_eq!(report.matches("issues: write").count(), 1);
+    assert!(
+        !report.contains("actions: write") && !report.contains("contents: write"),
+        "the report job writes issues and nothing else:\n{report}"
+    );
+}

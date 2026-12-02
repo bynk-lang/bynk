@@ -656,8 +656,8 @@ logs and surfaces them.
   `MAX_RETRIES` (3) times in the window, passing otherwise, so a flake is found once it recurs more than that. The
   digest is the note in either state (the sink now says "is passing", not "passing again", for a gate that
   was not failing); a digest that cannot be written reports failing, never silence. It
-  runs by dispatch and by `workflow_call`; the lazy trigger (S0.3) will call it weekly, as D9 wants, and
-  nothing here is on a schedule.
+  is started weekly by `due.yml` (listed in `.github/due.toml`, gate cadence `weekly`, #4907), as D9 wants,
+  and by hand or `workflow_call`; nothing here is on a schedule of its own.
 
 **Alternatives rejected.** An external dashboard (another system); `actions/variables` for the
 numbers (not a history); computing on demand from the API (the audit did this once; it took

@@ -18,4 +18,5 @@ workflows = [
   "registry-canary.yml",
   "fuzz.yml",
   "greenfield-trends.yml",
+  "ci-flaky.yml",
 ]
