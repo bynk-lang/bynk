@@ -43,7 +43,8 @@ fn copy_dir(from: &Path, to: &Path) {
 /// A scratch tree holding the site, the shipped-codes list and a workspace version no release has,
 /// with one Unreleased increment for it.
 fn scratch(tag: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("xtask-release-cut-{tag}"));
+    // Per process, so two runs of the suite (two worktrees) do not delete each other's trees.
+    let root = std::env::temp_dir().join(format!("xtask-release-cut-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     copy_dir(&repo().join("site/src"), &root.join("site/src"));
     copy_dir(&repo().join("site/scripts"), &root.join("site/scripts"));
@@ -98,6 +99,7 @@ fn a_cut_writes_the_page_the_sidebar_entry_and_the_route() {
         "{}",
         String::from_utf8_lossy(&after.stderr)
     );
+    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -145,6 +147,7 @@ fn the_check_names_each_of_the_three_that_is_missing() {
         assert!(err.contains(wants), "{what}: {err}");
         // Only the one that was removed is named.
         assert_eq!(err.matches("\n  - ").count(), 1, "{what}: {err}");
+        let _ = fs::remove_dir_all(&root);
     }
 }
 
@@ -159,4 +162,5 @@ fn a_second_cut_of_the_same_version_is_refused_and_writes_nothing() {
     let err = apply_cut(&root, Version::parse("9.9.9").unwrap(), "2026-12-02", &[]).unwrap_err();
     assert!(err.contains("already exists"), "{err}");
     assert_eq!(fs::read_to_string(root.join(ROUTES_FILE)).unwrap(), routes);
+    let _ = fs::remove_dir_all(&root);
 }

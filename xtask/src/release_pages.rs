@@ -170,11 +170,43 @@ pub fn with_shipped_codes(existing: &str, codes: &[&str]) -> String {
     all.into_iter().map(|c| format!("{c}\n")).collect()
 }
 
+/// What a cut of `version` in the tree at `root` would write: the release page's path, the cut and
+/// how many increments it holds. Everything that can refuse the cut refuses here, before anything
+/// is written, and the dry run and `apply_cut` both call it: the page must not exist yet, Unreleased
+/// must end at `version`, and `node` must run, since the sidebar is regenerated with it.
+pub fn plan_cut(root: &Path, version: Version, date: &str) -> Result<(String, Cut, usize), String> {
+    let read = |rel: &str| {
+        fs::read_to_string(root.join(rel)).map_err(|e| format!("cannot read {rel}: {e}"))
+    };
+    let page = release_page(version);
+    if root.join(&page).exists() {
+        return Err(format!(
+            "{page} already exists: v{version} has been cut. Merge a change that bumps \
+             the version before cutting the next release."
+        ));
+    }
+    Command::new("node")
+        .arg("--version")
+        .output()
+        .map_err(|e| {
+            format!("node is needed to regenerate {REFERENCE_SIDEBAR}, and cannot run: {e}")
+        })?;
+    let done = cut(&read(UNRELEASED_PAGE)?, &read(INDEX_PAGE)?, version, date)?;
+    let rows = done
+        .release
+        .lines()
+        .filter(|l| l.starts_with("| **v"))
+        .count();
+    Ok((page, done, rows))
+}
+
 /// Cut the release for `version` in the tree at `root`: the release page, the emptied Unreleased
 /// page, the index, the shipped codes, the published route, and the Reference sidebar, which the
 /// site's own generator writes (`node site/scripts/generate-sidebar.mjs`), so the entry is what the
-/// docs build would produce. Returns the page's path and how many increments it holds. Refuses a
-/// version that has a page already, and writes nothing when the cut itself is refused.
+/// docs build would produce. Returns the page's path and how many increments it holds. It writes
+/// nothing when [`plan_cut`] refuses (an existing page, an Unreleased that does not end at
+/// `version`, no `node`); only the generator failing after the files are written leaves a partial
+/// cut, and the error then says how to finish it.
 pub fn apply_cut(
     root: &Path,
     version: Version,
@@ -187,19 +219,7 @@ pub fn apply_cut(
     let write = |rel: &str, text: &str| {
         fs::write(root.join(rel), text).map_err(|e| format!("cannot write {rel}: {e}"))
     };
-    let page = release_page(version);
-    if root.join(&page).exists() {
-        return Err(format!(
-            "{page} already exists: v{version} has been cut. Merge a change that bumps \
-             the version before cutting the next release."
-        ));
-    }
-    let done = cut(&read(UNRELEASED_PAGE)?, &read(INDEX_PAGE)?, version, date)?;
-    let rows = done
-        .release
-        .lines()
-        .filter(|l| l.starts_with("| **v"))
-        .count();
+    let (page, done, rows) = plan_cut(root, version, date)?;
     let routes = with_route(&read(ROUTES_FILE)?, &release_route(version));
     let codes = with_shipped_codes(&read(SHIPPED_CODES)?, codes);
     write(&page, &done.release)?;
@@ -209,17 +229,28 @@ pub fn apply_cut(
     write(ROUTES_FILE, &routes)?;
     // The sidebar lists a release by reading the releases folder, so it is regenerated after the
     // page is written, by the generator the site's `--check` compares it with.
+    let unfinished = |why: String| {
+        format!(
+            "{why}\nThe page, Unreleased, the index, the shipped codes and the route are written; \
+             finish with `node {SIDEBAR_SCRIPT}` from the repository root, then check the cut with \
+             `node site/scripts/check-release-cut.mjs {version}`."
+        )
+    };
     let out = Command::new("node")
         .arg(SIDEBAR_SCRIPT)
         .current_dir(root)
         .output()
-        .map_err(|e| format!("cannot run node to regenerate {REFERENCE_SIDEBAR}: {e}"))?;
+        .map_err(|e| {
+            unfinished(format!(
+                "cannot run node to regenerate {REFERENCE_SIDEBAR}: {e}"
+            ))
+        })?;
     if !out.status.success() {
-        return Err(format!(
+        return Err(unfinished(format!(
             "regenerating {REFERENCE_SIDEBAR} failed ({}): {}",
             out.status,
             String::from_utf8_lossy(&out.stderr)
-        ));
+        )));
     }
     Ok((page, rows))
 }

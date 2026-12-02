@@ -1267,8 +1267,8 @@ fn release_notes(args: &[String]) -> ExitCode {
 /// Without `--apply`, says what it would write.
 fn release_page(apply: bool) -> ExitCode {
     use xtask::release_pages::{
-        INDEX_PAGE, REFERENCE_SIDEBAR, ROUTES_FILE, SHIPPED_CODES, UNRELEASED_PAGE, apply_cut, cut,
-        release_page, release_route, today_utc,
+        INDEX_PAGE, REFERENCE_SIDEBAR, ROUTES_FILE, SHIPPED_CODES, UNRELEASED_PAGE, apply_cut,
+        plan_cut, release_route, today_utc,
     };
     let root = repo_root();
     let read = |rel: &str| {
@@ -1277,26 +1277,9 @@ fn release_page(apply: bool) -> ExitCode {
     let result = (|| -> Result<(), String> {
         let version = xtask::stamp::parse_workspace_version(&read("Cargo.toml")?)
             .ok_or("Cargo.toml has no [workspace.package] version")?;
-        let page = release_page(version);
         if !apply {
             // The same checks `apply_cut` makes, so a dry run refuses what `--apply` would.
-            if root.join(&page).exists() {
-                return Err(format!(
-                    "{page} already exists: v{version} has been cut. Merge a change that bumps \
-                     the version before cutting the next release."
-                ));
-            }
-            let done = cut(
-                &read(UNRELEASED_PAGE)?,
-                &read(INDEX_PAGE)?,
-                version,
-                &today_utc(),
-            )?;
-            let rows = done
-                .release
-                .lines()
-                .filter(|l| l.starts_with("| **v"))
-                .count();
+            let (page, _, rows) = plan_cut(&root, version, &today_utc())?;
             println!(
                 "Would cut v{version} ({rows} increments): write {page}, empty {UNRELEASED_PAGE}, \
                  add the release to {INDEX_PAGE}, add the registry's codes to {SHIPPED_CODES}, \
