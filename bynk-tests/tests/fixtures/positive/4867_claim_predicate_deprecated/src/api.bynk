@@ -1,0 +1,13 @@
+context api
+
+type UserId = String where NonEmpty
+
+actor User { auth = Bearer(secret = "AUTH_JWT_SECRET"), identity = UserId }
+
+actor Ops = User where claimEquals("role", "ops") || claimEquals("role", "admin")
+actor Flagged = User where hasClaim("flag")
+
+service api from http {
+  on GET("/ops") () -> Effect[HttpResult[String]] by Ops { Ok("ops") }
+  on GET("/flagged") () -> Effect[HttpResult[String]] by Flagged { Ok("flagged") }
+}

@@ -153,7 +153,17 @@ fn oidc_stmts(seam: &OidcSeam) -> WsVerified {
     // #3904: the token is the subprotocol after `bynk.oidc`, offered as `Bearer`'s is.
     let mut stmts = bearer_offer_stmts(true, "bynk.oidc");
     stmts.push(const_("__token", member(ident("__offer"), "token")));
-    let (verify, _) = oidc_verify_stmts(seam, ident("__token"), &|_| unauthorized());
+    // A refused open predicate (a refinement of the `Oidc` actor) is `403`, any other refusal `401`.
+    let (verify, _) = oidc_verify_stmts(seam, ident("__token"), &|result| {
+        if matches!(&result, TsExpr::Member { property, .. } if property == "Forbidden") {
+            return_(Some(new_response(vec![
+                str_lit("Forbidden"),
+                status_object("403"),
+            ])))
+        } else {
+            unauthorized()
+        }
+    });
     stmts.extend(verify);
     WsVerified {
         stmts,

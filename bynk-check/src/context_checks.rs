@@ -3461,11 +3461,14 @@ fn check_refinement_actor(
     }
     if let Some(r) = &actor.refinement {
         let base = table.actors.get(&r.base.name);
-        let base_is_bearer = base.is_some_and(|b| {
-            b.refinement.is_none()
-                && b.auth.as_ref().and_then(|a| Scheme::from_name(&a.name)) == Some(Scheme::Bearer)
-        });
-        if base_is_bearer {
+        // The base must be a declared, unrefined actor that carries claims: `Bearer`, or (S2)
+        // `Oidc`.
+        let base_scheme = base
+            .filter(|b| b.refinement.is_none())
+            .and_then(|b| b.auth.as_ref())
+            .and_then(|a| Scheme::from_name(&a.name));
+        let base_carries_claims = matches!(base_scheme, Some(Scheme::Bearer | Scheme::Oidc));
+        if base_carries_claims {
             refs.record(r.base.span, SymbolKind::Actor, &r.base.name);
         } else {
             errors.push(
@@ -3473,20 +3476,42 @@ fn check_refinement_actor(
                     "bynk.actor.refinement_base_unsupported",
                     r.base.span,
                     format!(
-                        "the base actor `{}` of refinement `{}` must be a declared `Bearer` actor",
+                        "the base actor `{}` of refinement `{}` must be a declared `Bearer` or `Oidc` actor",
                         r.base.name, actor.name.name,
                     ),
                 )
                 .with_note(
-                    "authorisation invariants test JWT claims, which only a `Bearer` actor \
-                         carries — refine a `Bearer` actor, not `None`/`Internal`/`Signature`",
+                    "authorisation invariants test token claims, which only a `Bearer` or an \
+                         `Oidc` actor carries — refine one of those, not `None`/`Internal`/`Signature`",
                 ),
             );
         }
         // The envelope-refinement track (S1): an ordinary expression over `identity` and `claims`
         // is an open admission predicate, type-checked by `check_admission_predicates`; only a
         // malformed catalogue predicate is still this error.
-        if !actors::is_open_admission(&r.predicate)
+        // S2: the closed claim catalogue over a `Bearer` actor still compiles, deprecated.
+        if base_scheme == Some(Scheme::Bearer)
+            && actors::parse_claim_predicate(&r.predicate).is_ok()
+        {
+            errors.push(crate::claim_deprecation::claim_predicate_deprecated(
+                &actor.name.name,
+                &r.predicate,
+            ));
+        }
+        if base_scheme == Some(Scheme::Oidc) && !actors::is_open_admission(&r.predicate) {
+            // The claim catalogue is `Bearer`'s and is being retired: an `Oidc` refinement takes an
+            // ordinary expression over `identity` and `claims` only.
+            errors.push(
+                CompileError::new(
+                    "bynk.actor.refinement_predicate_unsupported",
+                    r.predicate.span,
+                    "a refinement of an `Oidc` actor takes an ordinary expression over `identity` and `claims`, not the closed claim catalogue",
+                )
+                .with_note(
+                    "write `claims.get(\"role\") == Some(\"admin\")` in place of `claimEquals(\"role\", \"admin\")`; the claim catalogue is deprecated",
+                ),
+            );
+        } else if !actors::is_open_admission(&r.predicate)
             && let Err(span) = actors::parse_claim_predicate(&r.predicate)
         {
             errors.push(
@@ -3529,13 +3554,16 @@ fn check_admission_predicates(
         if !actors::is_open_admission(&r.predicate) {
             continue;
         }
-        // Only a refinement of a declared, unrefined `Bearer` actor carries claims to read; any
+        // Only a refinement of a declared, unrefined `Bearer` or `Oidc` actor carries claims to read; any
         // other base is `bynk.actor.refinement_base_unsupported`.
-        let base_is_bearer = table.actors.get(&r.base.name).is_some_and(|b| {
+        let base_is_token = table.actors.get(&r.base.name).is_some_and(|b| {
             b.refinement.is_none()
-                && b.auth.as_ref().and_then(|a| Scheme::from_name(&a.name)) == Some(Scheme::Bearer)
+                && matches!(
+                    b.auth.as_ref().and_then(|a| Scheme::from_name(&a.name)),
+                    Some(Scheme::Bearer | Scheme::Oidc)
+                )
         });
-        if !base_is_bearer {
+        if !base_is_token {
             continue;
         }
         refs.set_owner(&actor.name.name);

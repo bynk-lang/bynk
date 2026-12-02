@@ -75,6 +75,10 @@ use bynk_syntax::diagnostics::EXPLANATIONS;
 /// with an `expected_warnings.txt` instead (`fixtures/positive/`), named here.
 const WARNING_ONLY: &[(&str, &str)] = &[
     (
+        "bynk.actor.claim_predicate_deprecated",
+        "a warning; `positive/4867_claim_predicate_deprecated` holds it with `expected_warnings.txt`, and `positive/4867_claim_predicate_open` holds the good case",
+    ),
+    (
         "bynk.locale.render_shadows_bundle",
         "a warning; `positive/911_message_codes_per_unit` holds it (`shop.mixed`) with `expected_warnings.txt`",
     ),

@@ -767,7 +767,17 @@ by <binder>: <A> | <B> | …      // an ordered sum of peer actors, first-wins
   handler has a binder or the predicate reads `identity`; so a token that fails both the
   predicate and the identity's own refinement is `401`, where the predicate used to run
   first and answer `403`. The closed `hasClaim("n")` and `claimEquals("n","v")` forms still
-  compile for now. An `Admin` is usable wherever its base is.
+  compile for now but are **deprecated** (`bynk.actor.claim_predicate_deprecated`, a warning; they
+  are removed in a later release). `claimEquals("n","v")` is exactly
+  `claims.get("n") == Some("v")`, and the fix writes that, each rewritten operand in brackets, for a
+  predicate made only of `claimEquals`, `&&`, `||` and `!`. `hasClaim("n")` is JavaScript truthiness
+  over any JSON value (`true`, a non-empty string, a non-zero number, and every array and object,
+  `[]` included), so **no single rewrite means the same and none is applied for you, in any
+  predicate that contains one**: write the test for the claim's actual type
+  (`claims.getBool("n") == Some(true)`, `claims.getList("n") is Some(_)`,
+  `claims.has("n")` for presence alone), and check the tokens your identity provider issues first.
+  A refinement of an `Oidc` actor takes the same open predicate over the token's `identity` and
+  `claims`; the claim catalogue is not accepted there. An `Admin` is usable wherever its base is.
   `Caller` is a refinement base too, with its own predicate (next bullet).
 - **Refinements over `Caller`** (`actor Admin = Caller where IsContext(shop.admin)`)
   name the contexts that may call a service. `IsContext(<context>, …)` takes one
