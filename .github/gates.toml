@@ -97,6 +97,15 @@ alerts = "ci-health"
 workflow = ".github/workflows/ci-sweep.yml"
 jobs = ["sweep"]
 
+# Records one row per completed CI run on the `ci-metrics` branch (S0.1). Observes only; it gates nothing.
+[gate."ci-metrics"]
+owner = "accuser"
+cadence = "per-merge"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/ci-metrics.yml"
+jobs = ["record"]
+
 # CodeQL on the repository's own code.
 [gate."codeql"]
 owner = "accuser"

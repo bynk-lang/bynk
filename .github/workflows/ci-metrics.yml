@@ -1,0 +1,81 @@
+name: CI metrics
+
+# One small JSON file per completed `CI` run, on an orphan `ci-metrics` branch
+# (CI/CD redesign, design/tracks/ci-cd-redesign.md, D11 and slice S0.1, #4826):
+# durations, queue times, the failing jobs of a queue run (an ejection), the
+# merged pull request's time to merge, and the FLAKY and failed tests of the
+# nextest JUnit artifacts. The row is built, and the branch written, by
+# scripts/ci/ci-metrics.sh, tested in xtask against a stub `gh`. Nothing here
+# changes what CI does or decides: it only observes. The weekly digest is S0.2.
+#
+# Trust. `workflow_run` runs THIS FILE as it stands on the default branch, with
+# a write token, for runs that may belong to a fork's pull request. So nothing
+# from the triggering run is checked out or executed: the job checks out the
+# default branch's scripts/ci only, takes the run's id as a number, and treats
+# everything it reads from the API or the artifacts as data (the script's
+# header says how). A dispatch may name any ref and would run that ref's copy
+# with the same token, so only `main` is allowed.
+#
+# Least privilege. The workflow token is empty; the job asks for what it uses:
+# `actions: read` (the run, its jobs and artifacts), `pull-requests: read` (the
+# merged pull request of a push) and `contents: write`, for the one branch it
+# writes. A push made with GITHUB_TOKEN starts no workflow, so writing the
+# branch triggers nothing. The `main` ruleset covers only the default branch
+# (`~DEFAULT_BRANCH`, checked 2 Dec 2026) and the tag ruleset only tags, so
+# the job needs no bypass and none is given. It cannot push to `main`.
+#
+# The orphan branch. The first run finds no `ci-metrics` branch and creates it
+# (an orphan commit holding a README and that run's file); every later run
+# fetches its tip, adds `runs/<run-id>.json` and pushes. Several CI runs end
+# within seconds of each other, so a push can lose the race: the script starts
+# again from the new tip, up to 8 times, and never forces. There is no
+# concurrency group on purpose: GitHub keeps one pending run per group and
+# cancels the rest, which would lose rows.
+#
+# A re-run of a run replaces its file (`workflow_run` fires again for the same
+# run id with a higher attempt, recorded as `run_attempt`).
+#
+# `workflow_run` workflows run only from the default branch, so this cannot be
+# exercised before it merges (ci-sweep.yml has the same constraint). Once on
+# `main`, run it by hand for any run: `gh workflow run ci-metrics.yml -f run_id=<id>`.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "The id of a completed CI run to record (a re-record replaces its file)"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  record:
+    name: Record the run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only the reviewed copy of this file may hold the write token.
+    if: github.event_name == 'workflow_run' || github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+    steps:
+      # The default branch's copy of the script, never the triggering run's code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - name: Build the row
+        run: bash scripts/ci/ci-metrics.sh row "$RUN_ID" > "$RUNNER_TEMP/row.json"
+
+      - name: Write it to the ci-metrics branch
+        run: bash scripts/ci/ci-metrics.sh publish "$RUNNER_TEMP/row.json"
