@@ -163,6 +163,33 @@ pub(crate) fn stranded_event_publishers(
     stranded
 }
 
+/// The stranded publishers whose own `--context` deploy would be refused for want of a recorded consumer of
+/// `worker`'s event queue: a project deployed one context at a time before the cut-over has none, so each
+/// refusal would name the other as the way out.
+pub(crate) fn blocked_stranded_publishers(
+    worker: &str,
+    stranded: &[String],
+    resources: &BTreeMap<String, Resources>,
+    lock: &DeployLock,
+    environment: &str,
+) -> Vec<String> {
+    stranded
+        .iter()
+        .filter(|publisher| {
+            unready_event_subscribers(
+                publisher,
+                std::slice::from_ref(*publisher),
+                resources,
+                lock,
+                environment,
+            )
+            .iter()
+            .any(|subscriber| subscriber == worker)
+        })
+        .cloned()
+        .collect()
+}
+
 /// (D4) `--context` does not deploy a dependency closure. A binding to a
 /// Worker that has never been pushed fails at upload, so say which one
 /// rather than letting Cloudflare's own error carry it. Then the contract
@@ -233,7 +260,12 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
             if !opts.force {
                 return Err(Stop::printed(
                     code::EVENT_PUBLISHER_PRE_CUTOVER,
-                    &event_publishers_pre_cutover_refusal(env, worker, &stranded),
+                    &event_publishers_pre_cutover_refusal(
+                        env,
+                        worker,
+                        &stranded,
+                        &blocked_stranded_publishers(worker, &stranded, resources, lock, env),
+                    ),
                     &[
                         ("worker", deployed_worker_name(env, worker).into()),
                         (

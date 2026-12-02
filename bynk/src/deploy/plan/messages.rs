@@ -176,11 +176,52 @@ pub(crate) fn event_subscribers_not_ready_refusal(
 /// #3898 (slice 8): the refusal of a `--context` deploy of a subscriber that a publisher still on the
 /// pre-cut-over fan-out would deliver to over the route the subscriber no longer serves. Pure, so the
 /// wording is goldened.
+///
+/// `blocked` is the subset of `stranded` whose own `--context` deploy would be refused until `worker` has
+/// a recorded consumer (`event_subscriber_not_ready`): for those, deploying the publisher first is not a way
+/// out, so the message names the ways that work.
 pub(crate) fn event_publishers_pre_cutover_refusal(
     environment: &str,
     worker: &str,
     stranded: &[String],
+    blocked: &[String],
 ) -> String {
+    if !blocked.is_empty() {
+        return format!(
+            "bynk: error: {} {} last deployed before durable event delivery and still deliver{} to `{}` through the old fan-out, over a route this version no longer serves.\n  Every event {} emit{} to it would be dropped until {} redeployed, and {} cannot be deployed first on its own: it would be refused until `{}` has a recorded consumer of its event queue.\n  Deploy the whole project (`{}`), which orders them; or deploy {} with `--force` first ({}'s events then wait in `{}`'s queue until it is deployed), then `{} --context {}`. `--force` on this deploy goes ahead anyway.\n",
+            stranded
+                .iter()
+                .map(|p| format!("`{}`", deployed_worker_name(environment, p)))
+                .collect::<Vec<_>>()
+                .join(", "),
+            if stranded.len() == 1 { "was" } else { "were" },
+            if stranded.len() == 1 { "s" } else { "" },
+            deployed_worker_name(environment, worker),
+            if stranded.len() == 1 { "it" } else { "they" },
+            if stranded.len() == 1 { "s" } else { "" },
+            if stranded.len() == 1 {
+                "it is"
+            } else {
+                "they are"
+            },
+            blocked
+                .iter()
+                .map(|p| format!("`{}`", deployed_worker_name(environment, p)))
+                .collect::<Vec<_>>()
+                .join(", "),
+            deployed_worker_name(environment, worker),
+            deploy_command(environment),
+            blocked
+                .iter()
+                .map(|p| format!("`{} --context {p}`", deploy_command(environment)))
+                .collect::<Vec<_>>()
+                .join(", "),
+            if blocked.len() == 1 { "its" } else { "their" },
+            deployed_worker_name(environment, worker),
+            deploy_command(environment),
+            worker
+        );
+    }
     format!(
         "bynk: error: {} {} last deployed before durable event delivery and still deliver{} to `{}` through the old fan-out, over a route this version no longer serves.\n  Every event {} emit{} to it would be dropped until {} redeployed.\n  Deploy {} first: {}; or the whole project (`{}`). `--force` deploys anyway.\n",
         stranded
