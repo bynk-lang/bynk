@@ -1,0 +1,301 @@
+{
+  "schema": 1,
+  "run_id": 46856911805,
+  "run_attempt": 1,
+  "event": "push",
+  "conclusion": "failure",
+  "head_branch": "main",
+  "head_sha": "ca8743eb828a49378ea2838357cd00d216d4b641",
+  "fork": false,
+  "created_at": "2026-12-02T10:01:25Z",
+  "run_started_at": "2026-12-02T10:01:25Z",
+  "updated_at": "2026-12-02T10:50:48Z",
+  "duration_s": 2963,
+  "pr": null,
+  "jobs": [
+    {
+      "name": "Detect changed paths",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 169,
+      "duration_s": 10
+    },
+    {
+      "name": "Dependency review (PRs)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Lint (clippy -D warnings)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 220,
+      "duration_s": 68
+    },
+    {
+      "name": "Lints (fmt, audit, deny, npm, installers)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 89,
+      "duration_s": 77
+    },
+    {
+      "name": "wasm32 build (bynk-wasm)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 216,
+      "duration_s": 61
+    },
+    {
+      "name": "Test suite (ubuntu-latest)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 28,
+      "duration_s": 620
+    },
+    {
+      "name": "Installers (PSScriptAnalyzer)",
+      "conclusion": "success",
+      "os": "windows",
+      "queue_s": 20,
+      "duration_s": 45
+    },
+    {
+      "name": "Browser artefacts (package)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 44,
+      "duration_s": 575
+    },
+    {
+      "name": "tree-sitter grammar (corpus)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 167,
+      "duration_s": 36
+    },
+    {
+      "name": "Registry core wasm (build, size, parity)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 97,
+      "duration_s": 76
+    },
+    {
+      "name": "Runtime package (@bynk/runtime)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 243,
+      "duration_s": 30
+    },
+    {
+      "name": "API docs (cargo doc)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 269,
+      "duration_s": 63
+    },
+    {
+      "name": "Docs site (astro build)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 245,
+      "duration_s": 103
+    },
+    {
+      "name": "Cross-component drift guards",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -1
+    },
+    {
+      "name": "Installer smoke (${{ matrix.os }})",
+      "conclusion": "skipped",
+      "os": "other",
+      "queue_s": 0,
+      "duration_s": -1
+    },
+    {
+      "name": "Dev Container feature (test)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -1
+    },
+    {
+      "name": "Coverage (report-only)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -1
+    },
+    {
+      "name": "Apple targets (cross-build)",
+      "conclusion": "skipped",
+      "os": "macos",
+      "queue_s": 0,
+      "duration_s": -1
+    },
+    {
+      "name": "CI fast gates",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 127,
+      "duration_s": 3
+    },
+    {
+      "name": "Ready-stage gate",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 44,
+      "duration_s": 4
+    },
+    {
+      "name": "Mark green draft ready for review",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Node floor (oldest supported Node)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 54,
+      "duration_s": 340
+    },
+    {
+      "name": "Test suite (macos-latest)",
+      "conclusion": "failure",
+      "os": "macos",
+      "queue_s": 42,
+      "duration_s": 504
+    },
+    {
+      "name": "System tests (Linux)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 54,
+      "duration_s": 1449
+    },
+    {
+      "name": "Test suite (windows-latest)",
+      "conclusion": "success",
+      "os": "windows",
+      "queue_s": 9,
+      "duration_s": 1721
+    },
+    {
+      "name": "MSRV (cargo check on declared rust-version)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 12,
+      "duration_s": 49
+    },
+    {
+      "name": "CI green",
+      "conclusion": "failure",
+      "os": "linux",
+      "queue_s": 18,
+      "duration_s": 12
+    },
+    {
+      "name": "Record the suite result",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 20,
+      "duration_s": 16
+    },
+    {
+      "name": "Report a failed nightly",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    }
+  ],
+  "failed_jobs": [
+    "Test suite (macos-latest)",
+    "CI green"
+  ],
+  "runner_s": {
+    "linux": 3592,
+    "macos": 504,
+    "windows": 1766
+  },
+  "ejection": false,
+  "merge": {
+    "number": 4884,
+    "opened_at": "2026-12-02T08:43:02Z",
+    "ready_at": "2026-12-02T08:43:07Z",
+    "merged_at": "2026-12-02T10:01:23Z",
+    "time_to_merge_s": 4696
+  },
+  "junit": {
+    "available": true,
+    "artifacts": [
+      "nextest-junit-system",
+      "nextest-junit-windows-latest",
+      "nextest-junit-macos-latest",
+      "nextest-junit-ubuntu-latest"
+    ],
+    "unreadable": [],
+    "testcases": 23322,
+    "flaky_tests": 0,
+    "flaky": [],
+    "failed_tests": 12,
+    "failed": [
+      {
+        "test": "xtask::ci_metrics a_failed_artifact_listing_has_its_own_reason",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::ci_metrics a_failed_commit_is_a_failed_publish_not_a_push_of_the_old_tip",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::ci_metrics a_failed_queue_run_is_an_ejection_with_its_failing_jobs_and_tests",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::ci_metrics a_forks_run_is_recorded_without_downloading_its_artifacts",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::ci_metrics a_partial_read_names_the_artifacts_it_could_not_read",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::ci_metrics a_push_to_main_carries_the_merged_pull_requests_time_to_merge",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::ci_metrics an_unreadable_artifact_is_reported_not_counted_as_zero_flaky",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::ci_metrics hostile_strings_from_the_run_stay_data",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::ci_metrics recording_the_same_row_again_adds_nothing",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::ci_metrics replay_lists_the_last_runs_and_audit_compares_with_the_audits_figures",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::ci_metrics runs_that_finish_together_all_land_on_the_branch",
+        "artifact": "nextest-junit-macos-latest"
+      },
+      {
+        "test": "xtask::ci_metrics the_first_publish_creates_an_orphan_branch_and_later_ones_add_files",
+        "artifact": "nextest-junit-macos-latest"
+      }
+    ]
+  }
+}
