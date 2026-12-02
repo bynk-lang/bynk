@@ -1,0 +1,104 @@
+name: CI flaky tests
+
+# The retried-test (FLAKY) digest on the "CI health" issue (CI/CD S0.5, D11 of
+# design/tracks/ci-cd-redesign.md). `retries = { count = 1 }` in .config/nextest.toml hides a flaky
+# test: it fails, passes on its retry and the run is green. The collector (ci-metrics.yml) records each
+# run's retried tests in the `ci-metrics` branch from the nextest JUnit artifacts; this workflow reads the
+# last DAYS days of rows, writes the digest (scripts/ci/ci-metrics.sh digest) and reports it on the CI
+# health issue through the alert sink (ci-health.yml), as the gate `ci-flaky`: FAILING while a test
+# retried more than MAX_RETRIES times in the window, with the digest as the note, PASSING otherwise.
+# A flake is then found at its first recurrence, not at the first red run.
+#
+# It runs by hand (`gh workflow run ci-flaky.yml`) and by `workflow_call`, which is how the lazy trigger
+# (S0.3, D9) will run it weekly; nothing here is on a schedule, since a schedule that goes quiet is the
+# problem D9 and D10 are about.
+#
+# Least privilege: the digest job only reads (contents: read, for the two checkouts); the report job
+# holds what the sink asks for and nothing more. The rows are DATA written by another workflow from a
+# run that may be a fork's: the digest builds its text with jq from fields, and the note travels to the
+# sink as an input, which the sink passes through the environment, never into a script.
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "How many days of rows to read"
+        required: false
+        default: "7"
+        type: string
+      max_retries:
+        description: "Report failing when a test retried more than this many times in the window"
+        required: false
+        default: "3"
+        type: string
+  workflow_call:
+    inputs:
+      days:
+        required: false
+        default: "7"
+        type: string
+      max_retries:
+        required: false
+        default: "3"
+        type: string
+
+permissions: {}
+
+jobs:
+  digest:
+    name: Write the digest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GH_REPO: ${{ github.repository }}
+      DAYS: ${{ inputs.days }}
+      MAX_RETRIES: ${{ inputs.max_retries }}
+    outputs:
+      state: ${{ steps.digest.outputs.state }}
+      note: ${{ steps.digest.outputs.note }}
+    steps:
+      # The default branch's copy of the script, never code from a run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ci-metrics
+          path: metrics
+          persist-credentials: false
+      - name: Digest
+        id: digest
+        env:
+          METRICS_DIR: ${{ github.workspace }}/metrics
+        run: |
+          set -euo pipefail
+          bash scripts/ci/ci-metrics.sh digest "$DAYS" > "$RUNNER_TEMP/digest.md"
+          over=$(bash scripts/ci/ci-metrics.sh flaky-over "$DAYS" "$MAX_RETRIES")
+          if [ "$over" -gt 0 ]; then state=failing; else state=passing; fi
+          # A comment holds 65,536 characters; the digest is cut well short of that.
+          note=$(head -c 20000 "$RUNNER_TEMP/digest.md")
+          {
+            echo "state=$state"
+            delim="note_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+            echo "note<<$delim"
+            printf '%s\n' "$note"
+            echo "$delim"
+          } >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/digest.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "tests over $MAX_RETRIES retries in $DAYS days: $over"
+
+  report:
+    name: Report on the CI health issue
+    needs: digest
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/ci-health.yml
+    with:
+      gate: ci-flaky
+      state: ${{ needs.digest.outputs.state }}
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      note: ${{ needs.digest.outputs.note }}

@@ -12,8 +12,9 @@
 #                                     how many tests retried more than N times in the last DAYS days
 #                                     (defaults 7 and 3), from the same rows
 #   ci-metrics.sh flaky-check <run-id>
-#                                     compare a run's FLAKY count in its row with `grep FLAKY` of its test
-#                                     jobs' logs; exits 1 when they differ; read-only
+#                                     compare a run's FLAKY tests in its recorded row (METRICS_DIR, else one
+#                                     built now) with `grep FLAKY` of its test jobs' logs; exits 1 when they
+#                                     differ; read-only
 #
 # Environment: GH_REPO (owner/name) always; GH_TOKEN for `gh`; for `publish` also GITHUB_SERVER_URL.
 # AUDIT_FROM / AUDIT_TO (dates) and AUDIT_ROWS (a file that caches the fetched rows) tune `audit`.
@@ -445,12 +446,17 @@ flaky_over() {
 flaky_check() {
   local id=$1 rowjson jobs j logs=""
   check_id "$id"
-  rowjson=$(row "$id")
+  # The row the collector recorded, when there is a checkout of the branch (METRICS_DIR); else one built now.
+  if [ -n "${METRICS_DIR:-}" ] && [ -f "$METRICS_DIR/runs/$id.json" ]; then
+    rowjson=$(cat "$METRICS_DIR/runs/$id.json")
+  else
+    rowjson=$(row "$id")
+  fi
   jobs=$(gh api --paginate "repos/$repo/actions/runs/$id/jobs?per_page=100" \
     | jq -r -s '.[].jobs[] | select((.name | test("^(Test suite|System tests)")) and (.conclusion == "success" or .conclusion == "failure")) | .id')
   for j in $jobs; do
     check_id "$j"
-    logs+=$(gh api "repos/$repo/actions/jobs/$j/logs" | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'FLAKY +[0-9]+/[0-9]+ ' || true)
+    logs+=$(gh api "repos/$repo/actions/jobs/$j/logs" | tr -d '\r' | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'FLAKY +[0-9]+/[0-9]+ ' || true)
     logs+=$'\n'
   done
   # `FLAKY 2/2 [   0.5s] (  3/10) bynk job::tests::x` -> `bynk job::tests::x`
