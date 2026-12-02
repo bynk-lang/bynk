@@ -1,9 +1,10 @@
 # Queue batch handler: `on batch` for `from queue` consumers
 
-- **Status:** Settling (2 December 2026). The maintainer's ruling on
-  [#3882](https://github.com/bynk-lang/bynk/issues/3882) is given (§2); everything below it is for
-  review, and §11 lists the open questions with a leaning for each. Spine: #3882 stands in until the
-  coordinator decides whether to open a dedicated one; slices are cut as sub-issues of it.
+- **Status:** Settled (2 December 2026). The maintainer's ruling on
+  [#3882](https://github.com/bynk-lang/bynk/issues/3882) is given (§2), and the maintainer agreed all
+  eight leanings in §11 the same day (each is marked *Decided*). Spine: #3882 stands in until the
+  coordinator decides whether to open a dedicated one; slices are cut as sub-issues of it, and slice 0
+  is next.
 - **Theme:** language surface, v1. It completes the queue-consumer increments
   [#3877](https://github.com/bynk-lang/bynk/issues/3877) (`delivery { }`),
   [#3878](https://github.com/bynk-lang/bynk/issues/3878) (undecodable bodies) and
@@ -167,16 +168,18 @@ signer, which a list cannot carry; in v1 that is refused on `on batch` (§11 Q5)
 ### 4.1 Representation
 
 A `Handle` names one message of **one invocation's batch**. At run time it is a small object the entry
-mints for each element of the list it builds: the position of that message in `batch.messages`, plus a
-per-invocation brand (a fresh `Symbol`/object created when the entry starts the batch).
+mints for each element of the list it builds: the position of that element in the **list the handler
+receives**, plus a per-invocation brand (a fresh `Symbol`/object created when the entry starts the batch).
 
 ```ts
 const __brand = {};                                    // one per invocation
-const __items = decoded.map((d, i) => ({ message: d.value, delivery: ..., handle: { __brand, i: d.at } }));
+const __items = decoded.map((d, i) => ({ message: d.value, delivery: ..., handle: { __brand, i } }));
 ```
 
-The index is into `batch.messages`, not into the filtered list, so the verdict maps straight back to
-the platform's message even when some were left out as undecodable or refused.
+The index is into the filtered list (§5 keeps `__at[i]`, the platform message behind element `i`), not
+into `batch.messages`. Every valid index then maps to a message that reached the handler, and a message
+settled in phase 1 (undecodable or refused) has no index, so it cannot be named. The entry's bounds
+check and its settle loop both use this one scheme.
 
 ### 4.2 Opaque and unforgeable
 
@@ -312,7 +315,7 @@ It yields a **`BatchOutcome`**, the *settled* verdict by position in the submitt
 type BatchOutcome = {
   acked: List[Int],        // positions in the list given to q.batch
   retried: List[Int],
-  undecodable: List[Int],  // #3878: left out of the handler's list
+  skipped: List[Int],      // #3878 and refusals: left out of the handler's list
 }
 ```
 
@@ -332,8 +335,8 @@ case "one bad row is retried and the rest saved" {
   (a literal length mismatch is a check error, a computed one fails the case).
 - **`unit` and `integration`.** The test host builds the `Queued` list from the messages (JSON round
   trip, as `unit` does for `q.message`), mints handles, calls the handler once, and maps the returned
-  `retry` back to positions. A handler that faults yields `retried` for every position, as the entry
-  would. No wire, no entry.
+  `retry` back to positions. A handler that faults yields `retried` for every position the handler was given, as the entry
+  would; positions settled before it (undecodable or refused) keep their `skipped` entry. No wire, no entry.
 - **`system`.** The address calls the Worker's real `queue` entry with a **batch double**: N message
   doubles recording `ack()`/`retry()`, plus `ackAll`/`retryAll` recorders
   (`bynk-emit/runtime/src/testing/jobs.ts` and `bindings.ts` hold the message double today). The
@@ -354,7 +357,7 @@ case "one bad row is retried and the rest saved" {
   service, an HTTP service, or an agent); `Queued`, `BatchResult` and `Handle` in a `consumes
   bynk.cloudflare { … }` list; fields after `.` on an element; `retry:` inside a `BatchResult { … }`
   literal; `batch` versus `message` after `q.` by the consumer's handler kind; `acked`, `retried` and
-  `undecodable` after `r.` on a `BatchOutcome`.
+  `skipped` after `r.` on a `BatchOutcome`.
 - **Semantic tokens.** `batch` after `on` highlights as the handler keyword `message` does. It is
   contextual, so the token is lexical, like the `delivery` keyword
   (`bynk-ide/src/queue_delivery.rs`).
@@ -387,57 +390,69 @@ is one of the four surfaces but both break silently if forgotten, so they are in
 - **Prelude reference** for `bynk.cloudflare`: `Queued`, `Handle`, `BatchResult`.
 - **The spec:** the handler grammar chapter and the emission chapter (the queue entry).
 - **Book, events:** one line that a `from Events` subscriber has no batch form.
-- **Changelog and version history:** an entry per slice that changes behaviour; the banner advances
-  with the last slice. **Roadmap:** the v1 list moves #3882 to done at the last slice.
-- **ADR:** one new ADR (slice 0) records §2, §3.2, §4 and §5.1, so the load-bearing, hard-to-reverse
+- **Changelog and version history:** written by the stamp from each slice's pending file (its
+  `changelog` line); slices do not hand-edit the changelog or the releases page. **Roadmap:** the v1 list moves #3882 to done at the last slice.
+- **ADR:** one new ADR (slice 0, an `## ADR:` block in a pending file; the stamp numbers it) records §2, §3.2, §4 and §5.1, so the load-bearing, hard-to-reverse
   parts (the record shape, the opaque handle, fail-towards-retry) are fixed before code.
 
 ## 10. Slice plan
 
 Each slice is an ordinary increment proposal, a sub-issue of the spine, and carries its own
-reference text, its tooling surfaces where it changes them, and a version bump
-(`scripts/bump-version.sh`).
+reference text, its tooling surfaces where it changes them, and one `design/pending/<slug>.md`
+(`level: minor` for the language slices, plus a `changelog` line; the stamp assigns the version and any
+ADR number at merge, per ADR 0206 and `design/pending/README.md`).
 
 | # | Title | Acceptance criterion |
 |---|---|---|
-| 0 | ADR: the batch handler, its record, its handle and its verdict | An ADR records §2, §3.2, §4 and §5.1 and cites ADR 0076, ADR 0156 and the queue-consumer issues #3877, #3878 and #3880; the open questions in §11 are each closed in it or carried as named follow-ups. Docs only. |
+| 0 | ADR: the batch handler, its record, its handle and its verdict | An ADR (an `## ADR:` block in a pending file) records §2, §3.2, §4 and §5.1 and cites ADR 0076, ADR 0156 and the queue-consumer issues #3877, #3878 and #3880; the §11 decisions are recorded in it. Docs only. |
 | 1 | Syntax and model: `HandlerKind::Batch` and the three prelude types | `on batch(items: List[Queued[T]]) -> Effect[BatchResult]` parses, formats idempotently (`bynk-fmt`) and parses in `tree-sitter-bynk`; `Queued[T]`, `Handle` (opaque, not constructible) and `BatchResult` resolve from `bynk.cloudflare`; `IrHandlerKind` carries `Batch`; a parse-level golden and a formatter round-trip test pass. No checking or emission yet. |
 | 2 | Checker: handler shape, one consumer, protocol refusal, `Handle` containment | `validate_batch_handler` enforces §3.3; `on batch` on a `from Events` service is `bynk.queue.batch_on_event_subscriber` and on any other protocol `bynk.queue.batch_not_queue`; mixing `on batch` and `on message` for one queue is `bynk.queue.duplicate_consumer`; a `Handle` in a store field, payload, `on call` signature or `Queue.send*` is `bynk.queue.handle_escapes`; a `by` sum on `on batch` is refused (§3.5); a negative fixture per code, each with an `explain` example. |
 | 3 | Emitter: the batch route in the `queue` entry, group members and `compose` | A `from queue` service with `on batch` generates the §5 entry for single-context and worker-group output: per-message admission and decode first, one handler call over the list, per-message `ack()`/`retry()` from `retry`, `retryAll()` and a fault report on a throw or an invalid handle, no call on an empty list, `ackAll()` only when nothing is retried and the consumer is unsigned; positive golden fixtures for each, and `queue_route.test.ts` covers `__bynkBatchRetries` including a foreign and a repeated handle. |
 | 4 | Test address at `unit` and `integration`: `q.batch` and `BatchOutcome` | `q.batch(ms)` and `q.batch(ms, deliveries)` type-check, yield a `BatchOutcome` by position, and `bynk.test.queue_address_mismatch` refuses the wrong address on either consumer kind; a behavioural fixture shows `acked`, `retried` and a faulting handler reading as all retried. |
-| 5 | Test address at `system`: the batch double | `q.batch` at `system` drives the generated `queue` entry through a batch double with `ackAll`/`retryAll` recorders and reads the settled outcome under Cloudflare's precedence; a behavioural fixture (`expected_run.txt`) shows a partial retry, an undecodable body in `undecodable`, an all-acked batch (via `ackAll`) and a fault; a signed consumer's `q.batch(...) by A` works. |
+| 5 | Test address at `system`: the batch double | `q.batch` at `system` drives the generated `queue` entry through a batch double with `ackAll`/`retryAll` recorders and reads the settled outcome under Cloudflare's precedence; a behavioural fixture (`expected_run.txt`) shows a partial retry, an undecodable body in `skipped`, an all-acked batch (via `ackAll`) and a fault; a signed consumer's `q.batch(...) by A` works. |
 | 6 | Editor: hover, completion, semantic tokens, signature help | The four surfaces of §7 each have a test that fails without them, and the ADR 0156 coverage test includes `HandlerKind::Batch`. |
-| 7 | Docs close-out: guide, spec, book and the final version-history entry | The delta of §9 is complete; `guides/entry-points/queue.md` has a "Process a batch" recipe whose code compiles in the docs build; the roadmap row moves to done; every doc statement of "batch of 1 to `batchSize`" and "acknowledge all by default" matches a fixture. |
+| 7 | Docs close-out: guide, spec and book | The delta of §9 is complete; `guides/entry-points/queue.md` has a "Process a batch" recipe whose code compiles in the docs build; the roadmap row moves to done; every doc statement of "batch of 1 to `batchSize`" and "acknowledge all by default" matches a fixture. |
 
 Order: 0, then 1, then 2; 3, 4 and 6 can proceed in parallel once 2 lands; 5 needs 3 and 4; 7 closes.
 Slices 1 and 2 are additive and unreachable from a program without `on batch`; slice 3 is the first
 that changes a generated golden, and only for programs that use it.
 
-## 11. Open questions (each with a leaning)
+## 11. Questions and decisions (each with its leaning)
+
+The maintainer agreed every leaning on 2 December 2026, so each question below is closed as leaned.
 
 1. **The handle field.** The ruling's `Queued[T]` has two fields; B needs a way to name an element.
    This doc adds `handle: Handle`. *Alternatives:* make `retry` take `List[Queued[T]]` (against the
    ruling's `List[Handle]`), or put the handle in `QueueDelivery` (changes `on message`'s type and
    makes the handle appear where it is meaningless). *Leaning:* the third field, as written.
+   *Decided 2 December 2026: as leaned.*
 2. **The name `Handle`.** A bare `Handle` in `bynk.cloudflare` is generic and may collide with an
    author's own type. *Leaning:* keep `Handle` as ruled, since a collision is a normal name clash the
    author resolves with the module path, and revisit only if the ADR review finds a prelude name rule
    that says otherwise. (`QueueHandle` is the fallback.)
+   *Decided 2 December 2026: as leaned.*
 3. **`ackAll`/`retryAll` spellings.** Acknowledge-all is `BatchResult {}`; retry-all is
    `BatchResult { retry: items.map(i => i.handle) }`. *Leaning:* no sugar in v1: both are one line, and
    an added constructor is a second way to say the same thing.
+   *Decided 2 December 2026: as leaned.*
 4. **A per-message retry delay.** `on message` has `RetryAfter` (#3881); `BatchResult` has none.
    *Leaning:* not in v1. Retries honour the consumer's `retryDelay`. If wanted later, it is additive
    (a second field `retryAfter: List[(Handle, Duration)]`), so deferring forecloses nothing.
+   *Decided 2 December 2026: as leaned.*
 5. **`by` sums on a batch.** *Leaning:* refuse in v1 (§3.5); a sum's per-message signer has no place in
    a list. Allowing it would need `Queued` to carry the signer, which is a different, larger type.
+   *Decided 2 December 2026: as leaned.*
 6. **Replay and admission refusals in `BatchOutcome`.** A refused (unsigned, wrongly signed or replayed)
    message is acknowledged and reported and left out of the list. *Leaning:* report it in the existing
    `undecodable` list renamed `skipped`, since to the handler the two are the same fact (a message it
    never saw). Rename now, while `Undecodable` is only a test value.
+   *Decided 2 December 2026: as leaned.*
 7. **Handler never called on an empty list.** *Leaning:* as §5.2: skip, since a handler cannot act and
-   the reference states the range. The alternative (call with `[]`) makes every handler open with an
-   emptiness check for a case Cloudflare itself never produces.
+   there is no verdict to apply. Cloudflare never delivers an empty batch, but phase 1 can empty the
+   list (every message undecodable or refused); calling with `[]` would make every handler open with an
+   emptiness check for a case where it has nothing to do.
+   *Decided 2 December 2026: as leaned.*
 8. **Default `batchSize` for a batch handler.** Bynk's default is 10 (Cloudflare's), a poor fit for
    bulk work. *Leaning:* no change to the default and no new warning; the guide recommends setting
    `batchSize`. A warning would be a policy the ruling did not ask for.
+   *Decided 2 December 2026: as leaned.*

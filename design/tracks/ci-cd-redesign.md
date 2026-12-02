@@ -36,8 +36,8 @@ The audit's findings, reduced to what the design has to move.
 
 | # | Fact (audit) | What it costs |
 |---|---|---|
-| 1 | 81 of 1,340 queue runs failed (6.0 %; 9.6 % in the week of 23 Nov); in a sample, 27 of 35 failures were `positive_fixtures` | An ejection, a re-queue and a re-run of every entry behind it, and the author's attention |
-| 2 | 289 fixture goldens each hold a copy of `bynk-cloudflare.ts`, 288 of them identical; `bynk.ts` is identical in 189 and `bynk/locale/types.ts` in 189; of the 7,091 files under the positive fixtures' `expected/` directories, 2,458 (35 %) are redundant copies of another file (a count made for this doc, D7.1) | One change to the emitted support files touches hundreds of goldens, and any new fixture added in parallel is stale the moment the first merges. This is the root cause behind row 1 |
+| 1 | 81 of 1,340 queue runs failed (6.0 %; 9.6 % in the week of 23 Nov); in a sample, 27 of 35 failures were `positive_fixtures`; 13 of those 27 are before 24 Nov and 14 after (see row 2) | An ejection, a re-queue and a re-run of every entry behind it, and the author's attention |
+| 2 | Until 24 Nov 2026 each fixture's golden held full copies of the std modules and the test runtime; #4235 replaced them with one-line markers (`<<bynk-shared: …>>`) and a shared snapshot tree, so 2,458 of the 7,091 positive-fixture `expected/` files are now such stubs (the count audit §4.1 first took for duplication) | Before #4235 one std change staled hundreds of goldens: 13 of the sample's 27 queue failures, all before 24 Nov 21:12 UTC. Since then the failures are a fixture's own output colliding with a concurrent emitter change (the other 14: `bynk-contracts.json` hashes, test and handler files); the std duplication is no longer a cause |
 | 3 | A merge is checked by the pull request run (median 22 min), the queue run (9.7) and the push run (24.8), and a release re-tests the suite unless the plan finds a green run | Windows 735 and macOS 244 of the pull request runs' 2,577 estimated runner-hours |
 | 4 | 29 % of `CI` runs end cancelled (1,682); about 650 runner-hours (est.) of pull request runs were superseded | Wasted compute and, on `main`, commits that never get their own run |
 | 5 | 3 of 11 release runs failed and needed a person; v0.884.5 became v0.884.8 because stamp and pending-file merges moved the version between cutting the page and tagging | A tag redone, a macOS leg that timed out cold at 40 minutes, a release held for hours |
@@ -122,15 +122,30 @@ version level or `auto`) that does, in one run on one commit:
    `chore(stamp):` commit, made a property of the diff rather than of the commit message and
    author.
 4. **Land on `main` and tag in one atomic push.** `main` has usually moved past `R`. The run
-   merges the current tip `T` into `S` (a merge commit `M` with parents `T` and `S`; the stamp-class
-   files do not collide with files other pull requests change, apart from `Cargo.lock` and
-   manifests, where a conflict aborts the run before it pushes), then runs
-   `git push --atomic origin M:main refs/tags/vN` with the tag on `S`. `M` descends from the tip
-   read seconds earlier, so the push is a fast-forward and fails if `main` moved in that window;
-   the run retries from the merge (cheap: nothing has been published). The tag is on `S`, which is
-   on `main` (an ancestor of `M`), so `verify`'s on-`main` check holds. One atomic push means a
+   merges `S` into the current tip `T` (`git merge --no-ff S` on `T`, so `T` is the **first parent**
+   of the merge commit `M` and first-parent history stays the line of `main`; `S` is the second
+   parent), then runs `git push --atomic origin M:main refs/tags/vN` with the tag on `S`. `M`
+   descends from the tip read seconds earlier, so the push is a fast-forward and fails if `main`
+   moved in that window; the run then retries from the merge (cheap: nothing has been published).
+   The tag is on `S`, which is on `main` (an ancestor of `M`), so `verify`'s on-`main` check holds,
+   and its ancestry checks use `merge-base --is-ancestor`, which sees `S`. One atomic push means a
    failure leaves neither `main` nor the tag changed, never a stamp on `main` with no tag.
    The version is read from the tree being tagged, so it cannot move between the cut and the tag.
+
+   *Conflicts in the merge, by class.* The stamp-class files are not usually changed by other pull
+   requests between `R` and `T`, but some are:
+
+   | Class | Resolution |
+   |---|---|
+   | `Cargo.lock` and manifest version lines (Dependabot and dependency pull requests touch them) | Take `T`'s file, re-apply the version bump (the stamp's own command) and run `cargo update --workspace` so only the workspace members' entries move; no external dependency changes |
+   | Generated files (docs pages, editor contract, sidebar, routes, tables, ledgers) | Take `T`'s file and regenerate it on `M` with the same generator the stamp ran, taking code-derived inputs from `M` but using only the increments stamped in `S` (a pending file that arrived after `R` is left untouched, so it is not folded into a table or ledger without being stamped) |
+   | A `design/pending/*` file that a pull request changed after `R` (modify/delete) | Abort: that increment is not in `R`'s record. It stays pending, and the abort is expected and rare |
+
+   After resolving, the run re-runs step 3's allowlist check on the diff between `T` and `M`: `M`
+   may differ from the tip only by stamp-class changes, which is the guarantee that the parent's
+   record still stands for `M`. An abort names the conflicting paths. The maintainer's next step is
+   to re-dispatch after the next record lands (about 25 minutes): step 1 then pins a newer `R`
+   that already contains the conflicting change, so the same conflict does not recur.
 5. **Build and publish** from the tagged commit as today (D2, D3).
 
 This removes the v0.884.5 to v0.884.8 failure by construction (audit row 5): the version is decided
@@ -178,9 +193,12 @@ content on the release commit itself.
 
 *The record is trusted by where it came from, not by its name.* Any workflow with `checks: write`
 could create a check run called `Suite record (full)`. The release reads the record only if it was
-created by the `github-actions` app and belongs to the post-merge `ci.yml` run for that SHA
-(`actions/runs?head_sha=…&event=push` for `ci.yml`, then that run's jobs and conclusions), and it
-re-derives "green" from the run's own job results rather than from the check run's text.
+by the `github-actions` app (a weak check: every workflow using `GITHUB_TOKEN` is that app) and
+belongs to the post-merge `ci.yml` run for that SHA, which is what makes it trustworthy. The run is
+looked up with `actions/runs?head_sha=…&event=push&branch=main` for `ci.yml` (a push run of the same
+SHA on another branch may have used a narrower profile), the **latest attempt's** jobs and
+conclusions count when the run was re-run, and "green" is re-derived from those jobs rather than
+read from the check run's text.
 The `v*` tag ruleset (§10 Q7) and the allowlist of workflows that may dispatch a release complete
 the picture.
 
@@ -297,7 +315,7 @@ tier and checks that every test falls in exactly one; the OS tier is a cross-cut
 Windows compile is long even with a cache hit, so selecting by name inside the single `it` binary
 saves test time but not compile time. A set of small `os_*` binaries in the product crates can
 be built alone (`cargo nextest run -p bynk-driver -p bynk-project -p bynk --test 'os_*'`), which
-is where the compile saving would come from. How much is **(to measure)** in slice S2.1.
+is where the compile saving would come from. S2.1 measured it (§8.1): the compile of the three candidate crates is about 38 to 53 % of today's Windows compile, not a tenth of it, because the compiler crates are in their dependency closure.
 
 *The guard: `cargo xtask os-probe`.* A registry, `.config/os-surface.toml`, lists every non-test
 source file that uses an OS-dependent API, with one of:
@@ -375,28 +393,24 @@ missed (§10 Q2): the choices are block the queue until fixed, revert automatica
 with the failure raised to the gate's owner (D8). The audit's data cannot say how often this
 would happen; slice S2.3 measures it by running both for a period.
 
-### D7. Shared goldens, ratchets and ledgers: remove the sharing, derive the tables, regenerate the rest in the queue
+### D7. Shared goldens, ratchets and ledgers: sharing already removed, derive the tables, regenerate the rest in the queue
 
-The direction is to regenerate in the queue with the change visible, rather than fail. The audit's
-root cause (row 2 of §1) allows a stronger design for most of it: stop having the shared state in
-the compared files at all. In order of preference:
+The direction is to regenerate in the queue with the change visible, rather than fail. The audit
+first read the root cause as duplicated support files in the goldens. That cause was real but had
+been removed on 24 November by #4235 (D7.1); what still ejects pull requests is a fixture's own
+output colliding with a concurrent change (D7.3). In order:
 
-**D7.1 Deduplicate the shared support files in the goldens.** Each positive fixture's `expected/`
-tree holds the emitted support files (`bynk-cloudflare.ts`, `bynk.ts`, `bynk/cloudflare.ts`,
-`bynk/locale/types.ts`, `bynk/cloudflare.binding.ts`, ...), which are identical across fixtures
-except where a fixture changes what they contain. Move them to a shared snapshot tree
-(`fixtures/_shared/expected/`) blessed once, and keep in a fixture's own `expected/` only the files
-that differ from the shared snapshot for that fixture. Each fixture keeps a small manifest,
-`expected/.shared`, listing the shared files it emits (for example `bynk.ts` and
-`bynk-cloudflare.ts`, but not `bynk/locale/types.ts` for a fixture that has no locale); the
-harness compares the emitted tree to the shared snapshot restricted to those names and overlaid
-with the fixture's own files. Strictness cuts both ways: an emitted file in neither the manifest
-nor the fixture's own files is an error, and a file the manifest lists that the fixture no longer
-emits is an error, so a regression that stops a fixture emitting a support file is still caught. Effects: about 2,500 files (35 % of
-the positive goldens, though only about 5 % of their bytes, so the gain is in review and in
-conflicts, not in size) disappear; a change to a support file is one reviewed diff, not hundreds; and a new fixture, which now carries only its
-own files, cannot be stale against a concurrent change to the support files. That class is the
-27 of 35 sampled queue failures.
+**D7.1 Shared support files in the goldens: done (#4235, 24 November 2026).** A fixture's
+`expected/` file for a std module, an adapter, a commons or the test runtime holds a one-line marker
+naming the shared region (for example
+`<<bynk-shared: std/bynk-cloudflare.ts#http+locale+result+traceparent>>`), and the content lives
+once under `bynk-tests/tests/fixtures/shared/` (`support/shared_snapshots.rs`). The marker file is
+the manifest: an emitted file with no `expected/` entry is an "unexpected output" error and a
+listed file that is no longer emitted is a "missing output" error, so the check is already strict
+both ways, and the harness still compares every byte of each shared region. A change to a shared
+source rewrites one snapshot, not hundreds of goldens. The track originally proposed this
+(a `.shared` manifest and a `_shared` tree); no slice is needed. The 2,458 marker stubs cost
+nothing and are not worth another layout change.
 
 **D7.2 Derive tables and ledgers; compare only what the pull request changed.** The checks that
 fail because a committed table must equal its regenerated form (`greenfield_status_table_is_current`
@@ -411,9 +425,11 @@ ceiling that a pull request lowers is still recorded in that pull request; one t
 pull request raised is not a conflict because the ceiling file is regenerated at release, not
 compared.
 
-**D7.3 The residual: regeneration in the queue.** What remains after D7.1 and D7.2 is genuine
-semantic conflict (two pull requests whose combined emitted output differs from each alone), which
-should be seen and reviewed, not hidden. The direction asks for regeneration with the change
+**D7.3 The main remaining class: regeneration in the queue.** What remains after D7.1 (done) and
+D7.2 is genuine semantic conflict: two pull requests whose combined emitted output differs from each
+alone. In the 14 queue failures sampled after #4235 it is a fixture's own golden (a new or changed
+fixture's `bynk-contracts.json` hashes, `*.test.ts` or handler output) going stale against an
+emitter change that merged ahead of it. It should be seen and reviewed, not hidden. The direction asks for regeneration with the change
 visible. A workflow cannot amend a merge-queue group (GitHub creates the `gh-readonly-queue/...`
 branch itself; whether a workflow may push to it is a live check, §10 Q4). The design therefore has
 two forms and picks one by that check:
@@ -423,19 +439,22 @@ two forms and picks one by that check:
   fails as today.
 - *If not:* the queue run fails with a ready-to-apply patch artefact and a comment on the pull
   request; a bot applies it to the pull request branch on one click or `/regen`, and re-enqueues. It
-  is still an ejection but a one-step one, and by D7.1 it should now be rare.
+  is still an ejection but a one-step one. Unlike the duplication D7.1 removed, this class is not
+rare: it is the whole remaining cause of the queue's ejections (S1.3 measures how often).
 
-**Answers audit §6 Q5.** The second option: shared generated files stop being shared. Stacking
-fewer entries (the first option) would lengthen time to merge for every pull request to fix a
-problem that a layout change removes.
+**Answers audit §6 Q5.** The second option, shared generated files stop being shared, is done for
+the std and runtime sources (D7.1) and was the larger cause before 24 November; the remainder is
+the semantic-conflict class, answered by D7.3. Stacking fewer entries would lengthen time to merge
+for every pull request.
 
 **Alternatives rejected.** Cap the queue's group size (§6.2 option 5 of the audit): trades time to
 merge for fewer collisions without removing the cause. Auto-merge golden conflicts in git with a
 custom merge driver: a driver cannot know that a generated file is generated; the harness can.
 
-**Open questions.** Whether the golden layout change (D7.1) is acceptable to the maintainer as a
-reviewer's view (a fixture's expected output is no longer fully visible in its directory; the
-shared snapshot is reviewed once); the queue-branch check (§10 Q4).
+**Open questions.** The queue-branch check (§10 Q4), which now decides how the main remaining class
+is handled; and whether a fixture-own conflict is better avoided at the source (for example by
+making contract hashes insensitive to an unrelated emitter change) than regenerated, which S1.3's
+measurement will say.
 
 ### D8. One required check; every other gate reports to one place with an owner
 
@@ -487,7 +506,10 @@ GitHub's scheduler, and anything left on a cron is a convenience that alerts whe
 | CodeQL, Scorecard | Daily or weekly (D12) | Cron with an alert on silence (D10) |
 
 **The lazy trigger.** A small workflow of its own, `due.yml`, runs on every `push` to `main` and on
-`pull_request` events. It does not depend on the suite (so it runs when the suite is red) and has a
+`pull_request` events. A `pull_request` run from a fork gets a read-only token and cannot dispatch or comment, so the
+pull request path helps same-repository pull requests only; `pull_request_target` with no checkout
+would reach forks, and a push to `main` is the dependable trigger either way. It needs
+`actions: write` and `issues: write`. It does not depend on the suite (so it runs when the suite is red) and has a
 non-cancelling concurrency group of its own (one pending run is enough: it is idempotent and the
 newest run sees the latest state), so a cancelled or failed post-merge run does not skip it. It
 reads
@@ -600,7 +622,7 @@ decisions and the evidence for each; savings are in §8.
 | E3 | CodeQL and Scorecard off the per-commit path (D12) | 308 and 17 runner-hours | About 300 runner-hours |
 | E4 | One docs deploy run per merge (D13a) | 2,087 runs, 648 skipped, two triggers (`workflow_run` and `push`) per merge | About 25 runner-hours and the skip noise |
 | E5 | No re-test at release (D2) | About 3.5 runner-hours and about 15 min per release | The release critical path |
-| E6 | Apple and Windows cross-compile checks on Linux (`cargo check --target`) in place of `apple-cross-build` on a macOS runner | The job is 8 to 9 min on `macos-15-intel`; `cargo check` for a target needs no linker, only the target's std | About 8 macOS minutes per run of the job; to measure whether the C-dependency crates build (§10 Q11) |
+| E6 | Apple and Windows cross-compile checks on Linux (`cargo check --target`) in place of `apple-cross-build` on a macOS runner | The job is 8 to 9 min on `macos-15-intel`; `cargo check` for a target needs no linker, only the target's std | About 8 macOS minutes per run of the job; **tried in S2.6 and does not work as planned: the C-dependency crates do not build for the targets on a stock Linux runner (§10 Q11), so the job stays and E6 saves nothing until a bundled C toolchain is tried** |
 | E7 | Fewer superseded runs | 1,098 cancelled pull request runs, about 650 runner-hours (est.) | Smaller once E1 lowers what each superseded run had started |
 | E8 | A cache for the release ref | The macOS release leg found "No cache found" and compiled for 16 min 27 s | The macOS binary build is 19 min median, 30 max; a cache warmed by the post-merge run on the same runner image (the Intel runner) would cut it (to measure) |
 | E9 | Windows compile | 6 to 10 min on a cache hit | A measure-first slice: incremental cache granularity, `sccache` on the Windows leg, or the OS tier's smaller compile (E1) |
@@ -642,21 +664,114 @@ event; runner time is for the audit's 22-day window (so roughly three weeks).
 
 | Change | Runner time (22 days) | Wall-clock | Assumption |
 |---|---|---|---|
-| E1 OS tier on pull requests | Windows 735 h and macOS 244 h are 979 h of 2,577 pull request hours. If the OS tier is 10 % of the tests and its compile is half of today's, the legs fall to about 25 to 40 % of their cost: **about 600 to 700 h saved** (range 450 to 800) | Windows is the long pole of the pull request run (median job 16.7, p90 24; the run's median is 22 min). With it at 5 to 10 min the run is bounded by Linux (system tier 11 min median): **from about 22 to about 12 to 14 min** | The OS tier's share and compile are **(to measure)** in S2.1; if the tier were 25 % of tests the saving is closer to 450 h |
+| E1 OS tier on pull requests | Windows 735 h and macOS 244 h are 979 h of 2,577 pull request hours. If the OS tier is 10 % of the tests and its compile is half of today's, the legs fall to about 25 to 40 % of their cost: **about 600 to 700 h saved** (range 450 to 800) | Windows is the long pole of the pull request run (median job 16.7, p90 24; the run's median is 22 min). With it at 5 to 10 min the run is bounded by Linux (system tier 11 min median): **from about 22 to about 12 to 14 min** | Measured in S2.1 (§8.1): the OS tier is about 7 to 16 % of the tests, and the compile of the candidate crates is about 38 to 53 % of today's (so "half" holds, and the saving is nearer the low end of the range than the high end); if the tier were 25 % of tests the saving is closer to 450 h |
 | D12 CodeQL and Scorecard | 308 h and 17 h are 325 h; daily and weekly runs cost about 5 h: **about 300 h** | None on the merge path | Per-run duration unchanged |
 | E2 `macos-tsc` | **About 59 macOS h** | None | Its coverage is already in the post-merge run |
 | E4 docs deploy | **About 25 h** | None | Half of the 51 h is the duplicate trigger |
 | D1, D2 release | About 3.5 h per release (**at most about 40 h** over the window; the tests ran in 5 of the 6 successful releases, so the plan rarely saved them) | **Tests 12 to 15 min off a 37-minute critical path, leaving 22 to 25** (p90 of the Release run is 45.6 min); no hand-tagging; no tag redone | Release cadence as in the window |
-| D7.1 dedupe goldens | About 81 ejections at about 11 min each, and the entries behind re-run: **about 15 to 30 h** | **Removes the ejections: a queue run that fails costs the author a fix and a re-queue; the 9.6 % week is the worst case** | 27 of 35 sampled failures are this class |
+| D7.1 shared goldens | Realised by #4235 on 24 Nov, not counted here | The 13 pre-cut queue failures in the audit's sample; the ejections that remain (14 in the sample) are D7.3's | |
 | D9 retire the batch stamp | The stamp job is small (about 30 h in the old per-merge form); the saving is the queue rebuilds (28 of 56 pull requests queued more than once on 24 to 25 Nov) | Pending files and the version stop depending on a stalled stamp pull request (76 h stall) | |
 | E7 | Follows E1 | | |
 
-**Total, runner time (est.): about 1,000 to 1,150 of the audit's about 3,700 `CI` hours plus
+**Total, runner time (est.): about 1,000 to 1,100 of the audit's about 3,700 `CI` hours plus
 about 400 hours of non-`CI` workflows, so roughly a quarter of all runner time and about half of
 the macOS and Windows hours.** The wall-clock gain that matters most is the pull request run
 (median from about 22 to about 12 to 14 min) and the release critical path (from about 37 to about 22 to 25 min, bounded by the macOS Intel binary leg, 19 min median).
 Neither depends on money: the repository is public, and what the savings buy is a faster path and
 a smaller pool for the jobs that remain.
+
+### 8.1 The OS tier, measured (S2.1, #4828)
+
+Measured on `main` at `e91f9244c1` (2026-12-02), from Linux and read-only `gh api` calls; no
+Windows machine was used. Method and limits are stated with each number.
+
+**How many tests are OS-sensitive.** A static scan of every `#[test]` and `#[tokio::test]` in the
+workspace (7,510, which matches the 7,463 to 7,510 that the Windows `ci-os` leg starts in its
+logs). Each test function's text, up to the next `#[test]`, was matched against two patterns:
+
+- *Strict* (the behaviour goes through the OS): `Command::new`, `std::process`, `cfg(windows)`,
+  `cfg(unix)`, `std::os::`, symlinks, `canonicalize`, permissions, renames, CRLF literals, `spawn`,
+  `kill`, `set_var`, `current_dir`, a built binary (`CARGO_BIN_EXE`, `cargo_bin`), file watching.
+- *Broad* (strict, or the test touches fs at all): adds `std::fs`, `File::`, `TempDir`,
+  `temp_dir`, `create_dir`, `read_to_string`.
+
+| Crate | Tests | Strict | Broad |
+|---|---|---|---|
+| `bynk` | 1,573 | 156 | 463 |
+| `bynk-tests` | 1,126 | 239 | 395 |
+| `bynk-lsp` | 734 | 60 | 82 |
+| `bynk-driver` | 351 | 30 | 69 |
+| `bynk-check` | 977 | 16 | 24 |
+| `bynk-project` | 224 | 8 | 16 |
+| `bynk-emit` | 557 | 2 | 11 |
+| `xtask` | 546 | 22 | 133 |
+| the other ten crates | 1,422 | 13 | 39 |
+| **Workspace** | **7,510** | **546 (7.3 %)** | **1,232 (16.4 %)** |
+
+So the tier is about **550 tests (7 %) on a strict reading and about 1,230 (16 %) on a broad one**:
+the "10 % of the tests" assumption in E1 sits inside the range, and the "25 %" case is not
+reached. Limits: it reads text, so a test that reaches the OS only through a helper in another
+function is missed (this undercounts strict), and a test that mentions a marker without depending
+on it is counted (this overcounts). A file-level reading (any test in a file that mentions a strict
+marker anywhere) gives 3,989 (53 %), which is the meaningless upper bound the doc warned about, since
+helpers sit in most files. The count should be taken as 7 to 16 %, to be replaced by the real figure when
+S2.2 seeds the tier, and it is not a classification: the 132-file registry (D5) still has to
+decide each file.
+
+**What the Windows leg costs today.** From the job logs of the last 25 successful pull request
+runs (all with a warm cache): the single `ci-os` step is
+`cargo nextest run --workspace --profile ci-os`. Compile (the `Finished ... in` line): **6 m 43 s
+to 10 m 06 s, median 9 m 40 s**. Tests (the nextest summary): **9 m 30 s to 16 m 15 s, median
+13 m 25 s**, for 7,463 to 7,510 tests in 181 to 182 binaries. The two together are a median of
+about 23 min. (The job's other steps, about 3 min, are checkout, cache restore, `tsc` and the
+wrangler pre-warm.)
+
+**What the candidate crates alone would compile.** No Windows timings exist for a subset, so the
+proxy is `cargo test --workspace --no-run --timings` on Linux (debug, cold target directory, 4 cores:
+154 s wall, 602 s of CPU over 572 units, 198 test binaries), with each candidate set's cost taken as
+the CPU time of its dependency closure (`cargo tree`) plus the test binaries of the named crates
+only, which is what `cargo nextest run -p ...` builds:
+
+| Set built | Share of the workspace's compile CPU | Test binaries | Windows compile if the share held (median 9 m 40 s) |
+|---|---|---|---|
+| `bynk-project` | 8 % | 3 | about 0.8 min |
+| `bynk-driver` + `bynk-project` | 33 % | 11 | about 3.2 min |
+| `bynk` + `bynk-driver` + `bynk-project` (the doc's candidates) | **53 %** | 70 | **about 5.1 min** |
+| the same plus `bynk-lsp` | 74 % | 125 | about 7.2 min |
+| floor: those three crates' libraries and no test binary | 38 % | 0 | about 3.7 min |
+
+The point of the table is that **the closure is the cost**. `bynk` and `bynk-driver` depend on
+`bynk-check`, `bynk-emit`, `bynk-ide`, `bynk-fmt` and `bynk-ts`, so the compiler is built whatever
+tests are selected, and only the test binaries and `bynk-lsp` come off. A set of small `os_*`
+binaries in those three crates would compile at about **38 to 53 % of today's Windows compile
+(about 3.7 to 5.1 min, a saving of about 4.5 to 6 min of the 9 m 40 s)**; the test time would fall with the
+selection (7 to 16 % of 13 min 25 s is 1 to 2 min, plus start-up), giving about 5 to 7 min of
+compile and test, so a Windows leg of about **8 to 10 min with about 3 min of fixed steps**, against
+about 26 today (see the note on the baseline below). That sits inside E1's "5 to 10 min" at its upper end, and does not support a leg much
+below 8 min.
+The only way to go lower is to cut the closure: an OS-tier crate that depends on `bynk-project`
+and `bynk-syntax` alone is 8 % (about 50 s), which argues for placing the OS-sensitive code behind a
+small crate, as the rejected `bynk-os` wrapper in D5 would.
+
+Which baseline: the audit's Windows job median of 16.7 min (p90 24) covers its whole 22-day window,
+and E1's "from about 22" run median rests on it. The 25 runs sampled here are the most recent, and
+their whole Windows job (start to finish, not the sum of two medians) has a median of 26.4 min
+(range 18.8 to 30.0). I could not reconcile the two beyond that: the suite has grown (7,463 to 7,510
+tests in the sample), and the audit's window includes earlier, shorter runs. So today's leg is
+probably longer than E1's baseline, which makes E1's wall-clock saving conservative; the shares
+above, which are ratios, do not depend on which baseline is right. Re-baseline E1 from the
+`Test suite (windows-latest)` durations when the slice lands.
+
+Limits of the proxy: Linux debug units are not Windows ones. Cargo's timings include the link step
+on Linux, so what is missing is the difference between the MSVC linker and the Linux one, applied to
+each test binary. If a link weighs more on Windows, each set's share moves towards its
+share of the binaries (70 of 198 for the three crates, 125 of 198 with `bynk-lsp`), which is below its
+share of CPU (53 % and 74 %), so the proxy probably understates the saving for both sets. Cargo's
+unit times vary with the core count and with what ran in parallel. The Windows step durations are
+those of one runner image; the cold-cache cost was not sampled. The share should be re-measured on a
+Windows runner once the S2.2 binaries exist (`cargo build --timings` in the `ci-os-tier` job's log
+gives it directly); the decision it feeds, to select by binary and not by name, does not depend on
+the exact figure.
 
 ---
 
@@ -669,44 +784,48 @@ workflow that another lane has unmerged, it says so.
 ### 9.0 Slice index and start order
 
 One line and one acceptance criterion for each slice, in the order I would start them, for cutting
-into per-slice issues. "Wave" is the start order: a slice starts once the slices it depends on have
-merged. **Release in flight:** slices that touch `release.yml`, the stamp (`stamp-batch.yml`,
+into per-slice issues. "Wave" is one more than the latest wave among the slices a slice depends on
+(the "Depends on" columns below), so a slice never starts before its dependencies have merged;
+within a wave, slices are independent and may run in parallel lanes. Waves ignore the next rule.
+**Release in flight:** slices that touch `release.yml`, the stamp (`stamp-batch.yml`,
 `stamp.yml`) or the release plan wait until no release is in flight (at settling, v0.884.8 was not
 yet tagged; another lane also holds an unmerged `release.yml` test-job change that S5.3 follows).
-The "Before the tag" column says which slices may begin at once.
+The "Before the tag" column says which slices may begin at once (those marked Yes, once their
+dependencies have merged); the ones marked No wait for the release to be tagged whatever their wave.
 
 | Wave | Slice | Title | Acceptance criterion | Before the tag? |
 |---|---|---|---|---|
 | 1 | S0.1 | Collect CI metrics | An orphan `ci-metrics` branch gets one file per completed `CI` run, and the last 20 runs' rows match the audit's figures | Yes |
 | 1 | S0.2 | Gate registry and the CI-health issue | `cargo xtask gates --check` fails on an unmapped job; every gate has the maintainer as owner; one issue is edited in place | Yes |
-| 1 | S0.5 | Report `FLAKY` counts | A step records the retried-test count per run, equal to `grep FLAKY` on three sampled runs | Yes |
-| 1 | S1.1 | Deduplicate the goldens' shared support files | Every fixture passes against the shared tree plus its `.shared` manifest; a support-file change is one blessed diff; a fixture that stops emitting a listed file fails | Yes |
-| 1 | S2.1 | Measure the OS tier | The OS-sensitive test count and the Windows compile of the candidate crates alone are recorded in §8 | Yes |
-| 1 | S2.6 | Cross-target `cargo check` on Linux | The job fails on a deliberate `cfg(windows)` or Apple-only break and replaces `apple-cross-build` | Yes |
-| 1 | S3.3 | Sweep on event and a `/ci` command | A pull request whose event was dropped (a stale head) is found within one merge; `/ci` re-triggers it | Yes |
-| 1 | S3.4 | CodeQL daily, Scorecard weekly, retire `macos-tsc`, one docs deploy | The per-commit runs stop; the daily and weekly runs appear; a paused one alerts; a merge produces one docs deploy | Yes |
+| 1 | S0.4 | One `xtask release` command; sidebar and routes (#4805) | A dry run writes the page, the sidebar and the published route, and `verify` checks all three | **No** (`release.yml`) |
+| 1 | S1.1 | Deduplicate the goldens' shared support files | **Done by #4235 (24 November 2026):** shared sources are one snapshot under `fixtures/shared/` and each fixture's `expected/` file is a marker, checked strictly both ways | Done |
+| 1 | S1.3 | Queue-branch experiment and the fixture-output conflict class | Whether a workflow can push to a merge-queue branch is recorded in §10 Q4; the frequency and causes of fixture-own-output queue failures (contract hashes, test and handler files) are measured; D7.3's form is proposed from both | Yes |
+| 1 | S2.1 | Measure the OS tier | **Done (#4852):** the OS-sensitive test count and the Windows compile of the candidate crates alone are recorded in §8.1 | Done |
+| 1 | S2.6 | Cross-target `cargo check` on Linux | **Tried in S2.6 (#4829): fails on a stock Linux runner, so `apple-cross-build` stays; see §10 Q11.** A zig cc or cargo-xwin route is untried | Decided |
+| 1 | S4.1 | `xtask sync` for the Wrangler pin | A simulated Dependabot bump passes with no hand step and the workflows read the manifest | **No** (workflow pre-warm lines, `release.yml`) |
 | 2 | S0.3 | `due.yml`: lazy trigger and dead-man's switch | A quiet sweep or stamp batch raises an alert on its first run, and `due.yml` runs when the suite is red or cancelled | Yes |
-| 2 | S1.3 | Queue-branch experiment | Whether a workflow can push to a merge-queue branch is recorded in §10 and D7.3's form is chosen | Yes |
+| 2 | S0.5 | Report `FLAKY` counts | A step records the retried-test count per run, equal to `grep FLAKY` on three sampled runs | Yes |
 | 2 | S2.2 | OS-tier convention, profile and `tier-probe` assertion | `ci-os-tier` selects the seed tests, `tier-probe` asserts the OS tier is a subset of the normal tiers, and the total test count is unchanged | Yes |
 | 2 | S3.1 | `Suite record (full)` check run | Each merged commit's post-merge run ends with a record created by the `github-actions` app that agrees with its jobs | Yes |
+| 2 | S4.2 | `tools.toml` for the other pins | Bumping one tool changes one file | **No** (`with:` blocks in `release.yml`) |
+| 2 | S4.3 | Dev Container feature generated by `sync` | The feature script and its version move together with the pin | **No** |
+| 2 | S5.1 | Release dry run | On a throwaway branch it produces the diff a hand release produces, refuses a diff outside the allowlist and runs the generated-content checks | **No** |
+| 3 | S1.2 | Move the generated-content checks to the release run | They no longer run on pull request, queue or post-merge, and the release dry run fails on a stale generated file | **No** |
 | 3 | S2.3 | OS tier beside the full suite on ready pull requests | Two weeks of comparisons are recorded and every pull request the full suite failed and the OS tier passed has a fix or a new test | Yes |
 | 3 | S2.4 | `os-probe` and the baseline registry | A new OS-touching file without an entry fails in the Linux job; every `covers` resolves; the `triage` count only falls | Yes |
 | 3 | S3.2 | The nightly's content onto the lazy trigger | Audit, canary, fuzz and trends run from `due.yml` on merges for two weeks with the crons still in place | Yes |
+| 3 | S3.3 | Sweep on event and a `/ci` command | A pull request whose event was dropped (a stale head) is found within one merge; `/ci` re-triggers it | Yes |
+| 3 | S3.4 | CodeQL daily, Scorecard weekly, retire `macos-tsc`, one docs deploy | The per-commit runs stop; the daily and weekly runs appear; a paused one alerts; a merge produces one docs deploy | Yes |
+| 3 | S5.2 | Atomic push and tag (behind `dry_run: false`) | An `-rc` release end to end; a `main` move between the merge and the push is retried and nothing is published until the atomic push succeeds; a conflict outside the three stamp-class resolutions aborts naming the paths | **No** |
 | 4 | S2.5 | Switch the pull request OS legs to the OS tier | Ready-stage Windows and macOS legs run only the OS tier, the post-merge full suite passes, and a revert has been rehearsed once | Yes (gated by S2.3 and S3.1) |
-| 5 | S0.4 | One `xtask release` command; sidebar and routes (#4805) | A dry run writes the page, the sidebar and the published route, and `verify` checks all three | **No** (`release.yml`) |
-| 5 | S5.1 | Release dry run | On a throwaway branch it produces the diff a hand release produces, refuses a diff outside the allowlist and runs the generated-content checks | **No** |
-| 5 | S4.1 | `xtask sync` for the Wrangler pin | A simulated Dependabot bump passes with no hand step and the workflows read the manifest | **No** (workflow pre-warm lines, `release.yml`) |
-| 6 | S1.2 | Move the generated-content checks to the release run | They no longer run on pull request, queue or post-merge, and the release dry run fails on a stale generated file | **No** |
-| 6 | S4.2 | `tools.toml` for the other pins | Bumping one tool changes one file | **No** (`with:` blocks in `release.yml`) |
-| 6 | S4.3 | Dev Container feature generated by `sync` | The feature script and its version move together with the pin | **No** |
-| 6 | S5.2 | Atomic push and tag (behind `dry_run: false`) | An `-rc` release end to end; a `main` move mid-run aborts before any publish; `main` and the tag go in one atomic push | **No** |
-| 7 | S5.3 | Replace `plan` and `test` with the suite record | A release with a record runs no tests; one without waits (bounded) then proceeds or fails; no test job runs at release | **No** |
-| 7 | S5.4 | Resumable release steps | A release with a failed leg completes via "Re-run failed jobs", and a second dispatch of the same version is a reported no-op | **No** |
-| 8 | S3.5 | Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
-| 8 | S5.5 | Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
+| 4 | S5.3 | Replace `plan` and `test` with the suite record | A release with a record runs no tests; one without waits (bounded) then proceeds or fails; no test job runs at release | **No** |
+| 4 | S5.4 | Resumable release steps | A release with a failed leg completes via "Re-run failed jobs", and a second dispatch of the same version is a reported no-op | **No** |
+| 5 | S3.5 | Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
+| 5 | S5.5 | Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
 
-Wave 1 slices share no dependency and may run in parallel lanes; the first to start should be S1.1
-(it removes the largest cause of queue failure) and S0.1 (it measures whether it did).
+Wave 1 slices have no dependencies. Those that may begin at once (marked Yes) are S0.1, S0.2,
+S1.3 (S1.1 and S2.1 are done, and S2.6 was tried and decided: the job stays, §10 Q11); the first to start should be S1.3 (it decides how the queue's
+remaining ejections are handled) and S0.1 (it measures whether a fix lowers them). S0.4 and S4.1 are also in Wave 1 but wait for the tag.
 
 The detail of each slice follows, by phase.
 
@@ -724,20 +843,20 @@ The detail of each slice follows, by phase.
 
 | # | Slice | Depends on | Risk | Verified by |
 |---|---|---|---|---|
-| S1.1 | Deduplicate the goldens' shared support files (D7.1): the shared snapshot tree, the harness overlay, a migration that removes the duplicates, and `BYNK_BLESS` writing the shared tree once | none | Medium: it changes the fixture layout of 289 directories | Every fixture still passes; a blessed change to a support file is one diff; two pull requests (one changing a support file, one adding a fixture) queue together and pass. The queue-ejection metric (S0.1) falls |
+| S1.1 | Deduplicate the goldens' shared support files (D7.1): **done by #4235 on 24 November 2026**; no slice remains | none | n/a | The shared-snapshot harness (`support/shared_snapshots.rs`) is already in `main` |
 | S1.2 | Derive the tables and ledgers (D7.2): move `greenfield_status_table_is_current`, the generated-page and the editor-contract checks from the pull request, queue and post-merge gates to the release run (D1 step 3); keep the growth probes | S0.4, S5.1 (the checks need a release run to move to; the dry run is enough) | Medium: it changes what a pull request can break | The remaining checks catch a deliberate regression in a test pull request; the audit's 7 table failures per 34 do not recur |
-| S1.3 | The queue-branch experiment and, from its result, D7.3's form | S1.1 | Low | The experiment's result recorded in this doc's §10 Q4 |
+| S1.3 | The queue-branch experiment, plus measuring the fixture-own-output conflict class (the queue failures since #4235: contract hashes, per-fixture test and handler output), and, from both, D7.3's form | none | Low | The experiment's result recorded in this doc's §10 Q4; a table of causes with counts and the pull requests involved; D7.3's form proposed |
 
 **Phase 2: the OS tier.**
 
 | # | Slice | Depends on | Risk | Verified by |
 |---|---|---|---|---|
-| S2.1 | Measure: the OS-sensitive tests' count and the Windows compile of the candidate crates alone, on a branch | none | Low | The numbers replace the "(to measure)" in §8 |
+| S2.1 | Measure: the OS-sensitive tests' count and the Windows compile of the candidate crates alone, on a branch: **done by #4852 (2 December 2026); no slice remains** | none | n/a | The numbers are in §8.1 |
 | S2.2 | The convention and the seed set: `os_*` binaries and `mod os`, the `ci-os-tier` profile, and the `tier-probe` assertion | S2.1 | Low: tests move, none is removed | `tier-probe` passes; the full suite's test count is unchanged |
 | S2.3 | Run the OS tier and the full suite side by side on ready pull requests behind a repository variable (the existing `MACOS_ON_PRS` shows the pattern), and compare | S2.2 | Medium: both run, so it costs more for the trial | For two weeks: every pull request where the full suite failed on an OS and the OS tier passed is a tagging gap; add tests until none |
 | S2.4 | `os-probe` and the baseline registry (D5), in the Linux pull request job | S2.2 | Low: it starts as a ratchet over the existing 132 files | The probe fails for a new file in a test pull request; the baseline count falls as files are triaged |
 | S2.5 | Switch the ready-stage Windows and macOS legs to the OS tier; the full suite stays post-merge | S2.3 clean, S3.1 (so the post-merge record exists) | Medium: an OS-only break reaches `main` and is found post-merge | The post-merge record; the policy of §10 Q2; a revert path rehearsed once |
-| S2.6 | Linux `cargo check --target` for Windows and Apple in place of `apple-cross-build` (E6) | none | Low | The job fails on a deliberate `cfg(windows)` break |
+| S2.6 | Linux `cargo check --target` for Windows and Apple in place of `apple-cross-build` (E6): **tried (#4829); fails in the C build scripts, so the job stays and no slice remains** (§10 Q11) | none | n/a | A zig cc or cargo-xwin route would reopen it |
 
 **Phase 3: leave the cron, consolidate the periodic and per-commit workflows.**
 
@@ -762,14 +881,15 @@ The detail of each slice follows, by phase.
 | # | Slice | Depends on | Risk | Verified by |
 |---|---|---|---|---|
 | S5.1 | The release dispatch in dry-run mode: stamp, page and allowlist check on a throwaway branch, no push | S0.4 | Low | It produces the diff a hand release produces, and refuses a diff outside the allowlist |
-| S5.2 | The push and tag steps, with the fast-forward guard and the tag idempotence (D1, D3), behind a `dry_run: false` input; hand-tagging still works | S5.1 | **High**: it uses the bypass to push `main` and a tag; the tag ruleset question (§10 Q7) is open | A release of a pre-release tag (`-rc`) end to end; a forced `main` move mid-run aborts before any publish |
+| S5.2 | The push and tag steps, with the fast-forward guard and the tag idempotence (D1, D3), behind a `dry_run: false` input; hand-tagging still works | S5.1 | **High**: it uses the bypass to push `main` and a tag; the tag ruleset question (§10 Q7) is open | A release of a pre-release tag (`-rc`) end to end; a `main` move between the merge and the push is retried and nothing is published until the atomic push succeeds; a conflict outside the three stamp-class resolutions aborts naming the paths |
 | S5.3 | Replace `plan` and `test` by the suite record (D2) | S3.1, S5.2, and **the release.yml test-job change another lane holds unmerged** | Medium: a release with no re-test | A release where the record is present and one where it is missing and the run waits for the post-merge run and then proceeds (or fails after its bound); the audit's re-test (about 15 min) is gone from the release's timeline |
 | S5.4 | Resumability and the step summary (D3) | S5.2 | Low | A release with a deliberately failed `binaries` leg is completed by "Re-run failed jobs"; a second dispatch of the same version is a no-op that says so |
 | S5.5 | Retire `stamp-batch.yml` (with its schedule) and `stamp.yml`; stamping only in the release (D9) | S5.2 to S5.4 used for at least two releases | Medium: pending files accumulate between releases | Two releases stamped by the run alone; the ledgers agree with the old process on a replay |
 
 **Order and parallelism.** Phase 0 first, because it gives the numbers every later slice is judged by
-and an alert for what is silent today. S1.1 (the golden dedupe) removes the largest single cause of
-queue failure without waiting for anything else; S1.2 (generated-content checks to the release run)
+and an alert for what is silent today. S1.1 (the golden dedupe) is already done (#4235); S1.3 (the queue-branch experiment and the
+measurement of the remaining fixture-output conflicts) addresses the queue's remaining ejections
+without waiting for anything else; S1.2 (generated-content checks to the release run)
 cannot land before a release run exists, so it follows S5.1. Phases 2, 3 and 4 are otherwise
 independent and can run in parallel lanes (S2.5 waits for S2.3 and S3.1). Phase 5 carries the only
 high-risk slice (S5.2), and by then the record (S3.1), the generated page (S0.4) and the sync
@@ -792,16 +912,17 @@ the release plan until S5.3, and the stamp batch is what stamps until S5.5.
 | Q8 | Must `Suite record (full)` exist before a release can be dispatched, or only be checked by the run (which pins the newest recorded commit and waits, bounded, for an in-flight one)? | D1 step 1, D2; the first refuses early, the second absorbs the usual 25-minute gap after a merge | Checked by the run | Agreed as leaned |
 | Q9 | Is an external trigger (a Cloudflare Worker cron or a GitHub App heartbeat) acceptable as the upgrade if the lazy trigger proves too coarse? | D9; it adds a second system holding a credential that can start workflows | Not now; revisit if the lazy trigger's period is missed | Agreed as leaned |
 | Q10 | Is losing per-pull-request CodeQL annotations acceptable? | D12 | Yes, none is required; CodeQL's default setup is the fallback if wanted | Agreed as leaned |
-| Q11 | Does `cargo check --target aarch64-apple-darwin` and `--target x86_64-pc-windows-msvc` work on Linux for the workspace (build scripts, `cc` crates)? | E6; a failure means the job stays | Try in S2.6 | Agreed as leaned |
+| Q11 | Does `cargo check --target aarch64-apple-darwin` and `--target x86_64-pc-windows-msvc` work on Linux for the workspace (build scripts, `cc` crates)? | E6; a failure means the job stays | Tried in S2.6 (2 December, Rust 1.98.0, Linux, `--locked`, `cargo check --workspace --target ...`): **it fails, so `apple-cross-build` stays.** Both targets fail in build scripts, before any Rust is checked. `psm` (assembly through `cc`; reached through `stacker`, `recursive`, `sqlparser` and `bynk-check`, so nearly every crate depends on it) fails with the host `gcc` on both targets (`-arch`, `-mmacosx-version-min` and the Windows `.def` directives are not understood). With `CC` set to the host `clang`, `psm` builds, but `stacker` (needs `windows.h`, for MSVC) and `libsqlite3-sys` (needs the target's libc headers, for Darwin) fail, and `ring` also compiles C. No target sysroot exists on a stock Linux runner. Untried, and a possible future route: `zig cc` as `CC` (bundles Darwin and mingw headers; the MSVC target would still need `windows.h`, and `ring` on MSVC may need `nasm`) or `cargo-xwin` for Windows (it downloads the Microsoft CRT and SDK, which the environment this was tried in could not reach; a GitHub-hosted runner can, so it is not ruled out). Neither was tried here: `zig cc` adds a setup step and `cargo-xwin` a download; revisit if the macOS minutes become worth it (about 8 per run of a job that runs only on release-workflow changes and the nightly) | Decided: the job stays |
 | Q12 | Release cadence: on demand only, or also automatically after N merged increments? | D1 is on demand; an automatic release is a trigger problem (D9) | On demand | Agreed as leaned |
-| Q13 | Is the golden layout change (D7.1) acceptable for review? | A fixture's directory no longer shows its full expected output | Yes: the shared snapshot is reviewed once and a fixture shows only what is its own | Agreed as leaned |
+| Q13 | Is the golden layout change (D7.1) acceptable for review? | A fixture's directory no longer shows its full expected output | Yes: the shared snapshot is reviewed once and a fixture shows only what is its own | Agreed as leaned; moot, the layout has been in place since #4235 |
 
 All thirteen were answered on 2 December 2026 as the last column records. What remains open is
 factual, not a decision:
 
 **Live checks the design needs on GitHub (none done here):** that the stamp App's bypass covers a
 tag and a `main` push from a `workflow_dispatch` run; that `git push` of a fast-forward under that
-bypass fails safely when `main` moved; the queue-branch push of Q4; that `workflow_run`-triggered
+bypass fails safely when `main` moved; that the bypass accepts a merge commit on `main` (the ruleset
+may require linear history); the queue-branch push of Q4; that `workflow_run`-triggered
 metrics see merge-queue runs.
 
 ---
@@ -812,7 +933,7 @@ metrics see merge-queue runs.
 |---|---|---|
 | An OS-only break reaches `main` | D5, D6 | The comparison period (S2.3), the post-merge record, the release dispatch refusing without it, a rehearsed revert |
 | The tag-and-push path publishes the wrong thing | D1 | The allowlist, the fast-forward guard, a dry-run mode first, the tag ruleset (Q7), pre-release rehearsal |
-| The golden layout change hides a regression | D7.1 | The harness overlay is strict (a file in neither the shared tree nor the fixture's own is an error); S1.1's migration is mechanical and its result is the same emitted output byte for byte |
+| A bot-applied golden patch hides a real regression | D7.3 | The patch is a visible diff on the pull request, restricted to golden paths; a diff anywhere else fails as today |
 | The lazy trigger is too coarse | D9 | It is measurable (D11); Q9 is the upgrade |
 | The probe's registry rots | D5 | A ratchet that only falls, a failure on any new file, and `covers` entries that must resolve in `nextest list` |
 | Slices collide with a lane's unmerged workflow change | S5.3 | Named in the slice; the coordinator sequences |
