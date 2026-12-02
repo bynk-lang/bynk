@@ -5999,6 +5999,30 @@ fn check_is_pattern(
             let Some(info) = info else {
                 // 2. v0.13 refinement narrowing: a bare nullary name that
                 //    resolves to a refined type whose base matches `value`.
+                // #3806: the same for a refined collection, whose base is the collection it names.
+                if type_name.is_none()
+                    && bindings.is_empty()
+                    && let Some(decl) = ctx.input.types.get(&variant.name)
+                    && let TypeBody::RefinedCollection { shape, .. } = &decl.body
+                    && let Some(base_ty) = resolve_type_ref(shape, &ctx.input.types, tys)
+                {
+                    if compatible(value_ty, base_ty, tys) {
+                        ctx.refs
+                            .record(variant.span, SymbolKind::Type, &variant.name);
+                        return;
+                    }
+                    ctx.errors.push(CompileError::new(
+                        "bynk.types.is_base_mismatch",
+                        pattern.span(),
+                        format!(
+                            "`is {}` checks a `{}` value, but got `{}`",
+                            variant.name,
+                            base_ty.display(tys),
+                            value_ty.display(tys)
+                        ),
+                    ));
+                    return;
+                }
                 if type_name.is_none()
                     && bindings.is_empty()
                     && let Some(decl) = ctx.input.types.get(&variant.name)
@@ -6351,6 +6375,28 @@ fn bindings_of_is_test(expr: &Expr, ctx: &mut Ctx, out: &mut Vec<(String, TyId)>
                 args: Vec::new(),
             }),
         ));
+        return;
+    }
+    // #3806: `xs is Lines` re-binds `xs` to the refined collection in the narrowed branch.
+    if let (
+        ExprKind::Ident(id),
+        Pattern::Variant {
+            variant,
+            bindings,
+            type_name: None,
+            ..
+        },
+    ) = (&value.kind, pattern.as_ref())
+        && bindings.is_empty()
+        && variants_of(value_ty, &ctx.input.types, tys)
+            .is_none_or(|vs| !vs.iter().any(|v| v.name == variant.name))
+        && let Some(decl) = ctx.input.types.get(&variant.name)
+        && let TypeBody::RefinedCollection { shape, .. } = &decl.body
+        && let Some(base_ty) = resolve_type_ref(shape, &ctx.input.types, tys)
+        && compatible(value_ty, base_ty, tys)
+    {
+        register_refined_collection(decl, &ctx.input.types, tys);
+        out.push((id.name.clone(), named_ty(decl, tys)));
         return;
     }
     gather_pattern_bindings(value_ty, pattern, &ctx.input.types, out, tys);

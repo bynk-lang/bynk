@@ -2395,6 +2395,107 @@ mod collection_refinement_tests {
         }
     }
 
+    // ---- slice 2a: the type-level semantics of a refined collection ----
+
+    /// The shared declarations the type-level tests read.
+    const DECLS: &str = "type Lines = List[Line] where MaxLength(3)\ntype Tags = Set[String] where MaxLength(3)\ntype Attrs = Map[String, Int] where MaxLength(3)\n";
+
+    fn with_decls(fns: &str) -> String {
+        format!("{DECLS}\n{fns}")
+    }
+
+    #[test]
+    fn of_builds_a_result_of_the_refined_collection() {
+        let body = with_decls(
+            "fn mk(xs: List[Line]) -> Result[Lines, ValidationError] {\n  Lines.of(xs)\n}\n\
+             fn mkTags(xs: Set[String]) -> Result[Tags, ValidationError] {\n  Tags.of(xs)\n}\n\
+             fn mkAttrs(m: Map[String, Int]) -> Result[Attrs, ValidationError] {\n  Attrs.of(m)\n}\n",
+        );
+        assert_clean_open(&body);
+    }
+
+    #[test]
+    fn of_takes_the_collection_it_names_and_one_argument() {
+        let wrong = open(&with_decls(
+            "fn f() -> Result[Lines, ValidationError] {\n  Lines.of(5)\n}\n",
+        ));
+        assert!(
+            wrong.contains(&"bynk.types.constructor_base_mismatch"),
+            "{wrong:?}"
+        );
+        let other = open(&with_decls(
+            "fn f(xs: List[Int]) -> Result[Lines, ValidationError] {\n  Lines.of(xs)\n}\n",
+        ));
+        assert!(
+            other.contains(&"bynk.types.constructor_base_mismatch"),
+            "{other:?}"
+        );
+        let arity = open(&with_decls(
+            "fn f() -> Result[Lines, ValidationError] {\n  Lines.of()\n}\n",
+        ));
+        assert!(arity.contains(&"bynk.types.constructor_arity"), "{arity:?}");
+    }
+
+    #[test]
+    fn a_refined_collection_reads_as_the_collection_it_names() {
+        // Widening to the collection, and its kernel methods, whose results are the collection's own.
+        let body = with_decls(
+            "fn plain(l: Lines) -> List[Line] {\n  l\n}\n\
+             fn count(l: Lines) -> Int {\n  l.length()\n}\n\
+             fn skus(l: Lines) -> List[String] {\n  l.map((x) => x.sku)\n}\n\
+             fn tagCount(t: Tags) -> Int {\n  t.length()\n}\n\
+             fn attrCount(a: Attrs) -> Int {\n  a.length()\n}\n",
+        );
+        assert_clean_open(&body);
+    }
+
+    #[test]
+    fn a_plain_collection_is_not_a_refined_one_without_of() {
+        // The brand: no implicit conversion in, only `of` (or an `is` narrowing).
+        let found = open(&with_decls("fn f(xs: List[Line]) -> Lines {\n  xs\n}\n"));
+        assert!(
+            found.iter().any(|c| c.starts_with("bynk.types.")),
+            "expected a type mismatch, got {found:?}"
+        );
+        // And a read that leaves the type yields the plain collection, so appending is not a `Lines`.
+        let appended = open(&with_decls(
+            "fn f(l: Lines, x: Line) -> Lines {\n  l.append(x)\n}\n",
+        ));
+        assert!(
+            appended.iter().any(|c| c.starts_with("bynk.types.")),
+            "{appended:?}"
+        );
+    }
+
+    #[test]
+    fn two_refined_collections_over_one_collection_stay_distinct() {
+        let body = "type A = List[Line] where MaxLength(3)\ntype B = List[Line] where MaxLength(3)\n\nfn f(a: A) -> B {\n  a\n}\n";
+        let found = open(body);
+        assert!(
+            found.iter().any(|c| c.starts_with("bynk.types.")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn is_narrows_a_collection_to_the_refined_one() {
+        let body = with_decls(
+            "fn count(l: Lines) -> Int {\n  l.length()\n}\n\
+             fn viaIs(xs: List[Line]) -> Int {\n  if xs is Lines {\n    count(xs)\n  } else {\n    0\n  }\n}\n",
+        );
+        assert_clean_open(&body);
+        // `is` checks a value of the collection it names: another type is `is_base_mismatch`.
+        let wrong = open(&with_decls("fn f(n: Int) -> Bool {\n  n is Lines\n}\n"));
+        assert!(wrong.contains(&"bynk.types.is_base_mismatch"), "{wrong:?}");
+    }
+
+    #[test]
+    fn a_refined_collection_that_names_itself_resolves() {
+        // The placeholder in the collection-base table stops the resolution looping.
+        let body = "type Tree = List[Tree] where MaxLength(2)\n\nfn f(t: Tree) -> Int {\n  t.length()\n}\n";
+        assert_clean_open(body);
+    }
+
     #[test]
     fn no_policy_a_project_or_the_editor_builds_has_the_switch_on() {
         let no_root = StabilityPolicy::for_project(None, &std::collections::HashMap::new());

@@ -34,6 +34,26 @@ pub struct UnitStability {
     pub blocked_imports: HashMap<String, String>,
 }
 
+/// #3806: whether the test corpus has switched the collection length refinements on. Always `false`
+/// unless this crate was built with `corpus-collection-refinements`, which only `bynk-tests` enables;
+/// in any other build the environment variable is not read at all.
+fn corpus_collection_refinements() -> bool {
+    #[cfg(feature = "corpus-collection-refinements")]
+    {
+        corpus_switch_value(std::env::var_os("BYNK_CORPUS_COLLECTION_REFINEMENTS").as_deref())
+    }
+    #[cfg(not(feature = "corpus-collection-refinements"))]
+    {
+        false
+    }
+}
+
+/// What the corpus variable's value means: only `1` turns the collection refinements on.
+#[cfg(any(test, feature = "corpus-collection-refinements"))]
+fn corpus_switch_value(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|v| v == "1")
+}
+
 /// A project's stability policy: what is experimental, and what it allows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StabilityPolicy {
@@ -86,7 +106,7 @@ impl StabilityPolicy {
             allow,
             experimental: firstparty::experimental_items(),
             pg_sql,
-            collection_refinements: false,
+            collection_refinements: corpus_collection_refinements(),
         }
     }
 
@@ -201,6 +221,70 @@ mod tests {
             pg_sql: false,
             collection_refinements: false,
         }
+    }
+
+    /// #3806: only the corpus enables `corpus-collection-refinements`, and no crate makes it a
+    /// default feature, so a release build never has it and the environment variable means nothing.
+    #[test]
+    fn only_the_corpus_enables_the_collection_refinements_feature() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut enabling = Vec::new();
+        for entry in std::fs::read_dir(&root).unwrap().flatten() {
+            let manifest = entry.path().join("Cargo.toml");
+            let Ok(text) = std::fs::read_to_string(&manifest) else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !text.contains("corpus-collection-refinements") {
+                continue;
+            }
+            if name == "bynk-check" {
+                // The crate that defines it: no `default` list may name it.
+                assert!(
+                    !text.lines().any(|l| l.trim_start().starts_with("default")
+                        && l.contains("corpus-collection-refinements")),
+                    "a default feature list names it"
+                );
+            } else {
+                enabling.push(name);
+            }
+        }
+        assert_eq!(enabling, ["bynk-tests"], "only the corpus may enable it");
+        // And the workspace manifest does not turn it on for everyone.
+        let workspace = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        assert!(!workspace.contains("corpus-collection-refinements"));
+    }
+
+    /// #3806: without the feature the variable is not read, so it cannot turn the refusal off, and it
+    /// touches no other stability decision whatever it holds. Exists only in a build without the
+    /// feature (`bynk-check` built alone); `xtask/tests/corpus_collection_refinements_feature.rs` runs it
+    /// there, since the corpus enables the feature for a whole-workspace build.
+    #[cfg(not(feature = "corpus-collection-refinements"))]
+    #[test]
+    fn the_corpus_variable_means_nothing_without_the_feature() {
+        // SAFETY: a test-only process; no other thread reads this variable here.
+        unsafe { std::env::set_var("BYNK_CORPUS_COLLECTION_REFINEMENTS", "1") };
+        let policy = StabilityPolicy::for_project(None, &std::collections::HashMap::new());
+        assert!(!policy.collection_refinements);
+        // Nothing else changed: no item is allowed, and the experimental set is the shipped one.
+        assert!(policy.allow.is_empty());
+        assert_eq!(policy.experimental, firstparty::experimental_items());
+        assert!(!policy.pg_sql);
+        unsafe { std::env::remove_var("BYNK_CORPUS_COLLECTION_REFINEMENTS") };
+    }
+
+    /// What the variable's value means, apart from reading it: only `1` turns the refinements on.
+    #[test]
+    fn only_the_value_one_turns_the_corpus_switch_on() {
+        use std::ffi::OsStr;
+        assert!(super::corpus_switch_value(Some(OsStr::new("1"))));
+        for other in ["", "0", "yes", "true", "11", " 1"] {
+            assert!(
+                !super::corpus_switch_value(Some(OsStr::new(other))),
+                "{other:?}"
+            );
+        }
+        assert!(!super::corpus_switch_value(None));
     }
 
     #[test]

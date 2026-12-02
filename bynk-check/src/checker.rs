@@ -200,11 +200,27 @@ struct TypesInner {
     /// allocation backs both `table` and `index` without storing it twice.
     table: Vec<Arc<Ty>>,
     index: HashMap<Arc<Ty>, TyId>,
+    /// #3806: the collection each refined collection (`type Lines = List[Line] where …`) names,
+    /// by the type's name. A `Ty::Named { kind: RefinedCollection }` carries no payload, so what it
+    /// widens to is looked up here; registered when the type is first resolved
+    /// ([`register_refined_collection`]). A name with no entry is nominal: it widens to nothing.
+    collection_bases: HashMap<String, TyId>,
 }
 
 impl Types {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// #3806: record the collection the refined collection `name` names (see
+    /// `TypesInner::collection_bases`). A later call replaces an earlier one.
+    pub fn set_collection_base(&self, name: &str, base: TyId) {
+        self.lock().collection_bases.insert(name.to_string(), base);
+    }
+
+    /// #3806: the collection the refined collection `name` names, if it has been resolved.
+    pub fn collection_base(&self, name: &str) -> Option<TyId> {
+        self.lock().collection_bases.get(name).copied()
     }
 
     /// Intern `ty`, returning its `TyId`. The same `Ty` value (by `Eq`)
@@ -4378,7 +4394,41 @@ pub fn type_from_decl(
     tys: &Types,
 ) -> Option<TyId> {
     let decl = types.get(&id.name)?;
+    register_refined_collection(decl, types, tys);
     Some(named_ty(decl, tys))
+}
+
+/// #3806: when `decl` is a refined collection, record the collection it names, so a value of the
+/// type widens to it and reads with its kernel. Idempotent. A placeholder goes in first, so a type
+/// that names itself (`type Tree = List[Tree] where …`) resolves once instead of forever.
+pub fn register_refined_collection(
+    decl: &TypeDecl,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    tys: &Types,
+) {
+    let TypeBody::RefinedCollection { shape, .. } = &decl.body else {
+        return;
+    };
+    if tys.collection_base(&decl.name.name).is_some() {
+        return;
+    }
+    tys.set_collection_base(&decl.name.name, tys.intern(Ty::Error));
+    if let Some(base) = resolve_type_ref(shape, types, tys) {
+        tys.set_collection_base(&decl.name.name, base);
+    }
+}
+
+/// #3806: the collection a value of type `ty` widens to, when it is a refined collection that has
+/// been resolved; `ty` itself otherwise. The collection's own kernel and its readers see this.
+pub fn widen_refined_collection(ty: TyId, tys: &Types) -> TyId {
+    match &*tys.get(ty) {
+        Ty::Named {
+            name,
+            kind: NamedKind::RefinedCollection,
+            ..
+        } => tys.collection_base(name).unwrap_or(ty),
+        _ => ty,
+    }
 }
 
 /// Build a `Ty::Named` for the given declaration with the given applied type
@@ -5232,6 +5282,18 @@ pub fn compatible(t: TyId, u: TyId, tys: &Types) -> bool {
             },
             Ty::Base(target),
         ) => b == target,
+        // #3806: a refined collection widens to the collection it names, as a refined scalar widens
+        // to its base (the reverse, a plain collection where a refined one is expected, is `.of`).
+        (
+            Ty::Named {
+                name,
+                kind: NamedKind::RefinedCollection,
+                ..
+            },
+            Ty::List(_) | Ty::Set(_) | Ty::Map(..),
+        ) => tys
+            .collection_base(name)
+            .is_some_and(|base| compatible(base, u, tys)),
         (Ty::Base(_), Ty::Named { .. }) => false,
         (Ty::Result(t1, e1), Ty::Result(t2, e2)) => {
             compatible(*t1, *t2, tys) && compatible(*e1, *e2, tys)

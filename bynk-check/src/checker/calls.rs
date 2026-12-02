@@ -1917,6 +1917,23 @@ pub(super) fn record_capability_ref(span: Span, name: &str, ctx: &mut Ctx) {
     }
 }
 
+/// #3806: whether `recv_ty` is a refined collection that declares an instance method called `name`,
+/// which then wins over the collection's kernel (as a refined scalar's declared method does).
+fn refined_collection_declares(recv_ty: TyId, name: &str, ctx: &Ctx) -> bool {
+    let Ty::Named {
+        name: type_name,
+        kind: NamedKind::RefinedCollection,
+        ..
+    } = &*ctx.tys.get(recv_ty)
+    else {
+        return false;
+    };
+    ctx.input
+        .methods
+        .get(type_name)
+        .is_some_and(|table| table.instance.contains_key(name))
+}
+
 /// The type of `T.of(value)`: `Result[T, ValidationError]`, except on a named
 /// type with no predicate (#3946), where nothing can fail and it is `T`.
 /// Compile-time literal admission (v0.9.4) happens instead wherever an expected
@@ -2406,6 +2423,14 @@ pub(crate) fn check_static_call(
         return check_of_constructor(decl, base, type_name, args, span, expr_id, ctx);
     }
 
+    // 2a) #3806: `of` on a refined collection: one argument, the collection it names, answering a
+    // `Result` of the type (a collection type always carries a predicate, so `of` can always fail).
+    if method.name == OF
+        && let TypeBody::RefinedCollection { shape, .. } = &decl.body
+    {
+        return check_collection_of_constructor(decl, shape, type_name, args, span, expr_id, ctx);
+    }
+
     // 2b) Built-in `unsafe` constructor on opaque types — only available
     // inside the defining commons.
     if method.name == UNSAFE
@@ -2531,6 +2556,53 @@ fn check_of_constructor(
         return None;
     }
     Some(of_result_ty(decl, base, tys))
+}
+
+/// #3806: `T.of(value)` on a refined collection (the checker half of [`Callee::Refine`]): one
+/// argument of the collection `T` names, answering `Result[T, ValidationError]`.
+fn check_collection_of_constructor(
+    decl: &Arc<TypeDecl>,
+    shape: &TypeRef,
+    type_name: &Ident,
+    args: &[Expr],
+    span: Span,
+    expr_id: ExprId,
+    ctx: &mut Ctx,
+) -> Option<TyId> {
+    let tys = ctx.tys;
+    ctx.callees
+        .insert(expr_id, Callee::Refine(Arc::clone(decl)));
+    if args.len() != 1 {
+        ctx.errors.push(CompileError::new(
+            "bynk.types.constructor_arity",
+            span,
+            format!(
+                "constructor `{}.of` expects 1 argument, but {} given",
+                type_name.name,
+                crate::arity_text::count_given(args.len())
+            ),
+        ));
+        return None;
+    }
+    register_refined_collection(decl, &ctx.input.types, tys);
+    let expected = resolve_type_ref(shape, &ctx.input.types, tys)?;
+    let arg = &args[0];
+    let arg_ty = type_of(arg, Some(expected), ctx)?;
+    if !compatible(arg_ty, expected, tys) {
+        ctx.errors.push(CompileError::new(
+            "bynk.types.constructor_base_mismatch",
+            arg.span,
+            format!(
+                "constructor `{}.of` expects a `{}` argument, but got `{}`",
+                type_name.name,
+                expected.display(tys),
+                arg_ty.display(tys)
+            ),
+        ));
+        return None;
+    }
+    let named = named_ty(decl, tys);
+    Some(tys.intern(Ty::Result(named, tys.intern(Ty::ValidationError))))
 }
 
 fn check_method_args(
@@ -3713,6 +3785,13 @@ fn check_method_call_inner(
         _ => None,
     };
     let recv_ty = type_of(receiver, recv_expected, ctx)?;
+    // #3806: a refined collection reads with the kernel of the collection it names, after any method
+    // it declares itself; its results are that collection's own, never the refined type.
+    let recv_ty = if refined_collection_declares(recv_ty, &method.name, ctx) {
+        recv_ty
+    } else {
+        super::widen_refined_collection(recv_ty, ctx.tys)
+    };
     // #4193: a `fold`'s result is its accumulator, so what the call is expected to
     // produce is what an empty `init` (`Set.empty()`) should take its type from.
     ctx.fold_init_expected = if method.name == "fold" {
