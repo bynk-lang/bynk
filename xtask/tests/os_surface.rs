@@ -230,6 +230,9 @@ fn the_ratchet_reads_the_registry_at_a_base_revision() {
     git(&s.0, &["tag", "before"]);
     // No registry at the base: nothing to compare with.
     assert_eq!(registry_at(&s.0, "before").unwrap(), None);
+    // a revision that does not resolve is an error, never "no registry"
+    let err = registry_at(&s.0, "origin/mian").unwrap_err();
+    assert!(err.contains("origin/mian") && err.contains("does not resolve"), "{err}");
     // The registry as committed.
     let text = "triage_ceiling = 2\n[files.\"a/src/x.rs\"]\ntriage = true\n[files.\"a/src/y.rs\"]\ntriage = true\n";
     s.file(REGISTRY, text);

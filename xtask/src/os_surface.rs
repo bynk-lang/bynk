@@ -55,7 +55,7 @@ const API_PATTERN: &str = concat!(
     r"|\bFile::(open|create|options)\b|\bOpenOptions\b|\bcanonicalize\(",
     r"|\bCommand::new\b|\bstd::process\b|\btokio::process\b",
     r"|\b(std::)?env::(temp_dir|current_dir|set_current_dir|set_var|remove_var)\b",
-    r"|\bcfg!?\((not\()?(windows|unix|target_os|target_family)",
+    r"|\bcfg(_attr)?!?\([^\]]*\b(windows|unix|target_os|target_family)\b",
     r"|\bstd::os::|\blibc::|\bnix::|\btokio::signal\b|\bSIG(TERM|INT|KILL|HUP|QUIT)\b",
 );
 
@@ -216,9 +216,19 @@ pub fn load(root: &Path) -> Result<Registry, String> {
 }
 
 /// The registry as committed at `rev`, from the git repository at `root`: `None` when there is no
-/// registry at that revision (this change introduces it), an error when git cannot be run or the
-/// file there does not parse.
+/// registry at that revision (this change introduces it), an error when git cannot be run, the
+/// revision does not resolve, or the file there does not parse.
 pub fn registry_at(root: &Path, rev: &str) -> Result<Option<Registry>, String> {
+    let known = std::process::Command::new("git")
+        .args(["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")])
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("cannot run git: {e}"))?;
+    if !known.status.success() {
+        return Err(format!(
+            "revision `{rev}` does not resolve to a commit (a typo, or not fetched): the ratchet cannot compare against it"
+        ));
+    }
     let out = std::process::Command::new("git")
         .args(["show", &format!("{rev}:{REGISTRY}")])
         .current_dir(root)
@@ -385,6 +395,10 @@ mod tests {
             "fn f() { std::fs::read(\"x\"); }\n",
             "fn f() { let _ = Command::new(\"sh\"); }\n",
             "#[cfg(windows)]\nfn f() {}\n",
+            "#[cfg(any(windows, target_os = \"macos\"))]\nfn f() {}\n",
+            "#[cfg(all(unix, feature = \"x\"))]\nfn f() {}\n",
+            "fn f() { let _ = cfg!(not(any(windows, unix))); }\n",
+            "#[cfg_attr(windows, allow(dead_code))]\nfn f() {}\n",
             "fn f() { std::env::current_dir(); }\n",
             "fn f() { let _ = if cfg!(unix) { 1 } else { 2 }; }\n",
             "use std::os::unix::fs::PermissionsExt;\n",

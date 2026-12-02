@@ -1499,7 +1499,19 @@ fn os_probe(args: &[String]) -> ExitCode {
     let root = repo_root();
     let scanned = scan(&root);
     if apply {
-        let existing = load(&root).ok();
+        let existing = if root.join(xtask::os_surface::REGISTRY).exists() {
+            match load(&root) {
+                Ok(r) => Some(r),
+                Err(e) => {
+                    eprintln!(
+                        "os-probe: {e}; fix it before `--apply`, which would otherwise reset every decision"
+                    );
+                    return ExitCode::FAILURE;
+                }
+            }
+        } else {
+            None
+        };
         let next = applied(existing.as_ref(), &scanned);
         return match std::fs::write(root.join(REGISTRY), render(&next)) {
             Ok(()) => {
