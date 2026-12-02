@@ -65,7 +65,7 @@ use bynk_model::{lower_store_field_shape_ir, lower_type_shape_ir};
 use bynk_project::UnitKind;
 use bynk_syntax::ast::{
     BaseType, BinOp, CommonsItem, Expr, ExprKind, FnDecl, FnName, Ident, LambdaExpr, MatchBody,
-    TypeBody, TypeDecl, TypeRef, rounding_mode,
+    PredKind, TypeBody, TypeDecl, TypeRef, in_check_order, rounding_mode,
 };
 use ctx::UnitFacts;
 use ts_types::TyRender;

@@ -941,6 +941,8 @@ pub(in crate::emitter) fn lower_events_emit_call(
             }
         };
         let payload = pre.lower_node(&args[0], cx);
+        // #4905: the event's own field bounds hold on publish, on every target.
+        let payload = super::event_bounds::check_event_payload(&event_name, payload, cx);
         // #4632: on `workers` the batch crosses a Durable Object's `fetch` as JSON, so the payload goes
         // out in the wire form the subscriber's `__deserialise_<E>` reads: a `Map`, a `Set`, `Bytes`, an
         // `Option` and a `Decimal` have no other JSON form. The bundle dispatches in-process, with the

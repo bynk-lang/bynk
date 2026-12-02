@@ -433,3 +433,250 @@ fn bundle_retries_a_faulting_subscriber_then_logs_it_dead_lettered() {
     );
     let _ = fs::remove_dir_all(&tmp);
 }
+
+// #4905: an event's field bounds hold on publish. `Placed` bounds an `Int` and a `String` field; `id`
+// is plain otherwise.
+const SOURCE_BOUNDED_ORDER: &str = r#"context commerce.order
+
+exports transparent { Placed, Quoted }
+consumes bynk { Events }
+
+event Placed = { id: String, qty: Int where Positive, note: String where MaxLength(3) }
+
+service place {
+  on call(id: String, qty: Int, note: String) -> Effect[()] by Caller given Events {
+    Events.emit[Placed](Placed { id: id, qty: qty, note: note })
+  }
+}
+
+// An in-bound emission and then an out-of-bound one in the same handler: the handler faults at the
+// second, so the first is not released either.
+service placeTwo {
+  on call() -> Effect[()] by Caller given Events {
+    do Events.emit[Placed](Placed { id: "pair-first", qty: 1, note: "abc" })
+    Events.emit[Placed](Placed { id: "pair-second", qty: 0, note: "abc" })
+  }
+}
+
+type Sku = String where MinLength(2)
+
+// The edge cases: a field named `p` (clear of the payload local), a `Decimal`, a `Matches`
+// pattern with a backslash, and a named refined type with an inline bound on top of its own.
+event Quoted = {
+  p: Int where Positive,
+  price: Decimal where Positive,
+  code: String where Matches("[A-Z]+\\d"),
+  sku: Sku where MaxLength(4),
+}
+
+service quoteOk {
+  on call() -> Effect[()] by Caller given Events {
+    Events.emit[Quoted](Quoted { p: 1, price: 1.00d, code: "AB1", sku: "abcd" })
+  }
+}
+
+service quoteBadP {
+  on call() -> Effect[()] by Caller given Events {
+    Events.emit[Quoted](Quoted { p: 0, price: 1.00d, code: "AB1", sku: "abcd" })
+  }
+}
+
+service quoteBadPrice {
+  on call() -> Effect[()] by Caller given Events {
+    Events.emit[Quoted](Quoted { p: 1, price: -1.00d, code: "AB1", sku: "abcd" })
+  }
+}
+
+service quoteBadCode {
+  on call() -> Effect[()] by Caller given Events {
+    Events.emit[Quoted](Quoted { p: 1, price: 1.00d, code: "ab1", sku: "abcd" })
+  }
+}
+
+service quoteBadSku {
+  on call() -> Effect[()] by Caller given Events {
+    Events.emit[Quoted](Quoted { p: 1, price: 1.00d, code: "AB1", sku: "abcde" })
+  }
+}
+"#;
+
+const SOURCE_BOUNDED_SUBSCRIBER: &str = r#"context commerce.subscribers
+
+consumes commerce.order
+consumes bynk { Logger }
+
+service OnPlaced from Events(Placed) {
+  on event(e: Placed) -> Effect[()] given Logger {
+    Logger.info("got:\(e.id)")
+  }
+}
+
+service OnQuoted from Events(Quoted) {
+  on event(e: Quoted) -> Effect[()] given Logger {
+    Logger.info("quoted:\(e.code)")
+  }
+}
+"#;
+
+const BOUNDED_DRIVER_TS: &str = r#"import { composeApp } from "./compose.js";
+
+function assert(cond: boolean, msg: string): void {
+  if (!cond) throw new Error("FAIL: " + msg);
+}
+
+const app: any = composeApp();
+
+// Inside both bounds: published and delivered.
+await app.order.place("ok", 1, "abc");
+
+// Outside a bound: the publishing handler throws a RefinementViolation, and nothing is delivered.
+async function refused(id: string, qty: number, note: string): Promise<any> {
+  try {
+    await app.order.place(id, qty, note);
+  } catch (e) {
+    return e;
+  }
+  return null;
+}
+
+const zero: any = await refused("bad-qty", 0, "abc");
+assert(zero !== null, "a non-positive qty must refuse the publish");
+assert(zero.kind === "RefinementViolation", "the fault carries the decode's kind");
+assert(zero.violation.field === "qty", "the fault names the field");
+assert(zero.violation.rule.tag === "Positive", "the fault carries the rule tag");
+assert(zero.violation.value === 0, "the fault carries the offending value");
+
+const long: any = await refused("bad-note", 1, "abcd");
+assert(long !== null, "an over-long note must refuse the publish");
+assert(long.violation.field === "note", "the fault names the field");
+
+// Two emissions in one handler, the second out of bound: the handler faults and neither is released.
+const pair: any = await (async () => {
+  try {
+    await app.order.placeTwo();
+  } catch (e) {
+    return e;
+  }
+  return null;
+})();
+assert(pair !== null, "the second, out-of-bound emission must fault the handler");
+assert(pair.violation.field === "qty", "the pair's fault names the field");
+
+// The edge cases: each bad emission is refused with the right field and rule; the good one passes.
+async function quote(name: string): Promise<any> {
+  try {
+    await app.order[name]();
+  } catch (e) {
+    return e;
+  }
+  return null;
+}
+assert((await quote("quoteOk")) === null, "an in-bound Quoted must be published");
+const badP: any = await quote("quoteBadP");
+assert(badP !== null && badP.violation.field === "p", "a field named `p` is checked, not shadowed");
+const badPrice: any = await quote("quoteBadPrice");
+assert(badPrice !== null && badPrice.violation.field === "price", "a negative Decimal is refused");
+assert(typeof badPrice.violation.value === "string", "a Decimal violation reports its canonical text");
+const badCode: any = await quote("quoteBadCode");
+assert(badCode !== null && badCode.violation.field === "code", "a Matches miss is refused");
+assert(badCode.message.includes("must match /[A-Z]+\\d/"), "the message is escaped once: " + badCode.message);
+const badSku: any = await quote("quoteBadSku");
+assert(badSku !== null && badSku.violation.field === "sku", "an inline bound on a named refined type is checked");
+
+console.log("ALL OK");
+"#;
+
+#[test]
+fn bundle_an_event_field_bound_holds_on_publish() {
+    let Some((msg, tmp)) = run_bundle(
+        "bounded",
+        &[
+            ("order.bynk", SOURCE_BOUNDED_ORDER),
+            ("subscribers.bynk", SOURCE_BOUNDED_SUBSCRIBER),
+        ],
+        BOUNDED_DRIVER_TS,
+    ) else {
+        return;
+    };
+    assert_eq!(
+        msg.matches("got:ok").count(),
+        1,
+        "the in-bound event is delivered once:\n{msg}"
+    );
+    assert_eq!(
+        msg.matches("got:pair").count(),
+        0,
+        "an in-bound emission followed by an out-of-bound one in the same handler publishes \
+         neither (release at commit):\n{msg}"
+    );
+    assert_eq!(
+        msg.matches("quoted:").count(),
+        1,
+        "only the in-bound Quoted is delivered:\n{msg}"
+    );
+    assert_eq!(
+        msg.matches("got:bad").count(),
+        0,
+        "an out-of-bound event is never delivered, so an in-process subscriber does not see it:\n{msg}"
+    );
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+/// On Workers the same check runs before the payload is encoded for the fan-out, so a bad event
+/// never reaches the Durable Object. This reads the emitted publisher: in the one `__events.push`
+/// the check precedes the serialiser call.
+#[test]
+fn workers_the_publisher_checks_the_bounds_before_encoding() {
+    let tmp = std::env::temp_dir().join(format!(
+        "bynk-events-bounded-workers-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    let proj = tmp.join("proj/commerce");
+    fs::create_dir_all(&proj).unwrap();
+    fs::write(proj.join("order.bynk"), SOURCE_BOUNDED_ORDER).unwrap();
+    fs::write(proj.join("subscribers.bynk"), SOURCE_BOUNDED_SUBSCRIBER).unwrap();
+    let out = match bynk_driver::project::compile_project(
+        &bynk_testkit::compile_options_single(tmp.join("proj")).target(BuildTarget::Workers),
+    ) {
+        Ok(o) => o,
+        Err(failure) => panic!(
+            "compile the bounded events project to workers:\n{}",
+            bynk_driver::render::render_project_errors(&failure.flatten())
+        ),
+    };
+    let publisher = out
+        .artefacts
+        .docs
+        .iter()
+        .find(|(path, _)| path.ends_with("commerce-order/handlers.ts"))
+        .map(|(_, doc)| doc.text().to_string())
+        .unwrap_or_else(|| panic!("no commerce-order handlers.ts in the workers output"));
+    let push = publisher
+        .find("__events.push")
+        .expect("the publisher buffers the event");
+    // The serialiser's argument is the checked payload: `__serialise_Placed((() => { … return
+    // __p; })())`, so the check runs first and a bad event is never encoded.
+    let encode = publisher[push..]
+        .find("__serialise_Placed((() => {")
+        .map(|i| i + push)
+        .expect("the encoded payload is the checked one");
+    let check = publisher[encode..]
+        .find("globalThis.Object.assign")
+        .map(|i| i + encode)
+        .expect("the bound check is the encoder's argument");
+    let returned = publisher[check..]
+        .find("return __p;")
+        .map(|i| i + check)
+        .expect("the checked payload is what is returned");
+    let envelope = publisher[push..]
+        .find("envelope:")
+        .map(|i| i + push)
+        .unwrap();
+    assert!(
+        encode < check && check < returned && returned < envelope,
+        "the bound check must run inside the encoder's argument:\n{publisher}"
+    );
+    assert!(publisher.contains("must be positive"), "{publisher}");
+    let _ = fs::remove_dir_all(&tmp);
+}
