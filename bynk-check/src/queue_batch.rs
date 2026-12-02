@@ -32,9 +32,12 @@ fn is_cloudflare_decl(name: &str, types: &TypeTable) -> bool {
     })
 }
 
-/// Whether `name` is the prelude's, or no declaration of that name is in `types`. A unit's own
-/// table holds only the types it declares, so a name absent from it is one it consumes, which the
-/// resolver has already refused if it does not exist; a name present is the author's own.
+/// Whether `name` is the prelude's, or no declaration of that name is in `types`. This is for the
+/// shape checks, which run on a unit's own table (`UnitTable::types`): it holds the types the unit
+/// declares, so there a name that is absent is one the unit consumes (the resolver has already
+/// refused it if it does not exist) and a name that is present is the author's own. The
+/// containment checks run on the project-wide table instead, where `Handle` is present with its
+/// `bynk.cloudflare` span, and use the strict [`is_cloudflare_decl`].
 fn is_prelude_or_consumed(name: &str, types: &TypeTable) -> bool {
     types.get(name).is_none() || is_cloudflare_decl(name, types)
 }
@@ -110,6 +113,9 @@ pub fn type_name_carries_handle(name: &str, types: &TypeTable) -> bool {
             TypeRef::Result(a, b, _) | TypeRef::Map(a, b, _) => {
                 walk(a, types, visited) || walk(b, types, visited)
             }
+            TypeRef::HttpResult(a, b, _) => {
+                walk(a, types, visited) || b.as_ref().is_some_and(|b| walk(b, types, visited))
+            }
             _ => false,
         }
     }
@@ -130,6 +136,11 @@ pub fn type_ref_carries_handle(r: &TypeRef, types: &TypeTable) -> bool {
         | TypeRef::Effect(a, _) => type_ref_carries_handle(a, types),
         TypeRef::Result(a, b, _) | TypeRef::Map(a, b, _) => {
             type_ref_carries_handle(a, types) || type_ref_carries_handle(b, types)
+        }
+        TypeRef::HttpResult(a, b, _) => {
+            type_ref_carries_handle(a, types)
+                || b.as_ref()
+                    .is_some_and(|b| type_ref_carries_handle(b, types))
         }
         _ => false,
     }

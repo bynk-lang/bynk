@@ -2989,6 +2989,13 @@ pub fn check_function_type_boundary_items(
                     if crate::http_pass_through::returns_pass_through(&h.return_type, types) {
                     } else if matches!(h.kind, HandlerKind::Http { .. }) {
                         crate::api_key::reject_http_result(&h.return_type, types, errors);
+                        // A response body is a boundary value like an `on call` result.
+                        crate::queue_batch::reject_handle(
+                            &h.return_type,
+                            "a service handler signature",
+                            types,
+                            errors,
+                        );
                     } else {
                         reject_fn_types(&h.return_type, "a service handler signature", types, errors);
                         // An `on batch` handler returns the `BatchResult` that holds `Handle`s.
