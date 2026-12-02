@@ -88,7 +88,17 @@ exit 0
     /// A ci.yml run for `sha` under `event`, with the given (job, conclusion) pairs.
     /// A conclusion of `null` is a job that has not finished.
     fn run(&self, sha: &str, event: &str, id: u32, jobs: &[(&str, &str)]) {
-        let runs = format!(r#"{{"workflow_runs":[{{"id":{id}}}]}}"#);
+        self.run_as(sha, event, id, "completed", jobs);
+    }
+
+    /// As [`Self::run`], for a run that is still going: its jobs list has only the jobs created
+    /// so far, which is why a job missing from it may yet appear.
+    fn running(&self, sha: &str, event: &str, id: u32, jobs: &[(&str, &str)]) {
+        self.run_as(sha, event, id, "in_progress", jobs);
+    }
+
+    fn run_as(&self, sha: &str, event: &str, id: u32, status: &str, jobs: &[(&str, &str)]) {
+        let runs = format!(r#"{{"workflow_runs":[{{"id":{id},"status":"{status}"}}]}}"#);
         if event == "merge_group" {
             // The real API: a queue run's head branch is not `main`, so the
             // `branch=main` filter finds nothing and only the SHA lookup does.
@@ -156,6 +166,12 @@ exit 0
 
     /// The `matrix` output, or None when `jq` is unavailable.
     fn plan(&self, event: &str, sha: &str) -> Option<String> {
+        self.plan_log(event, sha).map(|(matrix, _)| matrix)
+    }
+
+    /// The `matrix` output and what the script wrote to stderr (its waiting notes), or None when
+    /// `jq` is unavailable.
+    fn plan_log(&self, event: &str, sha: &str) -> Option<(String, String)> {
         if Command::new("jq").arg("--version").output().is_err() {
             if cfg!(target_os = "linux") {
                 panic!("jq is required");
@@ -184,7 +200,10 @@ exit 0
             String::from_utf8_lossy(&out.stderr)
         );
         let text = std::fs::read_to_string(&out_file).unwrap();
-        Some(text.trim().strip_prefix("matrix=").unwrap().to_string())
+        Some((
+            text.trim().strip_prefix("matrix=").unwrap().to_string(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        ))
     }
 }
 
@@ -593,5 +612,92 @@ fn a_failed_job_is_final_even_beside_one_that_is_still_running() {
     );
     if let Some(m) = f.plan("push", "aaa") {
         assert_eq!(m, ALL);
+    }
+}
+
+#[test]
+fn a_job_not_created_yet_in_a_running_push_run_is_waited_for() {
+    // ci.yml creates `test-os` and `test-system` only after the fast gates pass, so a push run a
+    // few minutes old does not list them. That is `waiting`, not `none`: the plan polls, and the
+    // job, once there, decides. Without the wait the macOS leg would re-run.
+    for (tag, appears, expected) in [("appears", true, "[]"), ("neverappears", false, ALL)] {
+        let f = Fixture::new(tag);
+        f.nightly(&[(MAC, "success"), (WIN, "success")]);
+        f.commit("aaa", "feat: x", "someone", "p");
+        f.running("aaa", "push", 1, &[]);
+        if appears {
+            f.then(
+                1,
+                &[
+                    (LINUX, "success"),
+                    (SYSTEM, "success"),
+                    (MAC, "success"),
+                    (WIN, "success"),
+                ],
+            );
+        }
+        if let Some((m, log)) = f.plan_log("push", "aaa") {
+            assert_eq!(m, expected, "{tag}");
+            assert!(log.contains("waiting"), "{tag}: {log}");
+        }
+    }
+}
+
+#[test]
+fn a_running_push_run_without_the_linux_pair_lets_the_queue_answer_at_once() {
+    // When the queue passed the Linux pair the push run never has it. A running push run that
+    // lacks it must not make the plan wait for a job that will not come: the queue's green
+    // answers on the first look. (The OS legs are in the push run and passed.)
+    let f = Fixture::new("queuenowait");
+    f.nightly(&[(MAC, "success"), (WIN, "success")]);
+    f.commit("aaa", "feat: x", "someone", "p");
+    f.running("aaa", "push", 1, &[(MAC, "success"), (WIN, "success")]);
+    f.run(
+        "aaa",
+        "merge_group",
+        2,
+        &[(LINUX, "success"), (SYSTEM, "success")],
+    );
+    if let Some((m, log)) = f.plan_log("push", "aaa") {
+        assert_eq!(m, "[]");
+        assert!(!log.contains("waiting"), "{log}");
+    }
+}
+
+#[test]
+fn a_finished_run_without_the_job_is_not_waited_for() {
+    // A run cancelled before it started (status `completed`) never creates its jobs: nothing to
+    // wait for, so the leg runs at once.
+    let f = Fixture::new("completednojob");
+    f.nightly(&[(MAC, "success"), (WIN, "success")]);
+    f.commit("aaa", "feat: x", "someone", "p");
+    f.run("aaa", "push", 1, &[]);
+    if let Some((m, log)) = f.plan_log("push", "aaa") {
+        assert_eq!(m, ALL);
+        assert!(!log.contains("waiting"), "{log}");
+    }
+}
+
+#[test]
+fn a_leg_the_nightly_does_not_clear_is_not_waited_for() {
+    // The nightly gates every non-Linux leg: when it did not pass that OS the leg runs whatever
+    // the commit's own run says, so a running result is not worth the wait.
+    let f = Fixture::new("nightlyfirst");
+    f.nightly(&[(MAC, "success"), (WIN, "failure")]);
+    f.commit("aaa", "feat: x", "someone", "p");
+    f.running(
+        "aaa",
+        "push",
+        1,
+        &[
+            (LINUX, "success"),
+            (SYSTEM, "success"),
+            (MAC, "success"),
+            (WIN, "null"),
+        ],
+    );
+    if let Some((m, log)) = f.plan_log("push", "aaa") {
+        assert_eq!(m, r#"["windows-latest"]"#);
+        assert!(!log.contains("waiting"), "{log}");
     }
 }
