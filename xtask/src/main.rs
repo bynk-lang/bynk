@@ -216,8 +216,6 @@ fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-/// #2096: write `bynk.toml`'s JSON Schema, or with `--check` fail when the
-/// committed one is stale.
 /// `cargo xtask sync [--check]` (S4.1): the Wrangler version copied from its manifest.
 fn sync(args: &[String]) -> ExitCode {
     let check = match args {
@@ -269,6 +267,8 @@ fn sync(args: &[String]) -> ExitCode {
     }
 }
 
+/// #2096: write `bynk.toml`'s JSON Schema, or with `--check` fail when the
+/// committed one is stale.
 fn manifest_schema(check: bool) -> ExitCode {
     use xtask::manifest_schema::{SCHEMA_PATH, render, write};
     let root = repo_root();

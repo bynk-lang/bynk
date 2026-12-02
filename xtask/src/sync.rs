@@ -51,8 +51,8 @@ pub const PIN_PRINTERS: [&str; 9] = [
 pub const PIN_WORKFLOWS: [&str; 3] = ["ci.yml", "release.yml", "release-bootstrap.yml"];
 
 /// What a pre-warm step runs: the version comes from the manifest, so there is nothing to keep in
-/// step. `shell: bash` makes the `$(...)` the same on every runner.
-pub const PREWARM_COMMAND: &str = "npx -y \"$(scripts/ci/wrangler-spec.sh)\" --version";
+/// step. `shell: bash` makes the `$(...)` the same on every runner, and `bash` makes the script's mode not matter.
+pub const PREWARM_COMMAND: &str = "npx -y \"$(bash scripts/ci/wrangler-spec.sh)\" --version";
 
 /// The script that prints `wrangler@<version>` from the manifest.
 pub const SPEC_SCRIPT: &str = "scripts/ci/wrangler-spec.sh";
@@ -92,17 +92,35 @@ pub fn is_exact(version: &str) -> bool {
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// `text` with every `wrangler@<digits and dots>` made `spec`.
+/// `text` with every `wrangler@<version>` made `spec`, where a version is numbers joined by single
+/// dots (`4`, `4.1.0`). A full stop after it stays (`wrangler@4.1.0.` ends a sentence), and an
+/// `@` followed by anything else (`wrangler@latest`) is left alone.
 pub fn with_spec_tokens(text: &str, spec: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("wrangler@") {
         out.push_str(&rest[..at]);
         let after = &rest[at + "wrangler@".len()..];
-        let len = after
-            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
-            .unwrap_or(after.len());
-        out.push_str(spec);
+        let bytes = after.as_bytes();
+        let mut len = 0;
+        while len < bytes.len() && bytes[len].is_ascii_digit() {
+            len += 1;
+        }
+        // A dot belongs to the version only when a digit follows it.
+        while len > 0
+            && bytes.get(len) == Some(&b'.')
+            && bytes.get(len + 1).is_some_and(u8::is_ascii_digit)
+        {
+            len += 1;
+            while len < bytes.len() && bytes[len].is_ascii_digit() {
+                len += 1;
+            }
+        }
+        if len == 0 {
+            out.push_str("wrangler@");
+        } else {
+            out.push_str(spec);
+        }
         rest = &after[len..];
     }
     out.push_str(rest);

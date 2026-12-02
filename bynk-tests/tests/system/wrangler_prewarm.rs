@@ -31,7 +31,7 @@ const GATED_WORKFLOWS: [&str; 2] = ["ci.yml", "release.yml"];
 /// The pre-warm step reads the version from the manifest (`scripts/ci/wrangler-spec.sh`), so it
 /// warms the spec the smokes run by construction; `cargo xtask sync --check` holds all three
 /// workflows to this text (`xtask::sync::PREWARM_COMMAND`).
-const PREWARM_COMMAND: &str = "npx -y \"$(scripts/ci/wrangler-spec.sh)\" --version";
+const PREWARM_COMMAND: &str = "npx -y \"$(bash scripts/ci/wrangler-spec.sh)\" --version";
 
 fn assert_prewarms(path: &Path) {
     let yaml = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path:?}: {e}"));

@@ -241,7 +241,7 @@ jobs:
       # is a real failure and going red now beats going red 180s later.
       - name: Pre-warm the npx cache for wrangler
         shell: bash
-        run: npx -y "$(scripts/ci/wrangler-spec.sh)" --version
+        run: npx -y "$(bash scripts/ci/wrangler-spec.sh)" --version
         continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
       # Compile the test binaries on their own, so the compile has a limit of its own (35 minutes:
       # about 15 on a cold Intel macOS runner, with room for a slower one) and a hung or slow

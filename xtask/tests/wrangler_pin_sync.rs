@@ -204,6 +204,24 @@ fn the_pin_is_copied_into_every_install_command_it_appears_in() {
     );
 }
 
+/// Prose is edited: a full stop after the pin stays, and a tag that is not a version is not one.
+#[test]
+fn the_pin_is_rewritten_only_where_it_is_a_version() {
+    let to = "wrangler@9.9.9";
+    assert_eq!(
+        with_spec_tokens("use wrangler@4.1.0.", to),
+        "use wrangler@9.9.9."
+    );
+    assert_eq!(
+        with_spec_tokens("(wrangler@4.1.0), wrangler@4", to),
+        "(wrangler@9.9.9), wrangler@9.9.9"
+    );
+    assert_eq!(
+        with_spec_tokens("not wrangler@latest nor wrangler@", to),
+        "not wrangler@latest nor wrangler@"
+    );
+}
+
 #[test]
 fn the_rust_constant_is_rewritten_in_place() {
     assert_eq!(

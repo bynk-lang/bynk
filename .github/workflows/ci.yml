@@ -947,7 +947,7 @@ jobs:
       - name: Pre-warm the npx cache for wrangler
         if: matrix.os != 'ubuntu-latest'
         shell: bash
-        run: npx -y "$(scripts/ci/wrangler-spec.sh)" --version
+        run: npx -y "$(bash scripts/ci/wrangler-spec.sh)" --version
         continue-on-error: ${{ matrix.os != 'windows-latest' }}
       # `cargo nextest run --workspace` runs every crate's suite. nextest cannot
       # run rustdoc doctests; the only ones in the tree are the crate READMEs'
@@ -1158,7 +1158,7 @@ jobs:
       # before the suite. Mandatory on Linux (BYNK_REQUIRE_WORKERD).
       - name: Pre-warm the npx cache for wrangler
         shell: bash
-        run: npx -y "$(scripts/ci/wrangler-spec.sh)" --version
+        run: npx -y "$(bash scripts/ci/wrangler-spec.sh)" --version
       # #3918: the browser test (system/sse_browser.rs) drives a real Chromium's
       # `EventSource` at a compiled handler. Playwright is installed from its own
       # pinned lockfile, and the action serves Chromium's apt packages from the
