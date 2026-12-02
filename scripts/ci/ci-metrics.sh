@@ -26,6 +26,9 @@
 # executed. The XML is scanned with grep, never parsed, and capped in size; a fork's artifacts are not
 # downloaded at all.
 set -euo pipefail
+# Command substitutions (merge_of, pr_of, junit_of) must fail on an API error too, not carry on with
+# partial data: a red job is better than a row that is quietly wrong.
+shopt -s inherit_errexit
 
 repo=${GH_REPO:?GH_REPO (owner/name) is required}
 branch=${METRICS_BRANCH:-ci-metrics}
@@ -221,32 +224,40 @@ publish() {
     attempt=$((attempt + 1))
     rm -rf "$work/w"
     git init -q "$work/w"
+    # Bash ignores `set -e` in any command whose status is tested (an `&&`, an `if`), so every step of
+    # this subshell is checked by hand: a failed commit must not fall through to a push of the old tip.
     (
-      cd "$work/w"
-      git config user.name "github-actions[bot]"
-      git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-      if git ls-remote --exit-code --heads "$remote" "refs/heads/$branch" >/dev/null 2>&1; then
-        git fetch -q --depth 1 "$remote" "refs/heads/$branch"
-        git checkout -q -B "$branch" FETCH_HEAD
-      else
-        # First run: the orphan branch is born here, with a README saying what it is.
-        git checkout -q --orphan "$branch"
-        cat >README.md <<'README'
+      cd "$work/w" || exit 1
+      git config user.name "github-actions[bot]" || exit 1
+      git config user.email "41898282+github-actions[bot]@users.noreply.github.com" || exit 1
+      rc=0
+      git ls-remote --exit-code --heads "$remote" "refs/heads/$branch" >/dev/null 2>&1 || rc=$?
+      case $rc in
+        0)
+          git fetch -q --depth 1 "$remote" "refs/heads/$branch" || exit 1
+          git checkout -q -B "$branch" FETCH_HEAD || exit 1
+          ;;
+        2)
+          # First run: the orphan branch is born here, with a README saying what it is.
+          git checkout -q --orphan "$branch" || exit 1
+          cat >README.md <<'README' || exit 1
 # ci-metrics
 
 Data branch written by `.github/workflows/ci-metrics.yml` (design/tracks/ci-cd-redesign.md, D11).
 One file per completed `CI` run: `runs/<run-id>.json`. Do not edit by hand; a re-run of a run
 replaces its file. This branch has no common history with `main` on purpose.
 README
-        git add README.md
-      fi
-      mkdir -p runs
-      cp "$file" "runs/$id.json"
-      git add "runs/$id.json"
-      git commit -q -m "$message"
+          git add README.md || exit 1
+          ;;
+        *) echo "ci-metrics: could not list $branch (git exited $rc)" >&2; exit 1 ;;
+      esac
+      mkdir -p runs && cp "$file" "runs/$id.json" && git add "runs/$id.json" || exit 1
+      # Recording the same row again has nothing to commit and nothing to push.
+      if git diff --cached --quiet; then exit 0; fi
+      git commit -q -m "$message" || exit 1
       git push -q "$remote" "HEAD:refs/heads/$branch"
     ) && return 0
-    [ "$attempt" -lt 8 ] || die "could not push to $branch after $attempt attempts"
+    [ "$attempt" -lt "${METRICS_ATTEMPTS:-8}" ] || die "could not push to $branch after $attempt attempts"
     sleep $(((RANDOM % 4) + attempt))
   done
 }

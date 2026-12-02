@@ -490,6 +490,109 @@ fn the_first_publish_creates_an_orphan_branch_and_later_ones_add_files() {
 }
 
 #[test]
+fn a_failed_commit_is_a_failed_publish_not_a_push_of_the_old_tip() {
+    if !tools() {
+        return;
+    }
+    let stub = Stub::new("commitfail", &BTreeMap::new());
+    let remote = stub.dir.join("remote.git");
+    git(
+        &stub.dir,
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    // The branch exists, as it does on every run but the first: a refused commit used to fall
+    // through to a push of the unchanged tip, which succeeds ("up to date") with no row written.
+    let first = publish(&stub, &remote, 1, "success");
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    // A `pre-commit` hook that refuses, copied into the scratch repository by `git init`.
+    let template = stub.dir.join("template");
+    std::fs::create_dir_all(template.join("hooks")).unwrap();
+    let hook = template.join("hooks/pre-commit");
+    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let file = stub.dir.join("row-2.json");
+    std::fs::write(
+        &file,
+        r#"{"run_id":2,"event":"push","conclusion":"success"}"#,
+    )
+    .unwrap();
+    let out = stub
+        .command()
+        .arg("publish")
+        .arg(&file)
+        .env("METRICS_REMOTE", &remote)
+        .env("GIT_TEMPLATE_DIR", &template)
+        .env("METRICS_ATTEMPTS", "1")
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "a refused commit must fail the job");
+    let tree = git(&remote, &["ls-tree", "-r", "--name-only", "ci-metrics"]);
+    assert!(!tree.contains("runs/2.json"), "{tree}");
+}
+
+#[test]
+fn recording_the_same_row_again_adds_nothing() {
+    if !tools() {
+        return;
+    }
+    let stub = Stub::new("identical", &BTreeMap::new());
+    let remote = stub.dir.join("remote.git");
+    git(
+        &stub.dir,
+        &["init", "-q", "--bare", remote.to_str().unwrap()],
+    );
+    for _ in 0..2 {
+        let out = publish(&stub, &remote, 1, "success");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    assert_eq!(
+        git(&remote, &["rev-list", "--count", "ci-metrics"]).trim(),
+        "1"
+    );
+}
+
+#[test]
+fn a_failed_api_call_fails_the_row_instead_of_recording_partial_data() {
+    if !tools() {
+        return;
+    }
+    // The pull request's events cannot be read (no fixture, so the stub fails): a draft's time to
+    // merge would be measured from `opened_at`. The row must not be written.
+    let fixtures = BTreeMap::from([
+        (
+            "repos/o/r/actions/runs/12",
+            run_json(12, "push", r#""main""#, "success", ""),
+        ),
+        ("repos/o/r/actions/runs/12/jobs", br#"{"jobs":[]}"#.to_vec()),
+        ("repos/o/r/actions/runs/12/artifacts", artifacts(&[])),
+        (
+            "repos/o/r/commits/abc/pulls",
+            br#"[{"number":5,"merged_at":"2026-12-01T10:30:00Z"}]"#.to_vec(),
+        ),
+        (
+            "repos/o/r/pulls/5",
+            br#"{"number":5,"created_at":"2026-12-01T09:00:00Z","merged_at":"2026-12-01T10:30:00Z"}"#.to_vec(),
+        ),
+    ]);
+    let stub = Stub::new("apifail", &fixtures);
+    let out = stub.command().args(["row", "12"]).output().unwrap();
+    assert!(
+        !out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert!(out.stdout.is_empty(), "no partial row on stdout");
+}
+
+#[test]
 fn runs_that_finish_together_all_land_on_the_branch() {
     if !tools() {
         return;
