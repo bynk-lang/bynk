@@ -51,6 +51,13 @@ pub(crate) fn json_codable(
         Ty::Error | Ty::Never => true,
         // #2784: a `bynk.crypto` key is non-extractable and never sent, so it has no codec.
         Ty::Named { name, .. } if crate::context_checks::is_crypto_key_type(name, types) => false,
+        // #4111: a `Secret` is never encoded, stored, sent or returned across a boundary.
+        Ty::Named { name, .. } if crate::context_checks::type_carries_secret(name, types) => false,
+        // #3927: nor `Html`, or a type that holds one: markup from outside would skip the
+        // compiler's escaping.
+        Ty::Named { name, .. } if crate::templates::type_carries_html(name, types) => false,
+        // #3752: nor one holding a pass-through route's `InboundRequest` or `Forwarded`.
+        Ty::Named { name, .. } if crate::http_pass_through::held_in(name, types).is_some() => false,
         // K-streams (#2623): a record or sum carrying a `Stream` has no codec.
         Ty::Named { name, .. } if bynk_syntax::ast::type_carries_stream(name, types) => false,
         // v0.174 (#592): a generic record instantiation is boundary-serialisable
@@ -71,7 +78,7 @@ pub(crate) fn json_codable(
         | Ty::Stream(_)
         | Ty::TestConnection(_)
         | Ty::Connection(_)
-        | Ty::HttpResult(_)
+        | Ty::HttpResult(_, _)
         | Ty::HttpOutcome(_)
         | Ty::QueueResult
         | Ty::BoundaryRejection
@@ -305,6 +312,16 @@ pub fn codable_op_params(op: &bynk_syntax::ast::CapabilityOp) -> Vec<String> {
     op.type_params
         .iter()
         .filter(|tp| has_codable(&tp.bounds))
+        .map(|tp| tp.name.name.clone())
+        .collect()
+}
+
+/// #4116: the operation's type parameters declared `Key`; a call's instantiation of each must
+/// be a key type.
+pub fn key_op_params(op: &bynk_syntax::ast::CapabilityOp) -> Vec<String> {
+    op.type_params
+        .iter()
+        .filter(|tp| super::equality::has_key(&tp.bounds))
         .map(|tp| tp.name.name.clone())
         .collect()
 }

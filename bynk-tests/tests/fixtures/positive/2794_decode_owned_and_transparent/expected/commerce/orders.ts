@@ -3,7 +3,7 @@
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
 import type { DecodeError } from "../__bynk_runtime/errors.js";
-import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js";
+import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../__bynk_runtime/boundary.js";
 
 import { Money as __CommonsMoney } from "./money.js";
 
@@ -18,12 +18,12 @@ export const placeOrder = {
       try {
         __j = globalThis.JSON.parse(__s) as __JsonValue;
       } catch (__e) {
-        return Err({ kind: "Malformed", path: "$", message: String(__e) });
+        return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
       }
       const __r = __deserialise_Money(__j, "$");
       if (__r.tag === "Ok") return Ok(__r.value as Money);
       const __be = __r.error;
-      return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+      return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
     })(raw);
     const t = await deps.surface.payment.authorise((total as unknown as commerce_payment.Money));
     return Ok(0);
@@ -57,11 +57,11 @@ export function __deserialise_Money(json: __JsonValue, path: string = "$"): Resu
     return Err({ kind: "StructuralMismatch", path: `${path}.minorUnits`, expected: "number", actual: typeof obj["minorUnits"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["minorUnits"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.minorUnits`, expected: "safe integer", actual: String(obj["minorUnits"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.minorUnits`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["minorUnits"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __minorUnits = obj["minorUnits"];
   if (!(__minorUnits >= 0)) {
-    return Err({ kind: "RefinementViolation", path: `${path}.minorUnits`, violation: { field: "minorUnits", message: "must be non-negative", value: __minorUnits } });
+    return Err({ kind: "RefinementViolation", path: `${path}.minorUnits`, violation: { field: "minorUnits", message: "must be non-negative", rule: { tag: "NonNegative" }, value: __minorUnits } });
   }
   return Ok({ minorUnits: __minorUnits } as Money);
 }

@@ -69,6 +69,9 @@ pub struct ComposeUnitFacts {
     pub provider_cross_caps: BTreeMap<String, String>,
     /// The shape of each `from Events` service the unit hosts, by service name.
     pub event_shapes: BTreeMap<String, EventSubscriberShape>,
+    /// #3898 (slice 7, D7): each `from Events` service's `delivery { retries }`, by service name,
+    /// for those that set it; the in-process dispatch retries a fault that many times.
+    pub event_retries: BTreeMap<String, i64>,
     /// The consumed contexts its bodies and agents call, in name order. A
     /// Service Binding exists for a context that is called, never merely
     /// consumed (#1961).
@@ -82,6 +85,9 @@ pub struct ComposeUnitFacts {
     /// A body calls `Idempotency`, so its Worker declares the implicit
     /// database that holds the claims (W30, #2840).
     pub idempotency: bool,
+    /// #3899: each `Queue` instance whose consumer is signed and admits this context, by capability
+    /// key, with the consumer's context: the instance signs what it sends.
+    pub signed_queues: BTreeMap<String, String>,
 }
 
 /// Everything [`ComposePlan::decide`] needs, as plain data.
@@ -172,12 +178,22 @@ impl ComposeFacts {
                     provider_cross_caps: provider_cross_caps(
                         table, name, &consumes, &aliases, &flattened,
                     ),
+                    event_retries: table
+                        .services
+                        .iter()
+                        .filter(|(_, s)| {
+                            matches!(s.protocol, bynk_syntax::ast::ServiceProtocol::Events { .. })
+                        })
+                        .filter_map(|(name, s)| {
+                            Some((name.clone(), s.delivery.as_ref()?.retries()?))
+                        })
+                        .collect(),
                     event_shapes: unit_event_subscriber_shapes
                         .get(name)
                         .map(|shapes| {
                             shapes
                                 .iter()
-                                .map(|(s, shape)| (s.clone(), *shape))
+                                .map(|(s, shape)| (s.clone(), shape.clone()))
                                 .collect()
                         })
                         .unwrap_or_default(),
@@ -188,6 +204,7 @@ impl ComposeFacts {
                         table,
                         unit_callees.get(name),
                     ),
+                    signed_queues: signed_queues(name, table, unit_tables),
                     consumes,
                     aliases,
                 },
@@ -245,6 +262,9 @@ pub struct ComposeUnit {
     pub bare_singletons: Vec<String>,
     /// A body calls `Idempotency`.
     pub idempotency: bool,
+    /// The `Queue` instances that sign what they send, by capability key
+    /// ([`ComposeUnitFacts::signed_queues`]).
+    pub signed_queues: BTreeMap<String, String>,
 }
 
 impl ComposeUnit {
@@ -357,8 +377,28 @@ impl ComposePlan {
             bare_kv: f.bare_kv,
             bare_singletons: f.bare_singletons.clone(),
             idempotency: f.idempotency,
+            signed_queues: f.signed_queues.clone(),
         }
     }
+}
+
+/// #3899: the unit's `Queue` instances that sign what they send, by capability key, each with the
+/// context of the signed consumer that admits `unit`.
+fn signed_queues(
+    unit: &str,
+    table: &UnitTable,
+    unit_tables: &HashMap<String, UnitTable>,
+) -> BTreeMap<String, String> {
+    table
+        .derived
+        .iter()
+        .filter(|(_, d)| d.base_cap == "Queue")
+        .filter_map(|(cap, d)| {
+            let consumer =
+                bynk_check::queue_producers::signed_consumer_of(d.queue()?, unit, unit_tables)?;
+            Some((cap.clone(), consumer))
+        })
+        .collect()
 }
 
 /// The binding facts of a context ([`ComposeUnitFacts::called`], `bare_kv` and
@@ -429,14 +469,22 @@ fn decide_events(facts: &ComposeFacts) -> EventPlan {
         .map(|(key, subs)| {
             let subs = subs
                 .iter()
-                .map(|(context, service)| EventSubscription {
-                    context: context.clone(),
-                    service: service.clone(),
-                    wants_envelope: facts
+                .map(|(context, service)| {
+                    let shape = facts
                         .units
                         .get(context)
-                        .and_then(|u| u.event_shapes.get(service))
-                        .is_some_and(EventSubscriberShape::wants_envelope),
+                        .and_then(|u| u.event_shapes.get(service));
+                    EventSubscription {
+                        context: context.clone(),
+                        service: service.clone(),
+                        wants_envelope: shape.is_some_and(EventSubscriberShape::wants_envelope),
+                        guard: shape.and_then(|s| s.route_guard.clone()),
+                        retries: facts
+                            .units
+                            .get(context)
+                            .and_then(|u| u.event_retries.get(service))
+                            .copied(),
+                    }
                 })
                 .collect();
             (key.clone(), subs)
@@ -652,6 +700,7 @@ mod tests {
                 EventSubscriberShape {
                     two_param_handler,
                     schema_dispatch,
+                    route_guard: None,
                 },
             );
             unit

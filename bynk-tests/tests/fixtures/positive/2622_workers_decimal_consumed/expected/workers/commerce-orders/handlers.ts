@@ -13,6 +13,7 @@ import { __serialise_Amount, __deserialise_Amount, __serialise_Money, __deserial
 
 export type Amount = __CommonsAmount & { readonly __ctxBrand?: "commerce.orders" };
 export const Amount = {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Amount, ValidationError> { return __CommonsAmount.__bynkCheck(value); },
   of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Amount, ValidationError> { return __CommonsAmount.of(value); },
 };
 export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.orders" };
@@ -56,10 +57,10 @@ export function __deserialise_Result_Decimal_Int(json: __JsonValue, path: string
       return Err({ kind: "StructuralMismatch", path: `${path}.error`, expected: "number", actual: typeof obj["error"] });
     }
     if (!globalThis.Number.isSafeInteger(obj["error"])) {
-      return Err({ kind: "StructuralMismatch", path: `${path}.error`, expected: "safe integer", actual: String(obj["error"]) });
+      return Err({ kind: "StructuralMismatch", path: `${path}.error`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["error"]) ? "integer outside the safe range" : "non-integer number" });
     }
     const __e = obj["error"];
     return Ok(Err(__e) as Result<{ readonly coefficient: bigint; readonly scale: number }, number>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }

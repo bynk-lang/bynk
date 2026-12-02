@@ -14,11 +14,11 @@
 //! crate-hygiene track's M-3 ratchet, `model_readers_beyond_emit` (B1, #2939), and its H-3 gate,
 //! `unused_deps` (A4, #2976).
 //!
-//! **Thirty-four are gated**, committed and diffed: `workspace_lints`, `fs_below_driver`,
+//! **Thirty-five are gated**, committed and diffed: `workspace_lints`, `fs_below_driver`,
 //! `options_sources`, `hoist_sinks`, `span_keyed_maps`, `emit_diagnostics`,
 //! `ide_emit_edge`, `ast_importers`, `emit_abi_shapes`, `ts_writes`, `ts_any`,
 //! `verbatim_origins`, `verbatim_sites`, `incremental_query_types`,
-//! `unconsumed_ir_items`, `diagnostic_coverage`, `model_readers_beyond_emit`, `unused_deps`, `explained_codes`, `ts_raw_sites_emit`, `ts_raw_sites_testgen`, `ts_text_idents`, `emit_thread_locals`, `emit_silent_fallbacks`, `emit_print_calls`, `testgen_print_calls`, `import_prediction_fns`, `node_builder_defs`, `deploy_kind_accessors`, `env_protocol_literals`, `tool_spawn_sites`, `deploy_ledger_writes`, `binding_kind_homes`, `wrangler_key_literals`, `cloudflare_client_sites`. Ten of these are
+//! `unconsumed_ir_items`, `diagnostic_coverage`, `model_readers_beyond_emit`, `unused_deps`, `explained_codes`, `ts_raw_sites_emit`, `ts_raw_sites_testgen`, `ts_text_idents`, `emit_thread_locals`, `emit_silent_fallbacks`, `emit_print_calls`, `testgen_print_calls`, `import_prediction_fns`, `node_builder_defs`, `deploy_kind_accessors`, `env_protocol_literals`, `tool_spawn_sites`, `deploy_ledger_writes`, `binding_kind_homes`, `wrangler_key_literals`, `cloudflare_client_sites`, `wrangler_resource_ops`. Ten of these are
 //! zero/closure-shaped — a boolean, or a count pinned at a small, argued floor
 //! (`ast_importers` = 5, `emit_abi_shapes` = 1). Phase 7's own four are the same shape:
 //! each converged toward an argued floor over dozens of slices, the same trajectory
@@ -42,7 +42,7 @@
 //! **Two kinds of gate** (#3679, amending ADR 0389/0390). Every gated probe is
 //! *exact-match*: a live reading that differs from its committed row fails unless a
 //! pending file names it in `probes:`. The [`GROWTH_PROBES`] (`ts_writes`, `ts_any`,
-//! `emit_abi_shapes`, `verbatim_sites`, `ts_raw_sites_emit`, `ts_raw_sites_testgen`, `ts_text_idents`, `span_keyed_maps`, `emit_thread_locals`, `emit_silent_fallbacks`, `emit_print_calls`, `testgen_print_calls`, `import_prediction_fns`, `node_builder_defs`, `deploy_kind_accessors`, `env_protocol_literals`, `tool_spawn_sites`, `deploy_ledger_writes`, `binding_kind_homes`, `wrangler_key_literals`, `cloudflare_client_sites`) are also *directional*:
+//! `emit_abi_shapes`, `verbatim_sites`, `ts_raw_sites_emit`, `ts_raw_sites_testgen`, `ts_text_idents`, `span_keyed_maps`, `emit_thread_locals`, `emit_silent_fallbacks`, `emit_print_calls`, `testgen_print_calls`, `import_prediction_fns`, `node_builder_defs`, `deploy_kind_accessors`, `env_protocol_literals`, `tool_spawn_sites`, `deploy_ledger_writes`, `binding_kind_homes`, `wrangler_key_literals`, `cloudflare_client_sites`, `wrangler_resource_ops`) are also *directional*:
 //! `growth_probes_never_rise` (`xtask/tests/greenfield_status.rs`) fails when the
 //! live leading count exceeds the committed one unless a pending file *raises* the
 //! probe with a reason (`raises:`), which the stamp then records in
@@ -84,6 +84,9 @@ use std::process::Command;
 
 use crate::module_lines::{BACK_HALF_CRATES, gated_stems, is_test_only_file};
 
+mod wrangler_resource_ops;
+use wrangler_resource_ops::wrangler_resource_ops;
+
 /// One probe's result. `gated` probes are diffed against the committed table by
 /// [`crate::greenfield_status::gated_disagreements`]; the rest are reported only.
 pub struct Probe {
@@ -119,7 +122,7 @@ pub fn run(root: &Path) -> Report {
 /// The gated probes' names, in [`run_gated`]'s order — what a pending file's
 /// `probes` key may cite. `greenfield_status_table_is_current` asserts this
 /// matches the probes [`run_gated`] actually returns, so the two cannot drift.
-pub const GATED_PROBES: [&str; 34] = [
+pub const GATED_PROBES: [&str; 35] = [
     "workspace_lints",
     "fs_below_driver",
     "options_sources",
@@ -148,6 +151,7 @@ pub const GATED_PROBES: [&str; 34] = [
     "binding_kind_homes",
     "wrangler_key_literals",
     "cloudflare_client_sites",
+    "wrangler_resource_ops",
     "incremental_query_types",
     "unconsumed_ir_items",
     "diagnostic_coverage",
@@ -158,12 +162,12 @@ pub const GATED_PROBES: [&str; 34] = [
 
 /// The gated probes that only a reasoned, recorded `raises:` may increase
 /// (#3679, ADR 0389/0390 amended): `ts_writes`, `ts_any`, `emit_abi_shapes`,
-/// `verbatim_sites`, `ts_raw_sites_emit` and `ts_raw_sites_testgen` (the split of `ts_raw_sites`, #3681), `ts_text_idents` (#3681), `span_keyed_maps`, `emit_thread_locals` (1A.19), `emit_silent_fallbacks` (1A.34), `emit_print_calls` (1A.35b), `testgen_print_calls` (1B.2a), `import_prediction_fns` (1A.36a), `node_builder_defs` (1B.4a), `deploy_kind_accessors` (1D.1a), `env_protocol_literals` (1D.5a), `tool_spawn_sites` (1D.5b), `deploy_ledger_writes` (1D.2a), `binding_kind_homes` (1C.1b), `wrangler_key_literals` (1C.2), `cloudflare_client_sites` (1D.3a). Probes already at a zero or closure
+/// `verbatim_sites`, `ts_raw_sites_emit` and `ts_raw_sites_testgen` (the split of `ts_raw_sites`, #3681), `ts_text_idents` (#3681), `span_keyed_maps`, `emit_thread_locals` (1A.19), `emit_silent_fallbacks` (1A.34), `emit_print_calls` (1A.35b), `testgen_print_calls` (1B.2a), `import_prediction_fns` (1A.36a), `node_builder_defs` (1B.4a), `deploy_kind_accessors` (1D.1a), `env_protocol_literals` (1D.5a), `tool_spawn_sites` (1D.5b), `deploy_ledger_writes` (1D.2a), `binding_kind_homes` (1C.1b), `wrangler_key_literals` (1C.2), `cloudflare_client_sites` (1D.3a), `wrangler_resource_ops` (1D.4a). Probes already at a zero or closure
 /// floor are excluded (their exact-match row pins them), as are
 /// `verbatim_origins` (an argued floor of 2) and `model_readers_beyond_emit`
 /// (which has the opposite direction). A subset of [`GATED_PROBES`], pinned by
 /// a unit test.
-pub const GROWTH_PROBES: [&str; 20] = [
+pub const GROWTH_PROBES: [&str; 21] = [
     "ts_writes",
     "ts_any",
     "emit_abi_shapes",
@@ -184,9 +188,10 @@ pub const GROWTH_PROBES: [&str; 20] = [
     "binding_kind_homes",
     "wrangler_key_literals",
     "cloudflare_client_sites",
+    "wrangler_resource_ops",
 ];
 
-/// The thirty-four gated (zero/closure/ratchet) probes only — what [`gated_disagreements`] diffs.
+/// The thirty-five gated (zero/closure/ratchet) probes only — what [`gated_disagreements`] diffs.
 pub fn run_gated(root: &Path) -> Vec<Probe> {
     vec![
         workspace_lints(root),
@@ -217,6 +222,7 @@ pub fn run_gated(root: &Path) -> Vec<Probe> {
         binding_kind_homes(root),
         wrangler_key_literals(root),
         cloudflare_client_sites(root),
+        wrangler_resource_ops(root),
         incremental_query_types(root),
         unconsumed_ir_items(root),
         diagnostic_coverage(root),
@@ -1499,10 +1505,7 @@ pub(crate) fn top_level_crate_dirs(root: &Path) -> Vec<PathBuf> {
 /// Decision A: this cross-reference is what makes the exclusion correct by
 /// construction rather than a second hand-maintained list).
 fn emit_diagnostics(root: &Path) -> Probe {
-    let registry: BTreeSet<&str> = bynk_syntax::diagnostics::REGISTRY
-        .iter()
-        .map(|d| d.code)
-        .collect();
+    let registry = registry_codes(root);
     let mut parts = Vec::new();
     for (label, dir) in [
         ("bynk-emit", "bynk-emit/src"),
@@ -1907,6 +1910,9 @@ const CAPABILITY_SURFACE: &[&str] = &[
     // header and response rules. Binding-to-binding, not a codegen shape.
     "Service",
     "FetchProvider",
+    // #3752 (D13): the `bynk` surface's `Upstream`, which each platform
+    // binding provides as `UpstreamProvider`.
+    "Upstream",
 ];
 
 /// Is `ident` one of ADR 0310's enumerated emit-ABI shapes, or part of the capability
@@ -4012,18 +4018,44 @@ pub fn growth_rises(probes: &[Probe], committed: &str) -> Result<Vec<GrowthRise>
 /// launder a rise). Compares `live`'s growth probes with `base_table`'s rows and
 /// requires a pending file under `root` to `raises:` each rise.
 pub fn check_growth(live: &[Probe], base_table: &str, root: &Path) -> Result<(), String> {
+    // No base revision means no consumed `raises:`, so no ledger row can excuse a rise here.
+    check_growth_against(live, base_table, ("", &BTreeSet::new()), root)
+}
+
+/// [`check_growth`] for a PR against a base revision, `(base_ledger, consumed)`: the text of
+/// `design/greenfield-status-raises.md` at the base (empty when it had none), and the probes
+/// the base's pending files raised that this tree no longer has (`crate::consumed_raised_probes`).
+/// A rise is also excused by a row the working-tree ledger gained since the base for that
+/// probe with exactly this `from` and `to`, but only when the PR consumed a `raises:` of that
+/// probe: the stamp records a consumed `raises:` in the ledger and deletes the pending file, so
+/// a stamp PR carries its justification there and not in `design/pending` (#4415). A row
+/// already in the base ledger never excuses a rise, and nor does a hand-added row in a PR
+/// that consumed no such `raises:`.
+pub fn check_growth_against(
+    live: &[Probe],
+    base_table: &str,
+    (base_ledger, consumed): (&str, &BTreeSet<String>),
+    root: &Path,
+) -> Result<(), String> {
     let rises = growth_rises(live, base_table)
         .map_err(|errs| format!("growth probe reading unusable:\n{}", errs.join("\n")))?;
     if rises.is_empty() {
         return Ok(());
     }
-    let raised = crate::raised_probes_checked(root).map_err(|errs| {
+    let mut raised = crate::raised_probes_checked(root).map_err(|errs| {
         format!(
             "growth probe(s) rose, and the pending files are invalid, so no `raises:` could be \
              read. Fix them first (run `cargo xtask check-pending`):\n{}",
             errs.join("\n")
         )
     })?;
+    let ledger =
+        std::fs::read_to_string(root.join(crate::stamp::RAISE_LEDGER_PATH)).unwrap_or_default();
+    for r in &rises {
+        if consumed.contains(r.probe) && ledger_records_rise(&ledger, base_ledger, r) {
+            raised.insert(r.probe.to_string());
+        }
+    }
     let left = unraised(rises, &raised);
     if left.is_empty() {
         return Ok(());
@@ -4039,6 +4071,20 @@ pub fn check_growth(live: &[Probe], base_table: &str, root: &Path) -> Result<(),
             .collect::<Vec<_>>()
             .join("\n")
     ))
+}
+
+/// Whether `ledger` (the raise ledger's text) holds a row for `rise`'s probe with exactly its
+/// `from` and `to` that `base_ledger` does not: the stamp's record of this very rise.
+fn ledger_records_rise(ledger: &str, base_ledger: &str, rise: &GrowthRise) -> bool {
+    let base: BTreeSet<&str> = base_ledger.lines().collect();
+    ledger.lines().filter(|l| !base.contains(*l)).any(|line| {
+        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        // `| probe | from | to | version | PR | reason |`: an empty cell before the first bar.
+        cells.len() > 3
+            && cells[1] == rise.probe
+            && cells[2].parse::<usize>() == Ok(rise.from)
+            && cells[3].parse::<usize>() == Ok(rise.to)
+    })
 }
 
 /// The `rises` no pending file `raised` — the ones that must fail the gate.
@@ -4469,11 +4515,8 @@ fn module_lines(root: &Path) -> Probe {
 ///   which fails only on an emitter bug.
 ///
 /// `cargo xtask greenfield-status --list-unasserted` prints the codes.
-pub fn unasserted_codes(root: &Path) -> Vec<&'static str> {
-    let registry: BTreeSet<&'static str> = bynk_syntax::diagnostics::REGISTRY
-        .iter()
-        .map(|d| d.code)
-        .collect();
+pub fn unasserted_codes(root: &Path) -> Vec<String> {
+    let registry = registry_codes(root);
     let mut asserted: BTreeSet<String> = BTreeSet::new();
     let mut note = |text: &str| {
         for code in registry_tokens(text) {
@@ -4512,7 +4555,7 @@ pub fn unasserted_codes(root: &Path) -> Vec<&'static str> {
     }
     registry
         .into_iter()
-        .filter(|c| !asserted.contains(*c))
+        .filter(|c| !asserted.contains(c))
         .collect()
 }
 
@@ -4584,7 +4627,7 @@ fn text_files(dir: &Path) -> Vec<(PathBuf, String)> {
 }
 
 fn diagnostic_coverage(root: &Path) -> Probe {
-    let total = bynk_syntax::diagnostics::REGISTRY.len();
+    let total = registry_codes(root).len();
     let unasserted = unasserted_codes(root).len();
     Probe {
         name: "diagnostic_coverage",
@@ -4594,6 +4637,135 @@ fn diagnostic_coverage(root: &Path) -> Probe {
             total - unasserted
         ),
     }
+}
+
+// --- The diagnostics registry, read from a tree --------------------------------
+
+/// Where a tree keeps the registry and the curated explanations.
+const DIAGNOSTICS_SOURCE: &str = "bynk-syntax/src/diagnostics.rs";
+
+/// The source of `decl` (`pub const REGISTRY`, `pub const EXPLANATIONS`) up to its closing
+/// `];`, with `//` comments removed so a code named in prose is not counted.
+fn const_span(src: &str, decl: &str) -> Option<String> {
+    let start = src.find(decl)?;
+    let rest = &src[start..];
+    let end = rest.find("\n];")?;
+    Some(strip_line_comments(&rest[..end]))
+}
+
+/// The `"bynk.…"` string literal at the start of `text`, if it begins with one.
+fn leading_code(text: &str) -> Option<&str> {
+    let body = text.trim_start().strip_prefix('"')?;
+    let end = body.find('"')?;
+    body[..end].starts_with("bynk.").then(|| &body[..end])
+}
+
+/// The codes of `REGISTRY` in the tree at `root`: the code literal each `d(` / `dg(` entry
+/// opens with (`warn(d(…))` is an entry through its inner `d(`).
+///
+/// This reads `root`'s own source, not the registry compiled into this binary. The
+/// per-PR attribution (#4428) measures the base revision and the PR's tree with the same
+/// binary, so a reading taken from compiled-in data is the same on both and a PR that adds
+/// a code never appears to have moved it (#4476). Only a tree with no such file at all (a
+/// synthetic root in a test) reads the compiled-in registry instead. A tree that has the file
+/// but not a `REGISTRY` the scan can read (the const renamed, the file split) is a failure
+/// naming it, never a silent fallback: that would bring the blindness back unseen.
+pub fn registry_codes(root: &Path) -> BTreeSet<String> {
+    match registry_codes_from_source(root) {
+        SourceRead::Read(codes) => codes,
+        SourceRead::NoFile => bynk_syntax::diagnostics::REGISTRY
+            .iter()
+            .map(|d| d.code.to_string())
+            .collect(),
+        SourceRead::Unreadable => panic!(
+            "{DIAGNOSTICS_SOURCE} exists but `pub const REGISTRY` cannot be read from it: \
+             teach `registry_codes` the new layout (the per-PR attribution depends on it)"
+        ),
+    }
+}
+
+/// How many `EXPLANATIONS` entries the tree at `root` carries: the `code: "bynk.…"` field of
+/// each `Explain`. Read from source, and failing loudly, for the reason [`registry_codes`] does.
+pub fn explained_code_count(root: &Path) -> usize {
+    match explained_count_from_source(root) {
+        SourceRead::Read(n) => n,
+        SourceRead::NoFile => bynk_syntax::diagnostics::EXPLANATIONS.len(),
+        SourceRead::Unreadable => panic!(
+            "{DIAGNOSTICS_SOURCE} exists but `pub const EXPLANATIONS` cannot be read from it: \
+             teach `explained_code_count` the new layout (the per-PR attribution depends on it)"
+        ),
+    }
+}
+
+/// What reading the diagnostics source of a tree gave. There is no fallback here: the
+/// public readers above decide what each outcome means, and the pinning test insists on `Read`.
+#[derive(Debug, PartialEq, Eq)]
+enum SourceRead<T> {
+    Read(T),
+    /// The tree has no `bynk-syntax/src/diagnostics.rs`.
+    NoFile,
+    /// The file is there but the const is not where the scan looks for it.
+    Unreadable,
+}
+
+fn registry_codes_from_source(root: &Path) -> SourceRead<BTreeSet<String>> {
+    let Ok(src) = std::fs::read_to_string(root.join(DIAGNOSTICS_SOURCE)) else {
+        return SourceRead::NoFile;
+    };
+    let Some(span) = const_span(&src, "pub const REGISTRY") else {
+        return SourceRead::Unreadable;
+    };
+    let ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut codes = BTreeSet::new();
+    for (i, _) in span.match_indices('(') {
+        // The whole identifier before the `(`, so `odd(` is not `d(`.
+        let head = &span[..i];
+        let name_len = head.bytes().rev().take_while(|&b| ident(b)).count();
+        let name = &head[head.len() - name_len..];
+        if (name == "d" || name == "dg")
+            && let Some(code) = leading_code(&span[i + 1..])
+        {
+            codes.insert(code.to_string());
+        }
+    }
+    // A registry with no entry is a scan that matched nothing, not an empty registry.
+    if codes.is_empty() {
+        return SourceRead::Unreadable;
+    }
+    SourceRead::Read(codes)
+}
+
+fn explained_count_from_source(root: &Path) -> SourceRead<usize> {
+    let Ok(src) = std::fs::read_to_string(root.join(DIAGNOSTICS_SOURCE)) else {
+        return SourceRead::NoFile;
+    };
+    let Some(span) = const_span(&src, "pub const EXPLANATIONS") else {
+        return SourceRead::Unreadable;
+    };
+    let n = span
+        .lines()
+        .filter(|l| {
+            l.trim_start()
+                .strip_prefix("code: ")
+                .and_then(leading_code)
+                .is_some()
+        })
+        .count();
+    if n == 0 {
+        return SourceRead::Unreadable;
+    }
+    SourceRead::Read(n)
+}
+
+/// The gated probes whose reading comes from the diagnostics registry (#4476), taken of the tree
+/// at `root` and nothing else of it. `run_gated` reads these among all the rest; the attribution
+/// tests read only these, from a synthetic tree that holds a registry and no workspace.
+pub fn diagnostics_probes(root: &Path) -> Vec<Probe> {
+    vec![
+        emit_diagnostics(root),
+        diagnostic_coverage(root),
+        explained_codes(root),
+    ]
 }
 
 // --- explained_codes ------------------------------------------------------
@@ -4606,9 +4778,9 @@ fn diagnostic_coverage(root: &Path) -> Probe {
 /// `explained_codes_never_fall` refuses a fall even when a pending file
 /// acknowledges the probe. A new error code should ship with an explanation
 /// (`design/proposals/README.md`, "Documentation is part of done").
-fn explained_codes(_root: &Path) -> Probe {
-    let total = bynk_syntax::diagnostics::REGISTRY.len();
-    let explained = bynk_syntax::diagnostics::EXPLANATIONS.len();
+fn explained_codes(root: &Path) -> Probe {
+    let total = registry_codes(root).len();
+    let explained = explained_code_count(root);
     Probe {
         name: "explained_codes",
         gated: true,
@@ -4772,6 +4944,22 @@ const UNUSED_DEPS_ALLOWED: &[(&str, &str, &str)] = &[
         "used by bynk/src/main.rs, which bynk-tests/src/bin/bynk-under-test.rs includes via \
          include!, so no identifier appears in this crate's source. Goes with the \
          `bynk-under-test` binary if the corpus stops spawning `bynk`.",
+    ),
+    (
+        "bynk-tests",
+        "bynk-project",
+        "used by bynk/src/main.rs (`bynk build --format json`), which \
+         bynk-tests/src/bin/bynk-under-test.rs includes via include!, so no identifier \
+         appears in this crate's source. Goes with the `bynk-under-test` binary if the \
+         corpus stops spawning `bynk`.",
+    ),
+    (
+        "bynk-tests",
+        "serde_json",
+        "used by bynk/src/main.rs (`bynk build --format json`), which \
+         bynk-tests/src/bin/bynk-under-test.rs includes via include!, so no identifier \
+         appears in this crate's source. Goes with the `bynk-under-test` binary if the \
+         corpus stops spawning `bynk`.",
     ),
 ];
 
@@ -4997,7 +5185,7 @@ pub fn render_table(report: &Report) -> String {
          `import_prediction_fns` added by 1A.36a; `deploy_kind_accessors` added by 1D.1a; \
          `env_protocol_literals` added by 1D.5a; `tool_spawn_sites` added by 1D.5b; \
          `deploy_ledger_writes` added by 1D.2a; `testgen_print_calls` added by 1B.2a; `node_builder_defs` added by 1B.4a; \
-         `binding_kind_homes` added by 1C.1b; `wrangler_key_literals` added by 1C.2; `cloudflare_client_sites` added by 1D.3a. Thirty-five \
+         `binding_kind_homes` added by 1C.1b; `wrangler_key_literals` added by 1C.2; `cloudflare_client_sites` added by 1D.3a; `wrangler_resource_ops` added by 1D.4a. Thirty-six \
          probes are gated — a disagreement between this file and a fresh run fails \
          `greenfield_status_table_is_current` (`xtask/tests/greenfield_status.rs`). \
          Five are trend probes, reported only.\n\n",
@@ -5391,7 +5579,8 @@ mod tests {
         | `deploy_ledger_writes` | yes | 25 |\n\
         | `binding_kind_homes` | yes | 2 |\n\
         | `wrangler_key_literals` | yes | 0 |\n\
-        | `cloudflare_client_sites` | yes | 34 |\n";
+        | `cloudflare_client_sites` | yes | 34 |\n\
+        | `wrangler_resource_ops` | yes | 15 (a) |\n";
 
     fn growth_live(ts_writes: &str, abi: &str) -> Vec<Probe> {
         vec![
@@ -5416,6 +5605,7 @@ mod tests {
             gated("binding_kind_homes", "2"),
             gated("wrangler_key_literals", "0"),
             gated("cloudflare_client_sites", "34"),
+            gated("wrangler_resource_ops", "15 (a)"),
         ]
     }
 
@@ -5473,6 +5663,43 @@ mod tests {
         )
         .unwrap();
         assert!(check_growth(&live, GROWTH_TABLE, &root).is_ok());
+    }
+
+    #[test]
+    fn a_stamp_prs_ledger_row_excuses_the_rise_it_records_and_only_that() {
+        let root = std::env::temp_dir().join("xtask-check-growth-ledger");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("design/pending")).unwrap();
+        let live = growth_live("101", "4");
+        let row = "| ts_writes | 100 | 101 | v1.2.3 | #1 | why |";
+        let header = "# Growth-probe raises\n\n| Probe | From | To | Version | PR | Reason |\n|---|---|---|---|---|---|\n";
+        let write = |rows: &str| {
+            std::fs::write(
+                root.join(crate::stamp::RAISE_LEDGER_PATH),
+                format!("{header}{rows}"),
+            )
+            .unwrap();
+        };
+        let consumed: BTreeSet<String> = ["ts_writes".to_string()].into();
+        let none = BTreeSet::new();
+        // No ledger row, no pending file: refused, as before.
+        assert!(check_growth_against(&live, GROWTH_TABLE, ("", &consumed), &root).is_err());
+        // A row the base ledger lacks, for exactly this rise, and a consumed `raises:` of the
+        // probe: the stamp recorded it.
+        write(&format!("{row}\n"));
+        assert!(check_growth_against(&live, GROWTH_TABLE, (header, &consumed), &root).is_ok());
+        // The same row, hand-added in a PR that consumed no `raises:` of this probe, excuses nothing.
+        assert!(check_growth_against(&live, GROWTH_TABLE, (header, &none), &root).is_err());
+        let other: BTreeSet<String> = ["ts_any".to_string()].into();
+        assert!(check_growth_against(&live, GROWTH_TABLE, (header, &other), &root).is_err());
+        // A row already in the base ledger excuses nothing (an old rise cannot launder this one).
+        let base = format!("{header}{row}\n");
+        assert!(check_growth_against(&live, GROWTH_TABLE, (&base, &consumed), &root).is_err());
+        // A new row for a different rise, or a different probe, does not excuse it.
+        write("| ts_writes | 100 | 102 | v1.2.3 | #1 | why |\n");
+        assert!(check_growth_against(&live, GROWTH_TABLE, (header, &consumed), &root).is_err());
+        write("| ts_any | 100 | 101 | v1.2.3 | #1 | why |\n");
+        assert!(check_growth_against(&live, GROWTH_TABLE, (header, &consumed), &root).is_err());
     }
 
     #[test]
@@ -6396,6 +6623,48 @@ mod tests {
         assert!(registry.contains("bynk.parse.expected_expression"));
         // A commons/namespace path, not a diagnostic code — #999's own verified survey.
         assert!(!registry.contains("bynk.locale"));
+    }
+
+    /// #4476: the source-reading scan must equal the registry compiled into this binary on the
+    /// live tree. If someone adds a constructor shape the scan does not know, this goes red and
+    /// the per-PR attribution is not silently blind to those codes.
+    #[test]
+    fn registry_source_matches_the_compiled_in_one() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        let compiled: BTreeSet<String> = bynk_syntax::diagnostics::REGISTRY
+            .iter()
+            .map(|d| d.code.to_string())
+            .collect();
+        // The source-only readers: no fallback, so a moved file or a renamed const fails here
+        // instead of comparing the compiled-in registry with itself.
+        assert_eq!(
+            registry_codes_from_source(&root),
+            SourceRead::Read(compiled),
+            "the scan of {DIAGNOSTICS_SOURCE} disagrees with REGISTRY (or cannot find it): teach `registry_codes_from_source` the new layout or entry shape"
+        );
+        assert_eq!(
+            explained_count_from_source(&root),
+            SourceRead::Read(bynk_syntax::diagnostics::EXPLANATIONS.len()),
+            "the scan of {DIAGNOSTICS_SOURCE} disagrees with EXPLANATIONS (or cannot find it): teach `explained_count_from_source` the new layout or shape"
+        );
+    }
+
+    /// The reader tells a tree with no registry file (a synthetic root) from one whose file it
+    /// cannot read, and the second is never read as the first.
+    #[test]
+    fn an_unreadable_registry_is_not_a_missing_one() {
+        let dir = std::env::temp_dir().join(format!("xtask-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(registry_codes_from_source(&dir), SourceRead::NoFile);
+        std::fs::create_dir_all(dir.join("bynk-syntax/src")).unwrap();
+        std::fs::write(
+            dir.join(DIAGNOSTICS_SOURCE),
+            "pub const RENAMED: &[DiagnosticInfo] = &[\n];\n",
+        )
+        .unwrap();
+        assert_eq!(registry_codes_from_source(&dir), SourceRead::Unreadable);
+        assert_eq!(explained_count_from_source(&dir), SourceRead::Unreadable);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // --- ast_importers (#1176) ------------------------------------------------

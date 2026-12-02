@@ -13,7 +13,7 @@ use bynk_syntax::ast::{CommonsItem, Param};
 /// handler. The result is used both as the key on the service object and
 /// as the identifier the Worker fetch handler invokes. Path parameter
 /// segments (`:name`) become `Param_name` to remain distinct from literal
-/// segments. (v0.9 §5.3)
+/// segments, and a rest (`*name`) `Rest_name`. (v0.9 §5.3)
 ///
 /// Slice 1 of `#1542` (the IR cutover, `design/archive/retired-tracks.md`): this used to
 /// have an AST-typed `HttpMethod` twin, `http_handler_method_name` — deleted
@@ -24,18 +24,10 @@ pub fn http_handler_method_name_ir(method: IrHttpMethod, path: &str) -> String {
     http_handler_method_name_from_str(method.as_str(), path)
 }
 
+/// The scheme itself lives in `bynk_check::emitted_names`, so the checker can
+/// refuse two handlers whose names would collide (#3752, D6).
 fn http_handler_method_name_from_str(method: &str, path: &str) -> String {
-    let mut s = format!("http_{method}");
-    for seg in path.split('/').filter(|s| !s.is_empty()) {
-        s.push('_');
-        if let Some(rest) = seg.strip_prefix(':') {
-            s.push_str("Param_");
-            s.push_str(&sanitise_path_segment(rest));
-        } else {
-            s.push_str(&sanitise_path_segment(seg));
-        }
-    }
-    s
+    bynk_check::emitted_names::http_handler_name(method, path)
 }
 
 /// Slice 3 (semantic-debugging track, ADR 0105): the debug-metadata sidecar's
@@ -161,18 +153,6 @@ pub fn queue_handler_method_name(service: &str, index: usize) -> String {
     format!("queue_{service}_{index}")
 }
 
-fn sanitise_path_segment(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch);
-        } else {
-            out.push('_');
-        }
-    }
-    out
-}
-
 /// Left-folds `parts` into one `+`-chained `bynk_ts::TsExpr::Binary` tree,
 /// matching `.join(" + ")`'s own left-to-right text join exactly —
 /// `TsBinaryOp::Add`'s own real, dominant site in this whole cluster (#1388).
@@ -244,6 +224,55 @@ pub(super) fn return_undefined_unless(test: bynk_ts::TsExpr) -> Item {
         crate::ts_build::not_expr(crate::ts_build::paren(test)),
         crate::ts_build::return_(Some(crate::ts_build::ident("undefined"))),
     )))
+}
+
+/// #3888: `if (!(["DmarcPass"].includes(deps.identity.dmarc.tag))) return { tag: "Reject", reason:
+/// "sender not authenticated" };`, the check a `Sender` refinement makes on the minted identity.
+fn sender_admission_guard(admits: &[&str]) -> Item {
+    use crate::ts_build::{ident, if_, not_expr, paren, return_, str_lit};
+    let verdicts = bynk_ts::TsExpr::array(admits.iter().map(|v| str_lit(*v)).collect());
+    let tag = bynk_ts::TsExpr::Member {
+        object: Box::new(bynk_ts::TsExpr::Member {
+            object: Box::new(bynk_ts::TsExpr::Member {
+                object: Box::new(ident("deps")),
+                property: "identity".to_string(),
+            }),
+            property: "dmarc".to_string(),
+        }),
+        property: "tag".to_string(),
+    };
+    let admitted = bynk_ts::TsExpr::Call {
+        callee: Box::new(bynk_ts::TsExpr::Member {
+            object: Box::new(verdicts),
+            property: "includes".to_string(),
+        }),
+        args: vec![tag],
+    };
+    let refusal = bynk_ts::TsExpr::object(vec![
+        ("tag".to_string(), str_lit("Reject")),
+        ("reason".to_string(), str_lit("sender not authenticated")),
+    ]);
+    Item::Node(Box::new(if_(
+        not_expr(paren(admitted)),
+        return_(Some(refusal)),
+    )))
+}
+
+/// The prologue of a handler bound to a `Sender` refinement (#3888): it refuses mail whose DMARC
+/// verdict the refinement does not admit before the body runs, whichever tier calls the handler
+/// (the Worker, a unit case or a system case), as a rejection and not a fault. Empty otherwise.
+pub(super) fn sender_admission_guards(
+    handler: &bynk_syntax::ast::Handler,
+    kind: &bynk_model::IrHandlerKind,
+    actors: &std::collections::HashMap<String, bynk_syntax::ast::ActorDecl>,
+) -> crate::emitter::lower_stmt::Body {
+    let mut guards = crate::emitter::lower_stmt::Body::new();
+    if *kind == bynk_model::IrHandlerKind::Message
+        && let Some(admits) = bynk_check::actors::sender_admits_for(handler, actors)
+    {
+        guards.push(sender_admission_guard(&admits));
+    }
+    guards
 }
 
 /// `if (__events.length > 0) { await deps.__eventsDispatch(__events); }`, with

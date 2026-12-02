@@ -11,10 +11,13 @@ use std::path::PathBuf;
 
 use bynk_driver::fix::plan_file;
 
-/// A scratch file holding `text`, named for this test file so parallel runs
-/// never share one.
+/// A scratch file holding `text`, in a directory of its own (#4578): named for this test file, the
+/// process and a count of the files made, so two tests that pass the same `name` never share a
+/// file, and parallel runs never share one.
 fn scratch(name: &str, text: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bynk-ord-bound-fixes-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("bynk-ord-bound-fixes-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("{name}.bynk"));
     std::fs::write(&path, text).unwrap();
@@ -83,4 +86,34 @@ fn a_maybe_incorrect_fix_does_not_ride_along_with_machine_applicable_ones() {
     assert!(file.fixed.contains("fn le[T: Ord]"), "{}", file.fixed);
     assert!(!file.fixed.contains("derives"), "{}", file.fixed);
     assert_eq!(categories(&file.fixed), ["bynk.types.not_orderable"]);
+}
+
+/// #3958: the bounds a bounded type's application requires of a type parameter
+/// are migrated by `bynk check --fix` in one pass, down a chain of generic
+/// types and functions: a field's type parameter, a signature's, and the
+/// function that reaches a bounded type through them.
+#[test]
+fn applied_bound_fixes_repair_a_chain_in_one_pass() {
+    let src = "commons m\n\ntype Sorted[T: Ord] = { items: List[T] }\n\ntype Index[K: Key, V] = { m: Map[K, V] }\n\ntype Wrap[U] = { i: Index[U, Int] }\n\nfn mk[A](xs: List[A]) -> Sorted[A] {\n  Sorted { items: xs }\n}\n\nfn rewrap[B](w: Wrap[B]) -> Int { 0 }\n";
+    assert!(categories(src).contains(&"bynk.generics.missing_key_bound"));
+    assert!(categories(src).contains(&"bynk.generics.missing_ord_bound"));
+    let path = scratch("applied_bounds", src);
+    let plan = plan_file(&path).unwrap().expect("fixes settle");
+    let [file] = plan.files.as_slice() else {
+        panic!("one file changed: {plan:?}");
+    };
+    let fixed = &file.fixed;
+    assert!(fixed.contains("type Wrap[U: Key]"), "{fixed}");
+    assert!(fixed.contains("fn mk[A: Ord]"), "{fixed}");
+    assert!(fixed.contains("fn rewrap[B: Key]"), "{fixed}");
+    assert!(categories(fixed).is_empty(), "{:?}", categories(fixed));
+}
+
+/// #4578: two scratch files of one name are two files, each holding its own text.
+#[test]
+fn two_scratch_files_of_one_name_do_not_share_a_path() {
+    let (a, b) = (scratch("same", "first"), scratch("same", "second"));
+    assert_ne!(a, b);
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "first");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "second");
 }

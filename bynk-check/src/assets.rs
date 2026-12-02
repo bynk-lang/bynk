@@ -372,15 +372,10 @@ pub fn at_path_error(a: &AssetDecl) -> Option<CompileError> {
 }
 
 /// Whether the HTTP route `pattern` (`/a/:id/b`) matches the URL path `path`:
-/// the same number of segments, each literal equal or a `:param`. Routes have
-/// no wildcards, so this is the whole matching rule.
+/// the same number of segments, each literal equal or a `:param`, or (#3752) a
+/// final `*rest` that takes the remaining segments, however many.
 fn route_matches(pattern: &str, path: &str) -> bool {
-    let p: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
-    let u: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-    p.len() == u.len()
-        && p.iter()
-            .zip(&u)
-            .all(|(ps, us)| ps.starts_with(':') || ps == us)
+    crate::route_order::covers(pattern, path)
 }
 
 /// #1883, slice 2 ([DECISION C]): fixed asset paths against each Worker's
@@ -493,7 +488,8 @@ pub fn phase_asset_routes(
                         if !route_matches(path, at) {
                             continue;
                         }
-                        let literal = !path.split('/').any(|s| s.starts_with(':'));
+                        let literal = !path.split('/').any(|s| s.starts_with(':'))
+                            && crate::http_rest::rest_name(path).is_none();
                         let err = if literal {
                             CompileError::new(
                                 "bynk.asset.shadows_route",
@@ -947,8 +943,9 @@ pub fn compose_unit_assets(
             continue;
         };
         // #2618: a used commons' `private` assets stay in it.
-        for (asset_name, decl) in used_info
+        for (asset_name, decl) in info
             .table
+            .seen_through(used, &used_info.table)
             .assets
             .iter()
             .filter(|(_, d)| d.private.is_none())
@@ -1103,7 +1100,7 @@ mod tests {
                 "context app.web\n\nuses lib.a\nuses lib.b\n\nfn f() -> String {\n  style.url\n}\n",
             ),
         ]);
-        a.assert_reports("bynk.uses.name_conflict");
+        a.assert_reports("bynk.uses.ambiguous_name");
     }
 
     /// A unit split across files has one asset namespace: a second
@@ -1148,7 +1145,7 @@ mod tests {
                 "context app.web\n\nuses lib.a\nuses lib.b\n\nasset Style = \"assets/a.css\"\n\ntype Page = { s: Style }\n",
             ),
         ]);
-        a.assert_reports("bynk.uses.name_conflict");
+        a.assert_reports("bynk.uses.ambiguous_name");
     }
 
     #[test]
@@ -1344,6 +1341,11 @@ mod tests {
         assert!(!route_matches("/a/:id", "/a"));
         assert!(!route_matches("/:page", "/a/b"));
         assert!(!route_matches("/favicon.png", "/favicon.ico"));
+        // #3752: a rest takes any number of segments, zero included.
+        assert!(route_matches("/*path", "/favicon.ico"));
+        assert!(route_matches("/static/*key", "/static/a/b.css"));
+        assert!(route_matches("/static/*key", "/static"));
+        assert!(!route_matches("/static/*key", "/other/a.css"));
     }
 
     const HANDLER: &str = "service web from http {\n  on GET(\"ROUTE\") () -> Effect[HttpResult[String]] by Visitor {\n    Ok(\"x\")\n  }\n}\n";
@@ -1547,7 +1549,7 @@ mod tests {
     /// Worker ships — so nothing nameable can answer `NotFound`.
     #[test]
     fn asset_fetches_are_http_only_and_target_scoped() {
-        let web = "context t.web\n\nasset style = \"assets/board.css\"\n\nservice jobs from queue(\"q\") {\n  on message(m: String) -> Effect[QueueResult] {\n    Ack\n  }\n}\n\nservice api from http {\n  on GET(\"/\") () -> Effect[HttpResult[String]] by Visitor {\n    Ok(style.url)\n  }\n}\n";
+        let web = "context t.web\n\nasset style = \"assets/board.css\"\n\nservice jobs from queue(\"q\") {\n  on message(m: String) -> Effect[QueueResult] by Producer {\n    Ack\n  }\n}\n\nservice api from http {\n  on GET(\"/\") () -> Effect[HttpResult[String]] by Visitor {\n    Ok(style.url)\n  }\n}\n";
         let a = analyse(&[
             ("t/web.bynk", web),
             (

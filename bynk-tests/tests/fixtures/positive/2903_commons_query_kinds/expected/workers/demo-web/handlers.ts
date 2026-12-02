@@ -11,6 +11,7 @@ import { __serialise_Count, __deserialise_Count, __serialise_Speed, __deserialis
 
 export type Count = __CommonsCount & { readonly __ctxBrand?: "demo.web" };
 export const Count = {
+  __bynkCheck(value: number): Result<Count, ValidationError> { return __CommonsCount.__bynkCheck(value); },
   of(value: number): Result<Count, ValidationError> { return __CommonsCount.of(value); },
 };
 export type Speed = __CommonsSpeed & { readonly __ctxBrand?: "demo.web" };

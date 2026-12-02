@@ -1,7 +1,8 @@
 use super::keys::combine_presence;
 use super::messages::wrangler_floor_refusal;
 use super::model::{
-    analytics_dataset_problem, confirm_address_removals, confirm_deletions, recreate_refusal,
+    analytics_dataset_problem, confirm_address_removals, confirm_deletions,
+    confirm_jurisdiction_changes, recreate_refusal,
 };
 use super::run::secrets_file_passthrough_refusal;
 use super::skew::CONTRACT_SKEW;
@@ -58,6 +59,86 @@ fn decide_sessions(
         listed: &listed,
     }
     .decide(&lock, &opts, source)
+}
+
+/// K1 (track §18, #3939; the maintainer's ruling on #4595): under `--force`, a held `ApiKey` pepper
+/// is kept and the run says so, while a held signing key is still replaced; a supplied pepper is set.
+#[test]
+fn k1_force_keeps_a_held_pepper_says_so_and_still_replaces_a_signing_key() {
+    let resources = BTreeMap::from([
+        (
+            "api".to_string(),
+            Resources::default().api_key_peppers(&[("Client", "SESSION_KEY")]),
+        ),
+        (
+            "login".to_string(),
+            Resources::default().session_keys(&[("User", "OTHER_KEY")]),
+        ),
+    ]);
+    let order = names(&["api", "login"]);
+    let held = |b: &str| Some(BTreeSet::from([b.to_string()]));
+    let listed = BTreeMap::from([
+        ("api".to_string(), held("SESSION_KEY")),
+        ("login".to_string(), held("OTHER_KEY")),
+    ]);
+    let lock = lock_with_deployed(&["api", "login"]);
+    let opts = DeployOptions {
+        environment: "default".to_string(),
+        force: true,
+        ..DeployOptions::default()
+    };
+    let managed = ManagedKeys {
+        order: &order,
+        resources: &resources,
+        listed: &listed,
+    };
+    let none = SecretSource::of_values(&[]);
+    let keys = managed.decide(&lock, &opts, &none).expect("decides");
+    let at = |w: &str, b: &str| keys[&(w.to_string(), b.to_string())].clone();
+    assert_eq!(
+        at("api", "SESSION_KEY"),
+        ForeignKey::Keep,
+        "a held pepper is kept"
+    );
+    assert!(
+        matches!(
+            at("login", "OTHER_KEY"),
+            ForeignKey::Set { minted: true, .. }
+        ),
+        "a held signing key is still replaced under --force"
+    );
+    let notes = managed.pepper_kept_under_force(&lock, &opts, &none);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("SESSION_KEY")
+            && notes[0].contains("Client")
+            && notes[0].contains("--force"),
+        "{}",
+        notes[0]
+    );
+    // Without `--force` there is nothing to say.
+    let calm = DeployOptions {
+        force: false,
+        ..opts.clone()
+    };
+    assert!(
+        managed
+            .pepper_kept_under_force(&lock, &calm, &none)
+            .is_empty()
+    );
+    // A supplied pepper is set, even over a held one, and has no note.
+    let supplied =
+        SecretSource::of_values(&[("SESSION_KEY", "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s")]);
+    let keys = managed.decide(&lock, &opts, &supplied).expect("decides");
+    assert!(matches!(
+        &keys[&("api".to_string(), "SESSION_KEY".to_string())],
+        ForeignKey::Set { minted: false, .. }
+    ));
+    assert!(
+        managed
+            .pepper_kept_under_force(&lock, &opts, &supplied)
+            .is_empty()
+    );
 }
 
 #[test]
@@ -640,13 +721,13 @@ fn the_plan_creates_each_database_then_reuses_it_and_reports_an_orphan() {
         "default",
         "shop",
         "D1_ORDERS",
-        D1Record::of("shop-orders", "id-1"),
+        D1Record::of("shop-orders", "id-1", None),
     );
     lock.record::<D1>(
         "default",
         "shop",
         "D1_GONE",
-        D1Record::of("shop-gone", "id-2"),
+        D1Record::of("shop-gone", "id-2", None),
     );
     let again = plan_of(&order, &declared, &lock);
     assert_eq!(again.contexts[0].d1[0].action, "reuse");
@@ -713,7 +794,7 @@ fn two_instances_that_would_share_a_database_are_refused() {
         "staging",
         "shop",
         "D1_ORDERS",
-        D1Record::of("shop-orders-staging", "id-1"),
+        D1Record::of("shop-orders-staging", "id-1", None),
     );
     let message = d1_database_problem(&suffixed, LedgerView::of(&lock, "default")).unwrap();
     assert!(message.contains("environment `staging`"), "{message}");
@@ -724,6 +805,47 @@ fn two_instances_that_would_share_a_database_are_refused() {
     )]);
     assert_eq!(
         d1_database_problem(&own, LedgerView::of(&lock, "staging")),
+        None
+    );
+}
+
+#[test]
+fn a_changed_jurisdiction_on_a_provisioned_database_is_refused_not_recreated() {
+    // #3820 (Decision B): a database's jurisdiction is fixed when it is made.
+    let mut declared = Resources::default().d1_databases(&[("D1_ORDERS", "shop-orders")]);
+    declared.d1_databases[0].jurisdiction = Some("eu".into());
+    let project = project(vec![("shop", declared)]);
+    let mut lock = DeployLock::default();
+    lock.record::<D1>(
+        "default",
+        "shop",
+        "D1_ORDERS",
+        D1Record::of("shop-orders", "id-1", None),
+    );
+    let message = d1_database_problem(&project, LedgerView::of(&lock, "default")).unwrap();
+    assert!(message.contains("no jurisdiction"), "{message}");
+    assert!(message.contains("jurisdiction `eu`"), "{message}");
+    assert!(message.contains("will not recreate"), "{message}");
+    // A record written before `@jurisdiction` existed has no such field and reads as none, so
+    // adding `eu` to that database is refused too.
+    let old: D1Record = toml::from_str("name = \"shop-orders\"\nid = \"id-1\"\n").unwrap();
+    assert_eq!(old.jurisdiction, None);
+    let mut older = DeployLock::default();
+    older.record::<D1>("default", "shop", "D1_ORDERS", old);
+    assert!(d1_database_problem(&project, LedgerView::of(&older, "default")).is_some());
+    // The same jurisdiction, and a database not yet provisioned, are fine.
+    lock.record::<D1>(
+        "default",
+        "shop",
+        "D1_ORDERS",
+        D1Record::of("shop-orders", "id-1", Some("eu")),
+    );
+    assert_eq!(
+        d1_database_problem(&project, LedgerView::of(&lock, "default")),
+        None
+    );
+    assert_eq!(
+        d1_database_problem(&project, LedgerView::of(&DeployLock::default(), "default")),
         None
     );
 }
@@ -1144,6 +1266,119 @@ fn removing_an_email_address_is_refused_unless_pruned() {
     ));
 }
 
+/// A Worker whose source names `source`, as `environment` claims it after `[deploy.email]`
+/// (`claimed`): what `deploy::email::claim` leaves in the resources.
+fn claiming(source: &[&str], claimed: &[&str]) -> BTreeMap<String, Resources> {
+    let mut worker = Resources::default().email_addresses(claimed);
+    worker.email_source = source.iter().map(|a| a.to_string()).collect();
+    project(vec![("shop-support", worker)])
+}
+
+fn staging_plan<'a>(
+    order: &'a [String],
+    resources: &'a BTreeMap<String, Resources>,
+    lock: &DeployLock,
+) -> Plan<'a> {
+    derive_plan(
+        order,
+        resources,
+        lock,
+        &SecretSource::default(),
+        false,
+        "staging",
+    )
+}
+
+/// #3883 (Decision C): an environment with no mapping claims nothing, and the plan says so
+/// rather than listing production's addresses; one with a mapping lists its own.
+#[test]
+fn a_named_environment_says_what_it_claims() {
+    let order = names(&["shop-support"]);
+
+    let unmapped = claiming(&["support@shop.example"], &[]);
+    let plan = staging_plan(&order, &unmapped, &DeployLock::default());
+    assert_eq!(
+        plan_report(&plan, DeployFormat::Short),
+        "email: none (no mapping for `staging` in [deploy.email]; the Worker claims no address, so production's Email Routing rules are left alone)\ndeploy shop-support-staging\n"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).unwrap();
+    assert_eq!(json["contexts"][0]["email_unclaimed"], "staging");
+    assert!(json["contexts"][0].get("email_addresses").is_none());
+
+    let mapped = claiming(&["support@shop.example"], &["support@staging.shop.example"]);
+    let plan = staging_plan(&order, &mapped, &DeployLock::default());
+    assert_eq!(
+        plan_report(&plan, DeployFormat::Short),
+        "email address support@staging.shop.example (Email Routing rule; advisory — wrangler reconciles it)\ndeploy shop-support-staging\n"
+    );
+
+    // The default environment never says it: it claims the source's addresses.
+    let default = claiming(&["support@shop.example"], &["support@shop.example"]);
+    let json: serde_json::Value = serde_json::from_str(&plan_report(
+        &plan_of(&order, &default, &DeployLock::default()),
+        DeployFormat::Json,
+    ))
+    .unwrap();
+    assert!(json["contexts"][0].get("email_unclaimed").is_none());
+}
+
+/// #3883: an environment that claims nothing leaves `addresses` out, and Wrangler changes no
+/// rule for an omitted key. So a mapped address the environment gave up is not pruned (nothing
+/// deletes its rule), but the rule is still live and still points at the Worker, which no
+/// longer accepts that address: the plan names it, and the ledger keeps it.
+#[test]
+fn an_environment_that_drops_its_last_mapping_names_the_rule_it_leaves() {
+    let order = names(&["shop-support"]);
+    let before = claiming(&["support@shop.example"], &["support@staging.shop.example"]);
+    let mut lock = DeployLock::default();
+    record_pushed_tombstones(
+        &mut lock,
+        "staging",
+        "shop-support",
+        &before["shop-support"],
+    );
+
+    let unmapped = claiming(&["support@shop.example"], &[]);
+    let plan = staging_plan(&order, &unmapped, &lock);
+    // Nothing is deleted, so nothing needs `--prune`.
+    assert!(confirm_address_removals(&plan, false, false));
+    let report = plan_report(&plan, DeployFormat::Short);
+    assert!(!report.contains("removed"), "{report}");
+    assert!(
+        report.contains("email address support@staging.shop.example no longer accepted (its Email Routing rule is left in place and still points at this Worker; remove it in the dashboard)"),
+        "{report}"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).unwrap();
+    assert_eq!(
+        json["contexts"][0]["email_left_in_place"],
+        serde_json::json!(["support@staging.shop.example"])
+    );
+
+    // The push that omits `addresses` does not clear the record: the rule is still live, so
+    // the next plan still names it.
+    record_pushed_tombstones(
+        &mut lock,
+        "staging",
+        "shop-support",
+        &unmapped["shop-support"],
+    );
+    let again = plan_report(&staging_plan(&order, &unmapped, &lock), DeployFormat::Short);
+    assert!(
+        again.contains("support@staging.shop.example no longer accepted"),
+        "{again}"
+    );
+
+    // Mapping it again claims it, so nothing is left in place.
+    let remapped = staging_plan(&order, &before, &lock);
+    assert!(!plan_report(&remapped, DeployFormat::Short).contains("no longer accepted"));
+
+    // A first deploy of an unmapped environment has nothing recorded, so it says nothing more.
+    let first = staging_plan(&order, &unmapped, &DeployLock::default());
+    assert!(!plan_report(&first, DeployFormat::Short).contains("no longer accepted"));
+}
+
 // ---- interop I5 (#1972): Service Bindings to foreign Workers ----
 
 #[test]
@@ -1186,6 +1421,124 @@ fn a_session_key_is_a_managed_secret_in_the_plan() {
     assert_eq!(
         secrets,
         serde_json::json!([{ "name": "SESSION_KEY", "origin": "managed", "action": "set" }])
+    );
+}
+
+/// K1 (track §18, #3939): the plan's line for an `ApiKey` actor's pepper. `deploy` never replaces a
+/// set pepper, `--force` included, so on a redeploy (the first deploy minted it) the line is `keep`,
+/// never `set` or `overwrite`, and states the rule (`minted only if missing`) rather than a presence
+/// the plan cannot observe; a pepper supplied with `--secrets-file` is listed once, `supplied`.
+fn pepper_plan_text(lock: &DeployLock, source: &SecretSource, force: bool) -> String {
+    let resources = project(vec![(
+        "acme-api",
+        Resources::default().api_key_peppers(&[("Client", "CLIENT_KEY_PEPPER")]),
+    )]);
+    let order = names(&["acme-api"]);
+    let plan = derive_plan(&order, &resources, lock, source, force, "default");
+    plan_report(&plan, DeployFormat::Short)
+        .lines()
+        .filter(|l| l.starts_with("secret "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn deployed_acme_api() -> DeployLock {
+    let mut lock = DeployLock::default();
+    lock.record_deployed("default", "acme-api", None);
+    lock
+}
+
+/// K1 step 2: a plain redeploy keeps the pepper the first deploy minted. The JSON plan carries the
+/// same rule as `on_missing: "mint"`.
+#[test]
+fn k1_a_redeploy_plans_to_keep_the_pepper() {
+    assert_eq!(
+        pepper_plan_text(&deployed_acme_api(), &SecretSource::default(), false),
+        "secret keep CLIENT_KEY_PEPPER (managed; minted only if missing)"
+    );
+    let resources = project(vec![(
+        "acme-api",
+        Resources::default().api_key_peppers(&[("Client", "CLIENT_KEY_PEPPER")]),
+    )]);
+    let order = names(&["acme-api"]);
+    let plan = plan_of(&order, &resources, &deployed_acme_api());
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).unwrap();
+    assert_eq!(
+        json["contexts"][0]["secrets"],
+        serde_json::json!([{
+            "name": "CLIENT_KEY_PEPPER",
+            "origin": "managed",
+            "action": "keep",
+            "on_missing": "mint"
+        }])
+    );
+}
+
+/// K1 step 4: `--force` keeps it too, so the plan never says `overwrite` beside the kept-pepper note.
+#[test]
+fn k1_a_forced_redeploy_plans_to_keep_the_pepper() {
+    assert_eq!(
+        pepper_plan_text(&deployed_acme_api(), &SecretSource::default(), true),
+        "secret keep CLIENT_KEY_PEPPER (managed; minted only if missing)"
+    );
+}
+
+/// K1 step 5: a pepper supplied with `--secrets-file` is set, and listed once, as `supplied`.
+#[test]
+fn k1_a_supplied_pepper_is_listed_once_as_supplied() {
+    let source = SecretSource::of_values(&[("CLIENT_KEY_PEPPER", "a-new-pepper")]);
+    assert_eq!(
+        pepper_plan_text(&deployed_acme_api(), &source, false),
+        "secret set CLIENT_KEY_PEPPER (supplied)"
+    );
+}
+
+/// #3939 (slice 3): a managed pepper whose actor declares `previous` gets a note that rotation needs
+/// a supplied pepper, since a minted one cannot be moved into `previous`. A supplied pepper does not.
+#[test]
+fn a_managed_pepper_with_previous_declared_notes_that_rotation_needs_a_supplied_pepper() {
+    let mut keys = Resources::default().api_key_peppers(&[("Client", "CLIENT_KEY_PEPPER")]);
+    keys.session_keys[0].previous = Some("CLIENT_KEY_PEPPER_PREV".to_string());
+    let resources = project(vec![("acme-api", keys)]);
+    let order = names(&["acme-api"]);
+    let managed = derive_plan(
+        &order,
+        &resources,
+        &deployed_acme_api(),
+        &SecretSource::default(),
+        false,
+        "default",
+    );
+    let text = plan_report(&managed, DeployFormat::Short);
+    assert!(
+        text.contains("note CLIENT_KEY_PEPPER: rotation needs a supplied pepper; `previous` names `CLIENT_KEY_PEPPER_PREV`"),
+        "{text}"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&managed, DeployFormat::Json)).unwrap();
+    assert_eq!(
+        json["contexts"][0]["secrets"][0]["rotation_needs_supplied_pepper"],
+        "CLIENT_KEY_PEPPER_PREV"
+    );
+    let source = SecretSource::of_values(&[("CLIENT_KEY_PEPPER", "a-supplied-pepper")]);
+    let supplied = derive_plan(
+        &order,
+        &resources,
+        &deployed_acme_api(),
+        &source,
+        false,
+        "default",
+    );
+    assert!(!plan_report(&supplied, DeployFormat::Short).contains("rotation needs"));
+}
+
+/// K1 step 1: on a first deploy the pepper is minted, so the line is `set`.
+#[test]
+fn k1_a_first_deploy_plans_to_set_the_pepper() {
+    assert_eq!(
+        pepper_plan_text(&DeployLock::default(), &SecretSource::default(), true),
+        "secret set CLIENT_KEY_PEPPER (managed)"
     );
 }
 
@@ -1520,14 +1873,19 @@ fn a_wrangler_below_the_floor_refuses_only_a_push_that_declares_a_durable_object
         format!("wrangler {old}"),
         bynk_emit::WRANGLER_MIN.to_string(),
         "`jobs`".to_string(),
-        "npm install -g wrangler@4".to_string(),
+        format!("npm install -g {}", bynk_driver::tools::pins::WRANGLER_SPEC),
     ] {
         assert!(refusal.contains(&part), "missing {part:?} in: {refusal}");
     }
     // The upgrade command follows the detected package manager.
     let pnpm = wrangler_floor_refusal(&wrangler(old), PackageManager::Pnpm, &both, &resources)
         .expect("refused");
-    assert!(pnpm.contains("`pnpm add -g wrangler@4`") && !pnpm.contains("npm install"));
+    assert!(
+        pnpm.contains(&format!(
+            "`pnpm add -g {}`",
+            bynk_driver::tools::pins::WRANGLER_SPEC
+        )) && !pnpm.contains("npm install")
+    );
 
     // No class in what's pushed (`--context api`), the floor itself, or an
     // unversioned npx wrangler: nothing to refuse.
@@ -1719,6 +2077,264 @@ fn a_deletion_already_pushed_is_not_confirmed_again() {
     let after = plan_of(&order, &gone, &lock);
     assert!(confirm_deletions(&after, &names(&["shop.Wishlist"]), &lock));
     assert!(!confirm_deletions(&after, &names(&["shop.Other"]), &lock));
+}
+
+/// #3819: an agent `Learner` pinned to `eu`, on the Worker `shop`.
+fn pinned(jurisdiction: Option<&str>) -> Resources {
+    let mut declared = Resources::default().exports(&["Learner"]);
+    declared.durable_objects[0].jurisdiction = jurisdiction.map(str::to_string);
+    declared
+}
+
+/// #3819: adding `@jurisdiction` to an agent already deployed unrestricted mints different ids, so
+/// every instance is orphaned: the plan reports it as a change, and it must be confirmed by name.
+/// A ledger from before `@jurisdiction` records no class, which reads as unrestricted.
+#[test]
+fn adding_a_jurisdiction_to_a_deployed_agent_is_a_destructive_change() {
+    let order = names(&["shop"]);
+    let resources = project(vec![("shop", pinned(Some("eu")))]);
+    let lock = lock_with_deployed(&["shop"]);
+    let plan = plan_of(&order, &resources, &lock);
+    let changes = &plan.contexts[0].jurisdiction_changes;
+    assert_eq!(changes.len(), 1);
+    assert_eq!(
+        (
+            changes[0].class.as_str(),
+            changes[0].from.as_str(),
+            changes[0].to.as_str()
+        ),
+        ("shop.Learner", "none", "eu")
+    );
+    let text = plan_report(&plan, DeployFormat::Short);
+    assert!(
+        text.contains("change jurisdiction of durable object shop.Learner (none → eu;"),
+        "{text}"
+    );
+    assert!(
+        text.contains("--confirm-jurisdiction shop.Learner"),
+        "{text}"
+    );
+    assert!(
+        text.contains("durable object Learner (sqlite, jurisdiction eu;"),
+        "a pinned agent's line names its jurisdiction: {text}"
+    );
+    // Confirmed by name.
+    assert!(confirm_jurisdiction_changes(
+        &plan,
+        &names(&["shop.Learner"]),
+        &lock
+    ));
+}
+
+/// #3819: nothing is orphaned when the jurisdiction is unchanged, or the class is new.
+#[test]
+fn an_unchanged_or_new_jurisdiction_asks_nothing() {
+    let order = names(&["shop"]);
+    // Pushed under `eu`, still `eu`.
+    let mut lock = lock_with_deployed(&["shop"]);
+    lock.record_agent_jurisdictions(
+        "default",
+        "shop",
+        [("Learner".to_string(), "eu".to_string())].into(),
+    );
+    let eu = project(vec![("shop", pinned(Some("eu")))]);
+    let same = plan_of(&order, &eu, &lock);
+    assert!(same.contexts[0].jurisdiction_changes.is_empty());
+    assert!(confirm_jurisdiction_changes(&same, &[], &lock));
+    // Never pushed: a first deploy has no ids to orphan.
+    let fresh = plan_of(&order, &eu, &DeployLock::default());
+    assert!(fresh.contexts[0].jurisdiction_changes.is_empty());
+    // An unrestricted agent still deployed unrestricted.
+    let none = project(vec![("shop", pinned(None))]);
+    let unrestricted = plan_of(&order, &none, &lock_with_deployed(&["shop"]));
+    assert!(unrestricted.contexts[0].jurisdiction_changes.is_empty());
+}
+
+/// #3819: changing `eu` to `fedramp`, or dropping the annotation, is a change too.
+#[test]
+fn changing_or_dropping_a_jurisdiction_is_a_destructive_change() {
+    let order = names(&["shop"]);
+    let mut lock = lock_with_deployed(&["shop"]);
+    lock.record_agent_jurisdictions(
+        "default",
+        "shop",
+        [("Learner".to_string(), "eu".to_string())].into(),
+    );
+    for (now, expected) in [(Some("fedramp"), "fedramp"), (None, "none")] {
+        let resources = project(vec![("shop", pinned(now))]);
+        let plan = plan_of(&order, &resources, &lock);
+        let change = &plan.contexts[0].jurisdiction_changes[0];
+        assert_eq!((change.from.as_str(), change.to.as_str()), ("eu", expected));
+    }
+}
+
+/// #3819: a confirmation names a change this plan makes, or is refused, so a stale CI flag cannot
+/// approve a different change. Without one, a non-interactive run is refused.
+#[test]
+fn a_jurisdiction_change_is_confirmed_by_name() {
+    let order = names(&["shop"]);
+    let resources = project(vec![("shop", pinned(Some("eu")))]);
+    let lock = lock_with_deployed(&["shop"]);
+    let plan = plan_of(&order, &resources, &lock);
+    assert!(confirm_jurisdiction_changes(
+        &plan,
+        &names(&["shop.Learner"]),
+        &lock
+    ));
+    assert!(
+        !confirm_jurisdiction_changes(&plan, &names(&["shop.Other"]), &lock),
+        "a confirmation for a class that does not change is refused"
+    );
+    assert!(
+        !confirm_jurisdiction_changes(&plan, &[], &lock),
+        "unconfirmed, a run with no terminal is refused"
+    );
+}
+
+/// #3819: once the change is pushed, the ledger records the class under its new jurisdiction, so the
+/// same flag in a CI script, or on a re-run after another Worker failed, is harmless, as an applied
+/// `--confirm-delete` is. A flag naming a class the ledger does not record is still refused.
+#[test]
+fn a_confirmation_for_a_change_already_applied_is_not_refused() {
+    let order = names(&["shop"]);
+    let resources = project(vec![("shop", pinned(Some("eu")))]);
+    let mut lock = lock_with_deployed(&["shop"]);
+    lock.record_agent_jurisdictions(
+        "default",
+        "shop",
+        [("Learner".to_string(), "eu".to_string())].into(),
+    );
+    let plan = plan_of(&order, &resources, &lock);
+    assert!(plan.contexts[0].jurisdiction_changes.is_empty());
+    assert!(confirm_jurisdiction_changes(
+        &plan,
+        &names(&["shop.Learner"]),
+        &lock
+    ));
+    assert!(!confirm_jurisdiction_changes(
+        &plan,
+        &names(&["shop.Typo"]),
+        &lock
+    ));
+}
+
+/// #3819: a pinned class added to a Worker whose classes the ledger already records is new, and has
+/// no instances to orphan, so it asks for no confirmation. A Worker from before the record lists no
+/// class, and reads as unrestricted.
+#[test]
+fn a_new_pinned_class_on_a_recorded_worker_is_not_a_change() {
+    let order = names(&["shop"]);
+    let mut lock = lock_with_deployed(&["shop"]);
+    lock.record_agent_jurisdictions(
+        "default",
+        "shop",
+        [("Plain".to_string(), "none".to_string())].into(),
+    );
+    let mut declared = Resources::default().exports(&["Plain", "Audit"]);
+    declared.durable_objects[1].jurisdiction = Some("eu".to_string());
+    let resources = project(vec![("shop", declared)]);
+    let plan = plan_of(&order, &resources, &lock);
+    assert!(
+        plan.contexts[0].jurisdiction_changes.is_empty(),
+        "Audit is new: nothing to orphan"
+    );
+    // The same Worker with no record of its classes: `Audit` might have been deployed unrestricted.
+    let old = lock_with_deployed(&["shop"]);
+    let plan = plan_of(&order, &resources, &old);
+    assert_eq!(plan.contexts[0].jurisdiction_changes.len(), 1);
+}
+
+/// #3819: a rename keeps the namespace and its instances, so a renamed class is compared with the
+/// old class's record: keeping the jurisdiction is no change, and dropping it is one.
+#[test]
+fn a_renamed_class_is_compared_with_the_old_classs_jurisdiction() {
+    let order = names(&["shop"]);
+    let mut lock = lock_with_deployed(&["shop"]);
+    lock.record_agent_jurisdictions(
+        "default",
+        "shop",
+        [("Learner".to_string(), "eu".to_string())].into(),
+    );
+    let renamed = |now: Option<&str>| {
+        let mut declared = pinned(now);
+        declared.durable_objects[0].class = "Student".to_string();
+        declared.renamed_durable_objects = vec![("Learner".to_string(), "Student".to_string())];
+        project(vec![("shop", declared)])
+    };
+    let kept = renamed(Some("eu"));
+    let plan = plan_of(&order, &kept, &lock);
+    assert!(
+        plan.contexts[0].jurisdiction_changes.is_empty(),
+        "a rename that keeps `eu` is no change"
+    );
+    let dropped = renamed(None);
+    let plan = plan_of(&order, &dropped, &lock);
+    let changes = &plan.contexts[0].jurisdiction_changes;
+    assert_eq!(
+        changes.len(),
+        1,
+        "a rename that drops `eu` orphans the instances"
+    );
+    assert_eq!(
+        (
+            changes[0].class.as_str(),
+            changes[0].from.as_str(),
+            changes[0].to.as_str()
+        ),
+        ("shop.Student", "eu", "none")
+    );
+    // After the renamed push the record holds `Student`, which the next plan compares with itself.
+    let mut after = lock_with_deployed(&["shop"]);
+    after.record_agent_jurisdictions(
+        "default",
+        "shop",
+        [("Student".to_string(), "eu".to_string())].into(),
+    );
+    let plan = plan_of(&order, &kept, &after);
+    assert!(plan.contexts[0].jurisdiction_changes.is_empty());
+}
+
+/// #3819: the ledger records each hosted class's jurisdiction, replaced on every push, and writes
+/// nothing for a Worker with no classes.
+#[test]
+fn the_ledger_records_each_classs_jurisdiction() {
+    let mut lock = DeployLock::default();
+    assert_eq!(
+        lock.recorded_agent_jurisdiction("default", "shop", "Learner"),
+        None
+    );
+    lock.record_agent_jurisdictions(
+        "default",
+        "shop",
+        [
+            ("Learner".to_string(), "eu".to_string()),
+            ("Plain".to_string(), "none".to_string()),
+        ]
+        .into(),
+    );
+    assert_eq!(
+        lock.recorded_agent_jurisdiction("default", "shop", "Learner"),
+        Some("eu")
+    );
+    assert_eq!(
+        lock.recorded_agent_jurisdiction("default", "shop", "Plain"),
+        Some("none")
+    );
+    assert!(
+        toml::to_string(&lock)
+            .unwrap()
+            .contains("agent_jurisdictions")
+    );
+    lock.record_agent_jurisdictions("default", "shop", BTreeMap::new());
+    assert_eq!(
+        lock.recorded_agent_jurisdiction("default", "shop", "Learner"),
+        None
+    );
+    assert!(
+        !toml::to_string(&lock)
+            .unwrap()
+            .contains("agent_jurisdictions")
+    );
 }
 
 #[test]
@@ -2218,6 +2834,7 @@ fn an_interrupted_rotation_says_how_to_repair_it() {
     let set = |rotating: bool| EdgeKey::Set {
         value: "minted-value".into(),
         rotating,
+        callee: Vec::new(),
     };
     let keys: BTreeMap<Edge, EdgeKey> = [
         (edge("commerce-orders", "commerce-payment"), set(true)),
@@ -2615,12 +3232,14 @@ mod classified {
             ty: Shape::Base("Bool".into()),
             preds: Vec::new(),
             defaulted: false,
+            renamed_from: Vec::new(),
         }];
         fields.extend(extra.iter().map(|(n, t)| Field {
             name: n.to_string(),
             ty: t.clone(),
             preds: Vec::new(),
             defaulted: false,
+            renamed_from: Vec::new(),
         }));
         fields.sort_by_key(|f| f.name.clone());
         ServiceShape {
@@ -3021,4 +3640,1038 @@ mod classified {
         let refusal = contract_skew_refusal("default", "shop-orders", &skews);
         assert!(!refusal.contains("breaking") && !refusal.contains("compatible"));
     }
+}
+
+/// #3941 decision H, #3943: the constants' lines, and what a named environment
+/// shares with `default`, in the text plan and the JSON one.
+mod env_constants {
+    use super::super::run::env_constant_lines;
+    use super::super::shared::{
+        SharedWithDefault, shared_bindings, shared_constants, strict_refusal,
+    };
+    use super::*;
+    use bynk_check::worker_bindings::{BindingSource, WorkerBinding};
+    use bynk_project::vars::{ResolvedConst, ValueSource};
+
+    fn fact(constant: &str, source: ValueSource) -> ResolvedConst {
+        ResolvedConst {
+            constant: constant.to_string(),
+            variable: constant.to_uppercase(),
+            value: "\"v\"".to_string(),
+            source,
+        }
+    }
+
+    fn bindings(list: Vec<WorkerBinding>) -> BTreeMap<String, Vec<WorkerBinding>> {
+        BTreeMap::from([("shop.billing".to_string(), list)])
+    }
+
+    fn service(name: &str, worker: &str) -> WorkerBinding {
+        WorkerBinding {
+            name: name.to_string(),
+            source: BindingSource::ForeignService {
+                capability: "Billing".into(),
+                worker: worker.into(),
+            },
+        }
+    }
+
+    fn email(name: &str, to: Option<&str>, recipients: &[&str]) -> WorkerBinding {
+        WorkerBinding {
+            name: name.to_string(),
+            source: BindingSource::Email {
+                capability: "Alerts".into(),
+                to: to.map(str::to_string),
+                allowed_recipients: recipients.iter().map(|s| s.to_string()).collect(),
+                allowed_senders: Vec::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn no_constants_print_no_lines_and_one_per_constant_otherwise() {
+        assert!(env_constant_lines(&[], "staging").is_empty());
+        let facts = [
+            fact("Origin", ValueSource::Vars),
+            fact("Lines", ValueSource::Default),
+        ];
+        let lines = env_constant_lines(&facts, "staging");
+        assert_eq!(lines.len(), 3, "a header and one line each: {lines:?}");
+        assert!(lines[0].contains("`staging`"), "{lines:?}");
+        // The empty name `DeployOptions::default()` carries is `default` too.
+        assert!(env_constant_lines(&facts, "")[0].contains("`default`"));
+    }
+
+    #[test]
+    fn a_named_environment_shares_the_constants_it_leaves_to_vars_or_a_default() {
+        let facts = [
+            fact("Origin", ValueSource::EnvVars("staging".into())),
+            fact("Billing", ValueSource::Vars),
+            fact("Lines", ValueSource::Default),
+            // Another environment's own table is not staging's.
+            fact("Region", ValueSource::EnvVars("prod".into())),
+        ];
+        let names: Vec<_> = shared_constants(&facts, "staging")
+            .into_iter()
+            .map(|s| s.name)
+            .collect();
+        assert_eq!(names, ["Billing", "Lines", "Region"]);
+        // `default` shares nothing with itself.
+        assert!(shared_constants(&facts, "default").is_empty());
+    }
+
+    #[test]
+    fn a_foreign_service_and_email_values_equal_to_defaults_are_shared() {
+        let default = bindings(vec![
+            service("SERVICE_BILLING", "legacy-billing"),
+            service("SERVICE_AUDIT", "audit"),
+            service("SERVICE_CORE", "core"),
+            email(
+                "EMAIL_ALERTS",
+                Some("oncall@shop.example"),
+                &["a@shop.example"],
+            ),
+        ]);
+        let staging = bindings(vec![
+            // Equal and foreign: shared.
+            service("SERVICE_BILLING", "legacy-billing"),
+            // Its own value: not shared.
+            service("SERVICE_AUDIT", "audit-staging"),
+            // Equal but the build's own Worker: a project edge, named apart per environment.
+            service("SERVICE_CORE", "core"),
+            email(
+                "EMAIL_ALERTS",
+                Some("oncall@shop.example"),
+                &["a@shop.example"],
+            ),
+        ]);
+        // `core` is a Worker this build makes; the others are foreign.
+        let own = BTreeSet::from(["core".to_string()]);
+        let shared = shared_bindings(&staging, &default, &own);
+        let found: Vec<(&str, &str)> = shared.iter().map(|s| (s.kind, s.name.as_str())).collect();
+        assert_eq!(
+            found,
+            [
+                ("service", "SERVICE_BILLING"),
+                ("email_to", "EMAIL_ALERTS"),
+                ("email_allowed_recipients", "EMAIL_ALERTS"),
+            ]
+        );
+        assert_eq!(shared[0].value, "\"legacy-billing\"");
+        // Its own address, and an unpinned `Email`, share nothing.
+        let own_addr = bindings(vec![email(
+            "EMAIL_ALERTS",
+            Some("qa@shop.example"),
+            &["q@shop.example"],
+        )]);
+        assert!(shared_bindings(&own_addr, &default, &own).is_empty());
+        let open = bindings(vec![email("EMAIL_ALERTS", None, &[])]);
+        let default_open = bindings(vec![email("EMAIL_ALERTS", None, &[])]);
+        assert!(shared_bindings(&open, &default_open, &own).is_empty());
+    }
+
+    #[test]
+    fn a_binding_name_two_contexts_share_is_judged_per_context() {
+        use super::super::shared::has_comparable_bindings;
+        // Context A reaches a Worker outside the build; context B reaches the
+        // build's own `core` Worker, through a binding of the same name.
+        let both = |billing: &str| {
+            BTreeMap::from([
+                (
+                    "shop.a".to_string(),
+                    vec![service("SERVICE_BILLING", billing)],
+                ),
+                (
+                    "shop.b".to_string(),
+                    vec![service("SERVICE_BILLING", "core")],
+                ),
+            ])
+        };
+        let own = BTreeSet::from(["core".to_string()]);
+        let shared = shared_bindings(&both("legacy-billing"), &both("legacy-billing"), &own);
+        let found: Vec<(&str, &str)> = shared.iter().map(|s| (s.kind, s.value.as_str())).collect();
+        assert_eq!(
+            found,
+            [("service", "\"legacy-billing\"")],
+            "only the foreign one: {shared:?}"
+        );
+        // Nothing comparable means `default` need not be built.
+        let edges_only = BTreeMap::from([(
+            "shop.b".to_string(),
+            vec![service("SERVICE_BILLING", "core")],
+        )]);
+        assert!(!has_comparable_bindings(&edges_only, &own));
+        assert!(has_comparable_bindings(&both("legacy-billing"), &own));
+        // An open `Email` (no `@to`, no `@allowedRecipients`) can never be shared, so it
+        // is not worth building `default` for; one with a value that could match is.
+        let open = bindings(vec![email("EMAIL_ALERTS", None, &[])]);
+        assert!(!has_comparable_bindings(&open, &own));
+        let pinned = bindings(vec![email("EMAIL_ALERTS", Some("a@shop.example"), &[])]);
+        assert!(has_comparable_bindings(&pinned, &own));
+        let allowed = bindings(vec![email("EMAIL_ALERTS", None, &["a@shop.example"])]);
+        assert!(has_comparable_bindings(&allowed, &own));
+        assert!(!has_comparable_bindings(&BTreeMap::new(), &own));
+    }
+
+    #[test]
+    fn an_unbuildable_default_is_said_and_a_strict_run_refuses() {
+        use super::super::shared::comparison_skipped;
+        let cause = "bynk.env.missing: `ORIGIN` has no value in the `default` environment";
+        let (note, refuse) = comparison_skipped("staging", false, cause);
+        assert!(
+            !refuse && note.starts_with("bynk: note:") && note.contains("`default`"),
+            "{note}"
+        );
+        let (error, refuse) = comparison_skipped("staging", true, cause);
+        assert!(
+            refuse && error.starts_with("bynk: error:") && error.contains("--strict-environments"),
+            "{error}"
+        );
+        // Both say why `default` failed and what to do about it.
+        for message in [&note, &error] {
+            assert!(message.contains(cause), "{message}");
+            assert!(message.contains("required variable"), "{message}");
+            assert!(message.contains("[env.default.vars]"), "{message}");
+        }
+    }
+
+    #[test]
+    fn the_refusal_names_each_binding_once() {
+        let both = |kind| SharedWithDefault {
+            kind,
+            name: "EMAIL_ALERTS".into(),
+            value: "\"x\"".into(),
+            variable: None,
+        };
+        let refusal = strict_refusal(
+            &[both("email_to"), both("email_allowed_recipients")],
+            "staging",
+        )
+        .unwrap();
+        assert!(refusal.contains("shares EMAIL_ALERTS with"), "{refusal}");
+        assert!(!refusal.contains("EMAIL_ALERTS, EMAIL_ALERTS"), "{refusal}");
+    }
+
+    #[test]
+    fn a_value_the_environment_sets_itself_records_the_sharing_as_deliberate() {
+        use super::super::shared::without_deliberate;
+        let shared = |kind, name: &str, value: &str| SharedWithDefault {
+            kind,
+            name: name.into(),
+            value: value.into(),
+            variable: None,
+        };
+        let items = vec![
+            shared("service", "SERVICE_BILLING", "\"legacy-billing\""),
+            shared("service", "SERVICE_AUDIT", "\"audit\""),
+            shared("env_constant", "Origin", "\"https://app\""),
+        ];
+        // `Billing` is set in `[env.staging.vars]` to the value `default` has.
+        let facts = [
+            fact_with(
+                "BillingWorker",
+                "\"legacy-billing\"",
+                ValueSource::EnvVars("staging".into()),
+            ),
+            fact_with("AuditWorker", "\"audit\"", ValueSource::Vars),
+        ];
+        let kept = without_deliberate(items, &facts, "staging");
+        let names: Vec<_> = kept.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["SERVICE_AUDIT", "Origin"]);
+    }
+
+    fn fact_with(constant: &str, value: &str, source: ValueSource) -> ResolvedConst {
+        ResolvedConst {
+            constant: constant.to_string(),
+            variable: constant.to_uppercase(),
+            value: value.to_string(),
+            source,
+        }
+    }
+
+    #[test]
+    fn strict_environments_refuses_only_a_non_empty_set() {
+        assert_eq!(strict_refusal(&[], "staging"), None);
+        let shared = [SharedWithDefault {
+            kind: "service",
+            name: "SERVICE_BILLING".into(),
+            value: "\"legacy-billing\"".into(),
+            variable: None,
+        }];
+        let refusal = strict_refusal(&shared, "staging").unwrap();
+        assert!(refusal.starts_with("bynk: error:"), "{refusal}");
+        assert!(refusal.contains("SERVICE_BILLING") && refusal.contains("[env.staging.vars]"));
+    }
+
+    #[test]
+    fn the_plan_lists_the_sharing_in_text_and_json_and_only_when_there_is_some() {
+        let order = names(&["shop"]);
+        let declared = project(vec![("shop", Resources::default())]);
+        let plain = plan_of(&order, &declared, &DeployLock::default());
+        let text = plan_report(&plain, DeployFormat::Short);
+        let json = plan_report(&plain, DeployFormat::Json);
+        assert!(!text.contains("shared with default"), "{text}");
+        assert!(!json.contains("shared_with_default"), "{json}");
+        let shared = vec![
+            SharedWithDefault {
+                kind: "service",
+                name: "SERVICE_BILLING".into(),
+                value: "\"legacy-billing\"".into(),
+                variable: None,
+            },
+            SharedWithDefault {
+                kind: "env_constant",
+                name: "Origin".into(),
+                value: "\"https://app\"".into(),
+                variable: Some("APP_ORIGIN".into()),
+            },
+        ];
+        let plan = plan_of(&order, &declared, &DeployLock::default()).with_shared(shared);
+        let text = plan_report(&plan, DeployFormat::Short);
+        assert!(
+            text.contains("shared with default: SERVICE_BILLING → \"legacy-billing\"\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("shared with default: Origin → \"https://app\" (APP_ORIGIN unset for "),
+            "{text}"
+        );
+        let json = plan_report(&plan, DeployFormat::Json);
+        assert!(json.contains("\"shared_with_default\""), "{json}");
+        assert!(json.contains("\"kind\": \"service\""), "{json}");
+        assert!(json.contains("\"variable\": \"APP_ORIGIN\""), "{json}");
+    }
+}
+
+// ---- 1D.4a (#4056 Decision E): KV's drift read without credentials ----
+
+/// A plan that reuses a recorded namespace, with no credentials for the drift read, says the
+/// check was skipped and names both variables; with them, or on a `--dry-run`, or with nothing
+/// to reuse, it says nothing.
+#[test]
+fn a_skipped_kv_drift_check_is_noted_with_both_variables() {
+    let order = names(&["api"]);
+    let declared = project(vec![("api", Resources::default().needs_kv())]);
+    let recorded = with_kv(DeployLock::default(), "api");
+    let missing = || {
+        Err(crate::cloudflare::CloudflareError::Credentials(
+            "set CLOUDFLARE_API_TOKEN to create or delete the account's KV namespaces: a token and the account it belongs to".into(),
+        ))
+    };
+    let plan = plan_of(&order, &declared, &recorded).noting_unchecked_kv_with(true, missing);
+    let notes = plan.account_notes();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].starts_with(
+            "bynk: note: the KV drift check was skipped because CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not both set"
+        ),
+        "{}",
+        notes[0]
+    );
+    assert!(
+        notes[0].ends_with("set both, the token with \"Workers KV Storage: Edit\", to check it"),
+        "{}",
+        notes[0]
+    );
+    // It speaks of the listing it skipped, never of a create or delete.
+    assert!(!notes[0].contains("create or delete"), "{}", notes[0]);
+    let set = plan_of(&order, &declared, &recorded).noting_unchecked_kv_with(true, || Ok(()));
+    assert!(set.account_notes().is_empty());
+    let dry = plan_of(&order, &declared, &recorded).noting_unchecked_kv_with(false, missing);
+    assert!(dry.account_notes().is_empty(), "a --dry-run reads nothing");
+    let creates =
+        plan_of(&order, &declared, &DeployLock::default()).noting_unchecked_kv_with(true, missing);
+    assert!(
+        creates.account_notes().is_empty(),
+        "a create is the pre-flight's to refuse, not a note"
+    );
+}
+
+// ---- #3898 (3c): event delivery's note ----
+
+/// A plan with an event subscriber carries the Workers Free note once; one without does not.
+#[test]
+fn a_plan_with_event_subscribers_notes_what_workers_free_allows() {
+    let order = vec!["ledger".to_string(), "order".to_string()];
+    let subscribed = project(vec![
+        (
+            "ledger",
+            Resources::default().event_queues(&["bynk-ev-shop-ledger-a-0123abcd"]),
+        ),
+        ("order", Resources::default()),
+    ]);
+    let plan =
+        plan_of(&order, &subscribed, &DeployLock::default()).noting_free_plan_event_delivery();
+    let notes = plan.account_notes();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].starts_with("bynk: note: on Workers Free"),
+        "{}",
+        notes[0]
+    );
+    let plain = project(vec![
+        ("ledger", Resources::default()),
+        ("order", Resources::default()),
+    ]);
+    let plan = plan_of(&order, &plain, &DeployLock::default()).noting_free_plan_event_delivery();
+    assert!(plan.account_notes().is_empty());
+}
+
+// ---- #4683: a kept Worker lets go of a queue it no longer consumes ----
+
+/// A Worker whose last push consumed `jobs` and `mail`, and whose source now consumes `mail`
+/// alone, is planned to detach from `jobs` before its redeploy, with or without `--prune`, from
+/// the ledger alone. With no record of what it consumed the plan cannot tell, and says nothing
+/// (the push asks the account); a first deploy has nothing to detach.
+#[test]
+fn a_kept_worker_that_stops_consuming_a_queue_is_planned_to_detach_first() {
+    let order = names(&["shop"]);
+    let declared = project(vec![("shop", Resources::default().consumes(&["mail"]))]);
+    let mut lock = DeployLock::default();
+    lock.record_deployed("staging", "shop", None);
+    lock.environments
+        .get_mut("staging")
+        .unwrap()
+        .record_consumes("shop", ["jobs", "mail"].map(String::from).into());
+    let plan = derive_plan(
+        &order,
+        &declared,
+        &lock,
+        &SecretSource::default(),
+        false,
+        "staging",
+    );
+    let text = plan_report(&plan, DeployFormat::Short);
+    assert!(
+        text.contains("consumer detach jobs-staging from shop-staging\nredeploy shop-staging\n"),
+        "{text}"
+    );
+    assert!(!text.contains("detach mail"), "{text}");
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).unwrap();
+    assert_eq!(
+        json["contexts"][0]["consumer_detaches"],
+        serde_json::json!([{"queue": "jobs-staging", "worker": "shop-staging"}])
+    );
+
+    // No record of what it consumed: no line, and no field.
+    let mut unrecorded = DeployLock::default();
+    unrecorded.record_deployed("default", "shop", None);
+    let plan = plan_of(&order, &declared, &unrecorded);
+    assert!(plan.contexts[0].consumer_detaches.is_empty());
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).unwrap();
+    assert!(
+        json["contexts"][0].get("consumer_detaches").is_none(),
+        "{json}"
+    );
+
+    // A first deploy has no consumer to detach.
+    let plan = plan_of(&order, &declared, &DeployLock::default());
+    assert!(plan.contexts[0].consumer_detaches.is_empty());
+}
+
+// #3898 (4a): the cut-over's refusal. A publisher must not be
+// deployed on its own while a subscriber has no recorded consumer for the queue it sends to.
+fn queue_publisher(sends: &[(&str, &str)]) -> Resources {
+    Resources {
+        event_sends: sends
+            .iter()
+            .map(|(subscriber, queue)| crate::deploy::declared::EventSend {
+                subscriber: subscriber.to_string(),
+                queue: queue.to_string(),
+                guard: None,
+            })
+            .collect(),
+        ..Resources::default()
+    }
+}
+
+fn consumed(queues: &[&str]) -> BTreeSet<String> {
+    queues.iter().map(|q| q.to_string()).collect()
+}
+
+// #3898 slice 5c: an agent move's receiving Worker publishes the moved agent's events, so it is a
+// publisher like any other: deployed alone, it is refused while a subscriber has no recorded consumer
+// for the queue it sends to. A moved agent's outbox rows travel with its namespace and are delivered by
+// the receiver, so the receiver must hold the producer bindings; they come from its own build, and
+// this gate is what stops it going live before the queues have consumers.
+#[test]
+fn a_move_receiver_that_publishes_is_held_to_the_event_queue_gate() {
+    let resources = BTreeMap::from([
+        (
+            "receiver".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let unready = gates::unready_event_subscribers(
+        "receiver",
+        &["receiver".to_string()],
+        &resources,
+        &DeployLock::default(),
+        "default",
+    );
+    assert_eq!(unready, vec!["ledger".to_string()]);
+}
+
+#[test]
+fn a_queue_publisher_alone_is_refused_while_a_subscriber_has_no_consumer() {
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let unready = gates::unready_event_subscribers(
+        "shop",
+        &["shop".to_string()],
+        &resources,
+        &DeployLock::default(),
+        "default",
+    );
+    assert_eq!(unready, ["ledger"]);
+    let text = event_subscribers_not_ready_refusal("default", "shop", &unready);
+    assert!(text.contains("`shop` sends its events to the queues of `ledger`"));
+    assert!(text.contains("24 hours on Workers Free") && text.contains("`--force`"));
+}
+
+#[test]
+fn a_recorded_consumer_and_a_whole_deploy_are_not_refused() {
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let mut lock = DeployLock::default();
+    lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a"]));
+    let only_shop = ["shop".to_string()];
+    assert!(
+        gates::unready_event_subscribers("shop", &only_shop, &resources, &lock, "default")
+            .is_empty()
+    );
+    // Another environment has no record.
+    assert_eq!(
+        gates::unready_event_subscribers("shop", &only_shop, &resources, &lock, "staging"),
+        ["ledger"]
+    );
+    // The subscriber in the same run is not "outside" it.
+    let both = ["shop".to_string(), "ledger".to_string()];
+    assert!(
+        gates::unready_event_subscribers(
+            "shop",
+            &both,
+            &resources,
+            &DeployLock::default(),
+            "default"
+        )
+        .is_empty()
+    );
+}
+
+/// A Worker that already consumes one subscribing service's queue and gains a second is not ready
+/// for the second until it is pushed: the record is per queue, not per Worker.
+#[test]
+fn a_subscriber_that_gains_a_second_service_is_unready_for_its_queue() {
+    let resources = BTreeMap::from([(
+        "shop".to_string(),
+        queue_publisher(&[("ledger", "bynk-ev-a"), ("ledger", "bynk-ev-b")]),
+    )]);
+    let mut lock = DeployLock::default();
+    lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a"]));
+    assert_eq!(
+        gates::unready_event_subscribers(
+            "shop",
+            &["shop".to_string()],
+            &resources,
+            &lock,
+            "default"
+        ),
+        ["ledger"]
+    );
+    lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a", "bynk-ev-b"]));
+    assert!(
+        gates::unready_event_subscribers(
+            "shop",
+            &["shop".to_string()],
+            &resources,
+            &lock,
+            "default"
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn the_event_consumer_record_follows_the_last_push() {
+    let mut lock = DeployLock::default();
+    assert!(!lock.consumes_event_queue("default", "ledger", "bynk-ev-a"));
+    lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a"]));
+    assert!(lock.consumes_event_queue("default", "ledger", "bynk-ev-a"));
+    lock.record_event_consumer("default", "ledger", consumed(&[]));
+    assert!(!lock.consumes_event_queue("default", "ledger", "bynk-ev-a"));
+}
+
+/// The ledger learns what a push consumed from the Worker's read declarations, as `run` records it.
+#[test]
+fn a_push_records_the_event_queues_the_worker_consumed() {
+    let mut lock = DeployLock::default();
+    let pushed = Resources {
+        consumed_event_queues: consumed(&["bynk-ev-a"]),
+        ..Resources::default()
+    };
+    run::record_pushed_tombstones(&mut lock, "default", "ledger", &pushed);
+    assert!(lock.consumes_event_queue("default", "ledger", "bynk-ev-a"));
+    run::record_pushed_tombstones(&mut lock, "default", "ledger", &Resources::default());
+    assert!(!lock.consumes_event_queue("default", "ledger", "bynk-ev-a"));
+}
+
+/// `context_gate` itself: refuses with its code and the unready subscribers, and under `--force`
+/// goes on (to the next check, which fails here only because the test has no build on disk).
+#[test]
+fn the_context_gate_refuses_an_unready_queue_publisher_and_force_passes_it_on() {
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            queue_publisher(&[("ledger", "bynk-ev-a")]),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let (graph, lock) = (BTreeMap::new(), DeployLock::default());
+    let root = std::env::temp_dir().join("bynk-event-gate-nowhere");
+    let groups = GroupNames::of(&root);
+    let selected = ["shop".to_string()];
+    let run_gate = |force: bool| {
+        let opts = DeployOptions {
+            environment: "default".to_string(),
+            context: Some("shop".to_string()),
+            force,
+            ..DeployOptions::default()
+        };
+        gates::context_gate(
+            &gates::ContextGate {
+                opts: &opts,
+                project_root: &root,
+                build_dir: &root,
+                workers_dir: &root,
+                graph: &graph,
+                groups: &groups,
+                lock: &lock,
+                resources: &resources,
+                runner: "npx",
+            },
+            &selected,
+        )
+    };
+    let refused = run_gate(false).expect_err("an unready subscriber refuses");
+    assert_eq!(refused.refusals[0].code, code::EVENT_SUBSCRIBER_NOT_READY);
+    assert_eq!(
+        refused.refusals[0].subject["subscribers"],
+        serde_json::json!(["ledger"])
+    );
+    // The message names the exact command that makes each subscriber ready.
+    let text = super::messages::event_subscribers_not_ready_refusal(
+        "default",
+        "shop",
+        &["ledger".to_string()],
+    );
+    assert!(text.contains("`bynk deploy --context ledger`"), "{text}");
+    // `--force` is not this refusal: the gate goes on to its next checks.
+    if let Err(forced) = run_gate(true) {
+        assert_ne!(forced.refusals[0].code, code::EVENT_SUBSCRIBER_NOT_READY);
+    }
+}
+
+// #3898 (D6, slice 6): the routing table is fixed at the publisher's build, so a `--context`
+// deploy of a subscriber whose pattern changed warns, naming the publishers to deploy again.
+fn guarded_publisher(queue: &str, guard: Option<&str>) -> Resources {
+    Resources {
+        event_sends: vec![crate::deploy::declared::EventSend {
+            subscriber: "ledger".to_string(),
+            queue: queue.to_string(),
+            guard: guard.map(str::to_string),
+        }],
+        ..Resources::default()
+    }
+}
+
+#[test]
+fn a_subscriber_whose_pattern_changed_warns_for_the_publisher_built_with_the_old_one() {
+    let old = r#"{"when":[["rush","bool",true]]}"#;
+    let new = r#"{"when":[["rush","bool",false]]}"#;
+    let mut lock = DeployLock::default();
+    lock.record_event_routes(
+        "default",
+        "shop",
+        BTreeMap::from([("bynk-ev-a".to_string(), Some(old.to_string()))]),
+    );
+    let ledger = ["ledger".to_string()];
+    let stale = |guard: Option<&str>| {
+        let resources = BTreeMap::from([
+            ("shop".to_string(), guarded_publisher("bynk-ev-a", guard)),
+            ("ledger".to_string(), Resources::default()),
+        ]);
+        gates::stale_event_guards(&ledger, &resources, &lock, "default")
+    };
+    // The source now compiles to another guard than the publisher carries: it is named.
+    assert_eq!(
+        stale(Some(new)),
+        [("shop".to_string(), "ledger".to_string())]
+    );
+    // The pattern was dropped: the publisher still filters, so that is stale too.
+    assert_eq!(stale(None).len(), 1);
+    // The same guard is not stale, and neither is a publisher that deploys in this run.
+    assert!(stale(Some(old)).is_empty());
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            guarded_publisher("bynk-ev-a", Some(new)),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let both = ["shop".to_string(), "ledger".to_string()];
+    assert!(gates::stale_event_guards(&both, &resources, &lock, "default").is_empty());
+    // Another environment, or a publisher never pushed with the route, has nothing to compare.
+    assert!(gates::stale_event_guards(&ledger, &resources, &lock, "staging").is_empty());
+    assert!(
+        gates::stale_event_guards(&ledger, &resources, &DeployLock::default(), "default")
+            .is_empty()
+    );
+
+    let text = event_guard_stale_warning("default", &stale(Some(new)));
+    assert!(
+        text.starts_with("bynk: warning: `ledger` declares an event pattern or `via schema` guard")
+    );
+    assert!(text.contains("`shop` was compiled with"), "{text}");
+    assert!(text.contains("`bynk deploy --context shop`"), "{text}");
+}
+
+/// The gate itself goes on past the warning: it is not a refusal.
+#[test]
+fn the_context_gate_warns_but_does_not_refuse_a_changed_subscriber_pattern() {
+    let mut lock = DeployLock::default();
+    lock.record_event_routes(
+        "default",
+        "shop",
+        BTreeMap::from([("bynk-ev-a".to_string(), None)]),
+    );
+    lock.record_event_consumer("default", "ledger", consumed(&["bynk-ev-a"]));
+    let resources = BTreeMap::from([
+        (
+            "shop".to_string(),
+            guarded_publisher("bynk-ev-a", Some(r#"{"schema":[2,2]}"#)),
+        ),
+        ("ledger".to_string(), Resources::default()),
+    ]);
+    let graph = BTreeMap::new();
+    let root = std::env::temp_dir().join("bynk-event-guard-gate-nowhere");
+    let groups = GroupNames::of(&root);
+    let opts = DeployOptions {
+        environment: "default".to_string(),
+        context: Some("ledger".to_string()),
+        ..DeployOptions::default()
+    };
+    // The inputs are stale: the publisher was built with no guard and the source now has one.
+    assert_eq!(
+        gates::stale_event_guards(&["ledger".to_string()], &resources, &lock, "default"),
+        [("shop".to_string(), "ledger".to_string())]
+    );
+    // No build is on disk, so the gate stops at the manifest read after its event checks (the
+    // warning is printed before it): never at the event refusal.
+    if let Err(stop) = gates::context_gate(
+        &gates::ContextGate {
+            opts: &opts,
+            project_root: &root,
+            build_dir: &root,
+            workers_dir: &root,
+            graph: &graph,
+            groups: &groups,
+            lock: &lock,
+            resources: &resources,
+            runner: "npx",
+        },
+        &["ledger".to_string()],
+    ) {
+        assert_ne!(stop.refusals[0].code, code::EVENT_SUBSCRIBER_NOT_READY);
+    }
+}
+
+/// #4700: the plan says an edge key is `set` only where the run certainly puts it. Where both
+/// Workers are deployed and the ledger agrees on their pair, `deploy` keeps what they hold, so the
+/// line is conditional; a ledger whose record names another Worker (a move) makes it a set.
+#[test]
+fn an_edge_key_line_is_a_set_only_where_the_run_puts_it() {
+    let order = names(&["payment", "orders"]);
+    let declared = project(vec![
+        ("orders", Resources::default().binds(&["payment"])),
+        ("payment", Resources::default()),
+    ]);
+    let line = |lock: &DeployLock| {
+        let plan = plan_of(&order, &declared, lock);
+        let json: serde_json::Value =
+            serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).unwrap();
+        let on = |i: usize| {
+            json["contexts"][i]["secrets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| {
+                    (
+                        s["name"].as_str().unwrap().to_string(),
+                        s["action"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        (on(0), on(1))
+    };
+    // A first deploy mints it.
+    let (payment, orders) = line(&DeployLock::default());
+    assert_eq!(
+        payment,
+        [("BYNK_CALL_FROM_ORDERS".to_string(), "set".to_string())]
+    );
+    assert_eq!(
+        orders,
+        [("BYNK_CALL_TO_PAYMENT".to_string(), "set".to_string())]
+    );
+    // Both deployed: kept unless absent.
+    let mut lock = lock_with_deployed(&["orders", "payment"]);
+    let (payment, orders) = line(&lock);
+    assert_eq!(payment[0].1, "set if absent or re-keyed");
+    assert_eq!(orders[0].1, "set if absent or re-keyed");
+    // The caller's key was last set against another Worker: the run re-keys the edge.
+    lock.environments
+        .get_mut("default")
+        .unwrap()
+        .edge_keyed
+        .entry("orders".into())
+        .or_default()
+        .insert("BYNK_CALL_TO_PAYMENT".into(), "core".into());
+    let (payment, orders) = line(&lock);
+    assert_eq!(payment[0].1, "set");
+    assert_eq!(orders[0].1, "set");
+}
+
+/// #4700: a `--context` run that cannot re-key an edge the ledger says moved says so in the plan.
+#[test]
+fn a_run_that_cannot_rekey_a_moved_edge_warns_in_the_plan() {
+    let declared = project(vec![
+        ("orders", Resources::default().binds(&["payment"])),
+        ("payment", Resources::default()),
+    ]);
+    let mut lock = lock_with_deployed(&["orders", "payment"]);
+    lock.environments
+        .get_mut("default")
+        .unwrap()
+        .edge_keyed
+        .entry("orders".into())
+        .or_default()
+        .insert("BYNK_CALL_TO_PAYMENT".into(), "core".into());
+    let one = names(&["orders"]);
+    let plan = plan_of(&one, &declared, &lock);
+    let notes = plan.account_notes();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("`orders` → `payment`") && notes[0].contains("bynk deploy"),
+        "{notes:?}"
+    );
+    // The line says what the run does: it cannot re-key, so it does not promise a set.
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).unwrap();
+    assert_eq!(
+        json["contexts"][0]["secrets"][0]["action"],
+        "set if absent or re-keyed"
+    );
+    // The whole project re-keys it, so there is nothing to warn of.
+    let both = names(&["payment", "orders"]);
+    assert!(plan_of(&both, &declared, &lock).account_notes().is_empty());
+}
+
+// #3898 (4b): the retired events fan-out class stored nothing, so retiring it is planned in its own
+// words and asks for no confirmation, while another class's deletion still does.
+#[test]
+fn retiring_the_stateless_fan_out_needs_no_confirmation() {
+    let order = names(&["shop"]);
+    let declared = Resources {
+        deleted_durable_objects: vec!["__EventsFanout".to_string(), "Wishlist".to_string()],
+        ..Resources::default()
+    };
+    let resources = project(vec![("shop", declared)]);
+    let lock = DeployLock::default();
+    let plan = plan_of(&order, &resources, &lock);
+    let text = plan_report(&plan, DeployFormat::Short);
+    assert!(
+        text.contains("retire durable object shop.__EventsFanout")
+            && text.contains("it stores nothing, so no data is deleted"),
+        "{text}"
+    );
+    assert!(
+        text.contains("delete durable object shop.Wishlist (all stored data; irreversible)"),
+        "{text}"
+    );
+    // The fan-out is never asked about, and the real deletion still is.
+    assert!(!confirm_deletions(&plan, &[], &lock));
+    assert!(confirm_deletions(&plan, &names(&["shop.Wishlist"]), &lock));
+    let only_fanout = project(vec![(
+        "shop",
+        Resources {
+            deleted_durable_objects: vec!["__EventsFanout".to_string()],
+            ..Resources::default()
+        },
+    )]);
+    assert!(confirm_deletions(
+        &plan_of(&order, &only_fanout, &lock),
+        &[],
+        &lock
+    ));
+}
+
+/// #4751: a recorded event queue is asked of the account, so with no credentials the plan says its
+/// `reuse` lines are the ledger's word, not a check, naming `reuse` as well as `create`; with the
+/// account read, a queue it lacks is `create` and no unchecked note is printed.
+#[test]
+fn a_recorded_event_queue_is_checked_against_the_account_or_noted_unchecked() {
+    let queue = "bynk-ev-shop-onplaced-0123abcd";
+    let resources = project(vec![("shop", Resources::default().event_queues(&[queue]))]);
+    let mut lock = DeployLock::default();
+    lock.record::<crate::deploy::kind::EventQueue>("default", "shop", queue, queue.to_string());
+    let order = vec!["shop".to_string()];
+    let plan = || {
+        derive_plan(
+            &order,
+            &resources,
+            &lock,
+            &SecretSource::default(),
+            false,
+            "default",
+        )
+    };
+    let reuse = |plan: &Plan<'_>| plan.contexts[0].event_queues[0].action;
+    assert_eq!(reuse(&plan()), "reuse", "the ledger records it");
+
+    let why = crate::cloudflare::CloudflareError::from("no credentials".to_string());
+    let unchecked = plan().checked_against_listings(Err(&why));
+    assert_eq!(
+        reuse(&unchecked),
+        "reuse",
+        "unchecked, the ledger's word stands"
+    );
+    assert!(
+        unchecked
+            .account_notes()
+            .iter()
+            .any(|n| n.contains("`create` and `reuse` lines") && n.contains("no credentials")),
+        "{:?}",
+        unchecked.account_notes()
+    );
+
+    let lacking = Account {
+        names: Vec::new(),
+        asked: Default::default(),
+        failing: Vec::new(),
+    };
+    let checked = plan().checked_against_listings(Ok(&lacking));
+    assert_eq!(reuse(&checked), "create", "the account lacks it");
+    assert!(
+        !checked
+            .account_notes()
+            .iter()
+            .any(|n| n.contains("not checked")),
+        "{:?}",
+        checked.account_notes()
+    );
+}
+
+/// #3790: the plan reports the sample rate an environment's Workers record requests at, and says
+/// nothing (text or JSON) for one that records none.
+#[test]
+fn the_plan_reports_the_trace_sample_rate_only_when_there_is_one() {
+    let order = names(&["shop"]);
+    let declared = project(vec![("shop", Resources::default())]);
+    let plan = |ppm: Option<u32>| {
+        plan_of(&order, &declared, &DeployLock::default()).with_trace_sample(ppm)
+    };
+    let short = plan_report(&plan(Some(10_000)), DeployFormat::Short);
+    assert!(
+        short.contains("request traces sampled at 1% of requests (`trace_sample`); read them with `bynk tail --format json`"),
+        "{short}"
+    );
+    let json = plan_report(&plan(Some(10_000)), DeployFormat::Json);
+    assert!(json.contains("\"trace_sample\": 0.01"), "{json}");
+    assert!(
+        plan_report(&plan(Some(500)), DeployFormat::Short).contains("sampled at 0.05% of"),
+        "a fraction of a percent keeps its digits"
+    );
+    for format in [DeployFormat::Short, DeployFormat::Json] {
+        let off = plan_report(&plan(None), format);
+        assert!(
+            !off.contains("trace_sample") && !off.contains("request traces"),
+            "{off}"
+        );
+    }
+}
+
+/// #3786: an event queue the Worker consumes is listed under the name the push gives it, which
+/// keeps its hash and cuts a long slug to fit, the same name the Worker's `event_queues` entry
+/// carries, not `<default name>-<environment>`.
+#[test]
+fn a_consumed_event_queue_is_listed_under_its_environment_qualified_name() {
+    let long = format!("bynk-ev-{}-0a1b2c3d", "shop-orders-".repeat(5));
+    let declared = BTreeMap::from([(
+        "shop".to_string(),
+        Resources {
+            consumed_event_queues: consumed(&[&long]),
+            ..Resources::default()
+        },
+    )]);
+    let order = vec!["shop".to_string()];
+    let plan = derive_plan(
+        &order,
+        &declared,
+        &DeployLock::default(),
+        &SecretSource::default(),
+        false,
+        "staging",
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&plan_report(&plan, DeployFormat::Json)).expect("a JSON plan");
+    let listed = &json["contexts"][0]["triggers"]["queue_consumers"][0];
+    let pushed = bynk_project::environment::qualify_event_queue("staging", &long)
+        .expect("the name fits in `staging`");
+    assert_eq!(listed, &serde_json::Value::from(pushed.clone()));
+    assert!(
+        pushed.len() <= 63 && pushed.ends_with("-staging"),
+        "{pushed}"
+    );
+    assert_ne!(pushed, format!("{long}-staging"), "the slug was cut");
+}
+
+/// #3786: a group of one context still says which context its Worker holds.
+#[test]
+fn a_group_of_one_context_still_lists_its_context() {
+    let declared = BTreeMap::from([(
+        "payments".to_string(),
+        Resources {
+            members: vec!["shop.payment".to_string()],
+            ..Resources::default()
+        },
+    )]);
+    let order = vec!["payments".to_string()];
+    let plan = derive_plan(
+        &order,
+        &declared,
+        &DeployLock::default(),
+        &SecretSource::default(),
+        false,
+        "default",
+    );
+    let text = plan_report(&plan, DeployFormat::Short);
+    assert!(
+        text.contains("contexts shop.payment (payments)\n"),
+        "{text}"
+    );
 }

@@ -1,0 +1,2 @@
+# exact
+bynk.template.secret_placeholder	src/t/page.bynk:9:12

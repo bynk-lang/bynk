@@ -155,6 +155,16 @@
         ]
       },
       {
+        "label": "HTML",
+        "collapsed": true,
+        "items": [
+          {
+            "label": "Understand HTML safety",
+            "link": "/book/concepts/html/understand-html-safety/"
+          }
+        ]
+      },
+      {
         "label": "Localisation",
         "collapsed": true,
         "items": [
@@ -286,6 +296,14 @@
           {
             "label": "Recursive generic types",
             "link": "/book/guides/type-system/recursive-generic-types/"
+          },
+          {
+            "label": "Rename a field safely",
+            "link": "/book/guides/type-system/rename-a-field-safely/"
+          },
+          {
+            "label": "Decode a third-party webhook into typed values",
+            "link": "/book/guides/type-system/decode-a-third-party-webhook/"
           }
         ]
       },
@@ -340,12 +358,20 @@
             "link": "/book/guides/entry-points/stream-a-large-upload/"
           },
           {
+            "label": "Serve files whose keys contain /",
+            "link": "/book/guides/entry-points/serve-files-by-path/"
+          },
+          {
             "label": "Call your API from a front end",
             "link": "/book/guides/entry-points/call-from-a-front-end/"
           },
           {
             "label": "Branch on the caller's country",
             "link": "/book/guides/entry-points/branch-on-the-callers-country/"
+          },
+          {
+            "label": "Map a domain error to a status once",
+            "link": "/book/guides/entry-points/map-a-domain-error-to-a-status/"
           },
           {
             "label": "Serve a page from an HTML file",
@@ -386,6 +412,10 @@
             "link": "/book/guides/actors/authenticate-with-a-signed-cookie/"
           },
           {
+            "label": "Issue API keys to your customers",
+            "link": "/book/guides/actors/issue-api-keys-to-your-customers/"
+          },
+          {
             "label": "Verify an inbound webhook",
             "link": "/book/guides/actors/verify-webhooks/"
           },
@@ -404,6 +434,10 @@
           {
             "label": "Sign and verify data",
             "link": "/book/guides/effects-and-capabilities/sign-and-verify-data/"
+          },
+          {
+            "label": "Store a password",
+            "link": "/book/guides/effects-and-capabilities/store-a-password/"
           }
         ]
       },
@@ -414,6 +448,10 @@
           {
             "label": "Use more than one KV namespace",
             "link": "/book/guides/effects-and-capabilities/use-several-kv-namespaces/"
+          },
+          {
+            "label": "Write a library that uses a capability",
+            "link": "/book/guides/effects-and-capabilities/write-a-library-that-uses-a-capability/"
           },
           {
             "label": "Store files in R2",
@@ -534,6 +572,10 @@
           {
             "label": "Model an agent as a state machine",
             "link": "/book/guides/agents-and-state/state-machine/"
+          },
+          {
+            "label": "Delete a user's data",
+            "link": "/book/guides/agents-and-state/delete-a-users-data/"
           }
         ]
       },
@@ -622,12 +664,24 @@
             "link": "/book/guides/projects-build-and-deployment/deploy-from-ci/"
           },
           {
+            "label": "Keep a project's data in one jurisdiction",
+            "link": "/book/guides/projects-build-and-deployment/keep-data-in-a-jurisdiction/"
+          },
+          {
             "label": "Roll back a deployment",
             "link": "/book/guides/projects-build-and-deployment/roll-back-a-deployment/"
           },
           {
             "label": "Contract skew across independently deployed contexts",
             "link": "/book/guides/projects-build-and-deployment/contract-skew/"
+          },
+          {
+            "label": "Follow a request across contexts",
+            "link": "/book/guides/projects-build-and-deployment/follow-a-request-across-contexts/"
+          },
+          {
+            "label": "Redrive a dead-lettered event",
+            "link": "/book/guides/events/redrive-a-dead-lettered-event/"
           },
           {
             "label": "Target Cloudflare Workers",

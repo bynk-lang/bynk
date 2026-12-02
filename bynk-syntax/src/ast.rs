@@ -139,9 +139,16 @@ impl Trivia {
 #[derive(Debug, Clone)]
 pub struct Commons {
     pub name: QualifiedName,
+    /// #3984: `commons x.y for tests`: a commons only suites and other test-only commons may
+    /// `uses`, left out of every deployable.
+    pub test_only: bool,
     pub items: Vec<CommonsItem>,
     /// `uses` clauses declared in this file.
     pub uses: Vec<UsesDecl>,
+    /// `consumes` clauses of this file: braced and type-only (#4044). The
+    /// toolchain also adds one that reaches the `bynk` adapter's transparent
+    /// types (#4181, `ParsedFile::add_implicit_consumes` in `bynk-project`).
+    pub consumes: Vec<ConsumesDecl>,
     /// Optional documentation block attached to the commons declaration.
     pub documentation: Option<Doc>,
     /// Surface form of the file: brace-delimited body or headerless fragment.
@@ -156,6 +163,38 @@ pub struct Commons {
     pub trailing_comments: Vec<Comment>,
 }
 
+impl Commons {
+    /// A commons as the parser reads it: the brace or fragment form, and no
+    /// trivia of its own. (The toolchain adds an implicit type-only `consumes`
+    /// after parsing, #4181.)
+    pub fn parsed(
+        name: QualifiedName,
+        items: Vec<CommonsItem>,
+        (uses, consumes): (Vec<UsesDecl>, Vec<ConsumesDecl>),
+        documentation: Option<Doc>,
+        brace: bool,
+        span: Span,
+        trailing_comments: Vec<Comment>,
+    ) -> Commons {
+        Commons {
+            name,
+            test_only: false,
+            items,
+            uses,
+            consumes,
+            documentation,
+            form: if brace {
+                CommonsForm::Brace
+            } else {
+                CommonsForm::Fragment
+            },
+            span,
+            trivia: Trivia::default(),
+            trailing_comments,
+        }
+    }
+}
+
 /// The two surface forms in which a commons body may be parsed (v0.3 §3.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommonsForm {
@@ -165,10 +204,35 @@ pub enum CommonsForm {
     Fragment,
 }
 
+/// #4045: one qualified name a unit reads through a `uses` clause.
+#[derive(Debug, Clone)]
+pub struct QualifiedRef {
+    /// The qualifier and the name as written, `Y.Status` or `lib.y.Status`.
+    pub text: String,
+    /// The name's own part, `Status`.
+    pub name: String,
+    /// Where it is first written.
+    pub span: Span,
+}
+
 /// A `uses other.commons` declaration (v0.3 §3.3).
 #[derive(Debug, Clone)]
 pub struct UsesDecl {
     pub target: QualifiedName,
+    /// #4045: `uses lib.y as Y` — the commons' public names are reached
+    /// qualified, `Y.Status`, and not bare. Mutually exclusive with `selected`.
+    pub alias: Option<Ident>,
+    /// #4045: `uses lib.y { Status as YStatus, describe }` — only the listed
+    /// names are in scope, each optionally under another name. A commons
+    /// exports types, functions and constants, so an item may name any of them;
+    /// renaming a type leaves its variants' names as they are. `None` for the
+    /// whole-commons forms; `Some` (possibly empty) for the braced form.
+    pub selected: Option<Vec<ConsumesItem>>,
+    /// #4045: the names the unit reads through this clause qualified (`Y.Status`
+    /// by alias `Y`, or `lib.y.Status`), sorted, each spelling once at its first
+    /// use. Set by the parser at the end of the unit, so the compiler knows which
+    /// of the commons' names to bring in under their qualified spelling.
+    pub qualified_refs: Vec<QualifiedRef>,
     pub span: Span,
     pub trivia: Trivia,
     /// A blank line separated this header line's leading comment from the
@@ -463,6 +527,10 @@ pub struct SuiteDecl {
     /// #3066: suite-local `const` declarations — static values private to this
     /// suite, with the same initialiser rules as a unit's constants.
     pub consts: Vec<ConstDecl>,
+    /// #3959: suite-local capability instances, `capability Archive = Kv`: in a
+    /// commons suite, a fresh double of a kind its commons selects, with no
+    /// binding and no deploy effect (capability-parameters track §9).
+    pub capabilities: Vec<CapabilityDecl>,
     /// v0.118: the suite-level tier default (`suite … as integration`). `None`
     /// means the `unit` default; a `case`'s own tier overrides it. A `property`
     /// ignores a suite tier (tiers are a `case`-only affordance).
@@ -508,6 +576,10 @@ pub struct StubClause {
     pub capability: Ident,
     /// The overridden method.
     pub method: Ident,
+    /// #3945: the explicit type arguments of a generic operation
+    /// (`stub Idempotency.dedup[Outcome](_) …`): the stub answers a call whose
+    /// own type arguments these are. Empty for an operation without any.
+    pub type_args: Vec<TypeRef>,
     /// One argument pattern per parameter (`_` or a value the arg must equal).
     pub args: Vec<ArgPattern>,
     /// The provision: a value, a fault, a per-call sequence, or none at all.
@@ -666,6 +738,22 @@ pub struct CapRef {
     pub context: Option<QualifiedName>,
     /// The capability's simple name (also the local deps key).
     pub name: Ident,
+    /// #3959: a commons function's capability parameter, `given Store: Kv`,
+    /// carries its bound kind here; `name` is then the parameter. `None` for
+    /// every plain capability reference.
+    pub bound: Option<Ident>,
+    pub span: Span,
+}
+
+/// #3959: one binding of a capability parameter at a call, `Store = Sessions`,
+/// written after the ordinary arguments behind `given`
+/// (`cached(id, load, given Store = Sessions)`).
+#[derive(Debug, Clone)]
+pub struct CapBinding {
+    /// The callee's capability parameter.
+    pub param: Ident,
+    /// The caller's capability bound to it.
+    pub value: CapRef,
     pub span: Span,
 }
 
@@ -692,6 +780,11 @@ impl CapRef {
     /// a dotted string, if any.
     pub fn prefix(&self) -> Option<String> {
         self.context.as_ref().map(|q| q.joined())
+    }
+
+    /// #3959: whether this is a capability parameter (`Store: Kv`).
+    pub fn is_parameter(&self) -> bool {
+        self.bound.is_some()
     }
 }
 
@@ -978,6 +1071,13 @@ pub struct EmbedDecl {
     pub name: Ident,
     pub path: String,
     pub path_span: Span,
+    /// Typed HTML (#3927, slice 1): `Some` when this is a `template`
+    /// declaration, an embed whose text is parsed as HTML and whose
+    /// `\(name)` placeholders are checked against `fields`. A template shares
+    /// every rule of an embed's path, file and size, and the reading of its
+    /// text; it differs in its value (`Html`, or a `Template[F]` filled with
+    /// `.fill(fields)`) and its emission (a function, not a `string`).
+    pub template: Option<TemplateHead>,
     pub documentation: Option<Doc>,
     /// #2618: the span of a leading `private` modifier, when the declaration
     /// is unit-private: visible across its own unit's files (and to that
@@ -985,6 +1085,32 @@ pub struct EmbedDecl {
     pub private: Option<Span>,
     pub span: Span,
     pub trivia: Trivia,
+}
+
+/// The head of a `template` declaration (#3927, slice 1): the span of its
+/// contextual `template` keyword, and its fields type, `None` for a template
+/// with no fields (`template footer = "embeds/footer.html"`), whose value is
+/// `Html`.
+#[derive(Debug, Clone)]
+pub struct TemplateHead {
+    pub keyword: Span,
+    pub fields: Option<TypeRef>,
+}
+
+impl EmbedDecl {
+    /// Whether this is a `template` declaration.
+    pub fn is_template(&self) -> bool {
+        self.template.is_some()
+    }
+
+    /// The declaration's keyword, as a diagnostic names it: `embed` or `template`.
+    pub fn keyword(&self) -> &'static str {
+        if self.is_template() {
+            "template"
+        } else {
+            "embed"
+        }
+    }
 }
 
 /// `fixture name = "path"` (#2841): a project file's text as a `String`
@@ -1195,11 +1321,20 @@ pub struct ServiceDecl {
     /// response bodies, byte-for-byte unchanged; a route's `@json(options:)`
     /// overrides it.
     pub json: Option<JsonPolicy>,
+    /// The optional error-body policy (#3916) — an `errors { format: problem }`
+    /// section in the service body, only meaningful on a `from http` service.
+    /// `None` (or `format: bynk`) keeps Bynk's own error bodies, byte-for-byte
+    /// unchanged; a route's `@errors(format:)` overrides it.
+    pub errors: Option<ErrorsPolicy>,
     /// The optional consumer delivery policy (#3877) — a `delivery { }` section
     /// in the service body, only meaningful on a `from queue` service. `None`
     /// keeps Cloudflare's defaults, except that a missing dead-letter queue is
     /// warned about (`bynk.queue.no_dead_letter`).
     pub delivery: Option<DeliveryPolicy>,
+    /// The optional email fallback (#3885) — a `fallback { forward: "<address>" }` section a
+    /// `from email` service may declare: mail its handler faulted on, or that could not be
+    /// parsed, is forwarded there instead of rejected. Validated by the checker.
+    pub fallback: Option<FallbackPolicy>,
     pub handlers: Vec<Handler>,
     pub documentation: Option<Doc>,
     pub span: Span,
@@ -1223,8 +1358,8 @@ pub struct ServiceDecl {
 #[derive(Debug, Clone)]
 pub struct CorsPolicy {
     /// The `cors { }` fields as written, in source order. Field names are
-    /// validated against the closed set (`origins`/`headers`/`credentials`/
-    /// `maxAge`) by the checker, not the parser.
+    /// validated against the closed set (`origins`/`headers`/`expose`/
+    /// `credentials`/`maxAge`) by the checker, not the parser.
     pub fields: Vec<CorsField>,
     pub span: Span,
     /// #1786: comments before the closing `}`, an orphaned doc block among
@@ -1280,6 +1415,19 @@ impl CorsPolicy {
     /// a `headers:` list; `None` leaves the emitter to apply its smart default.
     pub fn allow_headers(&self) -> Option<Vec<String>> {
         self.field("headers").and_then(Self::str_list_of)
+    }
+
+    /// #3925: the `expose:` header names the author listed, in order (empty when
+    /// the field is absent or malformed; the checker has reported the shape).
+    pub fn expose_headers(&self) -> Vec<String> {
+        self.field("expose")
+            .and_then(Self::str_list_of)
+            .unwrap_or_default()
+    }
+
+    /// #3925: `true` iff `expose` is exactly the wildcard `["*"]`.
+    pub fn is_wildcard_expose(&self) -> bool {
+        self.expose_headers() == ["*"]
     }
 
     /// The `Access-Control-Max-Age` in whole seconds, if a `maxAge:` duration was
@@ -1400,6 +1548,12 @@ impl SecurityPolicy {
         }
     }
 
+    /// #3927 (§12): whether `csp` is the identifier `computed`, the policy the compiler makes from
+    /// the inline code of the service's pages.
+    pub fn csp_computed(&self) -> bool {
+        matches!(self.field("csp").map(|e| &e.kind), Some(ExprKind::Ident(id)) if id.name == "computed")
+    }
+
     /// #3923: the verbatim `csp` policy, if the field is a string literal.
     pub fn csp(&self) -> Option<&str> {
         match &self.field("csp")?.kind {
@@ -1484,6 +1638,18 @@ impl LimitsPolicy {
         }
     }
 
+    /// #3905: a `from websocket` service's `maxFrame`, the largest frame in bytes the Durable Object
+    /// reads or sends; [`DEFAULT_MAX_FRAME`] when the author gave none. A malformed value has been
+    /// reported by the checker and falls back to the default.
+    pub fn max_frame(&self) -> i64 {
+        match self.field("maxFrame").map(|e| &e.kind) {
+            Some(ExprKind::IntLit { value, .. }) if (1..=MAX_FRAME_CEILING).contains(value) => {
+                *value
+            }
+            _ => DEFAULT_MAX_FRAME,
+        }
+    }
+
     /// #3276: the service-wide per-file ceiling of a `@multipart` route, in bytes
     /// (`maxFile:`); `None` leaves a file part bounded by the body cap alone.
     pub fn max_file(&self) -> Option<i64> {
@@ -1502,6 +1668,14 @@ impl LimitsPolicy {
         }
     }
 }
+
+/// #3905: the frame size, in bytes (1 MiB), a `from websocket` service reads and sends when no
+/// `limits { maxFrame }` says otherwise.
+pub const DEFAULT_MAX_FRAME: i64 = 1_048_576;
+
+/// #3905: the largest `maxFrame` a service may declare, in bytes (32 MiB): Cloudflare's own limit on
+/// an inbound message, which it closes with `1009` above it.
+pub const MAX_FRAME_CEILING: i64 = 33_554_432;
 
 /// #3276: the parts a `@multipart` request may carry when no `maxParts` says
 /// otherwise.
@@ -1576,6 +1750,76 @@ impl JsonPolicy {
     }
 }
 
+/// The shape of an error response body (#3916).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ErrorFormat {
+    /// Bynk's own bodies: `{ "error": message }` from a variant and
+    /// `{ "kind": …, "details": … }` from a router rejection.
+    #[default]
+    Bynk,
+    /// RFC 9457 `application/problem+json`.
+    Problem,
+}
+
+impl ErrorFormat {
+    /// Read a bare `bynk` / `problem` identifier, the value of `format:`.
+    pub fn from_expr(e: &Expr) -> Option<ErrorFormat> {
+        match &e.kind {
+            ExprKind::Ident(n) if n.name == "bynk" => Some(ErrorFormat::Bynk),
+            ExprKind::Ident(n) if n.name == "problem" => Some(ErrorFormat::Problem),
+            _ => None,
+        }
+    }
+}
+
+/// An error-body policy on a `from http` service (#3916): the `errors { }`
+/// section in the service body. Parsed leniently as a list of `name: value`
+/// fields (as `json { }`); the closed set is `format`, whose value is the bare
+/// identifier `bynk` or `problem`.
+#[derive(Debug, Clone)]
+pub struct ErrorsPolicy {
+    pub fields: Vec<ErrorsField>,
+    pub span: Span,
+    pub trailing_comments: Vec<Comment>,
+    pub trivia: Trivia,
+}
+
+/// One `name: value` field inside an `errors { }` policy.
+#[derive(Debug, Clone)]
+pub struct ErrorsField {
+    pub name: Ident,
+    pub value: Expr,
+    pub span: Span,
+    pub trivia: Trivia,
+}
+
+impl ErrorsPolicy {
+    pub fn field(&self, name: &str) -> Option<&Expr> {
+        self.fields
+            .iter()
+            .rev()
+            .find(|f| f.name.name == name)
+            .map(|f| &f.value)
+    }
+
+    /// The service-wide `format:`; a malformed value (already reported by the
+    /// checker) reads as the default, `bynk`.
+    pub fn format(&self) -> ErrorFormat {
+        self.field("format")
+            .and_then(ErrorFormat::from_expr)
+            .unwrap_or_default()
+    }
+}
+
+/// The shape a route's error bodies are written in: its own
+/// `@errors(format:)` wins over the service's `errors { format: }`, which wins
+/// over Bynk's own bodies.
+pub fn effective_error_format(service: Option<&ErrorsPolicy>, h: &Handler) -> ErrorFormat {
+    h.error_format()
+        .or_else(|| service.map(ErrorsPolicy::format))
+        .unwrap_or_default()
+}
+
 /// A queue consumer's delivery policy (#3877): the `delivery { }` section in a
 /// `from queue` service body. Parsed leniently as a list of `name: value` fields
 /// (as `limits { }`); the checker validates the closed key set, the value shapes
@@ -1591,6 +1835,38 @@ pub struct DeliveryPolicy {
 /// One `name: value` field inside a `delivery { }` policy.
 #[derive(Debug, Clone)]
 pub struct DeliveryField {
+    pub name: Ident,
+    pub value: Expr,
+    pub span: Span,
+    pub trivia: Trivia,
+}
+
+/// An email service's fallback (#3885): the `fallback { }` section in a `from email` service body.
+/// Fields are parsed as `name: expr` pairs (as `delivery { }`); the checker validates the closed
+/// key set (`forward`), the address and the protocol.
+#[derive(Debug, Clone)]
+pub struct FallbackPolicy {
+    pub fields: Vec<FallbackField>,
+    pub span: Span,
+    pub trailing_comments: Vec<Comment>,
+    pub trivia: Trivia,
+}
+
+impl FallbackPolicy {
+    /// The raw value expression for a field, by name (the last one wins if a field is repeated;
+    /// the checker flags the duplicate).
+    pub fn field(&self, name: &str) -> Option<&Expr> {
+        self.fields
+            .iter()
+            .rev()
+            .find(|f| f.name.name == name)
+            .map(|f| &f.value)
+    }
+}
+
+/// One `name: value` field inside a `fallback { }` policy.
+#[derive(Debug, Clone)]
+pub struct FallbackField {
     pub name: Ident,
     pub value: Expr,
     pub span: Span,
@@ -1721,8 +1997,13 @@ pub enum ServiceProtocol {
     /// domain's catch-all. `email` is a contextual identifier, matched as plain
     /// `Ident` text the way `websocket` is, so no lexer reservation. The
     /// service's handler is `on message(mail: InboundEmail) ->
-    /// Effect[EmailVerdict]`.
-    Email { address: String },
+    /// Effect[EmailVerdict]`. #3889: `address_const` is the constant the header
+    /// named, `from email(Support)`; the resolution pass fills `address` with the
+    /// literal it denotes, so every later reader sees the literal.
+    Email {
+        address: String,
+        address_const: Option<AddressConst>,
+    },
 }
 
 /// An agent declaration (v0.5 §3.6). Agents are state-bearing entities
@@ -1844,6 +2125,9 @@ pub struct StoreField {
     /// before the initialiser); the checker validates names against the closed
     /// registry and gates each to the slice that implements it.
     pub annotations: Vec<Annotation>,
+    /// #3793: `store name: Kind[T] replaces old` — the field was renamed from `old`, so its
+    /// stored value is read under the old name until the next commit writes the new one.
+    pub replaces: Option<Ident>,
     /// The fresh-key initial value (`= expr`), if given — same disposition as a
     /// `state` field's initialiser (ADRs 0003/0004 carry forward).
     pub init: Option<Expr>,
@@ -1880,6 +2164,10 @@ pub struct AnnotationArg {
     /// keeps the reference's span, so a diagnostic points where the author can
     /// act; this names the constant and where it is declared.
     pub from_const: Option<ConstRef>,
+    /// #3942: the constants a list argument's elements named
+    /// (`@allowedRecipients([OpsAddr])`), each with the reference's span, which
+    /// the resolved element keeps. Empty for every other argument.
+    pub element_consts: Vec<ConstRef>,
 }
 
 /// #3445: the constant an annotation argument named before the resolution pass
@@ -1916,6 +2204,31 @@ pub enum ScheduleRefusal {
     Unknown,
     /// A constant that is not declared `String` or `CronSchedule`, or whose
     /// initialiser is not a plain literal; the text names its declared type.
+    Declared(String),
+}
+
+/// #3889: an email service's address written as the name of a constant,
+/// `from email(Support)`. The resolution pass fills the protocol's `address`
+/// with the literal the constant denotes, so every later reader sees the
+/// resolved text; this keeps the reference (its span, for go-to-definition and
+/// rename) and, when the constant was refused, why.
+#[derive(Debug, Clone)]
+pub struct AddressConst {
+    /// The reference as written.
+    pub name: Ident,
+    /// The span of the constant's declaration, when it is in the same file.
+    pub decl_span: Option<Span>,
+    /// Set by the resolution pass when the name does not denote an address.
+    pub refusal: Option<AddressRefusal>,
+}
+
+/// Why an [`AddressConst`] was not resolved.
+#[derive(Debug, Clone)]
+pub enum AddressRefusal {
+    /// No constant of that name is visible in the unit.
+    Unknown,
+    /// A constant that is not declared exactly `String`, or whose initialiser is
+    /// not a plain literal; the text names its declared type.
     Declared(String),
 }
 
@@ -2218,12 +2531,21 @@ impl Handler {
 
     /// #3921: the route's effective request-body cap, in bytes: its `@limit`, else
     /// `service_cap` (the service's `limits { maxBody }`), else
-    /// [`DEFAULT_MAX_BODY`] when it is an HTTP route that takes a `body`. `None`
-    /// only for a route with no body (and for a non-HTTP handler).
+    /// [`DEFAULT_MAX_BODY`] when it is an HTTP route that takes a `body`, or a pass-through
+    /// route (`ANY`, #3752 D15), whose body streams to the upstream under it. `None` only for a
+    /// route with no body (and for a non-HTTP handler).
     pub fn effective_max_body(&self, service_cap: Option<i64>) -> Option<i64> {
         self.limit_max_body().or(service_cap).or_else(|| {
-            (matches!(self.kind, HandlerKind::Http { .. })
-                && self.params.iter().any(|p| p.name.name == "body"))
+            let pass_through = matches!(
+                self.kind,
+                HandlerKind::Http {
+                    method: HttpMethod::Any,
+                    ..
+                }
+            );
+            (pass_through
+                || (matches!(self.kind, HandlerKind::Http { .. })
+                    && self.params.iter().any(|p| p.name.name == "body")))
             .then_some(DEFAULT_MAX_BODY)
         })
     }
@@ -2257,6 +2579,17 @@ impl Handler {
         let ann = self.annotations.iter().find(|a| a.name.name == "json")?;
         ann.args.iter().find_map(|arg| match &arg.label {
             Some(l) if l.name == "options" => JsonOptions::from_expr(&arg.value),
+            _ => None,
+        })
+    }
+
+    /// The handler's own `@errors(format:)`, if it carries a well-formed one
+    /// (#3916). The checker rejects a malformed `@errors`, so a bad value reads
+    /// as no override here.
+    pub fn error_format(&self) -> Option<ErrorFormat> {
+        let ann = self.annotations.iter().find(|a| a.name.name == "errors")?;
+        ann.args.iter().find_map(|arg| match &arg.label {
+            Some(l) if l.name == "format" => ErrorFormat::from_expr(&arg.value),
             _ => None,
         })
     }
@@ -2362,6 +2695,9 @@ pub enum HttpMethod {
     Put,
     Patch,
     Delete,
+    /// #3752 (D7): `on ANY("…")`, a pass-through route that answers every method
+    /// the platform delivers and returns `Effect[PassThrough]`.
+    Any,
 }
 
 impl HttpMethod {
@@ -2372,6 +2708,7 @@ impl HttpMethod {
             HttpMethod::Put => "PUT",
             HttpMethod::Patch => "PATCH",
             HttpMethod::Delete => "DELETE",
+            HttpMethod::Any => "ANY",
         }
     }
 
@@ -2382,6 +2719,7 @@ impl HttpMethod {
             "PUT" => Some(HttpMethod::Put),
             "PATCH" => Some(HttpMethod::Patch),
             "DELETE" => Some(HttpMethod::Delete),
+            "ANY" => Some(HttpMethod::Any),
             _ => None,
         }
     }
@@ -2426,11 +2764,42 @@ pub enum HttpVariantPayload {
     /// `RawStreamed` (200) variant (K-streams, #2623). Its status is sent
     /// before the first chunk, so a fault mid-body aborts the response.
     RawStreamed,
+    /// Carries `(body: Stream[Bytes], contentType: String, range: ContentRange)` — a
+    /// raw body streamed as a `206 Partial Content` answer, with the `Content-Range`
+    /// its `range` states (#4389). `PartialContent`; `GET` routes only.
+    Partial,
     /// Carries `(status: ErrorStatus, body: Bytes, contentType: String)` — an
     /// error status the author chooses, with an author-owned body and no codec
     /// (#2341, L4). The `RawError` variant; `status` is one of the vocabulary's
     /// 4xx/5xx variant names ([`error_status`]), resolved at compile time.
     RawError,
+    /// Carries `(html: Html)` — a page: markup the compiler checked, answered `200` as
+    /// `text/html; charset=utf-8` (#3927, typed HTML slice 4). The content type is fixed, and the
+    /// body can only be an `Html`, so a page is never unescaped text. The `Page` variant.
+    Page,
+    /// Carries `(status: ErrorStatus, html: Html)` — a page answered with an error status, resolved
+    /// at compile time as `RawError`'s is (#3927). The `PageError` variant.
+    PageError,
+}
+
+impl HttpVariantPayload {
+    /// The payload's field names as the runtime union in `bynk-emit/runtime/src/http.ts` names
+    /// them (`Raw(body, ct)`, `BadRequest(m)`, `Found(url)`), in argument order.
+    pub fn field_names(self) -> &'static [&'static str] {
+        match self {
+            Self::None => &[],
+            Self::Value => &["value"],
+            Self::Message => &["message"],
+            Self::Location => &["location"],
+            Self::Streamed => &["stream"],
+            Self::Raw | Self::RawStreamed => &["body", "contentType"],
+            Self::RawTagged => &["body", "contentType", "etag"],
+            Self::Partial => &["body", "contentType", "range"],
+            Self::RawError => &["status", "body", "contentType"],
+            Self::Page => &["html"],
+            Self::PageError => &["status", "html"],
+        }
+    }
 }
 
 /// One variant of the built-in `HttpResult[T]` sum (v0.9 §3.3).
@@ -2440,6 +2809,13 @@ pub struct HttpVariant {
     pub payload: HttpVariantPayload,
     pub status: u16,
 }
+
+/// #4536 (D23 of the pass-through HTTP track): `HttpResult` is extensible. The
+/// RFC 9110 vocabulary below is curated, not complete, and grows in 1.x minor
+/// releases, so a `match` that covers an `HttpResult` needs a wildcard arm, as
+/// for the extensible first-party enums (`FetchError`, `Method`):
+/// `bynk.types.extensible_match_needs_wildcard`.
+pub const HTTP_RESULT_EXTENSIBLE: bool = true;
 
 /// All `HttpResult[T]` variants, in declaration order (ascending status). The
 /// vocabulary tracks the common, modern HTTP status codes (RFC 9110): success
@@ -2509,6 +2885,14 @@ pub const HTTP_VARIANTS: &[HttpVariant] = &[
         payload: HttpVariantPayload::None,
         status: 204,
     },
+    // #4389: a `Stream[Bytes]` body answering a range request, with the
+    // `Content-Range` its `ContentRange` states. A `GET` answer only, and
+    // sent as 206 before the body, like `RawStreamed`.
+    HttpVariant {
+        name: "PartialContent",
+        payload: HttpVariantPayload::Partial,
+        status: 206,
+    },
     // ── 3xx redirection (carry a `Location` URL) ─────────────────────────
     HttpVariant {
         name: "MovedPermanently",
@@ -2524,6 +2908,13 @@ pub const HTTP_VARIANTS: &[HttpVariant] = &[
         name: "SeeOther",
         payload: HttpVariantPayload::Location,
         status: 303,
+    },
+    // #4389: a conditional answer the handler works out itself (an object store's
+    // own `If-None-Match`), bodyless. The router's own `304` is separate.
+    HttpVariant {
+        name: "NotModified",
+        payload: HttpVariantPayload::None,
+        status: 304,
     },
     HttpVariant {
         name: "TemporaryRedirect",
@@ -2587,6 +2978,11 @@ pub const HTTP_VARIANTS: &[HttpVariant] = &[
         status: 411,
     },
     HttpVariant {
+        name: "PreconditionFailed",
+        payload: HttpVariantPayload::Message,
+        status: 412,
+    },
+    HttpVariant {
         name: "PayloadTooLarge",
         payload: HttpVariantPayload::Message,
         status: 413,
@@ -2600,6 +2996,11 @@ pub const HTTP_VARIANTS: &[HttpVariant] = &[
         name: "UnprocessableEntity",
         payload: HttpVariantPayload::Message,
         status: 422,
+    },
+    HttpVariant {
+        name: "PreconditionRequired",
+        payload: HttpVariantPayload::Message,
+        status: 428,
     },
     HttpVariant {
         name: "TooManyRequests",
@@ -2643,6 +3044,18 @@ pub const HTTP_VARIANTS: &[HttpVariant] = &[
     HttpVariant {
         name: "RawError",
         payload: HttpVariantPayload::RawError,
+        status: AUTHOR_CHOSEN_STATUS,
+    },
+    // #3927 (typed HTML, slice 4): a page, `200` as `text/html; charset=utf-8`; and a page with an
+    // error status the author chooses, as `RawError` does. Both take `Html`, never text or bytes.
+    HttpVariant {
+        name: "Page",
+        payload: HttpVariantPayload::Page,
+        status: 200,
+    },
+    HttpVariant {
+        name: "PageError",
+        payload: HttpVariantPayload::PageError,
         status: AUTHOR_CHOSEN_STATUS,
     },
 ];
@@ -2801,6 +3214,9 @@ pub struct TypeDecl {
     pub derives_kw: Option<Span>,
     /// Documentation block attached to this declaration (v0.3).
     pub documentation: Option<Doc>,
+    /// #3975: annotations before the `type` keyword (`@discriminator("type")` on a
+    /// sum). The checker admits only `@discriminator`, and only on a sum.
+    pub annotations: Vec<Annotation>,
     /// #2618: the span of a leading `private` modifier, when the declaration
     /// is unit-private: visible across its own unit's files (and to that
     /// unit's suites), never through `uses`. `None` is the default, public.
@@ -2848,7 +3264,7 @@ impl EventDecl {
     /// emission, `from Events(E)`/`Events.emit[E]`'s "must be an event, not
     /// just any type" gate) track that separately, alongside this.
     ///
-    /// Deliberately lossy: a `TypeDecl` has no `annotations`, so `@schema(N)`
+    /// Deliberately lossy: a `TypeDecl`'s annotations are a sum's `@discriminator`, so `@schema(N)`
     /// does not survive this conversion. Nothing downstream of this
     /// synthesis needs the event's schema version — only the emitter's own
     /// `Events.emit` lowering does, and it reads [`EventDecl::schema_version`]
@@ -2861,6 +3277,7 @@ impl EventDecl {
             type_params: Vec::new(),
             body: TypeBody::Record(self.body.clone()),
             documentation: self.documentation.clone(),
+            annotations: Vec::new(),
             span: self.span,
             trivia: self.trivia.clone(),
             private: None,
@@ -3043,6 +3460,11 @@ pub struct RecordField {
     pub name: Ident,
     pub type_ref: TypeRef,
     pub refinement: Option<Refinement>,
+    /// #3793: `name: T replaces old` — the field was renamed from `old`. A stored or
+    /// locked field is read under the old name too, and a wire field accepts the old key
+    /// on input; the checker records the rename in the schema lock. `None` for a field
+    /// that was never renamed.
+    pub replaces: Option<Ident>,
     /// v0.11: an optional initial-value expression. Only meaningful on agent
     /// `state` fields (the field's fresh-key value); ignored / rejected on
     /// record-type fields by the checker.
@@ -3060,16 +3482,45 @@ impl RecordField {
     /// a query key, a form field), `None` when it reads under its own name. The
     /// checker refuses a `@name` that is not exactly one string literal.
     pub fn wire_name(&self) -> Option<String> {
-        self.annotations
-            .iter()
-            .find(|a| a.name.name == "name")
-            .and_then(|a| match a.args.as_slice() {
-                [arg] => match &arg.value.kind {
-                    ExprKind::StrLit(s) => Some(s.clone()),
-                    _ => None,
-                },
+        annotation_string(&self.annotations, "name")
+    }
+}
+
+/// #3975: the string a `@<name>("…")` annotation among `annotations` carries, `None` when there
+/// is no such annotation or its argument is not one string literal (the checker reports that).
+pub fn annotation_string(annotations: &[Annotation], name: &str) -> Option<String> {
+    annotations
+        .iter()
+        .find(|a| a.name.name == name)
+        .and_then(|a| match a.args.as_slice() {
+            [arg] => match &arg.value.kind {
+                ExprKind::StrLit(s) => Some(s.clone()),
                 _ => None,
-            })
+            },
+            _ => None,
+        })
+}
+
+impl TypeDecl {
+    /// #3975: the sum's `@discriminator("…")`, the JSON key that names the variant; `None`
+    /// when the sum uses the default `kind`.
+    pub fn discriminator(&self) -> Option<String> {
+        annotation_string(&self.annotations, "discriminator")
+    }
+}
+
+impl Variant {
+    /// #3975: the variant's `@name("…")`, the value the discriminator takes on the wire;
+    /// `None` when it is the variant's own name.
+    pub fn wire_name(&self) -> Option<String> {
+        annotation_string(&self.annotations, "name")
+    }
+}
+
+impl VariantField {
+    /// #3975: the payload field's `@name("…")`, its key on the wire.
+    pub fn wire_name(&self) -> Option<String> {
+        annotation_string(&self.annotations, "name")
     }
 }
 
@@ -3103,6 +3554,9 @@ pub struct EmbedsClause {
 /// payload-less variant is a simple tag.
 #[derive(Debug, Clone)]
 pub struct Variant {
+    /// #3975: annotations before the variant (`@name("charge.succeeded") ChargeSucceeded`), in
+    /// the pipe form (after the `|`) and the `enum { }` shorthand. Only `@name` is admitted.
+    pub annotations: Vec<Annotation>,
     pub name: Ident,
     pub payload: Vec<VariantField>,
     pub span: Span,
@@ -3120,6 +3574,8 @@ pub struct Variant {
 /// declarations like record fields, but do not carry refinement in v0.2.
 #[derive(Debug, Clone)]
 pub struct VariantField {
+    /// #3975: annotations before the payload field (`@name("pull_request") pr: PullRequest`).
+    pub annotations: Vec<Annotation>,
     pub name: Ident,
     pub type_ref: TypeRef,
     pub span: Span,
@@ -3970,8 +4426,10 @@ pub enum TypeRef {
     Option(Box<TypeRef>, Span),
     /// `Effect[T]` — the built-in generic Effect type (v0.5).
     Effect(Box<TypeRef>, Span),
-    /// `HttpResult[T]` — the built-in HTTP-result sum (v0.9).
-    HttpResult(Box<TypeRef>, Span),
+    /// `HttpResult[T]` or `HttpResult[T, E]` — the built-in HTTP-result sum (v0.9). The optional
+    /// second argument is the element a `Streaming` body carries (`String` or `SseEvent`, #4394);
+    /// without it a `Streaming` body is the lenient `Stream[String]`-or-`Stream[SseEvent]` it always was.
+    HttpResult(Box<TypeRef>, Option<Box<TypeRef>>, Span),
     /// `QueueResult` — the built-in queue verdict sum (`Ack | Retry`),
     /// non-generic; the required return of a queue handler (v0.44).
     QueueResult(Span),
@@ -4064,7 +4522,7 @@ impl TypeRef {
             TypeRef::Result(_, _, s) => *s,
             TypeRef::Option(_, s) => *s,
             TypeRef::Effect(_, s) => *s,
-            TypeRef::HttpResult(_, s) => *s,
+            TypeRef::HttpResult(_, _, s) => *s,
             TypeRef::QueueResult(s) => *s,
             TypeRef::Asset(s) => *s,
             TypeRef::RequestHeaders(s) => *s,
@@ -4115,7 +4573,7 @@ pub fn stream_path(
             | TypeRef::List(a, _)
             | TypeRef::Set(a, _)
             | TypeRef::Effect(a, _)
-            | TypeRef::HttpResult(a, _)
+            | TypeRef::HttpResult(a, _, _)
             | TypeRef::Query(a, _)
             | TypeRef::Connection(a, _)
             | TypeRef::History(a, _) => walk(a, types, visited),
@@ -4191,8 +4649,20 @@ pub fn type_carries_stream(
     .is_some()
 }
 
+/// Every type name `t` mentions, descending through wrappers and generic arguments.
+pub fn type_ref_heads(t: &TypeRef) -> Vec<String> {
+    let mut out = Vec::new();
+    heads(t, &mut out);
+    out
+}
+
 /// Every type name a type mentions (heads of applications and named types,
 /// descending through wrappers and generic arguments), pushed onto `out`.
+#[cfg(test)]
+pub(crate) fn collect_type_heads(t: &TypeRef, out: &mut Vec<String>) {
+    heads(t, out)
+}
+
 fn heads(t: &TypeRef, out: &mut Vec<String>) {
     match t {
         TypeRef::Named(id) => out.push(id.name.clone()),
@@ -4210,11 +4680,16 @@ fn heads(t: &TypeRef, out: &mut Vec<String>) {
         | TypeRef::List(a, _)
         | TypeRef::Set(a, _)
         | TypeRef::Effect(a, _)
-        | TypeRef::HttpResult(a, _)
         | TypeRef::Query(a, _)
         | TypeRef::Stream(a, _)
         | TypeRef::Connection(a, _)
         | TypeRef::History(a, _) => heads(a, out),
+        TypeRef::HttpResult(a, e, _) => {
+            heads(a, out);
+            if let Some(e) = e {
+                heads(e, out);
+            }
+        }
         TypeRef::Result(a, b, _) | TypeRef::Map(a, b, _) => {
             heads(a, out);
             heads(b, out);
@@ -4362,7 +4837,7 @@ pub fn recursive_generic_path(
             | TypeRef::List(a, _)
             | TypeRef::Set(a, _)
             | TypeRef::Effect(a, _)
-            | TypeRef::HttpResult(a, _)
+            | TypeRef::HttpResult(a, _, _)
             | TypeRef::Query(a, _)
             | TypeRef::Connection(a, _)
             | TypeRef::History(a, _) => walk(a, types, visited),
@@ -4447,7 +4922,7 @@ pub fn polymorphic_recursion_edges(
             | TypeRef::List(a, _)
             | TypeRef::Set(a, _)
             | TypeRef::Effect(a, _)
-            | TypeRef::HttpResult(a, _)
+            | TypeRef::HttpResult(a, _, _)
             | TypeRef::Query(a, _)
             | TypeRef::Stream(a, _)
             | TypeRef::Connection(a, _)
@@ -4607,6 +5082,7 @@ impl ExprKind {
             | ExprKind::DurationLit { .. }
             | ExprKind::StrLit(..)
             | ExprKind::InterpStr(..)
+            | ExprKind::HtmlLit(..)
             | ExprKind::BoolLit(..)
             | ExprKind::Call { .. }
             | ExprKind::Lambda(..)
@@ -4656,6 +5132,7 @@ impl ExprKind {
                 Some(RefinableLiteral::Duration { millis: *millis })
             }
             ExprKind::InterpStr(..)
+            | ExprKind::HtmlLit(..)
             | ExprKind::BoolLit(..)
             | ExprKind::Ident(..)
             | ExprKind::Call { .. }
@@ -4703,6 +5180,7 @@ impl ExprKind {
             ExprKind::DurationLit { .. }
             | ExprKind::StrLit(..)
             | ExprKind::InterpStr(..)
+            | ExprKind::HtmlLit(..)
             | ExprKind::BoolLit(..)
             | ExprKind::Ident(..)
             | ExprKind::Call { .. }
@@ -4756,6 +5234,7 @@ impl ExprKind {
             | ExprKind::DurationLit { .. }
             | ExprKind::StrLit(..)
             | ExprKind::InterpStr(..)
+            | ExprKind::HtmlLit(..)
             | ExprKind::BoolLit(..)
             | ExprKind::Ident(..)
             | ExprKind::Call { .. }
@@ -4882,6 +5361,10 @@ pub enum ExprKind {
     /// holes alternate. A plain `"…"` with no holes stays [`ExprKind::StrLit`],
     /// so existing code and the emitter/formatter fast-path are untouched.
     InterpStr(Vec<InterpPart>),
+    /// A typed-HTML fragment `html"…"` or `html"""…"""` (typed-HTML track, spine #3927).
+    /// Its chunks are the markup, escapes resolved, and each hole is an expression the checker
+    /// types by the context the tokeniser finds it in. Its value is `Html`.
+    HtmlLit(Vec<InterpPart>),
     BoolLit(bool),
     Ident(Ident),
     Call {
@@ -4889,6 +5372,10 @@ pub enum ExprKind {
         /// v0.20a: explicit type arguments (`name[T](…)`); empty when absent.
         type_args: Vec<TypeRef>,
         args: Vec<Expr>,
+        /// #3959: the capability bindings after the arguments
+        /// (`f(x, given Store = Sessions)`); `None` when there are none. Boxed
+        /// to keep [`Expr`] within its size budget: almost no call has any.
+        bindings: Option<Box<[CapBinding]>>,
         /// #3110: the comments between the arguments; `None` when there are none.
         trivia: Option<Box<ListTrivia>>,
     },
@@ -5067,7 +5554,7 @@ pub fn expr_children(e: &Expr) -> Vec<&Expr> {
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::Trace { .. } => {}
-        ExprKind::InterpStr(parts) => {
+        ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) => {
             for p in parts {
                 if let InterpPart::Hole(h) = p {
                     out.push(h.as_ref());
@@ -5191,6 +5678,10 @@ pub fn statement_exprs<'a>(s: &'a Statement, out: &mut Vec<&'a Expr>) {
 pub struct FaultsExpr {
     pub call: Expr,
     pub principal: Option<CallSiteActor>,
+    /// #4035: `expect <call> violates <name>`: the claim names the invariant, transition or
+    /// `@unique` constraint that refused the call's commit (a dotted path: `name`,
+    /// `Agent.name` or `field.index`). `None` is the bare `faults` claim, which any fault meets.
+    pub violates: Option<Vec<Ident>>,
 }
 
 /// An observation of a capability operation's recorded calls (v0.117, testing
@@ -5200,6 +5691,9 @@ pub struct FaultsExpr {
 pub struct ObservationExpr {
     pub cap: Ident,
     pub op: Ident,
+    /// #3945: the explicit type arguments (`Idempotency.dedup[Outcome]`): the
+    /// claim is about the calls made with these. Empty counts every call.
+    pub type_args: Vec<TypeRef>,
     pub matcher: ObservationMatcher,
 }
 
@@ -5358,6 +5852,16 @@ pub enum Pattern {
     /// (including refinement) in each, and every alternative matches the same
     /// value type.
     Or(Vec<Pattern>, Span),
+    /// `p as name` — binds `name` to the whole value `p` matched, at `p`'s
+    /// static type (#3971). Binds tighter than `|`, so `A | B as x` is
+    /// `A | (B as x)`; `(A | B) as x` binds either alternative. It never
+    /// narrows what `inner` matches, so exhaustiveness and reachability
+    /// treat it as `inner`.
+    As {
+        inner: Box<Pattern>,
+        name: Ident,
+        span: Span,
+    },
 }
 
 /// An inclusive integer range, `lo..hi`, `lo..` or `..hi` (patterns track,
@@ -5423,15 +5927,61 @@ pub enum LiteralValue {
     Int(i64),
     Str(String),
     Bool(bool),
+    /// A `Decimal` literal pattern (#3973), kept in its normal form so that `20d`, `20.0d` and
+    /// `20.00d` are equal: a `Decimal` pattern matches by value, as `==` does. The scale the
+    /// author wrote is kept in the pattern's source text, which only the formatter reads.
+    Decimal {
+        coef: String,
+        scale: u32,
+    },
+    /// A `Float` literal as written. The parser admits it so the checker can say why a `Float`
+    /// cannot be matched against a literal (`bynk.types.float_literal_pattern`); it never
+    /// reaches the emitter.
+    Float(String),
 }
 
 impl LiteralValue {
-    /// A human-readable rendering for diagnostics (`31`, `"english"`, `true`).
+    /// The normal form of a `Decimal` literal: an optional `-`, the digits without leading zeros
+    /// and a scale with no trailing zero in the fraction, so equal values are equal here. Zero
+    /// is `0` at scale 0, with no sign.
+    pub fn decimal(negative: bool, digits: &str, scale: u32) -> LiteralValue {
+        let mut coef = digits.trim_start_matches('0').to_string();
+        let mut scale = scale;
+        while scale > 0 && coef.ends_with('0') {
+            coef.pop();
+            scale -= 1;
+        }
+        if coef.is_empty() {
+            return LiteralValue::Decimal {
+                coef: "0".to_string(),
+                scale: 0,
+            };
+        }
+        if negative {
+            coef.insert(0, '-');
+        }
+        LiteralValue::Decimal { coef, scale }
+    }
+
+    /// A human-readable rendering for diagnostics (`31`, `"english"`, `true`, `1.2d`).
     pub fn describe(&self) -> String {
         match self {
             LiteralValue::Int(n) => n.to_string(),
             LiteralValue::Str(s) => format!("{s:?}"),
             LiteralValue::Bool(b) => b.to_string(),
+            LiteralValue::Decimal { coef, scale } => {
+                let (sign, digits) = coef
+                    .strip_prefix('-')
+                    .map_or(("", coef.as_str()), |d| ("-", d));
+                let scale = *scale as usize;
+                if scale == 0 {
+                    return format!("{sign}{digits}d");
+                }
+                let padded = format!("{digits:0>width$}", width = scale + 1);
+                let (int, frac) = padded.split_at(padded.len() - scale);
+                format!("{sign}{int}.{frac}d")
+            }
+            LiteralValue::Float(text) => text.clone(),
         }
     }
 }
@@ -5448,6 +5998,7 @@ impl Pattern {
             Pattern::List { span, .. } => *span,
             Pattern::Refined { span, .. } => *span,
             Pattern::Or(_, span) => *span,
+            Pattern::As { span, .. } => *span,
         }
     }
 
@@ -5481,6 +6032,30 @@ impl Pattern {
                 .collect(),
             Pattern::Refined { inner, .. } => inner.bound_names(),
             Pattern::Or(alts, _) => alts.first().map(Pattern::bound_names).unwrap_or_default(),
+            Pattern::As { inner, name, .. } => {
+                let mut names = inner.bound_names();
+                names.push(name);
+                names
+            }
+        }
+    }
+
+    /// This pattern with any `as name` suffixes peeled off (#3971): what it
+    /// matches, ignoring what it additionally binds.
+    pub fn peel_as(&self) -> &Pattern {
+        match self {
+            Pattern::As { inner, .. } => inner.peel_as(),
+            p => p,
+        }
+    }
+
+    /// The single name a *flat* position binds — a bare name, or an `as` name
+    /// (#3971). The `is` operator binds only at this depth: what a nested
+    /// pattern would bind deeper is match-only (ADR 0169).
+    pub fn flat_binder(&self) -> Option<&Ident> {
+        match self {
+            Pattern::Binding(n) | Pattern::As { name: n, .. } => Some(n),
+            _ => None,
         }
     }
 
@@ -5499,6 +6074,7 @@ impl Pattern {
         match self {
             Pattern::Wildcard(_) | Pattern::Binding(_) => true,
             Pattern::Or(alts, _) => alts.iter().any(Pattern::is_irrefutable),
+            Pattern::As { inner, .. } => inner.is_irrefutable(),
             Pattern::Record { fields, .. } => fields
                 .iter()
                 .all(|(_, sub)| sub.as_ref().is_none_or(Pattern::is_irrefutable)),
@@ -5890,7 +6466,7 @@ fn f(x: Int) -> Int {
             | ExprKind::None
             | ExprKind::UnitLit
             | ExprKind::Trace { cap: _, op: _ } => {}
-            ExprKind::InterpStr(parts) => {
+            ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) => {
                 for p in parts {
                     match p {
                         InterpPart::Chunk(_) => {}
@@ -6005,6 +6581,7 @@ fn f(x: Int) -> Int {
                 let ObservationExpr {
                     cap: _,
                     op: _,
+                    type_args: _,
                     matcher,
                 } = obs.as_ref();
                 match matcher {
@@ -6021,7 +6598,9 @@ fn f(x: Int) -> Int {
                 }
             }
             ExprKind::Faults(f) => {
-                let FaultsExpr { call, principal } = f.as_ref();
+                let FaultsExpr {
+                    call, principal, ..
+                } = f.as_ref();
                 if let Some(CallSiteActor {
                     actor: _,
                     identity,

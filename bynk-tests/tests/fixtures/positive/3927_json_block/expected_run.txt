@@ -1,0 +1,2 @@
+# #3927 (typed HTML, slice 7): a JSON data block takes one value with a JSON codec, and its markup characters are escaped.
+passed=4 failed=0

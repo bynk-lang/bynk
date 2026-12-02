@@ -131,8 +131,8 @@ curl -X POST http://localhost:8787/notes \
 ## Choose the right status
 
 Return the `HttpResult` variant matching the outcome — `Ok` (200),
-`Created` (201), `Accepted` (202), `NoContent` (204), a redirect such as
-`Found(url)` (302) or `SeeOther(url)` (303), `BadRequest(msg)` (400),
+`Created` (201), `Accepted` (202), `NoContent` (204), `PartialContent(…)` (206) for a range read, a
+redirect such as `Found(url)` (302) or `SeeOther(url)` (303), `NotModified` (304), `BadRequest(msg)` (400),
 `Unauthorized` (401), `Forbidden` (403), `NotFound` (404), `Conflict(msg)` (409),
 `UnprocessableEntity(msg)` (422), `TooManyRequests(msg)` (429),
 `ServerError(msg)` (500), `ServiceUnavailable(msg)` (503). See the
@@ -184,7 +184,7 @@ service Feed from http {
 
 A streamed response returns `Effect[HttpResult[()]]` — there is no JSON body
 value, so the parameter is `()`. Because the status is sent before the first
-chunk, streaming is **200-only**: decide any failure *before* you start, and
+chunk, streaming is **200-only** (a range read is the one exception, below): decide any failure *before* you start, and
 return an ordinary variant instead — it shares `HttpResult[()]`, so both live in
 one handler:
 
@@ -200,6 +200,47 @@ on GET("/feed/:mode") (mode: String) -> Effect[HttpResult[()]] by Visitor {
 
 See [HTTP → Streamed responses](/reference/http/#streamed-responses) for
 the framing rules and the mid-stream-error pattern.
+
+## Stream events a browser can resume
+
+A browser's `EventSource` reconnects when a stream drops and sends the last `id` it
+saw as `Last-Event-ID`. To give it something to resume from, stream `SseEvent`
+records (from `bynk`) instead of plain strings: `id` names the event, `event` picks
+the name it is dispatched under, and `retry` sets the reconnection delay. Declare the route as
+`HttpResult[(), SseEvent]` (a second type argument naming what it streams) so the compiler holds
+the body to a `Stream[SseEvent]` and a test reads its events as `SseEvent`s.
+
+```bynk
+context updates
+
+consumes bynk { SseEvent }
+
+service Updates from http {
+	on GET("/updates") () -> Effect[HttpResult[()]] by Visitor {
+		Streaming(Stream.of([
+			SseEvent {
+				data: "first",
+				id: Some("1"),
+				event: Some("update"),
+			},
+			SseEvent {
+				data: "second",
+				id: Some("2"),
+				event: Some("update"),
+				retry: Some(5.seconds),
+			},
+		]))
+	}
+}
+```
+
+Only `data` is required. To keep an idle stream open through a proxy, add
+`.heartbeat(15.seconds)` after `Streaming(…)`, and to let a reconnecting browser pick up where it
+left off, read `Last-Event-ID` through a typed `headers` record and send what followed it; see
+[HTTP → Resuming after a dropped connection](/reference/http/#resuming-after-a-dropped-connection).
+See
+[HTTP → Structured events](/reference/http/#structured-events) for the framing and the
+values the wire cannot carry.
 
 ## Return a non-JSON body
 
@@ -232,6 +273,11 @@ contentType)` takes a `Stream[Bytes]`, usually from a capability, and writes eac
 chunk as the client reads it. It sends no `ETag`, and a fault partway through cuts
 the response off, since the status is already sent. See
 [Streamed raw responses](/reference/http/#streamed-raw-responses).
+
+A range read answers differently: `PartialContent(body, contentType, range)` streams just the bytes the
+client asked for as a **206**, with the `ContentRange` it covers sent as `Content-Range`, and
+`NotModified` is a bodyless **304** for a conditional read the handler resolved itself. Both are `GET`
+answers. See [Partial content](/reference/http/#partial-content).
 
 **Why can't I just return HTML?** Because rendering is the frontend tier's job,
 not the service's. Bynk serves *bytes with a content-type*; it deliberately has
@@ -279,10 +325,27 @@ allow cookies / `Authorization`, and `maxAge: 1.hour` to let the browser cache
 the preflight. A request from an origin *not* on the list simply gets no grant, so
 the browser blocks it — the same fail-closed posture as authentication.
 
+A script on that page can read only the CORS-safelisted response headers, plus the ones
+Bynk writes for a client: `WWW-Authenticate`, `Retry-After`, `Location` and `ETag`. List
+another header you set yourself in `expose`, and write an origin once as a constant when
+more than one service, or a staging build, needs it:
+
+```bynk,ignore
+const AppOrigins: List[String] = env(APP_ORIGINS, ["https://app.example.com"])
+
+service api from http {
+  cors {
+    origins: AppOrigins,
+    expose:  ["x-request-id"],
+  }
+  …
+}
+```
+
 > **Wildcard + credentials is a compile error.** `origins: ["*"]` opens the service
 > to any origin, but you cannot combine it with `credentials: true` — the browser
 > rejects that pair at runtime, so Bynk rejects it at compile time. With
-> credentials, name the exact origins.
+> credentials, name the exact origins. The same goes for `expose: ["*"]`.
 
 See [HTTP → CORS](/reference/http/#cors) for the full field table and matching
 rules.
@@ -310,6 +373,33 @@ Likewise, a `domain` on a cookie makes every subdomain receive it, so it warns
 (`bynk.http.cookie_domain_widens`) unless the name starts `__Host-`, where a `domain` is an
 error. Drop `domain` to keep a cookie to the host that set it. See
 [HTTP → Setting cookies](/reference/http/#setting-cookies).
+
+## Limit how often a client may call a route
+
+A flood of large requests costs a service the full read and parse of every body before
+anything says no. A route can refuse a client over its limit *before* its body is read.
+Declare a `RateLimit` in the route's context and name it on the route with `@rateLimit`:
+
+```bynk,ignore
+consumes bynk.cloudflare { RateLimit }
+
+capability SignupLimit = RateLimit @limit(10) @period(60.seconds)
+
+service api from http {
+  @rateLimit(SignupLimit, key: clientIp)
+  on POST("/signup") (body: SignupForm) -> Effect[HttpResult[()]] by v: Visitor { … }
+}
+```
+
+The router asks the limiter first of all, before the media-type check, the body-size check
+and authentication. A client over its limit gets `429 Too Many Requests` with a `Retry-After` of
+the limiter's window in seconds, and a service's [`on rejected`](/reference/http/#rendering-rejections)
+can render it: the rejection is `RateLimited(detail)`, and a `system` test asserts
+`Rejected(RateLimited(_))`. `clientIp` counts by the caller's `CF-Connecting-IP`, so users
+behind one address share a count. On a route with a `Bearer`, `Oidc` or `SignedCookie` actor,
+`key: identity` counts per signed-in caller instead: the router checks the credential first, so a
+forged one is refused with its usual `401` and never spends anyone's limit. `RateLimit` is experimental and Cloudflare's; see
+[HTTP → Rate limiting](/reference/http/#rate-limiting) for the rest.
 
 ## Set a cookie from the record that reads it
 
@@ -353,6 +443,70 @@ Decoding a cookie is not authenticating it: a `cookies` record reads what the br
 and anyone can send any value. To sign a user in, use a [signed cookie](/book/guides/actors/authenticate-with-a-signed-cookie/)
 (its session cookie cannot be written through a record). See
 [HTTP → Writing a cookie from its record](/reference/http/#typed-cookie-write).
+
+## Add a header to a response
+
+A header the handler owns goes on any `HttpResult` with `withHeader`. The statuses that have a
+standard header take a typed helper instead, which checks the value for you:
+
+```bynk,fragment
+on GET("/report") () -> Effect[HttpResult[String]] by v: Visitor {
+  Ok("ready").withHeader("X-Request-Id", "abc")
+}
+
+on POST("/things") (body: String) -> Effect[HttpResult[String]] by v: Visitor {
+  Created(body).at("/things/1")
+}
+
+on GET("/search") () -> Effect[HttpResult[String]] by v: Visitor {
+  TooManyRequests("slow down").retryAfter(30.seconds)
+}
+```
+
+`.at(url)` writes `Location` on a `Created`, `.retryAfter(delay)` writes `Retry-After` in whole
+seconds on a `TooManyRequests` or `ServiceUnavailable`, and `.download(filename)` writes
+`Content-Disposition: attachment` on a `Raw` result. Write a helper on the variant itself, and
+call it once: a second call replaces the first.
+
+`withHeader` refuses the headers the router writes itself (`Cache-Control`, `Set-Cookie`,
+`Content-Type`, `Location`, the security and CORS headers and the rest), because setting them here
+would undo `@cache`, `security { }` or `cors { }`. A literal that is one, or that is not a valid
+header, is a compile error (`bynk.http.reserved_response_header`,
+`bynk.http.invalid_response_header`); a computed one answers `500` and is logged. In a test,
+`result.headers()` reads the headers a result carries. See
+[HTTP → Response headers](/reference/http/#response-headers).
+
+## Reject a stale update
+
+To let a client update something only if it has not changed since it read it, have it send `If-Match`
+with the validator it was given, and answer `428` without one and `412` when it is stale:
+
+```bynk,ignore
+type DocHeaders = { @name("if-match") ifMatch: Option[String] }
+
+on PUT("/docs/:id") (id: DocId, headers: DocHeaders, body: DocUpdate) -> Effect[HttpResult[()]] by u: User given Docs {
+  match headers.ifMatch {
+    None => PreconditionRequired("send If-Match with the document's ETag")
+    Some(expected) => {
+      let current <- Docs.version(id)
+      if "\"\(current)\"" != expected {
+        PreconditionFailed("the document changed since you read it")
+      } else {
+        let _ <- Docs.save(id, body)
+        NoContent
+      }
+    }
+  }
+}
+```
+
+This compares one strong tag. `If-Match` may also be `*` or a comma-separated list, and a weak tag
+(`W/"…"`) is refused under strong comparison; to accept `*` or a list, split the header on commas, trim
+each part and accept `*` or any part equal to the current validator.
+
+The `ETag` the router adds to a `GET` is weak, and `If-Match` compares strongly, so serve the version the
+client will send back yourself, with `RawTagged` or a version field. See
+[HTTP → Conditional writes](/reference/http/#conditional-writes).
 
 ## Secure by default (security headers)
 

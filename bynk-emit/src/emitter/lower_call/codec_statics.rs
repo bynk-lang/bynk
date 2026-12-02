@@ -125,6 +125,7 @@ pub(in super::super) fn lower_json_codec_call(
         | StaticOp::RequestQuery(_)
         | StaticOp::RequestCookies(_)
         | StaticOp::Stream(_)
+        | StaticOp::Forwarded(_)
         | StaticOp::HttpResult(_)
         | StaticOp::QueueResult(_)
         | StaticOp::TestConnection(_)
@@ -166,6 +167,9 @@ pub(in super::super) enum DecodeSource {
     /// Hyperdrive H3 (#3320), the typed `Postgres` reads: JSON, with an `int8`'s
     /// text read at an `Int` field and a `timestamptz`'s text at an `Instant`.
     Pg,
+    /// #4046, the typed `MySql` reads: the `Postgres` pass, with a `DATETIME`/`TIMESTAMP`'s
+    /// zone-less text read as UTC at an `Instant` field.
+    MySql,
     /// #3214, `Yaml.decode`: the text is YAML, parsed to the same JSON-shaped tree.
     Yaml,
     /// #3276, `Form.decode`: the text is a form body, read by the router's own rules.
@@ -250,8 +254,8 @@ pub(in super::super) fn json_decoder_fn(
     };
     let row_pass = if sql {
         sql_bool_pass(t, cx)
-    } else if source == DecodeSource::Pg {
-        pg_row_pass(t, cx)
+    } else if matches!(source, DecodeSource::Pg | DecodeSource::MySql) {
+        pg_row_pass(t, source == DecodeSource::MySql, cx)
     } else {
         Vec::new()
     };
@@ -284,14 +288,17 @@ fn decoder_result_ty(ts: &TsType) -> TsType {
 }
 
 /// `let __j: __JsonValue; try { __j = JSON.parse(__s) as __JsonValue; } catch (__e) { return
-/// Err({ kind: "Malformed", path: "$", message: String(__e) }); }`.
+/// Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) }); }`.
 fn json_parse_step() -> Vec<TsStmt> {
     let malformed = TsExpr::object(vec![
-        ("kind".to_string(), str_lit("Malformed")),
+        (
+            "kind".to_string(),
+            TsExpr::object(vec![("tag".to_string(), str_lit("Malformed"))]),
+        ),
         ("path".to_string(), str_lit("$")),
         (
             "message".to_string(),
-            call(ident("String"), vec![ident("__e")]),
+            call(ident("__bynkJsonParseMessage"), vec![ident("__e")]),
         ),
     ]);
     let parsed = TsExpr::As {
@@ -361,19 +368,33 @@ fn decode_tail(ts: &TsType) -> Vec<TsStmt> {
     // The one message chain: a structural mismatch reads what it expected and what it found, a
     // refinement violation its own message, anything else its details.
     let message = TsExpr::Conditional {
-        test: Box::new(structural),
+        test: Box::new(structural.clone()),
         consequent: Box::new(TsExpr::template_lit(
             vec!["expected ".to_string(), ", got ".to_string(), String::new()],
             vec![be("expected"), call(ident("String"), vec![be("actual")])],
         )),
         alternate: Box::new(TsExpr::Conditional {
-            test: Box::new(refinement),
+            test: Box::new(refinement.clone()),
             consequent: Box::new(member(be("violation"), "message")),
             alternate: Box::new(be("details")),
         }),
     };
+    // #3976: the `DecodeErrorKind` variant, `{ tag }`. A boundary error that is neither a
+    // mismatch nor a violation reads as a malformed input.
+    let kind = TsExpr::object(vec![(
+        "tag".to_string(),
+        TsExpr::Conditional {
+            test: Box::new(structural.clone()),
+            consequent: Box::new(str_lit("StructuralMismatch")),
+            alternate: Box::new(TsExpr::Conditional {
+                test: Box::new(refinement.clone()),
+                consequent: Box::new(str_lit("RefinementViolation")),
+                alternate: Box::new(str_lit("Malformed")),
+            }),
+        },
+    )]);
     let mapped = TsExpr::object(vec![
-        ("kind".to_string(), be("kind")),
+        ("kind".to_string(), kind),
         ("path".to_string(), path),
         ("message".to_string(), message),
     ]);
@@ -471,6 +492,16 @@ pub(crate) fn eval_value_line(
     // A value with no wire shape (a function, say) still reports its type, and
     // no value.
     let Some(json) = json_encode(pre, tail, cx, false) else {
+        // #3700: a handler's answer has no `Json.encode` shape, and is reported as the runtime
+        // gives it.
+        if let Some(answer) = super::eval_answer::answer(pre, tail, ty, cx) {
+            let shape = binary(
+                TsBinaryOp::Add,
+                binary(TsBinaryOp::Add, head, raw_lit("',\"value\":'")),
+                json_stringify(answer),
+            );
+            return Some(log(binary(TsBinaryOp::Add, shape, raw_lit("'}'"))));
+        }
         let _ = pre.lower_node(tail, cx);
         return Some(log(binary(TsBinaryOp::Add, head, raw_lit("'}'"))));
     };
@@ -707,7 +738,7 @@ fn apply_to_rows(pass: &str) -> TsStmt {
 /// (ADR 0799 F), so the runtime's `__bynkPgRow` converts exactly the row's
 /// `Instant` and `Int` fields, and leaves anything it cannot convert for the
 /// codec to refuse. Empty when the row has neither.
-fn pg_row_pass(t: bynk_check::checker::TyId, cx: &LowerCtx) -> Vec<TsStmt> {
+fn pg_row_pass(t: bynk_check::checker::TyId, mysql: bool, cx: &LowerCtx) -> Vec<TsStmt> {
     let tys = cx.ty_render();
     let row = tys.get(t).as_list().unwrap_or(t);
     let Ty::Named { name, .. } = &*tys.get(row) else {
@@ -715,7 +746,13 @@ fn pg_row_pass(t: bynk_check::checker::TyId, cx: &LowerCtx) -> Vec<TsStmt> {
     };
     let types = &cx.commons().types;
     let instants = bynk_check::checker::row_base_fields(name, types, BaseType::Instant);
-    let ints = bynk_check::checker::row_base_fields(name, types, BaseType::Int);
+    // A `Duration` column is `bigint` milliseconds (#4046), which arrives as text like an `int8`.
+    let mut ints = bynk_check::checker::row_base_fields(name, types, BaseType::Int);
+    ints.extend(bynk_check::checker::row_base_fields(
+        name,
+        types,
+        BaseType::Duration,
+    ));
     if instants.is_empty() && ints.is_empty() {
         return Vec::new();
     }
@@ -727,10 +764,13 @@ fn pg_row_pass(t: bynk_check::checker::TyId, cx: &LowerCtx) -> Vec<TsStmt> {
         is_async: false,
         generics: Vec::new(),
         return_type: Some(TsType::named("void")),
-        body: Box::new(TsArrowBody::Expr(Box::new(call(
-            ident("__bynkPgRow"),
-            vec![ident("__o"), names(&instants), names(&ints)],
-        )))),
+        body: Box::new(TsArrowBody::Expr(Box::new(call(ident("__bynkPgRow"), {
+            let mut args = vec![ident("__o"), names(&instants), names(&ints)];
+            if mysql {
+                args.push(TsExpr::Lit(TsLit::Bool(true)));
+            }
+            args
+        })))),
     };
     vec![const_typed("__fix", None, fix), apply_to_rows("__fix")]
 }

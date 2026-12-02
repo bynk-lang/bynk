@@ -10,14 +10,17 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type OrderNo = number & { readonly __brand: "shop.api.OrderNo" };
 
 export const OrderNo = {
-  of(value: number): Result<OrderNo, ValidationError> {
+  __bynkCheck(value: number): Result<OrderNo, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "OrderNo", message: "must be a safe integer", value });
+      return Err({ field: "OrderNo", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value > 0)) {
-      return Err({ field: "OrderNo", message: "must be positive", value });
+      return Err({ field: "OrderNo", message: "must be positive", rule: { tag: "Positive" }, value });
     }
     return Ok(value as OrderNo);
+  },
+  of(value: number): Result<OrderNo, ValidationError> {
+    return OrderNo.__bynkCheck(value);
   },
 };
 
@@ -64,9 +67,7 @@ export function __deserialise_OrderNo(json: __JsonValue, path: string = "$"): Re
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (OrderNo as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (OrderNo as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as OrderNo) as Result<unknown, ValidationError>);
+  const validated = (OrderNo as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -83,6 +84,16 @@ export function __serialise_Status(value: Status): __JsonValue {
 }
 
 export function __deserialise_Status(json: __JsonValue, path: string = "$"): Result<Status, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Open":
+        return Ok({ tag: "Open" } as Status);
+      case "Closed":
+        return Ok({ tag: "Closed" } as Status);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -94,7 +105,7 @@ export function __deserialise_Status(json: __JsonValue, path: string = "$"): Res
     case "Closed":
       return Ok({ tag: "Closed" } as Status);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 

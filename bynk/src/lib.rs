@@ -61,6 +61,7 @@ pub mod token;
 // here so every `crate::probe`/`bynk::probe` path in this crate resolves
 // unchanged.
 pub use bynk_driver::probe;
+pub mod bundle_size;
 pub mod registry;
 pub mod report;
 pub mod shell;

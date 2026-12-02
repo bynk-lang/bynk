@@ -86,6 +86,12 @@ impl Gen {
                         ]),
                     ));
                 }
+                ReplyPayload::Problem | ReplyPayload::ProblemRejection => {
+                    fields.push(TsTypeMember::readonly_prop(
+                        "problem",
+                        TsType::named("Problem"),
+                    ));
+                }
                 ReplyPayload::Events => {
                     fields.push(TsTypeMember::readonly_prop(
                         "events",
@@ -181,6 +187,8 @@ impl Gen {
                 | other @ ReplyPayload::None
                 | other @ ReplyPayload::BoundaryError
                 | other @ ReplyPayload::BoundaryRefusal
+                | other @ ReplyPayload::Problem
+                | other @ ReplyPayload::ProblemRejection
                 | other @ ReplyPayload::Raw
                 | other @ ReplyPayload::RawEtag
                 | other @ ReplyPayload::RawTagged
@@ -189,6 +197,8 @@ impl Gen {
                         ReplyPayload::Message => "message",
                         ReplyPayload::Location => "location",
                         ReplyPayload::BoundaryError | ReplyPayload::BoundaryRefusal => "boundary",
+                        ReplyPayload::Problem => "problem",
+                        ReplyPayload::ProblemRejection => "problem-rejection",
                         ReplyPayload::Events => "events",
                         ReplyPayload::Value
                         | ReplyPayload::None
@@ -217,6 +227,7 @@ impl Gen {
                 ),
             ),
         ];
+        constant_entries.extend(api_keys_entry(r));
         if replies
             .iter()
             .any(|(_, _, p)| p.is_raw() || *p == ReplyPayload::Events)
@@ -234,6 +245,8 @@ impl Gen {
 
         // The function: its parameters and the encoding of each.
         let (mut params, build, arg_types) = self.encoding(r, rp)?;
+        // #3918: the arguments alone, for the `EventSource` form of a streaming `GET`.
+        let event_source_form = has_event_source(r).then(|| (params.clone(), build.clone()));
         let init =
             if r.params.iter().any(
                 |p| matches!(p, ParamInput::Path { name, .. } if super::super::ts_ident(name) == "init"),
@@ -286,10 +299,13 @@ impl Gen {
         if let Some(doc) = r.doc.as_deref() {
             method = method.with_doc(doc);
         }
+        let event_source = event_source_form
+            .map(|(params, build)| event_source_entry(&rp.function, &route_ident, params, build));
         Ok(RouteText {
             hash,
             constant,
             method,
+            event_source,
             response_type,
             arg_types,
         })
@@ -431,6 +447,8 @@ impl Gen {
                 | p @ ReplyPayload::None
                 | p @ ReplyPayload::BoundaryError
                 | p @ ReplyPayload::BoundaryRefusal
+                | p @ ReplyPayload::Problem
+                | p @ ReplyPayload::ProblemRejection
                 | p @ ReplyPayload::Raw
                 | p @ ReplyPayload::RawEtag
                 | p @ ReplyPayload::RawTagged
@@ -447,7 +465,11 @@ impl Gen {
 
     /// The parameter list, the body of the encoding thunk and the types of the
     /// arguments the route takes beyond the boundary's own (`query`, `cookies`).
-    fn encoding(&mut self, r: &RouteInput, rp: &RoutePlan) -> Result<Encoding, ClientError> {
+    pub(super) fn encoding(
+        &mut self,
+        r: &RouteInput,
+        rp: &RoutePlan,
+    ) -> Result<Encoding, ClientError> {
         let mut signature: Vec<TsParam> = Vec::new();
         let mut build: Vec<TsStmt> = Vec::new();
         let mut params: Vec<TsObjectEntry> = Vec::new();
@@ -694,7 +716,8 @@ impl Gen {
             if !is_file {
                 let wired = self.convert(&f.type_ref, Dir::ToWire, field(), 0)?;
                 let ser = serialisation::serialise_expr_via(&f.type_ref, &wired, "", &self.ru);
-                stmts.push(wire_assign("body", &fname, ser));
+                // #3975: the object is the record's wire form, keyed by wire name.
+                stmts.push(wire_assign("body", &wire, ser));
                 specs.push(field_spec(&fname, f.wire_name()));
                 continue;
             }
@@ -832,7 +855,8 @@ impl Gen {
             let given = member(ident(arg), &fname);
             let wired = self.convert(&f.type_ref, Dir::ToWire, given.clone(), 0)?;
             let ser = serialisation::serialise_expr_via(&f.type_ref, &wired, "", &self.ru);
-            let write = wire_assign(arg, &fname, ser);
+            // #3975: the object is the record's wire form, keyed by wire name.
+            let write = wire_assign(arg, &f.wire_name().unwrap_or_else(|| fname.clone()), ser);
             if optional {
                 stmts.push(TsStmt::if_stmt(
                     binary(TsBinaryOp::StrictNotEq, given, ident("undefined")),
@@ -886,7 +910,7 @@ impl Gen {
 }
 
 /// A route's parameters, the statements of its encoding thunk and the argument types it declares.
-type Encoding = (Vec<TsParam>, Vec<TsStmt>, Vec<TsStmt>);
+pub(super) type Encoding = (Vec<TsParam>, Vec<TsStmt>, Vec<TsStmt>);
 
 /// A record argument's type, its encoding and what that needs.
 struct RecordArg {
@@ -917,7 +941,7 @@ impl RecordArg {
 // ---------------------------------------------------------------------
 
 /// `(a, b) => body`.
-fn arrow(params: Vec<&str>, body: TsExpr) -> TsExpr {
+pub(super) fn arrow(params: Vec<&str>, body: TsExpr) -> TsExpr {
     TsExpr::Arrow {
         params: params.into_iter().map(|p| TsParam::new(p, None)).collect(),
         is_async: false,
@@ -928,7 +952,7 @@ fn arrow(params: Vec<&str>, body: TsExpr) -> TsExpr {
 }
 
 /// A one-line object literal of `key: value` entries.
-fn object_of(fields: Vec<(&str, TsExpr)>) -> TsExpr {
+pub(super) fn object_of(fields: Vec<(&str, TsExpr)>) -> TsExpr {
     TsExpr::object(
         fields
             .into_iter()
@@ -972,7 +996,7 @@ fn field_spec(field: &str, wire: Option<String>) -> TsExpr {
 }
 
 /// `const <local> = __checked(value, decoder, "at"); if (<local>.tag === "Err") return <local>;`
-fn checked_stmts(local: &str, value: TsExpr, decoder: TsExpr, at: &str) -> Vec<TsStmt> {
+pub(super) fn checked_stmts(local: &str, value: TsExpr, decoder: TsExpr, at: &str) -> Vec<TsStmt> {
     vec![
         const_typed(
             local,
@@ -996,6 +1020,69 @@ pub(super) struct RouteText {
     pub(super) hash: String,
     pub(super) constant: TsStmt,
     pub(super) method: TsObjectEntry,
+    /// #3918: the same route through a browser `EventSource`, for a `Streaming` `GET`.
+    pub(super) event_source: Option<TsObjectEntry>,
     pub(super) response_type: Option<Vec<TsStmt>>,
     pub(super) arg_types: Vec<TsStmt>,
+}
+
+/// #3918: a streaming `GET` route through the browser's own `EventSource`: the call's
+/// arguments, handed to `__eventSource` with the same encoding.
+fn event_source_entry(
+    function: &str,
+    route_ident: &str,
+    params: Vec<TsParam>,
+    build: Vec<TsStmt>,
+) -> TsObjectEntry {
+    let call = TsExpr::Call {
+        callee: Box::new(ident("__eventSource")),
+        args: vec![
+            ident("options"),
+            ident(route_ident),
+            TsExpr::Arrow {
+                params: Vec::new(),
+                is_async: false,
+                generics: Vec::new(),
+                return_type: None,
+                body: Box::new(TsArrowBody::Multiline(build)),
+            },
+        ],
+    };
+    let ret = TsType::named("globalThis.EventSource | CallFailure");
+    TsObjectEntry::prop(
+        property(&event_source_name(function)),
+        TsExpr::Arrow {
+            params,
+            is_async: false,
+            generics: Vec::new(),
+            return_type: Some(ret.clone()),
+            body: Box::new(TsArrowBody::Expr(Box::new(TsExpr::As {
+                expr: Box::new(call),
+                ty: ret,
+            }))),
+        },
+    )
+    .with_doc(
+        "The same route read through the browser's own `EventSource`, which reconnects by itself and sends the last event's `id` back as `Last-Event-ID`. It can send no `Authorization` or other header, so a route that needs one is read through the call's `events` instead; `credentials: \"include\"` sends cookies to another origin.",
+    )
+}
+
+/// #3939: the route descriptor's `apiKeys`, naming each `ApiKey` actor that guards the route and the
+/// header it reads its key from (none for `Authorization: Bearer`).
+fn api_keys_entry(r: &RouteInput) -> Option<TsObjectEntry> {
+    if r.api_keys.is_empty() {
+        return None;
+    }
+    let keys = r
+        .api_keys
+        .iter()
+        .map(|k| {
+            let mut fields = vec![("actor", str_lit(&k.actor))];
+            if let Some(h) = &k.header {
+                fields.push(("header", str_lit(h)));
+            }
+            object_of(fields)
+        })
+        .collect();
+    Some(TsObjectEntry::prop("apiKeys", TsExpr::array(keys)))
 }

@@ -110,6 +110,13 @@ command, not `npx` and `npm install -g`:
 | bun | `bunx --package <pkg> <bin>` | `bun add -g <pkg>` | `bun add -d <pkg>` |
 | Yarn classic | none: `npx` if it is on `PATH` | `yarn global add <pkg>` | `yarn add -D <pkg>` |
 
+The `wrangler` that bynk fetches this way is one exact, tested version
+(`wrangler@4.169.1` in this release), not "the newest 4.x", so a Wrangler release that is
+broken or half-published cannot reach a first `bynk dev` or `bynk deploy`. A new
+Wrangler arrives as a bynk release that bumps the pin. A Wrangler you have installed
+(in the project, or globally) is yours: it runs instead of the pin, whatever its
+version, and `bynk doctor` only checks it against the minimum this release supports.
+
 Yarn classic has no runner, so a Yarn project falls back to `npx` when it is on
 `PATH`, and otherwise gets the install command alone. A detected tool that is not
 installed falls back to `npx` the same way. With nothing detected, bynk uses npm,
@@ -128,6 +135,15 @@ stops the build before wrangler, naming the detected command, for example
 in. `--dry-run` never installs: it reports what it would install, and with which
 tool. A failed install stops with the tool's error, the command and the
 directory, so it can be run by hand.
+
+## Wrangler telemetry
+
+`bynk dev`, `bynk deploy` and the other commands that run Wrangler leave its own
+settings as they are, so Wrangler may report anonymous usage data to Cloudflare as it
+does when you run it yourself. To turn that off for them, set
+`WRANGLER_SEND_METRICS=false` in the environment (or `send_metrics = false` in a
+Wrangler configuration); Wrangler reads it in the process Bynk starts, which inherits
+it. Bynk's own test suite sets the variable for every Wrangler it starts.
 
 ## Exit codes and diagnostics
 
@@ -150,7 +166,7 @@ bynk <command> [options]
 | [`bynk new`](#bynk-new) | Scaffold a new, runnable project. |
 | [`bynk dev`](#bynk-dev) | Build the project and serve it locally with `wrangler dev`. |
 | [`bynk deploy`](#bynk-deploy) | Provision each context's Cloudflare resources and deploy every Worker, in dependency order. |
-| [`bynk check`](#bynk-check) | Type-check a file or project without writing output. |
+| [`bynk check`](#bynk-check) | Type-check a file or project without writing compiled output. |
 | [`bynk build`](#bynk-build) | Build a project into its output directory with the settings in `bynk.toml`'s `[build]`; no flags needed. |
 | [`bynk compile`](#bynk-compile) | Compile a project to TypeScript in a directory, optionally from unsaved editor buffers. |
 | [`bynk client`](#bynk-client) | Write a typed TypeScript client for the project's `from http` services (experimental). |
@@ -199,10 +215,12 @@ bynk new <PATH> [--name NAME]
 ```text
 <PATH>/
 ├── bynk.toml            # [project] name/version + optional [paths] include/exclude
-├── .gitignore           # /.bynk
+├── .gitignore           # /out, /.bynk, .wrangler/, node_modules/
 ├── .gitattributes       # *.bynk text eol=lf
-└── src/
-    └── <name>.bynk      # context <name> — a GET "/" HTTP service
+├── src/
+│   └── <name>.bynk      # context <name> — a GET "/" HTTP service
+└── tests/
+    └── <name>.test.bynk # one case that drives that route and checks its answer
 ```
 
 **Behaviour** — `bynk new` is pure, offline file-writing: it shells nothing,
@@ -215,7 +233,8 @@ compiles nothing, and reads no network, so it works before Node or
 2. Refuse to clobber: if the target exists and is non-empty, fail before writing
    anything. An empty directory is fine; VCS/OS cruft (`.git`, `.gitignore`,
    `.gitattributes`, `.DS_Store`, …) doesn't count as non-empty.
-3. Write the scaffold and print next steps (`cd <path> && bynk dev`).
+3. Write the scaffold and print next steps (`cd <path>`, then `bynk test` and
+   `bynk dev`). `bynk test` passes on the project as generated.
 
 **Exit code** — `0` on a written scaffold. A non-empty target or a name that
 isn't a legal identifier exits non-zero, **touching nothing**.
@@ -241,7 +260,7 @@ locally](/book/guides/projects-build-and-deployment/run-locally/) for a worked
 walkthrough.
 
 ```text
-bynk dev [PATH] [--context NAME]... [--base-port N] [--inspect] [--inspect-port N] [--local-worker NAME]... [--format human|json] [--log-events] [--trace-events] [--rewrite-frames] [--ready-json FILE] [--no-install] [-- <wrangler args>]
+bynk dev [PATH] [--context NAME]... [--base-port N] [--inspect] [--inspect-port N] [--env NAME] [--local-worker NAME]... [--format human|json] [--log-events] [--trace-events] [--rewrite-frames] [--ready-json FILE] [--no-install] [-- <wrangler args>]
 bynk dev inspect agents|agent …   # read a running session; see Inspecting agents
 ```
 
@@ -257,6 +276,7 @@ run it inside a member.
 | `--inspect` | off | Serve with the V8 inspector enabled (`wrangler dev --inspector-port`) so a JavaScript debugger can attach. Breakpoints set in `.bynk` sources resolve through the emitted source maps, composed into the worker bundle. Prints an inspector URL per context on start. |
 | `--inspect-port N` | `9229` under `--inspect` or with several contexts; a free port otherwise | First inspector port, allocated per context exactly as `--base-port` is, and always honoured, for a single context too. wrangler always starts an inspector, so left on its default every session would race for 9229. Several contexts, or `--inspect`, start from 9229 unless you pass a port; a single context without `--inspect` is given a free port, so sessions started together do not collide. A port something already holds is reported by `bynk dev` before wrangler starts. A range that overlaps the `--base-port` range is an error. |
 | `--no-install` | off | Do not install the build's npm packages; stop, naming the detected install command, when one is missing. Also `BYNK_NO_INSTALL=1`. See [Installing npm packages](#installing-npm-packages). |
+| `--env NAME` | `default` | The environment whose `[env.<name>.vars]` values the project's [`env(…)` constants](/reference/constants/#values-that-differ-per-environment) take for the build `dev` runs, so a local run can use staging's values. With `-- --remote`, it also selects which `bynk.deploy.lock` section the remote resource ids are read from. |
 | `--local-worker NAME` | none | A Worker outside the project, named by a [`Service` instance](/book/guides/effects-and-capabilities/call-a-foreign-worker/) (`@worker("NAME")`), to reach in your own locally running `wrangler dev` of it instead of the stand-in `bynk dev` binds by default. **Repeatable.** A name no served context binds is warned about. |
 | `--format human\|json` | `human` | `human` is the readable stream on stderr. `json` adds one JSON lifecycle event per line on stdout (see [Lifecycle events](#lifecycle-events)), and moves `wrangler dev`'s own stdout to stderr so stdout carries only events. |
 | `--log-events` | off | With `--format json`, also write each line a worker prints as a `log` event (see [Worker logs](#worker-logs)). |
@@ -295,7 +315,7 @@ run it inside a member.
    a `-- -c`/`--config` while stand-ins run is an error.
    When `wrangler` resolves through a runner (`npx`, `pnpm dlx` or `bunx`) and
    several contexts are served, it is installed once (for npm,
-   `npx --yes wrangler@4 --version`) before they start, so their first-run
+   `npx --yes wrangler@4.169.1 --version`) before they start, so their first-run
    installs do not race in the runner's cache.
 6. Watch the `.bynk` sources; a save rebuilds in place and the affected workers
    hot-reload. Any worker exiting stops the rest — a survivor's bindings would
@@ -383,13 +403,13 @@ the line it continues. The VS Code extension reads these for its
 
 ### Request traces
 
-`--trace-events` builds the workers with per-request recording (a dev build
-only: `bynk deploy` and `bynk compile` never record) and writes one `request`
+`--trace-events` builds the workers with per-request recording (`bynk compile`
+never records, and `bynk deploy` only [where an environment asks](#request-traces-on-a-deployed-worker)) and writes one `request`
 event for each request a worker serves, so an editor can show what a request
 did. Draw it over the handler's sequence diagram with the `span` of each step.
 
 ```json
-{"event":"request","context":"shop-orders","id":"5d5e…","parent":null,"route":"POST /orders","status":201,"duration_ms":12.4,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"ms":3.1,"outcome":"ok","request":"9a41…"},{"kind":"agent","target":"Ledger.tally","span":{"file":"src/shop/orders.bynk","line":27,"col":22},"ms":1.2,"outcome":"ok"}],"truncated":false,"fault":null}
+{"event":"request","context":"shop-orders","id":"5d5e…","parent":null,"route":"POST /orders","status":201,"duration_ms":12.4,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"ok","request":"9a41…"},{"kind":"agent","target":"Ledger.tally","span":{"file":"src/shop/orders.bynk","line":27,"col":22},"start_ms":1.2,"ms":1.2,"outcome":"ok"}],"truncated":false,"fault":null}
 ```
 
 | Field | Meaning |
@@ -400,11 +420,11 @@ did. Draw it over the handler's sequence diagram with the `span` of each step.
 | `route` | `<METHOD> <path>`, the path as requested. |
 | `status` | The response status. A fault answers `500`. |
 | `duration_ms` | From the request arriving to the response being ready. |
-| `steps` | What the request did, in call order (below). |
+| `steps` | What the request did, in the order the calls began (below). |
 | `truncated` | `true` when more steps happened than are listed. At most 200 steps are kept. |
 | `fault` | `null`, or `{ "message", "frames" }`: the error's first line, and its stack frames, with frames into generated code at their `.bynk` location. |
 
-A step is `{ "kind", "target", "span", "ms", "outcome" }`:
+A step is `{ "kind", "target", "span", "start_ms", "ms", "outcome" }`:
 
 - `kind` is `capability` (an op on a capability in `given`), `call` (a call to
   another context) or `agent` (a method call on an agent).
@@ -412,11 +432,28 @@ A step is `{ "kind", "target", "span", "ms", "outcome" }`:
   `Ledger.tally`.
 - `span` is the `.bynk` call site, `{ "file", "line", "col" }` (project-relative
   path, 1-based line and column), or `null`.
+- `start_ms` is when the call began, in milliseconds after the request began: the
+  same clock as `duration_ms`, so `[start_ms, start_ms + ms)` is the step's place on
+  the request's timeline. Two steps whose intervals overlap ran concurrently (a
+  `foldEff`, calls made in parallel); the gap between one step's end and the next's
+  start is the handler's own time. A client can draw a true timing diagram from it,
+  with the critical path. The steps are listed in the order they began, so
+  `start_ms` never decreases down the list, and a step that settles last still lists
+  where it began. A trace from a runtime built before this field has no `start_ms`;
+  draw those steps by duration alone.
 - `ms` is how long the call took.
 - `request` (on a `call` step only) is the `id` of the callee's own `request`
   event.
 - `outcome` is `ok`, `fault` (it threw or was rejected), or `pending` (it had not
   settled when the response was ready).
+
+Timings are what the runtime measured. Where the platform coarsens its timers (the
+Workers runtime advances its clock at I/O, not while code runs), steps can share a
+`start_ms` and a step can report `ms` of `0`; the trace does not invent precision, so
+read equal offsets as "no measurable difference" and keep the list order. A callee's
+steps are measured from the callee's own start, not the caller's: the clocks of two
+Workers cannot be compared, so a client places the callee's timeline at the
+`start_ms` of the caller's `call` step that names it.
 
 A step carries **no argument values**: only kinds, targets, spans, timings and
 outcomes. The record closes when the response is ready, so work that continues
@@ -436,6 +473,50 @@ build adds the `nodejs_als` compatibility flag to each worker's `wrangler.toml`.
 It does not add it when `[workers] compatibility_flags` already lists
 `nodejs_als` or `nodejs_compat`. Recording only observes: a call returns and
 throws what it would have.
+
+### Request traces on a deployed Worker
+
+A `bynk deploy` build records requests only where the environment asks, with
+[`[deploy.environments.<env>] trace_sample`](/reference/tooling/manifest/#tracing-a-sample-of-requests).
+Without it the Worker is built exactly as it was. With it, the Worker is built
+with the recorder (and the `nodejs_als` compatibility flag, as above) and draws
+each request that comes from outside against the rate at the entry Worker: a
+request that is not drawn is served as before, and one that is prints the
+`__bynk_trace:` line described above. A call between two Workers never draws for
+itself: it is recorded only when its caller recorded its own request (the call
+carries the caller's `id` as its parent), so the rate holds at the entry and a
+sampled request is whole, the callee's own `request` having the caller's `id` as
+`parent`. The `/_bynk/call/` paths are reachable from outside, so a deployed
+Worker prints an internal call's record only once the call gate has verified its
+signature: an unsigned sender, or a request no handler of the Worker takes, prints
+nothing, cannot choose an id and cannot claim a parent. A request from outside to
+any other path draws like any other, and a `parent` or id header on it is ignored.
+
+`bynk tail --format json` reads the line from the Worker's logs and writes it as a
+`request` event, in exactly the shape `bynk dev --trace-events` writes, with these
+differences for a deployed Worker:
+
+- `context` is the Worker's directory name, as in `dev`; the other events of
+  `tail` name the worker and the context separately.
+- `route` is `<METHOD> <declared route>` (`POST /orders/:id`), never the raw
+  path, so an id in a path is not reported; a path no `from http` route declares
+  is `(unmatched)`, and a call from another Worker is `POST /_bynk/call/<service>`,
+  naming the service it served. The Worker itself prints the path as requested, as the
+  platform's own request log does.
+- A fault's frames are mapped to `.bynk` locations from the current checkout, as
+  for `exception` events.
+
+The privacy rules are `dev`'s: steps carry kinds, targets, spans, timings and
+outcomes, never argument values, and nothing of the request's headers or body is
+recorded. At most 200 steps are kept.
+
+**Cost.** An unsampled request pays a random draw and a branch: measured in a
+Node harness (a handler making two traced calls), about 0.3 µs on top of a 1.4 µs
+request. A sampled request pays for the record, the timing of each step and one
+`console.log` of the line: about 4.5 µs more, plus the log line's size (a few hundred bytes for a
+handler with a few steps), which counts against Workers Logs. Those timings are
+the recorder's alone; measure a real Worker on `workerd` before choosing a rate
+for a hot route.
 
 ### Readiness
 
@@ -570,7 +651,7 @@ any other key as JSON.
 ## `bynk tail`
 
 ```text
-bynk tail [PATH] [--context NAME] [--env NAME] [-- <wrangler args>]
+bynk tail [PATH] [--context NAME] [--env NAME] [--format human|json] [-- <wrangler args>]
 ```
 
 Streams a deployed Worker's logs (`wrangler tail`) with stack frames rewritten
@@ -582,6 +663,7 @@ maps are available; nothing is deployed, provisioned or written to the lock.
 |---|---|---|
 | `--context NAME` | the only context | Which context's Worker to tail. Required when the project has several. |
 | `--env NAME` | `default` | Which `bynk deploy --env` environment's Worker to tail. |
+| `--format human\|json` | `human` | `human` keeps Wrangler's readable output. `json` makes Wrangler emit JSON and converts each invocation into line-delimited `tail_started`, `log` and `exception` events. |
 | `-- <wrangler args>` | — | Forwarded to `wrangler tail` (e.g. `-- --status error`). `--format pretty` is added unless you pass `--format`, because wrangler prints JSON when its output is piped. |
 
 Wrangler's pretty output may print an uncaught exception without its stack; the
@@ -589,6 +671,34 @@ frames that can be mapped are then those in a handler's own `console.*` output.
 A frame that names the deployed bundle rather than a module, or a module the
 build has no map for, is printed as wrangler gave it. The frames are mapped
 through the current checkout, so tail a Worker deployed from the same sources.
+
+Under `--format json`, stdout contains only one JSON object per line. A
+`tail_started` event names the tailed worker and context and reports
+`sampling_rate`, `status` and `method` passthrough filters. A `log` event
+carries the worker, context, outcome, request method, route and status, level,
+and text. An `exception` event carries the same request metadata plus the
+exception name, message and `.bynk`-mapped frames. A Worker built with
+[sampled request traces](#request-traces-on-a-deployed-worker) also yields `request`
+events, as `bynk dev --trace-events` does. Consumers should ignore
+unknown events and fields. `bynk tail` reads Wrangler's output as a stream of JSON
+values, whether each message is pretty-printed over many lines (as Wrangler writes
+it) or compact, and output it cannot read is reported on stderr as a warning,
+never dropped without a word.
+
+Nothing from the request's headers or body is read. The `route` is the
+**declared route** the request's path matches (`/orders/:id`, `/files/*key`),
+the most specific when several match, so an id in the path never appears; a
+path no `from http` route declares is `(unmatched)`. A request that carries no
+route (a queue batch or a scheduled run) has a `null` `method` and `route`, and
+a response that never completed has a `null` `status`.
+
+The `context` of an event is the context the Worker runs. A Worker that hosts
+several contexts (a Worker group) has no single answer from Wrangler's output:
+a log line that carries a request trace (the `__bynk_trace:` line a Worker built
+with request tracing prints, see [Request traces](#request-traces)) names its
+own member context, and any other event is named after the Worker
+(`shop-orders` is `shop.orders`), which may not be the member that handled the
+request. Pass `--context NAME` to name the member you are tailing.
 
 ## `bynk deploy`
 
@@ -601,7 +711,7 @@ CI](/book/guides/projects-build-and-deployment/deploy-from-ci/) to run it from
 GitHub Actions.
 
 ```text
-bynk deploy [PATH] [--context NAME | --worker NAME] [--dry-run] [--no-install] [--format short|json] [--yes]
+bynk deploy [PATH] [--context NAME | --worker NAME] [--dry-run] [--no-install] [--strict-environments] [--format short|json] [--yes]
             [--secrets-file PATH] [--secret NAME]... [--force] [-- <wrangler args>]
 ```
 
@@ -612,17 +722,21 @@ run it inside a member. Each member keeps its own deploy state.
 | Argument | Default | Meaning |
 |---|---|---|
 | `PATH` | `.` | A directory inside the project. The root is found by walking up for `bynk.toml`. |
-| `--context NAME` | every context | Deploy this context alone, assuming the contexts it consumes are already live. A dependency that has never been deployed is named and refused rather than pushed into — as is one that is live but no longer provides the contract this context was compiled against, and a build of this context that no longer provides what a live caller was compiled against (`bynk.deploy.contract_skew`; see [Contract skew](/book/guides/projects-build-and-deployment/contract-skew/)). Accepts the dotted name (`a.b`) or its worker-directory form (`a-b`). |
+| `--context NAME` | every context | Deploy this context alone, assuming the contexts it consumes are already live. A dependency that has never been deployed is named and refused rather than pushed into — as is one that is live but no longer provides the contract this context was compiled against, and a build of this context that no longer provides what a live caller was compiled against (`bynk.deploy.contract_skew`; see [Contract skew](/book/guides/projects-build-and-deployment/contract-skew/)). Accepts the dotted name (`a.b`) or its worker-directory form (`a-b`). A subscriber deployed alone whose event pattern or `via schema` guard differs from the one its publishers were last deployed with warns, naming each publisher to deploy again: a publisher filters by the routing table it was built with. |
 | `--worker NAME` | every Worker | Deploy one Worker by its directory name under `workers/`: a [`[deploy.workers.<key>]`](/reference/tooling/manifest/#worker-groups) group's key, or a context's worker-directory form (`a-b`). A group is one Worker, so it deploys as a unit; naming one of its members with `--context` is refused, with the Worker that holds it. Like `--context`, it assumes the Workers it binds to are already live. Not with `--context`. |
 | `--dry-run`, `--plan` | off | Print the per-context plan and resolved order, then exit without changing Cloudflare or `bynk.deploy.lock`. With `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set it reads the account to check what it would create (see below); without them it works offline. |
 | `--no-install` | off | Do not install the build's npm packages; stop, naming the detected install command, when one is missing. Also `BYNK_NO_INSTALL=1`. See [Installing npm packages](#installing-npm-packages). |
+| `--strict-environments` | off | Refuse a deploy to a named `--env` that shares a value with `default`: an `env(…)` constant taking a `[vars]` or default value instead of the environment's own, or a `Service @worker` or `Email @to` / `@allowedRecipients` equal to `default`'s. The plan always lists each `env(…)` constant with its value and where it came from, and each shared value as `shared with default: …` (`shared_with_default` in `--format json`); setting the variable under `[env.<name>.vars]` records the sharing as deliberate. If `default` cannot be built, so the comparison cannot be made, the plan says so and this flag refuses. |
 | `--format FORMAT` | `short` | Plan output: line-oriented `short` or machine-readable `json`. |
 | `--yes` | off | Skip the confirmation required before a resource is created or a Worker is published. Required for non-interactive calls. |
+| `--prune-backlog` | off | With `--prune` (and `--force` for an event queue), delete an orphaned queue even when it may still hold messages. Without it, a queue that averaged any backlog in the last 30 minutes, or whose backlog could not be read, is kept and the run exits non-zero. Needs `--prune`. |
 | `--secrets-file PATH` | — | Read secret **names and values** from a dotenv-style `NAME=value` file. Never committed, never persisted: values move to `wrangler secret put` and are dropped. |
 | `--secret NAME` | — | Set this named secret, taking its **value** from the environment (or a prompt). Repeatable. Needed only for a `bynk.Secrets` name — an actor's declared `auth` secret needs no flag. |
 | `--force` | off | Overwrite a secret that is already set. The default sets only the missing ones, so a re-deploy does not cut a fresh Cloudflare secret version for every secret every time. |
 | `--accept-compatible-skew` | off | With `--context`: deploy a callee ahead of live callers still on an older contract, when every such change is compatible for them. The older contracts are recorded in `bynk.contracts.lock` (commit it) and the callee is rebuilt to answer them. A breaking change, and a caller ahead of its live callee, are refused as before. See [Contract skew](/book/guides/projects-build-and-deployment/contract-skew/#deploying-a-callee-ahead-of-its-callers). |
 | `--accept-fresh-agent CONTEXT` | none | Let a context that hosts agents start with fresh state on a different Worker script than it was last deployed to: into or out of a [`[deploy.workers.<key>]`](/reference/tooling/manifest/#worker-groups) group, between groups, or after a group is renamed or re-keyed. An agent's state belongs to its script, so without this such a move is refused (`bynk.deploy.agent_move_refused`) before anything is pushed. With it the old state stays in the old script, the run warns and names that script, and the plan then reports it as holding agent data so no one deletes it as empty. Repeatable; each context is named, never a blanket. A move out of a group that stays, and a group renamed in place (`name =` changed, key kept), cannot be accepted. |
+| `--move-agent CONTEXT` | none | Move a context that hosts agents to the Worker script `bynk.toml` now puts it on, **with** its agents' state: the new script takes over their Durable Object namespaces. The plan lists each move set with its phases (receive, commit, go live), and the run pushes them in order, confirming the commit on the account before the receiver goes live. Calls to the moving contexts fail for about 10–15 seconds under load (measured). A run that stops part-way exits non-zero (`130` after a Ctrl-C) and the next `bynk deploy` resumes it. Repeatable; each context is named, and a name that matches no move is refused (`bynk.deploy.move_agent_unused`). See [Moving a context that hosts agents](/book/guides/projects-build-and-deployment/deploy-to-cloudflare/#moving-a-context-that-hosts-agents). |
+| `--cancel-move CONTEXT` | none | Cancel the agent move under way that moves this context, with its whole set, while no commit can have landed: each receiver is pushed forwarding with nothing expected, and the move's record is closed. Refused once a commit can have landed; a name that matches no move under way is `bynk.deploy.cancel_move_unused`. Works from the move's record in `bynk.deploy.lock` when `bynk.toml` no longer asks for the move (it says so; the file is not changed), and is refused if the context's agents changed since the move was recorded. Conflicts with `--move-agent`. |
 | `-- <wrangler args>` | — | Everything after `--` is forwarded to `wrangler deploy` verbatim, for every context deployed. |
 
 **Behaviour** — the command pre-flights Node and Wrangler, compiles into
@@ -643,6 +757,69 @@ environment-suffixed. After authenticating and before confirming, `deploy` asks
 the account whether each such Worker exists (`wrangler deployments list --name`)
 and **warns, never refuses**, when one does not: Cloudflare then rejects the
 upload itself. `--dry-run` does not ask.
+
+**The JSON plan.** With `--format json`, `deploy` writes one JSON document to stdout, so a
+client reads why a run stopped from a field and never from the stderr line. Two arrays are
+always present beside `environment`: `refusals`, why the run cannot go ahead (the exit
+status is then non-zero), and `warnings`, what it says about itself but goes ahead with (a
+refused run has none). A run refused at a gate in the table below stops before its plan is
+derived and prints `environment`, `refusals`, `warnings` and the upload `order`; a run that
+gets as far as the plan prints the whole plan (`orphans`, `order`, `contexts`, …) with the
+arrays beside it. The human `bynk: …` line is still written to stderr.
+Each entry of `contexts` is one Worker and says what it holds and what makes it run, as the push will configure it. `"contexts"` lists the contexts the Worker holds: a `[deploy.workers.<key>]` group's members in the manifest's order, or the one context of a Worker that is its own. `"triggers"` is always present, with every list present and empty when there is none: `"crons"` (the emitted `[triggers] crons`, sorted), `"routes"` and `"custom_domains"` (the group's own `routes` and `custom_domains`, which the push attaches after the upload), and `"queue_consumers"` (the queues the Worker consumes, by their account names, so environment-qualified, sorted). `"workers_dev"` appears only when the config sets it (`[workers] workers_dev`); left out, Wrangler's default applies. Each `queues` entry also carries `"role"`: `"consume"` when the Worker has a queue handler for it, `"produce"` when it only sends to it (a queue it both consumes and sends to is `"consume"`). These fields are additive: nothing a client read before has changed. The human plan prints the same facts as `contexts …` (for a group), `trigger cron …`, `trigger route …`, `trigger custom domain …`, `trigger workers.dev on|off` and `trigger queue consumer …` lines before the Worker's `deploy` line.
+
+A `--plan --format json` run also bundles each Worker with `wrangler deploy --dry-run` (no account, no credentials, nothing uploaded; only an installed Wrangler is used, never a package-manager runner) and each context in the plan carries `"size": { "raw_bytes", "gzip_bytes", "largest_modules" }` for its Worker, so contexts grouped into one Worker share its size. `raw_bytes` is every file the bundle writes and `gzip_bytes` the gzip of those same files. `size` is absent when the Worker could not be measured (no installed Wrangler, or Wrangler failed); a warning on stderr says why, and a missing `size` is never a zero-byte bundle. A human-format plan and a real deploy bundle nothing for this.
+
+**A refusal that is not in the table yet leaves no entry** (the account checks and confirmations of a run that applies, which `--plan` never reaches, still fall here): the run exits non-zero and writes
+its reason to stderr alone, and stdout can be empty, or hold a plan whose `refusals` is `[]`
+(a refusal made after the plan is printed). A client treats a non-zero exit with no entry in
+`refusals` as a refusal it cannot explain, and reads stderr.
+
+Each entry is `{"code", "message", …}`: a stable `code`, the readable `message`, the facts
+of its subject beside them, and `override`, the flag that overrides a refusal, where one
+does. A client matches on `code` and treats a code it does not know as an unexplained
+refusal or warning, never as a pass.
+
+| Code | In | Subject fields |
+|---|---|---|
+| `bynk.deploy.agent_move_refused` | `refusals` | `reason`, `context`, `agents`, `from` and `to` (the scripts). For a move no flag names, `reason` is `not_accepted` and `override` is `--move-agent <context>` (or `--accept-fresh-agent <context>` to start it fresh); `renamed_in_place` and `old_script_stays` cannot be accepted. For a move `--move-agent` names, `reason` says why it cannot move with its state: `chained`, `partial_selection`, `order`, `routes`, `tombstones`, `renamed_in_place`, `named_environment_stub` or `both` from the plan, and `receiver_has_class`, `no_namespace`, `repeated_class` or `secrets_file` once the account is read. |
+| `bynk.deploy.move_agent_unused` | `refusals` | `name`: a `--move-agent` name that matches no move with agent state in this run. |
+| `bynk.deploy.cancel_move_unused` | `refusals` | `name`: a `--cancel-move` name that matches no context of an agent move under way. |
+| `bynk.deploy.move_interleaved` | `refusals` | `worker`, `script`, and `move` (the move whose version it is): before a new move, with `--dry-run` too, a Worker of the move set is live on a receive or commit version of a move this `bynk.deploy.lock` neither has under way nor remembers closing. (A run stopped mid-move by the same code prints it as an error, with `recorded` and `deployment`.) |
+| `bynk.deploy.move_open` | `refusals` | `move`, `step`, `context`, `from`, `to`: an agent move under way in this environment that this run cannot finish (the manifest no longer puts `context` on its receiver, or a new `--move-agent` move shares one of its scripts). |
+| `bynk.deploy.agent_move_window` | `warnings` | `contexts`: the contexts of a move set, whose calls fail from the commit until the receiver goes live (about 10–15 seconds under load, measured); `commit` and `go_live`: the Workers pushed at those steps. The plan's `moves` array lists each set: `moves` (each `context`, `agents`, `from`, `to`), and the Workers pushed at each step, `receive`, `rebind`, `commit` and `go_live`. |
+| `bynk.deploy.accept_fresh_agent_unused` | `refusals` | `name`: an `--accept-fresh-agent` name that matches no move of this run. |
+| `bynk.deploy.agent_starts_fresh` | `warnings` | `context`, `agents`, `from`, `to`: an accepted move, whose old script keeps the data. |
+| `bynk.deploy.env_passthrough_conflict` | `refusals` | `environment`, `flag`: a second `--env` or `--environment` after `--`. |
+| `bynk.deploy.project_undeployable` | `refusals` | none: the `[deploy.workers]` table does not read, or the build profile checks contracts. |
+| `bynk.deploy.preflight_failed` | `refusals` | `capabilities`: the doctor's own JSON, each capability with its `rows` (`label`, `level`, `detail`, `remedy`). |
+| `bynk.deploy.context_not_found` | `refusals` | `requested`: the `--context` or `--worker` name no build produced. |
+| `bynk.deploy.no_workers_built` | `refusals` | none: the build produced no Workers (the project defines no contexts). |
+| `bynk.deploy.workers_unreadable` | `refusals` | none: a built Worker's declarations could not be read. |
+| `bynk.deploy.email_claim_refused` | `refusals` | `environment`: `[deploy.email]` could not be applied. |
+| `bynk.deploy.secrets_source_unreadable` | `refusals` | none: `--secrets-file` did not read. |
+| `bynk.deploy.ledger_unreadable` | `refusals` | `path`: `bynk.deploy.lock` did not read. |
+| `bynk.deploy.dependency_not_deployed` | `refusals` | `worker`, `dependencies`: a `--context` Worker binds to Workers never deployed. |
+| `bynk.deploy.event_subscriber_not_ready` | `refusals` | `worker`, `subscribers`: a `--context` publisher sends events by queue to Workers with no recorded event consumer. |
+| `bynk.deploy.contracts_manifest_unreadable` | `refusals` | `worker`: its contracts manifest did not read. |
+| `bynk.deploy.contracts_lock_unwritable` | `refusals` | `path`: the older contracts `--accept-compatible-skew` records could not be written. |
+| `bynk.deploy.rebuild_failed` | `refusals` | `path`: the rebuild after recording them failed. |
+| `bynk.deploy.upload_order_cycle` | `refusals` | `cycle`: the Workers that bind to each other in a cycle. |
+| `bynk.deploy.contract_skew` | `refusals` | `side` (`caller`, `callee` or `orphaned_caller`), `worker`, and `skews`: each a `dependency`, `service`, `expected` and `live` hash for a `caller`, or a `caller`, `dependency`, `service`, `expected` and `provided` hash for the other sides. |
+| `bynk.deploy.foreign_contract_skew` | `refusals` | `pins`: each a `context`, `service`, `actor`, the `pinned` hash and what was `built` (`hash`, `not_callable`, `undeclared` or `no_context`) with its `built_hash`. |
+| `bynk.deploy.pins_unreadable` | `refusals` | `path`: `bynk.foreign.toml`, the foreign callers' contract pins, did not read. |
+| `bynk.deploy.account_name_conflict` | `refusals` | none: two instances would take the same name on the account. |
+| `bynk.deploy.secrets_file_passthrough` | `refusals` | none: a passthrough `--secrets-file` on a first deploy. |
+| `bynk.deploy.strict_environments_shared` | `refusals` | `environment`, `shared`: the names it shares with `default`. |
+| `bynk.deploy.strict_environments_unchecked` | `refusals` | `environment`: `default` could not be built, so nothing was compared. |
+| `bynk.deploy.hyperdrive_settings_unreadable` | `refusals` | none: `[deploy.hyperdrive]` did not read. |
+| `bynk.deploy.hyperdrive_unresolved` | `refusals` | none: a Hyperdrive binding did not resolve. |
+| `bynk.deploy.adoption_unreadable` | `refusals` | `table` (`vectorize` or `containers`): its `bynk.toml` entries did not read. |
+| `bynk.deploy.adoption_unmatched` | `refusals` | `table`, `capability`: an adoption entry that names no capability of the project. |
+| `bynk.deploy.adoption_partial` | `warnings` | `table`, `capability`, `environment`: the entry adopts nothing for this environment, so the deploy creates or builds one. |
+| `bynk.deploy.account_note` | `warnings` | none: what checking the plan against the account found, as the message says it. |
+| `bynk.deploy.email_forward_destination` | `warnings` | none: a `Forward` destination Cloudflare may refuse or that could not be checked. |
+| `bynk.deploy.recreate_needs_yes` | `refusals` | none: a changed `@jurisdiction` would make a new R2 bucket, which `--yes` accepts. |
 
 **Secrets** — `deploy` sets three kinds, and the plan marks which is which:
 
@@ -679,8 +856,10 @@ Per context, the plan carries one line per resource it declares:
 |---|---|
 | `kv create\|reuse <namespace>` | A KV namespace is created, or its recorded id reused. A derived instance's line ends with its binding (`kv create shop-cart-sessions (KV_SESSIONS)`). In `--format json` the context's `"kv"` is a list of `{"binding", "action", "namespace"}`, empty for a context with no KV. |
 | `orphan kv <worker> [<binding>]` | A recorded KV namespace the build no longer declares: a removed context's, or a derived instance its context dropped or renamed. Deleted only by `--prune`, behind its own confirmation. In `--format json`, `"orphans": {"kv": [{"worker", "binding"?}]}`, with no `binding` for the bare namespace. |
-| `queue create\|reuse <name>` | A queue is provisioned before the push, which `wrangler deploy` will not do for you. `reuse` forecasts that it already exists; existence is checked against Cloudflare at provision time regardless, so a queue deleted out-of-band is restored. |
-| `durable object <Class> (<storage>; advisory — Cloudflare reconciles it)` | One line per Durable Object class (each agent, and a context's events fan-out) the push declares in the config's `exports` map. **Advisory**: Cloudflare compares the declared classes with the Worker's namespaces on every deploy and creates what's missing, and `bynk` keeps no record of them, so this states what the push will declare, never which namespaces already exist. In `--format json` it is `"durable_objects": [{"class": …, "storage": "sqlite", "reconciled_by": "Cloudflare"}]`. |
+| `queue create\|reuse <name>` | A queue is provisioned before the push, which `wrangler deploy` will not do for you. `reuse` forecasts that it already exists; existence is checked against Cloudflare at provision time regardless, so a queue deleted out-of-band is restored. An orphaned queue (`orphan queue <name>`) is deleted by `--prune` only when its backlog over the last 30 minutes was read and found empty, as an event queue's is (below); `--prune-backlog` deletes it regardless. |
+| `event queue create\|reuse <name> (event delivery\|event dead letters)` | A subscribing service's compiler-owned event queue (`bynk-ev-…`) or its dead-letter queue (`bynk-dl-…`), made before the push with a 14-day message retention if the account lacks it, or with 1 day where Workers Free refuses 14 (the deploy then notes that Workers Free keeps undelivered events for 1 day at most). These are always Bynk's: one already on the account is adopted. In a named environment the name keeps its hash and cuts its slug to fit, so it is not always the default name with `-<environment>` added. In `--format json`, `"event_queues": [{"action", "queue", "role"}]`, present only for a context with subscribers. An orphaned one (`orphan event queue <name>`, `"orphans": {"event_queues": […]}`) is deleted only by `--prune --force`, since it may still hold undelivered events, and only when its backlog was read and found empty: before deleting, Bynk asks Cloudflare's GraphQL Analytics API (`queueBacklogAdaptiveGroups`, an average per minute that lags, so approximate) for the last 30 minutes. A queue with any backlog is kept, with the size and a note that it is approximate, and so is one whose backlog could not be read (a token without "Account Analytics: Read", an error, an unexpected answer); each fails the run once the rest are pruned. `--prune-backlog` deletes them anyway, and Cloudflare then drops the queued messages for good. |
+| `durable object <Class> (<storage>; advisory — Cloudflare reconciles it)` | One line per Durable Object class (each agent) the push declares in the config's `exports` map. **Advisory**: Cloudflare compares the declared classes with the Worker's namespaces on every deploy and creates what's missing, and `bynk` keeps no record of them, so this states what the push will declare, never which namespaces already exist. In `--format json` it is `"durable_objects": [{"class": …, "storage": "sqlite", "reconciled_by": "Cloudflare"}]`. |
+| `request traces sampled at <rate> of requests` | The environment's `[deploy.environments.<env>] trace_sample`: its deployed Workers record that fraction of requests, read with `bynk tail --format json`. Absent when the environment records none. In `--format json`, `"trace_sample": 0.01`, present only then. |
 | `deploy\|redeploy <worker>` | The Worker is pushed; `redeploy` when the ledger has pushed it before. |
 
 **Checked against the account.** The plan's `create` comes from
@@ -694,6 +873,23 @@ A KV namespace of the same title is a warning: Cloudflare refuses a second
 namespace of one title, so the deploy cannot create it. The token needs read
 access to the kinds listed. Without the variables, the plan stays the ledger's
 and a note says so. A listing that fails is a warning, never a failure.
+
+**Credentials for account resources.** The push runs through wrangler, so
+`wrangler login` is enough for it. Creating or deleting a KV namespace, creating
+an R2 bucket or a D1 database, and every Vectorize and queue call, go through Cloudflare's
+API, as Hyperdrive and the linked kinds already do. That needs
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, the token with "Workers KV
+Storage: Edit", "Workers R2 Storage: Edit", "D1: Edit", "Vectorize: Edit" or
+"Queues: Edit" for the kinds it touches. A project with a `Vectorize` or a queue
+needs them on every deploy, because each deploy checks its indexes and queues. When a step needs them,
+`deploy` checks for both after the plan and before the confirmation, and
+refuses, with nothing created, naming the missing variable and the permission.
+A run that needs nothing asks nothing: a redeploy of a project with no Vectorize
+index and no queue, whose namespaces, buckets and databases are all recorded,
+works with `wrangler login` alone. D1 migrations
+still run through wrangler.
+In that case the check that a recorded namespace still exists on the account is
+skipped, and the plan notes it.
 
 Each context's Cloudflare ids and its deployed state are recorded in the
 committed, secret-free `bynk.deploy.lock` at the project root, written as each
@@ -725,21 +921,31 @@ in `bynk.foreign.toml` (`bynk.deploy.foreign_contract_skew`; see
 
 ## `bynk check`
 
-Type-check a `.bynk` file or project without writing output. Runs the compiler
-pipeline **in-process**.
+Type-check a `.bynk` file or project without writing compiled output. Runs the
+compiler pipeline **in-process**.
+
+A project with dependencies is resolved first, as for every command that
+compiles one. The first `bynk check` creates `bynk.lock` (at the workspace root
+for a workspace member) and prints `bynk: wrote bynk.lock` on stderr; a later
+one writes it again only when the dependency graph changed, and otherwise
+leaves the project tree as it was. A git dependency missing from the store is
+fetched into it. With `--locked` it fails instead of writing the lock, as
+`cargo check --locked` does for `Cargo.lock`, and with `--offline` it fails
+instead of fetching.
 
 ```text
-bynk check [INPUT] [--format rich|short] [--fix[=CODE,…]] [--emit] [--each] [--locked] [--offline]
+bynk check [INPUT] [--format rich|short|json|ndjson] [--fix[=CODE,…]] [--emit] [--each] [--env NAME] [--locked] [--offline]
 ```
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `INPUT` | `.` | A `.bynk` file, or a project root directory (a `bynk.toml` or `src/` subdir selects project mode; otherwise the directory is itself the source tree). |
-| `--format` | `rich` | `rich` is the source-context rendering; `short` emits one terse `path:line:col: severity[category]: message` line per diagnostic, for the VS Code problem-matcher, CI, and scripts. In both, `path` is the file as you'd type it from the working directory (the input you passed, joined with the file's place in it), the same path `fmt` reports. `rich` is coloured as [`--color`](#colour) says: by default only when stderr is a terminal and `NO_COLOR` is unset or empty; `FORCE_COLOR` or `CLICOLOR_FORCE` set to anything but empty or `0` colours it without a terminal (for `less -R` or a CI log); `0` doesn't turn colour off on a terminal, `NO_COLOR` does, and it wins over both. `rich` cuts a source line longer than 400 bytes to a window around its labels, marked `…`. |
+| `INPUT` | `.` | A `.bynk` file, or a project root directory (a `bynk.toml` or `src/` subdir selects project mode; otherwise the directory is itself the source tree). A directory with no `bynk.toml` or `src/` of its own, inside a project's `[paths] include` trees, is checked as that project, so `bynk check src` reads the project's manifest, as `bynk check` does; a `rich` run notes which project it checked. A directory outside those trees is checked as itself. `--fix` edits only the directory named. |
+| `--format` | `rich` | `rich` is the source-context rendering; `short` emits one terse `path:line:col: severity[category]: message` line per diagnostic, for the VS Code problem-matcher, CI, and scripts. `json` and `ndjson` write the diagnostics as data on stdout: see [Machine-readable diagnostics](#machine-readable-diagnostics). In `rich` and `short`, `path` is the file as you'd type it from the working directory (the input you passed, joined with the file's place in it), the same path `fmt` reports. `rich` is coloured as [`--color`](#colour) says: by default only when stderr is a terminal and `NO_COLOR` is unset or empty; `FORCE_COLOR` or `CLICOLOR_FORCE` set to anything but empty or `0` colours it without a terminal (for `less -R` or a CI log); `0` doesn't turn colour off on a terminal, `NO_COLOR` does, and it wins over both. `rich` cuts a source line longer than 400 bytes to a window around its labels, marked `…`. |
 
 | `--fix[=CODE,…]` | off | Apply the machine-applicable fix suggestions to the sources, in place, before checking. With `=CODE` (comma-separated, or repeated), only those diagnostic codes' fixes. See [Applying fixes](#applying-fixes). |
 | `--emit` | off | After a passing check, generate the Workers TypeScript into a temporary directory and type-check it with `tsc`. See [Type-checking the generated code](#type-checking-the-generated-code). Needs a project directory, and `tsc` (with Node.js). |
 | `--each` | off | Check each project directly inside a directory that has no `bynk.toml`. See [A directory of projects](#a-directory-of-projects). |
+| `--env NAME` | `default` | The environment whose `[env.<name>.vars]` values the project's [`env(…)` constants](/reference/constants/#values-that-differ-per-environment) take: its own table, then `[vars]`, then each constant's default. |
 
 **Exit code** — `0` when the input type-checks (warnings are surfaced but do not
 fail the build, per the [diagnostics rule](#exit-codes-and-diagnostics));
@@ -752,6 +958,92 @@ checks every member, in path order. `rich` heads each member's report with a
 to the working directory, so they stay unambiguous across members. Every member
 is checked even when an earlier one fails, and the exit code is non-zero if any
 member fails.
+
+### Machine-readable diagnostics
+
+`--format json` writes one JSON document to **stdout**, and `--format ndjson`
+writes the same diagnostics one per line, followed by a summary line. Stderr
+stays empty unless something other than a diagnostic went wrong, and the exit
+status is the one `rich` and `short` give: non-zero on any error, `0` on warnings
+and hints alone.
+
+```json
+{
+  "version": 1,
+  "diagnostics": [
+    {
+      "code": "bynk.given.undeclared_capability",
+      "severity": "error",
+      "file": "src/relay.bynk",
+      "start": { "line": 19, "column": 5, "byteOffset": 231 },
+      "end": { "line": 19, "column": 9, "byteOffset": 235 },
+      "message": "capability `Beta` is used but not listed in the handler's `given` clause",
+      "labels": [],
+      "notes": ["add `Beta` to the handler's `given` clause so the dependency surface is visible at the declaration site"],
+      "fixes": [
+        {
+          "message": "add `Beta` to the `given` clause",
+          "applicability": "machine",
+          "edits": [
+            {
+              "file": "src/relay.bynk",
+              "start": { "line": 18, "column": 32, "byteOffset": 224 },
+              "end": { "line": 18, "column": 32, "byteOffset": 224 },
+              "replacement": " given Beta"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "summary": { "errors": 1, "warnings": 0, "hints": 0 }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `version` | The schema version, `1`. A change that removes or reshapes a field bumps it; an added field does not, so read the fields you need and ignore the rest. |
+| `diagnostics` | Every diagnostic, **hints included** (a terminal hides them), in file order and then position order. A project-level problem with no file sorts last. |
+| `code` | The stable [diagnostic code](/reference/diagnostics/), such as `bynk.types.type_mismatch`. |
+| `severity` | `error`, `warning` or `hint`. |
+| `file` | The file as you'd type it from the working directory, with `/` on every platform, the same path `short` and `fmt` report. `null` for a diagnostic with no file. |
+| `start`, `end` | Where the diagnostic points, or `null` with no file. `line` and `column` are 1-based; `column` counts **UTF-16 code units**, the unit the Language Server Protocol and JavaScript string indices use, so an astral character such as `🦀` is two. `byteOffset` is the 0-based byte position in the file, for a consumer that slices the bytes. |
+| `message`, `notes` | The primary message and the further notes the `rich` rendering prints. |
+| `labels` | Secondary spans, each with `message` and its own `file`, `start` and `end`: a label can lie in another file of the same unit (a duplicate's "previously declared here"). A label into a built-in unit names it by its bare identity path (such as `bynk.bynk`), which is not a file on disk. They are `null` when that file's text isn't available. |
+| `fixes` | Suggested changes. Each has a `message`, an `applicability` and `edits`, each edit replacing the span `start`–`end` of its `file` with `replacement` (empty deletes; an empty span inserts). `machine` means the fix is exactly right in itself; `suggested` means a person should read it first, because it holds placeholder text or changes what the program means. `applicability` is the suggestion's own, not a promise that [`--fix`](#applying-fixes) takes it: `--fix` also skips a hint unless you name its code, and leaves alone a diagnostic that offers more than one candidate fix, where two alternatives would conflict. A tool that applies fixes itself should apply one per diagnostic. |
+| `summary` | The count of `errors`, `warnings` and `hints`, which add up to the length of `diagnostics`. |
+
+In `ndjson` each diagnostic line is the same object with `"type": "diagnostic"`
+and `"version": 1` ahead of its fields, and the last line is
+`{"type":"summary","version":1,"errors":…,"warnings":…,"hints":…}`. Every line is
+meaningful on its own, so a consumer can stream.
+
+At a [workspace root](/book/guides/projects-build-and-deployment/layout/#workspaces)
+the members' diagnostics come as one document, with paths relative to the
+working directory and no member headers. `--emit` has no machine format (its
+findings are `tsc`'s), so `--emit` with `json` or `ndjson` is refused. A run that
+cannot start on an input (a `bynk.toml` that doesn't read, a file that doesn't
+exist) writes its reason to stderr and **nothing** to stdout, so "nothing was
+checked" is never mistaken for "nothing was found". `--fix` runs first, as it
+does for every format, and the document reports what remains.
+
+#### Read diagnostics in CI
+
+Gate on the exit status, and read the document for the detail. With
+[`jq`](https://jqlang.org/), list only the errors as `file:line:column: code`:
+
+```sh
+bynk check --format json > diagnostics.json || status=$?
+jq -r '.diagnostics[] | select(.severity == "error")
+       | "\(.file):\(.start.line):\(.start.column): \(.code)"' diagnostics.json
+exit "${status:-0}"
+```
+
+Count the warnings a pull request leaves, without failing on them, with
+`jq '.summary.warnings' diagnostics.json`; list each diagnostic that offers a
+`machine` fix once with
+`select(any(.fixes[]; .applicability == "machine"))`. An `ndjson` stream pipes
+straight into `jq -c 'select(.type == "diagnostic")'`.
 
 ### A directory of projects
 
@@ -867,7 +1159,7 @@ Build a project into its output directory, taking its settings from
 equals `bynk compile . -o out` for a project with no `[build]` table.
 
 ```text
-bynk build [INPUT] [--out DIR] [--target bundle|workers] [--platform cloudflare|node|browser] [--emit ts|js] [--profile dev|release] [--locked] [--offline]
+bynk build [INPUT] [--out DIR] [--target bundle|workers] [--platform cloudflare|node|browser] [--emit ts|js] [--profile dev|release] [--env NAME] [--format short|json] [--locked] [--offline]
 ```
 
 | Argument | Default | Meaning |
@@ -878,6 +1170,8 @@ bynk build [INPUT] [--out DIR] [--target bundle|workers] [--platform cloudflare|
 | `--platform` | `[build] platform`, else `cloudflare` | The surface binding. |
 | `--emit` | `[build] emit`, else `ts` | `ts` or `js`. |
 | `--profile` | `release` | `release` builds without contract checks, the same bytes `compile` writes; `dev` builds with them. [`[profile.<name>]`](/reference/tooling/manifest/#profilename) overrides a profile's `contracts`. |
+| `--env NAME` | `default` | The environment whose `[env.<name>.vars]` values the project's [`env(…)` constants](/reference/constants/#values-that-differ-per-environment) take: its own table, then `[vars]`, then each constant's default. |
+| `--format` | `short` | `short` prints the normal success line; `json` prints one document (`target`, `out`, `workers`) whose `workers` entries, present for `--target workers`, carry each Worker bundle's `size`, with `raw_bytes`, `gzip_bytes`, optional `limit_bytes`, and up to five `largest_modules`. A `size` is left out, with a warning on stderr, when no installed Wrangler could bundle that Worker. A single `bundle` build has no `workers` entries. |
 
 Each setting is the flag, else the `[build]` key, else the default. On success
 `build` prints one line, `bynk: built <target> -> <out>` (a build that is not the plain release one adds its profile: `built bundle (dev profile, contracts on) -> out`); warnings print as
@@ -899,7 +1193,7 @@ Compiled Output** view; for a build you deploy, use [`bynk dev`](#bynk-dev) or
 [`bynk deploy`](#bynk-deploy).
 
 ```text
-bynk compile [INPUT] --output DIR [--target bundle|workers] [--platform cloudflare|node|browser] [--emit ts|js] [--sources-stdin] [--locked] [--offline]
+bynk compile [INPUT] --output DIR [--target bundle|workers] [--platform cloudflare|node|browser] [--emit ts|js] [--sources-stdin] [--env NAME] [--locked] [--offline]
 ```
 
 | Argument | Default | Meaning |
@@ -910,6 +1204,7 @@ bynk compile [INPUT] --output DIR [--target bundle|workers] [--platform cloudfla
 | `--platform` | `cloudflare` | The surface binding: `cloudflare`, `node`, or `browser` (`bundle` only). |
 | `--emit` | `ts` | `ts` writes typed TypeScript; `js` writes the same modules with types stripped. |
 | `--sources-stdin` | off | Compile unsaved buffers: read a JSON object `{ "<absolute path>": "<text>" }` from stdin and layer it over the project's sources, so the overlay wins over the files on disk. A `.bynk` path inside the project that the build did not read is added, as an unsaved new file; a path outside the project, or one that is not a `.bynk` file, is an error and nothing is built. |
+| `--env NAME` | `default` | The environment whose `[env.<name>.vars]` values the project's [`env(…)` constants](/reference/constants/#values-that-differ-per-environment) take: its own table, then `[vars]`, then each constant's default. |
 
 `--sources-stdin` makes the run a **preview build**: `bynk.schema.lock` is
 neither read nor written, so nothing changes outside `--output`. Only `.bynk`
@@ -1048,12 +1343,12 @@ emitted verifier reads. The project must check clean.
 Format `.bynk` source files in place, **in-process**.
 
 ```text
-bynk fmt <INPUTS>... [--check] [--indent tab|spaces] [--indent-width N] [--max-line-width COLUMNS] [--trailing-comma|--no-trailing-comma] [--no-config]
+bynk fmt [INPUTS]... [--check] [--indent tab|spaces] [--indent-width N] [--max-line-width COLUMNS] [--trailing-comma|--no-trailing-comma] [--no-config]
 ```
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `INPUTS` | *(required)* | Files or directories to format. A directory formats the `.bynk` files [`bynk check`](#bynk-check) reads for it: a project root's `[paths] include` trees minus `exclude`, or any other directory walked recursively (hidden directories skipped). Pass `-` to read from stdin and write the formatted result to stdout. |
+| `INPUTS` | the enclosing project | Files or directories to format. With none, `bynk fmt` formats the project that holds the working directory: the same files [`bynk check`](#bynk-check) reads for it, so a project's `[paths] include` trees minus `exclude` (a workspace root formats every member), however deep in the project you run it. Outside a project there is nothing to default to, so it stops with `no input files`. A directory formats the `.bynk` files [`bynk check`](#bynk-check) reads for it: a project root's `[paths] include` trees minus `exclude`, or any other directory walked recursively (hidden directories skipped). Pass `-` to read from stdin and write the formatted result to stdout. |
 | `--check` | off | Report files that are not already canonically formatted **without writing changes**. Exits non-zero if any file would change. For CI. |
 | `--indent` | `[fmt] indent`, else `tab` | Indent with tabs or spaces. Tabs are the default so each reader sets their own width in their editor. |
 | `--indent-width N` | `[fmt] indent_width`, else `2` | Spaces per nesting level. Rejected when the run resolves to tabs, where it would have no effect. |
@@ -1061,7 +1356,7 @@ bynk fmt <INPUTS>... [--check] [--indent tab|spaces] [--indent-width N] [--max-l
 | `--no-trailing-comma` | off | Omit the trailing comma in multi-line records, sums, list literals and `exports` clauses. `--trailing-comma` is its opposite (and overrides a project's `trailing_comma = false`); the later of the two wins. |
 | `--no-config` | off | Ignore the project's `bynk.toml` `[fmt]` section and format to the canonical style plus whatever flags this run passes. |
 
-**Behaviour** — each file is formatted and rewritten only when it changes; a file
+**Behaviour** — `bynk fmt` and `bynk fmt --check` with no paths cover exactly what `bynk check` compiles, so a CI gate needs no path list to keep up with `[paths]`. Explicit paths, and `-` for stdin, behave as they always did and never fall back to the project. Standard input is read only with `-`: piped text and no paths formats the project and leaves the pipe unread. The project is the nearest `bynk.toml` above the working directory, so inside a workspace member that means the member alone; run `bynk fmt` at the workspace root to format every member. Each file is formatted and rewritten only when it changes; a file
 already canonical is left untouched. A file that does not parse is reported and
 skipped; the other inputs are still processed. A file named more than once,
 directly or through a directory, is formatted once; a directory holding no
@@ -1114,7 +1409,7 @@ Discover and run a project's test declarations, **in-process**. It still starts 
 Node.js) or `tsx` on `PATH`.
 
 ```text
-bynk test [INPUT] [--each] [-o OUTPUT] [--no-run] [--require-tests] [--format rich|json|ndjson] [--inspect] [--seed HEX] [--case NAME]... [--suite NAME]... [--coverage] [--against TARGET [--skip-unsupported] [--settle DURATION]] [--smoke [--print] [--smoke-unsafe]] [--no-install] [--update-snapshots] [--mutate [--only DECL] [--max-mutants N] [--mutate-timeout SECONDS] [--mutate-all-suites] [--mutate-fail-under PERCENT] [--changed GIT_REF] [--mutate-jobs N]]
+bynk test [INPUT] [--each] [--env NAME] [-o OUTPUT] [--no-run] [--require-tests] [--format rich|json|ndjson] [--inspect] [--seed HEX] [--case NAME]... [--suite NAME]... [--coverage] [--against TARGET [--skip-unsupported] [--settle DURATION]] [--smoke [--print] [--smoke-unsafe]] [--no-install] [--update-snapshots] [--mutate [--only DECL] [--max-mutants N] [--mutate-timeout SECONDS] [--mutate-all-suites] [--mutate-fail-under PERCENT] [--changed GIT_REF] [--mutate-jobs N]]
 ```
 
 | Argument | Default | Meaning |
@@ -1123,6 +1418,7 @@ bynk test [INPUT] [--each] [-o OUTPUT] [--no-run] [--require-tests] [--format ri
 | `-o, --output OUTPUT` | `<input>/out` | Where to write the compiled TypeScript test-runner modules. |
 | `--no-run` | off | Skip the runner. With `--format rich`, emit the generated test files; with `--format json`, emit a discovery document listing every suite and case without running them. |
 | `--each` | off | Test each project directly inside a directory that has no `bynk.toml`. See [A directory of projects](#a-directory-of-projects). |
+| `--env NAME` | `default` | The environment whose `[env.<name>.vars]` values the project's [`env(…)` constants](/reference/constants/#values-that-differ-per-environment) take, as for `bynk build`. A suite's `env { … }` is run-time and unaffected. Refused with `--mutate` and `--against`, which would ignore it. |
 | `--require-tests` | off | Fail when the project declares no tests. Without it, `bynk test` prints `warning: no tests found in <dir>` on stderr and exits 0; with it that is an `error:` and exit 1 (`error.kind == "no_tests"` under `--format json`). Applies with `--no-run`. At a workspace root, each member must declare a test. |
 | `--format` | `rich` | `rich` is the grouped ✓ / ✗ human output; `json` is a single pinned JSON document of results, for tooling; `ndjson` is the same results as a stream of one JSON event per line, written as each suite finishes (see [Streaming results](#streaming-results)). `ndjson` is refused with `--coverage` and `--no-run`, and across a workspace. |
 | `--inspect` | off | Launch the runner under Node's inspector (`node --inspect-brk`) and print the inspector URL. Requires Node ≥ 22.18 (or ≥ 23.6 unflagged). Does not run `tsc`. |
@@ -1138,7 +1434,7 @@ bynk test [INPUT] [--each] [-o OUTPUT] [--no-run] [--require-tests] [--format ri
 | `--no-install` | off | Do not install the build's npm packages; stop, naming the detected install command and `out`, when one is missing. Also `BYNK_NO_INSTALL=1`. See [Installing npm packages](#installing-npm-packages). |
 | `--smoke-unsafe` | off | With `--smoke --against <target>`, also call the routes that write (`POST`, `PUT`, `PATCH`, `DELETE`). |
 | `--update-snapshots` | off | Record snapshots instead of comparing: write each `expect … matches snapshot` that has no stored snapshot, refresh the ones whose value changed, and delete the obsolete ones, in `snapshots/<suite file>.snap.json`. Without it a missing snapshot fails the case, a changed one fails with a diff, and an obsolete one is only reported. See [Snapshots](/reference/testing/#snapshots). Incompatible with `--against`, `--smoke`, `--coverage`, `--inspect` and `--no-run`. |
-| `--mutate` | off | Check that the suites would notice a small change to the code: apply one typed mutation at a time to `src/`, run the suites that exercise the mutated unit, and report the mutants no suite failed on. See [Mutation testing](#mutation-testing). Incompatible with `--inspect`, `--no-run`, `--coverage`, `--against`, `--smoke`, `--update-snapshots`, `--case` and `--format ndjson`. |
+| `--mutate` | off | Check that the suites would notice a small change to the code: apply one typed mutation at a time to `src/`, run the suites that exercise the mutated unit, and report the mutants no suite failed on. See [Mutation testing](#mutation-testing). Incompatible with `--inspect`, `--no-run`, `--coverage`, `--against`, `--smoke`, `--update-snapshots`, `--case`, `--env` and `--format ndjson`. |
 | `--only DECL` | — | With `--mutate`, mutate only `unit.decl` (`orders.refund`), or every declaration of `unit`. |
 | `--max-mutants N` | — | With `--mutate`, stop after `N` mutants, in source order. |
 | `--mutate-timeout SECONDS` | 3× the unmutated run, at least 10 | With `--mutate`, kill a mutant's run after this long; it counts as killed. |
@@ -1188,8 +1484,9 @@ bynk test --suite commerce.money --case "accepts positive"   # that case, only i
 - **A value that selects nothing fails the run.** Each value is judged on its
   own, so `--case a --case typo` fails although `a` matches. The run prints its
   usual output first, then names each unmatched value on stderr
-  (`bynk test: no case matched --case "typo"`, `no suite named --suite "x"`) and
-  exits non-zero. Before this, a filter that matched nothing passed with
+  (`bynk test: error: no case matched --case "typo"`,
+  `bynk test: error: no suite named --suite "x"`; each is labelled `error:` and
+  coloured as one) and exits non-zero. Before this, a filter that matched nothing passed with
   `0 passed, 0 failed`.
 - `--inspect`, `--coverage` and `--against` (`--against dev` included) honour the
   selection. `--no-run` discovery lists every case regardless. Under
@@ -1427,8 +1724,8 @@ harness, and each response is decoded exactly as in process.
   process.
 - **What a real runtime can't honour is refused.** A deployment answers only on
   its public `http` routes, so a `system` case that moves the clock
-  (`advance Clock`), addresses an `on call` service, delivers a queue message,
-  runs a cron handler, or fetches an asset is refused with a
+  (`advance Clock`), addresses an `on call` service, delivers a queue message
+  or an event, runs a cron handler, or fetches an asset is refused with a
   `bynk.test.remote_unsupported_*` diagnostic. `--skip-unsupported` skips such
   cases instead, naming each one and why; under `--format json` each is an
   `outcome: "skipped"` case, counted in `skipped`. Without it, a suite can't
@@ -1566,7 +1863,7 @@ guide [Try an expression against your project](/book/guides/testing/try-an-expre
 walks through it.
 
 ```text
-bynk eval [INPUT] --unit UNIT [--expr SNIPPET] [--sources-stdin] [--suite UNIT] [--timeout SECONDS] [--locked] [--offline]
+bynk eval [INPUT] --unit UNIT [--expr SNIPPET] [--sources-stdin] [--suite UNIT] [--tier unit|system] [--timeout SECONDS] [--locked] [--offline]
 ```
 
 | Argument | Default | Meaning |
@@ -1575,7 +1872,8 @@ bynk eval [INPUT] --unit UNIT [--expr SNIPPET] [--sources-stdin] [--suite UNIT] 
 | `--unit UNIT` | required | The `commons` or `context`, by dotted name, whose scope the snippet is evaluated in. |
 | `--expr SNIPPET` | stdin | The snippet. Without it, the snippet is read from standard input. |
 | `--sources-stdin` | off | Evaluate against unsaved buffers: a JSON object `{ "<absolute path>": "<text>" }` on stdin wins over the files on disk, as for [`bynk compile`](#bynk-compile) (ADR 0626). Stdin then holds the buffers, so the snippet must be `--expr`; asking for both is an error. |
-| `--suite UNIT` | — | Build `--unit`'s own suite into the evaluation and put the snippet inside it, so the suite's `stub`s, `fn`s and fixtures apply. `UNIT` must be the unit named by `--unit`; any other is refused. A suite that does not compile is reported. It is an error when the unit has no unit-tier suite (a suite of another tier cannot hold a snippet). |
+| `--suite UNIT` | — | Build `--unit`'s own suite into the evaluation and put the snippet inside it, so the suite's `stub`s, `fn`s and fixtures apply. `UNIT` must be the unit named by `--unit`; any other is refused. A suite that does not compile is reported. It is an error when the unit has no suite of the evaluated tier (`--tier`): a suite of another tier cannot hold a snippet. |
+| `--tier unit\|system` | `unit` | The test tier the snippet runs at. `system` runs it as a `system` case over the project's workers (the runtime `bynk test` uses for that tier), where `Wire(…)` and the HTTP boundary are available; see [the system tier](#bynk-eval-system). With `--suite`, the suite that holds the snippet is the unit's suite of that tier. |
 | `--timeout SECONDS` | `60` | Kill the evaluation after this many seconds and report it as timed out. |
 
 **How it runs.** The snippet becomes the body of one `case` in a synthetic `suite`
@@ -1609,10 +1907,70 @@ evaluates a hover (ADR 0638).
 | `value` | The wire shape of the snippet's last expression; `null` when the snippet did not check (see `diagnostics`). Absent when `error` is present. |
 | `type` | That expression's type; `null` when the snippet did not check. Absent when `error` is present. |
 | `diagnostics` | When the snippet or the project does not check: one entry each of `line`, `col` (1-based, in the snippet), `severity`, `code` and `message`. An entry in another file adds its `file`, with that file's own line and column. Empty otherwise. |
-| `error` | Present only when the snippet checked, or could not be set up, and produced no value: `kind` is `runtime` (a failed `expect`, an unstubbed capability, a value with no wire shape such as a bare effect), `timeout`, or `setup` (no such unit, a bad flag combination, no suite to build the snippet into), and `message` says why. With an `error`, `value` and `type` are left out: `{"diagnostics": [], "error": {"kind": "runtime", "message": "…"}}`. |
+| `expectations` | Present when the snippet ran an `expect` statement: one entry for each, in the order they ran, passed or failed. Each has `line` and `col` (1-based, in the snippet; the column is the `e` of `expect`), `text` (the statement as written) and `passed`. A failed comparison adds `expected` (the operands as written) and `actual` (their values, with the operator): `{"line":2,"col":1,"text":"expect a == 1","passed":false,"expected":"a == 1","actual":"1500 == 1"}`. Another failed `expect`, an `is`, adds `message`, its own report (`o was None`). Left out when the snippet has no `expect`. |
+| `error` | Present only when the snippet checked, or could not be set up, and produced no value: `kind` is `runtime` (a fault: an unstubbed capability, a value with no wire shape such as a bare effect), `timeout`, or `setup` (no such unit, a bad flag combination, no suite to build the snippet into), and `message` says why. With an `error`, `value` and `type` are left out: `{"diagnostics": [], "error": {"kind": "runtime", "message": "…"}}`. |
 
-**Exit code** — `0` when there is a value (a refused refined-type construction,
-`{"kind":"Err",…}`, is a value), `1` otherwise.
+**A handler's answer and a capability's trace.** A snippet that drives a handler at the unit
+tier (`let r <- api.POST("/todos", "x") by Visitor`) can end in the answer (#3700). An `HttpResult`
+is reported as `{ "variant", "status", … }` with the fields its variant carries, and a
+`QueueResult` as `{ "variant", … }`:
+
+| Answer | Reported as |
+|---|---|
+| `Ok(x)`, `Created(x)`, `Accepted(x)` | `{"variant":"Created","status":201,"payload":<x, in its wire shape>}` |
+| A message variant (`BadRequest("no mail")`, `Conflict`, `ServerError`, …) | `{"variant":"BadRequest","status":400,"message":"no mail"}` |
+| A redirect (`Found("/next")`, …) | `{"variant":"Found","status":302,"location":"/next"}` |
+| `Raw(body, contentType)` and the other raw answers | `{"variant":"Raw","status":200,"body":"text","contentType":"…"}`, or `"bodyBase64"` for bytes that are not UTF-8 |
+| `Streaming(…)`, `RawStreamed` | `{"variant":"Streaming","status":200,"stream":true}`: a stream is never read (`RawStreamed` adds `contentType`) |
+| `PartialContent(body, contentType, range)` | `{"variant":"PartialContent","status":206,"stream":true,"contentType":"…","range":{"start":3,"end":8,"total":12}}`, with `total` left out when it is not known |
+| `RawError(status, body, contentType)` | as `Raw`, under the status the handler chose: `{"variant":"RawError","status":409,"body":"…","contentType":"…"}` |
+| `Page(html)`, `PageError(status, html)` | `{"variant":"Page","status":200,"html":"…"}`, and `PageError` under its own status |
+| `NoContent`, `NotFound`, `Unauthorized`, … | `{"variant":"NoContent","status":204}` |
+| `Ack` | `{"variant":"Ack"}` |
+| `Retry(reason)`, `RetryAfter(reason, delay)` | `{"variant":"Retry","reason":"…"}`, and with `"delay"` in milliseconds |
+
+The variants and their statuses are the compiler's own table, so a variant added to `HttpResult`
+is reported with no change to a client. `type` is the answer's type, `HttpResult[String]`. The
+shape is for `bynk eval` only: it is not a deployed service's wire format.
+
+`trace(Cap.op)` is a list of the calls a capability's operation received, each a record of the
+operation's parameters: `[{"to":"bob"}]`, or `[]` when it was not called. `type` names its element
+`__Mailer_send_Call`.
+
+<a id="bynk-eval-system"></a>**The system tier.** At the unit tier a route's refined inputs are
+enforced by the HTTP boundary, which a unit-tier case does not pass through: a bad value written as a
+literal is a compile error (`bynk.refine.literal_violates`), and `Wire(…)` is refused
+(`bynk.test.wire_needs_system`). `--tier system` (#3798) runs the snippet as a synthetic `system`
+case, so it can send the route a raw body and see the boundary answer:
+
+```sh
+bynk eval --unit demo --tier system --expr $'let r <- api.POST("/discounts", Wire("{\\"name\\":\\"a\\",\\"pct\\":101}")) by Visitor\nr'
+```
+
+```json
+{"value":{"variant":"Rejected","status":400,"rejection":"RefinementViolation","detail":"$.pct: must be in range [0, 100]"},"type":"HttpOutcome[String]","diagnostics":[]}
+```
+
+A call carrying `Wire(…)` has the type `HttpOutcome[T]`. The router's refusal is reported as
+`{"variant":"Rejected","status":…,"rejection":…,"detail":…}`, where `rejection` is the kind
+(`RefinementViolation`, `MalformedJson`, `StructuralMismatch`, `Unauthorized`, `MethodNotAllowed`,
+`PayloadTooLarge`, `UnsupportedMediaType`, `MalformedForm`, `MalformedPath`, `RateLimited`) and `status`
+the status it is answered with. When the handler ran, the answer is the `HttpResult` shape above. A call
+without `Wire(…)` has the type `HttpResult[T]` and is reported as it is at the unit tier. The result
+document is otherwise the same, `expectations` included. A system evaluation builds and runs the
+project's workers, so it is slower than a unit one. A snippet with `--suite` at this tier is built into
+the unit's `system` suite, so its `stub`s and `fn`s apply; a unit with no such suite is an error.
+
+**`expect` in a snippet.** An `expect` statement does not end the run: it records its
+outcome and the snippet goes on, so one run reports the value and every `expect`
+(#3776). `bynk test` is unchanged: there a case still stops at its first failed
+`expect`. A fault that is not an `expect` (an unstubbed capability, say) still ends
+the run, reported as an `error` with the `expectations` recorded before it, and so does a failed `expect … is P(x)` that binds names (`x` would be read off a value that did not match). An `expect`
+written as an expression, a `match` arm's `expect false`, is not recorded: it still ends
+the run at its first failure.
+
+**Exit code** — `0` when there is a value and every `expect` held (a refused
+refined-type construction, `{"kind":"Err",…}`, is a value), `1` otherwise.
 
 **Timing.** An evaluation is a build and a run of the project, in process, so its
 cost is that of a one-case `bynk test`. It is not incremental: each evaluation
@@ -1759,6 +2117,82 @@ It needs `CLOUDFLARE_API_TOKEN` (with Workers Scripts and D1 read access) and
 deployed it recorded its deploy facts; for any earlier version, redeploy its
 tag. A refusal exits non-zero and changes nothing.
 
+**The JSON plan.** With `--format json`, `revert` writes the plan as one JSON document to
+stdout, before it asks to confirm (and instead of the confirmation with `--dry-run`):
+
+```json
+{
+  "version": 1,
+  "environment": "default",
+  "workers": [
+    {
+      "worker": "shop", "script": "shop",
+      "live_version": "v2", "target_version": "v1",
+      "checks": [
+        { "check": "contracts", "subject": "shop", "verdict": "ok",
+          "detail": "no skew against the other live Workers" }
+      ],
+      "ok": true,
+      "lock_changes": true
+    }
+  ],
+  "ok": true,
+  "notes": []
+}
+```
+
+`workers` is in the order they would be reverted. A worker's `ok` is `true` when none of its
+`checks` refused, and the top-level `ok` is `true` when every worker's is. The run exits non-zero
+when `ok` is `false`. `lock_changes` says whether the revert changes the Worker's entry in
+`bynk.deploy.lock`, and `notes` are lines to read before confirming. Each check is
+`{"check", "subject", "verdict", "detail"}`, and a refusal adds `code`, the registered
+`bynk.revert.*` code, so a script matches on it. `verdict` is one of two words:
+
+| `verdict` | Meaning |
+|---|---|
+| `ok` | The check found nothing that makes the rollback unsafe. It has no `code`. |
+| `refused` | The check found something, `detail` says what, and `code` names it. The worker's `ok` is `false`. |
+
+| `check` | What it looks at | Refusal `code` |
+|---|---|---|
+| `facts` | The deploy facts recorded on the live version and the target. | [`bynk.revert.facts_missing`](/reference/diagnostics/bynk.revert.facts_missing/) |
+| `history` | Placing the live version and the target in the Worker's deployment history. | [`bynk.revert.history_unplaceable`](/reference/diagnostics/bynk.revert.history_unplaceable/) |
+| `members` | A `[deploy.workers.<key>]` group holding the same contexts in both versions. | [`bynk.revert.membership_changed`](/reference/diagnostics/bynk.revert.membership_changed/) |
+| `move` | An agent move: the Worker being a source or receiver of one under way, and the live version or the target being from the middle of one (a receive, commit or cancel phase). No `--accept-*` flag clears it. | [`bynk.revert.move_open`](/reference/diagnostics/bynk.revert.move_open/), [`bynk.revert.move_version`](/reference/diagnostics/bynk.revert.move_version/) |
+| `contracts` | Contract hashes against the other live Workers, as if every selected Worker were reverted. | [`bynk.revert.contract_skew`](/reference/diagnostics/bynk.revert.contract_skew/) |
+| `ids` | Each bound resource being the one `bynk.deploy.lock` records. | [`bynk.revert.id_unrecorded`](/reference/diagnostics/bynk.revert.id_unrecorded/) |
+| `secrets` | A secret changed since the target was live. | [`bynk.revert.secret_changed`](/reference/diagnostics/bynk.revert.secret_changed/) |
+| `d1` | D1 migrations applied after the target was built. | [`bynk.revert.database_schema_ahead`](/reference/diagnostics/bynk.revert.database_schema_ahead/) |
+| `agent` | The agent schema version the target writes against stored instances. | [`bynk.revert.agent_schema_older`](/reference/diagnostics/bynk.revert.agent_schema_older/) |
+| `layout` | The agent storage layout the target writes. | [`bynk.revert.layout_older`](/reference/diagnostics/bynk.revert.layout_older/) |
+| `classes` | The Durable Object classes of the live version and the target. | [`bynk.revert.class_changed`](/reference/diagnostics/bynk.revert.class_changed/) |
+| `container` | A container class the rollback restores. | none: it only passes, with a `warning:` in `detail` that running instances keep the image they started with. |
+
+A check can appear for each binding or class it looks at, so a worker can have several of the
+same `check`; match on `code`, not on position.
+
+**Missing credentials.** A revert reads the account, so it stops when `CLOUDFLARE_API_TOKEN` or
+`CLOUDFLARE_ACCOUNT_ID` is unset, once it has checked its own arguments and read `bynk.deploy.lock`.
+With `--format json` it writes this to stdout, beside the `bynk: error:` line on stderr, and exits
+non-zero:
+
+```json
+{
+  "error": {
+    "code": "bynk.cloudflare.credentials_missing",
+    "missing": ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"],
+    "message": "set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to revert: …"
+  }
+}
+```
+
+`missing` names only the variables that are unset, and the `message` says what the token needs.
+An `error` document replaces the plan, so a client reads `error` first. **Only this failure is a
+structured document.** Every other failure of a revert (`--to` without `--context`, a
+`bynk.deploy.lock` that does not read or records no deployed Worker, a `--context` or `--worker`
+that is not recorded) is the `bynk: error:` line on stderr, a non-zero exit and an empty stdout, and
+the other commands that read the account say the same on stderr.
+
 ---
 
 ## `bynk lock`
@@ -1784,6 +2218,27 @@ accepts every type whose order differs from the lock and prints each one.
 checking it, and refuses a project that does not parse. **Exit code:** `0`, or
 non-zero when the type is not found or the lock cannot be written. Accepting an
 order that is already recorded says so and writes nothing.
+
+### `bynk lock accept-analytics`
+
+```text
+bynk lock accept-analytics <INSTANCE> [--path PATH]
+bynk lock accept-analytics --all [--path PATH]
+```
+
+Accepts the new column mapping of an `Analytics` instance written with `writeValue`
+(#4105): rewrites its entry under `[analytics]` to the mapping now written. Points already
+written keep their old column positions, so a build refuses a reorder, a retyped field or a removed
+field of the written record
+([`bynk.analytics.mapping_changed`](/reference/diagnostics/bynk.analytics.mapping_changed/))
+until it is accepted. Commit the rewritten lock with the change.
+
+`INSTANCE` is the instance's name, or `<unit>.<Instance>` when two instances share a name. `--all`
+accepts every instance whose mapping differs from the lock and prints each one. `--path` is the
+project directory (default `.`). Unlike `accept-order` it checks the project, because the mapping is
+read from the checked units, and refuses one that does not check. **Exit code:** `0`, or non-zero
+when the instance is not found, the project does not check, or the lock cannot be written. Accepting
+a mapping that is already recorded says so and writes nothing.
 
 ---
 
@@ -1852,6 +2307,14 @@ current version. An instance already current is read and not written.
   many minutes remain. The deploy time comes from Cloudflare's deployments API.
   Changes to the sweep's own key are secret changes, not deploys, so they don't count.
 - **The lock.** A raised floor rewrites `bynk.schema.lock`; commit it.
+- **Duplicates under `@unique`.** A [`@unique(by: k)`](/reference/agents/#unique) added to a `Map`
+  that already holds data is enforced only on new commits, so a value two keys already hold stays
+  until a commit touches it. The wake reads each `@unique` index and the sweep reports what it
+  finds under the class's line, for example
+  ``@unique(by: email) on `people`: 3 values are held by more than one key: 2, 2 and 4 holders (in 2 instances)``.
+  The report is the map, the field, how many values are shared and how many keys hold each. It
+  never names a stored value, a hash of one or the keys that hold it. It is information: it
+  neither fails the sweep nor holds a class's floor.
 
 **Exit code:** `0` when every selected instance woke; non-zero otherwise.
 
@@ -2070,7 +2533,7 @@ bynk registry resign <DIR> --key <SIGNING-KEY>
 
 | Subcommand | What it does |
 |---|---|
-| `init` | Writes `<DIR>/config.json` and a new ed25519 signing key (default `./<ID>.key`, refused inside `<DIR>`), and prints the `key = "…"` line consumers pin. |
+| `init` | Writes `<DIR>/config.json` and a new ed25519 signing key (default `./<ID>.key`, refused inside `<DIR>`), and prints the `key = "…"` line consumers pin. The id follows `[a-z][a-z0-9-]*` and is not a `[registries]` name, so `bynk`, the first-party registry's own id, is accepted here even though a project's `[registries.bynk]` is refused. |
 | `add` | Signs with the newest chain key or a valid, unrevoked delegate. Packs the package (its sources; never `out/`, `node_modules/` or hidden files), signs its index line with the registry's current key, and appends it. A version already present with a different tree, or a `path`/`git` dependency, is refused; the identical tree again changes nothing. |
 | `yank` | Marks a version yanked (`--undo` clears it): kept for locked builds, never newly chosen. Nothing is deleted or re-signed. `--undo` refuses a withdrawn version. |
 | `withdraw` | [Withdraws](/reference/tooling/registry-protocol/#withdrawals) a version — a takedown: yanks its line, records `--reason` (one line, at most 500 characters) as its `withdrawn`, and deletes its archive, unless another version names the same tree (kept, with a warning). Nothing is re-signed. Re-run after a failure, it finishes deleting the archive. Final: it otherwise refuses a version already withdrawn, and `add`, the publish API and `yank --undo` then refuse that version too. |
@@ -2110,7 +2573,18 @@ diagnostic-code links (`codeDescription`) and the language server's
 the editor never disagree.
 
 **Exit code** — `0` for any code the compiler recognises (explained or not);
-non-zero for an unrecognised code.
+non-zero for an unrecognised code. A misspelt code that is close to a real one
+also gets a `did you mean` line, found by the same search as
+`bynk check --fix=<code>`, so the two commands suggest the same code:
+
+```text
+$ bynk explain bynk.types.not_orderabel
+error: `bynk.types.not_orderabel` is not a diagnostic code the compiler emits.
+did you mean `bynk.types.not_orderable`?
+Diagnostic codes look like `bynk.resolve.unknown_type`; see … for the full list.
+```
+
+A code far from any real one gets the message without the suggestion.
 
 ---
 
@@ -2206,3 +2680,16 @@ bynk doctor [PATH] [--only CAPABILITY] [--strict] [--format human|short|json]
 **Exit code** — Bare `bynk doctor` is informational: it exits `0` unless the
 compiler itself is unusable. `--only <capability>` gates on that capability; `--strict`
 fails on any warning.
+
+In a project that declares account resources (KV, R2, D1, queues, Vectorize,
+Hyperdrive, an event subscriber or a linked kind), the `deploy` block carries a
+`cloudflare api` row: whether `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+are set. It never reads their values. It is a warning at most, never a failure,
+so neither `bynk dev` nor `--only deploy` stops on it.
+
+A project with an event subscriber (`from Events(…)`) also gets an
+`event delivery` row, a warning that says what Workers Free allows: about 3,300
+deliveries a day under the Queues allowance, that events may be lost past it,
+and that Free keeps undelivered events for 1 day at most (14 days on paid
+plans). `bynk` doesn't read the account's plan, so the row appears for every such
+project, and like the row above it never fails a run.

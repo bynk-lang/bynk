@@ -110,10 +110,13 @@ covers `InRange`, `AtLeast`, `AtMost`, `MinLength`, `MaxLength`, `Length` and
 that does not meet the rule is `bynk.refine.bound_not_literal`, and one declared
 the refined type whose bound it is is `bynk.resolve.const_cycle`. In an
 annotation: `@name(VisitsCookie)`
-([`@name`](/reference/types/#field-name)), `@ttl(SessionTtl)`,
+([`@name`](/reference/types/#field-name)), `@discriminator(EventKey)`, `@ttl(SessionTtl)`,
 `@retain`, `@cache(maxAge: Fresh, immutable: Pinned)`,
 `@limit(maxBody: MaxUpload)`, `@schema`, `@raw(contentType: Png)` and
-`@example`. The compiler replaces the reference with the literal before it
+`@example`, and in a derived capability instance's options
+(`Service @worker(BillingWorker)`, `Queue @name(OrdersQueue)`,
+`RateLimit @limit(PerMinute)`; see
+[Derived capabilities](/reference/capabilities/#derived-capabilities)). The compiler replaces the reference with the literal before it
 reads the annotation, so the value is written once and checked as the literal
 would be. A keyword argument such as `@cache(scope: public)` is a word, not a
 value, and stays as written.
@@ -124,6 +127,11 @@ a constant too, and there the rule is the type the position expects rather than
 `CronSchedule`, is accepted, and the literal it resolves to is checked against
 `Cron`. A constant of another refined type is refused, which keeps named types
 distinct inside a context. See [Cron](/reference/cron/#naming-a-schedule-with-a-constant).
+
+The address of a `from email(…)` service takes a constant too, declared exactly
+`String` (there is no refined address type) and bound to a literal or to another
+such constant; the literal it resolves to is checked as an address is. See
+[Inbound email](/reference/inbound-email/#naming-an-address-with-a-constant).
 
 ## What it becomes
 
@@ -144,3 +152,76 @@ after the module's types and before its functions. A unit-tier `suite` case can
 name its target's constants, private ones included, and the public constants of
 the commons the target `uses`. `private` changes nothing in the emitted module:
 it is a naming rule only.
+
+## Values that differ per environment
+
+A constant's initialiser may be `env(NAME)` or `env(NAME, default)`. The value is
+read from `bynk.toml` when the project is built, and the constant is an ordinary
+one from then on: everything that accepts a constant accepts it.
+
+```bynk,fragment
+const AppOrigin: String = env(APP_ORIGIN)                              // required
+const BillingWorker: String = env(BILLING_WORKER, "legacy-billing")   // a default
+```
+
+```toml
+# bynk.toml
+[vars]                                   # every environment, `default` included
+APP_ORIGIN = "https://app.shop.example"
+
+[env.staging.vars]                       # this environment, over `[vars]`
+BILLING_WORKER = "legacy-billing-staging"
+```
+
+These are build-time values, read from the committed `bynk.toml` and from
+nothing else, never from the Worker's run-time environment or the build
+machine's, so a deploy depends only on committed configuration. They are not
+Wrangler's run-time `[vars]`, and a suite's `env { … }` (run-time, per suite or
+case) keeps its own name and meaning.
+
+- The value for the environment being built is its own `[env.<name>.vars]`,
+  then `[vars]`, then the constant's default. With no default, every
+  environment must give one (`bynk.env.missing`).
+- `env(…)` is only ever a constant's whole initialiser, so a per-environment
+  value is always a named constant (`bynk.env.not_initialiser`). `NAME` is
+  written bare, capital letters, digits and `_` (`bynk.env.malformed_call`).
+- The supported types are `String`, `Int`, `Bool`, `List[String]` and refinements
+  over the first two declared in the same unit (`bynk.env.unsupported_type`). A
+  value of another kind is `bynk.env.bad_value`; one that breaks the refinement
+  is refused where the literal it resolves to is checked.
+- A variable in `bynk.toml` that no constant reads is an error
+  (`bynk.env.unknown_variable`), so a typo cannot leave a default in force; two
+  constants reading one variable must give it the same default
+  (`bynk.env.conflicting_default`).
+- `bynk deploy --env <name>` builds with that environment's values, and the plan
+  lists every `env(…)` constant with its resolved value and where it came from
+  (`[env.<name>.vars]`, `[vars]` or the constant's default). A named environment
+  that leaves a constant to `[vars]` or its default would use another
+  environment's setting, so the plan lists it as `shared with default`, as it
+  does a `Service @worker` or `Email @to` / `@allowedRecipients` whose value
+  equals `default`'s, in text and in `--format json`. Setting the variable under
+  `[env.<name>.vars]`, even to the same value, records the sharing as deliberate.
+  `--strict-environments` refuses it.
+- A package consumed as a dependency cannot declare an `env(…)` constant
+  (`bynk.env.in_dependency`): reading deployment configuration is the
+  application's business, and a library takes values as parameters.
+- `bynk.toml` is committed, so a variable named `*_KEY`, `*_SECRET`, `*_TOKEN` or
+  `*_PASSWORD` warns (`bynk.env.secret_like_name`): keep secrets in `Secrets`.
+
+A plain build, `bynk check`, `bynk test` and `bynk dev` use the `default`
+environment's values. `--env <name>` on `bynk check`, `build`, `compile`, `test`
+and `dev`, as on `bynk deploy`, builds with another environment's: a required
+variable with no value in that environment (and none in `[vars]`) is
+`bynk.env.missing` there, so `bynk check --env staging` finds it before a deploy
+does. A suite's `env { … }` is run-time and unaffected.
+
+In the editor, hovering `env(NAME)` lists what each environment resolves the
+variable to and where each value comes from; completing inside `env(` offers the
+variables `bynk.toml` defines, with their `default` value; and signature help
+shows `env(NAME, default)`. The variable name is a `property` semantic token.
+Renaming it (F2 on the name) renames it in every constant that reads it and in
+each `[vars]` and `[env.<name>.vars]` table of `bynk.toml` that sets it, and is
+refused when the new name is already a variable or when a `bynk.toml` key is
+written in a form the rename cannot edit (a dotted key, an inline table). Hover
+and completion read `bynk.toml` from disk, so a saved change to it shows on the
+next request.

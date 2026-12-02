@@ -294,9 +294,9 @@ fn email_forwards_come_from_the_checked_tree_not_the_text() {
     .unwrap();
     let source = "context shop.support\n\nconsumes bynk.cloudflare { InboundEmail, EmailVerdict }\n\n\
 fn finance() -> String { \"finance@shop.example\" }\n\n\
-service billing from email(\"billing@shop.example\") {\n  on message(mail: InboundEmail) -> Effect[EmailVerdict] {\n    // Forward(\"commented@shop.example\")\n    Forward(\"Finance@Shop.Example\")\n  }\n}\n\n\
+service billing from email(\"billing@shop.example\") {\n  on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {\n    // Forward(\"commented@shop.example\")\n    Forward(\"Finance@Shop.Example\")\n  }\n}\n\n\
 fn route(mail: InboundEmail) -> EmailVerdict { Forward(\"helper@shop.example\") }\n\n\
-service ops from email(\"ops@shop.example\") {\n  on message(mail: InboundEmail) -> Effect[EmailVerdict] {\n    if true { Forward(finance()) } else { Reject(\"Forward(\\\"string@shop.example\\\")\") }\n  }\n}\n";
+service ops from email(\"ops@shop.example\") {\n  on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {\n    if true { Forward(finance()) } else { Reject(\"Forward(\\\"string@shop.example\\\")\") }\n  }\n}\n";
     let root = scratch_project(
         "email_forwards",
         &[("bynk.toml", &manifest), ("src/shop/support.bynk", source)],
@@ -316,6 +316,51 @@ service ops from email(\"ops@shop.example\") {\n  on message(mail: InboundEmail)
             ("billing", Some("helper@shop.example")),
             ("ops", None),
             ("ops", Some("helper@shop.example")),
+        ],
+        "{:?}",
+        check.email_forwards
+    );
+}
+
+/// #3887: the destinations of a `Route` are checked like a `Forward`: each literal element of its
+/// `forward` list is read, and a list built at run time is reported as computed.
+#[test]
+fn route_destinations_are_read_from_the_checked_tree() {
+    let manifest = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../bynk-tests/tests/fixtures/positive/3328_s2_email_worker/bynk.toml"),
+    )
+    .unwrap();
+    let source = "context shop.support\n\nconsumes bynk.cloudflare { InboundEmail, EmailVerdict, EmailActions }\n\n\
+fn dests() -> List[String] { [\"computed@shop.example\"] }\n\n\
+service billing from email(\"billing@shop.example\") {\n  on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {\n    Route(EmailActions { forward: [\"finance@shop.example\", \"audit@shop.example\"] })\n  }\n}\n\n\
+service ops from email(\"ops@shop.example\") {\n  on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {\n    Route(EmailActions { forward: dests() })\n  }\n}\n";
+    let root = scratch_project(
+        "route_forwards",
+        &[("bynk.toml", &manifest), ("src/shop/support.bynk", source)],
+    );
+    let opts = bynk_driver::project_options(&root.0).expect("readable");
+    let check = project::check_project(&opts);
+    assert!(
+        !check.has_errors(),
+        "{:?}",
+        check
+            .errors
+            .iter()
+            .map(|e| &e.error.category)
+            .collect::<Vec<_>>()
+    );
+    let got: Vec<(&str, Option<&str>)> = check
+        .email_forwards
+        .iter()
+        .map(|f| (f.service.as_str(), f.to.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("billing", Some("audit@shop.example")),
+            ("billing", Some("finance@shop.example")),
+            ("ops", None),
         ],
         "{:?}",
         check.email_forwards

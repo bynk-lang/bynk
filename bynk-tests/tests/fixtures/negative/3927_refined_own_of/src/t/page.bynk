@@ -1,0 +1,15 @@
+// #3927 (typed HTML, slice 2): a refined type's `of` is its checked constructor, which a codec
+// decodes through, so a declared `Slug.of` would let `Json.decode` skip the refinement
+commons t.page
+
+type Slug = String where Matches(r"[a-z]+")
+
+fn Slug.of(s: String) -> Option[Slug] {
+	None
+}
+
+type Box = { s: Slug }
+
+fn parse(s: String) -> Bool {
+	Json.decode[Box](s) is Ok(_)
+}

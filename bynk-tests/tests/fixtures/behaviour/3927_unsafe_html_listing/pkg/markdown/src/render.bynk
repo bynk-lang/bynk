@@ -1,0 +1,10 @@
+commons render
+
+uses bynk.html
+
+---
+Rendered Markdown, as markup.
+---
+fn page(rendered: String) -> Html {
+	Html.unsafe(rendered, "markdown rendered by this package's own renderer")
+}

@@ -140,6 +140,17 @@ external scanner, because the number of `#`s is not regular. The multi-line
 form's opening line is `multiline_opener_rest`, so it may carry a language tag
 (#2958), and its body is `raw_string_body`, opaque text up to the closing `"""`.
 
+### html_string {#rule-html_string}
+
+{{#grammar html_string}}
+
+A typed-HTML fragment (#3927): `html"…"` on one line, or `html"""…"""` on several. The
+`html` is a prefix of the opening quote, like the `r` of a raw string, so the body is a
+string's, with its escapes and `\(expr)` holes. `html "x"` with a space is an identifier and a
+string, and `"""html` is still a plain string with a language tag. The value is `Html`,
+and each hole is escaped for the context the markup puts it in. Experimental, behind
+`bynk.html.typed`. See [Html fragments](/reference/bynk-capabilities/#html-fragments).
+
 ### multiline_opener_rest {#rule-_multiline_opener_rest}
 
 {{#grammar _multiline_opener_rest}}
@@ -392,7 +403,9 @@ boundary types, inline pure helpers and `uses`, external providers, and
 {{#grammar _test_body_item}}
 
 The declarations allowed in a `suite` block, including `stub` and `env` clauses and
-`case`s.
+`case`s. A commons suite may also declare a suite-local capability instance,
+`capability Archive = Kv`: a second double of a kind its commons selects (see
+[Capability parameters](/reference/capabilities/#capability-parameters)).
 
 ### qualified_name {#rule-qualified_name}
 
@@ -404,7 +417,21 @@ A dotted name, e.g. `shop.orders` — used to name modules and reference them.
 
 {{#grammar uses_decl}}
 
-Imports a `commons` so its public names are in scope.
+Imports a `commons` so its public names are in scope. Three forms, as `consumes` has:
+
+```bynk
+uses lib.x                                    // the whole commons: every public name, bare
+uses lib.y as Y                               // reached qualified: Y.Status, Y.describe(…)
+uses lib.money { Money, format as formatMoney }  // only these names, any renamed with `as`
+```
+
+A braced list may rename a function, constant, asset or embed as well as a type; renaming a
+type leaves its variants' names as they are. Two commons that declare one name can be used
+together: writing the name bare is `bynk.uses.ambiguous_name`, which lists the qualified
+spellings, so alias one (`uses lib.y as Y`) or select the one you mean, which outranks the same
+name from a whole `uses` (two selections of one name are still ambiguous). A commons' full name
+(`lib.y.Status`) qualifies as well as an alias does. Every spelling of a declaration
+(`Status`, `Y.Status`, `lib.y.Status`) is the one declaration.
 
 **Static semantics.**
 {{#grammar-semantics uses_decl}}
@@ -558,7 +585,8 @@ default.
 
 {{#grammar record_field}}
 
-One field of a record: a name, a type, an optional inline refinement, and an
+One field of a record: a name, a type, an optional inline refinement, an optional
+`replaces <old>` clause naming the name the field was renamed from (#3793), and an
 optional default value.
 
 **Static semantics.**
@@ -585,7 +613,16 @@ One variant of a sum type: a constant name with an optional payload.
 
 {{#grammar variant_payload_field}}
 
-A named field in a sum-variant payload.
+A named field in a sum-variant payload, optionally preceded by `@name` annotations (#3975).
+
+### variant_annotation {#rule-_variant_annotation}
+
+{{#grammar _variant_annotation}}
+
+The annotation before a sum variant or an enum tag (#3975): `@<name>` or `@<name>(<args>)`,
+shown as a [`store_annotation`](#rule-store_annotation). It is a rule of its own so that the
+parser state after it is not shared with a field's annotations, where an identifier follows, and
+a capitalised variant name is read as one. The checker admits only `@name("…")`.
 
 ### enum_type {#rule-enum_type}
 
@@ -691,7 +728,7 @@ The unit type `()`.
 {{#grammar generic_type_ref}}
 
 A generic type applied to arguments: `Result[T, E]`, `Option[T]`, `Effect[T]`,
-`HttpResult[T]`, or `Stream[T]`.
+`HttpResult[T]` or `HttpResult[T, E]` (the element a `Streaming` body carries), or `Stream[T]`.
 
 **Static semantics.**
 {{#grammar-semantics generic_type_ref}}
@@ -712,6 +749,15 @@ handler signature, agent state, or JSON codec target.
 
 **Static semantics.**
 {{#grammar-semantics applied_type_ref}}
+
+### qualified_type_ref {#rule-qualified_type_ref}
+
+{{#grammar qualified_type_ref}}
+
+A type named through a `uses` clause (#4045): `Y.Status` by an alias, or
+`lib.y.Status` by the commons' full name. The same names qualify a function or
+constant in an expression (`Y.describe(t)`), which parses as the call it reads as.
+A one-segment commons name (`uses keys`) is no qualifier; only an alias is.
 
 ### function_type_ref {#rule-function_type_ref}
 
@@ -970,6 +1016,17 @@ not grammar ones: this rule is admitted in every body, like `asset_decl`.
 `embed` is a contextual keyword, so it remains usable as an ordinary
 identifier elsewhere. This slice checks an embed but does not yet build one.
 
+### template_decl {#rule-template_decl}
+
+{{#grammar template_decl}}
+
+`template name: Fields = "path"` or `template name = "path"` (#3927) — an HTML file from
+`embeds/` whose `\(name)` placeholders are checked against the record `Fields` and escaped
+for their contexts; experimental, behind `bynk.html.typed`. The path follows an embed's rules.
+`template` is a contextual keyword, matched only at item position before a name, so a binding,
+field or function named `template` keeps parsing as an identifier. See
+[Templates](/reference/embeds/#templates).
+
 ### const_decl {#rule-const_decl}
 
 {{#grammar const_decl}}
@@ -1028,6 +1085,14 @@ Declares the capabilities a handler or provider may use.
 
 **Static semantics.**
 {{#grammar-semantics given_clause}}
+
+### capability_parameter {#rule-capability_parameter}
+
+{{#grammar capability_parameter}}
+
+A commons free function's capability parameter, `given Store: Kv`: a name for the
+instance each caller binds, bounded by an instantiable kind the commons selects
+(experimental). See [Capability parameters in a commons](/reference/capabilities/#capability-parameters).
 
 ## Actors (v0.45)
 
@@ -1323,6 +1388,38 @@ requires the section be on a `from http` service.
 
 One `name: value` field inside a `json { }` policy.
 
+### errors_policy {#rule-errors_policy}
+
+{{#grammar errors_policy}}
+
+The optional error-body policy of a `from http` service (#3916), in header
+position after `json`. `errors` is a contextual keyword, so it stays an ordinary
+identifier elsewhere.
+
+**Example.**
+```bynk
+context api
+
+service api from http {
+	errors {
+		format: problem,
+	}
+
+	on GET("/ping") () -> Effect[HttpResult[String]] by v: Visitor {
+		Conflict("busy")
+	}
+}
+```
+
+The checker validates the closed field set (`format`: `bynk` or `problem`) and
+requires the section be on a `from http` service.
+
+### errors_field {#rule-errors_field}
+
+{{#grammar errors_field}}
+
+One `name: value` field inside an `errors { }` policy.
+
 ### delivery_policy {#rule-delivery_policy}
 
 {{#grammar delivery_policy}}
@@ -1346,7 +1443,7 @@ service outbox from queue("outbound-email") {
 		deadLetter: "outbound-email-dlq",
 	}
 
-	on message(job: EmailJob) -> Effect[QueueResult] {
+	on message(job: EmailJob) -> Effect[QueueResult] by Producer {
 		Ack
 	}
 }
@@ -1360,6 +1457,40 @@ is on a `from queue` service.
 {{#grammar delivery_field}}
 
 One `name: value` field inside a `delivery { }` policy.
+
+### fallback_policy {#rule-fallback_policy}
+
+{{#grammar fallback_policy}}
+
+The optional fallback of a `from email` service (#3885), in header position after
+`delivery`. `fallback` is a contextual keyword, so it stays an ordinary identifier
+elsewhere.
+
+**Example.**
+```bynk
+context shop.support
+
+consumes bynk.cloudflare { InboundEmail, EmailVerdict }
+
+service support from email("support@shop.example") {
+	fallback {
+		forward: "ops@shop.example",
+	}
+
+	on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {
+		Accept
+	}
+}
+```
+
+The checker validates the closed key set (`forward`), that its value is an address and
+that the section is on a `from email` service.
+
+### fallback_field {#rule-fallback_field}
+
+{{#grammar fallback_field}}
+
+One `name: value` field inside a `fallback { }` policy.
 
 ### handler {#rule-handler}
 
@@ -1510,8 +1641,9 @@ The agent's identity: a key field whose value names an instance.
 
 {{#grammar store_field}}
 
-A `store` field (storage track): `store <name>: <Kind>[…] [@annotations] [= <init>]`
-— an access-pattern slot of a declared storage kind. `store` is a contextual
+A `store` field (storage track): `store <name>: <Kind>[…] [@annotations] [replaces <old>] [= <init>]`
+— an access-pattern slot of a declared storage kind. `replaces <old>` renames a `Cell` field from `<old>`
+(#3793). `store` is a contextual
 keyword (also a valid identifier elsewhere). It is the agent's sole state surface
 (ADR 0108); the legacy `state { }` block was removed at the parity slice.
 
@@ -1711,10 +1843,33 @@ Reads a field of a record or agent state: `value.field`.
 
 {{#grammar call}}
 
-Calls a function or constructs a variant: `name(args)`.
+Calls a function or constructs a variant: `name(args)`. A call to a commons
+function with capability parameters ends its arguments with their bindings,
+`name(args, given Store = Sessions)` (experimental).
 
 **Static semantics.**
 {{#grammar-semantics call}}
+
+### _call_arguments {#rule-_call_arguments}
+
+{{#grammar _call_arguments}}
+
+A call's arguments, then its capability bindings: `f(x, y)`, `f(x, given S = A)`,
+`f(given S = A)`.
+
+### capability_bindings {#rule-capability_bindings}
+
+{{#grammar capability_bindings}}
+
+The bindings after a call's ordinary arguments, behind `given`. No trailing comma
+follows the last.
+
+### capability_binding {#rule-capability_binding}
+
+{{#grammar capability_binding}}
+
+One binding, `Parameter = Capability`: the callee's capability parameter, and a
+capability in the caller's own `given` of the parameter's kind.
 
 ### record_construction {#rule-record_construction}
 
@@ -1957,10 +2112,13 @@ parse error.
 
 {{#grammar literal_pattern}}
 
-Matches a primitive scrutinee (`Int`/`String`/`Bool`, or a refinement over one)
-by value equality — an integer (optionally negated), a string, or a boolean.
-A literal-pattern `match` needs a wildcard `_` arm to be exhaustive, except over
-`Bool`, which is complete once both `true` and `false` appear.
+Matches a primitive scrutinee (`Int`/`String`/`Bool`/`Decimal`, or a refinement
+over one) by value equality — an integer (optionally negated), a string, a
+boolean, or a `Decimal` literal (`20.0d`, `-1.5d`), which matches by value at any
+scale. A literal-pattern `match` needs a wildcard `_` arm to be exhaustive, except
+over `Bool`, which is complete once both `true` and `false` appear. A `Float`
+literal parses so that the checker can say why it is refused
+([`bynk.types.float_literal_pattern`](/reference/diagnostics/bynk.types.float_literal_pattern/)).
 
 ### or_pattern {#rule-or_pattern}
 
@@ -1975,6 +2133,22 @@ value type. `|` is a pattern-position operator only, distinct from boolean
 
 **Static semantics.**
 {{#grammar-semantics or_pattern}}
+
+**See also.** [Pattern-match with `match`](/book/guides/type-system/match/).
+
+### as_pattern {#rule-as_pattern}
+
+{{#grammar as_pattern}}
+
+`pattern as name` (#3971) — binds `name` to the whole value the pattern matched,
+at the pattern's type: `Some(Order { status: Paid, .. } as paid)`. It never
+changes what the pattern matches, so exhaustiveness is unchanged. `as` binds
+tighter than `|`: `A | B as x` is `A | (B as x)`, and `(A | B) as x` binds either
+alternative. `_ as x` is [`bynk.match.as_on_wildcard`](/reference/diagnostics/bynk.match.as_on_wildcard/),
+a warning.
+
+**Static semantics.**
+{{#grammar-semantics as_pattern}}
 
 **See also.** [Pattern-match with `match`](/book/guides/type-system/match/).
 
@@ -2187,6 +2361,20 @@ binding name: qualified (`Status.Done`, `Status.Shipped(at)`) or with a payload
 An [`or_pattern`](#rule-or_pattern) after `let`, whose first alternative opens as
 a [`let_pattern`](#rule-_let_pattern): `let Ok(x) | Err(x) = r else { … }`.
 
+### let_as_pattern {#rule-_let_as_pattern}
+
+{{#grammar _let_as_pattern}}
+
+An [`as_pattern`](#rule-as_pattern) after `let`, whose pattern opens as a
+[`let_pattern`](#rule-_let_pattern): `let [first, ..] as all = xs else { … }`.
+
+### lambda_as_pattern {#rule-_lambda_as_pattern}
+
+{{#grammar _lambda_as_pattern}}
+
+An [`as_pattern`](#rule-as_pattern) as a lambda parameter, over the irrefutable record
+pattern a parameter admits: `(Item { sku, .. } as item) => …`.
+
 ### is_pattern {#rule-_is_pattern}
 
 {{#grammar _is_pattern}}
@@ -2202,6 +2390,14 @@ payload.
 {{#grammar _is_base_pattern}}
 
 The single patterns an [`is_pattern`](#rule-_is_pattern) is built from.
+
+### is_as_pattern {#rule-_is_as_pattern}
+
+{{#grammar _is_as_pattern}}
+
+An [`as_pattern`](#rule-as_pattern) after `is`, over an
+[`is_base_pattern`](#rule-_is_base_pattern): `x is Shipped(at) as s`. A record
+pattern keeps its parentheses, `x is (T { f, .. } as t)`.
 
 ### is_or_pattern {#rule-_is_or_pattern}
 
@@ -2310,9 +2506,24 @@ call throws (an injected `stub … fails`, a real provider's failure, an invaria
 violation) rather than returns. The subject is the call itself, not a value bound
 from it. An optional [`call_site_actor`](#rule-call_site_actor) between the call
 and `faults` supplies the caller identity the addressed handler reads (#1812).
-`faults` is a contextual keyword.
+`faults` is a contextual keyword. `expect <call> violates <name>` (#4035) takes the
+same position and holds only when the named invariant, transition or `@unique`
+constraint refused the call's commit; `violates` is contextual too, and the name is
+a dotted path (`name`, `Agent.name` or `field.index`).
 
-**See also.** [Claiming a fault](/reference/testing/#faults).
+**See also.** [Claiming a fault](/reference/testing/#faults),
+[Claiming a refused commit](/reference/testing/#violates).
+
+### violates_name {#rule-violates_name}
+
+{{#grammar violates_name}}
+
+The name a [`faults_expr`](#rule-faults_expr) claim `violates`: an invariant or
+transition (`name`, or `Agent.name` when two agents declare it) or a `@unique`
+constraint, named by its field and key (`customers.email`). The first `identifier`
+is the name; each further one narrows it.
+
+**See also.** [Claiming a refused commit](/reference/testing/#violates).
 
 ### trace_expr {#rule-trace_expr}
 

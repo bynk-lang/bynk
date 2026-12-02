@@ -47,11 +47,11 @@ export function __deserialise_CreateItem(json: __JsonValue, path: string = "$"):
     return Err({ kind: "StructuralMismatch", path: `${path}.quantity`, expected: "number", actual: typeof obj["quantity"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["quantity"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.quantity`, expected: "safe integer", actual: String(obj["quantity"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.quantity`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["quantity"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __quantity = obj["quantity"];
   if (!(__quantity >= 0)) {
-    return Err({ kind: "RefinementViolation", path: `${path}.quantity`, violation: { field: "quantity", message: "must be non-negative", value: __quantity } });
+    return Err({ kind: "RefinementViolation", path: `${path}.quantity`, violation: { field: "quantity", message: "must be non-negative", rule: { tag: "NonNegative" }, value: __quantity } });
   }
   return Ok({ name: __name, quantity: __quantity } as CreateItem);
 }

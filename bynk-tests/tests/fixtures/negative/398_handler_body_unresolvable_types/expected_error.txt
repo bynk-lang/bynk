@@ -1,5 +1,5 @@
-# #712: each unresolvable type in a handler body now reports, rather than
-# being silently swallowed (the program used to exit 0 with zero diagnostics).
+# #712, #4719: each unresolvable type in a handler body reports, as in a `fn` body, where the
+# resolver reports these two and the `Json.decode` target (a checker-only report) follows once
+# they are fixed. See `4719_handler_json_decode_unknown_type`.
 bynk.resolve.unknown_type unknown type `Missing`
 bynk.resolve.unknown_type unknown type `Nope`
-bynk.resolve.unknown_type unknown type `Typo`

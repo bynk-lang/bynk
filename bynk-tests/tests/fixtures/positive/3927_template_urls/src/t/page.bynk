@@ -1,0 +1,41 @@
+commons t.page
+
+uses bynk.html
+
+asset app = "assets/app.js"
+
+asset site = "assets/site.css"
+
+---
+What the links page needs: whole URLs (C5) as `Href`s, and scalars after a prefix (C6).
+---
+type LinkFields = {
+	canonical: Href,
+	next: Href,
+	id: String,
+	page: Int,
+}
+
+---
+A page of links, a stylesheet and a script (C7).
+---
+template links: LinkFields = "embeds/links.html"
+
+---
+`links` filled with `next` as its next page, when `Href.of` accepts it.
+---
+fn render(next: String, id: String) -> String {
+	match Href.of(next) {
+		Some(n) => links.fill(LinkFields {
+			canonical: Href.root(),
+			next: n,
+			id: id,
+			page: 2,
+		}).toString()
+		None => "refused"
+	}
+}
+
+fn accepts(s: String) -> Bool {
+	Href.of(s) is Some(_)
+}

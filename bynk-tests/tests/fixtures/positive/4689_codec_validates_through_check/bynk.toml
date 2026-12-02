@@ -1,0 +1,6 @@
+[project]
+name = "codec-validates-through-check"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]

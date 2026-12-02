@@ -17,6 +17,7 @@ import {
   edgeSuffix,
   migrationFailed,
   rehydrationViolation,
+  renameStoredFields,
   reportUnknownStoredKeys,
   signedHeaders,
   verifyCall,
@@ -25,8 +26,8 @@ import {
   type BoundaryError,
   type ServiceBinding,
 } from "../src/boundary.ts";
-import { Ok, Err, type Result } from "../src/result.ts";
-import { readCapped } from "../src/boundary.ts";
+import { Ok, Err, None, type Result } from "../src/result.ts";
+import { jsonParseMessage, readCapped } from "../src/boundary.ts";
 
 function bindingReturning(body: unknown, init?: ResponseInit): ServiceBinding {
   return { fetch: async () => new Response(JSON.stringify(body), init) };
@@ -241,7 +242,7 @@ const validEnvelope = {
 
 test("deserialiseEventEnvelope: accepts a well-formed envelope", () => {
   const r = deserialiseEventEnvelope(validEnvelope);
-  assert.deepEqual(r, { tag: "Ok", value: validEnvelope });
+  assert.deepEqual(r, { tag: "Ok", value: { ...validEnvelope, trace: None } });
 });
 
 test("deserialiseEventEnvelope: rejects a non-object", () => {
@@ -462,6 +463,37 @@ test("reportUnknownStoredKeys: once per key, by name only", () => {
   assert.ok(!warned.some((w) => w.includes("secret-owner") || w.includes("__v")));
 });
 
+// #3793: a `store` field renamed with `replaces` is read from whichever of its names the record
+// holds, and the next commit writes only the new one.
+test("renameStoredFields: the old key is read as the new one", () => {
+  const stored = { owner: "ada", count: 1, __v: 2 };
+  const out = renameStoredFields({ customer: "ada", count: 1, __v: 2 }, [["customer", "owner"]]);
+  assert.deepEqual(out, stored);
+});
+
+test("renameStoredFields: a value the new build wrote is never replaced by a stale one", () => {
+  const out = renameStoredFields({ customer: "stale", owner: "fresh" }, [["customer", "owner"]]);
+  assert.deepEqual(out, { owner: "fresh" });
+});
+
+test("renameStoredFields: a field renamed twice reads whichever name the record holds", () => {
+  const pairs: readonly (readonly [string, string])[] = [
+    ["b", "c"],
+    ["a", "c"],
+  ];
+  assert.deepEqual(renameStoredFields({ b: 2 }, pairs), { c: 2 });
+  assert.deepEqual(renameStoredFields({ a: 1 }, pairs), { c: 1 });
+  assert.deepEqual(renameStoredFields({ c: 3, b: 2, a: 1 }, pairs), { c: 3 });
+});
+
+test("renameStoredFields: a record with none of the old keys comes back as it is, and is never mutated", () => {
+  const stored = { owner: "ada" };
+  assert.equal(renameStoredFields(stored, [["customer", "owner"]]), stored);
+  const old = { customer: "ada" };
+  renameStoredFields(old, [["customer", "owner"]]);
+  assert.deepEqual(old, { customer: "ada" });
+});
+
 // #1825 review: a fault's payload is non-enumerable, so logging the error
 // object (a Worker's fault catch) prints neither a callee's body nor a value.
 test("boundaryError: the payload is readable but not enumerable", async () => {
@@ -510,6 +542,27 @@ test("edgeSuffix: keeps a dot and an underscore apart, and refuses ambiguous nam
 
 test("verifyCall: accepts a request signed for this callee, returning its body", async () => {
   assert.equal(await verifyCall(await signedRequest({ body: "[1,2]" }), CALLEE_ENV, "shop.payment"), "[1,2]");
+});
+
+// #4526: a rotation leaves the edge with two keys on the callee; a call signed under either is accepted
+// until the retiring one's marker passes, and a garbled marker refuses its slot.
+test("verifyCall: accepts a call signed under either slot of a rotation, the retiring one only until its marker", async () => {
+  const until = Math.floor(Date.now() / 1000) + 3600;
+  const rotated = { BYNK_CALL_FROM_SHOP__ORDERS: "old-key", BYNK_CALL_UNTIL_SHOP__ORDERS: String(until), BYNK_CALL_FROM2_SHOP__ORDERS: "new-key" };
+  for (const signer of ["old-key", "new-key"]) {
+    const req = await signedRequest({ env: { BYNK_CALL_TO_SHOP__PAYMENT: signer }, body: "[7]" });
+    assert.equal(await verifyCall(req, rotated, "shop.payment"), "[7]", signer);
+  }
+  const unrelated = await signedRequest({ env: { BYNK_CALL_TO_SHOP__PAYMENT: "other-key" } });
+  assert.ok((await verifyCall(unrelated, rotated, "shop.payment")) instanceof Response);
+  const past = { ...rotated, BYNK_CALL_UNTIL_SHOP__ORDERS: String(Math.floor(Date.now() / 1000) - 1) };
+  const oldAfter = await signedRequest({ env: { BYNK_CALL_TO_SHOP__PAYMENT: "old-key" } });
+  const refused = await verifyCall(oldAfter, past, "shop.payment");
+  assert.ok(refused instanceof Response && refused.status === 401, "the old key after its marker");
+  const garbled = { ...rotated, BYNK_CALL_UNTIL_SHOP__ORDERS: "soon" };
+  const oldGarbled = await verifyCall(await signedRequest({ env: { BYNK_CALL_TO_SHOP__PAYMENT: "old-key" } }), garbled, "shop.payment");
+  assert.ok(oldGarbled instanceof Response && oldGarbled.status === 401, "the old key under a garbled marker");
+  assert.equal(await verifyCall(await signedRequest({ env: { BYNK_CALL_TO_SHOP__PAYMENT: "new-key" } }), past, "shop.payment"), "{}");
 });
 
 test("verifyCall: refuses a request with any signed field changed", async () => {
@@ -846,4 +899,27 @@ test("callOutcome: a result is Handled; a fault is Faulted; a marked stub reads 
   } finally {
     globalThis.console.error = original;
   }
+});
+
+// #4604: a JSON parse failure names an offset and never the parser's own text, which quotes the input.
+test("jsonParseMessage: the offset when the engine gives one, and never any of the input", () => {
+  const secret = "hunter2-secret-token";
+  for (const text of [`{"a": "${secret}" x`, `{"${secret}" 1}`, `${secret}`, `{"k":"${secret}"} trailing`]) {
+    let message = "";
+    try {
+      JSON.parse(text);
+    } catch (e) {
+      message = jsonParseMessage(e);
+    }
+    assert.ok(/^not valid JSON( at offset \d+)?$/.test(message), message);
+    assert.ok(!message.includes(secret), message);
+  }
+  // A non-Error, and an Error whose text names no offset, are just "not valid JSON".
+  assert.equal(jsonParseMessage("oops"), "not valid JSON");
+  assert.equal(jsonParseMessage(new SyntaxError("Unexpected token 'h', \"hello\" is not valid JSON")), "not valid JSON");
+  // The offset is read from the end of the message, so quoted input cannot choose it.
+  assert.equal(
+    jsonParseMessage(new SyntaxError('Expected \',\' in JSON at position 99 "and in JSON at position 7" x in JSON at position 3 (line 1 column 4)')),
+    "not valid JSON at offset 3",
+  );
 });

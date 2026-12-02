@@ -19,19 +19,25 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 export type Tag = string & { readonly __brand: "demo.tags.Tag" };
 
 export const Tag = {
-  of(value: string): Result<Tag, ValidationError> {
+  __bynkCheck(value: string): Result<Tag, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "Tag", message: "must be non-empty", value });
+      return Err({ field: "Tag", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as Tag);
+  },
+  of(value: string): Result<Tag, ValidationError> {
+    return Tag.__bynkCheck(value);
   },
 };
 
 export type UserId = string & { readonly __brand: "demo.tags.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
   unsafe(value: string): UserId {
     return value as UserId;
@@ -51,7 +57,7 @@ const __entryFieldsOfBoard = [{ name: "owners", kind: "map" }, { name: "tags", k
 function __rehydrateBoardState(s: BoardState, stored: BoardState): void {
   if (globalThis.Object.prototype.hasOwnProperty.call(stored, "owners")) {
     for (const __k of globalThis.Object.keys((s as unknown as globalThis.Record<string, unknown>).owners as object)) {
-      const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "owners", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "owners", expected: "safe integer", actual: String(__v) } as __BoundaryError))((((s as unknown as globalThis.Record<string, unknown>).owners as globalThis.Record<string, unknown>)[__k] as unknown as __JsonValue));
+      const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "owners", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "owners", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))((((s as unknown as globalThis.Record<string, unknown>).owners as globalThis.Record<string, unknown>)[__k] as unknown as __JsonValue));
       if (__r.tag === "Err") throw __rehydrationViolation("Board", __r.error);
       ((s as unknown as globalThis.Record<string, unknown>).owners as globalThis.Record<string, unknown>)[__k] = __r.value;
     }
@@ -88,7 +94,7 @@ function __encodeBoardState(s: BoardState): globalThis.Record<string, unknown> {
   return { ...s, owners: __wireMap(s.owners, (__v) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v)), tags: __wireSet(s.tags) };
 }
 
-const __lazyFieldsOfBoard = [{ name: "owners", kind: "map", decode: (__w: unknown) => { const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "owners", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "owners", expected: "safe integer", actual: String(__v) } as __BoundaryError))((__w as unknown as __JsonValue)); if (__r.tag === "Err") throw __rehydrationViolation("Board", __r.error); return __r.value; }, encode: (__u: unknown) => { const __v = __u as number; return ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v); }, checkKey: (__k: string) => { const __r = __deserialise_UserId((__k as unknown as __JsonValue), "owners"); if (__r.tag === "Err") throw __rehydrationViolation("Board", __r.error); } }, { name: "tags", kind: "set", checkKey: (__k: string) => { const __r = __deserialise_Tag((__k as unknown as __JsonValue), "tags"); if (__r.tag === "Err") throw __rehydrationViolation("Board", __r.error); } }] as const;
+const __lazyFieldsOfBoard = [{ name: "owners", kind: "map", decode: (__w: unknown) => { const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "owners", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "owners", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))((__w as unknown as __JsonValue)); if (__r.tag === "Err") throw __rehydrationViolation("Board", __r.error); return __r.value; }, encode: (__u: unknown) => { const __v = __u as number; return ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v); }, checkKey: (__k: string) => { const __r = __deserialise_UserId((__k as unknown as __JsonValue), "owners"); if (__r.tag === "Err") throw __rehydrationViolation("Board", __r.error); } }, { name: "tags", kind: "set", checkKey: (__k: string) => { const __r = __deserialise_Tag((__k as unknown as __JsonValue), "tags"); if (__r.tag === "Err") throw __rehydrationViolation("Board", __r.error); } }] as const;
 
 export class Board {
   state: __DurableObjectState;
@@ -175,9 +181,7 @@ export function __deserialise_Tag(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Tag as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Tag as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Tag) as Result<unknown, ValidationError>);
+  const validated = (Tag as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -192,9 +196,7 @@ export function __deserialise_UserId(json: __JsonValue, path: string = "$"): Res
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (UserId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (UserId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as UserId) as Result<unknown, ValidationError>);
+  const validated = (UserId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

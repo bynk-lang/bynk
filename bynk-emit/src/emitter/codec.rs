@@ -44,7 +44,7 @@ pub(crate) fn has_var(ty: TyId, commons: &TypedCommons) -> bool {
         | Ty::Never
         | Ty::Base(_)
         | Ty::Effect(_)
-        | Ty::HttpResult(_)
+        | Ty::HttpResult(_, _)
         | Ty::QueueResult
         | Ty::HttpOutcome(_)
         | Ty::BoundaryRejection
@@ -88,7 +88,7 @@ pub(crate) fn ground_parts(ty: TyId, commons: &TypedCommons, out: &mut Vec<TyId>
         | Ty::Never
         | Ty::Base(_)
         | Ty::Effect(_)
-        | Ty::HttpResult(_)
+        | Ty::HttpResult(_, _)
         | Ty::QueueResult
         | Ty::HttpOutcome(_)
         | Ty::BoundaryRejection
@@ -133,7 +133,7 @@ pub(crate) fn generic_factories(ty: TyId, commons: &TypedCommons, out: &mut Vec<
         | Ty::Never
         | Ty::Base(_)
         | Ty::Effect(_)
-        | Ty::HttpResult(_)
+        | Ty::HttpResult(_, _)
         | Ty::QueueResult
         | Ty::HttpOutcome(_)
         | Ty::BoundaryRejection
@@ -198,10 +198,14 @@ impl<'a> CodecGen<'a> {
             Ty::Option(a) => self.wrap("__bynkCodecOption", vec![self.for_ty_node(*a)]),
             Ty::List(a) => self.wrap("__bynkCodecList", vec![self.for_ty_node(*a)]),
             Ty::Set(a) => self.wrap("__bynkCodecSet", vec![self.for_ty_node(*a)]),
-            Ty::Map(k, v) => self.wrap(
-                "__bynkCodecMap",
-                vec![self.for_ty_node(*k), self.for_ty_node(*v)],
-            ),
+            Ty::Map(k, v) => {
+                let mut parts = vec![self.for_ty_node(*k), self.for_ty_node(*v)];
+                // #3974: a `String`-keyed map also reads from a JSON object.
+                if !has_var(*k, self.commons) && self.is_string_key(*k) {
+                    parts.push(TsExpr::Lit(bynk_ts::TsLit::Bool(true)));
+                }
+                self.wrap("__bynkCodecMap", parts)
+            }
             Ty::Result(a, b) => self.wrap(
                 "__bynkCodecResult",
                 vec![self.for_ty_node(*a), self.for_ty_node(*b)],
@@ -216,7 +220,7 @@ impl<'a> CodecGen<'a> {
             | other @ Ty::Never
             | other @ Ty::Base(_)
             | other @ Ty::Effect(_)
-            | other @ Ty::HttpResult(_)
+            | other @ Ty::HttpResult(_, _)
             | other @ Ty::QueueResult
             | other @ Ty::HttpOutcome(_)
             | other @ Ty::BoundaryRejection
@@ -238,6 +242,13 @@ impl<'a> CodecGen<'a> {
                 unreachable!("bynk internal error: no codec over a type variable in {other:?}")
             }
         }
+    }
+
+    /// #3974: whether a variable-free map key is a `String`, or a refined or opaque `String`.
+    fn is_string_key(&self, key: TyId) -> bool {
+        let tys = self.commons.tys();
+        super::ty_to_type_ref(key, tys)
+            .is_some_and(|t| serialisation::is_string_key_ref(&t, &self.commons.types))
     }
 
     /// The generated pair for a variable-free type.
@@ -299,7 +310,7 @@ mod tests {
         assert_eq!(witness_of(&ts, "b"), "__bynkCodecList(__codec_T)");
         assert_eq!(witness_of(&ts, "c"), "__bynkCodecOption(__codec_T)");
         assert!(witness_of(&ts, "d").starts_with("__bynkCodecMap({ encode: "));
-        assert!(witness_of(&ts, "d").ends_with(", __codec_T)"));
+        assert!(witness_of(&ts, "d").ends_with(", __codec_T, true)"));
         assert!(witness_of(&ts, "e").starts_with("__bynkCodecResult(__codec_T, { encode: "));
         for h in [
             "__bynkCodecList",

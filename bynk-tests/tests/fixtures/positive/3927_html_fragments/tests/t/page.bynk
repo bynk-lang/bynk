@@ -1,0 +1,51 @@
+// #3927 (typed HTML, slice 3): the unit suite. A fragment is checked as a template is, and each
+// hole is escaped for the context the markup puts it in: C1 element text, C2 RCDATA, C3 an
+// attribute in both quote styles, C5 a whole URL, C6 a percent-encoded URL part, C7 an asset.
+suite t.page {
+  case "the §4.2 examples render" {
+    let item = Item { name: "A & B", link: Href.root() }
+    expect row(item).toString() == "<li><a href=\"/\">A &amp; B</a></li>"
+    expect render_list([]) == "<p>Nothing yet.</p>"
+    expect render_list([item, item]) == "<ul><li><a href=\"/\">A &amp; B</a></li><li><a href=\"/\">A &amp; B</a></li></ul>"
+    expect card("T", html"<b>body</b>").toString() == "<section class=\"card\">\n\t<h2>T</h2>\n\t<b>body</b>\n</section>"
+  }
+  case "C1: a scalar in text is escaped and Html is inserted as is" {
+    expect greeting("<script>alert(1)</script>").toString() == "<p>Hello, &lt;script&gt;alert(1)&lt;/script&gt;</p>"
+    expect card("x", Html.empty()).toString().contains("<h2>x</h2>")
+    expect counts(3, 2.50d, true).toString() == "<p>3 items at 2.50, true</p>"
+  }
+  case "C2: a title and a textarea cannot be closed by their text" {
+    expect titled("</title><script>x</script>").toString() == "<title>&lt;/title&gt;&lt;script&gt;x&lt;/script&gt;</title><textarea>&lt;/title&gt;&lt;script&gt;x&lt;/script&gt;</textarea>"
+  }
+  case "C3: a value stays inside both quote styles" {
+    expect picture("\"' onmouseover=x '\"").toString() == "<img alt=\"&quot;&#39; onmouseover=x &#39;&quot;\"><img alt='&quot;&#39; onmouseover=x &#39;&quot;'>"
+  }
+  case "C5: an Href is escaped for an attribute" {
+    match Href.of("/next?a=1&b=2") {
+      Some(h) => expect row(Item { name: "n", link: h }).toString() == "<li><a href=\"/next?a=1&amp;b=2\">n</a></li>"
+      None => expect false
+    }
+  }
+  case "C6: a scalar after a prefix is percent-encoded" {
+    expect order("a/../b?x#y").toString() == "<a href=\"/orders/a%2F..%2Fb%3Fx%23y\">order</a>"
+  }
+  case "C7: a code-loading attribute takes an asset's URL" {
+    expect script().toString().startsWith("<script src=\"/")
+    expect script().toString().endsWith(".js\"></script>")
+  }
+  case "a fragment in a hole is checked on its own" {
+    expect nested("<i>").toString() == "<p><b>&lt;i&gt;</b></p>"
+  }
+  case "a backslash and a parenthesis that are not a hole are text" {
+    expect literal_text().toString() == "MathJax writes \\(x^2\\), a reference &#92;(name) and a bare \\(raw)."
+  }
+  case "markup a browser reads as it is written passes through as written" {
+    expect untouched().toString().startsWith("<!doctype html><!-- a comment --><br><script>var x = 1 < 2;</script><svg")
+  }
+  case "Html.text escapes, Html.unsafe does not, Html.empty is nothing" {
+    expect shout("<b>").toString() == "&lt;b&gt;"
+    expect markdown("<b>ok</b>").toString() == "<b>ok</b>"
+    expect nothing().toString() == ""
+    expect Html.join([shout("a"), shout("&"), nothing()]).toString() == "a&amp;"
+  }
+}

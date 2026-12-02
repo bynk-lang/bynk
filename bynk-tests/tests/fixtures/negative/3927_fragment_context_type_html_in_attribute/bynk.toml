@@ -1,0 +1,6 @@
+[project]
+name = "3927-fragment-context-type-html-in-attribute"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.html.typed"]

@@ -1,0 +1,14 @@
+context t.web
+
+// #3927 (typed HTML, slice 4): `Page` takes the page and `PageError` the status and the page.
+uses bynk.html
+
+service site from http {
+	on GET("/none") () -> Effect[HttpResult[()]] by Visitor {
+		Page()
+	}
+
+	on GET("/one") () -> Effect[HttpResult[()]] by Visitor {
+		PageError(NotFound)
+	}
+}

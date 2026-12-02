@@ -1,0 +1,3 @@
+bynk.html.at_boundary `Box` cannot appear in an agent store field: `Html` and `Href` are not data at a boundary
+bynk.html.at_boundary `Box` cannot appear in a service handler signature: `Html` and `Href` are not data at a boundary
+# exact

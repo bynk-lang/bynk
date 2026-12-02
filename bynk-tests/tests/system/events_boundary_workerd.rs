@@ -14,9 +14,8 @@
 //!
 //! Uses a context that subscribes to its own declared event
 //! (`from Events(Tick)` on the same event `Tick` it declares) so the whole
-//! test needs only **one** `wrangler dev` process, not the two-context
-//! publisher/subscriber pair `events_ordering_workerd.rs` needs to measure
-//! cross-context ordering — this test POSTs directly to the subscriber's
+//! test needs only **one** `wrangler dev` process, not a two-context
+//! publisher/subscriber pair — this test POSTs directly to the subscriber's
 //! `/_bynk/event/<service>` route itself, bypassing emission and fan-out
 //! entirely, so no publisher is needed. Confirmed self-subscription compiles
 //! and reaches the same generated route/codec shape as the cross-context
@@ -25,8 +24,8 @@
 //! event already had its codec via the pre-existing `local_boundary` path).
 //!
 //! Same toolchain-skip and `BYNK_REQUIRE_WORKERD` gate as
-//! `events_ordering_workerd.rs` — see that file's module doc for why each
-//! exists; not restated here. Teardown is the shared [`wrangler::Wrangler`]
+//! the other workerd smokes (`wrangler/mod.rs` documents the shared provisioning);
+//! not restated here. Teardown is the shared [`wrangler::Wrangler`]
 //! guard.
 //!
 //! Events slice 3a (#972) adds a second test,
@@ -47,7 +46,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[path = "../require/mod.rs"]
 mod require;
@@ -169,8 +168,8 @@ fn skip(reason: &str) -> bool {
     true
 }
 
-/// A raw HTTP/1.1 client returning `(status, body)` — `events_ordering_workerd.rs`'s
-/// `http()` only returns the body and treats non-200 as an error, which loses
+/// A raw HTTP/1.1 client returning `(status, body)` — the other smokes'
+/// `http()` helpers return only the body and treat non-200 as an error, which loses
 /// exactly the status code this test needs to assert on.
 /// I2 (#1971): the `(publisher, subscriber)` edges the two tests deliver
 /// their events as.
@@ -328,24 +327,18 @@ fn events_boundary_rejects_malformed_payload_and_envelope_on_workerd() {
         }
     };
 
-    let deadline = Instant::now() + Duration::from_secs(180);
-    loop {
-        if Instant::now() > deadline {
-            let log = read_log(&log_path);
-            drop(server);
-            let _ = fs::remove_dir_all(&tmp);
-            if skip(&format!(
-                "wrangler dev did not serve within the boot window (likely no \
-                 network to provision {WRANGLER})\n--- wrangler log ---\n{log}"
-            )) {
-                return;
-            }
-            unreachable!()
+    if let Err(why) = wrangler::wait_until_ready(&log_path, port, &|| {
+        http_status("GET", port, "/trace", None).is_ok_and(|(status, _)| status == 200)
+    }) {
+        let log = read_log(&log_path);
+        drop(server);
+        let _ = fs::remove_dir_all(&tmp);
+        if skip(&format!(
+            "{why} (likely no network to provision {WRANGLER})\n--- wrangler log ---\n{log}"
+        )) {
+            return;
         }
-        if http_status("GET", port, "/trace", None).is_ok() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(500));
+        unreachable!()
     }
 
     let read_trace = || -> String {
@@ -528,24 +521,18 @@ fn events_boundary_field_default_cross_context_on_workerd() {
         }
     };
 
-    let deadline = Instant::now() + Duration::from_secs(180);
-    loop {
-        if Instant::now() > deadline {
-            let log = read_log(&log_path);
-            drop(server);
-            let _ = fs::remove_dir_all(&tmp);
-            if skip(&format!(
-                "wrangler dev did not serve within the boot window (likely no \
-                 network to provision {WRANGLER})\n--- wrangler log ---\n{log}"
-            )) {
-                return;
-            }
-            unreachable!()
+    if let Err(why) = wrangler::wait_until_ready(&log_path, port, &|| {
+        http_status("GET", port, "/trace", None).is_ok_and(|(status, _)| status == 200)
+    }) {
+        let log = read_log(&log_path);
+        drop(server);
+        let _ = fs::remove_dir_all(&tmp);
+        if skip(&format!(
+            "{why} (likely no network to provision {WRANGLER})\n--- wrangler log ---\n{log}"
+        )) {
+            return;
         }
-        if http_status("GET", port, "/trace", None).is_ok() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(500));
+        unreachable!()
     }
 
     let read_trace = || -> String {

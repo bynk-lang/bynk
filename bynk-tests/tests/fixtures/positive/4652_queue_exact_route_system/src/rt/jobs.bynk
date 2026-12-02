@@ -1,0 +1,46 @@
+// #4652: one Worker consumes `jobs` and `jobs-high`. Its `queue` entry routes each batch to the
+// queue deployed under the batch's exact name, never by a prefix, so `jobs-high`'s deliveries
+// reach its own consumer, not `jobs`'s.
+context rt.jobs
+
+type Job = { id: String }
+
+agent Tally {
+	key id: String
+	store n: Cell[Int]
+
+	on call bump() -> Effect[Int] {
+		let _ <- n.update((x) => x + 1)
+		n
+	}
+
+	on call read() -> Effect[Int] {
+		n
+	}
+}
+
+service normal from queue("jobs") {
+	on message(j: Job) -> Effect[QueueResult] by Producer {
+		let _ <- Tally("normal").bump()
+		Ack
+	}
+}
+
+service high from queue("jobs-high") {
+	on message(j: Job) -> Effect[QueueResult] by Producer {
+		let _ <- Tally("high").bump()
+		Ack
+	}
+}
+
+service api from http {
+	on GET("/normal") () -> Effect[HttpResult[Int]] by Visitor {
+		let n <- Tally("normal").read()
+		Ok(n)
+	}
+
+	on GET("/high") () -> Effect[HttpResult[Int]] by Visitor {
+		let n <- Tally("high").read()
+		Ok(n)
+	}
+}

@@ -27,6 +27,18 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
+/// A directory of its own for one temporary copy of `fixture` (#4578). It is named by the process
+/// and by a count of the copies made, so two tests that copy the same fixture at once (each removes
+/// its copy, before and after) never share one, and `bynk_xctx_nodes` is this file's alone.
+fn copy_dir_for(fixture: &str) -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!(
+        "bynk_xctx_nodes_{}_{n}_{fixture}",
+        std::process::id()
+    ))
+}
+
 /// `every emitted document joined` for a fixture project, built as the fixture suite
 /// builds it. `rewrite` replaces files of a temporary copy (`(path in the fixture, new text)`), so
 /// a suite's own unrelated constructs can be taken out of the count.
@@ -35,8 +47,7 @@ fn emit(fixture: &str, rewrite: &[(&str, &str)]) -> String {
     let (dir, copy) = if rewrite.is_empty() {
         (original, None)
     } else {
-        let tmp =
-            std::env::temp_dir().join(format!("bynk_platform_{}_{fixture}", std::process::id()));
+        let tmp = copy_dir_for(fixture);
         let _ = std::fs::remove_dir_all(&tmp);
         copy_dir(&original, &tmp);
         for (path, text) in rewrite {
@@ -245,4 +256,10 @@ fn a_traced_and_an_untraced_call_are_both_nodes() {
             assert!(!ts.contains("__traceStep"));
         }
     }
+}
+
+/// #4578: two copies of one fixture never share a directory.
+#[test]
+fn two_copies_of_one_fixture_do_not_share_a_directory() {
+    assert_ne!(copy_dir_for("a_fixture"), copy_dir_for("a_fixture"));
 }

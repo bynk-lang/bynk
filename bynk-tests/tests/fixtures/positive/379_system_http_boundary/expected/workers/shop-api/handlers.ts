@@ -15,11 +15,14 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __Age
 export type UserId = string & { readonly __brand: "shop.api.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "UserId", message: "must be non-empty", value });
+      return Err({ field: "UserId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
 };
 
@@ -131,7 +134,7 @@ export class Cart {
 
 const __CartWire: __AgentWire = {
   add: { args: [{ enc: (__v: string) => __v as __JsonValue, dec: (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j) }], result: { enc: __serialise_Item, dec: __deserialise_Item } },
-  size: { args: [], result: { enc: (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), dec: (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: String(__v) } as __BoundaryError))(__j) } },
+  size: { args: [], result: { enc: (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), dec: (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j) } },
 };
 
 export function __makeCart(key: UserId, env?: { CART?: __DurableObjectNamespace }): Cart {
@@ -139,11 +142,11 @@ export function __makeCart(key: UserId, env?: { CART?: __DurableObjectNamespace 
 }
 
 export const api = {
-  async http_POST_cart(body: Item, deps: { env: { CART: __DurableObjectNamespace }; identity: UserId }): globalThis.Promise<HttpResult<Item>> {
+  async http_POST_cart(body: Item, deps: { env: { CART: __DurableObjectNamespace }; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<Item>> {
     const item = await __makeCart(deps.identity, deps.env).add(body.sku, deps);
     return HttpResult.Created(item);
   },
-  async http_GET_cart_size(deps: { env: { CART: __DurableObjectNamespace }; identity: UserId }): globalThis.Promise<HttpResult<number>> {
+  async http_GET_cart_size(deps: { env: { CART: __DurableObjectNamespace }; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<number>> {
     const n = await __makeCart(deps.identity, deps.env).size(deps);
     return HttpResult.Ok(n);
   },

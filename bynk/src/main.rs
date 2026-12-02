@@ -109,53 +109,12 @@ fn run() -> ExitCode {
         Command::Tail {
             path,
             lock,
-            context,
-            env,
-            wrangler_args,
-        } => run_tail_command(path, lock, context, env, wrangler_args),
-        Command::Deploy {
-            path,
-            lock,
-            context,
-            worker,
-            env,
-            dry_run,
-            no_install,
             format,
-            yes,
-            secrets_file,
-            secrets,
-            force,
-            prune,
-            confirm_delete,
-            accept_fresh_agent,
-            accept_compatible_skew,
+            context,
+            env,
             wrangler_args,
-        } => {
-            if !prepare(&path, lock.options()) {
-                return ExitCode::FAILURE;
-            }
-            run_deploy(
-                path,
-                DeployOptions {
-                    by_worker: worker.is_some(),
-                    context: context.or(worker),
-                    environment: env,
-                    dry_run,
-                    no_install,
-                    format: format.into(),
-                    yes,
-                    secrets_file,
-                    secrets,
-                    force,
-                    prune,
-                    confirm_delete,
-                    accept_fresh_agent,
-                    accept_compatible_skew,
-                    wrangler_args,
-                },
-            )
-        }
+        } => run_tail_command(path, lock, format, context, env, wrangler_args),
+        command @ Command::Deploy { .. } => run_deploy_command(command),
         Command::New { path, name } => new::run(&NewOptions { path, name }),
         Command::Check {
             input,
@@ -163,14 +122,10 @@ fn run() -> ExitCode {
             fix,
             emit,
             each,
+            env,
+            unsafe_html,
             lock,
-        } => {
-            let prepared = prepare_each(&input, each, lock.options());
-            if matches!(prepared, Prepared::Stop) {
-                return ExitCode::FAILURE;
-            }
-            prepared.finish(run_check(input, format, fix, emit, each))
-        }
+        } => run_check_command(input, format, fix, emit, each, env, unsafe_html, lock),
         Command::Client {
             input,
             out,
@@ -239,7 +194,9 @@ fn run() -> ExitCode {
             platform,
             emit,
             profile,
+            env,
             lock,
+            format,
         } => run_build_command(
             bynk_driver::BuildArgs {
                 input,
@@ -248,6 +205,8 @@ fn run() -> ExitCode {
                 platform,
                 emit,
                 profile,
+                environment: env,
+                format_json: matches!(format, Some(bynk::cli::DeployFormatArg::Json)),
             },
             lock.options(),
         ),
@@ -258,6 +217,7 @@ fn run() -> ExitCode {
             platform,
             emit,
             sources_stdin,
+            env,
             lock,
         } => {
             if !prepare(&input, lock.options()) {
@@ -271,6 +231,7 @@ fn run() -> ExitCode {
                 emit,
                 sources_stdin,
                 contracts: false,
+                environment: env,
             })
         }
         Command::Fmt { args } => run_fmt(args),
@@ -448,9 +409,7 @@ fn run() -> ExitCode {
             if !prepare(&root, bynk::fetch::FetchOptions::default()) {
                 return ExitCode::FAILURE;
             }
-            if run_check(root.clone(), CheckFormatArg::Short, None, false, false)
-                != ExitCode::SUCCESS
-            {
+            if check_default(root.clone()) != ExitCode::SUCCESS {
                 emsg!("bynk: error: not published: the package doesn't check");
                 return ExitCode::FAILURE;
             }
@@ -590,11 +549,26 @@ fn run_build_command(args: bynk_driver::BuildArgs, lock: bynk::fetch::FetchOptio
         return ExitCode::FAILURE;
     }
     let input = args.input.clone();
-    let code = bynk_driver::run_build("bynk", args);
-    match find_project_root(&input) {
-        Some(root) if code == ExitCode::SUCCESS => bynk::http_client::write_configured(&root),
-        _ => code,
+    let format_json = args.format_json;
+    let (code, built) = bynk_driver::run_build_resolved("bynk", args);
+    let Some(built) = built else {
+        return code;
+    };
+    let root = find_project_root(&input).unwrap_or(input);
+    bynk::http_client::write_configured(&root);
+    if format_json {
+        let report = bynk::bundle_size::build_report(
+            &bynk::probe::SystemToolbox,
+            &root,
+            &built.out,
+            built.workers,
+        );
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).expect("bundle report serialises")
+        );
     }
+    code
 }
 
 /// Prepare the project's dependencies and find its root, or say why not: the
@@ -636,6 +610,11 @@ fn run_lock_command(command: bynk::cli::LockCommand) -> ExitCode {
             all,
             path,
         } => bynk::lock::accept_order(&path, if all { None } else { type_name.as_deref() }),
+        bynk::cli::LockCommand::AcceptAnalytics {
+            instance,
+            all,
+            path,
+        } => bynk::lock::accept_analytics(&path, if all { None } else { instance.as_deref() }),
     }
 }
 
@@ -1113,6 +1092,7 @@ fn run_dev(path: PathBuf, opts: DevOptions) -> ExitCode {
 fn run_tail_command(
     path: PathBuf,
     lock: bynk::cli::LockArgs,
+    format: bynk::cli::TailFormatArg,
     context: Option<String>,
     env: String,
     wrangler_args: Vec<String>,
@@ -1123,6 +1103,10 @@ fn run_tail_command(
     let opts = bynk::tail::TailOptions {
         context,
         environment: env,
+        format: match format {
+            bynk::cli::TailFormatArg::Human => bynk::tail::TailFormat::Human,
+            bynk::cli::TailFormatArg::Json => bynk::tail::TailFormat::Json,
+        },
         wrangler_args,
     };
     run_tail(path, opts)
@@ -1143,6 +1127,68 @@ fn run_tail(path: PathBuf, opts: bynk::tail::TailOptions) -> ExitCode {
     bynk::tail::run(&tb, &project_root, &opts)
 }
 
+/// `bynk deploy`: the `Command::Deploy` arm of [`run`], kept out of it so that function stays
+/// under its length ceiling.
+fn run_deploy_command(command: Command) -> ExitCode {
+    let Command::Deploy {
+        path,
+        lock,
+        context,
+        worker,
+        env,
+        dry_run,
+        no_install,
+        strict_environments,
+        format,
+        yes,
+        secrets_file,
+        secrets,
+        force,
+        revoke_previous_edge_key,
+        prune,
+        prune_backlog,
+        confirm_delete,
+        confirm_jurisdiction,
+        accept_fresh_agent,
+        move_agent,
+        cancel_move,
+        accept_compatible_skew,
+        wrangler_args,
+    } = command
+    else {
+        unreachable!("`run` passes only `Command::Deploy` here");
+    };
+    if !prepare(&path, lock.options()) {
+        return ExitCode::FAILURE;
+    }
+    run_deploy(
+        path,
+        DeployOptions {
+            by_worker: worker.is_some(),
+            context: context.or(worker),
+            environment: env,
+            dry_run,
+            no_install,
+            strict_environments,
+            format: format.into(),
+            yes,
+            secrets_file,
+            secrets,
+            force,
+            revoke_edge_keys: revoke_previous_edge_key,
+            prune,
+            prune_backlog,
+            confirm_delete,
+            confirm_jurisdiction,
+            accept_fresh_agent,
+            move_agent,
+            cancel_move,
+            accept_compatible_skew,
+            wrangler_args,
+        },
+    )
+}
+
 fn run_deploy(path: PathBuf, opts: DeployOptions) -> ExitCode {
     let tb = SystemToolbox;
     let Some(project_root) = find_project_root(&path) else {
@@ -1158,6 +1204,44 @@ fn run_deploy(path: PathBuf, opts: DeployOptions) -> ExitCode {
     deploy::run(&tb, &project_root, bynk_emit::NODE_FLOOR, &opts)
 }
 
+/// `bynk check`'s arm: fetch what a lockfile needs, then check (or, with `--unsafe-html`, list
+/// the `Html.unsafe` calls of the build).
+#[allow(clippy::too_many_arguments)]
+fn run_check_command(
+    input: PathBuf,
+    format: CheckFormatArg,
+    fix: Option<Vec<String>>,
+    emit: bool,
+    each: bool,
+    env: String,
+    unsafe_html: bool,
+    lock: bynk::cli::LockArgs,
+) -> ExitCode {
+    let prepared = prepare_each(&input, each, lock.options());
+    if matches!(prepared, Prepared::Stop) {
+        return ExitCode::FAILURE;
+    }
+    if unsafe_html && matches!(format, CheckFormatArg::Ndjson) {
+        emsg!(
+            "bynk: error: `--format ndjson` is not available with `--unsafe-html`; use `--format json`, which prints one document"
+        );
+        return ExitCode::FAILURE;
+    }
+    if unsafe_html {
+        let target = bynk_driver::check_target(&input, each);
+        let form = match format {
+            CheckFormatArg::Rich => bynk_driver::project::unsafe_html::Form::Text,
+            CheckFormatArg::Short => bynk_driver::project::unsafe_html::Form::Short,
+            CheckFormatArg::Json | CheckFormatArg::Ndjson => {
+                bynk_driver::project::unsafe_html::Form::Json
+            }
+        };
+        let listed = bynk_driver::unsafe_html_cmd::run("bynk", &target, form, &env);
+        return prepared.finish(listed);
+    }
+    prepared.finish(run_check(input, format, fix, emit, each, env))
+}
+
 /// `bynk check` (#487): type-check in-process via the linked pipeline.
 fn run_check(
     input: PathBuf,
@@ -1165,8 +1249,21 @@ fn run_check(
     fix: Option<Vec<String>>,
     emit: bool,
     each: bool,
+    environment: String,
 ) -> ExitCode {
-    check::run(input, format, fix, emit, each)
+    check::run(input, format, fix, emit, each, &environment)
+}
+
+/// The short `bynk check` of the `default` environment: what publishing runs first.
+fn check_default(root: PathBuf) -> ExitCode {
+    run_check(
+        root,
+        CheckFormatArg::Short,
+        None,
+        false,
+        false,
+        bynk_driver::DEFAULT_ENVIRONMENT.to_string(),
+    )
 }
 
 /// `bynk fmt` (#487): format in-process via `bynk-fmt`.

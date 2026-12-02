@@ -1,0 +1,20 @@
+{
+  "Client": {
+    "bearerFormat": "acme_…",
+    "description": "An API key the `Client` actor issues and verifies, of the form `acme_<id>_<secret><checksum>`.",
+    "scheme": "bearer",
+    "type": "http"
+  },
+  "Partner": {
+    "bearerFormat": "JWT",
+    "description": "An HS256 bearer token the `Partner` actor verifies.",
+    "scheme": "bearer",
+    "type": "http"
+  },
+  "Robot": {
+    "description": "An API key the `Robot` actor issues and verifies, of the form `beta_<id>_<secret><checksum>`.",
+    "in": "header",
+    "name": "X-Api-Key",
+    "type": "apiKey"
+  }
+}

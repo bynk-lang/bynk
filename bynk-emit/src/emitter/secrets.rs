@@ -97,7 +97,13 @@ pub(crate) fn declared_secrets(table: &UnitTable) -> BTreeSet<String> {
                 SumMemberSeam::Signature(seam) => {
                     names.insert(seam.secret);
                 }
-                SumMemberSeam::None => {}
+                // #3936: an `Oidc` member names no secret, and a `SignedCookie` member's key
+                // is minted by `deploy` (`session_keys`), not declared. #3939: nor is an `ApiKey`
+                // member's pepper, listed with the session keys from its actor.
+                SumMemberSeam::None
+                | SumMemberSeam::Oidc(_)
+                | SumMemberSeam::SignedCookie(_)
+                | SumMemberSeam::ApiKey(_) => {}
             }
         }
     }
@@ -110,12 +116,25 @@ pub(crate) fn declared_secrets(table: &UnitTable) -> BTreeSet<String> {
 /// and `bynk dev` uses a per-run one. (The optional `previous` key is the operator's, so it is
 /// not listed.) Every `SignedCookie` actor of the context counts, so a context that only issues
 /// the cookie (a login service) still gets its key.
-pub(crate) fn session_keys(table: &UnitTable) -> Vec<(String, String)> {
-    let mut keys: Vec<(String, String)> = table
+///
+/// #3939 (track §18, K1): an `ApiKey` actor's pepper takes the same path. It has the session key's
+/// form (unpadded base64url of at least 32 bytes): `deploy` mints it when unset, and never
+/// replaces a set one, even under `--force`, since a new pepper ends every key stored under it.
+///
+/// Each is `(actor, binding, pepper)`: `pepper` marks an `ApiKey` actor's, which the manifest
+/// records as `"kind": "pepper"` so that `deploy` keeps a set one under `--force`.
+pub(crate) fn session_keys(table: &UnitTable) -> Vec<(String, String, bool, Option<String>)> {
+    let peppers = table
+        .actors
+        .values()
+        .filter_map(|a| bynk_check::api_key::api_key_seam_of(a, None))
+        .map(|s| (s.actor, s.secret, true, s.previous));
+    let mut keys: Vec<(String, String, bool, Option<String>)> = table
         .actors
         .values()
         .filter_map(|a| bynk_check::actors::signed_cookie_seam_of(a, None))
-        .map(|s| (s.actor, s.secret))
+        .map(|s| (s.actor, s.secret, false, None))
+        .chain(peppers)
         .collect();
     keys.sort();
     keys.dedup();
@@ -128,14 +147,28 @@ pub(crate) fn session_keys(table: &UnitTable) -> Vec<(String, String)> {
 /// Worker, and prints the command that hands it to the foreign Worker.
 pub(crate) fn foreign_callers(table: &UnitTable) -> Vec<bynk_check::actors::ForeignCaller> {
     let mut callers: Vec<bynk_check::actors::ForeignCaller> = Vec::new();
-    for handler in table.services.values().flat_map(|s| s.handlers.iter()) {
-        for f in bynk_check::actors::call_admission_for(handler, &table.actors)
+    let handlers = || {
+        table
+            .services
+            .values()
+            .flat_map(|s| s.handlers.iter().map(move |h| (s, h)))
+    };
+    // `call` admissions first, so an actor admitted on both is listed as a caller (#3899); then the
+    // senders a `from queue` consumer admits, whose secret is minted and set the same way.
+    let admitted = handlers().flat_map(|(_, handler)| {
+        bynk_check::actors::call_admission_for(handler, &table.actors)
             .map(|a| a.foreign)
             .unwrap_or_default()
-        {
-            if !callers.iter().any(|g| g.actor == f.actor) {
-                callers.push(f);
-            }
+    });
+    let queued = handlers().flat_map(|(service, handler)| {
+        bynk_check::actors::queue_admission_for(handler, &service.protocol, &table.actors)
+            .map(|a| a.foreign)
+            .unwrap_or_default()
+    });
+    for f in admitted.chain(queued) {
+        // A sender with no secret (a malformed declaration) has nothing to mint.
+        if !f.secret.is_empty() && !callers.iter().any(|g| g.actor == f.actor) {
+            callers.push(f);
         }
     }
     callers.sort_by(|a, b| a.actor.cmp(&b.actor));
@@ -191,7 +224,7 @@ pub struct SecretsParts {
     /// Whether `names` is every name read (a vacuous `true` for none).
     complete: bool,
     foreign: Vec<bynk_check::actors::ForeignCaller>,
-    session: Vec<(String, String)>,
+    session: Vec<(String, String, bool, Option<String>)>,
 }
 
 impl SecretsParts {
@@ -253,7 +286,7 @@ fn render(
     declared: &BTreeSet<String>,
     reads: &SecretReads,
     foreign: &[bynk_check::actors::ForeignCaller],
-    session: &[(String, String)],
+    session: &[(String, String, bool, Option<String>)],
 ) -> Option<String> {
     // `complete` is the third thing worth saying: a context that reads one
     // computed name and nothing else knows something — that it does not know —
@@ -272,9 +305,19 @@ fn render(
     } else {
         let rendered: Vec<String> = session
             .iter()
-            .map(|(actor, secret)| {
+            .map(|(actor, secret, pepper, previous)| {
+                // #3939: additive, so a manifest of signing keys alone stays byte-identical. A
+                // pepper's `previous` (slice 3) is listed so `deploy` can say a minted pepper
+                // cannot be rotated.
+                let kind = match (pepper, previous) {
+                    (true, Some(p)) => {
+                        format!(", \"kind\": \"pepper\", \"previous\": {}", json_string(p))
+                    }
+                    (true, None) => ", \"kind\": \"pepper\"".to_string(),
+                    (false, _) => String::new(),
+                };
                 format!(
-                    "    {{ \"actor\": {}, \"secret\": {} }}",
+                    "    {{ \"actor\": {}, \"secret\": {}{kind} }}",
                     json_string(actor),
                     json_string(secret)
                 )
@@ -297,8 +340,10 @@ fn render(
                     .as_ref()
                     .map(|w| format!(", \"worker\": {}", json_string(w)))
                     .unwrap_or_default();
+                // #3899: additive, so a manifest of callers alone stays byte-identical.
+                let queue = if f.queue { ", \"queue\": true" } else { "" };
                 format!(
-                    "    {{ \"actor\": {}, \"secret\": {}{worker} }}",
+                    "    {{ \"actor\": {}, \"secret\": {}{worker}{queue} }}",
                     json_string(&f.actor),
                     json_string(&f.secret)
                 )
@@ -338,7 +383,7 @@ mod tests {
 
     #[test]
     fn a_session_key_is_listed_beside_the_declared_secrets_not_among_them() {
-        let session = [("User".to_string(), "SESSION_KEY".to_string())];
+        let session = [("User".to_string(), "SESSION_KEY".to_string(), false, None)];
         let text =
             render(&set(&[]), &reads(&[], true), &[], &session).expect("a session key renders");
         assert_eq!(
@@ -347,6 +392,42 @@ mod tests {
         );
         // Declared secrets are the operator's to supply; the session key is not one of them.
         assert!(!text.contains("\"declared\": [\n"));
+    }
+
+    /// #3939 (K1): an `ApiKey` actor's pepper is listed as a session key, marked `"kind": "pepper"`
+    /// so that `deploy` keeps a set one under `--force`; a signing key's entry is unchanged.
+    #[test]
+    fn a_pepper_is_listed_as_a_session_key_of_kind_pepper() {
+        let session = [
+            (
+                "Client".to_string(),
+                "CLIENT_KEY_PEPPER".to_string(),
+                true,
+                None,
+            ),
+            ("User".to_string(), "SESSION_KEY".to_string(), false, None),
+        ];
+        let text = render(&set(&[]), &reads(&[], true), &[], &session).expect("it renders");
+        assert!(text.contains(
+            "{ \"actor\": \"Client\", \"secret\": \"CLIENT_KEY_PEPPER\", \"kind\": \"pepper\" }"
+        ));
+        assert!(text.contains("{ \"actor\": \"User\", \"secret\": \"SESSION_KEY\" }"));
+    }
+
+    /// #3939 (slice 3): a pepper's declared `previous` is listed beside it, so `deploy` can say that
+    /// a pepper it minted cannot be rotated.
+    #[test]
+    fn a_peppers_previous_variable_is_listed_with_it() {
+        let session = [(
+            "Client".to_string(),
+            "CLIENT_KEY_PEPPER".to_string(),
+            true,
+            Some("CLIENT_KEY_PEPPER_PREV".to_string()),
+        )];
+        let text = render(&set(&[]), &reads(&[], true), &[], &session).expect("it renders");
+        assert!(text.contains(
+            "{ \"actor\": \"Client\", \"secret\": \"CLIENT_KEY_PEPPER\", \"kind\": \"pepper\", \"previous\": \"CLIENT_KEY_PEPPER_PREV\" }"
+        ));
     }
 
     #[test]
@@ -421,11 +502,13 @@ mod tests {
                 actor: "Ledger".into(),
                 secret: "LEDGER_CALL_KEY".into(),
                 worker: Some("ledger-svc".into()),
+                queue: false,
             },
             bynk_check::actors::ForeignCaller {
                 actor: "Legacy".into(),
                 secret: "LEGACY_CALL_KEY".into(),
                 worker: None,
+                queue: false,
             },
         ];
         assert_eq!(
@@ -433,6 +516,24 @@ mod tests {
             "{\n  \"version\": 2,\n  \"declared\": [],\n  \"read\": [],\n  \"read_complete\": true,\n  \
              \"foreign\": [\n    { \"actor\": \"Ledger\", \"secret\": \"LEDGER_CALL_KEY\", \"worker\": \"ledger-svc\" },\n    \
              { \"actor\": \"Legacy\", \"secret\": \"LEGACY_CALL_KEY\" }\n  ]\n}\n",
+        );
+    }
+
+    /// #3899: a sender of queue messages is marked, and a manifest of callers alone is unchanged.
+    #[test]
+    fn a_queue_sender_is_marked_in_the_manifest() {
+        let foreign = vec![bynk_check::actors::ForeignCaller {
+            actor: "Legacy".into(),
+            secret: "LEGACY_QUEUE_KEY".into(),
+            worker: None,
+            queue: true,
+        }];
+        assert!(
+            render(&set(&[]), &reads(&[], true), &foreign, &[])
+                .expect("a queue sender renders")
+                .contains(
+                    "{ \"actor\": \"Legacy\", \"secret\": \"LEGACY_QUEUE_KEY\", \"queue\": true }"
+                ),
         );
     }
 

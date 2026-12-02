@@ -1,0 +1,83 @@
+context shop.api
+
+consumes bynk { Clock, ApiKeyId, ApiKeyLabel, ApiKeySecret }
+consumes bynk.cloudflare { RateLimit }
+
+type UserId = String where NonEmpty && MaxLength(64)
+
+type NewKey = { label: ApiKeyLabel }
+
+// #3939 (slice 4, track §16 Q8): one route, four ways in. Two `ApiKey` actors share the sum, told
+// apart by their keys' prefix: `Client` reads `Authorization: Bearer acme_…` beside `Partner`'s JWTs,
+// and `Robot` reads its own header. A key never reaches the `Bearer` arm, whatever the order.
+actor Partner { auth = Bearer(secret = "PARTNER_KEY"), identity = UserId }
+actor Client { auth = ApiKey(secret = "CLIENT_KEY_PEPPER", prefix = "acme", ttl = 90.days), identity = UserId }
+actor Robot { auth = ApiKey(secret = "ROBOT_KEY_PEPPER", prefix = "beta", header = "X-Api-Key"), identity = UserId }
+actor Browser { auth = SignedCookie(secret = "SESSION_KEY", ttl = 12.hours), identity = UserId }
+
+capability PerIp = RateLimit @limit(1000) @period(60.seconds)
+
+service api from http {
+	cors { origins: ["https://console.example.com"] }
+
+	@rateLimit(PerIp, key: clientIp)
+	on GET("/whoami") () -> Effect[HttpResult[String]] by who: Partner | Client | Robot | Browser {
+		match who {
+			Partner(p) => Ok("partner \(p)")
+			Client(c) => Ok("client \(c)")
+			Robot(r) => Ok("robot \(r)")
+			Browser(b) => Ok("browser \(b)")
+		}
+	}
+
+	// Every member's header is hidden from the handler, whichever arm resolves (ADR 0899).
+	@rateLimit(PerIp, key: clientIp)
+	on GET("/headers") (headers: RequestHeaders) -> Effect[HttpResult[String]] by who: Partner | Client | Robot {
+		let a = headers.get("authorization").getOrElse("none")
+		let k = headers.get("x-api-key").getOrElse("none")
+		Ok("\(a) \(k)")
+	}
+
+	// Track §8: a key refused at its arm leaves the sum to its later members, here `Visitor`; a key
+	// store fault does not: it faults the request.
+	@rateLimit(PerIp, key: clientIp)
+	on GET("/maybe") () -> Effect[HttpResult[String]] by who: Client | Visitor {
+		match who {
+			Client(c) => Ok("client \(c)")
+			Visitor => Ok("visitor")
+		}
+	}
+
+	// A refused key beside a session cookie: the key's arm declines, and the cookie's resolves.
+	@rateLimit(PerIp, key: clientIp)
+	on GET("/session") () -> Effect[HttpResult[String]] by who: Client | Browser {
+		match who {
+			Client(c) => Ok("client \(c)")
+			Browser(b) => Ok("browser \(b)")
+		}
+	}
+
+	@rateLimit(PerIp, key: clientIp)
+	on DELETE("/clients/:id/keys/:key") (id: UserId, key: ApiKeyId) -> Effect[HttpResult[()]] by Visitor {
+		let gone <- Client.revoke(id, key)
+		if gone { NoContent } else { NotFound }
+	}
+
+	@rateLimit(PerIp, key: clientIp)
+	on POST("/clients/:id/keys") (id: UserId, body: NewKey) -> Effect[HttpResult[ApiKeySecret]] by Visitor given Clock {
+		let r <- Client.mint(id, body.label)
+		match r {
+			Ok(key) => Created(key),
+			Err(_) => Conflict("too many keys"),
+		}
+	}
+
+	@rateLimit(PerIp, key: clientIp)
+	on POST("/robots/:id/keys") (id: UserId, body: NewKey) -> Effect[HttpResult[ApiKeySecret]] by Visitor given Clock {
+		let r <- Robot.mint(id, body.label)
+		match r {
+			Ok(key) => Created(key),
+			Err(_) => Conflict("too many keys"),
+		}
+	}
+}

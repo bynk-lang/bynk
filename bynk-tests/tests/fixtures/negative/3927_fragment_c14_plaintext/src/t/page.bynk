@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 3): C14: a fragment may not contain `<plaintext>`
+commons t.page
+
+uses bynk.html
+
+fn tag() -> Html {
+	html"<plaintext>"
+}

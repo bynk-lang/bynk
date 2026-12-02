@@ -1,0 +1,2 @@
+bynk.types.refined_own_of `Slug.of` is `Slug`'s checked constructor, so it cannot be declared
+# exact

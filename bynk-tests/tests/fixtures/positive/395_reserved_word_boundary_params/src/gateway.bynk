@@ -72,7 +72,7 @@ service sweeper from cron {
 
 // Queue wrapper: the message param binds as const __id_class.
 service outbox from queue("jobs") {
-  on message(class: String) -> Effect[QueueResult] {
+  on message(class: String) -> Effect[QueueResult] by Producer {
     Ack
   }
 }
@@ -82,6 +82,10 @@ service outbox from queue("jobs") {
 service ChatGateway from websocket(in: ClientFrame, out: ServerFrame) {
   on open (export: RoomId) -> Effect[()] by user: Member {
     let _ <- Room(export).join(user.identity, connection)
+    ()
+  }
+
+  on close (export: RoomId) -> Effect[()] by user: Member {
     ()
   }
 }

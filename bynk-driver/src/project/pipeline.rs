@@ -19,6 +19,7 @@ use bynk_check::project_model::BuildTarget;
 use bynk_check::project_model::{self, AdapterBinding};
 use bynk_check::requirements::RequirementSink;
 use bynk_check::symbols::UnitTable;
+use bynk_check::uses_view;
 use bynk_emit::emit_model::ImportExt;
 use bynk_emit::emit_model::RemoteTests;
 use bynk_emit::emit_model::SchemaVersions;
@@ -130,6 +131,9 @@ pub(super) enum RunChecks {
         // normalised path ([`bynk_check::assets::read_declared_files`]), for
         // the Workers' files. `None` when no folder was listed.
         asset_bytes: Option<BTreeMap<String, Vec<u8>>>,
+        // #3927 (§12): each unit's own inline scripts and styles, from its templates and
+        // fragments, which a service with `csp: computed` lists by hash.
+        inline_code: HashMap<String, bynk_check::html_template::InlineCode>,
         // P4b (#2608): each `D1` database's migrations, copied beside its
         // Worker's `wrangler.toml`.
         d1_migrations: bynk_check::d1_migrations::D1Migrations,
@@ -145,6 +149,18 @@ pub(super) enum RunChecks {
     },
 }
 
+impl RunChecks {
+    /// #3565: a checked build's layout carries the agent-move phase variants to write.
+    pub(super) fn with_moves(mut self, moves: &bynk_project::worker_moves::MoveVariants) -> Self {
+        if let RunChecks::Checked { layout, .. } = &mut self
+            && !moves.is_empty()
+        {
+            *layout = std::mem::take(layout).with_moves(moves.clone());
+        }
+        self
+    }
+}
+
 /// A project's unit groups, kinds and parsed files, as [`resolve_derived`] reads them.
 type DerivedInputs<'a> = (
     &'a BTreeMap<String, Vec<usize>>,
@@ -157,7 +173,12 @@ type DerivedInputs<'a> = (
 /// context alone.
 fn resolve_derived(
     target: BuildTarget,
-    (project_root, overlay): (&Path, &HashMap<PathBuf, String>),
+    (project_root, overlay, environment, sample_traces): (
+        &Path,
+        &HashMap<PathBuf, String>,
+        &str,
+        bool,
+    ),
     (groups, kinds, parsed): DerivedInputs<'_>,
     unit_tables: &mut HashMap<String, UnitTable>,
     errors: &mut ErrorSink,
@@ -165,7 +186,13 @@ fn resolve_derived(
     let layout = match target {
         BuildTarget::Workers => WorkerLayout::for_project(project_root, overlay),
         _ => WorkerLayout::identity(),
-    };
+    }
+    // #3790: a deploy build records the environment's `trace_sample` of requests, and none when
+    // it names none (a rate of 0 draws nothing: a build that asked for a sample never fails open
+    // into recording every request); `bynk dev`, which names no rate, records every request.
+    .with_trace_sample(sample_traces.then(|| {
+        bynk_project::trace_sample::sample_for(project_root, overlay, environment).unwrap_or(0)
+    }));
     bynk_check::project_model::phase_resolve_derived(
         groups,
         kinds,
@@ -373,6 +400,86 @@ fn reconcile_agents_and_orders(
     versions
 }
 
+/// Reconcile the lock against the declarations (events, agent state shapes and `derives Ord`
+/// orders), when the caller pre-read it. Returns the versions the lock gives, the reconciled
+/// document, and the lock as it was read, which the Analytics mappings reconcile against once the
+/// units are checked (#4105).
+fn reconcile_lock(
+    schema_registry: &SchemaLock,
+    project_root: &Path,
+    units: (
+        &HashMap<String, bynk_check::symbols::UnitTable>,
+        &HashMap<String, Vec<String>>,
+    ),
+    parsed: &[ParsedFile],
+    errors: &mut ErrorSink,
+) -> (
+    SchemaVersions,
+    Option<schema_registry::SchemaRegistry>,
+    Option<schema_registry::SchemaRegistry>,
+) {
+    let mut versions = SchemaVersions::default();
+    let SchemaLock::On { existing } = schema_registry else {
+        return (versions, None, None);
+    };
+    match bynk_check::schema_registry::parse_or_diagnose(existing.as_deref(), project_root) {
+        Ok(existing_reg) => {
+            let mut schema_errors: Vec<CompileError> = Vec::new();
+            let (mut updated, effective) =
+                bynk_check::schema_registry::reconcile(&existing_reg, units, &mut schema_errors);
+            errors.extend_for(None, schema_errors);
+            // State-migrations S0 (#2204) and #3956: agent state shapes and the order of each
+            // `derives Ord` type, in the same document.
+            versions.agents =
+                reconcile_agents_and_orders(&existing_reg, &mut updated, units, parsed, errors);
+            versions.events = effective;
+            (versions, Some(updated), Some(existing_reg))
+        }
+        Err(err) => {
+            errors.push_for(None, err);
+            (versions, None, None)
+        }
+    }
+}
+
+/// #4105: the column mapping of each `Analytics` instance written with `writeValue`, against the
+/// lock's `[analytics]`. Known only once the units are checked, so it runs after them.
+fn reconcile_analytics_mappings(
+    existing: &Option<schema_registry::SchemaRegistry>,
+    updated: &mut Option<schema_registry::SchemaRegistry>,
+    (unit_callees, parsed): (
+        &HashMap<String, HashMap<ExprId, bynk_check::checker::Callee>>,
+        &[ParsedFile],
+    ),
+    errors: &mut ErrorSink,
+) {
+    let (Some(existing), Some(updated)) = (existing, updated) else {
+        return;
+    };
+    let mut analytics_errors: Vec<CompileError> = Vec::new();
+    bynk_check::analytics_lock::reconcile_analytics(
+        existing,
+        updated,
+        unit_callees,
+        &mut analytics_errors,
+    );
+    errors.extend_attributed_by_span(parsed, analytics_errors);
+}
+
+/// The rewrites that run right after parsing, before any check: service
+/// defaults (ADR 0147), then #3941's `env(NAME)` constants, which take the
+/// default environment's values.
+fn normalize_parsed(
+    parsed: &mut [ParsedFile],
+    project_root: &Path,
+    overlay: &std::collections::HashMap<PathBuf, String>,
+    environment: &str,
+    errors: &mut ErrorSink,
+) {
+    project_model::normalize_service_defaults(parsed);
+    project_model::resolve_env_consts_for(parsed, project_root, overlay, environment, errors);
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_checks(
     // R3.9 (#1113): one `(root, prefix)` pair per `Roots::trees` entry, not a
@@ -397,12 +504,11 @@ pub(super) fn run_checks(
     contracts: bool,
     trace_requests: bool,
     inspect_agents: bool,
+    typed_capability_calls: bool,
     // #1821 (ADR 0147 D3): check and emit `suite`s. Off for a deployable build.
     tests: bool,
-    // Events track, slice 3c (#980): `On` turns on `bynk.schema.lock`
-    // reconciliation, with its pre-read content; `Off` (every in-memory/
-    // test/LSP caller) skips it entirely. See `CompileOptions::schema_registry`
-    // and `SchemaLock`. #1078: no disk access here — the caller pre-reads.
+    // Events track, slice 3c (#980): `On` reconciles `bynk.schema.lock` from its pre-read
+    // content (#1078: no disk access here); `Off` skips it. See `CompileOptions::schema_registry`.
     schema_registry: &SchemaLock,
     // #2138: a remote test build (`CompileOptions::remote_tests`); `None`
     // for every other build.
@@ -410,7 +516,9 @@ pub(super) fn run_checks(
     // #1085 review: only for `schema_registry::parse`'s corruption message —
     // naming *which* project's lock file is corrupt, now that #1078 made
     // `bynk-emit` disk-free (and so path-blind) for this file.
-    project_root: &Path,
+    // The project's directory, and the environment whose `bynk.toml` values the
+    // build resolves `env(…)` constants from (#3941).
+    (project_root, environment, sample_traces): (&Path, &str, bool),
     // #1883, slice 1b: the listed `assets/` folder
     // (`CompileOptions::asset_files`). `None` when no filesystem was
     // consulted: a check then skips the existence check, a build treats it as
@@ -534,7 +642,7 @@ pub(super) fn run_checks(
     //        is indexed (not cloned) by later phases, so mutating it here reaches
     //        them all. The parsed AST that `bynk fmt` produces is untouched (it
     //        parses independently), so the terse inheriting source round-trips.
-    project_model::normalize_service_defaults(&mut parsed);
+    normalize_parsed(&mut parsed, project_root, overlay, environment, &mut errors);
     // #1821 (ADR 0147 D3): a deployable build strips every suite, here, right
     // after parsing, so no later pass (the reserved-namespace and
     // function-type checks walk every parsed unit) sees one: never
@@ -545,6 +653,7 @@ pub(super) fn run_checks(
     if !tests {
         parsed.retain(|pf| !matches!(pf.kind(), UnitKind::Test | UnitKind::Integration));
     }
+    project_model::phase_test_only_commons(&mut parsed, tests, &mut errors); // #3984
     // #3243: `parsed` is final here. Register its files once, so the per-unit
     // attribution in `check_unit_files` does not re-register every file for every unit.
     errors.register_parsed(&parsed);
@@ -587,11 +696,13 @@ pub(super) fn run_checks(
     );
     let layout = resolve_derived(
         target,
-        (project_root, overlay),
+        (project_root, overlay, environment, sample_traces),
         (&groups, &kinds, &parsed),
         &mut unit_tables,
         &mut errors,
     );
+    // #4045: `uses` views: selection, renames, aliases, qualified names, shared names.
+    uses_view::phase_use_views(&unit_uses, &parsed, &groups, &mut unit_tables, &mut errors);
     let unit_tables = unit_tables;
     // #3477: each `Container`'s `@build` directory holds a Dockerfile.
     bynk_check::containers::phase_container_builds(
@@ -655,14 +766,6 @@ pub(super) fn run_checks(
     // -- 5c. Detect `consumes` cycles. --
     project_model::phase_detect_consumes_cycles(&groups, &parsed, &unit_consumes, &mut errors);
 
-    // -- 6. Name-conflict detection for uses imports (commons-only check). --
-    project_model::phase_uses_name_conflicts(
-        &unit_uses,
-        &unit_tables,
-        &parsed,
-        &groups,
-        &mut errors,
-    );
     // -- 6.1. #2618: a public signature naming a private type. --
     project_model::phase_private_in_public(&parsed, &groups, &mut errors);
 
@@ -688,9 +791,13 @@ pub(super) fn run_checks(
         (None, _) => None,
     };
     bynk_check::embeds::phase_embed_files(&parsed, available_embeds, &mut errors);
-    let embed_text = embed_files
-        .map(|folder| bynk_check::embeds::read_declared_embeds(&parsed, folder, &mut errors))
-        .unwrap_or_default();
+    let embed_text = read_embeds(
+        embed_files,
+        (&parsed, &unit_tables, &unit_uses),
+        &policy,
+        &mut snapshots,
+        &mut errors,
+    );
     // -- 6a0'''. #2841: likewise every suite `fixture` names a file in
     //           `fixtures/`, then the declared files alone are read, as text.
     let no_fixtures = BTreeSet::new();
@@ -817,35 +924,13 @@ pub(super) fn run_checks(
     //        now this crate's caller-side of both the parse and the
     //        `bynk.project.schema_registry_corrupt` construction (§3.2's
     //        "eighth site").
-    let mut schema_effective_versions = SchemaVersions::default();
-    let mut schema_registry_doc: Option<schema_registry::SchemaRegistry> = None;
-    if let SchemaLock::On { existing } = schema_registry {
-        match bynk_check::schema_registry::parse_or_diagnose(existing.as_deref(), project_root) {
-            Ok(existing_reg) => {
-                let mut schema_errors: Vec<CompileError> = Vec::new();
-                let (mut updated, effective) = bynk_check::schema_registry::reconcile(
-                    &existing_reg,
-                    &unit_tables,
-                    &mut schema_errors,
-                );
-                errors.extend_for(None, schema_errors);
-                // State-migrations S0 (#2204) and #3956: agent state shapes and
-                // the order of each `derives Ord` type, in the same document.
-                schema_effective_versions.agents = reconcile_agents_and_orders(
-                    &existing_reg,
-                    &mut updated,
-                    (&unit_tables, &unit_uses),
-                    &parsed,
-                    &mut errors,
-                );
-                schema_effective_versions.events = effective;
-                schema_registry_doc = Some(updated);
-            }
-            Err(err) => {
-                errors.push_for(None, err);
-            }
-        }
-    }
+    let (schema_effective_versions, mut schema_registry_doc, existing_registry) = reconcile_lock(
+        schema_registry,
+        project_root,
+        (&unit_tables, &unit_uses),
+        &parsed,
+        &mut errors,
+    );
 
     if !errors.is_empty() && mode == Mode::Build {
         return RunChecks::Bailed {
@@ -984,15 +1069,21 @@ pub(super) fn run_checks(
 
         // #2252: the rule `emit_boundary_helpers` roots a consumed type's
         // codecs by (#2036): imported from a context, and not declared here.
+        // #3939: a `bynk` prelude type too (`ApiKeyId`): `handlers` re-exports
+        // its codecs but binds no `<T>` value, so a path parameter of one is
+        // validated with the codec, as a consumed context's is.
         if kind == UnitKind::Context {
             let from_contexts = imported_from_kind
                 .iter()
-                .filter(|(n, k)| **k == UnitKind::Context && !local_names.contains(*n))
-                .filter(|(n, _)| {
-                    imported_from
-                        .get(*n)
-                        .and_then(|owner| unit_info.get(owner))
-                        .is_some_and(|i| i.kind == UnitKind::Context)
+                .filter(|(n, _)| !local_names.contains(*n))
+                .filter(|(n, k)| {
+                    imported_from.get(*n).is_some_and(|owner| {
+                        owner == bynk_check::firstparty::BYNK_UNIT
+                            || (**k == UnitKind::Context
+                                && unit_info
+                                    .get(owner)
+                                    .is_some_and(|i| i.kind == UnitKind::Context))
+                    })
                 })
                 .map(|(n, _)| n.clone())
                 .collect();
@@ -1047,6 +1138,7 @@ pub(super) fn run_checks(
             contracts,
             trace_requests,
             inspect_agents,
+            typed_capability_calls,
             agent_deps_plan.as_ref(),
             &history_target_agents,
             &asset_served,
@@ -1096,7 +1188,14 @@ pub(super) fn run_checks(
     // its target, validates mocks against the target's capability/consumed-
     // context shapes, type-checks bodies with the target's privileged view,
     // and emits a per-target TypeScript test module under `tests/`.
-    let mut test_errors: Vec<CompileError> = Vec::new();
+    // #3959: a commons suite's suite-local instances join its target's table.
+    let (suite_tables, mut test_errors) = bynk_check::suite_instances::suite_instance_tables(
+        &test_groups,
+        &parsed,
+        &kinds,
+        &unit_tables,
+        &policy,
+    );
     // v0.132: barrel output paths emitted so far, shared across the unit- and
     // integration-test passes so a multi-file commons imported by both is
     // aggregated into `out/<name>.ts` exactly once.
@@ -1144,7 +1243,7 @@ pub(super) fn run_checks(
         &test_groups,
         &parsed,
         &kinds,
-        &unit_tables,
+        suite_tables.as_ref().unwrap_or(&unit_tables),
         &exports_visibility,
         &unit_consumes,
         &unit_consumes_aliases,
@@ -1273,6 +1372,15 @@ pub(super) fn run_checks(
     // base64-encodes. The restriction has no remaining cause, and ADR 0142 D8's
     // deferral to "the roadmap's typed cross-context boundary fix" is discharged.
 
+    reconcile_analytics_mappings(
+        &existing_registry,
+        &mut schema_registry_doc,
+        (&unit_callees, &parsed),
+        &mut errors,
+    );
+
+    let inline_code = super::computed_csp::unit_inline_codes(&groups, &parsed, &embed_text);
+    super::computed_csp::check_policy_size(&parsed, &unit_uses, &inline_code, &mut errors);
     RunChecks::Checked {
         errors,
         snapshots,
@@ -1299,6 +1407,7 @@ pub(super) fn run_checks(
         inspect_agents,
         schema_registry: schema_registry_doc,
         asset_bytes,
+        inline_code,
         agent_versions: schema_effective_versions.agents,
         d1_migrations,
         layout,
@@ -1386,4 +1495,49 @@ fn extend_with_test_errors(
         test_errors.retain(|e| e.category != fault);
     }
     errors.extend_attributed_by_span(parsed, test_errors);
+}
+
+/// What [`read_embeds`] checks templates against: the parsed files, the unit tables and each
+/// unit's `uses`.
+type EmbedUnits<'a> = (
+    &'a [ParsedFile],
+    &'a HashMap<String, UnitTable>,
+    &'a HashMap<String, Vec<String>>,
+);
+
+/// #2387, slice 2: the text of every declared embed, read through the folder's
+/// reader. Typed HTML (#3927, slice 1): then every `template` is checked against
+/// its file's text (`bynk_check::templates`), and each template file joins
+/// `snapshots` under its path, so a diagnostic in it renders at its line.
+fn read_embeds(
+    embed_files: Option<&assets::EmbedFolder>,
+    (parsed, tables, uses): EmbedUnits<'_>,
+    policy: &bynk_check::stability::StabilityPolicy,
+    snapshots: &mut Vec<(PathBuf, String)>,
+    errors: &mut ErrorSink,
+) -> BTreeMap<String, String> {
+    let embed_text = embed_files
+        .map(|folder| bynk_check::embeds::read_declared_embeds(parsed, folder, errors))
+        .unwrap_or_default();
+    let units = bynk_check::templates::Units {
+        parsed,
+        tables,
+        uses,
+    };
+    bynk_check::templates::phase_templates(&units, &embed_text, policy, errors, None);
+    for pf in parsed {
+        for item in pf.items() {
+            if let bynk_syntax::ast::CommonsItem::Embed(e) = item
+                && e.is_template()
+            {
+                let key = bynk_project::assets::normalise_asset_path(&e.path);
+                if let Some(text) = embed_text.get(&key)
+                    && !snapshots.iter().any(|(p, _)| p == Path::new(&key))
+                {
+                    snapshots.push((PathBuf::from(&key), text.clone()));
+                }
+            }
+        }
+    }
+    embed_text
 }

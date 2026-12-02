@@ -23,6 +23,9 @@ use bynk_ts::{TsExpr, TsStmt, TsType, TsTypeMember};
 
 #[derive(Debug, Clone)]
 pub(super) struct HttpRoute {
+    /// #3752 (D5): for an `ANY` route, the ordinary routes that own the paths it
+    /// shares with them (`pass_through::set_yields`); empty for any other route.
+    pub(super) pass_through_yields: Vec<String>,
     pub(super) service: String,
     pub(super) method: bynk_model::IrHttpMethod,
     pub(super) path: String,
@@ -39,6 +42,9 @@ pub(super) struct HttpRoute {
     /// cookie (this name) the wrapper verifies and the handler's `cookies` view omits.
     /// Its wrapper takes the request first, like Bearer.
     pub(super) signed_cookie: Option<String>,
+    /// #3939: the handler's `by` clause names a single `ApiKey` actor, whose wrapper runs the
+    /// key seam and takes the request first, like Bearer.
+    pub(super) api_key: Option<bynk_check::api_key::ApiKeySeam>,
     /// #3994: the credential headers the route's seam consumes (`authorization`, a signature
     /// header); the handler's `RequestHeaders` omits them.
     pub(super) hidden_headers: Vec<String>,
@@ -56,6 +62,8 @@ pub(super) struct HttpRoute {
     /// owns the boundary, so the entry passes `request` (+ path params) and does
     /// not read or parse the body itself.
     pub(super) sum: bool,
+    /// #3825: the route issues a session and so runs the login-CSRF check, which needs the request.
+    pub(super) issues_cookie: bool,
     /// v0.140 (ADR 0163): the GET handler's `@cache` freshness policy, if declared.
     /// `Some` only for a `GET` carrying a well-formed `@cache`; drives the
     /// `applyCache` `Cache-Control` stamp. The conditional `ETag`/`304` half is
@@ -93,6 +101,12 @@ pub(super) struct HttpRoute {
     /// `on rejected` (`rejected_<service>`), when it declares one. The route's
     /// synthesised rejections are rendered through it.
     pub(super) rejected: Option<String>,
+    /// #3916: the route answers its errors as RFC 9457 problem details — its
+    /// `@errors(format:)`, else the service's `errors { }`.
+    pub(super) error_problem: bool,
+    /// #3926: the route's `@rateLimit`s, asked of the limiter before anything else is read; #4614: one
+    /// counted by address and one counted by verified caller.
+    pub(super) rate_limits: bynk_check::http_rate_limit::RouteRateLimits,
     /// #2854: the fields of the handler's typed `query` record, as the runtime's
     /// `queryObject` reads them off the query string: `(name, wire kind, list)`.
     /// `None` when the route has no typed `query` (a raw `RequestQuery` is not
@@ -154,7 +168,7 @@ fn bind_cf_param(
     p: &bynk_syntax::ast::Param,
     guarded: &mut Vec<TsStmt>,
     call_args: &mut Vec<TsExpr>,
-    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Option<&str>),
+    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
     ru: &RuntimeUse,
 ) -> bool {
     if route.path.split('/').any(|seg| seg == ":cf")
@@ -191,7 +205,7 @@ fn bind_request_record_param(
     p: &bynk_syntax::ast::Param,
     guarded: &mut Vec<TsStmt>,
     call_args: &mut Vec<TsExpr>,
-    wrappers: (Option<&str>, Option<&str>, Option<&str>),
+    wrappers: (Option<&str>, Option<&str>, Rejection),
     ru: &RuntimeUse,
 ) -> bool {
     if p.name.name == "cf" {
@@ -214,7 +228,7 @@ fn bind_headers_param(
     p: &bynk_syntax::ast::Param,
     guarded: &mut Vec<TsStmt>,
     call_args: &mut Vec<TsExpr>,
-    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Option<&str>),
+    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
     ru: &RuntimeUse,
 ) -> bool {
     let Some(fields) = &route.headers_fields else {
@@ -274,7 +288,7 @@ fn bind_cookies_param(
     p: &bynk_syntax::ast::Param,
     guarded: &mut Vec<TsStmt>,
     call_args: &mut Vec<TsExpr>,
-    wrappers: (Option<&str>, Option<&str>, Option<&str>),
+    wrappers: (Option<&str>, Option<&str>, Rejection),
     ru: &RuntimeUse,
 ) -> bool {
     if p.name.name != "cookies" || route.path.split('/').any(|seg| seg == ":cookies") {
@@ -311,7 +325,7 @@ fn push_cookies_param(
     hide: Option<&str>,
     guarded: &mut Vec<TsStmt>,
     call_args: &mut Vec<TsExpr>,
-    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Option<&str>),
+    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
     ru: &RuntimeUse,
 ) {
     let spec: Vec<TsExpr> = field_specs_exprs(fields);
@@ -348,6 +362,46 @@ fn push_cookies_param(
     call_args.push(ident("cookies"));
 }
 
+impl HttpRoute {
+    /// Whether the route's surface wrapper takes the request first: it runs a verification seam
+    /// (a Bearer, Oidc, `SignedCookie`, `ApiKey` (#3939) or actor-sum route), or it issues a
+    /// signed-cookie session and so checks for login CSRF (#3825).
+    pub(super) fn takes_request(&self) -> bool {
+        self.bearer
+            || self.sum
+            || self.oidc
+            || self.signed_cookie.is_some()
+            || self.api_key.is_some()
+            || self.issues_cookie
+    }
+
+    /// How this route's router rejections are rendered (#3916).
+    fn rejection(&self) -> Rejection<'_> {
+        Rejection {
+            hook: self.rejected.as_deref(),
+            problem: self.error_problem,
+        }
+    }
+}
+
+/// The options object `httpResultToResponse` takes for `route` (#3916).
+fn response_opts(route: &HttpRoute) -> TsExpr {
+    let mut opts = vec![("weakEtag".to_string(), bool_lit(!route.no_store))];
+    if route.error_problem {
+        opts.push(("problem".to_string(), bool_lit(true)));
+    }
+    TsExpr::object(opts)
+}
+
+/// How a route's router rejections are rendered (#2341, #3916): through the
+/// service's `on rejected` surface method, if it declares one, and as RFC 9457
+/// problem details when the route's error format is `problem`.
+#[derive(Clone, Copy)]
+pub(super) struct Rejection<'a> {
+    pub(super) hook: Option<&'a str>,
+    pub(super) problem: bool,
+}
+
 /// Stamp a rejection response with the service's policy the same way a
 /// handled response is stamped — `applySecurityHeaders(applyCors(…))` — so a
 /// boundary `400`/`401` carries `nosniff` (and CORS, when the service opts in)
@@ -363,10 +417,18 @@ fn stamp_rejection(
     security_const: Option<&str>,
     // #2341 (decision C): the service's `on rejected` surface method, if it
     // declares one — the default response is rendered through it first, and
-    // the headers are stamped on what it returns.
-    rejected: Option<&str>,
+    // the headers are stamped on what it returns. #3916: and whether the
+    // default is problem details.
+    rejected: Rejection,
 ) -> TsExpr {
-    let inner = match rejected {
+    // #3916: problem details are written first, so `on rejected` still reads the
+    // rejection's `kind` and `detail` and may replace the whole response.
+    let inner = if rejected.problem {
+        await_expr(call(ident("__problemRejection"), vec![inner]))
+    } else {
+        inner
+    };
+    let inner = match rejected.hook {
         Some(m) => await_expr(call(
             ident("__renderRejection"),
             vec![inner, rejection_renderer(m)],
@@ -403,7 +465,7 @@ fn stamp_rejection(
 /// fault, answered before the actor, body or handler.
 fn route_prelude(
     route: &HttpRoute,
-    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Option<&str>),
+    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
 ) -> Vec<TsStmt> {
     // #1825: names the route, by its pattern, for the fault log.
     let mut out = vec![set_fault_route(format!(
@@ -451,10 +513,12 @@ fn sort_routes(mut routes: Vec<HttpRoute>) -> Vec<HttpRoute> {
         .collect();
     let order = bynk_check::route_order::order(&keys);
     let mut slots: Vec<Option<HttpRoute>> = routes.into_iter().map(Some).collect();
-    order
+    let mut sorted: Vec<HttpRoute> = order
         .into_iter()
         .map(|i| slots[i].take().expect("each route is placed once"))
-        .collect()
+        .collect();
+    super::pass_through::set_yields(&mut sorted);
+    sorted
 }
 
 /// The `415` a `@raw` route answers to a `Content-Type` outside the declared
@@ -466,7 +530,7 @@ fn sort_routes(mut routes: Vec<HttpRoute>) -> Vec<HttpRoute> {
 fn raw_json_media_guard(
     route: &HttpRoute,
     has_body: bool,
-    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Option<&str>),
+    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
 ) -> Option<TsStmt> {
     if !has_body {
         return None;
@@ -528,7 +592,7 @@ pub(super) fn emit_http_route_dispatch(
     consumed_types: &std::collections::HashSet<String>,
 ) -> TsStmt {
     let h = &route.handler;
-    let rejected = route.rejected.as_deref();
+    let rejected = route.rejection();
     let method_key = http_handler_method_name_ir(route.method, &route.path);
     let has_path_params = param_count(&route.path) > 0;
     // v0.139 (ADR 0162 D3): a `GET` route also answers `HEAD` — the guard widens
@@ -539,6 +603,8 @@ pub(super) fn emit_http_route_dispatch(
             strict_eq(ident("method"), str_lit("GET")),
             strict_eq(ident("method"), str_lit("HEAD")),
         )
+    } else if super::pass_through::is_any(route) {
+        super::pass_through::guard(route)
     } else {
         strict_eq(ident("method"), str_lit(route.method.as_str()))
     };
@@ -572,6 +638,18 @@ pub(super) fn emit_http_route_dispatch(
 
     // #1825: names the route, by its pattern, for the fault log.
     let mut guarded = route_prelude(route, (cors_const, security_const, rejected));
+    if super::pass_through::is_any(route) {
+        let refused = stamp_rejection(null_response(501), cors_const, security_const, rejected);
+        guarded.push(super::pass_through::refusal(refused));
+    }
+
+    // #3926: a route's `@rateLimit`, asked before anything else is read or checked: by address
+    // (`clientIp`) first of all, or (`identity`) after the route's actor is verified; see
+    // `rate_limit_guards`.
+    let (rate_guards, identity_refusal_at) =
+        rate_limit_guards(route, &method_key, (cors_const, security_const, rejected));
+    let identity_early_at = identity_refusal_at.map(|rel| guarded.len() + rel);
+    guarded.extend(rate_guards);
 
     // v0.142 (ADR 0165): the request-body ceiling. A route with an effective cap
     // rejects an oversized body with a synthesised `413` derived from the declared
@@ -610,64 +688,11 @@ pub(super) fn emit_http_route_dispatch(
         has_body,
         (cors_const, security_const, rejected),
     ));
-    // #3276: a `@form` route answers `415` to any `Content-Type` but a UTF-8
-    // `application/x-www-form-urlencoded`, at the same point as a `@raw` route.
-    if has_body && route.form_fields.is_some() {
-        let unsupported = stamp_rejection(
-            json_response(
-                json_error_kind(
-                    "UnsupportedMediaType",
-                    vec![(
-                        "details".to_string(),
-                        str_lit("expected Content-Type application/x-www-form-urlencoded (UTF-8)"),
-                    )],
-                ),
-                415,
-            ),
-            cors_const,
-            security_const,
-            rejected,
-        );
-        guarded.push(if_(
-            TsExpr::Unary {
-                op: bynk_ts::TsUnaryOp::Not,
-                expr: Box::new(call(
-                    ident("__formMediaTypeMatches"),
-                    vec![ident("request")],
-                )),
-            },
-            block(vec![return_(Some(unsupported))]),
-        ));
-    }
-    // #3276: a `@multipart` route answers `415` to any `Content-Type` but
-    // `multipart/form-data`; a body with no boundary is a `400 MalformedForm`, below.
-    if has_body && route.multipart.is_some() {
-        let unsupported = stamp_rejection(
-            json_response(
-                json_error_kind(
-                    "UnsupportedMediaType",
-                    vec![(
-                        "details".to_string(),
-                        str_lit("expected Content-Type multipart/form-data"),
-                    )],
-                ),
-                415,
-            ),
-            cors_const,
-            security_const,
-            rejected,
-        );
-        guarded.push(if_(
-            TsExpr::Unary {
-                op: bynk_ts::TsUnaryOp::Not,
-                expr: Box::new(call(
-                    ident("__multipartMediaTypeMatches"),
-                    vec![ident("request")],
-                )),
-            },
-            block(vec![return_(Some(unsupported))]),
-        ));
-    }
+    guarded.extend(form_media_guards(
+        route,
+        has_body,
+        (cors_const, security_const, rejected),
+    ));
     if let Some(cap) = route.max_body.filter(|_| has_body) {
         guarded.push(const_(
             "__contentLength",
@@ -755,6 +780,15 @@ pub(super) fn emit_http_route_dispatch(
             ));
             guarded.push(const_("query", member(ident("__r_query"), "value")));
             call_args.push(ident("query"));
+            continue;
+        }
+        // #3752 (D11): a pass-through route's `request`.
+        if super::pass_through::is_any(route) && pname == "request" {
+            call_args.push(super::pass_through::inbound_request_arg(
+                route,
+                request_headers_arg(route),
+                route.max_body,
+            ));
             continue;
         }
         if bind_request_record_param(
@@ -1166,17 +1200,21 @@ pub(super) fn emit_http_route_dispatch(
     // Invoke the handler and serialise the HttpResult. The handler is
     // wrapped on the surface so its deps are wired by `compose`. v0.47: a
     // Bearer wrapper takes the request first (it runs the verification seam).
-    let surface_args: Vec<TsExpr> =
-        if route.bearer || route.sum || route.oidc || route.signed_cookie.is_some() {
-            // The Bearer, Oidc, and sum wrappers take the request first (they run the
-            // verification seam); a sum wrapper also reads/parses the body itself,
-            // so `call_args` here carries only the path params.
-            let mut a = vec![ident("request")];
-            a.extend(call_args.iter().cloned());
-            a
-        } else {
-            call_args
-        };
+    let surface_args: Vec<TsExpr> = if identity_early_at.is_some() {
+        // #3926: the verified principal replaces the request: the wrapper's seam already ran.
+        let mut a = call_args;
+        a.push(member(member(ident("__v"), "value"), "principal"));
+        a
+    } else if route.takes_request() {
+        // The Bearer, Oidc, and sum wrappers take the request first (they run the
+        // verification seam); a sum wrapper also reads/parses the body itself,
+        // so `call_args` here carries only the path params.
+        let mut a = vec![ident("request")];
+        a.extend(call_args.iter().cloned());
+        a
+    } else {
+        call_args
+    };
     push_handler_invocation(route, method_key, surface_args, too_large, &mut guarded);
     let inner_ty = http_result_inner(&h.return_type);
     let ser_fn = crate::emitter::serialisation::serialise_ref_via(&inner_ty, "handlers.", ru);
@@ -1196,11 +1234,7 @@ pub(super) fn emit_http_route_dispatch(
     let response_expr = if route.method == bynk_model::IrHttpMethod::Get {
         let base = call(
             ident("__httpResultToResponse"),
-            vec![
-                ident("result"),
-                ser_fn,
-                TsExpr::object(vec![("weakEtag".to_string(), bool_lit(!route.no_store))]),
-            ],
+            vec![ident("result"), ser_fn, response_opts(route)],
         );
         // `immutable` is passed only when `true`, so every other `@cache` route
         // emits exactly the three-argument call it did before.
@@ -1228,8 +1262,10 @@ pub(super) fn emit_http_route_dispatch(
             ident("__notModifiedIfMatch"),
             vec![cached, ident("request")],
         )
+    } else if super::pass_through::is_any(route) {
+        super::pass_through::response(super::pass_through::response_opts(route))
     } else {
-        no_stored(route, plain_response(ser_fn))
+        no_stored(route, plain_response(route, ser_fn))
     };
     // #3914: a `401` carries the route's `WWW-Authenticate` challenge (inside CORS, so the
     // header is exposed to a browser client).
@@ -1258,6 +1294,7 @@ pub(super) fn emit_http_route_dispatch(
     // this is `Some` on every route; it also flows onto the `304` (inside
     // `response_expr`) and the `HEAD` answer (`headResponse` copies the headers).
     let build_expr = match security_const {
+        Some(s) if super::pass_through::is_any(route) => super::pass_through::secured(cors_expr, s),
         Some(s) => call(
             ident("__applySecurityHeaders"),
             vec![cors_expr, ident(s.to_string())],
@@ -1268,19 +1305,187 @@ pub(super) fn emit_http_route_dispatch(
     // and headers with an empty body — the handler ran, so the headers are the
     // real ones a `GET` would produce; `headResponse` discards the body without
     // reading it (a `Streaming` body is never drained).
-    if route.method == bynk_model::IrHttpMethod::Get {
-        guarded.push(const_("__response", build_expr));
-        guarded.push(return_(Some(cond_expr(
-            strict_eq(ident("method"), str_lit("HEAD")),
-            call(ident("__headResponse"), vec![ident("__response")]),
-            ident("__response"),
-        ))));
-    } else {
-        guarded.push(return_(Some(build_expr)));
+    // #3926: the refusal of an identity route's verification goes through the same response
+    // policy as any other result (challenge, CORS, security headers, `HEAD`), so it is the
+    // `401`/`403` the wrapper always gave.
+    let finish = |build: TsExpr| final_return(route, build);
+    if let Some(at) = identity_early_at {
+        let mut refusal = vec![const_("result", member(ident("__v"), "error"))];
+        refusal.extend(finish(build_expr.clone()));
+        guarded.insert(
+            at,
+            if_(
+                strict_eq(member(ident("__v"), "tag"), str_lit("Err")),
+                block(refusal),
+            ),
+        );
     }
+    guarded.extend(finish(build_expr));
 
     inner.push(if_(route_cond, block(guarded)));
     block(inner)
+}
+
+/// #3926: the statements of a route's `@rateLimit`, and for an `identity` route the offset (within
+/// them) where the refusal of the verification belongs.
+///
+/// `clientIp`: the limiter is asked before any other step (the media-type and body-size checks, the
+/// actor, the body read), so a flood costs a counter and a `429`, and a body over the cap still gets
+/// `429`, not `413`.
+///
+/// `identity`: the route's actor is verified first, by the compose `verify` step (an unverified
+/// caller gets the `401`/`403` the wrapper always gave and never touches the limiter), then the
+/// limiter is asked about the verified caller, then everything else runs: media type, length, body,
+/// and the handler with the principal the verification left. Verification runs once.
+fn rate_limit_guards(
+    route: &HttpRoute,
+    method_key: &str,
+    sites: (Option<&str>, Option<&str>, Rejection),
+) -> (Vec<TsStmt>, Option<usize>) {
+    let mut out: Vec<TsStmt> = Vec::new();
+    // #4614: the limit counted by address is asked first of all, before the actor is verified, so
+    // a flood of bad credentials costs a counter and a `429`; the limit counted by caller follows
+    // the verification. Each refuses with its own limiter's `Retry-After`.
+    if let Some(limit) = route.rate_limits.client_ip.as_ref() {
+        let allowed = call(
+            ident("__rateLimitAllows"),
+            vec![
+                member(ident("env"), limit.binding.clone()),
+                ident("request"),
+            ],
+        );
+        out.push(rate_limit_refusal(allowed, limit.period_secs, sites));
+    }
+    let Some(limit) = route.rate_limits.identity.as_ref() else {
+        return (out, None);
+    };
+    out.push(const_(
+        "__v",
+        await_expr(call(
+            member(ident("surface"), format!("{method_key}__verify")),
+            vec![ident("request")],
+        )),
+    ));
+    let refusal_at = Some(out.len());
+    let allowed = call(
+        ident("__rateLimitAllowsKey"),
+        vec![
+            member(ident("env"), limit.binding.clone()),
+            member(member(ident("__v"), "value"), "key"),
+        ],
+    );
+    out.push(rate_limit_refusal(allowed, limit.period_secs, sites));
+    (out, refusal_at)
+}
+
+/// `if (!(await allowed)) return <429>`, stamped as the route's other synthesised rejections are.
+fn rate_limit_refusal(
+    allowed: TsExpr,
+    period_secs: i64,
+    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
+) -> TsStmt {
+    if_(
+        TsExpr::Unary {
+            op: bynk_ts::TsUnaryOp::Not,
+            expr: Box::new(await_expr(allowed)),
+        },
+        block(vec![return_(Some(stamp_rejection(
+            call(
+                ident("__rateLimitedResponse"),
+                vec![num_lit(period_secs.to_string())],
+            ),
+            cors_const,
+            security_const,
+            rejected,
+        )))]),
+    )
+}
+
+/// The statements that return a route's finished response: on a `GET` route a `HEAD` answers the
+/// same status and headers with an empty body.
+fn final_return(route: &HttpRoute, build: TsExpr) -> Vec<TsStmt> {
+    if route.method == bynk_model::IrHttpMethod::Get {
+        vec![
+            const_("__response", build),
+            return_(Some(cond_expr(
+                strict_eq(ident("method"), str_lit("HEAD")),
+                call(ident("__headResponse"), vec![ident("__response")]),
+                ident("__response"),
+            ))),
+        ]
+    } else {
+        vec![return_(Some(build))]
+    }
+}
+
+/// #3276: the `415` a `@form` or `@multipart` route answers to a body of another
+/// `Content-Type`, at the same point as a `@raw` route's. Empty for any other
+/// route, and for one with no body.
+fn form_media_guards(
+    route: &HttpRoute,
+    has_body: bool,
+    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
+) -> Vec<TsStmt> {
+    let mut out: Vec<TsStmt> = Vec::new();
+    // #3276: a `@form` route answers `415` to any `Content-Type` but a UTF-8
+    // `application/x-www-form-urlencoded`, at the same point as a `@raw` route.
+    if has_body && route.form_fields.is_some() {
+        let unsupported = stamp_rejection(
+            json_response(
+                json_error_kind(
+                    "UnsupportedMediaType",
+                    vec![(
+                        "details".to_string(),
+                        str_lit("expected Content-Type application/x-www-form-urlencoded (UTF-8)"),
+                    )],
+                ),
+                415,
+            ),
+            cors_const,
+            security_const,
+            rejected,
+        );
+        out.push(if_(
+            TsExpr::Unary {
+                op: bynk_ts::TsUnaryOp::Not,
+                expr: Box::new(call(
+                    ident("__formMediaTypeMatches"),
+                    vec![ident("request")],
+                )),
+            },
+            block(vec![return_(Some(unsupported))]),
+        ));
+    }
+    // #3276: a `@multipart` route answers `415` to any `Content-Type` but
+    // `multipart/form-data`; a body with no boundary is a `400 MalformedForm`, below.
+    if has_body && route.multipart.is_some() {
+        let unsupported = stamp_rejection(
+            json_response(
+                json_error_kind(
+                    "UnsupportedMediaType",
+                    vec![(
+                        "details".to_string(),
+                        str_lit("expected Content-Type multipart/form-data"),
+                    )],
+                ),
+                415,
+            ),
+            cors_const,
+            security_const,
+            rejected,
+        );
+        out.push(if_(
+            TsExpr::Unary {
+                op: bynk_ts::TsUnaryOp::Not,
+                expr: Box::new(call(
+                    ident("__multipartMediaTypeMatches"),
+                    vec![ident("request")],
+                )),
+            },
+            block(vec![return_(Some(unsupported))]),
+        ));
+    }
+    out
 }
 
 /// #3910: the path parameters of `h` that are read as something other than text.
@@ -1311,7 +1516,7 @@ fn emit_typed_path_param(
     pname: &str,
     t: &TypeRef,
     kind: &'static str,
-    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Option<&str>),
+    (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
     ru: &RuntimeUse,
 ) -> Vec<TsStmt> {
     let result = format!("__r_{pname}");
@@ -1345,17 +1550,32 @@ pub(super) fn route_challenges(h: &Handler, table: &UnitTable, context: &str) ->
     use bynk_check::actors::SumMemberSeam;
     let realm = crate::emitter::escape_ts_string(context);
     let bearer = || format!("Bearer realm=\"{realm}\"");
+    let cookie = || format!("Bynk-Cookie realm=\"{realm}\"");
     let signature = |s: &bynk_check::actors::SignatureSeam| {
         let header = crate::emitter::escape_ts_string(&s.header);
         format!("Bynk-Signature realm=\"{realm}\", header=\"{header}\"")
+    };
+    // #3939 (D3 B): `Bearer` for the default `Authorization: Bearer` form, else the header it reads.
+    let api_key = |s: &bynk_check::api_key::ApiKeySeam| match &s.header {
+        None => bearer(),
+        Some(header) => [
+            "Bynk-ApiKey realm=\"",
+            &realm,
+            "\", header=\"",
+            &crate::emitter::escape_ts_string(header),
+            "\"",
+        ]
+        .concat(),
     };
     if let Some(members) = bynk_check::actors::sum_members_for(h, &table.actors) {
         return members
             .iter()
             .map(|m| match &m.seam {
                 SumMemberSeam::None => format!("Bynk realm=\"{realm}\""),
-                SumMemberSeam::Bearer { .. } => bearer(),
+                SumMemberSeam::Bearer { .. } | SumMemberSeam::Oidc(_) => bearer(),
                 SumMemberSeam::Signature(s) => signature(s),
+                SumMemberSeam::SignedCookie(_) => cookie(),
+                SumMemberSeam::ApiKey(s) => api_key(s),
             })
             .collect();
     }
@@ -1368,16 +1588,28 @@ pub(super) fn route_challenges(h: &Handler, table: &UnitTable, context: &str) ->
         return vec![signature(&s)];
     }
     if signed_cookie_name(h, &table.actors).is_some() {
-        return vec![format!("Bynk-Cookie realm=\"{realm}\"")];
+        return vec![cookie()];
+    }
+    if let Some(s) = bynk_check::api_key::api_key_seam_for(h, &table.actors) {
+        return vec![api_key(&s)];
     }
     vec![format!("Bynk realm=\"{realm}\"")]
 }
 
-/// The response of a route that is not a `GET`: the result, serialised, with no validator.
-fn plain_response(ser_fn: TsExpr) -> TsExpr {
+/// The response of a route that is not a `GET`: the result, serialised, with no validator. A route that
+/// answers its errors as problem details says so (#3916), and one that does not is unchanged.
+fn plain_response(route: &HttpRoute, ser_fn: TsExpr) -> TsExpr {
+    // #4389: `notGet` makes the runtime fault a `PartialContent` or `NotModified` returned here, which
+    // answer a `GET` (the compiler refuses one named in this handler's own body). It names the route,
+    // so the log line says which handler to fix (#4467).
+    let route_label = [route.method.as_str(), route.path.as_str()].join(" ");
+    let mut opts = vec![("notGet".to_string(), str_lit(route_label))];
+    if route.error_problem {
+        opts.push(("problem".to_string(), bool_lit(true)));
+    }
     call(
         ident("__httpResultToResponse"),
-        vec![ident("result"), ser_fn],
+        vec![ident("result"), ser_fn, TsExpr::object(opts)],
     )
 }
 
@@ -1447,7 +1679,9 @@ fn push_handler_invocation(
     guarded: &mut Vec<TsStmt>,
 ) {
     let invoke = call(member(ident("surface"), method_key), surface_args);
-    let Some(cap) = route.max_body.filter(|_| streamed_body(route)) else {
+    // #3752 (D15): a pass-through route's body streams to the upstream under the cap.
+    let streams = streamed_body(route) || super::pass_through::is_any(route);
+    let Some(cap) = route.max_body.filter(|_| streams) else {
         guarded.push(const_("result", await_expr(invoke)));
         return;
     };
@@ -1488,7 +1722,7 @@ fn emit_path_param_construction(
     t: &TypeRef,
     cors_const: Option<&str>,
     security_const: Option<&str>,
-    rejected: Option<&str>,
+    rejected: Rejection,
     consumed_types: &std::collections::HashSet<String>,
 ) -> Vec<TsStmt> {
     // `pname` names the wire segment (the `__raw_`/`__r_` temps and diagnostic
@@ -1507,13 +1741,16 @@ fn emit_path_param_construction(
             let construct = if consumed {
                 method_call(
                     ident("handlers"),
-                    format!("__deserialise_{}", id.name),
+                    format!(
+                        "__deserialise_{}",
+                        bynk_check::emitted_names::codec_key(&id.name)
+                    ),
                     vec![ident(raw), wire_path.clone()],
                 )
             } else {
                 method_call(
                     member(ident("handlers"), id.name.clone()),
-                    "of",
+                    "__bynkCheck",
                     vec![ident(raw)],
                 )
             };
@@ -1623,6 +1860,7 @@ pub(super) fn collect_http_routes(
                 let headers_fields = headers_field_specs(h, &path, visible_types);
                 let path_kinds = path_param_kinds(h, &path, visible_types);
                 http_routes.push(HttpRoute {
+                    pass_through_yields: Vec::new(),
                     service: (*sname).clone(),
                     method,
                     path,
@@ -1633,14 +1871,21 @@ pub(super) fn collect_http_routes(
                     // v0.151: an `Oidc` wrapper runs its verification seam, taking the request first.
                     oidc: bynk_check::actors::oidc_seam_for(h, &table.actors).is_some(),
                     signed_cookie: signed_cookie_name(h, &table.actors),
+                    api_key: bynk_check::api_key::api_key_seam_for(h, &table.actors),
                     hidden_headers: consumed_credential_headers(h, &table.actors),
                     signature: bynk_check::actors::signature_seam_for(h, &table.actors),
                     path_kinds,
                     challenges: route_challenges(h, table, context),
+                    rate_limits: bynk_check::http_rate_limit::route_rate_limits(h, table),
                     // v0.52: a multi-actor sum handler's wrapper owns the whole
                     // boundary (raw read, first-wins resolution, body parse), so
                     // the entry just passes `request` and skips the body parse.
                     sum: bynk_check::actors::sum_members_for(h, &table.actors).is_some(),
+                    issues_cookie: bynk_check::actors::route_checks_issue_csrf(
+                        h,
+                        matches!(method, bynk_model::IrHttpMethod::Get),
+                        &table.actors,
+                    ),
                     // v0.140 (ADR 0163): the handler's `@cache` freshness policy, if
                     // any — lowered to a `Cache-Control` on this GET's responses.
                     cache: bynk_model::lower_route_cache_ir(h),
@@ -1665,6 +1910,10 @@ pub(super) fn collect_http_routes(
                     json_plain: bynk_syntax::ast::effective_json_options(service.json.as_ref(), h)
                         == bynk_syntax::ast::JsonOptions::Plain,
                     rejected: rejected_surface(service, sname),
+                    error_problem: bynk_syntax::ast::effective_error_format(
+                        service.errors.as_ref(),
+                        h,
+                    ) == bynk_syntax::ast::ErrorFormat::Problem,
                     query_fields,
                     form_fields: form_field_specs(h, visible_types),
                     cookies_fields,

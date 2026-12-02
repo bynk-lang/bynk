@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 2): a code-loading URL is an asset, not a built path (C7)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: String,
+}
+
+template shell: F = "embeds/page.html"

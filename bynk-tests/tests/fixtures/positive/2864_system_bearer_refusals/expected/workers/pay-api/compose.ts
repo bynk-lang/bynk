@@ -2,7 +2,7 @@
 // composition root for `pay.api` Worker.
 
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
-import { __verifyBearerJwtHs256 } from "../../__bynk_runtime/auth.js";
+import { __verifyBearerJwtHs256, __tokenClaims } from "../../__bynk_runtime/auth.js";
 import * as handlers from "./handlers.js";
 
 export interface Env {
@@ -18,9 +18,9 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__claims.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
-      return handlers.api.http_GET_activity({ ...deps, identity: __id.value });
+      return handlers.api.http_GET_activity({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
     async http_POST_notes(request: globalThis.Request, body: string) {
       const __authz = request.headers.get("Authorization");

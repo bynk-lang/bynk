@@ -1,0 +1,20 @@
+// #3927 (typed HTML, slice 2): `Href` is not data at a boundary: a request body, a store field
+context t.page
+
+uses bynk.html
+
+type Box = {
+	link: Href,
+}
+
+agent Holder {
+	key id: String
+	store box: Cell[Option[Box]]
+	on call get() -> Effect[Int] { 1 }
+}
+
+service api from http {
+	on POST("/x") (body: Box) -> Effect[HttpResult[String]] by Visitor {
+		Ok(body.link.toString())
+	}
+}

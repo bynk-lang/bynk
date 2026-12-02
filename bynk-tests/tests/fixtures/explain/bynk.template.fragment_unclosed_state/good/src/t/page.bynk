@@ -1,0 +1,7 @@
+commons t.page
+
+uses bynk.html
+
+fn open() -> Html {
+	html"<a href=\"/x\">"
+}

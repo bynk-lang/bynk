@@ -1,30 +1,61 @@
 //! The account operations, one method each (#4043, Decision A), and [`Op`], which names a call
 //! and renders the arguments wrangler is run with (Decision C).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::error::{Exit, OpKind, WranglerError};
+use super::error::{CloudflareError, Exit, OpKind, WranglerError};
+use super::rest::vectorize::IndexConfig;
 
-/// Every account operation the resource kinds drive. Today each is a wrangler call
-/// ([`super::Wrangler`]); 1D.4 moves them to REST one kind at a time, behind these same methods.
+/// Every account operation the resource kinds drive. [`super::Account`] routes each one: a
+/// moved kind's to Cloudflare's REST API, the rest to wrangler ([`super::Wrangler`]). 1D.4
+/// moves them one kind at a time, behind these same methods (KV first, 1D.4a).
 ///
-/// Each method returns what its caller reads: an id, `()`, or the JSON wrangler printed, which
-/// the caller parses as before. The policy stays with the caller: "already exists means adopt"
-/// and "already gone means success" are decisions a kind makes over the typed error
-/// ([`WranglerError::already_exists`], [`WranglerError::already_gone`]), not the transport's.
+/// Each method returns what its caller reads: an id, `()`, or a typed value. The policy stays
+/// with the caller: "already exists means adopt" and "already gone means success" are decisions
+/// a kind makes over the typed error (a REST error's code, or a refusal it settles by reading
+/// the account), not the transport's.
 pub(crate) trait CloudflareApi {
-    /// `queues create <name>`.
-    fn queue_create(&self, name: &str) -> Result<(), WranglerError>;
-    /// `queues info <name>`: `Ok` when the account has it. Answered by the exit code alone.
-    fn queue_info(&self, name: &str) -> Result<(), WranglerError>;
-    /// `queues delete <name>`.
-    fn queue_delete(&self, name: &str) -> Result<(), WranglerError>;
-    /// `kv namespace create <title>`: the new namespace's id.
-    fn kv_create(&self, title: &str) -> Result<String, WranglerError>;
-    /// `kv namespace list`: its JSON array.
-    fn kv_list(&self) -> Result<String, WranglerError>;
-    /// `kv namespace delete --namespace-id <id> --skip-confirmation`.
-    fn kv_delete(&self, id: &str) -> Result<(), WranglerError>;
+    /// Create the queue `name` (REST, `POST /queues`).
+    fn queue_create(&self, name: &str) -> Result<(), CloudflareError>;
+    /// #3898 (3c): create the event queue (or event dead-letter queue) `name` with event
+    /// delivery's message retention of `retention_seconds` (REST, `POST /queues` with `settings`).
+    fn event_queue_create(&self, name: &str, retention_seconds: u64)
+    -> Result<(), CloudflareError>;
+    /// The id of the account's queue named exactly `name`, if it has one (REST, `GET /queues`,
+    /// every page read: the reference has no lookup by name).
+    fn queue_find(&self, name: &str) -> Result<Option<String>, CloudflareError>;
+    /// The consumers of the queue `name` (REST, `GET /queues/{id}/consumers`): `None` when the
+    /// account has no queue of that name.
+    fn queue_consumers(
+        &self,
+        name: &str,
+    ) -> Result<Option<Vec<super::rest::queues::Consumer>>, CloudflareError>;
+    /// #4680: the most the queue `name` averaged waiting in any minute of the last
+    /// [`super::rest::queues::BACKLOG_WINDOW_MINUTES`] (GraphQL `queueBacklogAdaptiveGroups`):
+    /// `None` when the account has no queue of that name. Approximate, and it lags, so it is a
+    /// guard and not a count. Any failure to read it is an error, never "nothing waiting".
+    fn queue_backlog(
+        &self,
+        name: &str,
+    ) -> Result<Option<super::rest::queues::Backlog>, CloudflareError>;
+    /// #4683: detach the Worker `script` from the queue `name` (REST, `DELETE
+    /// /queues/{id}/consumers/{consumer_id}`), and only the consumer whose `script_name` is
+    /// exactly `script`: any other consumer of the queue is left as it is. `false` when there was
+    /// nothing to detach: no queue of that name, no such consumer, or one already gone.
+    fn queue_detach(&self, name: &str, script: &str) -> Result<bool, CloudflareError>;
+    /// Delete the queue `name`, found by name and deleted by id (REST, `DELETE /queues/{id}`):
+    /// `false` when the account has no queue of that name, so nothing was deleted. Its consumers
+    /// are removed first (Cloudflare refuses to delete a consumed queue, `11005`), but only when
+    /// each is a Worker named in `detach`, the project's own: any other consumer refuses the
+    /// delete before anything is removed (#4601).
+    fn queue_delete(&self, name: &str, detach: &BTreeSet<String>) -> Result<bool, CloudflareError>;
+    /// Create a KV namespace titled `title` (REST, `POST /storage/kv/namespaces`): its id.
+    fn kv_create(&self, title: &str) -> Result<String, CloudflareError>;
+    /// Every KV namespace id on the account, every page read (REST).
+    fn kv_list(&self) -> Result<BTreeSet<String>, CloudflareError>;
+    /// Delete the KV namespace `id` (REST, `DELETE /storage/kv/namespaces/{id}`).
+    fn kv_delete(&self, id: &str) -> Result<(), CloudflareError>;
     /// `d1 migrations apply <binding> --remote [--env <environment>]`, from `worker_dir`, with
     /// stdin closed so wrangler takes its "yes" fallback.
     fn d1_migrations_apply(
@@ -33,14 +64,41 @@ pub(crate) trait CloudflareApi {
         binding: &str,
         environment: &str,
     ) -> Result<(), WranglerError>;
-    /// `d1 create <name>`: the new database's id.
-    fn d1_create(&self, name: &str) -> Result<String, WranglerError>;
-    /// `d1 list --json`: what it printed.
-    fn d1_list(&self) -> Result<String, WranglerError>;
-    /// `r2 bucket create <name> [--jurisdiction <j>]`.
-    fn r2_create(&self, name: &str, jurisdiction: Option<&str>) -> Result<(), WranglerError>;
-    /// One of the six Vectorize calls: what it printed.
-    fn vectorize(&self, op: VectorizeOp<'_>) -> Result<String, WranglerError>;
+    /// Create the D1 database `name`, in `jurisdiction` when given (REST, `POST /d1/database`):
+    /// its id.
+    fn d1_create(&self, name: &str, jurisdiction: Option<&str>) -> Result<String, CloudflareError>;
+    /// The id of the account's D1 database named exactly `name`, if it has one (REST, `GET
+    /// /d1/database?name=…`, every page read).
+    fn d1_find(&self, name: &str) -> Result<Option<String>, CloudflareError>;
+    /// Create the R2 bucket `name`, in `jurisdiction` when given (REST, `POST /r2/buckets`).
+    fn r2_create(&self, name: &str, jurisdiction: Option<&str>) -> Result<(), CloudflareError>;
+    /// Whether this account holds the R2 bucket `name` in `jurisdiction` (REST, `GET
+    /// /r2/buckets/{name}`): answered for a bucket of its own, and 404 for any other.
+    fn r2_owned(&self, name: &str, jurisdiction: Option<&str>) -> Result<bool, CloudflareError>;
+    /// The names of the account's Vectorize indexes (REST, `GET /vectorize/v2/indexes`).
+    fn vectorize_names(&self) -> Result<Vec<String>, CloudflareError>;
+    /// The index `name`'s dimensions and metric (REST, `GET /vectorize/v2/indexes/{name}`).
+    fn vectorize_config(&self, name: &str) -> Result<IndexConfig, CloudflareError>;
+    /// Create the index `name` with this configuration (REST, `POST /vectorize/v2/indexes`).
+    fn vectorize_create(
+        &self,
+        name: &str,
+        dimensions: i64,
+        metric: &str,
+    ) -> Result<(), CloudflareError>;
+    /// The index `name`'s metadata indexes, as `property:type` (REST, `GET
+    /// …/metadata_index/list`).
+    fn vectorize_metadata_indexes(&self, name: &str) -> Result<Vec<String>, CloudflareError>;
+    /// Enqueue a metadata index on `name` for `property` of type `ty` (REST, `POST
+    /// …/metadata_index/create`).
+    fn vectorize_create_metadata_index(
+        &self,
+        name: &str,
+        property: &str,
+        ty: &str,
+    ) -> Result<(), CloudflareError>;
+    /// Delete the index `name` (REST, `DELETE /vectorize/v2/indexes/{name}`).
+    fn vectorize_delete(&self, name: &str) -> Result<(), CloudflareError>;
 
     // The Worker (1D.3b).
 
@@ -126,7 +184,8 @@ pub(crate) struct PushRun {
     pub(crate) signalled: Option<i32>,
 }
 
-/// The six Vectorize calls.
+/// The six Vectorize calls, as the fake logs them (over REST since 1D.4c).
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VectorizeOp<'a> {
     List,
@@ -152,22 +211,49 @@ pub(crate) enum VectorizeOp<'a> {
 }
 
 /// One account call, as its wrangler arguments: what the adapter runs and what the recording fake
-/// logs, so a test's call log reads as the stand-ins' `$*` always did.
+/// logs, so a test's call log reads as the stand-ins' `$*` always did. A call that has moved to
+/// REST (KV, 1D.4a) keeps its line for the log, which logs operations, not transports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Op<'a> {
+    // Over REST since 1D.4d: logged by the fake, never run.
+    #[cfg(test)]
     QueueCreate {
         name: &'a str,
     },
+    #[cfg(test)]
+    EventQueueCreate {
+        name: &'a str,
+        retention_seconds: u64,
+    },
+    #[cfg(test)]
     QueueInfo {
         name: &'a str,
     },
+    #[cfg(test)]
+    QueueConsumers {
+        name: &'a str,
+    },
+    #[cfg(test)]
+    QueueBacklog {
+        name: &'a str,
+    },
+    #[cfg(test)]
     QueueDelete {
         name: &'a str,
     },
+    #[cfg(test)]
+    QueueDetach {
+        name: &'a str,
+        script: &'a str,
+    },
+    // Over REST since 1D.4a: logged by the fake, never run.
+    #[cfg(test)]
     KvCreate {
         title: &'a str,
     },
+    #[cfg(test)]
     KvList,
+    #[cfg(test)]
     KvDelete {
         id: &'a str,
     },
@@ -175,14 +261,25 @@ pub(crate) enum Op<'a> {
         binding: &'a str,
         environment: &'a str,
     },
+    // Over REST since 1D.4b: logged by the fake, never run.
+    #[cfg(test)]
     D1Create {
         name: &'a str,
+        jurisdiction: Option<&'a str>,
     },
+    #[cfg(test)]
     D1List,
+    #[cfg(test)]
     R2Create {
         name: &'a str,
         jurisdiction: Option<&'a str>,
     },
+    #[cfg(test)]
+    R2Owned {
+        name: &'a str,
+        jurisdiction: Option<&'a str>,
+    },
+    #[cfg(test)]
     Vectorize(VectorizeOp<'a>),
     Push {
         args: &'a [String],
@@ -236,15 +333,39 @@ impl Op<'_> {
     pub(crate) fn argv(&self) -> Vec<String> {
         let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         match *self {
+            // The queues' lines are the wrangler calls they made before 1D.4d, kept for the
+            // fake's log; `queues info` stands for the lookup by name.
+            #[cfg(test)]
             Op::QueueCreate { name } => words(&["queues", "create", name]),
+            #[cfg(test)]
+            Op::EventQueueCreate {
+                name,
+                retention_seconds,
+            } => words(&[
+                "queues",
+                "create",
+                name,
+                "--message-retention-period-secs",
+                &retention_seconds.to_string(),
+            ]),
+            #[cfg(test)]
             Op::QueueInfo { name } => words(&["queues", "info", name]),
+            #[cfg(test)]
             Op::QueueDelete { name } => words(&["queues", "delete", name]),
-            // No `--json`: `kv namespace create` has no such flag (`Unknown argument: json`,
-            // #2428). The id is read from the binding snippet it prints instead.
+            #[cfg(test)]
+            Op::QueueConsumers { name } => words(&["queues", "consumers", name]),
+            #[cfg(test)]
+            Op::QueueBacklog { name } => words(&["queues", "backlog", name]),
+            #[cfg(test)]
+            Op::QueueDetach { name, script } => {
+                words(&["queues", "consumer", "detach", name, script])
+            }
+            // KV's lines are the wrangler calls it made before 1D.4a, kept for the fake's log.
+            #[cfg(test)]
             Op::KvCreate { title } => words(&["kv", "namespace", "create", title]),
-            // No `--format json` either: the default output is already a JSON array.
+            #[cfg(test)]
             Op::KvList => words(&["kv", "namespace", "list"]),
-            // `--skip-confirmation`: `--prune` already confirmed the whole batch once.
+            #[cfg(test)]
             Op::KvDelete { id } => words(&[
                 "kv",
                 "namespace",
@@ -263,8 +384,19 @@ impl Op<'_> {
                 }
                 argv
             }
-            Op::D1Create { name } => words(&["d1", "create", name]),
+            // D1's and R2's lines are the wrangler calls they made before 1D.4b, kept for the
+            // fake's log; `r2 bucket info` stands for the ownership check that has no such call.
+            #[cfg(test)]
+            Op::D1Create { name, jurisdiction } => {
+                let mut argv = words(&["d1", "create", name]);
+                if let Some(jurisdiction) = jurisdiction {
+                    argv.extend(words(&["--jurisdiction", jurisdiction]));
+                }
+                argv
+            }
+            #[cfg(test)]
             Op::D1List => words(&["d1", "list", "--json"]),
+            #[cfg(test)]
             Op::R2Create { name, jurisdiction } => {
                 let mut argv = words(&["r2", "bucket", "create", name]);
                 if let Some(jurisdiction) = jurisdiction {
@@ -272,6 +404,15 @@ impl Op<'_> {
                 }
                 argv
             }
+            #[cfg(test)]
+            Op::R2Owned { name, jurisdiction } => {
+                let mut argv = words(&["r2", "bucket", "info", name]);
+                if let Some(jurisdiction) = jurisdiction {
+                    argv.extend(words(&["--jurisdiction", jurisdiction]));
+                }
+                argv
+            }
+            #[cfg(test)]
             Op::Vectorize(op) => {
                 let mut argv = vec!["vectorize".to_string()];
                 argv.extend(match op {
@@ -362,28 +503,32 @@ impl Op<'_> {
         }
     }
 
-    pub(crate) fn kind(&self) -> OpKind {
-        match self {
-            Op::QueueCreate { .. } => OpKind::QueueCreate,
-            Op::QueueInfo { .. } => OpKind::QueueInfo,
-            Op::QueueDelete { .. } => OpKind::QueueDelete,
-            Op::KvCreate { .. } => OpKind::KvCreate,
-            Op::KvList => OpKind::KvList,
-            Op::KvDelete { .. } => OpKind::KvDelete,
+    /// Which wrangler operation this is; `None` for a call that runs over REST.
+    pub(crate) fn kind(&self) -> Option<OpKind> {
+        Some(match self {
+            // Over REST (1D.4d).
+            #[cfg(test)]
+            Op::QueueCreate { .. }
+            | Op::EventQueueCreate { .. }
+            | Op::QueueInfo { .. }
+            | Op::QueueConsumers { .. }
+            | Op::QueueBacklog { .. }
+            | Op::QueueDetach { .. }
+            | Op::QueueDelete { .. } => {
+                return None;
+            }
+            // Over REST (1D.4a): never a wrangler call, so never a wrangler error.
+            #[cfg(test)]
+            Op::KvCreate { .. } | Op::KvList | Op::KvDelete { .. } => return None,
             Op::D1MigrationsApply { .. } => OpKind::D1MigrationsApply,
-            Op::D1Create { .. } => OpKind::D1Create,
-            Op::D1List => OpKind::D1List,
-            Op::R2Create { .. } => OpKind::R2Create,
-            Op::Vectorize(VectorizeOp::List) => OpKind::VectorizeList,
-            Op::Vectorize(VectorizeOp::Get { .. }) => OpKind::VectorizeGet,
-            Op::Vectorize(VectorizeOp::Create { .. }) => OpKind::VectorizeCreate,
-            Op::Vectorize(VectorizeOp::ListMetadataIndex { .. }) => {
-                OpKind::VectorizeListMetadataIndex
+            // Over REST (1D.4b).
+            #[cfg(test)]
+            Op::D1Create { .. } | Op::D1List | Op::R2Create { .. } | Op::R2Owned { .. } => {
+                return None;
             }
-            Op::Vectorize(VectorizeOp::CreateMetadataIndex { .. }) => {
-                OpKind::VectorizeCreateMetadataIndex
-            }
-            Op::Vectorize(VectorizeOp::Delete { .. }) => OpKind::VectorizeDelete,
+            // Over REST (1D.4c).
+            #[cfg(test)]
+            Op::Vectorize(_) => return None,
             Op::Push { .. } => OpKind::Push,
             Op::TriggersDeploy { .. } => OpKind::TriggersDeploy,
             Op::Whoami => OpKind::Whoami,
@@ -394,7 +539,7 @@ impl Op<'_> {
             Op::NamedSecret { .. } => OpKind::NamedSecret,
             Op::D1MigrationsApplyLocal { .. } => OpKind::D1MigrationsApplyLocal,
             Op::SecretsStoreListLocal { .. } => OpKind::SecretsStoreListLocal,
-        }
+        })
     }
 
     /// The call as one log line: what a stand-in's `echo "$*"` printed.
@@ -414,6 +559,14 @@ mod tests {
             (Op::QueueCreate { name: "jobs" }, "queues create jobs"),
             (Op::QueueInfo { name: "jobs" }, "queues info jobs"),
             (Op::QueueDelete { name: "jobs" }, "queues delete jobs"),
+            (Op::QueueConsumers { name: "jobs" }, "queues consumers jobs"),
+            (
+                Op::QueueDetach {
+                    name: "jobs",
+                    script: "shop",
+                },
+                "queues consumer detach jobs shop",
+            ),
             (Op::KvCreate { title: "api" }, "kv namespace create api"),
             (Op::KvList, "kv namespace list"),
             (
@@ -434,7 +587,20 @@ mod tests {
                 },
                 "d1 migrations apply DB --remote --env staging",
             ),
-            (Op::D1Create { name: "db" }, "d1 create db"),
+            (
+                Op::D1Create {
+                    name: "db",
+                    jurisdiction: None,
+                },
+                "d1 create db",
+            ),
+            (
+                Op::D1Create {
+                    name: "db",
+                    jurisdiction: Some("eu"),
+                },
+                "d1 create db --jurisdiction eu",
+            ),
             (Op::D1List, "d1 list --json"),
             (
                 Op::R2Create {

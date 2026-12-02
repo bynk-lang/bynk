@@ -41,6 +41,68 @@ fn written_string_form(e: &Expr, value: Option<&str>) -> Option<String> {
     written_literal(e.span, value)
 }
 
+/// The source text of the `html"…"` literal `e`, with a multi-line one dedented as
+/// [`written_literal`] dedents any other. The markup is verbatim, but each hole's expression is
+/// written as the formatter writes any expression (`\(  x  )` becomes `\(x)`), so a fragment is
+/// formatted as a string is: only the holes. `None` when the source is not at hand.
+fn written_html_form(e: &Expr, parts: &[InterpPart]) -> Option<String> {
+    WRITTEN_SOURCE.with(|cell| {
+        let source = cell.borrow();
+        let source = source.as_deref()?;
+        let text = source.get(e.span.range())?;
+        text.strip_prefix("html")?;
+        let text = with_formatted_holes(source, e.span.start, text, parts);
+        let body = text.strip_prefix("html")?;
+        Some(if body.starts_with("\"\"\"") {
+            format!("html{}", dedent_multiline(body))
+        } else {
+            text.clone()
+        })
+    })
+}
+
+/// `text` (the source of a fragment starting at byte `origin` of `source`) with the expression of
+/// each hole replaced by its formatted form. If any hole is written over several lines (where a
+/// comment could sit that the expression does not keep), formats to several lines, or cannot be
+/// found exactly in the source, the whole fragment is left as written, so this can only ever tidy.
+fn with_formatted_holes(source: &str, origin: usize, text: &str, parts: &[InterpPart]) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for part in parts {
+        let InterpPart::Hole(hole) = part else {
+            continue;
+        };
+        let (Some(from), Some(to)) = (
+            hole.span.start.checked_sub(origin),
+            hole.span.end.checked_sub(origin),
+        ) else {
+            return text.to_string();
+        };
+        // The hole is `\(` + blanks + expression + blanks + `)`; only the expression moves.
+        let before = text.get(..from).map(str::trim_end);
+        let after = text.get(to..).map(str::trim_start);
+        let (Some(before), Some(after)) = (before, after) else {
+            return text.to_string();
+        };
+        if !before.ends_with("\\(") || !after.starts_with(')') || before.len() < at {
+            return text.to_string();
+        }
+        let formatted = expr_with_prec(hole, 0);
+        if formatted.contains('\n')
+            || source
+                .get(hole.span.range())
+                .is_none_or(|w| w.contains('\n'))
+        {
+            return text.to_string();
+        }
+        out.push_str(&text[at..before.len()]);
+        out.push_str(&formatted);
+        at = text.len() - after.len();
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
 /// [`written_string_form`] for a literal at `span` anywhere (an expression, a
 /// `Matches` argument, a message template).
 fn written_literal(span: Span, value: Option<&str>) -> Option<String> {
@@ -130,7 +192,12 @@ pub fn type_ref_to_string(t: &TypeRef) -> String {
         ),
         TypeRef::Option(t, _) => format!("Option[{}]", type_ref_to_string(t)),
         TypeRef::Effect(t, _) => format!("Effect[{}]", type_ref_to_string(t)),
-        TypeRef::HttpResult(t, _) => format!("HttpResult[{}]", type_ref_to_string(t)),
+        TypeRef::HttpResult(t, None, _) => format!("HttpResult[{}]", type_ref_to_string(t)),
+        TypeRef::HttpResult(t, Some(e), _) => format!(
+            "HttpResult[{}, {}]",
+            type_ref_to_string(t),
+            type_ref_to_string(e)
+        ),
         TypeRef::QueueResult(_) => "QueueResult".to_string(),
         TypeRef::Asset(_) => "Asset".to_string(),
         TypeRef::RequestHeaders(_) => "RequestHeaders".to_string(),
@@ -292,6 +359,29 @@ pub fn binop_prec(op: BinOp) -> u8 {
     }
 }
 
+/// An interpolated string, or with `html` (#3927, typed HTML) an `html"…"` fragment, as written: a
+/// fragment's markup is never reflowed, so the literal is as the author wrote it (a multi-line one
+/// dedented, as any other), and only a synthetic expression is rebuilt from its parts.
+fn interp_to_string(e: &Expr, parts: &[InterpPart], html: bool) -> String {
+    let written = if html {
+        written_html_form(e, parts)
+    } else {
+        written_string_form(e, None)
+    };
+    if let Some(written) = written {
+        return written;
+    }
+    let mut out = String::from(if html { "html\"" } else { "\"" });
+    for part in parts {
+        match part {
+            InterpPart::Chunk(text) => out.push_str(&escape_string(text)),
+            InterpPart::Hole(hole) => out.push_str(&format!("\\({})", expr_with_prec(hole, 0))),
+        }
+    }
+    out.push('"');
+    out
+}
+
 pub fn expr_with_prec(e: &Expr, parent_prec: u8) -> String {
     match &e.kind {
         // v0.142 (ADR 0166): the stored lexeme verbatim — formatting must not
@@ -308,22 +398,9 @@ pub fn expr_with_prec(e: &Expr, parent_prec: u8) -> String {
         // v0.43: re-emit the interpolated string — chunks re-escaped, each
         // hole as `\(expr)`. Re-escaping a chunk's literal `\` to `\\` keeps a
         // source `\\(` (an escaped `\(`) round-tripping as text, not a hole.
-        ExprKind::InterpStr(parts) => {
-            if let Some(written) = written_string_form(e, None) {
-                return written;
-            }
-            let mut out = String::from("\"");
-            for part in parts {
-                match part {
-                    InterpPart::Chunk(text) => out.push_str(&escape_string(text)),
-                    InterpPart::Hole(hole) => {
-                        out.push_str(&format!("\\({})", expr_with_prec(hole, 0)));
-                    }
-                }
-            }
-            out.push('"');
-            out
-        }
+        ExprKind::InterpStr(parts) => interp_to_string(e, parts, false),
+        // #3927: an `html"…"` fragment's markup is never reflowed.
+        ExprKind::HtmlLit(parts) => interp_to_string(e, parts, true),
         ExprKind::BoolLit(b) => b.to_string(),
         ExprKind::UnitLit => "()".to_string(),
         ExprKind::Ident(id) => id.name.clone(),
@@ -339,6 +416,7 @@ pub fn expr_with_prec(e: &Expr, parent_prec: u8) -> String {
             name,
             type_args,
             args,
+            bindings,
             ..
         } => {
             let targs = if type_args.is_empty() {
@@ -353,7 +431,8 @@ pub fn expr_with_prec(e: &Expr, parent_prec: u8) -> String {
                         .join(", ")
                 )
             };
-            let parts: Vec<String> = args.iter().map(|a| expr_with_prec(a, 0)).collect();
+            let mut parts: Vec<String> = args.iter().map(|a| expr_with_prec(a, 0)).collect();
+            parts.extend(bindings.as_deref().map(cap_bindings_src));
             format!("{}{}({})", name.name, targs, parts.join(", "))
         }
         ExprKind::BinOp(op, l, r) => {
@@ -538,16 +617,34 @@ pub fn expr_with_prec(e: &Expr, parent_prec: u8) -> String {
         // #1706: the fault claim — the call, then the contextual `faults`.
         // #1812: the call-site principal sits between the call and `faults`,
         // in the same position as on an effect-let.
-        ExprKind::Faults(f) => match &f.principal {
-            Some(p) => format!(
-                "{} {} faults",
-                expr_with_prec(&f.call, 0),
-                call_site_actor_src(p)
-            ),
-            None => format!("{} faults", expr_with_prec(&f.call, 0)),
-        },
+        ExprKind::Faults(f) => {
+            // #4035: `violates <name>` in place of `faults`.
+            let claim = match &f.violates {
+                Some(path) => format!(
+                    "violates {}",
+                    path.iter()
+                        .map(|i| i.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(".")
+                ),
+                None => "faults".to_string(),
+            };
+            match &f.principal {
+                Some(p) => format!(
+                    "{} {} {claim}",
+                    expr_with_prec(&f.call, 0),
+                    call_site_actor_src(p)
+                ),
+                None => format!("{} {claim}", expr_with_prec(&f.call, 0)),
+            }
+        }
         ExprKind::Observation(o) => {
-            let subject = format!("{}.{}", o.cap.name, o.op.name);
+            let subject = format!(
+                "{}.{}{}",
+                o.cap.name,
+                o.op.name,
+                type_args_src(&o.type_args)
+            );
             match &o.matcher {
                 ObservationMatcher::NeverCalled => format!("{subject} never called"),
                 ObservationMatcher::Before { cap, op } => {
@@ -572,6 +669,15 @@ pub fn expr_with_prec(e: &Expr, parent_prec: u8) -> String {
     }
 }
 
+/// #3945: `[T, U]` after a stub or observation target's operation, or nothing.
+pub fn type_args_src(type_args: &[TypeRef]) -> String {
+    if type_args.is_empty() {
+        return String::new();
+    }
+    let list: Vec<String> = type_args.iter().map(type_ref_to_string).collect();
+    ["[", &list.join(", "), "]"].concat()
+}
+
 /// #2891: the `if` an `else if` desugars to. The parser wraps it in a
 /// brace-less block with the same span as the `if` itself, which tells it apart
 /// from an explicit `else { if … }` (whose block spans its braces).
@@ -594,6 +700,10 @@ pub fn pattern_to_string(p: &Pattern) -> String {
             LiteralValue::Int(n) => text.clone().unwrap_or_else(|| n.to_string()),
             LiteralValue::Str(s) => format!("\"{}\"", escape_string(s)),
             LiteralValue::Bool(b) => b.to_string(),
+            // #3973: as written (`20.0d`), so the scale the author chose survives formatting.
+            LiteralValue::Decimal { .. } | LiteralValue::Float(_) => {
+                text.clone().unwrap_or_else(|| value.describe())
+            }
         },
         // #2699: `lo..hi`, `lo..`, `..hi`, with no spaces.
         Pattern::Range(r) => r.describe_source(),
@@ -665,6 +775,12 @@ pub fn pattern_to_string(p: &Pattern) -> String {
             .map(pattern_to_string)
             .collect::<Vec<_>>()
             .join(" | "),
+        // #3971: `as` binds tighter than `|`, so an or-pattern inside keeps
+        // its parentheses.
+        Pattern::As { inner, name, .. } => match &**inner {
+            Pattern::Or(..) => format!("({}) as {}", pattern_to_string(inner), name.name),
+            _ => format!("{} as {}", pattern_to_string(inner), name.name),
+        },
     }
 }
 
@@ -674,12 +790,19 @@ pub fn pattern_to_string(p: &Pattern) -> String {
 /// the parser dropped as transparent grouping.
 pub fn is_pattern_src(p: &Pattern) -> String {
     let src = pattern_to_string(p);
-    let has_record = match p {
-        Pattern::Record { .. } => true,
-        Pattern::Or(alts, _) => alts.iter().any(|a| matches!(a, Pattern::Record { .. })),
-        _ => false,
-    };
-    if has_record { format!("({src})") } else { src }
+    // #3971: a record under `as` still ends the pattern at its `}`, so it needs them too.
+    fn opens_record(p: &Pattern) -> bool {
+        match p.peel_as() {
+            Pattern::Record { .. } => true,
+            Pattern::Or(alts, _) => alts.iter().any(opens_record),
+            _ => false,
+        }
+    }
+    if opens_record(p) {
+        format!("({src})")
+    } else {
+        src
+    }
 }
 
 /// #981: whether a block's `()` tail should be omitted rather than printed.
@@ -904,4 +1027,13 @@ pub fn lambda_param_src(p: &LambdaParam) -> String {
         (None, Some(tr)) => format!("{name}: {}", type_ref_to_string(tr)),
         (None, None) => name.to_string(),
     }
+}
+
+/// #3959: a call's capability bindings as written, `given Store = Sessions, To = Archive`.
+pub fn cap_bindings_src(bindings: &[CapBinding]) -> String {
+    let pairs: Vec<String> = bindings
+        .iter()
+        .map(|b| format!("{} = {}", b.param.name, b.value.display_name()))
+        .collect();
+    format!("given {}", pairs.join(", "))
 }

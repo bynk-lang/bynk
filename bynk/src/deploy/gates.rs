@@ -4,6 +4,7 @@
 //! managed keys. Each returns `Err` with the code `run` exits with, after printing what it always
 //! printed, in the order it always printed it.
 
+use super::edge_slots::{EdgeDecisions, Expired, decide_edge_keys, now_secs};
 use super::*;
 use bynk_driver::{colour, emsg};
 
@@ -20,19 +21,24 @@ pub(crate) fn preflight(
     project_root: &Path,
     node_floor: (u32, u32),
     opts: &DeployOptions,
-) -> Result<(), ExitCode> {
+) -> Result<(), Stop> {
     if let Some(conflict) = conflicting_env_passthrough(&opts.wrangler_args) {
-        emsg!(
-            "bynk: error: `--env {}` conflicts with `{conflict}` after `--` — pass one or the other, not both",
-            opts.environment
-        );
-        return Err(ExitCode::FAILURE);
+        return Err(Stop::error(
+            Entry::new(
+                code::ENV_PASSTHROUGH_CONFLICT,
+                format!(
+                    "`--env {}` conflicts with `{conflict}` after `--` — pass one or the other, not both",
+                    opts.environment
+                ),
+            )
+            .with("environment", opts.environment.as_str())
+            .with("flag", conflict),
+        ));
     }
 
     // #3107: no contract checks in a deployment; #3562: no Worker groups yet.
     if let Err(e) = bynk_driver::refuse_undeployable_project(project_root) {
-        emsg!("bynk: error: {e}");
-        return Err(ExitCode::FAILURE);
+        return Err(Stop::error(Entry::new(code::PROJECT_UNDEPLOYABLE, e)));
     }
 
     let preflight_opts = DoctorOptions {
@@ -49,8 +55,11 @@ pub(crate) fn preflight(
         &preflight_opts,
     );
     if report.exit_nonzero(&preflight_opts) {
-        colour::eprint(&preflight_failure_message(&report));
-        return Err(ExitCode::FAILURE);
+        let printed = preflight_failure_message(&report);
+        colour::eprint(&printed);
+        return Err(Stop::refused(plan::refusals::preflight_failed(
+            &printed, &report,
+        )));
     }
     Ok(())
 }
@@ -64,14 +73,72 @@ pub(crate) struct ContextGate<'a> {
     pub(crate) graph: &'a BTreeMap<String, Vec<String>>,
     pub(crate) groups: &'a GroupNames,
     pub(crate) lock: &'a DeployLock,
+    /// #3898 (4a): every built Worker's declarations, for the event delivery refusal.
+    pub(crate) resources: &'a BTreeMap<String, Resources>,
     pub(crate) runner: &'static str,
+}
+
+/// #3898 (4a): the subscribers `worker` sends its events to by queue, outside this run, whose last
+/// push the ledger does not record as consuming the very queue sent to. Empty for a publisher that
+/// sends nothing, or whose subscribers all deploy in this run.
+pub(crate) fn unready_event_subscribers(
+    worker: &str,
+    selected: &[String],
+    resources: &BTreeMap<String, Resources>,
+    lock: &DeployLock,
+    environment: &str,
+) -> Vec<String> {
+    let Some(r) = resources.get(worker) else {
+        return Vec::new();
+    };
+    let mut unready: Vec<String> = r
+        .event_sends
+        .iter()
+        .filter(|send| send.subscriber != worker && !selected.contains(&send.subscriber))
+        .filter(|send| !lock.consumes_event_queue(environment, &send.subscriber, &send.queue))
+        .map(|send| send.subscriber.clone())
+        .collect();
+    unready.sort();
+    unready.dedup();
+    unready
+}
+
+/// #3898 (D6, slice 6): the publishers, outside this run, whose compiled routing table holds a
+/// guard for a subscriber in this run that differs from the guard the source now compiles to.
+/// The table is fixed at the publisher's build, so until the publisher is deployed again it
+/// filters by the old pattern: a subscriber whose pattern widened is not sent the events it now
+/// accepts. A publisher with no record of the subscriber's queue (never pushed with the route) is
+/// not named: the readiness refusal answers for that. Sorted, as `(publisher, subscriber)`.
+pub(crate) fn stale_event_guards(
+    selected: &[String],
+    resources: &BTreeMap<String, Resources>,
+    lock: &DeployLock,
+    environment: &str,
+) -> Vec<(String, String)> {
+    let mut stale: Vec<(String, String)> = resources
+        .iter()
+        .filter(|(publisher, _)| !selected.contains(publisher))
+        .flat_map(|(publisher, r)| {
+            r.event_sends
+                .iter()
+                .filter(|send| selected.contains(&send.subscriber))
+                .filter(|send| {
+                    lock.recorded_event_guard(environment, publisher, &send.queue)
+                        .is_some_and(|recorded| recorded != send.guard.as_deref())
+                })
+                .map(move |send| (publisher.clone(), send.subscriber.clone()))
+        })
+        .collect();
+    stale.sort();
+    stale.dedup();
+    stale
 }
 
 /// (D4) `--context` does not deploy a dependency closure. A binding to a
 /// Worker that has never been pushed fails at upload, so say which one
 /// rather than letting Cloudflare's own error carry it. Then the contract
 /// skews, either way round, of the one context selected.
-pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Result<(), ExitCode> {
+pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Result<(), Stop> {
     let ContextGate {
         opts,
         project_root,
@@ -80,6 +147,7 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
         graph,
         groups,
         lock,
+        resources,
         runner,
     } = *gate;
     let env = opts.environment.as_str();
@@ -88,8 +156,52 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
     {
         let absent = absent_dependencies(worker, graph, lock, &opts.environment);
         if !absent.is_empty() {
-            colour::eprint(&absent_dependencies_refusal(env, worker, &absent));
-            return Err(ExitCode::FAILURE);
+            return Err(Stop::printed(
+                code::DEPENDENCY_NOT_DEPLOYED,
+                &absent_dependencies_refusal(env, worker, &absent),
+                &[
+                    ("worker", deployed_worker_name(env, worker).into()),
+                    (
+                        "dependencies",
+                        absent
+                            .iter()
+                            .map(|a| deployed_worker_name(env, a))
+                            .collect::<Vec<_>>()
+                            .into(),
+                    ),
+                ],
+            ));
+        }
+
+        // #3898 (4a): a publisher that sends by queue must not run ahead of a subscriber that has no
+        // consumer, or its messages wait only as long as the queue's retention.
+        let unready = unready_event_subscribers(worker, selected, resources, lock, env);
+        if !unready.is_empty() {
+            if !opts.force {
+                return Err(Stop::printed(
+                    code::EVENT_SUBSCRIBER_NOT_READY,
+                    &event_subscribers_not_ready_refusal(env, worker, &unready),
+                    &[
+                        ("worker", deployed_worker_name(env, worker).into()),
+                        (
+                            "subscribers",
+                            unready
+                                .iter()
+                                .map(|a| deployed_worker_name(env, a))
+                                .collect::<Vec<_>>()
+                                .into(),
+                        ),
+                    ],
+                ));
+            }
+            colour::eprint(&event_subscribers_forced_note(env, worker, &unready));
+        }
+
+        // #3898 (D6): a subscriber deployed alone with a pattern its publishers were not compiled
+        // with is under-served until they are deployed again; say which.
+        let stale = stale_event_guards(selected, resources, lock, env);
+        if !stale.is_empty() {
+            colour::eprint(&event_guard_stale_warning(env, &stale));
         }
 
         // v0.177 (#643): the other half of D4. The dependency exists — but does
@@ -98,13 +210,7 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
         // 409ing. `--context` is precisely the flag that makes this reachable.
         let mut manifest = match read_contracts_manifest(&workers_dir.join(worker)) {
             Ok(m) => m,
-            Err(e) => {
-                emsg!(
-                    "bynk: error: could not read `{worker}`'s {}: {e}",
-                    bynk_emit::emitter::contracts::CONTRACTS_MANIFEST
-                );
-                return Err(ExitCode::FAILURE);
-            }
+            Err(e) => return Err(manifest_unreadable(worker, &e)),
         };
         let mut skews = contract_skews(
             &manifest.expects,
@@ -120,8 +226,14 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
             &opts.environment,
         );
         if !skews.is_empty() {
-            colour::eprint(&contract_skew_refusal(&opts.environment, worker, &skews));
-            return Err(ExitCode::FAILURE);
+            let printed = contract_skew_refusal(&opts.environment, worker, &skews);
+            colour::eprint(&printed);
+            return Err(Stop::refused(contract_skew_entry(
+                &opts.environment,
+                worker,
+                &skews,
+                &printed,
+            )));
         }
 
         // #2077: and the callee half. Does this build still provide what every
@@ -162,31 +274,19 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
                 match record_accepted(project_root, &wanted) {
                     Ok(()) => recorded = true,
                     Err(e) => {
-                        emsg!(
-                            "bynk: error: could not record the older contracts in {}: {e}",
-                            bynk_driver::contracts_lock::lock_path(project_root).display()
-                        );
-                        return Err(ExitCode::FAILURE);
+                        let path = bynk_driver::contracts_lock::lock_path(project_root);
+                        return Err(Stop::error(plan::refusals::lock_unwritable(&path, &e)));
                     }
                 }
                 // The build reads the lock, so the callee carries what was just
                 // recorded.
                 if !rebuild(project_root, build_dir, opts) {
-                    emsg!(
-                        "bynk: error: the older contracts were recorded in {}, but the rebuild failed; nothing was deployed. The entries are safe to keep (every build re-checks them), or revert the file.",
-                        bynk_driver::contracts_lock::lock_path(project_root).display()
-                    );
-                    return Err(ExitCode::FAILURE);
+                    let path = bynk_driver::contracts_lock::lock_path(project_root);
+                    return Err(Stop::error(plan::refusals::rebuild_failed(&path)));
                 }
                 manifest = match read_contracts_manifest(&workers_dir.join(worker)) {
                     Ok(m) => m,
-                    Err(e) => {
-                        emsg!(
-                            "bynk: error: could not read `{worker}`'s {}: {e}",
-                            bynk_emit::emitter::contracts::CONTRACTS_MANIFEST
-                        );
-                        return Err(ExitCode::FAILURE);
-                    }
+                    Err(e) => return Err(manifest_unreadable(worker, &e)),
                 };
                 callee_skews = callee_contract_skews(
                     worker,
@@ -222,13 +322,16 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
             callee_skews
         };
         if !callee_skews.is_empty() {
-            report_callee_skews(
+            let entries = report_callee_skews(
                 callee_skews,
                 graph,
                 (&opts.environment, worker),
                 (runner, lock),
             );
-            return Err(ExitCode::FAILURE);
+            return Err(Stop {
+                refusals: entries,
+                ..Stop::from(ExitCode::FAILURE)
+            });
         }
         // #2554: older contracts the lock still accepts that no live caller
         // was compiled against any more are noise; say so.
@@ -253,8 +356,7 @@ pub(crate) fn context_gate(gate: &ContextGate<'_>, selected: &[String]) -> Resul
 pub(crate) fn ordered(
     selected: &[String],
     graph: &BTreeMap<String, Vec<String>>,
-    resources: &BTreeMap<String, Resources>,
-) -> Result<Vec<String>, ExitCode> {
+) -> Result<Vec<String>, Stop> {
     match deploy_order(selected, graph) {
         Ok(order) => Ok(order
             .into_iter()
@@ -266,38 +368,16 @@ pub(crate) fn ordered(
         Err(e) => {
             emsg!("bynk: error: {e}");
             let OrderError::Cycle(path) = &e;
-            let publishers = cycle_publishers(path, resources);
-            if !publishers.is_empty() {
-                eprintln!(
-                    "  The cycle runs through event delivery: {} {} events, so {} to each subscriber, and a subscriber on this cycle also calls back into {} services.",
-                    publishers
-                        .iter()
-                        .map(|p| format!("`{p}`"))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    if publishers.len() == 1 {
-                        "publishes"
-                    } else {
-                        "publish"
-                    },
-                    if publishers.len() == 1 {
-                        "it binds"
-                    } else {
-                        "each binds"
-                    },
-                    if publishers.len() == 1 {
-                        "its"
-                    } else {
-                        "their"
-                    },
-                );
-                eprintln!(
-                    "  A subscriber that calls its publisher cannot be deployed yet; move the services it calls out of the publishing context."
-                );
-            }
-            Err(ExitCode::FAILURE)
+            let entry =
+                Entry::new(code::UPLOAD_ORDER_CYCLE, e.to_string()).with("cycle", path.clone());
+            Err(Stop::refused(entry))
         }
     }
+}
+
+/// A Worker's contracts manifest that cannot be read: the run stops, naming the Worker.
+fn manifest_unreadable(worker: &str, cause: &dyn std::fmt::Display) -> Stop {
+    Stop::error(plan::refusals::manifest_unreadable(worker, cause))
 }
 
 /// I4 (#1970, track §11 Q6): a declared foreign caller's pin. Refused
@@ -308,12 +388,11 @@ pub(crate) fn check_foreign_pins(
     workers_dir: &Path,
     order: &[String],
     opts: &DeployOptions,
-) -> Result<(), ExitCode> {
+) -> Result<(), Stop> {
     let pins = match read_pins(project_root) {
         Ok(pins) => pins,
         Err(e) => {
-            emsg!("bynk: error: {e}");
-            return Err(ExitCode::FAILURE);
+            return Err(Stop::error(plan::refusals::pins_unreadable(PIN_FILE, &e)));
         }
     };
     let mut built_foreign: BTreeMap<String, BTreeMap<String, BTreeMap<String, String>>> =
@@ -324,20 +403,15 @@ pub(crate) fn check_foreign_pins(
                 built_foreign.insert(context_of(worker), m.foreign);
             }
             Ok(_) => {}
-            Err(e) => {
-                emsg!(
-                    "bynk: error: could not read `{worker}`'s {}: {e}",
-                    bynk_emit::emitter::contracts::CONTRACTS_MANIFEST
-                );
-                return Err(ExitCode::FAILURE);
-            }
+            Err(e) => return Err(manifest_unreadable(worker, &e)),
         }
     }
     let in_run: BTreeSet<String> = order.iter().map(|w| context_of(w)).collect();
     let (broken, unpinned) = check_pins(&pins, &built_foreign, &in_run, opts.context.is_none());
     if !broken.is_empty() {
-        colour::eprint(&refusal_message(&broken));
-        return Err(ExitCode::FAILURE);
+        let printed = refusal_message(&broken);
+        colour::eprint(&printed);
+        return Err(Stop::refused(broken_pins_entry(&broken, &printed)));
     }
     if !unpinned.is_empty() {
         colour::eprint(&unpinned_message(&unpinned));
@@ -360,8 +434,19 @@ pub(crate) struct KeysCx<'a> {
 pub(crate) struct Keys {
     pub(crate) listed: BTreeMap<String, Option<BTreeSet<String>>>,
     pub(crate) edge_keys: BTreeMap<Edge, EdgeKey>,
+    /// #4526: the retiring edge-key slots whose window has passed, by callee Worker, to clean up.
+    pub(crate) expired: BTreeMap<String, Vec<Expired>>,
+    /// #4526: the retiring slots (worker, first-slot name) the run cleaned up, as it goes.
+    pub(crate) cleaned: std::cell::RefCell<BTreeSet<(String, String)>>,
     pub(crate) foreign_secrets: BTreeSet<String>,
     pub(crate) foreign_keys: BTreeMap<(String, String), ForeignKey>,
+}
+
+/// #4697: the Workers a `--cancel-move` run pushes: the receivers of the move under way that moves
+/// the context it names. `None` for any other run.
+fn cancel_receivers(lock: &DeployLock, opts: &DeployOptions) -> Option<Vec<String>> {
+    let record = super::cancel_manifest::cancelled_record(lock, opts)?;
+    Some(record.moves.iter().map(|m| m.to_worker.clone()).collect())
 }
 
 /// I2 (#1971): each edge's key is decided over both its ends at once, so
@@ -399,40 +484,17 @@ pub(crate) fn decide_keys(cx: &KeysCx<'_>, secret_source: &SecretSource) -> Resu
             (worker.to_string(), answer)
         })
         .collect();
-    let mut edge_keys: BTreeMap<Edge, EdgeKey> = BTreeMap::new();
-    for edge in &edges {
-        let names = match edge.keys() {
-            Ok(names) => names,
-            Err(e) => {
-                emsg!("bynk: error: {e}");
-                return Err(ExitCode::FAILURE);
-            }
-        };
-        let held = |worker: &str, keys: &[String]| {
-            end_presence(edge, worker, keys, &listed, lock, &opts.environment)
-        };
-        let callee = held(&edge.callee, &names.on_callee);
-        let caller = held(&edge.caller, &names.on_caller);
-        let both_in_run =
-            in_run.contains(edge.caller.as_str()) && in_run.contains(edge.callee.as_str());
-        match decide_edge_key(
-            edge,
-            caller,
-            callee,
-            both_in_run,
-            opts.force,
-            &mut mint_edge_key,
-            &opts.environment,
-        ) {
-            Ok(decision) => {
-                edge_keys.insert(edge.clone(), decision);
-            }
-            Err(e) => {
-                emsg!("bynk: error: {e}");
-                return Err(ExitCode::FAILURE);
-            }
-        }
-    }
+    let EdgeDecisions {
+        keys: edge_keys,
+        expired,
+    } = decide_edge_keys(
+        &edges,
+        &in_run,
+        &listed,
+        lock,
+        (opts, now_secs()),
+        cancel_receivers(lock, opts).as_deref(),
+    )?;
     // I3 (#1971): each foreign caller's secret, and (#3386) each `SignedCookie` actor's signing
     // key, on the context in the run that holds it. Only that end is ours, so a `--context` run
     // decides them too.
@@ -449,9 +511,15 @@ pub(crate) fn decide_keys(cx: &KeysCx<'_>, secret_source: &SecretSource) -> Resu
             return Err(ExitCode::FAILURE);
         }
     };
+    // #3939: `--force` keeps a set `ApiKey` pepper, and the plan says so.
+    for note in managed.pepper_kept_under_force(lock, opts, secret_source) {
+        colour::eprint(&note);
+    }
     Ok(Keys {
         listed,
         edge_keys,
+        expired,
+        cleaned: std::cell::RefCell::new(BTreeSet::new()),
         foreign_secrets,
         foreign_keys,
     })
@@ -466,6 +534,75 @@ pub(crate) struct AccountCx<'a> {
     pub(crate) resources: &'a BTreeMap<String, Resources>,
     pub(crate) lock: &'a DeployLock,
     pub(crate) hyperdrive_wants: &'a hyperdrive::Wants,
+}
+
+/// #4056 Decision E: a run whose steps will call the account's REST API for a resource kind
+/// (KV since 1D.4a, R2 and D1 since 1D.4b, Vectorize since 1D.4c, queues since 1D.4d) needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, checked here, after
+/// the plan and before the confirmation, so a missing one is refused before anything is created.
+/// The first kind in list order that needs them reports, in its own words. A run that needs
+/// nothing asks nothing: a redeploy with everything recorded still works with `wrangler login`.
+fn account_resource_credentials(cx: &AccountCx<'_>) -> Result<(), ExitCode> {
+    let project = ProjectCx {
+        ledger: LedgerView::of(cx.lock, &cx.opts.environment),
+        resources: cx.resources,
+        order: cx.order,
+    };
+    let orphans = &cx.plan.orphans;
+    // #3898 (3c): an event queue is a queue to the account, and its prune the same call.
+    let queue_orphans: Vec<String> = orphans
+        .queues
+        .iter()
+        .chain(&orphans.event_queues)
+        .cloned()
+        .collect();
+    let checked = resource_credentials(
+        &project,
+        &orphans.kv,
+        &orphans.vectorize,
+        &queue_orphans,
+        cx.opts.prune,
+        |purpose| crate::cloudflare::rest::for_kind(purpose).map(drop),
+    );
+    checked.map_err(|refusal| {
+        emsg!("bynk: error: {refusal}");
+        ExitCode::FAILURE
+    })
+}
+
+/// [`account_resource_credentials`]'s decision over `credentials`, the run's client check for a
+/// kind (a test's stand-in): the refusal, in the first needing kind's words, or `Ok` when no
+/// step needs the account or the credentials are there.
+pub(crate) fn resource_credentials(
+    project: &ProjectCx<'_>,
+    kv_orphans: &[OrphanKv],
+    vectorize_orphans: &[OrphanVectorize],
+    queue_orphans: &[String],
+    prune: bool,
+    credentials: impl Fn(
+        crate::cloudflare::rest::Purpose,
+    ) -> Result<(), crate::cloudflare::CloudflareError>,
+) -> Result<(), String> {
+    use crate::cloudflare::rest::Purpose;
+    let needed = [
+        (
+            Purpose::Kv,
+            kv_calls_the_account(project, kv_orphans, prune),
+        ),
+        (Purpose::R2, r2_calls_the_account(project)),
+        (Purpose::D1, d1_calls_the_account(project)),
+        (
+            Purpose::Vectorize,
+            vectorize_calls_the_account(project, vectorize_orphans, prune),
+        ),
+        (
+            Purpose::Queues,
+            queues_calls_the_account(project, queue_orphans, prune),
+        ),
+    ];
+    for (purpose, _) in needed.into_iter().filter(|(_, needed)| *needed) {
+        credentials(purpose).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// What the account checks found, for the apply: the wrangler to run, the ids each stored secret
@@ -501,7 +638,7 @@ pub(crate) fn account_checks(
         colour::eprintln(&refusal);
         return Err(ExitCode::FAILURE);
     }
-    let api = Wrangler::new(&probe.provenance, project_root);
+    let api = Account::new(Wrangler::new(&probe.provenance, project_root));
     if !whoami(&api) {
         emsg!(
             "bynk: error: Cloudflare authentication is unavailable; run `wrangler login` or set CLOUDFLARE_API_TOKEN"
@@ -538,9 +675,52 @@ pub(crate) fn account_checks(
     ) else {
         return Err(ExitCode::FAILURE);
     };
+    account_resource_credentials(cx)?;
     Ok(AccountChecked {
         probe,
         linked_stores,
         hyperdrive_api,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #3797: a cycle in the Service Bindings is a refusal entry naming the cycle, with the
+    /// stderr line unchanged.
+    #[test]
+    fn a_cycle_in_the_upload_order_is_a_refusal_entry_naming_it() {
+        let graph = BTreeMap::from([
+            ("a".to_string(), vec!["b".to_string()]),
+            ("b".to_string(), vec!["a".to_string()]),
+        ]);
+        let stop = ordered(&["a".to_string(), "b".to_string()], &graph)
+            .expect_err("a cycle has no upload order");
+        assert_eq!(stop.refusals.len(), 1);
+        let entry = &stop.refusals[0];
+        assert_eq!(entry.code, "bynk.deploy.upload_order_cycle");
+        let cycle = entry.subject["cycle"]
+            .as_array()
+            .expect("the cycle is listed");
+        assert!(
+            cycle.iter().any(|w| w == "a") && cycle.iter().any(|w| w == "b"),
+            "{entry:?}"
+        );
+        assert!(entry.override_flag.is_none());
+    }
+
+    #[test]
+    fn an_unreadable_manifest_names_its_worker() {
+        let stop = manifest_unreadable("shop-orders", &"no such file");
+        assert_eq!(stop.refusals.len(), 1);
+        let entry = &stop.refusals[0];
+        assert_eq!(entry.code, "bynk.deploy.contracts_manifest_unreadable");
+        assert_eq!(entry.subject["worker"], "shop-orders");
+        assert!(
+            entry.message.starts_with("could not read `shop-orders`'s "),
+            "{}",
+            entry.message
+        );
+    }
 }

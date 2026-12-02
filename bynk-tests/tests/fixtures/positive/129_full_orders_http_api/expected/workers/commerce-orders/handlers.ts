@@ -13,6 +13,7 @@ import { __serialise_CurrencyCode, __deserialise_CurrencyCode, __serialise_Money
 
 export type CurrencyCode = __CommonsCurrencyCode & { readonly __ctxBrand?: "commerce.orders" };
 export const CurrencyCode = {
+  __bynkCheck(value: string): Result<CurrencyCode, ValidationError> { return __CommonsCurrencyCode.__bynkCheck(value); },
   of(value: string): Result<CurrencyCode, ValidationError> { return __CommonsCurrencyCode.of(value); },
 };
 export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.orders" };
@@ -140,11 +141,11 @@ export function __deserialise_CreateOrderRequest(json: __JsonValue, path: string
     return Err({ kind: "StructuralMismatch", path: `${path}.amountMinor`, expected: "number", actual: typeof obj["amountMinor"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["amountMinor"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.amountMinor`, expected: "safe integer", actual: String(obj["amountMinor"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.amountMinor`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["amountMinor"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __amountMinor = obj["amountMinor"];
   if (!(__amountMinor >= 0)) {
-    return Err({ kind: "RefinementViolation", path: `${path}.amountMinor`, violation: { field: "amountMinor", message: "must be non-negative", value: __amountMinor } });
+    return Err({ kind: "RefinementViolation", path: `${path}.amountMinor`, violation: { field: "amountMinor", message: "must be non-negative", rule: { tag: "NonNegative" }, value: __amountMinor } });
   }
   const __r_currency = __deserialise_CurrencyCode(obj["currency"], `${path}.currency`);
   if (__r_currency.tag === "Err") return __r_currency;
@@ -164,6 +165,18 @@ export function __serialise_OrderError(value: OrderError): __JsonValue {
 }
 
 export function __deserialise_OrderError(json: __JsonValue, path: string = "$"): Result<OrderError, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "PaymentDeclined":
+        return Ok({ tag: "PaymentDeclined" } as OrderError);
+      case "PaymentInsufficientFunds":
+        return Ok({ tag: "PaymentInsufficientFunds" } as OrderError);
+      case "PaymentInfrastructureError":
+        return Ok({ tag: "PaymentInfrastructureError" } as OrderError);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -177,7 +190,7 @@ export function __deserialise_OrderError(json: __JsonValue, path: string = "$"):
     case "PaymentInfrastructureError":
       return Ok({ tag: "PaymentInfrastructureError" } as OrderError);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -201,7 +214,7 @@ export function __deserialise_OrderView(json: __JsonValue, path: string = "$"): 
     return Err({ kind: "StructuralMismatch", path: `${path}.totalMinor`, expected: "number", actual: typeof obj["totalMinor"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["totalMinor"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.totalMinor`, expected: "safe integer", actual: String(obj["totalMinor"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.totalMinor`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["totalMinor"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __totalMinor = obj["totalMinor"];
   return Ok({ status: __status, totalMinor: __totalMinor } as OrderView);
@@ -229,7 +242,7 @@ export function __deserialise_Result_Unit_OrderError(json: __JsonValue, path: st
     const __e = __r_e.value;
     return Ok(Err(__e) as Result<void, OrderError>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }
 
 export function __serialise_AuthId(value: commerce_payment.AuthId): __JsonValue {
@@ -255,6 +268,18 @@ export function __serialise_PaymentError(value: commerce_payment.PaymentError): 
 }
 
 export function __deserialise_PaymentError(json: __JsonValue, path: string = "$"): Result<commerce_payment.PaymentError, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Declined":
+        return Ok({ tag: "Declined" } as commerce_payment.PaymentError);
+      case "InsufficientFunds":
+        return Ok({ tag: "InsufficientFunds" } as commerce_payment.PaymentError);
+      case "GatewayDown":
+        return Ok({ tag: "GatewayDown" } as commerce_payment.PaymentError);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -268,7 +293,7 @@ export function __deserialise_PaymentError(json: __JsonValue, path: string = "$"
     case "GatewayDown":
       return Ok({ tag: "GatewayDown" } as commerce_payment.PaymentError);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -294,5 +319,5 @@ export function __deserialise_Result_AuthId_PaymentError(json: __JsonValue, path
     const __e = __r_e.value;
     return Ok(Err(__e) as Result<commerce_payment.AuthId, commerce_payment.PaymentError>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }

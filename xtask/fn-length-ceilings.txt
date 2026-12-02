@@ -4,25 +4,25 @@
 # below 300 (or gone) must be removed. Prefer splitting a function to raising its
 # ceiling; a raise needs its justification in review. `cargo xtask fn-lengths --apply`
 # rewrites this file from the tree (lowering ceilings after a function shrinks).
-bynk-emit/src/testgen/system_support.rs::emit_system_http_support = 1059
+bynk-emit/src/testgen/system_support.rs::emit_system_http_support = 1025
 bynk-emit/src/emitter/workers_entry.rs::emit_worker_entry = 488
 bynk-driver/src/project/pipeline.rs::run_checks = 934
 bynk-emit/src/testgen/test_module.rs::emit_test_module = 921
-bynk-check/src/checker/calls.rs::check_method_call = 874
+bynk-check/src/checker/calls.rs::check_method_call_inner = 858
 bynk-emit/src/emitter/compose/workers.rs::emit_worker_compose = 581
 bynk-emit/src/testgen/integration_module.rs::emit_integration_module = 770
 bynk-driver/src/test_runner.rs::run_test = 779
 bynk-emit/src/emitter/workers_entry/http.rs::emit_http_route_dispatch = 764
-bynk-check/src/resolver.rs::check_expr_references = 687
+bynk-check/src/resolver.rs::check_expr_references = 679
 bynk-emit/src/emitter/serialisation/generics.rs::emit_generic_helpers_qualified = 669
 bynk-check/src/analysis.rs::analyse_project_inner = 643
 bynk-check/src/checker.rs::type_of = 643
-bynk-check/src/checker/calls.rs::check_static_call = 570
+bynk-check/src/checker/calls.rs::check_static_call = 548
 bynk-emit/src/emitter/emit/agent_state.rs::emit_agent_load_commit_state = 550
 bynk-emit/src/emitter/workers.rs::emit_websocket_upgrade = 526
 bynk-check/src/symbols.rs::build_unit_table = 521
 bynk-check/src/checker/kernels.rs::check_list_kernel_method = 498
-bynk/src/main.rs::run = 498
+bynk/src/main.rs::run = 499
 bynk-emit/src/testgen/test_main.rs::emit_test_main = 470
 bynk-check/src/context_checks.rs::check_service_protocols = 488
 bynk-check/src/context_checks.rs::check_agent_decls = 472
@@ -51,13 +51,11 @@ bynk-emit/src/emitter/boundary.rs::emit_boundary_helpers = 340
 bynk-syntax/src/parser/declarations.rs::parse_commons_body = 342
 bynk-emit/src/testgen/stubs.rs::emit_stub_class = 331
 bynk-project/src/packages.rs::resolve_graph = 337
-bynk-check/src/checker/expressions.rs::check_http_variant = 335
-bynk-emit/src/emitter/workers.rs::emit_http_sum_wrapper = 335
+bynk-check/src/checker/expressions.rs::check_http_variant_inner = 335
 bynk-check/src/context_checks.rs::check_service_decls = 327
 bynk-check/src/test_suites.rs::check_test_bodies = 327
-bynk-ide/src/hover.rs::hover_content = 324
+bynk-ide/src/hover.rs::hover_content = 308
 bynk-check/src/checker/calls.rs::check_generic_method_call = 323
 bynk-emit/src/emitter/emit/agent_dispatch.rs::emit_agent_dispatch = 315
 bynk-check/src/checker/kernels.rs::check_query_kernel_method = 312
-bynk-emit/src/emitter/emit/agent_store.rs::classify_agent_store = 310
 bynk-check/src/project_model.rs::phase_messages_bundles = 306

@@ -1,0 +1,11 @@
+context t.web
+
+// #3927 (typed HTML, slice 4): a status that is an `ErrorStatus`-shaped name but not a 4xx or 5xx
+// is still not an error status.
+uses bynk.html
+
+service site from http {
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		PageError(NoContent, html"<p>fine</p>")
+	}
+}

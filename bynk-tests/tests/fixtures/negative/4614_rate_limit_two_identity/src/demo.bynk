@@ -1,0 +1,19 @@
+context demo
+
+consumes bynk.cloudflare { RateLimit }
+
+type UserId = String where NonEmpty
+
+actor Reader { auth = Bearer(secret = "API_TOKEN_SECRET"), identity = UserId }
+
+capability PerUser = RateLimit @limit(10) @period(60.seconds)
+
+capability PerUserBurst = RateLimit @limit(2) @period(10.seconds)
+
+service api from http {
+  @rateLimit(PerUser, key: identity)
+  @rateLimit(PerUserBurst, key: identity)
+  on GET("/notes") () -> Effect[HttpResult[String]] by r: Reader {
+    Ok("notes")
+  }
+}

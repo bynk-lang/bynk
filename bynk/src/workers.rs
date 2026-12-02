@@ -40,26 +40,52 @@ pub fn compile_once(project_root: &Path, build_dir: &Path, schema_registry: bool
 /// How a build is made: whether it reconciles `bynk.schema.lock`, whether it
 /// only reports what a deploy would do (`--dry-run`), which never installs, and
 /// whether a missing npm package stops it instead of being installed (#3350).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Build {
     schema_registry: bool,
+    /// #3941: the environment whose `[env.<name>.vars]` the build resolves
+    /// `env(…)` constants from; `default` unless `bynk deploy --env` names one.
+    environment: String,
     dry_run: bool,
     no_install: bool,
     /// #3580: record per-request traces (`bynk dev --trace-events`).
     trace_requests: bool,
+    /// #3790: a deploy build records the sample of requests its environment's `trace_sample`
+    /// names, and none without one.
+    sampled_traces: bool,
     /// #3581: record agent instances and answer the inspect route (`bynk dev`).
     inspect_agents: bool,
+    /// #3565: the phase variants of the agent moves `bynk deploy` applies.
+    moves: bynk_project::worker_moves::MoveVariants,
+    /// #4671: the text of `bynk.toml` to build with instead of the file's, so a cancel that the
+    /// manifest no longer asks for builds the receiver the move recorded. Never written to disk.
+    manifest: Option<String>,
 }
 
 impl Build {
     pub fn new(schema_registry: bool, dry_run: bool) -> Self {
         Build {
             schema_registry,
+            environment: bynk_project::vars::DEFAULT_ENVIRONMENT.to_string(),
             dry_run,
             no_install: false,
             trace_requests: false,
+            sampled_traces: false,
             inspect_agents: false,
+            moves: Default::default(),
+            manifest: None,
         }
+    }
+
+    /// #4671: build with `manifest` as the text of `bynk.toml`.
+    pub fn manifest(self, manifest: Option<String>) -> Self {
+        Build { manifest, ..self }
+    }
+
+    /// #3565: also write the phase variants of `moves`.
+    pub fn moves(mut self, moves: bynk_project::worker_moves::MoveVariants) -> Self {
+        self.moves = moves;
+        self
     }
 
     /// `bynk dev` (#3581): build the Workers so a running session can list and read
@@ -73,9 +99,33 @@ impl Build {
 
     /// `bynk dev --trace-events` (#3580): build the Workers with per-request
     /// trace recording, and the compatibility flag its request scope needs.
+    /// #3790: build for `bynk deploy`: record a sample of requests where the environment's
+    /// `[deploy.environments.<env>] trace_sample` asks, and build exactly as before otherwise.
+    pub fn sampled_traces(self) -> Self {
+        Build {
+            sampled_traces: true,
+            ..self
+        }
+    }
+
     pub fn trace_requests(self, trace_requests: bool) -> Self {
         Build {
             trace_requests,
+            ..self
+        }
+    }
+
+    /// `bynk deploy --env <name>` (#3941): resolve `env(…)` constants from that
+    /// environment's `bynk.toml` values.
+    pub fn environment(self, environment: &str) -> Self {
+        // `DeployOptions::default()` carries an empty name (tests only).
+        let environment = if environment.is_empty() {
+            bynk_project::vars::DEFAULT_ENVIRONMENT
+        } else {
+            environment
+        };
+        Build {
+            environment: environment.to_string(),
             ..self
         }
     }
@@ -111,6 +161,45 @@ fn with_trace(
         flags.push("nodejs_als".to_string());
     }
     options.compatibility_flags(flags).trace_requests(true)
+}
+
+/// #3790: whether a deploy `build` records a sample of requests: its environment names a
+/// `trace_sample` above zero. Without one the Worker is built exactly as before.
+fn records_sample(build: &Build, project_root: &Path) -> bool {
+    build.sampled_traces
+        && bynk_project::trace_sample::sample_for(
+            project_root,
+            &manifest_overlay(project_root, build.manifest.as_deref()),
+            &build.environment,
+        )
+        .is_some()
+}
+
+/// The overlay that has the build read `manifest` as `project_root`'s `bynk.toml`: empty without one.
+pub(crate) fn manifest_overlay(
+    project_root: &Path,
+    manifest: Option<&str>,
+) -> std::collections::HashMap<std::path::PathBuf, String> {
+    manifest
+        .map(|text| {
+            std::collections::HashMap::from([(project_root.join("bynk.toml"), text.to_string())])
+        })
+        .unwrap_or_default()
+}
+
+/// #4671: `options` reading `manifest` as `bynk.toml`, through the sources overlay every manifest
+/// read of the build honours; unchanged without one.
+fn with_manifest(
+    options: bynk_driver::project::CompileOptions,
+    project_root: &Path,
+    manifest: Option<&str>,
+) -> bynk_driver::project::CompileOptions {
+    let Some(text) = manifest else {
+        return options;
+    };
+    let mut sources = options.sources.clone().unwrap_or_default();
+    sources.insert(project_root.join("bynk.toml"), text.to_string());
+    options.sources(sources)
 }
 
 /// [`compile_once`], reporting each context to `progress` as it compiles (#3100).
@@ -156,13 +245,19 @@ pub fn compile_built(
             .target(BuildTarget::Workers)
             .schema_registry(schema_lock)
             .progress(progress)
+            .environment(build.environment.as_str())
+            .moves(build.moves.clone())
             .tests(false),
         Err(e) => {
             emsg!("bynk: error: {e}");
             return None;
         }
     };
-    let options = with_trace(options, build.trace_requests).inspect_agents(build.inspect_agents);
+    let options = with_manifest(options, project_root, build.manifest.as_deref());
+    let sampled = records_sample(&build, project_root);
+    let options = with_trace(options, build.trace_requests || sampled)
+        .sample_traces(sampled)
+        .inspect_agents(build.inspect_agents);
     let output = match bynk_driver::project::compile_project(&options) {
         Ok(out) => out,
         Err(failure) => {
@@ -391,5 +486,46 @@ mod trace_flag_tests {
     #[test]
     fn an_untraced_build_is_untouched() {
         assert!(flags(&[], false).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod sampled_trace_tests {
+    use super::{Build, records_sample};
+
+    fn deploy(environment: &str, manifest: &str) -> bool {
+        let build = Build::new(true, false)
+            .environment(environment)
+            .sampled_traces()
+            .manifest(Some(manifest.to_string()));
+        records_sample(&build, std::path::Path::new("/nowhere"))
+    }
+
+    const STAGING: &str =
+        "[project]\nname = \"shop\"\n[deploy.environments.staging]\ntrace_sample = 0.01\n";
+
+    /// #3790 (a): a deploy build records requests only for an environment that names a rate
+    /// above zero; every other build is the Worker built as before.
+    #[test]
+    fn only_an_environment_with_a_rate_records_a_sample() {
+        assert!(deploy("staging", STAGING));
+        assert!(!deploy("prod", STAGING), "another environment");
+        assert!(!deploy("default", STAGING), "the default environment");
+        assert!(
+            !deploy("staging", "[project]\nname = \"shop\"\n"),
+            "no entry"
+        );
+        assert!(!deploy(
+            "staging",
+            "[project]\nname = \"shop\"\n[deploy.environments.staging]\ntrace_sample = 0\n"
+        ));
+    }
+
+    #[test]
+    fn a_build_that_is_not_a_deploy_build_never_samples() {
+        let build = Build::new(true, false)
+            .environment("staging")
+            .manifest(Some(STAGING.to_string()));
+        assert!(!records_sample(&build, std::path::Path::new("/nowhere")));
     }
 }

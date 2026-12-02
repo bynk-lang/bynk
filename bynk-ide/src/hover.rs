@@ -79,6 +79,9 @@ pub struct HoverAnalysis<'a> {
     /// second "context" and `NoCrossContextReason::SingleContext` would
     /// almost never fire).
     pub context_count: usize,
+    /// #4502: the round's recorded Analytics column mappings, by `<unit>.<Instance>`.
+    pub analytics:
+        &'a std::collections::BTreeMap<String, bynk_project::schema_registry::AnalyticsEntry>,
 }
 
 /// Everything the ladder reads.
@@ -101,6 +104,172 @@ pub struct HoverInput<'a> {
     pub files: Option<&'a HashMap<PathBuf, String>>,
 }
 
+/// What rung 1 describes an index key as. A unit (#4183) is described from every
+/// file that declares it, since its module doc may sit in a sibling of the file
+/// its definition is in, and says which file the definition is in; every other
+/// kind is the declaration in its defining file.
+fn describe_indexed(
+    a: &HoverAnalysis<'_>,
+    key: &bynk_check::index::SymbolKey,
+    def_path: &Path,
+    def_text: &str,
+) -> Option<String> {
+    if key.kind != SymbolKind::Unit {
+        // #4393: an actor's description depends on the rest of its unit's files (a shadowing
+        // `Sender`), so it sees every other file; the other kinds do not need them.
+        let others: Vec<&str> = if key.kind == SymbolKind::Actor {
+            a.snapshots
+                .iter()
+                .filter(|(p, _)| p.as_path() != def_path)
+                .map(|(_, t)| t.as_str())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        return crate::symbols::describe_key_with(key.kind, def_text, &key.name, &others);
+    }
+    let mut siblings: Vec<(&PathBuf, &String)> = a
+        .snapshots
+        .iter()
+        .filter(|(p, _)| p.as_path() != def_path)
+        .collect();
+    siblings.sort_by(|x, y| x.0.cmp(y.0));
+    let sources = std::iter::once(def_text).chain(siblings.into_iter().map(|(_, t)| t.as_str()));
+    let described = crate::symbols::describe_unit(sources, &key.name)?;
+    let file = def_path.to_string_lossy().replace('\\', "/");
+    // After the fenced `<kind> <name>` line, before the module doc.
+    Some(match described.find("\n```\n") {
+        Some(at) => {
+            let (head, rest) = described.split_at(at + 5);
+            format!("{head}\nDeclared in `{file}`.\n{rest}")
+        }
+        None => format!("{described}\nDeclared in `{file}`.\n"),
+    })
+}
+
+/// What a resolved key's hover gains after everything `describe_symbol` rendered. This changes only the
+/// *tail* of what rung 1 already returns `Some` for, never whether it answers.
+///
+/// - #855: a `Service` symbol (the declaration's own name, or a cross-context/test-service call site, which
+///   both record this kind, see `bynk-check/src/symbols.rs`) gets its wire contract.
+/// - #4453: a record `Field` of a type a plain-JSON route writes says which shape it takes there.
+fn with_kind_appendix(
+    content: String,
+    a: &HoverAnalysis<'_>,
+    key: &bynk_check::index::SymbolKey,
+    def_path: &Path,
+    def_text: &str,
+) -> String {
+    match key.kind {
+        SymbolKind::Service => match wire_contract_for_service_key(a, key, def_path, def_text) {
+            Some(model) => format!("{content}{}", wire_contract_appendix(&model)),
+            None => content,
+        },
+        SymbolKind::Field => {
+            let split = key.name.split_once('.');
+            let plain = split.and_then(|(ty, field)| {
+                crate::plain_shape::field_section(ty, field, a.boundary_info)
+            });
+            let column = split.and_then(|(ty, field)| {
+                crate::analytics_tooling::column_section(ty, field, a.analytics)
+            });
+            format!(
+                "{content}{}{}",
+                plain.unwrap_or_default(),
+                column.unwrap_or_default()
+            )
+        }
+        _ => content,
+    }
+}
+
+/// Rung 1a: a `given` entry's capability path (#2469), a dataset placeholder
+/// (#4451), or (#3959) a binding's parameter name, `given St|ore = Sessions`.
+fn fallback_section(a: &HoverAnalysis<'_>, input: &HoverInput<'_>) -> Option<String> {
+    capability_path_section(a)
+        .or_else(|| dataset_hover(input))
+        .or_else(|| binding_param_section(a))
+}
+
+/// The appendices of an indexed declaration's hover: its kind's (`with_kind_appendix`)
+/// and (#3959) a call's bindings.
+fn with_appendices(
+    content: String,
+    a: &HoverAnalysis<'_>,
+    key: &bynk_check::index::SymbolKey,
+    path: &std::path::Path,
+    text: &str,
+) -> String {
+    with_call_bindings(with_kind_appendix(content, a, key, path, text), a)
+}
+
+/// #3959: the hover for a binding's parameter name, `given St|ore = Sessions`.
+fn binding_param_section(a: &HoverAnalysis<'_>) -> Option<String> {
+    let text = a.snapshots.get(a.rel)?;
+    let (callee, b) = crate::binding_hover::binding_param_at(text, a.offset)?;
+    Some(crate::binding_hover::binding_param_hover(&callee, &b))
+}
+
+/// #3959: a call's bindings, appended to its function's description.
+fn with_call_bindings(content: String, a: &HoverAnalysis<'_>) -> String {
+    let bindings = a
+        .snapshots
+        .get(a.rel)
+        .and_then(|text| crate::binding_hover::call_bindings_at(text, a.offset));
+    match bindings {
+        Some(b) => format!(
+            "{content}\n\n{}",
+            crate::binding_hover::bindings_section(&b)
+        ),
+        None => content,
+    }
+}
+
+/// #4451: a `{dataset}` placeholder in an Analytics SQL literal names its table.
+fn dataset_hover(input: &HoverInput<'_>) -> Option<String> {
+    let (text, offset) = input.doc?;
+    crate::analytics_tooling::dataset_hover_at(text, offset)
+}
+
+/// `content` with [`used_name_note`] appended when there is one.
+fn with_used_name_note(
+    content: String,
+    a: &HoverAnalysis<'_>,
+    key: &bynk_check::index::SymbolKey,
+) -> String {
+    match used_name_note(a, key) {
+        Some(note) => format!("{content}\n\n{note}"),
+        None => content,
+    }
+}
+
+/// #4045: a name a `uses` clause renames or qualifies (`YStatus`, `Y.Status`) says
+/// which declaration it is and where from, since the spelling in the file is not
+/// the one the commons declares.
+fn used_name_note(a: &HoverAnalysis<'_>, key: &bynk_check::index::SymbolKey) -> Option<String> {
+    let (at, site) = a.index.symbol_at(a.rel, a.offset)?;
+    let written = a.snapshots.get(a.rel)?.get(site.span.range())?;
+    (at == key && written != key.name)
+        .then(|| format!("`{written}` is `{}` of `{}`", key.name, key.unit))
+}
+
+/// #4035: the name after `violates` in a refusal claim: the declaration that refuses, with its
+/// predicate. Read ahead of the locals rung, which would take it for a name in scope.
+fn violates_hover(a: &HoverAnalysis<'_>) -> Option<String> {
+    let text = a.snapshots.get(a.rel)?;
+    crate::violates::describe_at(text, a.offset, Some(a.snapshots))
+}
+
+/// A bare keyword's one-line doc, the string of a `@name("…")` / `@discriminator("…")`
+/// annotation (#3975), or a `Decimal` literal pattern (#3973), where the cursor is on no
+/// identifier.
+fn describe_keyword_or_wire_annotation(text: &str, offset: usize) -> Option<String> {
+    crate::symbols::describe_keyword_at(text, offset)
+        .map(str::to_string)
+        .or_else(|| crate::wire_names::describe_wire_annotation_at(text, offset))
+        .or_else(|| crate::decimal_patterns::describe_at(text, offset))
+}
+
 /// The hover Markdown for the cursor, or `None` when no rung resolves it.
 ///
 /// The rung order is the contract; see the module doc. Each rung is tried in
@@ -120,7 +289,7 @@ pub fn hover_content(input: &HoverInput<'_>) -> Option<String> {
         //    `Method`/`CapabilityOp` came to render the wrong declaration.
         if let Some((key, def)) = crate::index_queries::definition_at(a.index, a.rel, a.offset)
             && let Some(def_text) = a.snapshots.get(&def.path)
-            && let Some(content) = crate::symbols::describe_symbol(def_text, &key.name)
+            && let Some(content) = describe_indexed(a, key, &def.path, def_text)
         {
             // #848: rewrite any resolvable intra-doc link in the rendered
             // doc comment into a Markdown link, scoped to `key.unit` (the
@@ -140,41 +309,28 @@ pub fn hover_content(input: &HoverInput<'_>) -> Option<String> {
                 &key.unit,
                 Some(&ctx),
             );
-            // #855: a resolved `Service` symbol (the declaration's own name,
-            // or a cross-context/test-service call site — both record this
-            // kind, see `bynk-check/src/symbols.rs`) gets its wire
-            // contract appended after everything `describe_symbol` already
-            // rendered. This changes only the *tail* of what rung 1 already
-            // returns `Some` for — never whether it answers.
-            let content = if key.kind == SymbolKind::Service {
-                match wire_contract_for_service_key(a, key, &def.path, def_text) {
-                    Some(model) => format!("{content}{}", wire_contract_appendix(&model)),
-                    None => content,
-                }
-            } else {
-                content
-            };
-            return Some(with_capability_path(content, a));
+            let content = with_appendices(content, a, key, &def.path, def_text);
+            return Some(with_capability_path(
+                with_used_name_note(content, a, key),
+                a,
+            ));
         }
         // 1a. #2469: a `given` entry whose capability rung 1 could not describe
         //    still explains why the declaration needs it.
-        if let Some(section) = capability_path_section(a) {
+        if let Some(section) = fallback_section(a, input) {
             return Some(section);
         }
         // 2. #611 (gap C): a `store` field's operation (`items.put(…)`), and (#4036) the
         //    terminal of a `Map`/`Log` pipeline. A structural match on the enclosing agent's
         //    declared field, so it outranks the locals rung below, which guesses by name in
         //    scope; a local shadowing the field makes this an ordinary value method.
-        if let Some(content) = store_op_hover(a) {
+        if let Some(content) = store_op_hover(a).or_else(|| violates_hover(a)) {
             return Some(content);
         }
-        // 2b. #2839: the `?` of an `Option` — `None` answers `404 NotFound`. Ahead of the locals rung, which
-        //     would otherwise describe the operand the `?` abuts.
-        if let Some(text) = a.snapshots.get(a.rel)
-            && let Some(entries) = a.expr_types.get(a.rel)
-            && let Some(content) =
-                crate::symbols::describe_question_at(text, a.offset, entries, tys)
-        {
+        // 2b. #2839: the `?` of an `Option`; #4363: an interpolation hole's delimiters.
+        //     Ahead of the locals rung, which would otherwise describe the operand the
+        //     `?` abuts.
+        if let Some(content) = operator_hover(a, tys) {
             return Some(content);
         }
         // 3. v0.122 (slice 1): a local / parameter → its inferred type, and
@@ -259,7 +415,7 @@ pub fn hover_content(input: &HoverInput<'_>) -> Option<String> {
         // falls here — its one-line `keywords` registry doc, the same text
         // completion shows. Richer per-declaration hover is `describe_symbol`'s
         // job, not this fallback's.
-        return crate::symbols::describe_keyword_at(text, offset).map(str::to_string);
+        return describe_keyword_or_wire_annotation(text, offset);
     };
     // 5. #1885: a unit name — the file's own header name, or a `uses` /
     //    `consumes` / suite target path — shows the unit's module doc. Guarded
@@ -318,8 +474,12 @@ pub fn hover_content(input: &HoverInput<'_>) -> Option<String> {
     if let Some(content) = crate::symbols::describe_private_at(text, span.start) {
         return Some(content);
     }
-    // 5a''. #2841: the contextual `fixture` of a suite `fixture` declaration.
-    if let Some(content) = crate::symbols::describe_fixture_at(text, span.start) {
+    // 5a'''. #3984: the `tests` of a `commons x.y for tests` header.
+    if let Some(content) = crate::symbols::describe_test_only_at(text, span.start) {
+        return Some(content);
+    }
+    // 5a''. #2841, #3927: the contextual `fixture` of a suite fixture, or `template`.
+    if let Some(content) = crate::symbols::describe_template_or_fixture_at(text, span.start) {
         return Some(content);
     }
     // 5b. #2136: a `schedule` / `message` address in a `system`-tier case,
@@ -418,9 +578,19 @@ pub fn hover_content(input: &HoverInput<'_>) -> Option<String> {
         .or_else(|| crate::symbols::describe_firstparty_symbol(&name))
         // #2620: the ambient `unreachable`/`todo`, last, so a declaration of the
         // same name (which shadows the built-in) is answered by a rung above.
-        .or_else(|| describe_fault_builtin(&name, &text[span.end..]))
+        .or_else(|| describe_ambient_builtin(&name, &text[span.end..]))
         // #2867: the `IsoDate` refinement predicate, in a `where` clause.
         .or_else(|| describe_iso_date_predicate(&name, &text[..span.start]))
+}
+
+/// #2839, #4363: the hover of a `?` on an `Option`, or of an interpolation hole's
+/// own delimiters. Both read the buffer text and the expression types.
+fn operator_hover(a: &HoverAnalysis<'_>, tys: &bynk_check::checker::Types) -> Option<String> {
+    let text = a.snapshots.get(a.rel)?;
+    // #3982: a suite file may have no retained expression types; a `?` in a case needs none.
+    let entries = a.expr_types.get(a.rel).map_or(&[][..], |e| e.as_slice());
+    crate::symbols::describe_question_at(text, a.offset, entries, tys)
+        .or_else(|| crate::symbols::describe_interpolation_hole_at(text, a.offset, entries, tys))
 }
 
 /// A `store` field's operation hover (#611) and, on the terminal of a `Map`/`Log` pipeline
@@ -525,6 +695,10 @@ fn typed_read_columns(
     files: Option<&HashMap<PathBuf, String>>,
 ) -> String {
     use bynk_syntax::ast::{CommonsItem, SourceUnit, TypeBody};
+    // #4099: `Ai.generateValue[T]` sends `T`'s JSON Schema, which the compiler derives.
+    if callee == "Ai.generateValue" {
+        return generate_value_schema(after, text, files);
+    }
     if !(callee.ends_with(".select") || callee.ends_with(".firstAs")) {
         return String::new();
     }
@@ -563,6 +737,109 @@ fn typed_read_columns(
     cols.map_or_else(String::new, |c| {
         format!("\n\nThe compiler writes `SELECT {c}` ahead of the literal.")
     })
+}
+
+/// The ambient built-ins with no declaration of their own, last, so a
+/// declaration of the same name (which shadows the built-in) is answered by a
+/// rung above: the fault built-ins (#2620) and the `HttpResult` type (#4536).
+fn describe_ambient_builtin(name: &str, after: &str) -> Option<String> {
+    describe_fault_builtin(name, after).or_else(|| describe_http_result(name))
+}
+
+/// #4536: hover for the built-in `HttpResult` type, which says it is
+/// extensible ([`bynk_syntax::ast::HTTP_RESULT_EXTENSIBLE`]) in the words the
+/// extensible first-party enums use.
+fn describe_http_result(name: &str) -> Option<String> {
+    (name == "HttpResult").then(|| {
+        let mut out = "```bynk\nHttpResult[T]\n```\n\nA handler's HTTP answer: a status from the \
+                       RFC 9110 vocabulary, with `T` the success body."
+            .to_string();
+        if bynk_syntax::ast::HTTP_RESULT_EXTENSIBLE {
+            out.push_str(
+                "\n\n**Extensible**: it may gain variants in a minor release, so a `match` on it needs a wildcard arm.",
+            );
+        }
+        out
+    })
+}
+
+/// #4099: the section a hover on `Ai.generateValue[T]` adds: the JSON Schema of `T` the call sends
+/// the model, derived as the compiler derives it, or why `T` has none. `after` is the text after
+/// the callee, which starts at the type argument. Read from the declarations in the project, so it
+/// answers while the buffer does not check; a type argument that is not a bare name says nothing.
+fn generate_value_schema(
+    after: &str,
+    text: &str,
+    files: Option<&HashMap<PathBuf, String>>,
+) -> String {
+    use bynk_syntax::ast::{Ident, TypeRef};
+    let Some(name) = after
+        .strip_prefix('[')
+        .and_then(|r| r.split(']').next())
+        .map(str::trim)
+        .filter(|r| !r.is_empty() && r.chars().all(|c| c.is_alphanumeric() || c == '_'))
+    else {
+        return String::new();
+    };
+    let mut types: HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>> = HashMap::new();
+    // The unit's own declarations first (the compiler reads the calling unit's type table), then
+    // the project's for a name it does not declare.
+    for scope in [None, files] {
+        collect_type_decls(text, scope, &mut types);
+    }
+    if !types.contains_key(name) {
+        return String::new();
+    }
+    let t = TypeRef::Named(Ident {
+        name: name.to_string(),
+        span: bynk_syntax::span::Span::default(),
+    });
+    match bynk_check::ai_schema::request_schema(&t, name, &types) {
+        Ok(request) => {
+            let pretty = serde_json::from_str::<serde_json::Value>(&request.schema)
+                .and_then(|v| serde_json::to_string_pretty(&v))
+                .unwrap_or(request.schema);
+            let wrapped = if request.wrapped {
+                format!(
+                    " (`{name}` is not a record, so it is asked for as the one field of an object, `value`, and unwrapped)"
+                )
+            } else {
+                String::new()
+            };
+            format!(
+                "\n\n**Sent to the model** as a JSON Schema (`response_format`){wrapped}; the reply is decoded as `{name}`:\n\n```json\n{pretty}\n```"
+            )
+        }
+        Err(why) => format!(
+            "\n\n`{name}` has no JSON Schema, so the call is refused (`bynk.types.ai_value_shape`): `{}`: {}.",
+            why.path, why.reason
+        ),
+    }
+}
+
+/// The type declarations of the units `text` (and `files`, when given) parse to, by name; a name
+/// already in `types` keeps its first declaration.
+fn collect_type_decls(
+    text: &str,
+    files: Option<&HashMap<PathBuf, String>>,
+    types: &mut HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
+) {
+    use bynk_syntax::ast::{CommonsItem, SourceUnit};
+    crate::completion::for_each_unit(text, files, |unit| {
+        let items = match unit {
+            SourceUnit::Commons(c) => &c.items,
+            SourceUnit::Context(c) => &c.items,
+            SourceUnit::Adapter(a) => &a.items,
+            _ => return,
+        };
+        for item in items {
+            if let CommonsItem::Type(t) = item {
+                types
+                    .entry(t.name.name.clone())
+                    .or_insert_with(|| std::sync::Arc::new(t.clone()));
+            }
+        }
+    });
 }
 
 /// #2620: hover for a call to the ambient `unreachable(…)` / `todo(…)`: the
@@ -1073,6 +1350,101 @@ mod tests {
         })
     }
 
+    /// #4100: hovering `Ai.generateStream` shows its signature, as any declared operation.
+    #[test]
+    fn generate_stream_hovers_with_its_signature() {
+        let src = "context demo.m\n\nconsumes bynk.cloudflare { Ai, GenerateRequest }\n\nservice s {\n  on call() -> Effect[()] by Caller given Ai {\n    let a <- Ai.generateStream(\"m\", GenerateRequest { messages: [] })\n    ()\n  }\n}\n";
+        let h = hover_at(src, "generateStream", 0).expect("hovers");
+        assert!(
+            h.contains("generateStream(model: String, request: GenerateRequest)")
+                && h.contains("Stream[String]"),
+            "{h}"
+        );
+    }
+
+    /// #4536: the built-in `HttpResult` hovers as extensible, as `FetchError` does.
+    #[test]
+    fn the_built_in_http_result_hovers_as_extensible() {
+        let src = "context demo.m\n\nservice s from http {\n  on GET(\"/x\") () -> Effect[HttpResult[String]] by v: Visitor { Ok(\"x\") }\n}\n";
+        let h = hover_at(src, "HttpResult", 0).expect("HttpResult hovers");
+        assert!(h.contains("**Extensible**"), "{h}");
+        assert!(h.contains("wildcard"), "{h}");
+    }
+
+    const GENERATE_VALUE: &str = "context demo.m\n\nconsumes bynk.cloudflare { Ai, GenerateRequest }\n\ntype Severity = enum { Low, High }\ntype Triage = { severity: Severity, summary: String where MaxLength(200) }\ntype Tree = { children: List[Tree] }\n\nservice s {\n  on call() -> Effect[()] by Caller given Ai {\n    let a <- Ai.generateValue[Triage](\"m\", GenerateRequest { messages: [] })\n    let b <- Ai.generateValue[Tree](\"m\", GenerateRequest { messages: [] })\n    ()\n  }\n}\n";
+
+    /// #4099: hovering `Ai.generateValue[T]` shows the signature and the JSON Schema it sends.
+    #[test]
+    fn generate_value_hovers_with_the_schema_it_sends() {
+        let h = hover_at(GENERATE_VALUE, "generateValue", 0).expect("hovers");
+        assert!(
+            h.contains("generateValue[T](model: String, request: GenerateRequest)"),
+            "{h}"
+        );
+        assert!(h.contains("**Sent to the model**"), "{h}");
+        assert!(h.contains("\"maxLength\": 200"), "{h}");
+        assert!(h.contains("\"enum\": ["), "{h}");
+    }
+
+    /// #4099: a type that is not a record is shown as the object it is asked for in.
+    #[test]
+    fn generate_value_of_an_enum_shows_the_object_it_is_wrapped_in() {
+        let src = GENERATE_VALUE.replace("generateValue[Triage]", "generateValue[Severity]");
+        let h = hover_at(&src, "generateValue", 0).expect("hovers");
+        assert!(
+            h.contains("is not a record") && h.contains("\"value\""),
+            "{h}"
+        );
+    }
+
+    /// #4099: the calling unit's own declaration of a name is the one shown, not another unit's.
+    #[test]
+    fn generate_value_reads_the_calling_units_types_first() {
+        let other = "context other.m\n\ntype Triage = { elsewhere: Int }\n";
+        let files: HashMap<PathBuf, String> =
+            HashMap::from([(PathBuf::from("a_other.bynk"), other.to_string())]);
+        let offset = GENERATE_VALUE.find("generateValue").unwrap();
+        let h = hover_content(&HoverInput {
+            analysis: None,
+            doc: Some((GENERATE_VALUE, offset)),
+            path: None,
+            files: Some(&files),
+        })
+        .expect("hovers");
+        assert!(h.contains("severity") && !h.contains("elsewhere"), "{h}");
+    }
+
+    /// #4099: a type with no schema says so, naming the field, instead of showing one.
+    #[test]
+    fn generate_value_of_a_recursive_type_says_it_has_no_schema() {
+        let h = hover_at(GENERATE_VALUE, "generateValue", 1).expect("hovers");
+        assert!(
+            h.contains("has no JSON Schema") && h.contains("Tree.children[]"),
+            "{h}"
+        );
+        assert!(h.contains("bynk.types.ai_value_shape"), "{h}");
+    }
+
+    /// #4101: hovering `Docs.queryValue` shows its signature, the per-match result type included.
+    #[test]
+    fn a_typed_vectorize_read_hovers_with_its_signature() {
+        let src = "context demo.m\n\nconsumes bynk.cloudflare { Vectorize, QueryOptions }\n\ncapability Docs = Vectorize @dimensions(32) @metric(\"cosine\")\n\ntype Meta = { category: String }\n\nservice s {\n  on call() -> Effect[()] by Caller given Docs {\n    let a <- Docs.queryValue[Meta]([], QueryOptions {})\n    ()\n  }\n}\n";
+        let h = hover_at(src, "queryValue", 0).expect("hovers");
+        assert!(
+            h.contains("queryValue[M](vector: List[Float], options: QueryOptions)"),
+            "{h}"
+        );
+        assert!(h.contains("VectorMatchOf[M]"), "{h}");
+    }
+
+    /// #3889: the constant named in `from email(Support)` hovers with the address it denotes.
+    #[test]
+    fn an_email_address_constant_hovers_with_its_address() {
+        let src = "context shop.support\n\nconst Support: String = \"support@shop.example\"\n\nservice support from email(Support) {\n  on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {\n    Accept\n  }\n}\n";
+        let h = hover_at(src, "Support", 1).expect("the address constant hovers");
+        assert!(h.contains("support@shop.example"), "{h}");
+    }
+
     /// #2868: a function that declares `given` hovers with it, at the
     /// declaration and at a call.
     #[test]
@@ -1086,6 +1458,25 @@ mod tests {
                 "{h}"
             );
         }
+    }
+
+    /// #3983: a suite helper that declares `given` hovers with it, at the declaration and at the
+    /// call in a case.
+    #[test]
+    fn a_suite_helper_hovers_with_its_given() {
+        let src = "suite demo.m {\n  fn warm() -> Effect[Int] given Meter {\n    Meter.read()\n  }\n\n  case \"c\" {\n    let n <- warm()\n    expect n == 1\n  }\n}\n";
+        for nth in [0, 1] {
+            let h = hover_at(src, "warm", nth).expect("`warm` hovers");
+            assert!(h.contains("warm() -> Effect[Int] given Meter"), "{h}");
+        }
+    }
+
+    /// #3984: the `tests` of a test-only commons' header hovers with what the marker means.
+    #[test]
+    fn a_test_only_commons_marker_hovers() {
+        let src = "commons shop.kit for tests\n\nconst Start: Int = 1\n";
+        let h = hover_at(src, "tests", 0).expect("`tests` hovers");
+        assert!(h.contains("test-only commons"), "{h}");
     }
 
     /// #2620: the ambient fault built-ins hover with their signature and doc; a

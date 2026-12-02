@@ -66,7 +66,7 @@ pub(super) fn finish_build(
     import_ext: ImportExt,
     display_root: &Path,
     compatibility_flags: &[String],
-    workers_dev: Option<bool>,
+    workers: emitter::workers_emit::WorkersSettings,
     // #3477: the directory the build is written to, when known.
     out_dir: Option<&Path>,
     // #2554: the pre-read `bynk.contracts.lock`; `None` is a project without
@@ -129,6 +129,7 @@ pub(super) fn finish_build(
             inspect_agents,
             schema_registry,
             asset_bytes,
+            inline_code,
             agent_versions,
             d1_migrations,
             layout,
@@ -172,9 +173,10 @@ pub(super) fn finish_build(
                 target,
                 import_ext,
                 &flags,
-                workers_dev,
+                workers,
                 &container_root,
                 asset_bytes.as_ref(),
+                &inline_code,
                 &agent_versions,
                 &contracts_lock,
                 &d1_migrations,
@@ -332,13 +334,14 @@ pub(super) fn build_output(
     import_ext: ImportExt,
     // #1890: the merged `wrangler.toml` flag list (`finish_build` merges it).
     compatibility_flags: &[String],
-    workers_dev: Option<bool>,
+    workers_settings: emitter::workers_emit::WorkersSettings,
     // #3477: the path back to the project root from a Worker's output
     // directory, for a container's build paths.
     container_root: &str,
     // #1883, slice 1b: the declared asset files' bytes; each Worker ships
     // the files its `uses` closure declares.
     asset_files: Option<&BTreeMap<String, Vec<u8>>>,
+    inline_code: &HashMap<String, bynk_check::html_template::InlineCode>,
     // State-migrations S4 (#2259): each agent class's lock version, keyed
     // `<unit>.<Agent>`, for its Worker's `/_bynk/migrate/` route.
     agent_versions: &HashMap<String, bynk_check::schema_registry::AgentVersions>,
@@ -357,9 +360,7 @@ pub(super) fn build_output(
     // #2554: the lock's warnings, returned on `ProjectOutput::warnings` for
     // `finish_build` to merge with the checker's.
     let mut lock_warnings: Vec<AttributedError> = Vec::new();
-    // #1883, slice 1b: each declared asset's served path, and the files the
-    // Workers below stage into their assets directories (empty for a Bundle
-    // build: only a Worker serves files).
+    // #1883: each declared asset's served path (empty for a Bundle build).
     let asset_served = asset_files
         .map(|files| bynk_check::assets::declared_served_paths(&parsed, files))
         .unwrap_or_default();
@@ -479,6 +480,7 @@ pub(super) fn build_output(
                 kinds: &kinds,
                 layout,
                 parsed: &parsed,
+                inline_code,
                 trace_requests,
                 unit_callees: &unit_callees,
                 unit_consumed_context_types,
@@ -487,7 +489,7 @@ pub(super) fn build_output(
                 unit_flattened: &unit_flattened,
                 unit_tables: &unit_tables,
                 unit_uses: &unit_uses,
-                workers_dev,
+                workers: workers_settings,
             };
             emit.emit_all(&mut compiled, &mut lock_warnings, &mut staged_assets);
         }

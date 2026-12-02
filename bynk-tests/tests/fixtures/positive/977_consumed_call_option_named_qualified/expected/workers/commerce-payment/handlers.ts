@@ -59,6 +59,16 @@ export function __serialise_Region(value: Region): __JsonValue {
 }
 
 export function __deserialise_Region(json: __JsonValue, path: string = "$"): Result<Region, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Domestic":
+        return Ok({ tag: "Domestic" } as Region);
+      case "International":
+        return Ok({ tag: "International" } as Region);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -70,7 +80,7 @@ export function __deserialise_Region(json: __JsonValue, path: string = "$"): Res
     case "International":
       return Ok({ tag: "International" } as Region);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -95,12 +105,12 @@ export function __deserialise_Result_Receipt_Int(json: __JsonValue, path: string
       return Err({ kind: "StructuralMismatch", path: `${path}.error`, expected: "number", actual: typeof obj["error"] });
     }
     if (!globalThis.Number.isSafeInteger(obj["error"])) {
-      return Err({ kind: "StructuralMismatch", path: `${path}.error`, expected: "safe integer", actual: String(obj["error"]) });
+      return Err({ kind: "StructuralMismatch", path: `${path}.error`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["error"]) ? "integer outside the safe range" : "non-integer number" });
     }
     const __e = obj["error"];
     return Ok(Err(__e) as Result<Receipt, number>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }
 
 export function __serialise_Option_Region(value: Option<Region>): __JsonValue {

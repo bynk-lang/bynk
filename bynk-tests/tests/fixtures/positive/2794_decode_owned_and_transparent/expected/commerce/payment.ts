@@ -4,7 +4,7 @@
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
 import { __bynkRegExp } from "../__bynk_runtime/text.js";
 import type { ValidationError, DecodeError } from "../__bynk_runtime/errors.js";
-import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js";
+import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../__bynk_runtime/boundary.js";
 
 import { Money as __CommonsMoney } from "./money.js";
 
@@ -13,11 +13,14 @@ export type Money = __CommonsMoney & { readonly __ctxBrand?: "commerce.payment" 
 export type Token = string & { readonly __brand: "commerce.payment.Token" };
 
 export const Token = {
-  of(value: string): Result<Token, ValidationError> {
+  __bynkCheck(value: string): Result<Token, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "T-[0-9]+" + ")$", "u").test(value))) {
-      return Err({ field: "Token", message: "must match /T-[0-9]+/", value });
+      return Err({ field: "Token", message: "must match /T-[0-9]+/", rule: { tag: "Matches", pattern: "T-[0-9]+" }, value });
     }
     return Ok(value as Token);
+  },
+  of(value: string): Result<Token, ValidationError> {
+    return Token.__bynkCheck(value);
   },
   unsafe(value: string): Token {
     return value as Token;
@@ -30,12 +33,12 @@ export function parse(raw: string): Result<Token, DecodeError> {
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
     } catch (__e) {
-      return Err({ kind: "Malformed", path: "$", message: String(__e) });
+      return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
     }
     const __r = __deserialise_Token(__j, "$");
     if (__r.tag === "Ok") return Ok(__r.value as Token);
     const __be = __r.error;
-    return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+    return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
   })(raw);
 }
 
@@ -64,9 +67,7 @@ export function __deserialise_Token(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Token as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Token as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Token) as Result<unknown, ValidationError>);
+  const validated = (Token as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

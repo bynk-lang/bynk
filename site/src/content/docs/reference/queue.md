@@ -10,15 +10,22 @@ bound on the service header (`from queue("name")`), and each handler is an
 
 ```bynk,ignore
 service <Name> from queue("<name>") {
-  on message(message: T) -> Effect[QueueResult] {
+  on message(message: T) -> Effect[QueueResult] by Producer {
     …
   }
 }
 ```
 
+- **Actor:** the `by` clause says who may send to this queue, and is required
+  (`bynk.actor.missing_by_on_queue`). `by Producer` admits any producer on the Cloudflare
+  account, which is what a consumer did before the clause was required; a header default,
+  `service fulfil from queue("orders") by Producer`, covers every handler without its own.
+  `bynk check --fix=bynk.actor.missing_by_on_queue` adds it.
 - **Name:** the queue this consumer binds to, on the `from queue("…")` header.
   It must be a name Cloudflare accepts: 1 to 63 lowercase letters, digits or `-`,
   starting and ending with a letter or digit (`bynk.queue.invalid_name`).
+  It must not start with `bynk-ev-` or `bynk-dl-` (`bynk.queue.reserved_name`; see
+  [Reserved names](#reserved-names)).
 - **Parameters:** the message (conventionally named `message`), of any
   wire-deserialisable type, and optionally one `QueueDelivery` (see
   [Delivery metadata](#delivery-metadata)), in either order. Anything else is
@@ -98,7 +105,7 @@ service outbox from queue("outbound-email") {
 		concurrency: 4,
 	}
 
-	on message(job: EmailJob) -> Effect[QueueResult] {
+	on message(job: EmailJob) -> Effect[QueueResult] by Producer {
 		Ack
 	}
 }
@@ -120,7 +127,9 @@ A literal, or a constant of the key's type, is accepted ([constants](/reference/
 A value outside its range, an unknown key or a repeated key is
 `bynk.queue.delivery_bad_option`, and a second `delivery` section is
 `bynk.parse.duplicate_delivery`. The section is only valid on a `from queue`
-service (`bynk.queue.delivery_not_queue`).
+service (`bynk.queue.delivery_not_queue`), or on a `from Events` subscriber, which
+takes the same section without `deadLetter` (`bynk.event.delivery_dead_letter`): see
+[Delivery settings](/book/concepts/events/understand-events/#delivery-settings).
 
 ### Dead-letter queue
 
@@ -138,13 +147,36 @@ The dead-letter queue is an ordinary queue:
   `bynk.deploy.lock` only when Bynk created it, as for a queue the context only
   sends to;
 - a Bynk consumer may read it (`from queue("outbound-email-dlq")`), and that
-  consumer's message type must be the source consumer's
-  (`bynk.queue.dead_letter_type_mismatch`), since the dead letter is the same body.
+  consumer must accept the source consumer's message type
+  (`bynk.queue.dead_letter_type_mismatch`), since the dead letter is the same body. The
+  comparison is the one a producer's send gets: a type with the same fields under another
+  name is the same type, and a consumer of a weaker refinement accepts a stronger one.
 
 The environment-qualified name of any queue, consumer, producer or dead-letter,
 must still fit Cloudflare's 63 characters. Only the deploy knows the environment,
 so a name that overflows once `-<environment>` is added is refused by the deploy
 plan, before anything is created.
+
+## Reserved names
+
+Bynk is moving event delivery onto queues it creates and names itself
+([#3898](https://github.com/bynk-lang/bynk/issues/3898)). Each `from Events` service
+gets an event queue, `bynk-ev-<slug>-<hash>`, and a dead-letter queue,
+`bynk-dl-<slug>-<hash>`. So a queue the program names may not start with either
+prefix, wherever it is named, and the compiler refuses it with
+`bynk.queue.reserved_name`:
+
+- a `Queue @name("…")` instance;
+- a `from queue("…")` consumer;
+- a `delivery { deadLetter: "…" }`.
+
+```bynk,fragment
+capability Audit = Queue @name("bynk-ev-audit")   // ✗ bynk.queue.reserved_name
+capability Audit = Queue @name("audit-events")    // ✓
+```
+
+Only these two prefixes are reserved. Any other name that starts with `bynk-`, such
+as `bynk-orders`, is accepted.
 
 ## Delivery metadata
 
@@ -154,7 +186,7 @@ its type, so it may come before or after the message:
 
 ```bynk,fragment
 service outbox from queue("outbound-email") {
-	on message(job: EmailJob, delivery: QueueDelivery) -> Effect[QueueResult] {
+	on message(job: EmailJob, delivery: QueueDelivery) -> Effect[QueueResult] by Producer {
 		if delivery.attempts > 3 {
 			Ack
 		} else {
@@ -177,6 +209,92 @@ Bynk does not expose it until that has been shown on a deployed queue.
 
 A message whose own type is `QueueDelivery`, or a second `QueueDelivery`, is
 `bynk.queue.bad_params`.
+
+## Who may send
+
+`by Producer` admits any producer on the Cloudflare account, because a queue message carries no
+proof of who sent it. A `Foreign` actor narrows that to one named producer that is not Bynk,
+which signs each message under a secret it shares with the consumer:
+
+```bynk,ignore
+actor Legacy { auth = Foreign(secret = "LEGACY_QUEUE_KEY") }
+
+service fulfil from queue("orders") {
+  on message(order: Order) -> Effect[QueueResult] by Legacy {
+    …
+  }
+}
+```
+
+The consumer admits only messages in the [signed-message format](/reference/wire-format/#signed-queue-messages)
+whose sender is one of the `Foreign` actors it names and whose signature verifies under that actor's
+secret. A message that is unsigned, wrongly signed, from another sender or already delivered is
+acknowledged and reported as a fault, never passed to the handler and never retried or dead-lettered, so
+the dead-letter consumer never receives an injected message. The consumer remembers each message id for
+15 days to recognise a replay, which needs the Worker's `D1_IDEMPOTENCY` database (the compiler declares
+it, as for `Idempotency`). A secret that is missing from the Worker's environment admits nothing.
+
+`bynk deploy` mints the secret, sets it on the consumer's Worker and prints it once for the producer's
+operator. Several `Foreign` actors may stand in one sum, `by who: Legacy | Partner`, and the body
+`match`es on which one signed the message. A lone `Foreign` actor takes no binder, and a `Foreign` actor
+beside the unsigned `Producer` is `bynk.actor.queue_actor_not_enforced`. Signing is
+covered by the format's integrity guarantee, not confidentiality: anyone with access to the account
+can still read a queued body.
+
+A Bynk producer is admitted by what it is, as a Bynk caller is on a `call` handler: a refinement of
+`Producer` names the contexts that may send, with the same `IsContext(…)` vocabulary as a refinement of
+`Caller`.
+
+```bynk,ignore
+actor FromOrders = Producer where IsContext(shop.orders)
+
+service fulfil from queue("order-events") {
+  on message(order: Order) -> Effect[QueueResult] by FromOrders {
+    …
+  }
+}
+```
+
+The producer writes nothing. A `Queue` instance whose queue has such a consumer in the project signs
+everything it sends from a context the refinement admits, under the key of its edge to the consumer's
+context, the key `bynk deploy` sets between two contexts for a call (`bynk dev` passes a local one), and
+the consumer verifies it under the matching key for the sending context's name. A message from a context
+the refinement does not admit, from another sender or from none is refused as above. A refinement may
+stand in a sum beside `Foreign` actors, `by who: FromOrders | Legacy`, and the body's `match` reads the
+context that sent the message as the member's identity, `FromOrders(sender) => …`, which is the signer
+and never anything in the body. A lone refinement takes no binder, and a refinement beside the unsigned
+`Producer` is `bynk.actor.queue_actor_not_enforced`. A dead-letter queue's consumer must name the same
+actors as its source (`bynk.queue.dead_letter_signing_mismatch`).
+
+**A refinement names contexts that send.** A context produces to a queue through a
+`Queue @name("…")` instance it declares, and that instance is what signs its messages. A context the
+refinement admits that declares no instance of the queue never signs a message for it, so the name is
+dead configuration (or stands for a context that does send, spelt differently), and the intended
+producer's messages would be refused only at run time. Each such name is
+`bynk.queue.producer_never_sends`, written at the name inside `IsContext(…)`:
+
+```bynk,ignore
+actor FromOrders = Producer where IsContext(shop.orders)   // ✗ if shop.orders has no Queue @name("order-events")
+```
+
+A refinement whose predicate names no such context but still admits no context that produces is
+reported once, at the predicate. A name under `!` is not a context the refinement promises to hear
+from, so it is not asked to produce. A dead-letter queue's consumer is checked against the producers
+of the queues that dead-letter into it, because a dead letter keeps the signed envelope its source
+received. A name that is no context of the project is `bynk.actor.unknown_context`.
+
+A `system` case sends as a foreign producer with `by`, signing the message as the producer would (as a
+Bynk context it names, `by FromOrders("shop.orders")`), and sending the same message twice replays it:
+
+```bynk,ignore
+suite shop as system {
+  case "a replay is refused" {
+    let first <- fulfil.message(Order { id: "o1" }) by Legacy
+    let again <- fulfil.message(Order { id: "o1" }) by Legacy
+    expect again is Ack
+  }
+}
+```
 
 ## Messages that cannot be decoded
 
@@ -207,6 +325,10 @@ the consumer's `delivery { }`:
 At the `system` tier the address yields `Undecodable` for such a body
 ([testing](/reference/testing/#cron-queue-system)).
 
+Only a `system` case can see `Undecodable`: a handler, a helper, or a `unit` or `integration` case never
+receives a body that failed to decode. A pattern of it anywhere else is a dead arm and warns
+(`bynk.queue.undecodable_unreachable`); use `_` there.
+
 ## Producers and consumers agree
 
 A queue's name is a string both sides write, so the compiler is the only party that
@@ -222,7 +344,7 @@ let _ <- OrderEvents.sendValue(Refund { id: r.id })   // ✗ bynk.queue.message_
 
 // shop.fulfil
 service fulfil from queue("order-events") {
-  on message(order: Order) -> Effect[QueueResult] { … }
+  on message(order: Order) -> Effect[QueueResult] by Producer { … }
 }
 ```
 
@@ -245,6 +367,14 @@ service fulfil from queue("order-events") {
 
 Changing a consumer's message type while messages are already queued is not caught.
 
+## Traces
+
+A queue message does not carry the request's [trace](/book/guides/projects-build-and-deployment/follow-a-request-across-contexts/): a message is only a body, and carrying an id would change the message format. Each batch a consumer receives starts a trace of its own. A producer that wants to follow a message puts an id in the message.
+
+A send can be written in a function, a service or agent handler, or a provider operation. An
+agent's `transition` predicates and `migrate` steps are pure, so a `Queue` capability is not in
+scope there: naming it is `bynk.resolve.unknown_name`, with a note that it is a capability.
+
 ## Example
 
 ```bynk
@@ -256,7 +386,7 @@ type EmailJob = {
 }
 
 service outbox from queue("outbound-email") {
-	on message(message: EmailJob) -> Effect[QueueResult] {
+	on message(message: EmailJob) -> Effect[QueueResult] by Producer {
 		Ack
 	}
 }
@@ -268,6 +398,12 @@ service outbox from queue("outbound-email") {
 `--target workers` target (dispatching on `batch.queue`, deserialising each
 message, acking on `Ack` / retrying on `Retry`), and every queue becomes a
 `[[queues.consumers]]` binding in the generated `wrangler.toml`, carrying the
-[delivery policy](#delivery-policy)'s settings. See
+[delivery policy](#delivery-policy)'s settings. The entry takes a batch for
+the queue whose name in the Worker's environment is exactly `batch.queue`
+(`<queue>` in `default`, `<queue>-<env>` under `--env <env>`, which `bynk
+deploy` tells the Worker), never by a prefix, so `jobs` and `jobs-high` stay
+apart. A batch no consumer of the Worker takes is retried and reported as a
+fault, never acknowledged: after its retries it goes to the queue's dead-letter
+queue if the queue has one, and is deleted otherwise. See
 [emission](/reference/tooling/emission/) and
 [Target Cloudflare Workers](/book/guides/projects-build-and-deployment/cloudflare-workers/).

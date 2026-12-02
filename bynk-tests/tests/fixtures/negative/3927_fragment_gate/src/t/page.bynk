@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 3): An `html"…"` fragment needs the experimental gate
+commons t.page
+
+uses bynk.html
+
+fn show() -> Html {
+	html"<p>x</p>"
+}

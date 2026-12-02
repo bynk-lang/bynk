@@ -1,0 +1,20 @@
+// #4637: `Stream.of([])` takes its element type from the expected type, as `takes([])` does
+// with a `List[Bytes]` parameter. The empty body is the D20 `Forwarded.of(308, [...], Stream.of([]))`
+// form: a redirect the upstream answers with no body.
+suite demo {
+  consumes bynk { Forwarded, PassThrough }
+
+  case "an empty Stream.of([]) is an argument of a Stream[Bytes] parameter" {
+    expect viaArgument() == 1
+  }
+
+  case "D20: a redirect with an empty body forwards" {
+    stub Pages.exchange(_) returns Ok(Forwarded.of(308, ["location: /posts/x/"], Stream.of([])))
+    let r <- proxy.GET("/blog/*path", "/posts/x") by Visitor
+    let passed = match r {
+      Forward(f) => f.status() == 308 && f.header("location") == Some("/posts/x/")
+      Respond(_) => false
+    }
+    expect passed
+  }
+}

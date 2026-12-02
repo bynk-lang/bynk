@@ -116,6 +116,7 @@ fn golden_document_normal() {
         transport: None,
         snapshots: None,
         eval: None,
+        expectations: Vec::new(),
     };
     bless_or_assert("test-json-normal.json", &run.render());
 }
@@ -627,6 +628,7 @@ fn golden_document_failed_property() {
         transport: None,
         snapshots: None,
         eval: None,
+        expectations: Vec::new(),
     };
     bless_or_assert("test-json-failed-property.json", &run.render());
 }
@@ -681,6 +683,7 @@ fn golden_document_refusals() {
         transport: None,
         snapshots: None,
         eval: None,
+        expectations: Vec::new(),
     };
     bless_or_assert("test-json-refusals.json", &run.render());
 }

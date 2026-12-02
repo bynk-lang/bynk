@@ -42,6 +42,16 @@ export function __serialise_Mode(value: shop_catalogue.Mode): __JsonValue {
 }
 
 export function __deserialise_Mode(json: __JsonValue, path: string = "$"): Result<shop_catalogue.Mode, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Fast":
+        return Ok({ tag: "Fast" } as shop_catalogue.Mode);
+      case "Slow":
+        return Ok({ tag: "Slow" } as shop_catalogue.Mode);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -53,7 +63,7 @@ export function __deserialise_Mode(json: __JsonValue, path: string = "$"): Resul
     case "Slow":
       return Ok({ tag: "Slow" } as shop_catalogue.Mode);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -66,10 +76,10 @@ export function __deserialise_OrderNo(json: __JsonValue, path: string = "$"): Re
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
   if (!globalThis.Number.isSafeInteger(json)) {
-    return Err({ kind: "RefinementViolation", path, violation: { field: "OrderNo", message: "must be a safe integer", value: json } });
+    return Err({ kind: "RefinementViolation", path, violation: { field: "OrderNo", message: "must be a safe integer", rule: { tag: "WellFormed" }, value: json } });
   }
   if (!(json > 0)) {
-    return Err({ kind: "RefinementViolation", path, violation: { field: "OrderNo", message: "must be positive", value: json } });
+    return Err({ kind: "RefinementViolation", path, violation: { field: "OrderNo", message: "must be positive", rule: { tag: "Positive" }, value: json } });
   }
   return Ok(json as unknown as shop_catalogue.OrderNo);
 }

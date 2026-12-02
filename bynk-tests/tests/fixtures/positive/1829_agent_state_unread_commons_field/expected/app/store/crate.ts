@@ -7,14 +7,17 @@ import type { ValidationError } from "../../__bynk_runtime/errors.js";
 export type Size = number & { readonly __brand: "app.store.Size" };
 
 export const Size = {
-  of(value: number): Result<Size, ValidationError> {
+  __bynkCheck(value: number): Result<Size, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Size", message: "must be a safe integer", value });
+      return Err({ field: "Size", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 0)) {
-      return Err({ field: "Size", message: "must be non-negative", value });
+      return Err({ field: "Size", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Size);
+  },
+  of(value: number): Result<Size, ValidationError> {
+    return Size.__bynkCheck(value);
   },
 };
 

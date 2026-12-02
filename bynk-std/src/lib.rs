@@ -85,6 +85,7 @@ pub const BYNK_SURFACE_CAPABILITIES: &[&str] = &[
     "Locale",
     "Idempotency",
     "Events",
+    "Upstream",
 ];
 
 /// What reaches a first-party npm dependency (see [`FirstPartyNpm::reached_by`]),
@@ -147,11 +148,13 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
     },
     // Hyperdrive H1 (#3318): `postgres.ts` is the driver seam of `Postgres`,
     // handed to the binding by a Worker's compose, so only a Worker with a
-    // `Postgres` instance carries the package. 4.0.0, the newest 4.x that was
-    // 14 days old when #3529 moved it from 3.4.5 (the version ADR 0799 A measured).
+    // `Postgres` instance carries the package. 4.1.1, published 2026-11-11 and
+    // 14 days old on 2026-11-25 (#3549): the newest 4.x that was, and the release
+    // that fixes the Hyperdrive hang 4.1.0 introduced. #3529 moved it from 3.4.5
+    // (the version ADR 0799 A measured) to 4.0.0.
     FirstPartyNpm {
         package: "postgres",
-        version: "4.0.0",
+        version: "4.1.1",
         runtime_module: "postgres",
         reached_by: Reach::CapabilityInstance("Postgres"),
     },
@@ -169,11 +172,12 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
     // Hyperdrive H4 (#3321): `pglite.ts` is the opt-in `Postgres` test double
     // (`[test] postgres = "pglite"`), so only a project that opts in carries
     // the package, and only into a test build: the harness is the one place
-    // that references the module. Pinned at the version ADR 0799 I's
-    // measurements ran.
+    // that references the module. ADR 0816's measurements ran against 0.5.16;
+    // #4765 moved the pin to 0.6.0 (PostgreSQL 19) and #4767 to 0.6.1 (the same
+    // server).
     FirstPartyNpm {
         package: "@electric-sql/pglite",
-        version: "0.5.16",
+        version: "0.6.1",
         runtime_module: "testing/pglite",
         reached_by: Reach::TestPostgresDouble,
     },
@@ -317,6 +321,15 @@ pub const BYNK_LOCALE_TYPES_SRC: &str = include_str!("../lib/core/bynk.locale.ty
 /// `uses bynk.ordering`.
 pub const ORDERING_UNIT: &str = "bynk.ordering";
 
+/// `bynk.validation` — the `ValidationRule` sum a `ValidationError` names the
+/// failed rule with (`e.rule`), and the `Bound` its numeric arguments are (#3952).
+/// Reached implicitly by a unit that names either type or reads `.rule`.
+pub const VALIDATION_UNIT: &str = "bynk.validation";
+
+/// `bynk.decode` — the `DecodeErrorKind` sum a `DecodeError` names why a decode failed
+/// with (`e.kind`, #3976). Reached implicitly by a unit that names the type or reads `.kind`.
+pub const DECODE_UNIT: &str = "bynk.decode";
+
 /// #4231: a type every unit may name with no `uses`, and the first-party unit
 /// that declares it. A unit reaches `unit` as if it wrote `uses <unit>` when its
 /// source mentions the type's name or one of `triggers` (a method the type
@@ -338,15 +351,54 @@ pub struct PreludeType {
 }
 
 /// Every prelude type. `Ordering` is what `compare` and `sortWith` answer (#3955).
-pub const PRELUDE_TYPES: &[PreludeType] = &[PreludeType {
-    name: "Ordering",
-    unit: ORDERING_UNIT,
-    triggers: &[".compare", ".sortWith"],
-}];
+pub const PRELUDE_TYPES: &[PreludeType] = &[
+    PreludeType {
+        name: "Ordering",
+        unit: ORDERING_UNIT,
+        triggers: &[".compare", ".sortWith"],
+    },
+    // #3952: what a `ValidationError` says failed. `e.rule` yields one.
+    PreludeType {
+        name: "ValidationRule",
+        unit: VALIDATION_UNIT,
+        triggers: &[".rule"],
+    },
+    PreludeType {
+        name: "Bound",
+        unit: VALIDATION_UNIT,
+        triggers: &[],
+    },
+    // #3976: why a decode failed. `e.kind` on a `DecodeError` yields one.
+    PreludeType {
+        name: "DecodeErrorKind",
+        unit: DECODE_UNIT,
+        triggers: &[".kind"],
+    },
+];
 
 /// `bynk.ordering` — the `Ordering` enum (`Less`, `Equal`, `Greater`) that
 /// `compare` and `sortWith` use, with `then` and `reverse`.
 pub const BYNK_ORDERING_SRC: &str = include_str!("../lib/core/bynk.ordering.bynk");
+
+/// Inside the reserved `bynk.*` prefix; injected when `uses`-imported.
+pub const HTML_UNIT: &str = "bynk.html";
+
+/// `bynk.html` (#3924) — `escapeText` and `escapeAttr`, the two HTML escapes by context, pure and
+/// available on every target, written in Bynk over `String.replace`.
+pub const BYNK_HTML_SRC: &str = include_str!("../lib/core/bynk.html.bynk");
+
+/// Inside the reserved `bynk.*` prefix; injected when `uses`-imported.
+pub const RANGE_UNIT: &str = "bynk.range";
+
+/// `bynk.range` (#4466) — `ifRangeHolds`, whether a `Range` request may be answered with the part
+/// given its `If-Range` header, pure and available on every target, written in Bynk.
+pub const BYNK_RANGE_SRC: &str = include_str!("../lib/core/bynk.range.bynk");
+
+/// `bynk.validation` — `ValidationRule` and `Bound`.
+pub const BYNK_VALIDATION_SRC: &str = include_str!("../lib/core/bynk.validation.bynk");
+
+/// `bynk.decode` — `DecodeErrorKind`.
+pub const BYNK_DECODE_SRC: &str = include_str!("../lib/core/bynk.decode.bynk");
 
 /// The reserved `bynk` conformance-surface adapter (env-free core). It has no
 /// `binding` clause — the toolchain supplies one per platform (see
@@ -470,7 +522,7 @@ const TESTING_BINDING: &str = include_str!("../lib/testing/testing.binding.ts");
 /// sent (`bynk.types.key_at_boundary`), as a `Stream` is not. The checker finds
 /// them by the unit's reserved span file, so a user type of the same name is not
 /// mistaken for one.
-pub const CRYPTO_KEY_TYPES: &[&str] = &["SigningKey", "VerifyKey"];
+pub const CRYPTO_KEY_TYPES: &[&str] = &["CipherKey", "SigningKey", "VerifyKey"];
 
 /// What a first-party unit is, and so how a project brings it in: an adapter is
 /// injected when a unit `consumes` it, a commons when a unit `uses` it. Local to
@@ -629,6 +681,10 @@ pub enum OptionKind {
     /// A list literal of string literals: `@allowedSenders(["a@b.example"])`
     /// (#3302).
     StrList,
+    /// A type's name, written `by: Name`: `@instances(by: TenantId)` (#4112).
+    Type,
+    /// A `Bool` literal: `@forwardedFor(false)` (#3752).
+    Bool,
 }
 
 /// The Worker binding prefix of a `Service` instance (interop I5, #1972):
@@ -648,11 +704,29 @@ pub const SERVICE_WORKER_OPTION: &str = "worker";
 pub const R2_BINDING_PREFIX: &str = "R2";
 
 /// The one creation option of an `R2` instance: the bucket's jurisdiction.
-pub const R2_JURISDICTION_OPTION: &str = "jurisdiction";
+pub const JURISDICTION_OPTION: &str = "jurisdiction";
 
-/// The jurisdictions an `R2` bucket may be pinned to, as `@jurisdiction(…)`
-/// takes them and `wrangler r2 bucket create --jurisdiction` accepts them.
-pub const R2_JURISDICTIONS: &[&str] = &["eu", "fedramp"];
+/// The jurisdictions a resource may be pinned to, as `@jurisdiction(…)` takes them: an `R2`
+/// bucket (`wrangler r2 bucket create --jurisdiction`), a `D1` database and an agent's Durable
+/// Object namespace (`namespace.jurisdiction(…)`) all take the same three (#3819, #3820).
+/// Cloudflare lists `eu`, `fedramp` and `us` for each of the three.
+pub const JURISDICTIONS: &[&str] = &["eu", "fedramp", "us"];
+
+/// Whether `text` names a jurisdiction (the shared check of `R2`, `D1` and `agent`).
+pub fn is_jurisdiction(text: &str) -> bool {
+    JURISDICTIONS.contains(&text)
+}
+
+/// The note every invalid `@jurisdiction` carries: `the jurisdictions are "eu", "fedramp" and "us"`.
+pub fn jurisdictions_note() -> String {
+    let quoted: Vec<String> = JURISDICTIONS.iter().map(|j| format!("`\"{j}\"`")).collect();
+    match quoted.split_last() {
+        Some((last, rest)) if !rest.is_empty() => {
+            format!("the jurisdictions are {} and {last}", rest.join(", "))
+        }
+        _ => format!("the jurisdictions are {}", quoted.join(" and ")),
+    }
+}
 
 /// The Worker binding prefix of a `RateLimit` instance (standard-library P3,
 /// #2342): `capability LoginLimit = RateLimit @limit(100) @period(60.seconds)`
@@ -825,6 +899,11 @@ pub const CONTAINER_INSTANCE_TYPE_OPTION: &str = "instanceType";
 /// (#3477 J).
 pub const CONTAINER_FORWARD_OPTION: &str = "forward";
 
+/// The type that names a container's instances (#4112): `@instances(by: TenantId)` makes `send`,
+/// `receiveBytes` and `sendBytes` take a `TenantId` where they take a `String`, so the key's
+/// constructor is where an author bounds the set of names.
+pub const CONTAINER_INSTANCES_OPTION: &str = "instances";
+
 /// The instance types a `Container` can start with under the `durable_object`
 /// scheduling policy. There is no `basic` under it.
 pub const CONTAINER_INSTANCE_TYPES: &[&str] = &[
@@ -865,6 +944,36 @@ pub const ANALYTICS_SQL_BINDING_NAME: &str = "CF_ANALYTICS_SQL";
 /// no `env` binding, so the name is never emitted: the instance is built from
 /// the entry's `ctx` instead.
 pub const EDGE_CACHE_BINDING_PREFIX: &str = "EDGE_CACHE";
+
+/// #3752 (D13): the prefix of an `Upstream` instance's name. It reaches its
+/// origin with `fetch`, so no Worker binding is emitted for it.
+pub const UPSTREAM_BINDING_PREFIX: &str = "UPSTREAM";
+
+/// The origin an `Upstream` instance forwards to (`@origin("https://…")`).
+pub const UPSTREAM_ORIGIN_OPTION: &str = "origin";
+
+/// How long an `Upstream` instance waits for a response head (`@timeout(30.seconds)`).
+pub const UPSTREAM_TIMEOUT_OPTION: &str = "timeout";
+
+/// #3752 (D14): the credential headers an `Upstream` instance forwards, which it strips
+/// otherwise (`@forwardHeaders(["authorization", "cookie"])`).
+pub const UPSTREAM_FORWARD_HEADERS_OPTION: &str = "forwardHeaders";
+
+/// #3752 (D14): the headers `@forwardHeaders` may name; every other one is already forwarded
+/// or never may be.
+pub const UPSTREAM_FORWARDABLE_HEADERS: &[&str] = &["authorization", "cookie"];
+
+/// #3752 (D14): whether an `Upstream` instance sends `X-Forwarded-For` (`@forwardedFor(false)`
+/// turns it off; it is on by default).
+pub const UPSTREAM_FORWARDED_FOR_OPTION: &str = "forwardedFor";
+
+/// #3752 (D14, D16): whether an `Upstream` instance keeps the upstream's `Set-Cookie`s, re-scoped
+/// onto the proxy (`@responseCookies(true)`; off by default, when they are stripped).
+pub const UPSTREAM_RESPONSE_COOKIES_OPTION: &str = "responseCookies";
+
+/// #3752 (D18): whether an `Upstream` instance sends the current trace (`@propagateTrace(true)`;
+/// off by default).
+pub const UPSTREAM_PROPAGATE_TRACE_OPTION: &str = "propagateTrace";
 
 /// Whether a first-party item is under the 1.0 promise (track D2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -925,9 +1034,33 @@ pub const UNITS: &[Unit] = &[
             "Fetch.receiveStream",
             "Fetch.sendStream",
             "Logger.log",
+            // #3752: the pass-through surface.
+            "Upstream",
+            "InboundRequest",
+            "Forwarded",
+            "PassThrough",
+            "UpstreamError",
+            "UpstreamRequest",
         ],
-        extensible: &["FetchError", "Method", "Redirect"],
-        instantiable: &[],
+        extensible: &["FetchError", "Method", "Redirect", "UpstreamError"],
+        // #3752 (D13): an upstream origin a pass-through route forwards to. Its
+        // instances reach the origin with `fetch`, so the binding name is never
+        // emitted as a Worker binding.
+        instantiable: &[Instantiable {
+            capability: "Upstream",
+            binding_prefix: UPSTREAM_BINDING_PREFIX,
+            options: &[
+                (UPSTREAM_ORIGIN_OPTION, OptionKind::Str),
+                (UPSTREAM_TIMEOUT_OPTION, OptionKind::Duration),
+                (UPSTREAM_FORWARD_HEADERS_OPTION, OptionKind::StrList),
+                (UPSTREAM_FORWARDED_FOR_OPTION, OptionKind::Bool),
+                (UPSTREAM_PROPAGATE_TRACE_OPTION, OptionKind::Bool),
+                (UPSTREAM_RESPONSE_COOKIES_OPTION, OptionKind::Bool),
+            ],
+            required: &[UPSTREAM_ORIGIN_OPTION],
+            bare: false,
+            linked: false,
+        }],
         singletons: &[],
     },
     Unit {
@@ -1010,9 +1143,12 @@ pub const UNITS: &[Unit] = &[
             "Kv.getBytes",
             "Kv.putBytes",
             "Kv.listPage",
+            "Kv.getValue",
+            "Kv.putValue",
         ],
         extensible: &[
             "R2Condition",
+            "R2GetIf",
             "KvExpiration",
             "SqlError",
             "EmailError",
@@ -1048,7 +1184,7 @@ pub const UNITS: &[Unit] = &[
             Instantiable {
                 capability: "R2",
                 binding_prefix: R2_BINDING_PREFIX,
-                options: &[(R2_JURISDICTION_OPTION, OptionKind::Str)],
+                options: &[(JURISDICTION_OPTION, OptionKind::Str)],
                 required: &[],
                 bare: false,
                 linked: false,
@@ -1083,7 +1219,7 @@ pub const UNITS: &[Unit] = &[
             Instantiable {
                 capability: "D1",
                 binding_prefix: D1_BINDING_PREFIX,
-                options: &[],
+                options: &[(JURISDICTION_OPTION, OptionKind::Str)],
                 required: &[],
                 bare: false,
                 linked: false,
@@ -1170,6 +1306,7 @@ pub const UNITS: &[Unit] = &[
                     (CONTAINER_SLEEP_AFTER_OPTION, OptionKind::Duration),
                     (CONTAINER_INSTANCE_TYPE_OPTION, OptionKind::Str),
                     (CONTAINER_FORWARD_OPTION, OptionKind::StrList),
+                    (CONTAINER_INSTANCES_OPTION, OptionKind::Type),
                 ],
                 required: &[CONTAINER_BUILD_OPTION, CONTAINER_PORT_OPTION],
                 bare: false,
@@ -1375,6 +1512,70 @@ pub const UNITS: &[Unit] = &[
         instantiable: &[],
         singletons: &[],
     },
+    Unit {
+        name: VALIDATION_UNIT,
+        kind: UnitKind::Commons,
+        identity_path: "bynk/validation.bynk",
+        source: BYNK_VALIDATION_SRC,
+        binding: Binding::None,
+        // 12: `bynk.testing` takes 10 and `bynk.ordering` 11.
+        id_block: 12,
+        platform: None,
+        env_providers: &[],
+        stability: Stability::Stable,
+        experimental: &[],
+        extensible: &[],
+        instantiable: &[],
+        singletons: &[],
+    },
+    Unit {
+        name: HTML_UNIT,
+        kind: UnitKind::Commons,
+        identity_path: "bynk/html.bynk",
+        source: BYNK_HTML_SRC,
+        binding: Binding::None,
+        // 13: `bynk.validation` takes 12.
+        id_block: 13,
+        platform: None,
+        env_providers: &[],
+        stability: Stability::Stable,
+        experimental: &[],
+        extensible: &[],
+        instantiable: &[],
+        singletons: &[],
+    },
+    Unit {
+        name: DECODE_UNIT,
+        kind: UnitKind::Commons,
+        identity_path: "bynk/decode.bynk",
+        source: BYNK_DECODE_SRC,
+        binding: Binding::None,
+        // 14: `bynk.html` takes 13.
+        id_block: 14,
+        platform: None,
+        env_providers: &[],
+        stability: Stability::Stable,
+        experimental: &[],
+        extensible: &[],
+        instantiable: &[],
+        singletons: &[],
+    },
+    Unit {
+        name: RANGE_UNIT,
+        kind: UnitKind::Commons,
+        identity_path: "bynk/range.bynk",
+        source: BYNK_RANGE_SRC,
+        binding: Binding::None,
+        // 15: `bynk.html` takes 13 and `bynk.decode` (#4471) takes 14.
+        id_block: 15,
+        platform: None,
+        env_providers: &[],
+        stability: Stability::Stable,
+        experimental: &[],
+        extensible: &[],
+        instantiable: &[],
+        singletons: &[],
+    },
     #[cfg(feature = "test-support")]
     Unit {
         name: TESTING_UNIT,
@@ -1440,7 +1641,57 @@ pub fn covers(prefix: &str, path: &str) -> bool {
 /// experimental item, is experimental. `None` when no first-party unit holds
 /// the path.
 pub fn stability_of(path: &str) -> Option<Stability> {
+    if BUILTIN_EXPERIMENTAL.iter().any(|item| covers(item, path)) {
+        return Some(Stability::Experimental);
+    }
     stability_of_in(UNITS, path)
+}
+
+/// #3752: experimental items the language itself provides, with no unit to
+/// export them (a method on a built-in type such as `RequestHeaders`). Each is
+/// spelt under `bynk`, as `[unstable] allow` names it, and counts as a
+/// first-party item ([`names_first_party_item`]) and an experimental one
+/// ([`experimental_items`]).
+pub const BUILTIN_EXPERIMENTAL: &[&str] = &[
+    "bynk.RequestHeaders.entries",
+    "bynk.actor.ApiKey",
+    "bynk.given.parameters",
+    "bynk.html.typed",
+    "bynk.http.ANY",
+    "bynk.http.rest",
+];
+
+/// #3939 (the API keys track, §17): first-party items admitted by another item's gate, as
+/// `(item, gate)`. The `ApiKey` scheme's types are reachable only through an `ApiKey` actor, so
+/// the scheme, its types and its members are one feature behind `bynk.actor.ApiKey`, promoted as
+/// a unit.
+pub const BUILTIN_GATED: &[(&str, &str)] = &[
+    ("bynk.ApiKeyId", "bynk.actor.ApiKey"),
+    ("bynk.ApiKeyInfo", "bynk.actor.ApiKey"),
+    ("bynk.ApiKeyLabel", "bynk.actor.ApiKey"),
+    ("bynk.ApiKeyPepper", "bynk.actor.ApiKey"),
+    ("bynk.ApiKeySecret", "bynk.actor.ApiKey"),
+    ("bynk.ApiKeySweep", "bynk.actor.ApiKey"),
+    ("bynk.ApiKeyValue", "bynk.actor.ApiKey"),
+    ("bynk.TooManyKeys", "bynk.actor.ApiKey"),
+    // #3927 (typed HTML, §14): `Html` and the forms that make one are one feature behind
+    // `bynk.html.typed`, promoted as a unit. The `template` declaration is checked under the
+    // synthetic path `bynk.html.typed.template`, which the gate covers.
+    ("bynk.html.Html", "bynk.html.typed"),
+    ("bynk.html.Href", "bynk.html.typed"),
+    ("bynk.html.typed.computedCsp", "bynk.html.typed"),
+    ("bynk.html.typed.literal", "bynk.html.typed"),
+    ("bynk.html.typed.page", "bynk.html.typed"),
+    ("bynk.html.typed.template", "bynk.html.typed"),
+];
+
+/// The `[unstable] allow` name that admits `path`: its gate, when [`BUILTIN_GATED`] gives one, else
+/// the path itself.
+pub fn gate_of(path: &str) -> &str {
+    BUILTIN_GATED
+        .iter()
+        .find(|(item, _)| covers(item, path))
+        .map_or(path, |(_, gate)| gate)
 }
 
 /// [`stability_of`] over a given table.
@@ -1458,7 +1709,9 @@ pub fn stability_of_in(units: &[Unit], path: &str) -> Option<Stability> {
 /// Every experimental item, as a full path: each experimental unit, and each
 /// listed item of a stable one.
 pub fn experimental_items() -> Vec<String> {
-    experimental_items_in(UNITS)
+    let mut out = experimental_items_in(UNITS);
+    out.extend(BUILTIN_EXPERIMENTAL.iter().map(|item| item.to_string()));
+    out
 }
 
 /// [`experimental_items`] over a given table.
@@ -1570,7 +1823,12 @@ pub fn exported_names(unit: &Unit) -> Vec<&'static str> {
 /// Whether `path` names a first-party unit or an item it exports. Operation
 /// paths (`bynk.cloudflare.Kv.list`) are accepted when their item exists.
 pub fn names_first_party_item(path: &str) -> bool {
-    names_first_party_item_in(UNITS, path)
+    // An entry names a built-in item, or lies on the way to one
+    // (`bynk.RequestHeaders`).
+    BUILTIN_EXPERIMENTAL
+        .iter()
+        .any(|item| covers(item, path) || covers(path, item))
+        || names_first_party_item_in(UNITS, path)
 }
 
 /// [`names_first_party_item`] over a given table.
@@ -1587,6 +1845,51 @@ pub fn names_first_party_item_in(units: &[Unit], path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// #3939 (slice 2, §9): what `list` answers carries no key material. `ApiKeyInfo`'s fields are
+    /// exactly these, none of them an `ApiKeyValue`, a `Secret` or bytes, so its codec cannot pick up
+    /// a secret or a digest without this pin, and its review, changing.
+    #[test]
+    fn api_key_info_holds_no_key_material() {
+        let start = BYNK_ADAPTER_SRC
+            .find("\ttype ApiKeyInfo = {")
+            .expect("`ApiKeyInfo` is declared");
+        let body = &BYNK_ADAPTER_SRC[start..];
+        let body = &body[..body.find("\n\t}").expect("the record closes")];
+        let fields: Vec<&str> = body.lines().skip(1).map(str::trim).collect();
+        assert_eq!(
+            fields,
+            [
+                "id: ApiKeyId,",
+                "label: ApiKeyLabel,",
+                "created: Instant,",
+                "expires: Option[Instant],",
+                "lastUsed: Option[Instant],",
+                "pepper: ApiKeyPepper,",
+                "pepperAsOf: Instant,",
+            ]
+        );
+    }
+
+    /// #3939 (D3 B): every `bynk.crypto` binding compares through the runtime's one constant-time
+    /// function, the one the `ApiKey` key store calls (`apiKeyEqual`), rather than a copy.
+    #[test]
+    fn every_crypto_binding_shares_the_runtime_constant_time_comparison() {
+        for (name, src) in [
+            ("cloudflare", CRYPTO_CLOUDFLARE_BINDING),
+            ("node", CRYPTO_NODE_BINDING),
+            ("browser", CRYPTO_BROWSER_BINDING),
+        ] {
+            assert!(
+                src.contains("return constantTimeEqualBytes(a, b, platformTimingSafeEqual());"),
+                "the {name} binding must call the runtime's `constantTimeEqualBytes`"
+            );
+            assert!(
+                !src.contains("s.verify(\"HMAC\", key, mac"),
+                "the {name} binding must not carry its own double-HMAC copy"
+            );
+        }
+    }
+
     #[test]
     fn first_party_pins_are_exact() {
         for d in super::FIRST_PARTY_NPM {
@@ -1881,6 +2184,8 @@ mod tests {
         assert_eq!(
             kinds,
             [
+                // #3752: an upstream origin; it is reached with `fetch`, never bound.
+                ("bynk", "Upstream", "UPSTREAM"),
                 ("bynk.cloudflare", "Kv", "KV"),
                 ("bynk.cloudflare", "Service", "SERVICE"),
                 ("bynk.cloudflare", "R2", "R2"),
@@ -1989,7 +2294,14 @@ mod tests {
             instantiable("bynk.cloudflare", "Container").expect("Container is instantiable");
         assert_eq!(
             container.option_names().collect::<Vec<_>>(),
-            ["build", "port", "sleepAfter", "instanceType", "forward"]
+            [
+                "build",
+                "port",
+                "sleepAfter",
+                "instanceType",
+                "forward",
+                "instances"
+            ]
         );
         assert_eq!(
             container.option_kind("sleepAfter"),
@@ -2043,6 +2355,12 @@ mod tests {
                 "bynk.Fetch.receiveStream",
                 "bynk.Fetch.sendStream",
                 "bynk.Logger.log",
+                "bynk.Upstream",
+                "bynk.InboundRequest",
+                "bynk.Forwarded",
+                "bynk.PassThrough",
+                "bynk.UpstreamError",
+                "bynk.UpstreamRequest",
                 "bynk.cloudflare.Service",
                 "bynk.cloudflare.R2",
                 "bynk.cloudflare.RateLimit",
@@ -2067,7 +2385,20 @@ mod tests {
                 "bynk.cloudflare.Kv.getBytes",
                 "bynk.cloudflare.Kv.putBytes",
                 "bynk.cloudflare.Kv.listPage",
-                "bynk.crypto"
+                "bynk.cloudflare.Kv.getValue",
+                "bynk.cloudflare.Kv.putValue",
+                "bynk.crypto",
+                // #3752 (D12): a method of a built-in type.
+                "bynk.RequestHeaders.entries",
+                // #3939: the `ApiKey` scheme, with its types and members behind it.
+                "bynk.actor.ApiKey",
+                // #3959: capability parameters, a language form with no unit.
+                "bynk.given.parameters",
+                "bynk.html.typed",
+                // #3752 (D7): the pass-through route form.
+                "bynk.http.ANY",
+                // #3752 (D2): the rest segment, a route form.
+                "bynk.http.rest"
             ]
         );
         let extensible: Vec<(&str, &str)> = UNITS
@@ -2080,7 +2411,9 @@ mod tests {
                 ("bynk", "FetchError"),
                 ("bynk", "Method"),
                 ("bynk", "Redirect"),
+                ("bynk", "UpstreamError"),
                 ("bynk.cloudflare", "R2Condition"),
+                ("bynk.cloudflare", "R2GetIf"),
                 ("bynk.cloudflare", "KvExpiration"),
                 ("bynk.cloudflare", "SqlError"),
                 ("bynk.cloudflare", "EmailError"),
@@ -2178,6 +2511,10 @@ mod tests {
                 ("bynk.url", 8),
                 ("bynk.set", 9),
                 ("bynk.ordering", 11),
+                ("bynk.validation", 12),
+                ("bynk.html", 13),
+                ("bynk.decode", 14),
+                ("bynk.range", 15),
             ]
         );
         let mut sorted: Vec<u32> = UNITS.iter().map(|u| u.id_block).collect();
@@ -2210,6 +2547,10 @@ mod tests {
                 "bynk.url",
                 "bynk.set",
                 "bynk.ordering",
+                "bynk.validation",
+                "bynk.html",
+                "bynk.decode",
+                "bynk.range",
             ]
         );
         for (unit, (name, source)) in UNITS.iter().zip(FIRSTPARTY_SOURCES) {
@@ -2313,16 +2654,16 @@ mod tests {
     #[test]
     fn bynk_surface_capabilities_match_the_adapter() {
         let src = BYNK_ADAPTER_SRC;
-        let line = src
-            .lines()
-            .find(|l| l.trim_start().starts_with("exports capability {"))
+        // The list may span lines once `bynk-fmt` wraps it.
+        let (_, after) = src
+            .split_once("exports capability {")
             .expect("adapter declares `exports capability`");
-        let inner = line
-            .split_once('{')
-            .and_then(|(_, r)| r.split_once('}'))
-            .map(|(names, _)| names)
-            .expect("braced capability list");
-        let declared: Vec<&str> = inner.split(',').map(|s| s.trim()).collect();
+        let (inner, _) = after.split_once('}').expect("braced capability list");
+        let declared: Vec<&str> = inner
+            .split(',')
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect();
         assert_eq!(
             declared, BYNK_SURFACE_CAPABILITIES,
             "BYNK_SURFACE_CAPABILITIES is out of sync with bynk.bynk"

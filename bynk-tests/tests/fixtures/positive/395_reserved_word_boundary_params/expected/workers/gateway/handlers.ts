@@ -10,13 +10,16 @@ import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout,
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 import { QueueResult } from "../../__bynk_runtime/queue.js";
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult, __AGENT_WIRE_PASS } from "../../__bynk_runtime/agent.js";
-import { type Connection, __resolveConnection, __connIdOf, __acceptHibernatableConnection, __newWebSocketPair, __webSocketUpgradeResponse } from "../../__bynk_runtime/connection.js";
+import { type Connection, __resolveConnection, __connIdOf, __acceptHibernatableConnection, __newWebSocketPair, __webSocketUpgradeResponse, __WorkersConnection, __registerFrameEncoder, __webSocketBearerProtocol, __webSocketClosing, __webSocketErrored } from "../../__bynk_runtime/connection.js";
 
 export type Tag = string & { readonly __brand: "gateway.Tag" };
 
 export const Tag = {
-  of(value: string): Result<Tag, ValidationError> {
+  __bynkCheck(value: string): Result<Tag, ValidationError> {
     return Ok(value as Tag);
+  },
+  of(value: string): Result<Tag, ValidationError> {
+    return Tag.__bynkCheck(value);
   },
   unsafe(value: string): Tag {
     return value as Tag;
@@ -26,8 +29,11 @@ export const Tag = {
 export type RoomId = string & { readonly __brand: "gateway.RoomId" };
 
 export const RoomId = {
-  of(value: string): Result<RoomId, ValidationError> {
+  __bynkCheck(value: string): Result<RoomId, ValidationError> {
     return Ok(value as RoomId);
+  },
+  of(value: string): Result<RoomId, ValidationError> {
+    return RoomId.__bynkCheck(value);
   },
   unsafe(value: string): RoomId {
     return value as RoomId;
@@ -37,8 +43,11 @@ export const RoomId = {
 export type UserId = string & { readonly __brand: "gateway.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
   unsafe(value: string): UserId {
     return value as UserId;
@@ -78,13 +87,13 @@ export const api = {
   async http_GET_tag_Param_public(__id_public: Tag, deps: {}): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok("ok");
   },
-  async http_GET_bearer_Param_delete(__id_delete: string, deps: { identity: UserId }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_bearer_Param_delete(__id_delete: string, deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(__id_delete);
   },
   async http_GET_oidc_Param_function(__id_function: string, deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(__id_function);
   },
-  async http_GET_sum_Param_import(__id_import: string, deps: { who: { tag: "Member"; identity: UserId } | { tag: "Visitor" } }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_sum_Param_import(__id_import: string, deps: { who: { tag: "Member"; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } } | { tag: "Visitor" } }): globalThis.Promise<HttpResult<string>> {
     switch (deps.who.tag) {
       case "Member": {
         const m = deps.who.identity;
@@ -212,15 +221,19 @@ export class Room {
     return undefined;
   }
 
+  async __wsClose_ChatGateway(connection: Connection<ServerFrame>, __id_export: RoomId, deps: { identity: UserId }): globalThis.Promise<void> {
+    return undefined;
+  }
+
   async fetch(request: globalThis.Request): globalThis.Promise<globalThis.Response> {
     const url = new globalThis.URL(request.url);
     if (url.pathname === "/_bynk/ws/open/ChatGateway") {
       const __pair = __newWebSocketPair();
-      const __payload = globalThis.JSON.parse(request.headers.get("X-Bynk-Ws-Open") ?? "{}") as { args: unknown[]; identity: string };
-      const connection = __acceptHibernatableConnection<ServerFrame>(this.state, __pair.server);
+      const __payload = globalThis.JSON.parse(request.headers.get("X-Bynk-Ws-Open") ?? "{}") as { args: unknown[]; identity: string; exp?: number };
+      const connection = __acceptHibernatableConnection<ServerFrame>(this.state, __pair.server, { identity: __payload.identity, args: __payload.args, max: 1048576, svc: "ChatGateway", exp: __payload.exp });
       const env = this.__env as unknown as globalThis.Record<string, unknown>;
       await this.__wsOpen_ChatGateway(connection, __payload.args[0] as RoomId, { identity: __payload.identity as UserId, ...{ env: env as never } });
-      return __webSocketUpgradeResponse(__pair.client);
+      return __webSocketUpgradeResponse(__pair.client, __webSocketBearerProtocol(request.headers.get("Sec-WebSocket-Protocol")));
     }
     if (url.pathname.startsWith("/_bynk/agent/")) {
       const methodName = url.pathname.slice("/_bynk/agent/".length);
@@ -230,7 +243,29 @@ export class Room {
     }
     return new globalThis.Response("Not Found", { status: 404 });
   }
+
+  async webSocketClose(ws: { deserializeAttachment(): unknown; serializeAttachment(value: unknown): void; send(data: string): void; close(code?: number, reason?: string): void }, code: number, reason: string, wasClean: boolean): globalThis.Promise<void> {
+    const __att = ws.deserializeAttachment() as { connId: string; identity: string; args: unknown[] } | null;
+    if (__att === null) { ws.close(1011, "no session"); return; }
+    const connection = new __WorkersConnection<ServerFrame>(ws, __att.connId);
+    const env = this.__env as unknown as globalThis.Record<string, unknown>;
+    await __webSocketClosing(ws, __att, { code: code, reason: reason, clean: wasClean }, async (__info) => {
+      await this.__wsClose_ChatGateway(connection, __att.args[0] as RoomId, { identity: __att.identity as UserId, ...{ env: env as never } });
+    });
+  }
+
+  async webSocketError(ws: { deserializeAttachment(): unknown; serializeAttachment(value: unknown): void; send(data: string): void; close(code?: number, reason?: string): void }, error: unknown): globalThis.Promise<void> {
+    const __att = ws.deserializeAttachment() as { connId: string; identity: string; args: unknown[] } | null;
+    if (__att === null) { ws.close(1011, "no session"); return; }
+    const connection = new __WorkersConnection<ServerFrame>(ws, __att.connId);
+    const env = this.__env as unknown as globalThis.Record<string, unknown>;
+    await __webSocketErrored(ws, __att, error, async (__info) => {
+      await this.__wsClose_ChatGateway(connection, __att.args[0] as RoomId, { identity: __att.identity as UserId, ...{ env: env as never } });
+    });
+  }
 }
+
+__registerFrameEncoder("ChatGateway", (frame: ServerFrame) => __serialise_ServerFrame(frame));
 
 const __RoomWire: __AgentWire = {
   join: { args: [{ enc: __serialise_UserId, dec: __deserialise_UserId }, __AGENT_WIRE_PASS], result: { enc: (__v: void) => null, dec: (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError> } },
@@ -252,13 +287,29 @@ export function __deserialise_RoomId(json: __JsonValue, path: string = "$"): Res
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (RoomId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (RoomId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as RoomId) as Result<unknown, ValidationError>);
+  const validated = (RoomId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
   return Ok(validated.value as RoomId);
+}
+
+export function __serialise_ServerFrame(value: ServerFrame): __JsonValue {
+  return {
+    text: value.text as __JsonValue,
+  };
+}
+
+export function __deserialise_ServerFrame(json: __JsonValue, path: string = "$"): Result<ServerFrame, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  if (typeof obj["text"] !== "string") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.text`, expected: "string", actual: typeof obj["text"] });
+  }
+  const __text = obj["text"];
+  return Ok({ text: __text } as ServerFrame);
 }
 
 export function __serialise_Tag(value: Tag): __JsonValue {
@@ -269,9 +320,7 @@ export function __deserialise_Tag(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Tag as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Tag as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Tag) as Result<unknown, ValidationError>);
+  const validated = (Tag as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -286,9 +335,7 @@ export function __deserialise_UserId(json: __JsonValue, path: string = "$"): Res
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (UserId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (UserId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as UserId) as Result<unknown, ValidationError>);
+  const validated = (UserId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -316,7 +363,7 @@ export function __deserialise_Result_String_Unit(json: __JsonValue, path: string
     const __e = undefined;
     return Ok(Err(__e) as Result<string, void>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }
 
 export function __serialise_Result_Unit_Unit(value: Result<void, void>): __JsonValue {
@@ -336,5 +383,5 @@ export function __deserialise_Result_Unit_Unit(json: __JsonValue, path: string =
     const __e = undefined;
     return Ok(Err(__e) as Result<void, void>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }

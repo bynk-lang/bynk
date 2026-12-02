@@ -17,6 +17,7 @@ use bynk_project::schema_registry::SchemaRegistry;
 use bynk_project::worker_layout::WorkerLayout;
 use serde::Serialize;
 
+pub(crate) mod duplicates;
 pub(crate) mod live;
 pub(crate) mod sweep;
 
@@ -336,7 +337,10 @@ fn sweep_run(root: &Path, opts: &SweepOptions) -> Result<bool, String> {
         },
     );
     let scratch = std::env::temp_dir().join(format!("bynk-migrate-{}", std::process::id()));
-    let api = crate::cloudflare::Wrangler::new(&probe.provenance, &scratch);
+    let api = crate::cloudflare::Account::new(crate::cloudflare::Wrangler::new(
+        &probe.provenance,
+        &scratch,
+    ));
     let secrets = live::WranglerSecrets {
         api: &api,
         scratch: scratch.clone(),
@@ -468,6 +472,7 @@ mod tests {
                 version: 4,
                 oldest_readable: 4,
                 steps: vec![step(3, 3)],
+                renames: Vec::new(),
             },
         )]);
         let deployed = BTreeMap::from([(

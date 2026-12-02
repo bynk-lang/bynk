@@ -1,21 +1,82 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::checker::CapabilityInfo;
-use crate::index::{IndexBuilder, ProjectIndex, RefSink, SiteRef, SymbolKind};
+use crate::index::{IndexBuilder, ProjectIndex, RefEdge, RefSink, SiteRef, SymbolKind};
 use crate::project_model::UnitInfo;
 use crate::resolver::{self, MethodTable as ResolverMethodTable};
 use bynk_project::{ParsedFile, UnitKind};
 use bynk_syntax::ast::SourceUnit;
 use bynk_syntax::ast::{
     ActorDecl, AgentDecl, AssetDecl, BaseType, Block, CapRef, CapabilityDecl, CommonsItem,
-    ConstDecl, EmbedDecl, EventDecl, ExportKind, Expr, ExprId, ExprKind, FnDecl, FnName,
-    HandlerKind, Ident, Param, ProviderDecl, ServiceDecl, ServiceProtocol, Trivia, TypeBody,
-    TypeDecl, TypeRef, Visibility,
+    ConstDecl, ConsumesDecl, EmbedDecl, EventDecl, ExportKind, Expr, ExprId, ExprKind, FnDecl,
+    FnName, HandlerKind, Ident, Param, ProviderDecl, ServiceDecl, ServiceProtocol, Trivia,
+    TypeBody, TypeDecl, TypeRef, UsesDecl, Visibility,
 };
 use bynk_syntax::error::CompileError;
 use bynk_syntax::span::Span;
+
+/// #4045: per unit, a name a `uses` clause renames or qualifies, to the commons it
+/// comes from and the name that commons declares it as.
+fn use_renames_of(
+    unit_tables: &HashMap<String, UnitTable>,
+) -> HashMap<String, HashMap<String, (String, String)>> {
+    unit_tables
+        .iter()
+        .map(|(unit, t)| {
+            let renames = t
+                .use_views
+                .iter()
+                .flat_map(|(target, view)| {
+                    view.use_origin
+                        .iter()
+                        .map(move |(key, orig)| (key.clone(), (target.clone(), orig.clone())))
+                })
+                .collect::<HashMap<_, _>>();
+            (unit.clone(), renames)
+        })
+        .filter(|(_, r)| !r.is_empty())
+        .collect()
+}
+
+/// #2887: only the aliases `phase_resolve_consumes` accepted, per unit, as
+/// alias -> (consumed unit, declared name).
+fn type_aliases_of(
+    unit_type_aliases: &HashMap<String, HashMap<String, ConsumedTypeAlias>>,
+) -> HashMap<String, HashMap<String, (String, String)>> {
+    unit_type_aliases
+        .iter()
+        .map(|(unit, aliases)| {
+            let aliases = aliases
+                .iter()
+                .map(|(alias, a)| (alias.clone(), (a.target.clone(), a.original.clone())))
+                .collect();
+            (unit.clone(), aliases)
+        })
+        .collect()
+}
+
+/// Record what each template file may fill. A file two declarations name (from different units)
+/// offers both their names.
+fn merge_template_scopes(
+    index: &mut ProjectIndex,
+    scopes: Vec<(std::path::PathBuf, crate::index::TemplateScope)>,
+) {
+    for (path, scope) in scopes {
+        let merged = index.template_scopes.entry(path).or_default();
+        for field in scope.fields {
+            if !merged.fields.iter().any(|f| f.name == field.name) {
+                merged.fields.push(field);
+            }
+        }
+        for asset in scope.assets {
+            if !merged.assets.contains(&asset) {
+                merged.assets.push(asset);
+            }
+        }
+    }
+}
 
 /// v0.25 (ADR 0053): walk every parsed file's top-level declarations into
 /// the def table (synthetic first-party units and test files excluded —
@@ -27,25 +88,16 @@ pub fn assemble_index(
     unit_uses: &HashMap<String, Vec<String>>,
     unit_consumes: &HashMap<String, Vec<String>>,
     unit_type_aliases: &HashMap<String, HashMap<String, ConsumedTypeAlias>>,
+    unit_tables: &HashMap<String, UnitTable>,
     refs: RefSink,
 ) -> ProjectIndex {
     let mut builder = IndexBuilder::default();
+    builder.set_use_renames(use_renames_of(unit_tables));
     let mut uses = unit_uses.clone();
     uses.extend(refs.extra_uses);
     builder.set_uses(uses);
     builder.set_consumes(unit_consumes.clone());
-    // #2887: only the aliases `phase_resolve_consumes` accepted.
-    let type_aliases = unit_type_aliases
-        .iter()
-        .map(|(unit, aliases)| {
-            let aliases = aliases
-                .iter()
-                .map(|(alias, a)| (alias.clone(), (a.target.clone(), a.original.clone())))
-                .collect();
-            (unit.clone(), aliases)
-        })
-        .collect();
-    builder.set_type_aliases(type_aliases);
+    builder.set_type_aliases(type_aliases_of(unit_type_aliases));
     for pf in parsed {
         // #2834: a suite's helper `fn`s are definitions in the suite's own
         // namespace (`test_suites::suite_helper_namespace`); its cases are
@@ -405,7 +457,99 @@ pub fn assemble_index(
             }
         }
     }
-    builder.build(refs.edges)
+    let unit_edges = index_units(&mut builder, parsed);
+    let mut edges = refs.edges;
+    edges.extend(unit_edges);
+    let mut index = builder.build(edges);
+    merge_template_scopes(&mut index, refs.template_scopes);
+    index.hole_notes = refs.hole_notes;
+    index
+}
+
+/// #4183 (decision A): index every unit as a [`SymbolKind::Unit`] symbol.
+///
+/// A unit's definition is the name in its header; a unit split across files has
+/// one header per file, the first of which (in project order) is the definition
+/// and the rest references, so find-references and rename reach every header. The
+/// other references are a `consumes` or `uses` target, a suite's target and each
+/// context an `IsContext(…)` names. Every site spans the whole dotted name.
+///
+/// This is a syntactic pass over the parsed units: a name resolves to a unit
+/// only if some file declares it, and an edge to any other name is dropped when
+/// the index is built, as an unresolved edge is for every kind. Synthetic
+/// first-party units (`bynk.*`) are not on disk, so they are neither defined nor
+/// referenced here.
+fn index_units(builder: &mut IndexBuilder, parsed: &[ParsedFile]) -> Vec<RefEdge> {
+    let mut defined: HashSet<String> = HashSet::new();
+    let mut edges: Vec<RefEdge> = Vec::new();
+    let edge = |pf: &ParsedFile, name: &str, span: Span| RefEdge {
+        span,
+        kind: SymbolKind::Unit,
+        name: name.to_string(),
+        unit: Some(name.to_string()),
+        file: pf.identity_path(),
+        namespace: None,
+        owner: None,
+        provides: false,
+    };
+    for pf in parsed {
+        if pf.is_synthetic() {
+            continue;
+        }
+        // A suite is not a unit: its own name is its target, a reference. An
+        // adapter is a unit of another kind (the issue's decision A covers
+        // contexts and commons): it is neither defined nor referenced here, so a
+        // `consumes` of one resolves as it did before, lexically. Its own `uses`
+        // and `consumes` clauses are references all the same.
+        let is_suite = matches!(pf.unit(), SourceUnit::Suite(_));
+        let is_adapter = matches!(pf.unit(), SourceUnit::Adapter(_));
+        let name = pf.unit().name();
+        let joined = name.joined();
+        if is_adapter {
+            // No header symbol.
+        } else if is_suite {
+            edges.push(edge(pf, &joined, name.span));
+        } else if defined.insert(joined.clone()) {
+            builder.add_leaf_def(
+                &joined,
+                SymbolKind::Unit,
+                &joined,
+                SiteRef {
+                    path: pf.identity_path(),
+                    span: name.span,
+                },
+                symbol_modifiers(&joined, None),
+            );
+        } else {
+            edges.push(edge(pf, &joined, name.span));
+        }
+        let (uses, consumes): (&[UsesDecl], &[ConsumesDecl]) = match pf.unit() {
+            SourceUnit::Commons(c) => (&c.uses, &[]),
+            SourceUnit::Context(c) => (&c.uses, &c.consumes),
+            SourceUnit::Adapter(a) => (&a.uses, &a.consumes),
+            SourceUnit::Suite(s) => (&s.uses, &[]),
+        };
+        for u in uses {
+            edges.push(edge(pf, &u.target.joined(), u.target.span));
+        }
+        for c in consumes {
+            edges.push(edge(pf, &c.target.joined(), c.target.span));
+        }
+        for item in pf.items() {
+            let CommonsItem::Actor(actor) = item else {
+                continue;
+            };
+            let Some(refinement) = &actor.refinement else {
+                continue;
+            };
+            let mut names = Vec::new();
+            crate::caller_admission::mentioned_names(&refinement.predicate, &mut names);
+            for (context, span) in names {
+                edges.push(edge(pf, &context, span));
+            }
+        }
+    }
+    edges
 }
 
 /// A service's definition, and (#3582) its callable handlers — `on call` and each `on http` route —
@@ -504,6 +648,8 @@ pub struct UnitTable {
     /// already holds.
     pub exec_plan: Arc<crate::exec_plan::ExecPlan>,
     pub kind: Option<UnitKind>,
+    /// #4348: a `commons … for tests`, which only suites reach.
+    pub test_only: bool,
     pub types: HashMap<String, Arc<TypeDecl>>,
     pub fns: HashMap<String, Arc<FnDecl>>,
     pub methods: HashMap<String, ResolverMethodTable>,
@@ -569,12 +715,41 @@ pub struct UnitTable {
     /// values, so [`UnitTable::unselected_consumed_types`] leaves them out).
     /// What `bynk.consumes.type_not_selected` is reported against.
     pub unlisted_consumed_types: std::collections::BTreeSet<String>,
+    /// #4618: the first-party units this unit consumes, in any form (`consumes bynk { Cookie }`,
+    /// `consumes bynk.crypto`). The types its service signatures name from them are part of its
+    /// contract. Recorded by [`record_unselected_consumed_types`].
+    pub first_party_consumes: std::collections::BTreeSet<String>,
     /// S4a (#1966): the derived capabilities (`capability Sessions = Kv`)
     /// this context declares, by name, once resolved to their base by
     /// [`crate::project_model::phase_resolve_derived`]. Each is also in
     /// [`UnitTable::capabilities`], with its base's operations, so `given`,
     /// calls and test views treat it as an ordinary capability.
     pub derived: HashMap<String, DerivedInstance>,
+    /// #4045: for each commons this unit `uses` through a braced list, an alias,
+    /// a qualified name or a name another used commons also declares, the table
+    /// as this unit sees it: public names only, selected and renamed as the
+    /// clauses say, and each type's references renamed to match
+    /// ([`crate::uses_view`]). A commons not listed is seen as its own table.
+    /// Filled by [`crate::uses_view::attach_use_views`].
+    pub use_views: std::collections::BTreeMap<String, UnitTable>,
+    /// #4045: a bare name two used commons both bring in, with the qualified
+    /// spelling of each, for `bynk.uses.ambiguous_name` where it is referenced.
+    pub ambiguous_uses:
+        std::collections::BTreeMap<String, Vec<crate::uses_view::AmbiguousProvider>>,
+    /// #4045: on a [`UnitTable::use_views`] entry, each name the view files
+    /// under a spelling other than the declared one, by its declared name, for
+    /// the emitter's import.
+    pub use_origin: HashMap<String, String>,
+    /// #911: the codes of this unit's `@reference` message bundle: what a literal
+    /// `message("code")` in this unit (or one of its suites) may name. `None` for a unit that
+    /// declares no bundle, or no reference block (`bynk.messages.missing_reference` is its own
+    /// error), where `render` is `bynk.locale`'s code-echo and there is nothing to check against.
+    /// Built by `build_unit_table` from the unit's own files.
+    pub message_codes: Option<Arc<std::collections::BTreeSet<String>>>,
+    /// #911: each qualified spelling of a used unit's message-bundle `render` this unit writes
+    /// (`Messages.render`), with that unit: what `bynk.messages.cross_unit_render` is reported
+    /// against. Filled by [`crate::uses_view::attach_use_views`].
+    pub bundle_render_spellings: std::collections::BTreeMap<String, String>,
 }
 
 /// One type's methods: its name, then its instance and static methods in key order.
@@ -604,6 +779,14 @@ pub(crate) fn sorted_methods(
 }
 
 impl UnitTable {
+    /// #4045: the table of used commons `target` as this unit sees it: its
+    /// [`UnitTable::use_views`] entry when the clauses select, rename or qualify
+    /// its names, else `plain` (the commons' own table, whose `private`
+    /// declarations the caller still leaves out).
+    pub fn seen_through<'a>(&'a self, target: &str, plain: &'a UnitTable) -> &'a UnitTable {
+        self.use_views.get(target).unwrap_or(plain)
+    }
+
     /// #3536: [`UnitTable::unselected_consumed_types`] as a set.
     pub fn unselected_names(&self) -> std::collections::HashSet<String> {
         self.unselected_consumed_types.iter().cloned().collect()
@@ -645,6 +828,8 @@ impl UnitTable {
             // Stamped after every unit is checked.
             exec_plan: _,
             kind,
+            // Set by `build_unit_table` from the unit's own files.
+            test_only: _,
             // Built by `phase_symbol_tables` from the unit's own files.
             types: _,
             fns: _,
@@ -665,7 +850,14 @@ impl UnitTable {
             consumed_type_aliases,
             unselected_consumed_types,
             unlisted_consumed_types,
+            first_party_consumes,
             derived,
+            use_views,
+            ambiguous_uses,
+            use_origin: _,
+            // Built by `build_unit_table` from the unit's own files.
+            message_codes: _,
+            bundle_render_spellings,
         } = self;
         (
             *kind,
@@ -673,7 +865,19 @@ impl UnitTable {
             sorted(consumed_type_aliases),
             unselected_consumed_types,
             unlisted_consumed_types,
+            first_party_consumes,
             sorted(derived),
+            // A view is a function of the used commons' public surface and of
+            // this unit's clauses: its names are what a change to either shows.
+            use_views
+                .iter()
+                .map(|(t, v)| (t, v.types.keys().collect::<std::collections::BTreeSet<_>>()))
+                .collect::<Vec<_>>(),
+            ambiguous_uses
+                .iter()
+                .map(|(k, ps)| (k, ps.iter().map(|p| &p.form).collect::<Vec<_>>()))
+                .collect::<Vec<_>>(),
+            bundle_render_spellings,
         )
     }
 
@@ -692,6 +896,14 @@ impl UnitTable {
             })
     }
 
+    /// #911: whether this unit declares `messages` blocks, so its table carries the synthetic
+    /// `render` over them (`build_unit_table`). That `render` is private to the unit.
+    pub fn has_bundle_render(&self) -> bool {
+        self.fns
+            .get("render")
+            .is_some_and(|f| is_synthetic_render(f))
+    }
+
     /// #2618: the table as a unit that `uses` this one sees it — without its
     /// `private` declarations. A private type's methods go with it, public or
     /// not: an importer can neither name the type nor reach a value of it.
@@ -700,10 +912,15 @@ impl UnitTable {
     /// #2618), so an import costs no copy. The unit itself, and its suites,
     /// read the full table instead.
     pub fn importable(&self) -> std::borrow::Cow<'_, UnitTable> {
-        if !self.has_private() {
+        if !self.has_private() && !self.has_bundle_render() {
             return std::borrow::Cow::Borrowed(self);
         }
         let mut t = self.clone();
+        // #911: a bundle's `render` reads that unit's own message bundles, which no other
+        // unit reaches into. An importer's `render` is `bynk.locale`'s.
+        if t.has_bundle_render() {
+            t.fns.remove("render");
+        }
         let private_types: std::collections::HashSet<String> = t
             .types
             .iter()
@@ -755,6 +972,11 @@ impl UnitTable {
                 out.push((n.clone(), "constant"));
             }
         }
+        // #911: the bundle's own `render`, which no importer reaches (it names its own diagnostic,
+        // `bynk.messages.cross_unit_render`, in `rewrite_private_references`).
+        if self.has_bundle_render() {
+            out.push(("render".to_string(), MESSAGE_RENDERER));
+        }
         for (ty, mt) in &self.methods {
             let type_private = self.types.get(ty).is_some_and(|d| d.private.is_some());
             for (m, d) in mt.instance.iter().chain(mt.statics.iter()) {
@@ -766,6 +988,10 @@ impl UnitTable {
         out
     }
 }
+
+/// #911: the [`PrivateImport`](crate::resolver::PrivateImport) kind of a unit's own bundle
+/// `render`, which is not a `private` declaration but is private to its unit all the same.
+pub const MESSAGE_RENDERER: &str = "message renderer";
 
 /// S4a (#1966): a resolved derived capability: a distinct instance of a
 /// platform capability, provided by that platform's own provider bound to this
@@ -804,6 +1030,10 @@ pub enum OptionValue {
     /// A list of string literals (`@allowedSenders(["orders@shop.example"])`,
     /// #3302), in source order.
     List(Vec<String>),
+    /// The name of a type (`@instances(by: TenantId)`, #4112).
+    Type(String),
+    /// A `Bool` literal (`@forwardedFor(false)`, #3752).
+    Bool(bool),
 }
 
 impl DerivedInstance {
@@ -833,13 +1063,27 @@ impl DerivedInstance {
 
     /// The value of numeric option `name` (an `Int`, or a `Duration` in
     /// seconds), if the instance carries it.
+    /// #3752: a `Bool` option's value (`@forwardedFor(false)`), or `None` when not given.
+    pub fn flag(&self, name: &str) -> Option<bool> {
+        self.options
+            .iter()
+            .find(|(o, _)| o == name)
+            .and_then(|(_, v)| match v {
+                OptionValue::Bool(b) => Some(*b),
+                _ => None,
+            })
+    }
+
     pub fn number(&self, name: &str) -> Option<i64> {
         self.options
             .iter()
             .find(|(o, _)| o == name)
             .and_then(|(_, v)| match v {
                 OptionValue::Int(n) | OptionValue::Seconds(n) => Some(*n),
-                OptionValue::Str(_) | OptionValue::List(_) => None,
+                OptionValue::Str(_)
+                | OptionValue::List(_)
+                | OptionValue::Type(_)
+                | OptionValue::Bool(_) => None,
             })
     }
 
@@ -865,12 +1109,18 @@ impl DerivedInstance {
         ))
     }
 
-    /// The jurisdiction an `R2` instance's bucket is pinned to (P5, #2323), or
-    /// `None` for an unpinned one or any other kind.
+    /// The jurisdiction an `R2` instance's bucket (P5, #2323) or a `D1`
+    /// instance's database (#3820) is pinned to, or `None` for an unpinned one
+    /// or any other kind.
     pub fn jurisdiction(&self) -> Option<&str> {
-        self.is_r2()
-            .then(|| self.option(crate::firstparty::R2_JURISDICTION_OPTION))
+        (self.is_r2() || self.is_d1())
+            .then(|| self.option(crate::firstparty::JURISDICTION_OPTION))
             .flatten()
+    }
+
+    /// Whether this is a `D1` instance.
+    pub fn is_d1(&self) -> bool {
+        self.base_unit == crate::firstparty::CLOUDFLARE_UNIT && self.base_cap == "D1"
     }
 
     /// Whether this is an `R2` instance.
@@ -1083,6 +1333,7 @@ pub fn record_unselected_consumed_types(
 ) {
     type Sets = std::collections::BTreeSet<String>;
     let mut out: HashMap<String, (Sets, Sets)> = HashMap::new();
+    let mut consumed: HashMap<String, Sets> = HashMap::new();
     for (unit, clauses) in consumes {
         // target -> Some(listed names) | None for the whole-module form.
         let mut selection: HashMap<&str, Option<std::collections::HashSet<&str>>> = HashMap::new();
@@ -1102,6 +1353,12 @@ pub fn record_unselected_consumed_types(
                     selection.insert(target, Some(names.iter().map(String::as_str).collect()));
                 }
             }
+        }
+        for target in selection.keys() {
+            consumed
+                .entry(unit.clone())
+                .or_default()
+                .insert((*target).to_string());
         }
         for (target, listed) in selection {
             let (Some(listed), Some(table)) = (listed, unit_tables.get(target)) else {
@@ -1124,6 +1381,11 @@ pub fn record_unselected_consumed_types(
                     .filter(|t| !reached.contains(*t))
                     .cloned(),
             );
+        }
+    }
+    for (unit, first_party) in consumed {
+        if let Some(t) = unit_tables.get_mut(&unit) {
+            t.first_party_consumes = first_party;
         }
     }
     for (unit, (unlisted, unselected)) in out {
@@ -1153,13 +1415,18 @@ fn signature_types(
             }
             TypeRef::Option(t, _)
             | TypeRef::Effect(t, _)
-            | TypeRef::HttpResult(t, _)
             | TypeRef::List(t, _)
             | TypeRef::Set(t, _)
             | TypeRef::Query(t, _)
             | TypeRef::Stream(t, _)
             | TypeRef::Connection(t, _)
             | TypeRef::History(t, _) => names(t, out),
+            TypeRef::HttpResult(t, e, _) => {
+                names(t, out);
+                if let Some(e) = e {
+                    names(e, out);
+                }
+            }
             TypeRef::Fn(params, ret, _) => {
                 params.iter().for_each(|p| names(p, out));
                 names(ret, out);
@@ -1203,6 +1470,49 @@ pub(crate) fn is_first_party_name(unit: &str) -> bool {
     unit == "bynk" || unit.starts_with("bynk.")
 }
 
+/// #3927: every static `of` declared on a refined or opaque type outside the toolchain's own
+/// units. `T.of` is the type's checked constructor, and a codec decodes a `T` through it, so a
+/// declared `of` would replace the refinement check with whatever the function does. Only a
+/// first-party type, such as `bynk.html`'s `Href`, may declare its own. `type_of` finds a type
+/// declared anywhere in the unit.
+pub(crate) fn own_of_refusals<'a>(
+    unit: &str,
+    items: impl IntoIterator<Item = &'a CommonsItem>,
+    type_of: &dyn Fn(&str) -> Option<&'a TypeDecl>,
+) -> Vec<CompileError> {
+    if is_first_party_name(unit) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for item in items {
+        let CommonsItem::Fn(f) = item else { continue };
+        let FnName::Method {
+            type_name,
+            method_name,
+        } = &f.name
+        else {
+            continue;
+        };
+        let refined = type_of(&type_name.name)
+            .is_some_and(|d| matches!(d.body, TypeBody::Refined { .. } | TypeBody::Opaque { .. }));
+        if f.has_self || method_name.name != "of" || !refined {
+            continue;
+        }
+        let ty = &type_name.name;
+        out.push(
+            CompileError::new(
+                "bynk.types.refined_own_of",
+                method_name.span,
+                format!("`{ty}.of` is `{ty}`'s checked constructor, so it cannot be declared"),
+            )
+            .with_note(format!(
+                "`{ty}.of(value)` checks the type's refinement, and a codec decodes a `{ty}` through it; name this function otherwise, such as `{ty}.parse`"
+            )),
+        );
+    }
+    out
+}
+
 /// #696: each table-construction diagnostic is attributed to the project-relative
 /// `identity_path` of the file whose item produced it. Every error-producing loop
 /// below iterates `for &i in indices`, so it shadows a local `errors` vec and
@@ -1215,8 +1525,12 @@ pub fn build_unit_table(
     parsed: &[ParsedFile],
     out: &mut Vec<(PathBuf, CompileError)>,
 ) -> UnitTable {
+    let test_only = indices
+        .iter()
+        .any(|&i| matches!(parsed[i].unit(), SourceUnit::Commons(c) if c.test_only));
     let mut table = UnitTable {
         kind: Some(kind),
+        test_only,
         ..UnitTable::default()
     };
     for &i in indices {
@@ -1718,10 +2032,10 @@ pub fn build_unit_table(
                 ),
             ));
         } else {
-            table
-                .fns
-                .insert("render".to_string(), Arc::new(synthetic_render_fn()));
+            let render = Arc::new(synthetic_render_fn());
+            table.fns.insert("render".to_string(), render);
         }
+        table.message_codes = reference_message_codes(indices, parsed);
     }
     table
 }
@@ -1797,10 +2111,8 @@ fn value_namespace_error(
         ("service", span)
     } else if let Some(span) = (what == ValueKind::Provider).then(agents).flatten() {
         ("agent", span)
-    } else if let Some(span) = earlier_provider {
-        ("provider", span)
     } else {
-        return None;
+        ("provider", earlier_provider?)
     };
     let what = match what {
         ValueKind::Service => "service",
@@ -1883,6 +2195,69 @@ fn synthetic_render_fn() -> FnDecl {
         trivia: Trivia::default(),
         private: None,
     }
+}
+
+/// #911: what the checker needs to know about message bundles for one unit's bodies.
+#[derive(Clone, Default)]
+pub struct MessageScope {
+    /// The codes of the unit's own `@reference` block ([`UnitTable::message_codes`]): what a
+    /// literal `message("code")` is checked against. `None` where there is no bundle.
+    pub codes: Option<Arc<std::collections::BTreeSet<String>>>,
+    /// Where `bynk.locale`'s `message` is declared, which identifies a call to it however the unit
+    /// spells the import (`Locale.message`, `message as msg`).
+    pub locale_message: Option<Span>,
+    /// Likewise `bynk.locale`'s `render`.
+    pub locale_render: Option<Span>,
+    /// The units this unit `uses` that declare a message bundle, whose `render` it does not get.
+    pub bundle_units: Vec<String>,
+}
+
+/// #911: the [`MessageScope`] of unit `name`, which `uses` the units `uses`, given each unit's table.
+pub fn message_scope<'a>(
+    name: &str,
+    uses: &[String],
+    table_of: impl Fn(&str) -> Option<&'a UnitTable>,
+) -> MessageScope {
+    let locale = table_of("bynk.locale");
+    MessageScope {
+        codes: table_of(name).and_then(|t| t.message_codes.clone()),
+        locale_message: locale.and_then(|t| t.fns.get("message")).map(|f| f.span),
+        locale_render: locale.and_then(|t| t.fns.get("render")).map(|f| f.span),
+        bundle_units: uses
+            .iter()
+            .filter(|u| table_of(u).is_some_and(UnitTable::has_bundle_render))
+            .cloned()
+            .collect(),
+    }
+}
+
+/// #911: the codes of a unit's `@reference` message block, across its files: what a literal
+/// `message("code")` in the unit (or one of its suites) may name. `None` when the unit declares no
+/// reference block (`bynk.messages.missing_reference` is its own error).
+fn reference_message_codes(
+    indices: &[usize],
+    parsed: &[ParsedFile],
+) -> Option<Arc<std::collections::BTreeSet<String>>> {
+    let blocks: Vec<&bynk_syntax::ast::MessagesDecl> = indices
+        .iter()
+        .flat_map(|&i| parsed[i].items().iter())
+        .filter_map(|item| match item {
+            CommonsItem::Messages(b)
+                if b.annotations.iter().any(|a| a.name.name == "reference") =>
+            {
+                Some(b)
+            }
+            _ => None,
+        })
+        .collect();
+    (!blocks.is_empty()).then(|| {
+        Arc::new(
+            blocks
+                .iter()
+                .flat_map(|b| b.entries.iter().map(|e| e.code.clone()))
+                .collect(),
+        )
+    })
 }
 
 /// #1824: whether `f` is the synthetic `render` [`build_unit_table`] registers
@@ -2021,6 +2396,136 @@ pub fn uses_span_of(
         }
     }
     None
+}
+
+/// #4618: the types `table`'s service signatures name, directly or through its own types, that it
+/// takes from a first-party unit it consumes (`consumes bynk { CloseInfo, Cookie }`), with what
+/// they reach, added to `types`. A caller reads a signature in `types`, and those units' names
+/// are in neither the unit's own types nor its `uses` commons', so without them a service
+/// returning `CloseInfo` read as returning nothing, and one returning a record with a `Cookie`
+/// field held `Cookie` unresolved.
+///
+/// Only the first-party units the table records as consumed are read
+/// ([`UnitTable::first_party_consumes`], in name order; a `system` harness holds only its
+/// participants for its target's entry of the `consumes` map, #2832), so a name two of them declare
+/// is taken from the one the unit consumed. A type renamed with `consumes U { T as A }` is filed
+/// under its alias. A name an adapter type reaches that the unit binds to another declaration (its
+/// own `SameSite` beside `Cookie`'s) is filed under a qualified key, `bynk__SameSite`, and the
+/// reference renamed, as for a consumed context's types (#2087). Both sides of a call hash the
+/// contract from this one table.
+fn add_adapter_signature_types(
+    table: &UnitTable,
+    unit_tables: &HashMap<String, UnitTable>,
+    types: &mut HashMap<String, Arc<TypeDecl>>,
+) {
+    let adapters: Vec<(&String, &UnitTable)> = table
+        .first_party_consumes
+        .iter()
+        .filter_map(|u| Some((u, unit_tables.get(u)?)))
+        .collect();
+    if adapters.is_empty() {
+        return;
+    }
+    let no_vars = std::collections::HashSet::new();
+    let mut queue: Vec<String> = Vec::new();
+    let mut names: Vec<_> = table.services.iter().collect();
+    names.sort_by_key(|(n, _)| n.as_str());
+    for (sname, sdecl) in names {
+        let Some(svc) = resolver::cross_context_service_for(sname, sdecl) else {
+            continue;
+        };
+        for (_, tr) in &svc.params {
+            crate::project_model::type_ref_names(tr, &no_vars, &mut queue);
+        }
+        crate::project_model::type_ref_names(&svc.return_type, &no_vars, &mut queue);
+    }
+    let mut imported: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    while let Some(name) = queue.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        if let Some(decl) = types.get(&name) {
+            // The unit's own type, or one already filed: what it names is read in its namespace.
+            if !imported.contains(&name) {
+                queue.extend(crate::project_model::type_decl_ref_names(decl));
+            }
+            continue;
+        }
+        let from = match table.consumed_type_aliases.get(&name) {
+            Some(a) => adapters
+                .iter()
+                .find(|(u, _)| **u == a.target)
+                .map(|(u, t)| (*u, *t, a.original.clone())),
+            None => adapters
+                .iter()
+                .find(|(_, t)| t.types.contains_key(&name))
+                .map(|(u, t)| (*u, *t, name.clone())),
+        };
+        if let Some((unit, adapter, original)) = from {
+            import_adapter_type(
+                (unit, adapter),
+                &original,
+                &name,
+                table,
+                types,
+                &mut imported,
+            );
+        }
+    }
+}
+
+/// [`add_adapter_signature_types`]: file `adapter`'s type `original` in `types` under `key`, and
+/// each type its declaration names, resolved in the adapter's namespace.
+fn import_adapter_type(
+    adapter: (&String, &UnitTable),
+    original: &str,
+    key: &str,
+    consumer: &UnitTable,
+    types: &mut HashMap<String, Arc<TypeDecl>>,
+    imported: &mut std::collections::HashSet<String>,
+) {
+    let (unit, adapter) = adapter;
+    let Some(decl) = adapter.types.get(original) else {
+        return;
+    };
+    if types.contains_key(key) {
+        return;
+    }
+    // Filed before what it names is read, so a type that names itself ends the walk.
+    types.insert(key.to_string(), decl.clone());
+    imported.insert(key.to_string());
+    // The consumer's renames of this adapter's types, which a reference to one reads as its alias.
+    let renames: HashMap<String, String> = consumer
+        .consumed_type_aliases
+        .iter()
+        .filter(|(_, a)| a.target == *unit)
+        .map(|(alias, a)| (a.original.clone(), alias.clone()))
+        .collect();
+    let mut subst: HashMap<String, String> = HashMap::new();
+    for r in crate::project_model::type_decl_ref_names(decl) {
+        let Some(target) = adapter.types.get(&r) else {
+            continue;
+        };
+        let wanted = renames.get(&r).cloned().unwrap_or_else(|| r.clone());
+        let bound_elsewhere = types
+            .get(&wanted)
+            .is_some_and(|b| !(Arc::ptr_eq(b, target) || b.span == target.span));
+        let filed = if bound_elsewhere {
+            format!("{}__{r}", unit.replace('.', "_"))
+        } else {
+            wanted
+        };
+        if filed != r {
+            subst.insert(r.clone(), filed.clone());
+        }
+        import_adapter_type((unit, adapter), &r, &filed, consumer, types, imported);
+    }
+    if key != original || !subst.is_empty() {
+        let mut renamed = rename_decl_refs(decl, &subst);
+        renamed.name.name = key.to_string();
+        types.insert(key.to_string(), Arc::new(renamed));
+    }
 }
 
 /// Build the [`resolver::CrossContextInfo`] for a given consuming context.
@@ -2196,6 +2701,7 @@ pub fn build_cross_context_info(
                         tr
                     },
                     codable_params: crate::checker::codable::codable_op_params(op),
+                    key_params: crate::checker::codable::key_op_params(op),
                     reply_policy: crate::checker::codable::op_reply_policy(op),
                 })
                 .collect();
@@ -2487,6 +2993,11 @@ pub fn resolve_given_cap_ref(
     errors: &mut Vec<CompileError>,
     refs: &mut RefSink,
 ) -> Option<CapabilityInfo> {
+    // #3959: a capability parameter belongs to a commons function's `given`.
+    if cap_ref.is_parameter() {
+        errors.push(crate::cap_params::parameter_outside_commons(cap_ref));
+        return None;
+    }
     let Some(prefix) = cap_ref.prefix() else {
         // Local capability.
         match capability_info_map.get(cap_ref.key()) {
@@ -2550,6 +3061,13 @@ pub fn resolve_given_cap_ref(
         .consumed_capabilities
         .get(&ctx_name)
         .is_some_and(|m| m.contains_key(cap_ref.key()));
+    // #4183: the context's own dotted name written as the prefix is a reference to the unit
+    // (an alias is the consuming unit's own spelling, and is not one).
+    if let Some(q) = &cap_ref.context
+        && q.joined() == ctx_name
+    {
+        refs.record_in_unit(q.span, SymbolKind::Unit, &ctx_name, &ctx_name);
+    }
     if exports_it {
         // v0.25: dotted `given B.Cap` — the name segment, in the consumed
         // unit's namespace.
@@ -2608,6 +3126,11 @@ pub fn resolve_given_cap_ref(
 /// declare is added bare for neither; a signature cannot name it bare
 /// anyway (an exported clash is `bynk.consumes.name_conflict`), and a body
 /// that reaches it does so through its own context's qualified key.
+///
+/// #4618: the types a service signature names from a first-party unit the
+/// context consumes (`consumes bynk { CloseInfo, Cookie }`), directly or through
+/// one of its own types, are added too, as those units are not contexts and a
+/// signature naming one otherwise did not resolve (`add_adapter_signature_types`).
 ///
 /// Both sides of a cross-context call build the contract hash from this one
 /// table, so they agree by construction.
@@ -2833,6 +3356,9 @@ fn contract_types_inner(
             out.insert(key, Arc::new(rename_decl_refs(&decl, &subst)));
         }
     }
+    if let Some(table) = unit_tables.get(unit) {
+        add_adapter_signature_types(table, unit_tables, &mut out);
+    }
     walk.visiting.remove(unit);
     if !cyclic {
         walk.memo
@@ -2873,6 +3399,11 @@ fn rename_decl_refs(decl: &TypeDecl, subst: &HashMap<String, String>) -> TypeDec
                     rename_type_ref(&mut f.type_ref, subst);
                 }
             }
+            // #4397: an `embeds E as V` clause names a type too, and a `?` that
+            // converts an `E` error reads it under the spelling the unit uses.
+            for e in &mut sum.embeds {
+                rename_type_ref(&mut e.source_type, subst);
+            }
         }
         TypeBody::Refined { .. } | TypeBody::Opaque { .. } => {}
     }
@@ -2902,13 +3433,18 @@ pub fn rename_type_ref(r: &mut TypeRef, subst: &HashMap<String, String>) {
         }
         TypeRef::Option(t, _)
         | TypeRef::Effect(t, _)
-        | TypeRef::HttpResult(t, _)
         | TypeRef::List(t, _)
         | TypeRef::Set(t, _)
         | TypeRef::Query(t, _)
         | TypeRef::Stream(t, _)
         | TypeRef::Connection(t, _)
         | TypeRef::History(t, _) => rename_type_ref(t, subst),
+        TypeRef::HttpResult(t, e, _) => {
+            rename_type_ref(t, subst);
+            if let Some(e) = e {
+                rename_type_ref(e, subst);
+            }
+        }
         TypeRef::Fn(params, ret, _) => {
             for p in params {
                 rename_type_ref(p, subst);
@@ -3086,6 +3622,131 @@ pub fn detect_context_message_bundle(
     }
 }
 
+/// #911: a bundle's `render` and codes belong to the unit that declares them.
+#[cfg(test)]
+mod message_scoping_tests {
+    use super::*;
+    use bynk_syntax::ast::{
+        Annotation, Commons, CommonsForm, MessageEntry, MessagesDecl, QualifiedName, SourceUnit,
+    };
+
+    fn ident(name: &str) -> Ident {
+        Ident {
+            name: name.to_string(),
+            span: Span::default(),
+        }
+    }
+
+    /// A commons declaring one `messages` block per `(tag, is_reference, codes)`.
+    fn commons(name: &str, blocks: &[(&str, bool, &[&str])]) -> ParsedFile {
+        let items = blocks
+            .iter()
+            .map(|(tag, is_reference, codes)| {
+                CommonsItem::Messages(MessagesDecl {
+                    tag: tag.to_string(),
+                    tag_span: Span::default(),
+                    annotations: if *is_reference {
+                        vec![Annotation {
+                            name: ident("reference"),
+                            args: Vec::new(),
+                            span: Span::default(),
+                        }]
+                    } else {
+                        Vec::new()
+                    },
+                    entries: codes
+                        .iter()
+                        .map(|c| MessageEntry {
+                            code: c.to_string(),
+                            code_span: Span::default(),
+                            template: String::new(),
+                            template_span: Span::default(),
+                            span: Span::default(),
+                            documentation: None,
+                        })
+                        .collect(),
+                    documentation: None,
+                    span: Span::default(),
+                    trivia: Trivia::default(),
+                    private: None,
+                })
+            })
+            .collect();
+        ParsedFile::new(
+            PathBuf::from(format!("{}.bynk", name.replace('.', "/"))),
+            PathBuf::from(format!("src/{}.bynk", name.replace('.', "/"))),
+            None,
+            String::new(),
+            SourceUnit::Commons(Commons {
+                test_only: false,
+                name: QualifiedName {
+                    parts: name.split('.').map(ident).collect(),
+                    span: Span::default(),
+                },
+                items,
+                uses: Vec::new(),
+                consumes: Vec::new(),
+                documentation: None,
+                form: CommonsForm::Brace,
+                span: Span::default(),
+                trivia: Trivia::default(),
+                trailing_comments: Vec::new(),
+            }),
+            UnitKind::Commons,
+            false,
+        )
+    }
+
+    fn table_of(name: &str, blocks: &[(&str, bool, &[&str])]) -> UnitTable {
+        let parsed = vec![commons(name, blocks)];
+        let mut out = Vec::new();
+        build_unit_table(name, UnitKind::Commons, &[0], &parsed, &mut out)
+    }
+
+    #[test]
+    fn a_literal_code_is_checked_against_the_reference_block_only() {
+        let t = table_of(
+            "shop.cart",
+            &[("en", true, &["a", "b"]), ("fr", false, &["a", "b", "c"])],
+        );
+        let codes = t.message_codes.expect("a unit with a reference block");
+        assert_eq!(
+            codes.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+    }
+
+    #[test]
+    fn a_bundle_without_a_reference_block_has_nothing_to_check_against() {
+        // `bynk.messages.missing_reference` is its own error; no second one per literal.
+        let t = table_of("shop.cart", &[("en", false, &["a"])]);
+        assert!(t.message_codes.is_none());
+    }
+
+    #[test]
+    fn a_unit_with_no_bundle_has_no_codes_and_a_render_nobody_hides() {
+        let t = table_of("shop.cart", &[]);
+        assert!(t.message_codes.is_none());
+        assert!(!t.has_bundle_render());
+        assert!(matches!(t.importable(), std::borrow::Cow::Borrowed(_)));
+        assert!(t.private_subjects().is_empty());
+    }
+
+    #[test]
+    fn a_bundles_render_is_its_own_units_and_not_importable() {
+        let t = table_of("shop.cart", &[("en", true, &["a"])]);
+        // The unit, and its suites, read the full table: `render` is theirs.
+        assert!(t.has_bundle_render());
+        assert!(t.fns.contains_key("render"));
+        // An importer does not see it, and a reference to it is named for what it is.
+        assert!(!t.importable().fns.contains_key("render"));
+        assert!(
+            t.private_subjects()
+                .contains(&("render".to_string(), MESSAGE_RENDERER))
+        );
+    }
+}
+
 #[cfg(test)]
 mod detect_context_message_bundle_tests {
     use super::*;
@@ -3138,9 +3799,11 @@ mod detect_context_message_bundle_tests {
             None,
             String::new(),
             SourceUnit::Commons(Commons {
+                test_only: false,
                 name: qualified(name),
                 items: vec![CommonsItem::Messages(messages)],
                 uses: Vec::new(),
+                consumes: Vec::new(),
                 documentation: None,
                 form: CommonsForm::Brace,
                 span: Span::default(),
@@ -3166,6 +3829,9 @@ mod detect_context_message_bundle_tests {
                 uses: targets
                     .iter()
                     .map(|t| UsesDecl {
+                        alias: None,
+                        selected: None,
+                        qualified_refs: Vec::new(),
                         target: qualified(t),
                         span: Span::default(),
                         trivia: Trivia::default(),

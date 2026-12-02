@@ -7,13 +7,16 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Cents = number & { readonly __brand: "Cents" };
 
 export const Cents = {
-  of(value: number): Result<Cents, ValidationError> {
+  __bynkCheck(value: number): Result<Cents, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Cents", message: "must be a safe integer", value });
+      return Err({ field: "Cents", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 0)) {
-      return Err({ field: "Cents", message: "must be non-negative", value });
+      return Err({ field: "Cents", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Cents);
+  },
+  of(value: number): Result<Cents, ValidationError> {
+    return Cents.__bynkCheck(value);
   },
 };

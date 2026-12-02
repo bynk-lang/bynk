@@ -11,14 +11,17 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 export type Amount = number & { readonly __brand: "demo.wallet.Amount" };
 
 export const Amount = {
-  of(value: number): Result<Amount, ValidationError> {
+  __bynkCheck(value: number): Result<Amount, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Amount", message: "must be a safe integer", value });
+      return Err({ field: "Amount", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value > 0)) {
-      return Err({ field: "Amount", message: "must be positive", value });
+      return Err({ field: "Amount", message: "must be positive", rule: { tag: "Positive" }, value });
     }
     return Ok(value as Amount);
+  },
+  of(value: number): Result<Amount, ValidationError> {
+    return Amount.__bynkCheck(value);
   },
 };
 
@@ -47,7 +50,7 @@ const __entryFieldsOfWallet = [] as const;
 
 function __rehydrateWalletState(s: WalletState, stored: WalletState): void {
   if (globalThis.Object.prototype.hasOwnProperty.call(stored, "balance")) {
-    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "balance", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "balance", expected: "safe integer", actual: String(__v) } as __BoundaryError))((s.balance as unknown as __JsonValue));
+    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "balance", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "balance", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))((s.balance as unknown as __JsonValue));
     if (__r.tag === "Err") throw __rehydrationViolation("Wallet", __r.error);
     (s as { -readonly [K in keyof typeof s]: (typeof s)[K] }).balance = __r.value as unknown as (typeof s)["balance"];
   }
@@ -114,7 +117,7 @@ export function __makeWallet(key: string, env?: { WALLET?: __DurableObjectNamesp
 }
 
 export async function __bynkDriveHistory_Wallet(seq: globalThis.Array<{ h: number; args: unknown[] }>, deps: any): globalThis.Promise<globalThis.Array<{ call: any; accepted: boolean; old: WalletState; new: WalletState; refusal?: unknown }>> {
-  __WalletRegistry.reset();
+  __WalletRegistry.reset(true);
   const __inst = __makeWallet("") as any;
   const __load = async (): globalThis.Promise<WalletState> => { let __s = await __inst.state.storage.get("state"); if (__s === undefined) return __zeroOfWalletState(); __checkStoredLayout("Wallet", __s); __s = await __readStored(__inst, __inst.state.storage, __s); const __m = { ...__zeroOfWalletState(), ...__s }; __rehydrateWalletState(__m, __s); return __m; };
   const __rej = (e: unknown) => !!e && (e as { invariantViolation?: unknown }).invariantViolation !== undefined;

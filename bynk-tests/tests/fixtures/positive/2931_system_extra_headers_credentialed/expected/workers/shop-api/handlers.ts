@@ -10,11 +10,14 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type UserId = string & { readonly __brand: "shop.api.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "UserId", message: "must be non-empty", value });
+      return Err({ field: "UserId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
 };
 
@@ -26,10 +29,10 @@ export const Page = {
 };
 
 export const api = {
-  async http_GET_me(deps: { identity: UserId }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_me(deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(deps.identity);
   },
-  async http_POST_notify(body: string, deps: { who: { tag: "Processor" } | { tag: "User"; identity: UserId } }): globalThis.Promise<HttpResult<string>> {
+  async http_POST_notify(body: string, deps: { who: { tag: "Processor" } | { tag: "User"; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } } }): globalThis.Promise<HttpResult<string>> {
     switch (deps.who.tag) {
       case "Processor": {
         return HttpResult.Ok(`signed ${String(body)}`);
@@ -62,7 +65,7 @@ export function __deserialise_Page(json: __JsonValue, path: string = "$"): Resul
     return Err({ kind: "StructuralMismatch", path: `${path}.limit`, expected: "number", actual: typeof __d_limit });
   }
   if (!globalThis.Number.isSafeInteger(__d_limit)) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.limit`, expected: "safe integer", actual: String(__d_limit) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.limit`, expected: "safe integer", actual: globalThis.Number.isInteger(__d_limit) ? "integer outside the safe range" : "non-integer number" });
   }
   const __limit = __d_limit;
   return Ok({ limit: __limit } as Page);

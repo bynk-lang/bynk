@@ -1,0 +1,5 @@
+commons demo {
+  type Slug = String where MinLength(3)
+
+  fn go(s: String) -> Result[Slug, ValidationError] { Slug.__bynkCheck(s) }
+}

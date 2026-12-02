@@ -555,6 +555,105 @@ pub fn new_call_ts_expr(ns: &str, class: &str, args: Vec<bynk_ts::TsExpr>) -> by
 /// (below in this file) repointed here too — `instantiate_provider_expr`
 /// itself had no callers left and is deleted; its parameter-contract prose
 /// and body rationale comments (below) moved here rather than being lost.
+/// #3752 (D13): an `Upstream` provider's arguments: its config ([`upstream_config`]) and the
+/// runtime's `upstreamForward`.
+fn upstream_provider_args(
+    inst: &bynk_check::symbols::DerivedInstance,
+    workers: bool,
+    own_cookies: &[String],
+) -> Vec<bynk_ts::TsExpr> {
+    vec![
+        upstream_config(inst, workers, own_cookies),
+        bynk_ts::TsExpr::Ident("__upstreamForward".to_string()),
+    ]
+}
+
+/// #3752: an `Upstream` instance's runtime config. `origin` and `timeoutSecs` (D13, the head
+/// timeout defaulting to 30 seconds); `forwardHeaders`, the credential headers it forwards, and
+/// `forwardedFor` (D14); `propagateTrace` (D18); `responseCookies` (D14, D16). `clientIpHeader` is where the platform reports
+/// the client's address, `cf-connecting-ip` on Workers, which the edge sets and a client can't;
+/// elsewhere there is none, and no `X-Forwarded-For` is sent. `ownCookies` (#4669) names the
+/// cookies the proxy sets itself ([`owned_cookie_names`]), which an upstream's never replaces; it
+/// is left out when there are none.
+pub(crate) fn upstream_config(
+    inst: &bynk_check::symbols::DerivedInstance,
+    workers: bool,
+    own_cookies: &[String],
+) -> bynk_ts::TsExpr {
+    use bynk_check::firstparty as fp;
+    use bynk_ts::{TsExpr, TsLit};
+    let str_ = |s: &str| TsExpr::Lit(TsLit::Str(s.to_string()));
+    let bool_ = |b: bool| TsExpr::Ident(if b { "true" } else { "false" }.to_string());
+    let timeout = inst.number(fp::UPSTREAM_TIMEOUT_OPTION).unwrap_or(30);
+    let forward = inst.list(fp::UPSTREAM_FORWARD_HEADERS_OPTION).iter();
+    let mut entries = vec![
+        (
+            "origin".to_string(),
+            str_(inst.option(fp::UPSTREAM_ORIGIN_OPTION).unwrap_or_default()),
+        ),
+        (
+            "timeoutSecs".to_string(),
+            TsExpr::Lit(TsLit::Num(timeout.to_string())),
+        ),
+        (
+            "forwardHeaders".to_string(),
+            TsExpr::Array {
+                items: forward.map(|h| str_(h)).collect(),
+                multiline: false,
+            },
+        ),
+        (
+            "forwardedFor".to_string(),
+            bool_(inst.flag(fp::UPSTREAM_FORWARDED_FOR_OPTION).unwrap_or(true)),
+        ),
+        (
+            "propagateTrace".to_string(),
+            bool_(
+                inst.flag(fp::UPSTREAM_PROPAGATE_TRACE_OPTION)
+                    .unwrap_or(false),
+            ),
+        ),
+        (
+            "responseCookies".to_string(),
+            bool_(
+                inst.flag(fp::UPSTREAM_RESPONSE_COOKIES_OPTION)
+                    .unwrap_or(false),
+            ),
+        ),
+    ];
+    if workers {
+        entries.push(("clientIpHeader".to_string(), str_("cf-connecting-ip")));
+    }
+    if !own_cookies.is_empty() {
+        entries.push((
+            "ownCookies".to_string(),
+            TsExpr::Array {
+                items: own_cookies.iter().map(|c| str_(c)).collect(),
+                multiline: false,
+            },
+        ));
+    }
+    TsExpr::object(entries)
+}
+
+/// #4669: the cookies the program's Workers own, sorted and without repeats: every `SignedCookie`
+/// actor's (a sum's cookie arm among them, since a sum's members are actors of their own) and, #4670,
+/// the wire name of every field of a handler's `cookies` record, which are the names a typed cookie
+/// write (`Prefs.theme.cookie(…)`) sets and the router reads. An upstream's `Set-Cookie` of one of
+/// these names is dropped, so it never replaces a visitor's session or a cookie the program reads.
+/// The whole program's are taken, not one Worker's: Workers may share a host.
+pub(crate) fn owned_cookie_names(unit_tables: &HashMap<String, UnitTable>) -> Vec<String> {
+    let mut names: BTreeSet<String> = unit_tables
+        .values()
+        .flat_map(|t| t.actors.values())
+        .filter_map(|a| bynk_check::actors::signed_cookie_seam_of(a, None).map(|s| s.cookie))
+        .collect();
+    names.extend(crate::emitter::workers_entry::cookies_record_names(
+        unit_tables,
+    ));
+    names.into_iter().collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn instantiate_provider_ts_expr(
     provider_ctx: &str,
@@ -605,6 +704,16 @@ pub fn instantiate_provider_ts_expr(
             }
             return expr;
         }
+        // #3752 (D13): an `Upstream` instance reaches its declared origin with
+        // `fetch`, so it has no binding: its provider takes the origin and head
+        // timeout, and the runtime's one `upstreamForward`, shared by every platform.
+        if inst.base_unit == bynk_check::firstparty::BYNK_UNIT && inst.base_cap == "Upstream" {
+            let workers = matches!(namespaces, ProviderNamespaces::Workers { .. });
+            if let bynk_ts::TsExpr::New { args, .. } = &mut expr {
+                *args = upstream_provider_args(inst, workers, &owned_cookie_names(unit_tables));
+            }
+            return expr;
+        }
         // Hyperdrive H1 (#3318): a Workers build hands a `Postgres` instance
         // the runtime's driver as a third argument (the compose imports it).
         // The binding never imports the package, so a project that does not
@@ -639,6 +748,22 @@ pub fn instantiate_provider_ts_expr(
             args.push(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(
                 inst.binding.clone(),
             )));
+            // #3899: a producer whose queue has a signed consumer admitting this context signs
+            // what it sends: the sender, the consumer's context (whose edge key signs) and the
+            // queue's name (which the signature covers).
+            if inst.base_cap == "Queue"
+                && matches!(namespaces, ProviderNamespaces::Workers { .. })
+                && let Some(queue) = inst.queue()
+                && let Some(consumer) = bynk_check::queue_producers::signed_consumer_of(
+                    queue,
+                    provider_ctx,
+                    unit_tables,
+                )
+            {
+                for text in [provider_ctx, consumer.as_str(), queue] {
+                    args.push(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(text.to_string())));
+                }
+            }
         } else if !(matches!(expr, bynk_ts::TsExpr::As { .. })
             && matches!(namespaces, ProviderNamespaces::Test { .. }))
         {
@@ -908,7 +1033,8 @@ fn first_party_of(cap: &str, provider_ctx: &str) -> Option<FirstPartyCap> {
 }
 
 /// W30 (#2840): does any body in this unit call the first-party `Idempotency`
-/// (`claim`, `dedup` or `remember`)? A Worker that does declares the implicit
+/// (`claim`, `dedup` or `remember`), or (#3899) does it have a queue consumer that admits only
+/// signed messages, whose entry claims each message id? A Worker that does declares the implicit
 /// database that holds its claims and remembered values. The checker resolved each call's
 /// first-party identity (`consumes bynk { Idempotency }` makes `Idempotency` a local name for the
 /// `bynk` capability), so a same-named capability from another unit does not
@@ -917,6 +1043,14 @@ pub fn unit_table_uses_idempotency(
     table: &UnitTable,
     callees: Option<&HashMap<ExprId, bynk_check::checker::Callee>>,
 ) -> bool {
+    let signed_consumer = table.services.values().any(|s| {
+        s.handlers.iter().any(|h| {
+            bynk_check::actors::queue_admission_for(h, &s.protocol, &table.actors).is_some()
+        })
+    });
+    if signed_consumer {
+        return true;
+    }
     let Some(callees) = callees else {
         return false;
     };
@@ -1005,6 +1139,11 @@ pub enum ExtraImport {
         from: String,
         type_only: bool,
     },
+    /// #4045: the qualifier a `uses` clause introduces, so `Y.Status` and
+    /// `Y.describe(x)` (or `lib.y.Status` by the full commons name) read as written
+    /// in TypeScript. `qualifier` is `Y` or `lib.y`: the first imports the module as
+    /// a namespace, the second also declares `namespace lib { export import y = … }`.
+    Qualifier { qualifier: String, from: String },
 }
 
 pub struct EmitProjectCtx {
@@ -1023,6 +1162,11 @@ pub struct EmitProjectCtx {
     pub imported_from_kind: HashMap<String, UnitKind>,
     /// For each imported unit, the file path that declares each name.
     pub imported_decl_paths: HashMap<String, HashMap<String, PathBuf>>,
+    /// #3807: the consumed contexts whose declarations span several files. A caller's
+    /// namespace import of one cannot name a single file (`imported_decl_paths` lists only
+    /// the exported *types*, which can all sit in one file while its services sit in
+    /// another), so on `bundle` it names the context's root module.
+    pub split_consumed_contexts: HashSet<String>,
     /// #2887: the types this unit renames with `consumes U { T as Alias }`,
     /// alias → the name the consumed module declares it under.
     pub consumed_type_aliases: HashMap<String, String>,
@@ -1097,6 +1241,9 @@ pub struct EmitProjectCtx {
     /// v0.115 (testing track slice 3): emit the function-contract call-site guard
     /// (dev/test profile). Stripped in the deploy build for zero runtime cost.
     pub contracts: bool,
+    /// #3945: `bynk test` only (`CompileOptions::typed_capability_calls`): a call to a generic
+    /// capability operation passes its type arguments' identity as a trailing argument.
+    pub typed_capability_calls: bool,
     /// #3580: `Some` emits the per-request trace recording (`bynk dev
     /// --trace-events`): the cross-context, agent and capability sites wrapped in
     /// `__traceStep`, and the Worker's `fetch` in `__traceFetch`. Never set by a

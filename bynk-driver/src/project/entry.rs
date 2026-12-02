@@ -92,6 +92,73 @@ pub fn parse_own_units(options: &CompileOptions) -> Result<Vec<ParsedFile>, Stri
     Ok(parsed)
 }
 
+/// #4105: the callees of every checked unit, for a command that reads what the units write
+/// (`bynk lock accept-analytics`). The lock is not read, so a mapping the lock refuses is not
+/// itself an error here; any other error refuses the command, because a write the checker could
+/// not type has no mapping to record.
+pub fn checked_callees(
+    options: &CompileOptions,
+) -> Result<bynk_check::project_model::UnitCallees, String> {
+    let tys = &Arc::new(Types::new());
+    let trees = project_trees(options);
+    let excludes = options.roots.excludes();
+    let (overlay, discovered) = match &options.sources {
+        Some(sources) => sources_to_discovered(sources, &trees),
+        None => (HashMap::new(), None),
+    };
+    let run = run_checks(
+        &trees,
+        options.target,
+        options.platform,
+        options.import_ext,
+        Mode::Analyse,
+        &overlay,
+        &excludes,
+        discovered,
+        options.contracts,
+        options.trace_requests,
+        options.inspect_agents,
+        options.typed_capability_calls,
+        options.tests,
+        &bynk_project::SchemaLock::Off,
+        options.remote_tests.as_ref(),
+        (
+            options.roots.project_root(),
+            &options.environment,
+            options.sample_traces,
+        ),
+        options.asset_files.as_ref(),
+        options.embed_files.as_ref(),
+        options.fixture_files.as_ref(),
+        options.migration_files.as_ref(),
+        options.snapshot_files.as_ref(),
+        matches!(options.roots, Roots::Split { .. }),
+        tys,
+        None,
+    );
+    match run {
+        RunChecks::Checked {
+            errors,
+            unit_callees,
+            ..
+        } => {
+            let first = errors.into_all().into_iter().find(|e| {
+                bynk_syntax::Severity::for_error(&e.error) == bynk_syntax::Severity::Error
+            });
+            match first {
+                None => Ok(unit_callees),
+                Some(e) => Err(format!(
+                    "the project does not check: {}; fix it first (`bynk check`)",
+                    e.error.message
+                )),
+            }
+        }
+        RunChecks::Bailed { .. } => {
+            Err("the project does not check; fix it first (`bynk check`)".to_string())
+        }
+    }
+}
+
 /// One file list per `trees` entry — the same shape `phase_discovery` and
 /// `run_checks`'s own `discovered` parameter already use.
 type Discovered = Vec<Vec<PathBuf>>;
@@ -100,7 +167,7 @@ type Discovered = Vec<Vec<PathBuf>>;
 /// ([`Roots::trees`]) and then each path dependency's
 /// ([`bynk_project::dependency_trees`]) — so the source map partitions a
 /// dependency's files into their own tree rather than the last one.
-fn project_trees(options: &CompileOptions) -> Vec<(PathBuf, PathBuf)> {
+pub(super) fn project_trees(options: &CompileOptions) -> Vec<(PathBuf, PathBuf)> {
     let mut trees = options.roots.trees();
     if let Roots::Split { project_root, .. } = &options.roots {
         let empty = HashMap::new();
@@ -115,7 +182,13 @@ pub(super) fn sources_to_discovered(
     trees: &[(PathBuf, PathBuf)],
 ) -> (Overlay, Option<Discovered>) {
     let mut buckets: Vec<Vec<PathBuf>> = vec![Vec::new(); trees.len()];
-    let mut keys: Vec<PathBuf> = sources.keys().cloned().collect();
+    // #4671: a `bynk.toml` entry is the manifest's text, which every manifest read of the build
+    // finds through the overlay; it is not a source to discover.
+    let mut keys: Vec<PathBuf> = sources
+        .keys()
+        .filter(|p| p.file_name().is_none_or(|name| name != "bynk.toml"))
+        .cloned()
+        .collect();
     keys.sort();
     for p in keys {
         let idx = trees
@@ -152,10 +225,15 @@ pub fn compile_project(options: &CompileOptions) -> Result<ProjectOutput, Projec
         options.contracts,
         options.trace_requests,
         options.inspect_agents,
+        options.typed_capability_calls,
         options.tests,
         &options.schema_registry,
         options.remote_tests.as_ref(),
-        options.roots.project_root(),
+        (
+            options.roots.project_root(),
+            &options.environment,
+            options.sample_traces,
+        ),
         options.asset_files.as_ref(),
         options.embed_files.as_ref(),
         options.fixture_files.as_ref(),
@@ -164,7 +242,8 @@ pub fn compile_project(options: &CompileOptions) -> Result<ProjectOutput, Projec
         matches!(options.roots, Roots::Split { .. }),
         tys,
         options.progress.as_ref(),
-    );
+    )
+    .with_moves(&options.moves);
     // #1078: `bynk-emit` no longer writes `bynk.schema.lock` itself — the
     // reconciled content comes back on `ProjectOutput::schema_lock`
     // (`finish_build` populates it from `RunChecks::Checked`, only ever
@@ -179,7 +258,11 @@ pub fn compile_project(options: &CompileOptions) -> Result<ProjectOutput, Projec
         options.import_ext,
         options.roots.project_root(),
         &options.compatibility_flags,
-        options.workers_dev,
+        bynk_emit::emitter::workers_emit::WorkersSettings {
+            workers_dev: options.workers_dev,
+            observability: options.observability,
+            tuning: options.tuning,
+        },
         options.out_dir.as_deref(),
         options.contracts_lock.as_deref(),
     )
@@ -213,6 +296,12 @@ pub struct ProjectCheck {
     /// destination Cloudflare will refuse. Empty when the check stopped before
     /// the units ran.
     pub email_forwards: Vec<EmailForward>,
+    /// #3927: every `Html.unsafe` call the units hold, for `bynk check --unsafe-html`. Empty when
+    /// the check stopped before the units ran.
+    pub unsafe_html_sites: Vec<super::unsafe_html::UnsafeHtmlSite>,
+    /// #3927 (§12): what each `csp: computed` service's pages hold that its policy blocks, for the
+    /// second section of `bynk check --unsafe-html`. Empty when the check stopped before the units ran.
+    pub csp_blocked_sites: Vec<super::csp_blocked::CspBlockedSite>,
 }
 
 /// #3355: one `Forward(to)` verdict in a `from email` handler's body.
@@ -227,6 +316,8 @@ pub struct EmailForward {
     /// The literal destination, or `None` when the argument is computed and so
     /// cannot be known at deploy time.
     pub to: Option<String>,
+    /// #3885: this is the service's `fallback { forward: … }` address, not a `Forward` verdict.
+    pub fallback: bool,
 }
 
 /// #3142: one D1 call's SQL argument, as the checker recorded it.
@@ -289,6 +380,7 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
         options.contracts,
         options.trace_requests,
         options.inspect_agents,
+        options.typed_capability_calls,
         options.tests,
         // #2078: `bynk check` reconciles against the committed
         // `bynk.schema.lock` whenever the caller pre-read it
@@ -297,7 +389,11 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
         // `ProjectCheck` carries no reconciled content for anyone to write.
         &options.schema_registry,
         options.remote_tests.as_ref(),
-        options.roots.project_root(),
+        (
+            options.roots.project_root(),
+            &options.environment,
+            options.sample_traces,
+        ),
         options.asset_files.as_ref(),
         options.embed_files.as_ref(),
         options.fixture_files.as_ref(),
@@ -307,16 +403,34 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
         tys,
         None,
     );
-    let (errors, snapshots, agent_versions, d1_sql_sites, email_forwards) = match run {
+    let (
+        errors,
+        snapshots,
+        agent_versions,
+        d1_sql_sites,
+        email_forwards,
+        unsafe_html_sites,
+        blocked,
+    ) = match run {
         RunChecks::Bailed {
             errors, snapshots, ..
-        } => (errors, snapshots, HashMap::new(), Vec::new(), Vec::new()),
+        } => (
+            errors,
+            snapshots,
+            HashMap::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        ),
         RunChecks::Checked {
             errors,
             snapshots,
             agent_versions,
             unit_callees,
             parsed,
+            groups,
+            unit_uses,
             ..
         } => {
             // #3142: a site's span carries the durable `FileId` its file's
@@ -352,7 +466,23 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
             lits.sort();
             lits.dedup();
             let forwards = email_forwards_of(&parsed, &unit_callees);
-            (errors, snapshots, agent_versions, lits, forwards)
+            let unsafe_html = super::unsafe_html::unsafe_html_sites(&parsed, &unit_callees);
+            let blocked = super::csp_blocked::csp_blocked_sites(
+                &parsed,
+                &groups,
+                &unit_uses,
+                &snapshots,
+                &unit_callees,
+            );
+            (
+                errors,
+                snapshots,
+                agent_versions,
+                lits,
+                forwards,
+                unsafe_html,
+                blocked,
+            )
         }
     };
     ProjectCheck {
@@ -367,6 +497,8 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
         agent_versions,
         d1_sql_sites,
         email_forwards,
+        unsafe_html_sites,
+        csp_blocked_sites: blocked,
     }
 }
 
@@ -404,7 +536,7 @@ fn email_forwards_of(
             let CommonsItem::Service(service) = item else {
                 continue;
             };
-            let ServiceProtocol::Email { address } = &service.protocol else {
+            let ServiceProtocol::Email { address, .. } = &service.protocol else {
                 continue;
             };
             let own = service
@@ -416,7 +548,19 @@ fn email_forwards_of(
                 service: service.name.name.clone(),
                 address: address.clone(),
                 to,
+                fallback: false,
             }));
+            // #3885: the fallback is forwarded to like a verdict's `Forward`, and Cloudflare
+            // refuses an unverified destination the same way, so it is checked the same way.
+            if let Some(to) = bynk_check::email_fallback::fallback_address(service) {
+                out.push(EmailForward {
+                    context: ctx.name.joined(),
+                    service: service.name.name.clone(),
+                    address: address.clone(),
+                    to: Some(to.to_string()),
+                    fallback: true,
+                });
+            }
         }
     }
     out.sort();
@@ -454,6 +598,26 @@ fn forwards_in(
                 Some(ExprKind::StrLit(s)) => Some(s.clone()),
                 _ => None,
             });
+        }
+        // #3887: the `forward` list of a `Route`'s `EmailActions`: each literal element is a
+        // destination to check, and a list built at run time cannot be known.
+        if let ExprKind::RecordConstruction {
+            type_name, fields, ..
+        } = &e.kind
+            && type_name.name == "EmailActions"
+            && let Some(forward) = fields.iter().find(|f| f.name.name == "forward")
+        {
+            match forward.value.as_ref().map(|v| &v.kind) {
+                Some(ExprKind::ListLit(items, ..)) => {
+                    for item in items {
+                        found.push(match &item.kind {
+                            ExprKind::StrLit(s) => Some(s.clone()),
+                            _ => None,
+                        });
+                    }
+                }
+                _ => found.push(None),
+            }
         }
         stack.extend(bynk_syntax::ast::expr_children(e));
     }

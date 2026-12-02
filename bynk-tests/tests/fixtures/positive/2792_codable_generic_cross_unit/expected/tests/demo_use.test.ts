@@ -5,7 +5,7 @@ import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
 import { __bynkCodePointLength } from "../__bynk_runtime/text.js";
 import type { DecodeError } from "../__bynk_runtime/errors.js";
-import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js";
+import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../__bynk_runtime/boundary.js";
 import * as __ns_demo_use from "./../demo/use.js";
 import * as __ns_demo_algo from "./../demo/algo.js";
 import * as __ns_demo_shapes from "./../demo/shapes.js";
@@ -66,24 +66,24 @@ async function test_decoding_agrees_across_units__a_refinement_violation_include
       try {
         __j = globalThis.JSON.parse(__s) as __JsonValue;
       } catch (__e) {
-        return Err({ kind: "Malformed", path: "$", message: String(__e) });
+        return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
       }
       const __r = __deserialise_Envelope_Card(__j, "$");
       if (__r.tag === "Ok") return Ok(__r.value as __ns_demo_shapes.Envelope<__ns_demo_shapes.Card>);
       const __be = __r.error;
-      return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+      return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
     })(good)))) {
       throw __bynkExpectFailure("tests/demo/use.bynk:21:10", 622, 669, "expect read(good) == Json.decode[Envelope[Card]](good)\n  expected: read(good) == Json.decode[Envelope[Card]](good)\n  actual:   " + __bynkShow((read(good))) + " == " + __bynkShow((((__s: string): Result<__ns_demo_shapes.Envelope<__ns_demo_shapes.Card>, DecodeError> => {
         let __j: __JsonValue;
         try {
           __j = globalThis.JSON.parse(__s) as __JsonValue;
         } catch (__e) {
-          return Err({ kind: "Malformed", path: "$", message: String(__e) });
+          return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
         }
         const __r = __deserialise_Envelope_Card(__j, "$");
         if (__r.tag === "Ok") return Ok(__r.value as __ns_demo_shapes.Envelope<__ns_demo_shapes.Card>);
         const __be = __r.error;
-        return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+        return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
       })(good))));
     }
     if (!((read(good).tag === "Ok"))) { throw __bynkExpectFailure("tests/demo/use.bynk:22:10", 679, 696, "expect read(good).isOk()"); }
@@ -92,24 +92,24 @@ async function test_decoding_agrees_across_units__a_refinement_violation_include
       try {
         __j = globalThis.JSON.parse(__s) as __JsonValue;
       } catch (__e) {
-        return Err({ kind: "Malformed", path: "$", message: String(__e) });
+        return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
       }
       const __r = __deserialise_Envelope_Card(__j, "$");
       if (__r.tag === "Ok") return Ok(__r.value as __ns_demo_shapes.Envelope<__ns_demo_shapes.Card>);
       const __be = __r.error;
-      return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+      return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
     })(bad)))) {
       throw __bynkExpectFailure("tests/demo/use.bynk:23:10", 706, 751, "expect read(bad) == Json.decode[Envelope[Card]](bad)\n  expected: read(bad) == Json.decode[Envelope[Card]](bad)\n  actual:   " + __bynkShow((read(bad))) + " == " + __bynkShow((((__s: string): Result<__ns_demo_shapes.Envelope<__ns_demo_shapes.Card>, DecodeError> => {
         let __j: __JsonValue;
         try {
           __j = globalThis.JSON.parse(__s) as __JsonValue;
         } catch (__e) {
-          return Err({ kind: "Malformed", path: "$", message: String(__e) });
+          return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
         }
         const __r = __deserialise_Envelope_Card(__j, "$");
         if (__r.tag === "Ok") return Ok(__r.value as __ns_demo_shapes.Envelope<__ns_demo_shapes.Card>);
         const __be = __r.error;
-        return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+        return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
       })(bad))));
     }
     if (!(!(read(bad).tag === "Ok"))) { throw __bynkExpectFailure("tests/demo/use.bynk:24:10", 761, 778, "expect !read(bad).isOk()"); }
@@ -142,7 +142,7 @@ export function __deserialise_Card(json: __JsonValue, path: string = "$"): Resul
     return Err({ kind: "StructuralMismatch", path: `${path}.rank`, expected: "number", actual: typeof obj["rank"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["rank"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.rank`, expected: "safe integer", actual: String(obj["rank"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.rank`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["rank"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __rank = obj["rank"];
   return Ok({ name: __name, rank: __rank } as __ns_demo_shapes.Card);
@@ -157,7 +157,7 @@ export function __deserialise_Code(json: __JsonValue, path: string = "$"): Resul
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
   if (!(__bynkCodePointLength(json) >= 3)) {
-    return Err({ kind: "RefinementViolation", path, violation: { field: "Code", message: "length must be at least 3", value: json } });
+    return Err({ kind: "RefinementViolation", path, violation: { field: "Code", message: "length must be at least 3", rule: { tag: "MinLength", limit: 3 }, value: json } });
   }
   return Ok(json as unknown as __ns_demo_shapes.Code);
 }

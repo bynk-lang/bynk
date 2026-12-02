@@ -33,6 +33,9 @@
 //!   (fence it as plain ```bynk), and so is a project block that is also
 //!   `ignore`, `fail` or `fragment`, or whose body is only `{{#include …}}`
 //!   lines, since each would leave a file out of the project unchecked (#4077).
+//! - ```bynk,allow=<name>+<name> → compiled like a plain block, with those experimental names opted
+//!   into as `[unstable] allow` does in a `bynk.toml`, for a block that shows an experimental item
+//!   (a `commons` block with `allow` compiles as a one-file project, like a `context` block).
 //! - ```bynk,ignore    → skipped. Only for pseudo-syntax that is not Bynk at all
 //!   (`<Name>` placeholders, `…` elisions, lines from different contexts set
 //!   side by side).
@@ -289,8 +292,27 @@ fn unit_name(body: &str) -> Option<&str> {
 /// unique temp dir, each written where its unit name puts it (`a.b` →
 /// `a/b.bynk`).
 fn compile_files(files: &[&str], tag: &str) -> Result<(), String> {
+    compile_files_allowing(files, tag, &[])
+}
+
+/// [`compile_files`] with the experimental names in `allow` opted into, as a reader's `bynk.toml`
+/// `[unstable] allow` does (#3939: a guide for an experimental scheme).
+fn compile_files_allowing(files: &[&str], tag: &str, allow: &[&str]) -> Result<(), String> {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("doc-proj-{tag}"));
     let _ = fs::remove_dir_all(&root);
+    if !allow.is_empty() {
+        fs::create_dir_all(&root).unwrap();
+        let names = allow
+            .iter()
+            .map(|n| format!("\"{n}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        fs::write(
+            root.join("bynk.toml"),
+            format!("[project]\nname = \"doc\"\n\n[unstable]\nallow = [{names}]\n"),
+        )
+        .unwrap();
+    }
     for body in files {
         let Some(name) = unit_name(body) else {
             let _ = fs::remove_dir_all(&root);
@@ -325,10 +347,22 @@ fn compile_files(files: &[&str], tag: &str) -> Result<(), String> {
 
 /// Compile a `context …` block as a one-file project under a unique temp dir.
 fn compile_context(body: &str, idx: usize) -> Result<(), String> {
+    compile_context_allowing(body, idx, &[])
+}
+
+fn compile_context_allowing(body: &str, idx: usize, allow: &[&str]) -> Result<(), String> {
     if unit_name(body).is_none() {
         return Err("could not parse context name".to_string());
     }
-    compile_files(&[body], &format!("ctx-{idx}"))
+    compile_files_allowing(&[body], &format!("ctx-{idx}"), allow)
+}
+
+/// The names a fence opts into with `allow=<name>+<name>`: the experimental items its block uses.
+fn allowed_of(info: &str) -> Vec<&str> {
+    info.split(',')
+        .find_map(|f| f.strip_prefix("allow="))
+        .map(|names| names.split('+').collect())
+        .unwrap_or_default()
 }
 
 /// The `<name>` of a `bynk,project=<name>` fence, if the block has one.
@@ -431,20 +465,25 @@ fn every_doc_example_compiles() {
             }
             continue;
         }
-        let result: Result<(), String> = if first.starts_with("commons ") {
-            bynk_emit::compile(&b.body, &b.file)
-                .map(|_| ())
-                .map_err(|errs| {
-                    errs.iter()
-                        .map(|e| format!("{}: {}", e.category, e.message))
-                        .collect::<Vec<_>>()
-                        .join("; ")
-                })
-        } else if first.starts_with("context ") {
-            compile_context(&b.body, idx)
-        } else {
-            compile_wrapped(&b.body, idx)
-        };
+        let result: Result<(), String> =
+            if first.starts_with("commons ") && !allowed_of(&b.info).is_empty() {
+                // A block that names experimental items compiles as a one-file project, where
+                // `[unstable] allow` can be set: the single-file compile below has no manifest.
+                compile_files_allowing(&[&b.body], &format!("commons-{idx}"), &allowed_of(&b.info))
+            } else if first.starts_with("commons ") {
+                bynk_emit::compile(&b.body, &b.file)
+                    .map(|_| ())
+                    .map_err(|errs| {
+                        errs.iter()
+                            .map(|e| format!("{}: {}", e.category, e.message))
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    })
+            } else if first.starts_with("context ") {
+                compile_context_allowing(&b.body, idx, &allowed_of(&b.info))
+            } else {
+                compile_wrapped(&b.body, idx)
+            };
 
         // `bynk,fail=<code>` also pins the diagnostic the prose names
         // (#1662 review): the block must fail *with* that code.

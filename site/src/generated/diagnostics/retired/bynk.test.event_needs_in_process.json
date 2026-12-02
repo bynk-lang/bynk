@@ -1,0 +1,6 @@
+{
+  "code": "bynk.test.event_needs_in_process",
+  "lastRelease": "0.661.1",
+  "replacement": "`svc.event(e)` in a `system` case, which drives the subscriber's `queue` entry",
+  "why": "A `system` case may now deliver an event with `svc.event(e)` (#3898): it is sent, signed as the event's owner, through the subscriber Worker's event queue entry."
+}

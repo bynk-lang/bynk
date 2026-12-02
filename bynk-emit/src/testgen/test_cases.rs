@@ -9,6 +9,7 @@ use crate::emitter::emit::test_scaffold_ns as test_ns;
 use bynk_check::checker::Types;
 use bynk_check::test_suites::{self, ResolvedStub, StubScope};
 use bynk_syntax::ast::{Case, FnName};
+use bynk_syntax::error::Severity;
 use bynk_ts::{TsBinaryOp, TsBindingName, TsDecl, TsExpr, TsLit, TsStmt, TsType, TsTypeMember};
 use std::sync::Arc;
 
@@ -101,7 +102,9 @@ pub(super) fn emit_test_scope_setup(
     // v0.117: the per-case recorded-call trace, and — for a context target with
     // capabilities — a `deps` wrapped so each capability operation records its
     // calls into `__obs`. Observations and `trace(Cap.op)` in the body read it.
-    let obs_spec: Option<TsExpr> = if record_calls && target_kind == UnitKind::Context {
+    let obs_spec: Option<TsExpr> = if record_calls
+        && matches!(target_kind, UnitKind::Context | UnitKind::Commons)
+    {
         unit_tables.get(target_name).and_then(|table| {
             // #291: the seams are the target's own capabilities and the platform
             // capabilities it flattens in (`consumes bynk { Logger }`); its own
@@ -140,7 +143,9 @@ pub(super) fn emit_test_scope_setup(
     } else {
         None
     };
-    if matches!(target_kind, UnitKind::Context | UnitKind::Adapter) {
+    if matches!(target_kind, UnitKind::Context | UnitKind::Adapter)
+        || commons_has_doubles(target_name, target_kind, unit_tables)
+    {
         if let Some(spec) = obs_spec {
             // P7.2: matches `emitter/lower.rs`'s own `{ args: unknown[] }` reads
             // of this exact shape (`Trace`/`Called`-with-predicate lowering).
@@ -230,6 +235,10 @@ pub(super) fn emit_test_scope_setup(
         bound.extend(names.iter().cloned());
         out.extend(emit_ns_destructure(&ns, &names, &type_names));
     }
+    // #4403: a name the target's braced `uses` list renames.
+    let (rename_stmts, renamed) = use_rename_destructures(target_name, unit_tables, unit_uses);
+    out.extend(rename_stmts);
+    bound.extend(renamed);
     // #1814: the types the target's view reaches but does not import, from
     // their owning commons (imported by `emit_test_module`).
     out.extend(hidden_destructures(&hidden_by_owner(hidden), unit_tables));
@@ -258,6 +267,7 @@ pub(super) fn emit_test_scope_setup(
                 let types = aliased_types(table, |n| {
                     is_public_type(table, n)
                         && !suite_replaces_left_out(unit_tables, target_name, suite_types, n)
+                        && !displaced_by_selected(unit_tables, target_name, consumed, q, n)
                 });
                 let names: Vec<String> = types.iter().map(|(n, _)| n.clone()).collect();
                 // #2887: the types this target renames from `q` bind as their aliases.
@@ -337,6 +347,20 @@ pub(super) fn emit_test_scope_setup(
 /// The `async function {name}() { … }` wrapper of a runner built as statements (1B.5b): no return
 /// type, generics or parameters, never exported. The statements' own spans give the case's source
 /// map; the module sets the function's `nested_map_source_id` to the case's source.
+/// #3959: a commons suite's cases take `deps` from the deps factory once its
+/// commons selects a capability (or the suite declares an instance), whose
+/// doubles the factory builds; any other commons suite keeps the empty `deps`.
+fn commons_has_doubles(
+    target_name: &str,
+    target_kind: UnitKind,
+    unit_tables: &HashMap<String, UnitTable>,
+) -> bool {
+    target_kind == UnitKind::Commons
+        && unit_tables
+            .get(target_name)
+            .is_some_and(|t| !t.flattened_caps.is_empty() || !t.capabilities.is_empty())
+}
+
 pub(super) fn async_runner_fn(name: &str, body: Vec<TsStmt>) -> TsStmt {
     TsStmt::decl(
         TsDecl::Function {
@@ -384,6 +408,27 @@ fn target_scope_names(table: &UnitTable) -> Vec<String> {
     names
 }
 
+/// #4784: whether `name`, an export of the first-party unit `q`, is a name the target's braces
+/// leave out while another unit it consumes exports a type of that name: the selected one wins
+/// (ADR 0936), so binding both would redeclare the name (TS2451).
+pub(super) fn displaced_by_selected(
+    unit_tables: &HashMap<String, UnitTable>,
+    target_name: &str,
+    consumed: &[String],
+    q: &str,
+    name: &String,
+) -> bool {
+    (q == "bynk" || q.starts_with("bynk."))
+        && unit_tables
+            .get(target_name)
+            .is_some_and(|t| t.unselected_consumed_types.contains(name))
+        && consumed.iter().filter(|o| o.as_str() != q).any(|o| {
+            unit_tables
+                .get(o)
+                .is_some_and(|t| is_public_type(t, name) && t.types.contains_key(name))
+        })
+}
+
 /// #3536: whether a suite `type` named `name` replaces the first-party type of
 /// that name the target's braces leave out.
 pub(super) fn suite_replaces_left_out(
@@ -427,10 +472,13 @@ pub(super) fn suite_late_codec_stmts(
 /// *without* the helpers (they are added here, as the check pass adds them); the
 /// helpers' types are merged into `typed`, and their names into `bound` so a
 /// case `let` that reuses one is renamed. A helper's body carries no source map.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn suite_fn_decls(
     suite_fns: test_suites::SuiteItems<'_>,
     mut resolved: ResolvedCommons,
     target: Option<&UnitTable>,
+    // #3983: the target's name and capabilities, which an effectful helper's `given` names.
+    caps: Option<(&str, HashMap<String, bynk_check::checker::CapabilityInfo>)>,
     typed: &mut checker::TypedCommons,
     runtime_use: &RuntimeUse,
     bound: &mut HashSet<String>,
@@ -454,11 +502,14 @@ pub(super) fn suite_fn_decls(
         suite_fns.fns,
         &mut resolved,
         target,
+        caps.as_ref().map(|(_, m)| m),
         &mut errs,
         &mut RefSink::new(),
         &mut LocalsSink::new(),
         tys,
     );
+    // #4279: a warning is not drift.
+    errs.retain(|e| Severity::for_error(e) == Severity::Error);
     debug_assert!(
         errs.is_empty(),
         "suite helpers re-typed for emission reported errors the check pass did not: {:?}",
@@ -507,6 +558,15 @@ pub(super) fn suite_fn_decls(
             crate::ts_build::ident(fixture_ident(&f.path)),
         ));
     }
+    // #3983: an effectful helper's `deps` parameter names its capabilities' types, which the
+    // test module reaches through the target's namespace (`type Meter = __ns_demo_desk.Meter`).
+    if let Some((target_name, _)) = &caps {
+        stmts.extend(suite_given_aliases(
+            suite_fns.fns,
+            target_name,
+            &resolved.cross_context,
+        ));
+    }
     for f in suite_fns.fns {
         let FnName::Free(name) = &f.name else {
             continue;
@@ -515,6 +575,37 @@ pub(super) fn suite_fn_decls(
         stmts.extend(emitter::emit_suite_fn(f, typed, runtime_use));
     }
     stmts
+}
+
+/// #3983: one `type Cap = <namespace>.Cap` alias per capability the suite's helpers name in
+/// `given`: the target's own under its namespace, a flattened one under its declaring unit's.
+pub(super) fn suite_given_aliases(
+    fns: &[bynk_syntax::ast::FnDecl],
+    target_name: &str,
+    cross_context: &bynk_check::resolver::CrossContextInfo,
+) -> Vec<TsStmt> {
+    let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut out: Vec<TsStmt> = Vec::new();
+    for f in fns {
+        for c in &f.given {
+            if c.prefix().is_some() || !seen.insert(c.key().to_string()) {
+                continue;
+            }
+            let ns = cross_context
+                .flattened_caps
+                .get(c.key())
+                .map_or_else(|| test_ns(target_name), |unit| test_ns(unit));
+            out.push(TsStmt::decl(
+                TsDecl::TypeAlias {
+                    name: c.key().to_string(),
+                    type_params: Vec::new(),
+                    ty: TsType::named([ns.as_str(), ".", c.key()].concat()),
+                },
+                None,
+            ));
+        }
+    }
+    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -627,6 +718,8 @@ pub(super) fn emit_test_case_function(
             tys,
         );
         // #1875 review: as at the system tier, an error here is drift.
+        // #4279: a warning is not drift.
+        throwaway_errors.retain(|e| Severity::for_error(e) == Severity::Error);
         debug_assert!(
             throwaway_errors.is_empty(),
             "a unit case re-typed for emission reported errors the check pass did not: {:?}",
@@ -649,10 +742,12 @@ pub(super) fn emit_test_case_function(
     {
         let mut helper_view = helper_view;
         test_suites::register_call_record_types(&mut helper_view, target_name, unit_tables);
+        let caps = test_suites::target_capability_map(target_name, unit_tables, &helper_view, tys);
         out.extend(suite_fn_decls(
             suite_fns,
             helper_view,
             unit_tables.get(target_name),
+            Some((target_name, caps)),
             &mut typed,
             runtime_use,
             &mut harness_bound,
@@ -853,6 +948,13 @@ pub(super) fn observation_call_record_types(
             let fields: Vec<TsTypeMember> = op
                 .params
                 .iter()
+                // #4111: a `Secret` an operation takes is not recorded (see the checker's call
+                // record), and a caller that consumes no `bynk` type by name has no name for it.
+                .filter(|p| {
+                    !matches!(&p.type_ref, bynk_syntax::ast::TypeRef::Named(id)
+                        if matches!(id.name.as_str(), "Secret" | "Authorization")
+                            && !type_ns.contains_key(&id.name))
+                })
                 .map(|p| TsTypeMember::Prop {
                     name: p.name.name.clone(),
                     ty: {

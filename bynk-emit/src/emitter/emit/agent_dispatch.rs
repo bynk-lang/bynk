@@ -2,12 +2,12 @@
 //! `fetch` dispatch (`emit_agent_dispatch`) and the agent factory (`emit_agent_factory`).
 
 use super::{
-    AgentStoreLayout, GivenDeps, WsOpenHost, agent_env_const_stmt, agent_key_assign,
+    AgentStoreLayout, GivenDeps, UniqueIndex, WsOpenHost, agent_env_const_stmt, agent_key_assign,
     agent_key_codec, agent_key_codec_name, agent_wire_name, agent_wire_table, append_deps_field,
     build_deps_object_ty_with_surface, consumed_type_ns, effective_given,
-    emit_ws_dispatch_handlers, events_decl_item, events_deps_const_stmt, events_flush_item,
-    given_deps_const_stmt, object_assign_key, record_cast, result_closure_item, return_result_item,
-    wake_and_inspect_branches, ws_open_fetch_branch_stmt,
+    emit_ws_dispatch_handlers, events_decl_item, events_flush_item, given_deps_const_stmt,
+    object_assign_key, record_cast, result_closure_item, return_result_item,
+    wake_and_inspect_branches, ws_open_fetch_branch_stmt, ws_open_hosts_for,
 };
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{AgentStoreState, BodyMode, HandlerShared, ModuleCtx};
@@ -15,14 +15,48 @@ use crate::emitter::lower_ctx::LowerCtx;
 use crate::emitter::lower_stmt::{Body, Item, block_body_with_return, claim_scoped};
 use crate::emitter::ts_types::ts_type_ref_to_ts_type;
 use crate::emitter::{BuildTarget, Ty, UnitFacts, agent_factory_name, ts_ident};
-use crate::ts_build::{call, ident};
+use crate::ts_build::{call, ident, member};
 use bynk_check::checker::TypedCommons;
 use bynk_check::firstparty::FirstPartyCap;
 use bynk_model::{
     IrHandlerKind, StoreKindIr, body_writes_state, is_effectful_return, lower_handler_kind_ir,
 };
 use bynk_syntax::ast::AgentDecl;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+/// Whether this agent writes its emissions to an outbox (#3898 slice 5b): on Workers, an agent with a
+/// handler that emits directly. Its `commitState` then takes the emissions as an argument, so a commit
+/// that throws leaves nothing behind for the next one.
+///
+/// #4732: the `from websocket` handlers this agent's Durable Object hosts count too: one that emits
+/// directly writes its rows through the same outbox (and the object needs the `alarm()` that flushes them).
+pub(super) fn agent_has_outbox(
+    a: &AgentDecl,
+    commons: &TypedCommons,
+    ctx: &EmitProjectCtx,
+) -> bool {
+    ctx.target == BuildTarget::Workers
+        && (a
+            .handlers
+            .iter()
+            .any(|h| bynk_model::block_uses_emit(&h.body, &commons.callees))
+            || ws_open_hosts_for(&a.name.name, commons, &ctx.local_agents, &ctx.actors)
+                .iter()
+                .any(|host| host.emits(commons)))
+}
+
+/// #4732: a hosted `from websocket` lifecycle body that emits events directly. It has no state of its own
+/// to commit (it reaches state only through agent handlers, which commit themselves), so its emissions
+/// are the emit-only case of 5b: a buffer declared at the top, then, after the body, the rows in a
+/// transaction of their own and the flush after the reply.
+pub(super) fn emitting_ws_body(lowered: Body) -> Body {
+    let mut body = Body::new();
+    body.push(events_decl_item());
+    body.push(result_closure_item(lowered));
+    body.push(outbox_flush_item(false));
+    body.push(return_result_item());
+    body
+}
 
 /// An agent class's handler methods (#3167): one per `on` handler, each lowered
 /// to a class method and written onto `out`, in declaration order.
@@ -33,7 +67,6 @@ pub(super) fn emit_agent_handlers(
     commons: &TypedCommons,
     ctx: &EmitProjectCtx,
 ) {
-    let is_store_agent = true;
     let AgentStoreLayout {
         effective_fields,
         held_maps_ts,
@@ -75,8 +108,7 @@ pub(super) fn emit_agent_handlers(
             .collect();
         // Lower body into a buffer so we can detect cross-context usage and
         // shape the deps type accordingly.
-        // v0.81: a store-agent handler reads/writes cells over a mutable working
-        // record `__state`; a state-record handler uses `currentState`/`self.state`.
+        // v0.81: a handler reads/writes cells over a mutable working record `__state`.
         // A store handler that performs any `:=` wraps its body in a closure so an
         // implicit commit runs at handler end on every (success) return path.
         // #1196/R6.5: write detection reads the checker's own resolved
@@ -92,15 +124,15 @@ pub(super) fn emit_agent_handlers(
         // a held map is an ordinary `store Map` field as far as the checker's
         // own `Callee::Store` resolution is concerned, "held" being purely
         // this emitter's own downstream connection-resolution concern.
-        let writes_state = is_store_agent && body_writes_state(&h.body, commons);
-        let store = is_store_agent.then(|| {
+        let writes_state = body_writes_state(&h.body, commons);
+        let store = Some({
             Box::new(AgentStoreState {
                 state: ("__state".to_string(), cell_names.clone()),
                 maps: map_names.clone(),
                 sets: set_names.clone(),
                 caches: cache_ttls.clone(),
                 logs: log_retains.clone(),
-                indexes: store_map_indexes.clone(),
+                indexes: routable_indexes(store_map_indexes, &layout.unique_indexes),
                 held_maps: held_maps_ts.clone(),
                 map_values: map_value_ts.clone(),
                 connection_maps: layout
@@ -117,6 +149,8 @@ pub(super) fn emit_agent_handlers(
                     })
                     .map(|f| f.field.clone())
                     .collect(),
+                composite_keys: layout.composite_keys.clone(),
+                composite_indexes: layout.composite_indexes.clone(),
                 log_values: log_value_ts.clone(),
             })
         });
@@ -188,7 +222,9 @@ pub(super) fn emit_agent_handlers(
         // service path (`emit_service`) — an agent handler that emits, or
         // that calls another local agent method which itself emits, gets
         // the same compose-supplied `__eventsDispatch` callback.
-        let needs_events_dispatch = cx.is_first_party(FirstPartyCap::Events)
+        // #4799: not on Workers, where an agent's emissions go to its outbox and nothing reads the callback.
+        let needs_events_dispatch = ctx.target != BuildTarget::Workers
+            && cx.is_first_party(FirstPartyCap::Events)
             && (bynk_model::block_uses_emit(&h.body, &commons.callees)
                 || cx
                     .agent_given_caps_used()
@@ -228,9 +264,7 @@ pub(super) fn emit_agent_handlers(
                 | IrHandlerKind::Event
                 | IrHandlerKind::Rejected => "call".to_string(),
             });
-        // Load state at entry. A state-record handler binds `currentState` and
-        // commits explicitly via `commit`. A store handler binds a mutable
-        // working record `__state`; reads/writes go through it, and (if it writes)
+        // Load state at entry. A handler binds a mutable working record `__state`; reads/writes go through it, and (if it writes)
         // the body is wrapped so `commitState` runs once at handler end — the
         // implicit, atomic commit (ADR 0109). A fault before that flush persists
         // nothing; the invariant gate inside `commitState` runs before the write.
@@ -241,10 +275,12 @@ pub(super) fn emit_agent_handlers(
         let body_emits_directly = bynk_model::block_uses_emit(&h.body, &commons.callees);
         let mut body = assemble_agent_body(
             lowered_body,
-            is_store_agent,
             writes_state,
             body_emits_directly,
+            bynk_model::block_uses_erase(&h.body, &commons.callees),
             history_handler(ctx, &scope_method),
+            // #3898 slice 5b: on Workers an agent's emissions go through its outbox.
+            agent_has_outbox(a, commons, ctx),
         );
         // #3465: an agent handler that claimed settles its claims after the state
         // commit and the events flush, so a failure of either releases them.
@@ -260,6 +296,28 @@ pub(super) fn emit_agent_handlers(
             span: Some(h.span),
             ..bynk_ts::TsClassMethod::new(method, effectful, params, Some(ret), body.into_stmts())
         });
+    }
+}
+
+/// #3898 slice 5b: an emitting agent's Durable Object flushes its outbox when its alarm fires (the
+/// backstop for a crash or a failed send after the commit). Every alarm goes through
+/// `__bynkAgentAlarm`, the one place a later feature that schedules its own alarm shares it.
+fn agent_alarm_method(a: &AgentDecl) -> bynk_ts::TsClassMethod {
+    bynk_ts::TsClassMethod {
+        span: Some(a.span),
+        ..bynk_ts::TsClassMethod::new(
+            "alarm",
+            true,
+            Vec::new(),
+            Some(bynk_ts::TsType::named_with_args(
+                "globalThis.Promise",
+                vec![bynk_ts::TsType::named("void")],
+            )),
+            vec![await_call_stmt(
+                "__bynkAgentAlarm",
+                vec![this_storage(), this_env()],
+            )],
+        )
     }
 }
 
@@ -286,21 +344,15 @@ fn this_await(method: &str, args: Vec<bynk_ts::TsExpr>) -> bynk_ts::TsExpr {
 /// `lowered`; when the closure wraps them they sit inside its arrow body.
 fn assemble_agent_body(
     lowered: Body,
-    is_store_agent: bool,
     writes_state: bool,
     body_emits_directly: bool,
+    erases: bool,
     history_handler: Option<&str>,
+    outbox: bool,
 ) -> Body {
     let mut body = Body::new();
     let ident = |name: &str| bynk_ts::TsBindingName::Ident(name.to_string());
-    let state_decl = if !is_store_agent {
-        bynk_ts::TsStmt::const_stmt(
-            ident("currentState"),
-            None,
-            this_await("loadState", Vec::new()),
-            None,
-        )
-    } else if writes_state {
+    let state_decl = if writes_state {
         bynk_ts::TsStmt::const_stmt(
             ident("__state"),
             None,
@@ -318,6 +370,15 @@ fn assemble_agent_body(
         )
     };
     body.push(Item::Node(Box::new(state_decl)));
+    // #3931: `self.erase()` marks this, and the commit below deletes the instance if it did.
+    if erases {
+        body.push(Item::Node(Box::new(bynk_ts::TsStmt::const_stmt(
+            bynk_ts::TsBindingName::Ident("__erasure".to_string()),
+            None,
+            call(crate::ts_build::ident("__newErasure"), Vec::new()),
+            None,
+        ))));
+    }
     // Only a handler that wraps its body (a commit, or direct events) needs the closure.
     if !writes_state && !body_emits_directly {
         body.append(lowered);
@@ -330,19 +391,155 @@ fn assemble_agent_body(
     body.push(result_closure_item(lowered));
     if writes_state {
         let mut args = vec![bynk_ts::TsExpr::Ident("__state".to_string())];
+        // An agent with an outbox takes the handler's emissions as `commitState`'s second argument
+        // (`undefined` from a handler that emits nothing), so the history handler's name follows it.
+        if outbox {
+            args.push(if body_emits_directly {
+                outbox_stage_expr()
+            } else {
+                bynk_ts::TsExpr::Ident("undefined".to_string())
+            });
+        }
         if let Some(h) = history_handler {
             args.push(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(h.to_string())));
         }
-        body.push(Item::Node(Box::new(bynk_ts::TsStmt::expr_stmt(
-            this_await("commitState", args),
-            None,
-        ))));
+        let commit = bynk_ts::TsStmt::expr_stmt(this_await("commitState", args), None);
+        let commit_stmts = vec![commit];
+        if erases {
+            // #3931: an erased instance is deleted, not written (no invariant is checked against
+            // the initial state it returns to).
+            body.push(Item::Node(Box::new(bynk_ts::TsStmt::if_else_stmt(
+                member(crate::ts_build::ident("__erasure"), "erased"),
+                bynk_ts::TsStmt::block(
+                    vec![bynk_ts::TsStmt::expr_stmt(
+                        this_await(
+                            "eraseState",
+                            // An agent with an outbox erases in two phases (#3898 slice 5c): the
+                            // handler's emissions (none, for one that emits nothing) go with it, so
+                            // rows already stored survive the erase.
+                            if outbox {
+                                vec![if body_emits_directly {
+                                    outbox_stage_expr()
+                                } else {
+                                    empty_outbox_stage_expr()
+                                }]
+                            } else {
+                                Vec::new()
+                            },
+                        ),
+                        None,
+                    )],
+                    None,
+                ),
+                bynk_ts::TsStmt::block(commit_stmts, None),
+                None,
+            ))));
+        } else {
+            for stmt in commit_stmts {
+                body.push(Item::Node(Box::new(stmt)));
+            }
+        }
     }
     if body_emits_directly {
-        body.push(events_flush_item(true));
+        body.push(if outbox {
+            outbox_flush_item(writes_state)
+        } else {
+            events_flush_item(true)
+        });
     }
     body.push(return_result_item());
     body
+}
+
+fn this_env() -> bynk_ts::TsExpr {
+    bynk_ts::TsExpr::Member {
+        object: Box::new(bynk_ts::TsExpr::Ident("this".to_string())),
+        property: "__env".to_string(),
+    }
+}
+
+fn this_storage() -> bynk_ts::TsExpr {
+    bynk_ts::TsExpr::Ident("this.state.storage".to_string())
+}
+
+/// `__bynkOutboxStage(this.__env, __events)`: the handler's emissions as `commitState`'s argument
+/// (#3898 slice 5b); the commit's transaction writes their outbox rows.
+fn outbox_stage_expr() -> bynk_ts::TsExpr {
+    call(
+        crate::ts_build::ident("__bynkOutboxStage"),
+        vec![this_env(), crate::ts_build::ident("__events")],
+    )
+}
+
+/// `__bynkOutboxStage(this.__env, [])`: an erase by a handler that emits nothing still takes a stage,
+/// so the erase keeps the rows an earlier handler left in the outbox.
+fn empty_outbox_stage_expr() -> bynk_ts::TsExpr {
+    call(
+        crate::ts_build::ident("__bynkOutboxStage"),
+        vec![
+            this_env(),
+            bynk_ts::TsExpr::Array {
+                items: Vec::new(),
+                multiline: false,
+            },
+        ],
+    )
+}
+
+/// `await <runtime fn>(<args>);` as a statement.
+fn await_call_stmt(name: &str, args: Vec<bynk_ts::TsExpr>) -> bynk_ts::TsStmt {
+    bynk_ts::TsStmt::expr_stmt(
+        bynk_ts::TsExpr::Await(Box::new(call(crate::ts_build::ident(name), args))),
+        None,
+    )
+}
+
+/// An agent handler's release of its emissions on Workers (#3898 slice 5b), after its commit:
+/// - a handler that wrote state has its rows in the commit, so it only flushes the outbox
+///   (one that erased the instance too: its rows are written by the erase's first phase, #3898 5c);
+/// - a store handler that only emits writes no state, so it writes its rows in a transaction of
+///   its own, then flushes.
+fn outbox_flush_item(writes_state: bool) -> Item {
+    // Only the rows this handler just committed (an older backlog is left to the alarm), and after
+    // the reply: `__bynkFlushAfterReply` returns at once and the flush runs on a later turn (#4750).
+    let flush = || {
+        bynk_ts::TsStmt::expr_stmt(
+            call(
+                crate::ts_build::ident("__bynkFlushAfterReply"),
+                vec![
+                    bynk_ts::TsExpr::Ident("this.state".to_string()),
+                    this_env(),
+                    crate::ts_build::ident("__events"),
+                ],
+            ),
+            None,
+        )
+    };
+    let inner = if !writes_state {
+        vec![
+            await_call_stmt(
+                "__bynkCommitOutbox",
+                vec![
+                    this_storage(),
+                    this_env(),
+                    crate::ts_build::ident("__events"),
+                ],
+            ),
+            flush(),
+        ]
+    } else {
+        vec![flush()]
+    };
+    let cond = bynk_ts::TsExpr::Binary {
+        op: bynk_ts::TsBinaryOp::GreaterThan,
+        left: Box::new(member(crate::ts_build::ident("__events"), "length")),
+        right: Box::new(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Num("0".to_string()))),
+    };
+    Item::Node(Box::new(bynk_ts::TsStmt::if_stmt(
+        cond,
+        bynk_ts::TsStmt::block(inner, None),
+        None,
+    )))
 }
 
 /// What an agent class's dispatch methods depend on, decided while the class
@@ -355,7 +552,6 @@ pub(super) struct AgentDispatchFacts<'a> {
     /// Whether the RPC branch rebuilds the agent's environment at all.
     pub(super) rpc_rebuilds_env: bool,
     /// Whether a handler body emits events directly.
-    pub(super) agent_uses_emit: bool,
     /// Whether a handler body reaches the Worker's own `env`.
     pub(super) agent_reaches_env: bool,
     /// The agent's declared schema versions, if it has any.
@@ -378,7 +574,6 @@ pub(super) fn emit_agent_dispatch(
         reads_key,
         given_deps_expr,
         rpc_rebuilds_env,
-        agent_uses_emit,
         agent_reaches_env,
         agent_versions,
     } = *facts;
@@ -419,7 +614,7 @@ pub(super) fn emit_agent_dispatch(
         // (steps are key-free), loads the state (running any step), and
         // commits only a record older than this build's version. Reachable
         // only through this Worker's signed `/_bynk/migrate/` route.
-        fetch_stmts.extend(wake_and_inspect_branches(a, agent_versions, ctx));
+        fetch_stmts.extend(wake_and_inspect_branches(a, agent_versions, ctx, commons));
         // `(this as unknown as Record<string, (...bynkArgs: unknown[]) => unknown>)[methodName]`:
         // the cast chain prints bare as `Index`'s receiver and the printer brackets it.
         let dispatch_callee = crate::ts_build::index(
@@ -516,15 +711,12 @@ pub(super) fn emit_agent_dispatch(
             // serialisation). Rebuild this agent's `given` deps in-process,
             // exactly as compose wires them, and let them win the merge.
             //
-            // Events track, slice 0: `deps.__eventsDispatch` is a function
-            // too, and does not survive the wire any better than a provider
-            // — rebuilt from this Worker's own `env.EVENTS_FANOUT` binding
-            // (shared by every DO class this script hosts) rather than
-            // trusting whatever the caller's JSON carried.
+            // (#4799: `deps.__eventsDispatch` is no longer rebuilt here: on Workers an agent's emissions
+            // go to its outbox, which reads `this.__env`, so nothing in the deps needs the callback.)
             // P7.2: matches `emitter/workers.rs`'s own established idiom for a
             // multi-binding env whose exact accessed keys vary by call site
-            // (`given_deps_expr` may reference other bindings besides
-            // `EVENTS_FANOUT`, computed elsewhere and not fully traced here) —
+            // (`given_deps_expr` may reference any of the Worker's bindings,
+            // computed elsewhere and not fully traced here) —
             // a generic string-keyed record, not a precise structural type.
             //
             agent_dispatch_stmts.push(agent_env_const_stmt());
@@ -548,12 +740,6 @@ pub(super) fn emit_agent_dispatch(
                 agent_dispatch_stmts.push(given_deps_const_stmt(expr));
                 entries.push(bynk_ts::TsObjectEntry::Spread(bynk_ts::TsExpr::Ident(
                     "__givenDeps".to_string(),
-                )));
-            }
-            if agent_uses_emit {
-                agent_dispatch_stmts.push(events_deps_const_stmt());
-                entries.push(bynk_ts::TsObjectEntry::Spread(bynk_ts::TsExpr::Ident(
-                    "__eventsDeps".to_string(),
                 )));
             }
             if agent_reaches_env {
@@ -667,6 +853,10 @@ pub(super) fn emit_agent_dispatch(
             span: Some(a.span),
             ..fetch_method
         });
+        // The alarm that flushes the outbox: for every agent with one (#4732: a websocket body that emits counts).
+        if agent_has_outbox(a, commons, ctx) {
+            methods.push(agent_alarm_method(a));
+        }
         // v0.106 (slice 3b-iii): the inbound/close dispatch — Cloudflare calls
         // `webSocketMessage`/`webSocketClose` on a hibernatable socket. Decode the
         // frame against `in:` (reject-and-close on failure), recover the sender
@@ -769,8 +959,17 @@ pub(super) fn emit_agent_factory(
     // decodes the result through this agent's wire table.
     if workers {
         make_agent_args.push(bynk_ts::TsExpr::Ident(agent_wire_name(&a.name.name)));
+        let jurisdiction = bynk_check::agent_jurisdiction::jurisdiction_of(a);
         if reads_key {
             make_agent_args.push(bynk_ts::TsExpr::Ident(agent_key_codec_name(&a.name.name)));
+        } else if jurisdiction.is_some() {
+            // #3819: the jurisdiction follows the key codec, so an agent that never reads its
+            // key still passes the slot.
+            make_agent_args.push(bynk_ts::TsExpr::Ident("undefined".to_string()));
+        }
+        // #3819: `@jurisdiction("eu")` makes the stub's id come from the restricted namespace.
+        if let Some(j) = jurisdiction {
+            make_agent_args.push(crate::ts_build::str_lit(j));
         }
     }
     // #3581: the factory hands the agent back through `__noteAgentInstance`, which
@@ -819,4 +1018,28 @@ pub(super) fn emit_agent_factory(
     stmts.push(factory_decl);
     // #1486: no explicit blank stmt here — the printer's automatic top-level
     // spacing policy supplies the single blank before whatever follows.
+}
+
+/// The `@indexed` fields an equality `filter` may route through (#4038): every indexed field but a
+/// `@unique` `Option`, whose posting is keyed by the `Some` payload, so a lookup by the whole
+/// `Option` would not find it.
+fn routable_indexes(
+    indexes: &HashMap<String, Vec<String>>,
+    unique: &[UniqueIndex],
+) -> HashMap<String, Vec<String>> {
+    indexes
+        .iter()
+        .map(|(map, fields)| {
+            let kept = fields
+                .iter()
+                .filter(|f| {
+                    !unique
+                        .iter()
+                        .any(|u| u.optional.is_some() && u.map == *map && u.field == **f)
+                })
+                .cloned()
+                .collect();
+            (map.clone(), kept)
+        })
+        .collect()
 }

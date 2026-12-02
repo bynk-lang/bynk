@@ -192,8 +192,8 @@ pub(super) fn emit_context_rebrands(
             // #1704: `return __CommonsX.of(value);` with no cast — the
             // commons result is unbranded, which fits the context's
             // optionally-branded `Result<X, ValidationError>` directly.
-            let of_entry = bynk_ts::TsObjectEntry::Method {
-                name: "of".to_string(),
+            let forwarder = |member: &str| bynk_ts::TsObjectEntry::Method {
+                name: member.to_string(),
                 is_async: false,
                 generics: Vec::new(),
                 params: vec![bynk_ts::TsParam::new(
@@ -213,7 +213,7 @@ pub(super) fn emit_context_rebrands(
                     Some(bynk_ts::TsExpr::Call {
                         callee: Box::new(bynk_ts::TsExpr::Member {
                             object: Box::new(bynk_ts::TsExpr::Ident(commons_alias(name))),
-                            property: "of".to_string(),
+                            property: member.to_string(),
                         }),
                         args: vec![bynk_ts::TsExpr::Ident("value".to_string())],
                     }),
@@ -221,7 +221,9 @@ pub(super) fn emit_context_rebrands(
                 )],
                 span: None,
             };
-            let mut entries = vec![of_entry];
+            // #4689: and the reserved check, so a reader in this context validates through it as it
+            // does in the commons: the declared predicate, never a unit's own `of`.
+            let mut entries = vec![forwarder("__bynkCheck"), forwarder("of")];
             // ADR 0182: only opaque types have a public `.unsafe` to forward.
             // A refined/alias type has none — a consuming context brands an
             // admitted literal with an inline `as` cast, not a forwarder call.
@@ -543,9 +545,17 @@ pub(super) fn emit_cross_context_namespace_imports(
         // currently emit one file per .bynk source so a single import per
         // consumed name suffices for the surface contract.)
         let target_paths = ctx.imported_decl_paths.get(q.as_str());
+        // #3807: a context whose declarations span several files has no single file that
+        // holds every name the namespace is read for (`ns.Dir` in one file, `ns.Entry` in
+        // another, or its services in a third than its exported types: `imported_decl_paths`
+        // lists only the types). On `bundle` its root module (`<ctx>.ts`) re-exports every
+        // file and merges their surfaces, so that is what the namespace names; `workers`
+        // imports the context's one handlers module, which has them all.
+        let split_on_bundle = matches!(ctx.target, BuildTarget::Bundle)
+            && ctx.split_consumed_contexts.contains(q.as_str());
         let target = target_paths
-            // #3807: the smallest path, so the output does not depend on hash order. Any
-            // single file is still wrong for a context whose declarations span several.
+            // One declaring file: the smallest path, so the output does not depend on hash order.
+            .filter(|_| !split_on_bundle)
             .and_then(|m| m.values().min().cloned())
             .unwrap_or_else(|| {
                 // No imported declaration pins the path (e.g. a capability-only
@@ -793,6 +803,21 @@ pub(super) fn emit_project_imports(
 pub(super) fn extra_import_stmts(ctx: &EmitProjectCtx) -> Vec<bynk_ts::TsStmt> {
     let mut stmts = Vec::new();
     for import in &ctx.extra_imports {
+        if let ExtraImport::Qualifier { qualifier, from } = import {
+            stmts.extend(qualifier_stmts(qualifier, from));
+            // #4352: a Worker's composition root writes a handler's parameter types through
+            // `handlers.`, so a name a qualifier reads is spelled `handlers.__use_lib_y.Status`:
+            // the handlers module exports the qualifier's binding.
+            if ctx.target == BuildTarget::Workers && ctx.unit_kind == UnitKind::Context {
+                stmts.push(bynk_ts::TsStmt::decl(
+                    bynk_ts::TsDecl::ExportNames {
+                        names: vec![qualifier_binding(qualifier)],
+                    },
+                    None,
+                ));
+            }
+            continue;
+        }
         let decl = match import {
             ExtraImport::Namespace { alias, from } => bynk_ts::TsDecl::ImportNamespace {
                 type_only: false,
@@ -808,10 +833,35 @@ pub(super) fn extra_import_stmts(ctx: &EmitProjectCtx) -> Vec<bynk_ts::TsStmt> {
                 names: names.clone(),
                 from: from.clone(),
             },
+            ExtraImport::Qualifier { .. } => unreachable!("handled above"),
         };
         stmts.push(bynk_ts::TsStmt::decl(decl, None));
     }
     stmts
+}
+
+/// #4045: the statement that makes a `uses` qualifier readable in TypeScript: the
+/// module's namespace import, under the alias (`Y`) or, for a commons' full name
+/// (`lib.y`), under the private binding names read through it are printed with
+/// (#4397), so `lib.y.describe(x)` is `__use_lib_y.describe(x)`.
+fn qualifier_binding(qualifier: &str) -> String {
+    if qualifier.contains('.') {
+        bynk_check::emitted_names::use_qualifier_binding(qualifier)
+    } else {
+        qualifier.to_string()
+    }
+}
+
+fn qualifier_stmts(qualifier: &str, from: &str) -> Vec<bynk_ts::TsStmt> {
+    let alias = qualifier_binding(qualifier);
+    vec![bynk_ts::TsStmt::decl(
+        bynk_ts::TsDecl::ImportNamespace {
+            type_only: false,
+            alias,
+            from: from.to_string(),
+        },
+        None,
+    )]
 }
 
 /// #2887: `n` as an import specifier. A type this unit renames with `consumes

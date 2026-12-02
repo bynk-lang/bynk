@@ -15,6 +15,7 @@ use super::super::ts_types::{ts_ty_to_ts_type, ts_type_ref_to_ts_type};
 use super::{
     Lowered, PatPath, Pre, expect_location_raw, expect_source_text_raw,
     gather_is_bindings_for_emit, lower_expr, member_node, stmt_item, ternary_built,
+    type_member_node,
 };
 use crate::ts_build::{arrow_of, call, ident, num_lit, str_lit};
 
@@ -41,6 +42,31 @@ fn embed_conversion(
         return None;
     }
     bynk_check::checker::embedding_for(f_err, *e, &cx.commons().types, tys.types())
+}
+
+/// Is `ty` an `HttpResult`, or an `Effect` of one?
+fn peel_http_result(ty: bynk_check::checker::TyId, tys: &Types) -> bool {
+    let node = tys.get(ty);
+    matches!(&*node, bynk_check::checker::Ty::HttpResult(_, _))
+        || node
+            .as_effect()
+            .is_some_and(|inner| peel_http_result(inner, tys))
+}
+
+/// #3966: does the enclosing body return an `Option` (or an `Effect` of one)? Then a `?` on an
+/// `Option` returns the `None` itself, rather than answering an `HttpResult` handler's `NotFound`.
+/// The checker accepted the `?` under the same rule.
+fn option_returns_option(cx: &LowerCtx) -> bool {
+    let tys = cx.ty_render();
+    let mut ty = cx.return_ty;
+    while let Some(t) = ty {
+        let node = tys.get(t);
+        if matches!(&*node, bynk_check::checker::Ty::Option(_)) {
+            return true;
+        }
+        ty = node.as_effect();
+    }
+    false
 }
 
 /// Peel `Result[_, E]` / `Effect[Result[_, E]]` to the error type `E`.
@@ -114,6 +140,8 @@ enum QuestionExit {
         start: usize,
         end: usize,
         src: String,
+        /// #3982: the operand is an `Option`, so `None` (not `Err`) fails the case.
+        none: bool,
     },
     /// v0.153 (ADR 0177): `None` early-returns `HttpResult.NotFound`.
     NotFound,
@@ -121,6 +149,8 @@ enum QuestionExit {
     Embed { ty_name: String, variant: String },
     /// `Err` propagates unchanged.
     Plain,
+    /// #3966: in a body returning `Option`, `None` propagates unchanged.
+    NoneUnchanged,
 }
 
 /// The `?` guard as a statement node: `if (__rN.tag === "Err") return …;`. The
@@ -128,7 +158,12 @@ enum QuestionExit {
 /// byte-identical to the text form. The case form is an `InlineBlock`, which
 /// prints `{ throw …; }` on the one line today's text has.
 fn question_guard_node(tmp: &str, exit: &QuestionExit) -> bynk_ts::TsStmt {
-    let tag = if matches!(exit, QuestionExit::NotFound) {
+    let tag = if matches!(
+        exit,
+        QuestionExit::NotFound
+            | QuestionExit::NoneUnchanged
+            | QuestionExit::Case { none: true, .. }
+    ) {
         "None"
     } else {
         "Err"
@@ -144,11 +179,17 @@ fn question_guard_node(tmp: &str, exit: &QuestionExit) -> bynk_ts::TsStmt {
             start,
             end,
             src,
+            none,
         } => {
-            let detail = bynk_ts::TsExpr::Binary {
-                op: bynk_ts::TsBinaryOp::Add,
-                left: Box::new(str_lit(format!("{src}\n  the operand was Err: "))),
-                right: Box::new(call(ident("__bynkShow"), vec![member_node(tmp, "error")])),
+            let detail = if *none {
+                // #3982: a `None` carries no value to show.
+                str_lit([src.as_str(), "\n  the operand was None"].concat())
+            } else {
+                bynk_ts::TsExpr::Binary {
+                    op: bynk_ts::TsBinaryOp::Add,
+                    left: Box::new(str_lit(format!("{src}\n  the operand was Err: "))),
+                    right: Box::new(call(ident("__bynkShow"), vec![member_node(tmp, "error")])),
+                }
             };
             let failure = call(
                 ident("__bynkExpectFailure"),
@@ -168,13 +209,15 @@ fn question_guard_node(tmp: &str, exit: &QuestionExit) -> bynk_ts::TsStmt {
             Some(call(
                 ident("Err"),
                 vec![call(
-                    member_node(ty_name, variant),
+                    type_member_node(ty_name, variant),
                     vec![member_node(tmp, "error")],
                 )],
             )),
             None,
         ),
-        QuestionExit::Plain => bynk_ts::TsStmt::return_stmt(Some(ident(tmp)), None),
+        QuestionExit::Plain | QuestionExit::NoneUnchanged => {
+            bynk_ts::TsStmt::return_stmt(Some(ident(tmp)), None)
+        }
     };
     bynk_ts::TsStmt::if_stmt(cond, then, None)
 }
@@ -185,7 +228,8 @@ pub(super) fn lower_question(e: &Expr, inner: &Expr, cx: &mut LowerCtx) -> Lower
     let tys = cx.ty_render();
     // v0.153 (ADR 0177): an `Option[T]?` operand lifts into an
     // HttpResult handler — `None` early-returns `NotFound` (404),
-    // `Some(v)` yields `v`. Any other operand is a `Result`: `Err`
+    // `Some(v)` yields `v`. #3966: in a body returning `Option`, the `None`
+    // returns unchanged. Any other operand is a `Result`: `Err`
     // propagates unchanged. Branch on the operand's checked type.
     // The checker rejects any other `?` operand, so a typed operand is
     // always present — assert it, so a future gap surfaces loudly in
@@ -216,15 +260,26 @@ pub(super) fn lower_question(e: &Expr, inner: &Expr, cx: &mut LowerCtx) -> Lower
     let exit = if cx.question_fails_case() {
         // #2857: a case returns a `CaseResult`, not the operand's
         // `Result` — so the `?` fails the case, reporting the `Err`
-        // value at the `?`'s location. (The checker rejects an `Option`
-        // operand outside an `HttpResult` handler.)
+        // value at the `?`'s location. #3982: and an `Option`'s `None` fails it too.
         QuestionExit::Case {
             location: expect_location_raw(cx, e.span.start),
             start: e.span.start,
             end: e.span.end,
             src: expect_source_text_raw(cx, e.span),
+            none: is_option,
         }
+    } else if is_option && option_returns_option(cx) {
+        QuestionExit::NoneUnchanged
     } else if is_option {
+        // The checker accepted this `?` only in an `HttpResult` body or an `Option` body (#3966).
+        // The latter was taken above, so the enclosing return must be an `HttpResult`: a body
+        // site that never bound `return_ty` would otherwise miscompile an `Option` function.
+        debug_assert!(
+            cx.return_ty
+                .is_some_and(|t| peel_http_result(t, tys.types())),
+            "`?` on an `Option` lowered with no enclosing `HttpResult` return at {:?}",
+            e.span,
+        );
         QuestionExit::NotFound
     } else if let Some((ty_name, variant)) = embed {
         QuestionExit::Embed { ty_name, variant }
@@ -254,6 +309,7 @@ pub(super) fn lower_if(
 ) -> Lowered {
     let mut pre = Pre::new();
     let cond_lowered = pre.lower_node(cond, cx);
+    let (cond_lowered, narrowing) = super::expect_narrowing::enter_branches(cond_lowered, cx);
     // If the cond contains `is`-bindings, the then-branch needs a place
     // for the `const name = receiver.field;` declarations — a ternary
     // has no such place. Force the IIFE form. (`ternary_shaped`.)
@@ -278,7 +334,9 @@ pub(super) fn lower_if(
         // expansion always pushes to `pre` — so where `pre` is empty, nothing
         // read it.
         let then_tail = lower_expr(&then_block.tail, cx);
+        narrowing.else_branch(cx);
         let else_tail = lower_expr(&else_block.tail, cx);
+        narrowing.leave(cx);
         if then_tail.pre.is_empty() && else_tail.pre.is_empty() {
             // The `Paren` keeps today's outer brackets.
             return pre.finish(ternary_built(cond_lowered, then_tail.expr, else_tail.expr));
@@ -340,6 +398,7 @@ pub(super) fn lower_if(
         // records them, and the text fallback below drops them (`render_text`).
         block_body_into(&mut then_body, then_block, cx, false);
         cx.shadow_scopes.pop();
+        narrowing.else_branch(cx);
         // #1654: the bindings the condition's falsity proves, scoped to the
         // else-branch the same way.
         cx.shadow_scopes.push(HashMap::new());
@@ -349,6 +408,7 @@ pub(super) fn lower_if(
         else_body.extend(else_bindings.iter().map(stmt_item));
         block_body_into(&mut else_body, else_block, cx, false);
         cx.shadow_scopes.pop();
+        narrowing.leave(cx);
         cx.return_ty = saved;
         cx.tail_slot = saved_slot;
         // #2 review: unlike `lower_match_as_iife`'s IIFE, this one used to never

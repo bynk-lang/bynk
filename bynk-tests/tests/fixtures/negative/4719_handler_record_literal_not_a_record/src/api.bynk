@@ -1,0 +1,11 @@
+context api
+
+type Colour = | Red | Green
+
+// #4719: a record literal of a sum type, in a handler body.
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by v: Visitor {
+    let c = Colour { a: 1 }
+    Ok("hi")
+  }
+}

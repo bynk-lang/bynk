@@ -38,7 +38,7 @@ pub use bynk_check::ty_ref::ty_to_type_ref;
 /// misread as a real `Json.encode`/`decode` call; `Callee::Intrinsic`'s own
 /// presence is exactly the checker's already-verified "no, this really is
 /// the builtin" answer.
-fn collect_json_codec_roots(commons: &TypedCommons) -> Vec<TypeRef> {
+fn collect_json_codec_roots(commons: &TypedCommons, ctx: &EmitProjectCtx) -> Vec<TypeRef> {
     let tys = commons.tys();
     let mut roots: Vec<TypeRef> = Vec::new();
     {
@@ -104,7 +104,37 @@ fn collect_json_codec_roots(commons: &TypedCommons) -> Vec<TypeRef> {
                         &mut roots,
                     );
                 }
+                // #4105: a typed Analytics read decodes its rows as a `List`.
+                Some(bynk_check::checker::Callee::AnalyticsSelect { row, .. }) => {
+                    push_ground(commons.tys().intern(Ty::List(*row)), &mut roots);
+                }
+                // #4099: `Ai.generateValue[T]` decodes the reply as `T`.
+                Some(bynk_check::checker::Callee::AiGenerateValue { value, .. }) => {
+                    push_ground(*value, &mut roots);
+                }
+                // #4101: a typed Vectorize read decodes each match's metadata.
+                Some(bynk_check::checker::Callee::VectorValueRead { meta, .. }) => {
+                    push_ground(*meta, &mut roots);
+                }
                 _ => {}
+            }
+            // Typed HTML (#3927, slice 7): a value in a JSON data block of an `html"…"` fragment is
+            // encoded with the codec of its type.
+            if let ExprKind::HtmlLit(parts) = &e.kind
+                && let Some(bynk_check::checker::Callee::HtmlLit(treatments)) =
+                    commons.callees.get(&e.id)
+            {
+                let holes = parts.iter().filter_map(|p| match p {
+                    bynk_syntax::ast::InterpPart::Hole(h) => Some(h),
+                    bynk_syntax::ast::InterpPart::Chunk(_) => None,
+                });
+                for (hole, treatment) in holes.zip(treatments) {
+                    if matches!(treatment, bynk_check::templates::Treatment::Json)
+                        && let Some(t) = commons.expr_types.get(&hole.id).map(|te| te.ty)
+                    {
+                        push_ground(t, &mut roots);
+                    }
+                }
             }
             let ExprKind::MethodCall { args, .. } = &e.kind else {
                 return;
@@ -145,6 +175,7 @@ fn collect_json_codec_roots(commons: &TypedCommons) -> Vec<TypeRef> {
                 | StaticOp::RequestQuery(_)
                 | StaticOp::RequestCookies(_)
                 | StaticOp::Stream(_)
+                | StaticOp::Forwarded(_)
                 | StaticOp::HttpResult(_)
                 | StaticOp::QueueResult(_)
                 | StaticOp::TestConnection(_)
@@ -180,6 +211,15 @@ fn collect_json_codec_roots(commons: &TypedCommons) -> Vec<TypeRef> {
             }
         }
     }
+    // Typed HTML (#3927, slice 7): a field a template's JSON data block takes is encoded with the codec
+    // of its declared type.
+    for item in &commons.commons.items {
+        if let CommonsItem::Embed(e) = item
+            && e.is_template()
+        {
+            roots.extend(super::templates::json_block_types(e, commons, ctx));
+        }
+    }
     roots
 }
 
@@ -200,7 +240,7 @@ pub(super) fn emit_json_codec_helpers(
     use super::serialisation::{
         collect_codec_closure, emit_generic_helpers, emit_helpers_for_owner,
     };
-    let mut roots = collect_json_codec_roots(commons);
+    let mut roots = collect_json_codec_roots(commons, ctx);
     if roots.is_empty() {
         return Vec::new();
     }
@@ -256,6 +296,83 @@ pub(super) fn emit_json_codec_helpers(
         ));
     }
     stmts
+}
+
+/// #4549: the `out` frame type of each `from websocket` service. It is written by its codec (on `workers`, by the
+/// socket's `send`; on `bundle`, by the `TestConnection` a case opens), so it is a boundary type too: the `in` type
+/// already is, as `on message`'s parameter. In service-name order.
+fn ws_out_roots(commons: &TypedCommons) -> Vec<TypeRef> {
+    let mut services: Vec<&ServiceDecl> = commons
+        .commons
+        .items
+        .iter()
+        .filter_map(CommonsItem::as_service)
+        .collect();
+    services.sort_by(|a, b| a.name.name.cmp(&b.name.name));
+    services
+        .into_iter()
+        .filter_map(|s| match &s.protocol {
+            bynk_syntax::ast::ServiceProtocol::WebSocket { out_type, .. } => Some(out_type.clone()),
+            bynk_syntax::ast::ServiceProtocol::Call
+            | bynk_syntax::ast::ServiceProtocol::Http
+            | bynk_syntax::ast::ServiceProtocol::Cron
+            | bynk_syntax::ast::ServiceProtocol::Queue { .. }
+            | bynk_syntax::ast::ServiceProtocol::Events { .. }
+            | bynk_syntax::ast::ServiceProtocol::Email { .. } => None,
+        })
+        .collect()
+}
+
+/// #4632: the events this unit emits through `Events.emit`, as types, in name order. The checker records the
+/// event on each call's callee (#4113).
+fn emitted_event_roots(commons: &TypedCommons) -> Vec<TypeRef> {
+    let names: std::collections::BTreeSet<&String> = commons
+        .callees
+        .values()
+        .filter_map(|c| {
+            if let bynk_check::checker::Callee::Capability {
+                event: Some(name),
+                first_party: Some(bynk_check::firstparty::FirstPartyCap::Events),
+                ..
+            } = c
+            {
+                Some(name)
+            } else {
+                None
+            }
+        })
+        .collect();
+    names
+        .into_iter()
+        .map(|n| {
+            TypeRef::Named(Ident {
+                name: n.clone(),
+                span: Default::default(),
+            })
+        })
+        .collect()
+}
+
+/// The type positions beyond the services' own that cross a wire in this unit: on `workers`, every agent
+/// handler's parameters and return type (#1678) and each event the unit emits (#4632); on both targets, a
+/// websocket service's `out` frame (#4549). On `bundle` an agent call and an event dispatch are in-process,
+/// and need no codec.
+fn wire_boundary_roots(
+    commons: &TypedCommons,
+    agents: &HashMap<String, AgentDecl>,
+    workers: bool,
+    inspect_agents: bool,
+) -> Vec<TypeRef> {
+    let mut roots = if workers {
+        agent_call_boundary_roots(agents, inspect_agents)
+    } else {
+        Vec::new()
+    };
+    roots.extend(ws_out_roots(commons));
+    if workers {
+        roots.extend(emitted_event_roots(commons));
+    }
+    roots
 }
 
 /// Emit boundary serialise/deserialise helpers (v0.8 §3.4 / §5.2) for
@@ -357,11 +474,7 @@ pub(super) fn emit_boundary_helpers(
         // #1678: on `workers` an agent call crosses a Durable Object `fetch`, so
         // every agent handler's parameter and return types are boundary types
         // too. On `bundle` the call is in-process and needs no codec.
-        let agent_call_roots: Vec<TypeRef> = if workers {
-            agent_call_boundary_roots(&agents, ctx.inspect_agents)
-        } else {
-            Vec::new()
-        };
+        let agent_call_roots = wire_boundary_roots(commons, &agents, workers, ctx.inspect_agents);
         let boundary_types_all =
             collect_boundary_types(&commons.types, &services, &agents, &agent_call_roots);
         // Locally-declared boundary types get full helpers in this module. On
@@ -407,7 +520,7 @@ pub(super) fn emit_boundary_helpers(
         for (commons_name, names) in &by_commons {
             for n in names {
                 by_path
-                    .entry(commons_decl_path(ctx, commons_name, n))
+                    .entry(commons_decl_path_of_key(ctx, commons_name, n))
                     .or_default()
                     .insert(n.clone());
             }
@@ -418,10 +531,7 @@ pub(super) fn emit_boundary_helpers(
                 &target_path,
                 ctx.import_ext,
             );
-            let parts: Vec<String> = names
-                .iter()
-                .flat_map(|n| [format!("__serialise_{n}"), format!("__deserialise_{n}")])
-                .collect();
+            let parts: Vec<String> = names.iter().flat_map(|n| codec_names(n)).collect();
             let import_parts: Vec<String> = names
                 .iter()
                 .flat_map(|n| {
@@ -662,6 +772,21 @@ fn codec_owner<'a>(ctx: &'a EmitProjectCtx, name: &str) -> Option<&'a String> {
     }
 }
 
+/// #4403: [`commons_decl_path`] for a type key, which may be a qualified spelling of a name.
+fn commons_decl_path_of_key(ctx: &EmitProjectCtx, commons_name: &str, key: &str) -> PathBuf {
+    commons_decl_path(
+        ctx,
+        commons_name,
+        bynk_check::emitted_names::declared_name_of_key(key),
+    )
+}
+
+/// #4403: the names of the two codec helpers of the type `key` in this module.
+fn codec_names(key: &str) -> [String; 2] {
+    let key = bynk_check::emitted_names::codec_key(key);
+    [format!("__serialise_{key}"), format!("__deserialise_{key}")]
+}
+
 /// The file declaring `name` in the commons `commons_name`, as a module
 /// imports it: the declaring file of a multi-file commons, or the commons'
 /// single-file path.
@@ -692,7 +817,11 @@ fn commons_codec_imports(
             continue;
         }
         let path = if let Some(commons_name) = codec_owner(ctx, &n) {
-            commons_decl_path(ctx, commons_name, &n)
+            commons_decl_path(
+                ctx,
+                commons_name,
+                bynk_check::emitted_names::declared_name_of_key(&n),
+            )
         } else if siblings
             && let Some(path) = ctx.file_decl_index.types.get(&n)
             && path.as_path() != ctx.source_path.as_path()
@@ -764,7 +893,17 @@ pub(super) fn unbranded_commons_qual(
                 n,
             )
         })
-        .map(|n| (n.clone(), commons_alias(n)))
+        .map(|n| {
+            // #4403: a name a `uses` clause qualifies (`lib.x.Status`, `X.Status`) is read
+            // through the commons' namespace import, which is unbranded as it is; it has no
+            // `__Commons` alias.
+            let spelled = if n.contains('.') {
+                bynk_check::emitted_names::use_qualified_name(n).unwrap_or_else(|| n.clone())
+            } else {
+                commons_alias(n)
+            };
+            (n.clone(), spelled)
+        })
         .collect()
 }
 
@@ -772,6 +911,13 @@ pub(super) fn unbranded_commons_qual(
 /// `__deserialise_`) as an import specifier: for a type this unit renames, the
 /// helper the module exports for the real type, bound under the alias's name.
 fn codec_import_spec(ctx: &EmitProjectCtx, prefix: &str, n: &str) -> String {
+    // #4403: a name a `uses` clause qualifies (`lib.x.Status`) is one dotted key; its
+    // helper is the declared type's, bound under an underscore name.
+    if n.contains('.') {
+        let declared = bynk_check::emitted_names::declared_name_of_key(n);
+        let bound = bynk_check::emitted_names::codec_key(n);
+        return format!("{prefix}{declared} as {prefix}{bound}");
+    }
     match ctx.consumed_type_aliases.get(n) {
         Some(original) => format!("{prefix}{original} as {prefix}{n}"),
         None => format!("{prefix}{n}"),

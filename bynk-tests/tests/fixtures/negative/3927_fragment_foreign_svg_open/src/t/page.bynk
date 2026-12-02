@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 3): An `<svg>` a fragment opens must close in it
+commons t.page
+
+uses bynk.html
+
+fn open() -> Html {
+	html"<svg>"
+}

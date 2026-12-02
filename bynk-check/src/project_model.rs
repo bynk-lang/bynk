@@ -50,7 +50,7 @@ use crate::symbols::{
 use bynk_project::{
     AttributedError, LabelFile, ParsedFile, UnitKind, check_directory_kind_consistency,
     check_directory_name_consistency, check_file_directory_conflicts, check_group_kind_consistency,
-    check_group_module_docs, check_path_name_alignment, detect_consumes_cycles,
+    check_group_module_docs, check_path_name_alignment, detect_dependency_cycles,
     discover_bynk_files, is_unpinned_range, normalize_rel, parse_sources, parse_sources_recovering,
     read_adapter_binding, read_adapter_include, read_source,
 };
@@ -243,6 +243,15 @@ impl ErrorSink {
     pub fn len(&self) -> usize {
         self.entries.len()
     }
+
+    /// Rewrite each error-severity diagnostic pushed since the sink held `from`
+    /// of them (see [`Self::len`]), for a check that wraps another's errors with
+    /// where its input came from (#3942).
+    pub fn map_errors_from(&mut self, from: usize, f: impl Fn(CompileError) -> CompileError) {
+        for entry in self.entries.iter_mut().skip(from) {
+            entry.error = f(entry.error.clone());
+        }
+    }
 }
 
 /// #3431: offer `signed_cookie_unprefixed`'s rename to `__Host-…` only when no
@@ -365,6 +374,38 @@ pub enum BuildTarget {
     /// invocations using a JSON wire format with refinement validation on
     /// the receiving side.
     Workers,
+}
+
+/// #3941: resolve every `const X: T = env(NAME[, default])` to the literal
+/// `bynk.toml` gives it in the `default` environment, so every later phase sees
+/// an ordinary constant. The per-environment build selects another environment
+/// ([`crate::env_consts::resolve`] takes its name). A manifest whose variables
+/// do not read is the manifest check's to report, and leaves the constants to
+/// their defaults.
+pub fn resolve_env_consts(
+    parsed: &mut [ParsedFile],
+    project_root: &std::path::Path,
+    overlay: &std::collections::HashMap<std::path::PathBuf, String>,
+    errors: &mut ErrorSink,
+) {
+    let default = bynk_project::vars::DEFAULT_ENVIRONMENT;
+    resolve_env_consts_for(parsed, project_root, overlay, default, errors);
+}
+
+/// [`resolve_env_consts`] for the named environment (`bynk deploy --env`).
+pub fn resolve_env_consts_for(
+    parsed: &mut [ParsedFile],
+    project_root: &std::path::Path,
+    overlay: &std::collections::HashMap<std::path::PathBuf, String>,
+    environment: &str,
+    errors: &mut ErrorSink,
+) {
+    let vars = bynk_project::vars::try_read_vars_with(project_root, overlay).unwrap_or_default();
+    let outcome = crate::env_consts::resolve(parsed, &vars, environment);
+    errors.extend_attributed_by_span(parsed, outcome.source);
+    for e in outcome.manifest {
+        errors.push_for(Some(std::path::Path::new("bynk.toml")), e);
+    }
 }
 
 pub fn normalize_service_defaults(parsed: &mut [ParsedFile]) {
@@ -684,6 +725,8 @@ pub fn phase_parse(
 
     // #3955: a unit that mentions `compare`/`sortWith`/`Ordering` reaches `bynk.ordering`.
     crate::implicit_uses::add_implicit_uses(&mut parsed);
+    // #4181: a commons that names a transparent type of the `bynk` adapter reaches it.
+    crate::implicit_uses::add_implicit_consumes(&mut parsed);
     let injected = inject_firstparty(&mut parsed, errors);
     Ok((parsed, injected, broken))
 }
@@ -711,9 +754,13 @@ fn inject_firstparty(parsed: &mut Vec<ParsedFile>, errors: &mut ErrorSink) -> In
     static CACHES: [OnceLock<Result<ParsedFile, Vec<CompileError>>>; N] =
         [const { OnceLock::new() }; N];
     let reaches = |pf: &ParsedFile, unit: &firstparty::Unit| match unit.kind {
-        firstparty::UnitKind::Adapter => {
-            pf.consumes().iter().any(|c| c.target.joined() == unit.name)
-        }
+        // #4644: a suite file's own `consumes` reaches a unit too (a `system` suite that builds an
+        // `EventEnvelope` consumes `bynk` without the context under test doing so).
+        firstparty::UnitKind::Adapter => pf
+            .consumes()
+            .iter()
+            .chain(pf.test().iter().flat_map(|t| t.consumes.iter()))
+            .any(|c| c.target.joined() == unit.name),
         firstparty::UnitKind::Commons => pf.uses().iter().any(|u| u.target.joined() == unit.name),
     };
     let mut reached: Vec<Option<Option<ParsedFile>>> = vec![None; N];
@@ -861,9 +908,23 @@ pub fn phase_resolve_derived(
                                 )
                                 .with_note("an instance takes each option once"),
                             );
-                        } else if let Some(value) =
-                            instance_option_value(ann, option_kind, &d.base.name, &path, errors)
-                        {
+                        } else if let Some(value) = {
+                            // #3942: an error about a value a constant gave says so.
+                            let mark = errors.len();
+                            let value = instance_option_value(
+                                ann,
+                                option_kind,
+                                &d.base.name,
+                                &path,
+                                errors,
+                            );
+                            if let Some(arg) = ann.args.first() {
+                                errors.map_errors_from(mark, |e| {
+                                    crate::annotation_consts::with_const_origin(e, arg)
+                                });
+                            }
+                            value
+                        } {
                             // A Worker the build itself makes is a Bynk
                             // context: deploy and dev read any build Worker
                             // as a project edge, never a foreign one, so it
@@ -893,6 +954,22 @@ pub fn phase_resolve_derived(
                                     .with_note(format!(
                                         "reach a Bynk context with `consumes {context}`, which checks its contract"
                                     )),
+                                );
+                            } else if let crate::symbols::OptionValue::Type(key) = &value
+                                && let Some(problem) =
+                                    crate::containers::instance_key_problem(key, &table.types)
+                            {
+                                // #4112: `@instances(by: K)` takes a type that bounds the names.
+                                errors.push_for(
+                                    Some(&path),
+                                    CompileError::new(
+                                        "bynk.capability.invalid_option",
+                                        ann.span,
+                                        format!("`@{}`: {problem}", ann.name.name),
+                                    )
+                                    .with_note(
+                                        "write `type TenantId = String where Matches(r\"[a-z0-9-]{3,32}\")`, or an opaque `String`, and construct it where the set of names is decided",
+                                    ),
                                 );
                             } else {
                                 options.push((ann.name.name.clone(), value));
@@ -953,11 +1030,24 @@ pub fn phase_resolve_derived(
                         .with_note("an instance's data belongs to this context; another context reaches it through this context's services"),
                     );
                 }
-                let ops = unit_tables
+                let mut ops = unit_tables
                     .get(&owner)
                     .and_then(|t| t.capabilities.get(&d.base.name))
                     .map(|base| base.ops.clone())
                     .unwrap_or_default();
+                // #4112: a `Container` with `@instances(by: K)` takes a `K` where its operations take
+                // the instance's name as a `String`, so the key's construction is where the set of
+                // names is bounded.
+                if let Some(key) = options.iter().find_map(|(o, v)| match v {
+                    crate::symbols::OptionValue::Type(k)
+                        if o == firstparty::CONTAINER_INSTANCES_OPTION =>
+                    {
+                        Some(k.clone())
+                    }
+                    _ => None,
+                }) {
+                    crate::containers::key_instance_operations(&mut ops, &key);
+                }
                 let binding = crate::worker_bindings::instance_binding_name(
                     kind.binding_prefix,
                     &c.name.name,
@@ -1001,6 +1091,7 @@ pub fn phase_resolve_derived(
         }
     }
     phase_edge_cache_reach(groups, parsed, unit_tables, errors);
+    crate::containers::phase_container_instance_names(groups, parsed, unit_tables, errors);
 }
 
 /// L7 (#2414, Decision D): an `EdgeCache` purge reaches the cache only from
@@ -1209,7 +1300,7 @@ pub(crate) fn instance_example(kind: &firstparty::Instantiable) -> String {
 /// A sample value of option `option`, as a note writes it.
 fn option_sample(option: &str) -> &'static str {
     match option {
-        firstparty::R2_JURISDICTION_OPTION => "\"eu\"",
+        firstparty::JURISDICTION_OPTION => "\"eu\"",
         firstparty::RATELIMIT_LIMIT_OPTION => "100",
         firstparty::RATELIMIT_PERIOD_OPTION => "60.seconds",
         firstparty::QUEUE_NAME_OPTION => "\"order-events\"",
@@ -1229,6 +1320,11 @@ fn option_sample(option: &str) -> &'static str {
         firstparty::CONTAINER_SLEEP_AFTER_OPTION => "5.minutes",
         firstparty::CONTAINER_INSTANCE_TYPE_OPTION => "\"lite\"",
         firstparty::CONTAINER_FORWARD_OPTION => "[\"API_KEY\"]",
+        firstparty::CONTAINER_INSTANCES_OPTION => "by: TenantId",
+        firstparty::UPSTREAM_FORWARD_HEADERS_OPTION => "[\"cookie\"]",
+        firstparty::UPSTREAM_FORWARDED_FOR_OPTION => "false",
+        firstparty::UPSTREAM_PROPAGATE_TRACE_OPTION
+        | firstparty::UPSTREAM_RESPONSE_COOKIES_OPTION => "true",
         _ => "\"legacy-billing\"",
     }
 }
@@ -1322,6 +1418,113 @@ fn vectorize_metric_error(
     })
 }
 
+/// #3942 B: the bare name an option was given, when it was one that did not
+/// resolve to a literal (see `annotation_consts::rewrite_instance_options`).
+fn bare_name_arg(ann: &bynk_syntax::ast::Annotation) -> Option<String> {
+    ann.args.first().and_then(|a| match &a.value.kind {
+        ExprKind::Ident(id) => Some(id.name.clone()),
+        // A list option's element that did not resolve (`@allowedRecipients([Ops])`).
+        ExprKind::ListLit(items, ..) => items.iter().find_map(|i| match &i.kind {
+            ExprKind::Ident(id) => Some(id.name.clone()),
+            _ => None,
+        }),
+        _ => None,
+    })
+}
+
+/// An instance option's own error, with a note on what a constant must be to
+/// stand there when the option was given a name (#3942 B).
+fn invalid_option_error(
+    option: &str,
+    named: Option<&str>,
+    span: bynk_syntax::span::Span,
+    message: String,
+) -> CompileError {
+    let error = CompileError::new("bynk.capability.invalid_option", span, message).with_note(
+        format!("write `@{option}({})`, for example", option_sample(option)),
+    );
+    match named {
+        Some(name) => error.with_note(format!(
+            "`{name}` is not a constant declared exactly the option's type and bound to a literal, or to another such constant"
+        )),
+        None => error,
+    }
+}
+
+/// #4112: the value of a type option, written `by: Name` (`@instances(by: TenantId)`): the name of a
+/// type, checked against the context's types where the option is read.
+fn type_option_value(
+    ann: &bynk_syntax::ast::Annotation,
+    arg: &bynk_syntax::ast::AnnotationArg,
+    errors: &mut ErrorSink,
+    path: &std::path::Path,
+) -> Option<crate::symbols::OptionValue> {
+    let option = ann.name.name.as_str();
+    let invalid = |span, message: String| invalid_option_error(option, None, span, message);
+    if arg.label.as_ref().map(|l| l.name.as_str()) != Some("by") {
+        errors.push_for(
+            Some(path),
+            invalid(
+                ann.span,
+                format!("`@{option}` takes the type that names the instances, written `by: Type`"),
+            ),
+        );
+        return None;
+    }
+    let ExprKind::Ident(id) = &arg.value.kind else {
+        errors.push_for(
+            Some(path),
+            invalid(
+                arg.span,
+                format!("`@{option}` takes the name of a type: `by: TenantId`"),
+            ),
+        );
+        return None;
+    };
+    Some(crate::symbols::OptionValue::Type(id.name.clone()))
+}
+
+/// Whether a list option's entries are ones a `base` instance can use: a `Container`'s
+/// `@forward` names Worker secrets (#3477), an `Upstream`'s `@forwardHeaders` names credential
+/// headers (#3752, D14), a `Vectorize`'s `@indexed` entries are metadata indexes (#3479), and any
+/// other kind's are addresses, checked as the platform will see them (#3302).
+fn list_option_ok(
+    base: &str,
+    items: &[String],
+    ann: &bynk_syntax::ast::Annotation,
+    path: &Path,
+    errors: &mut ErrorSink,
+) -> bool {
+    match base {
+        "Container" => container_forward_ok(items, ann, path, errors),
+        "Upstream" => crate::http_pass_through::forward_headers_ok(items, ann, path, errors),
+        "Vectorize" => vectorize_indexed_ok(items, ann, path, errors),
+        _ => email_list_ok(items, base, ann, path, errors),
+    }
+}
+
+/// #3752 (D14, D18): a `Bool` option's value, `@forwardedFor(false)`; `invalid` builds the
+/// option's error.
+fn bool_option_value(
+    kind: &ExprKind,
+    option: &str,
+    span: bynk_syntax::span::Span,
+    invalid: impl Fn(bynk_syntax::span::Span, String) -> CompileError,
+    path: &Path,
+    errors: &mut ErrorSink,
+) -> Option<crate::symbols::OptionValue> {
+    match kind {
+        ExprKind::BoolLit(b) => Some(crate::symbols::OptionValue::Bool(*b)),
+        _ => {
+            errors.push_for(
+                Some(path),
+                invalid(span, format!("`@{option}` takes `true` or `false`")),
+            );
+            None
+        }
+    }
+}
+
 /// Interop I5 (#1972): the value of one instance option: one positional
 /// literal of the option's kind (P3, #2342). `@worker("name")` names a Worker,
 /// so it must be a Worker name as Cloudflare takes one: lowercase letters,
@@ -1339,12 +1542,9 @@ fn instance_option_value(
 ) -> Option<crate::symbols::OptionValue> {
     use crate::symbols::OptionValue;
     let option = ann.name.name.as_str();
-    let invalid = |span, message: String| {
-        CompileError::new("bynk.capability.invalid_option", span, message).with_note(format!(
-            "write `@{option}({})`, for example",
-            option_sample(option)
-        ))
-    };
+    let named = bare_name_arg(ann);
+    let invalid =
+        |span, message: String| invalid_option_error(option, named.as_deref(), span, message);
     let [arg] = ann.args.as_slice() else {
         errors.push_for(
             Some(path),
@@ -1355,6 +1555,10 @@ fn instance_option_value(
         );
         return None;
     };
+    // #4112: a type option is written `by: Name`; every other option is one positional literal.
+    if kind == firstparty::OptionKind::Type {
+        return type_option_value(ann, arg, errors, path);
+    }
     if arg.label.is_some() {
         errors.push_for(
             Some(path),
@@ -1366,6 +1570,8 @@ fn instance_option_value(
         return None;
     }
     let value = match (kind, &arg.value.kind) {
+        // Read above: a type option has its own shape.
+        (firstparty::OptionKind::Type, _) => return None,
         (firstparty::OptionKind::Str, ExprKind::StrLit(value)) => OptionValue::Str(value.clone()),
         (firstparty::OptionKind::Str, _) => {
             errors.push_for(
@@ -1464,6 +1670,13 @@ fn instance_option_value(
             );
             return None;
         }
+        (firstparty::OptionKind::Bool, kind) => {
+            bool_option_value(kind, option, arg.span, invalid, path, errors)?
+        }
+        // #3752: an `Upstream`'s `@timeout`, a positive whole number of seconds.
+        (firstparty::OptionKind::Duration, kind) if base == "Upstream" => OptionValue::Seconds(
+            crate::http_pass_through::upstream_timeout(kind, option, arg.span, path, errors)?,
+        ),
         (firstparty::OptionKind::Duration, _) if base == "Container" => OptionValue::Seconds(
             container_sleep_after(&arg.value.kind, arg.span, path, errors)?,
         ),
@@ -1493,23 +1706,16 @@ fn instance_option_value(
         }
     };
     if let OptionValue::List(items) = &value {
-        // #3477: a `Container`'s `@forward` names Worker secrets.
-        if base == "Container" {
-            return container_forward_ok(items, ann, path, errors).then_some(value);
-        }
-        // #3479: a `Vectorize`'s `@indexed` entries are metadata indexes.
-        if base == "Vectorize" {
-            return vectorize_indexed_ok(items, ann, path, errors).then_some(value);
-        }
-        // Every address is checked as the platform will see it (#3302).
-        if !email_list_ok(items, base, ann, path, errors) {
-            return None;
-        }
-        return Some(value);
+        return list_option_ok(base, items, ann, path, errors).then_some(value);
     }
     let OptionValue::Str(text) = &value else {
         return Some(value);
     };
+    // #3752 (D13): an `Upstream`'s `@origin` is a serialised origin.
+    if base == "Upstream" && option == "origin" {
+        return crate::http_pass_through::upstream_origin_ok(text, arg.span, path, errors)
+            .then_some(value);
+    }
     if base == "Email" && option == crate::firstparty::EMAIL_TO_OPTION && !is_email_address(text) {
         errors.push_for(
             Some(path),
@@ -1524,8 +1730,8 @@ fn instance_option_value(
         );
         return None;
     }
-    if option == crate::firstparty::R2_JURISDICTION_OPTION
-        && !r2_jurisdiction_ok(text, base, ann, path, errors)
+    if option == crate::firstparty::JURISDICTION_OPTION
+        && !jurisdiction_ok(text, base, ann, path, errors)
     {
         return None;
     }
@@ -1537,28 +1743,8 @@ fn instance_option_value(
     if base == "Container" && !container_str_ok(text, option, ann, path, errors) {
         return None;
     }
-    // Hyperdrive H5 (#3322, DECISION B): `@tls` is one of a closed set.
-    if option == crate::firstparty::MYSQL_TLS_OPTION
-        && !crate::firstparty::MYSQL_TLS_MODES
-            .iter()
-            .any(|(mode, _)| mode == text)
+    if option == crate::firstparty::MYSQL_TLS_OPTION && !mysql_tls_ok(text, base, ann, path, errors)
     {
-        errors.push_for(
-            Some(path),
-            CompileError::new(
-                "bynk.capability.invalid_option",
-                ann.span,
-                format!("`{text}` is not a TLS mode a `{base}` can use"),
-            )
-            .with_note(format!(
-                "the modes are {}; `\"required\"` is the default",
-                crate::firstparty::MYSQL_TLS_MODES
-                    .iter()
-                    .map(|(m, _)| format!("`\"{m}\"`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )),
-        );
         return None;
     }
     if option == crate::firstparty::SERVICE_WORKER_OPTION && !is_worker_name(text) {
@@ -1621,7 +1807,48 @@ fn instance_option_value(
         );
         return None;
     }
+    if option == crate::firstparty::QUEUE_NAME_OPTION
+        && base == "Queue"
+        && let Some(error) = crate::queue_reserved::reserved_name_error(text, ann.span)
+    {
+        errors.push_for(Some(path), error);
+        return None;
+    }
     Some(value)
+}
+
+/// Hyperdrive H5 (#3322, DECISION B): whether a `@tls` is one of the closed set of
+/// modes. Pushes the error and returns `false` otherwise.
+fn mysql_tls_ok(
+    text: &str,
+    base: &str,
+    ann: &bynk_syntax::ast::Annotation,
+    path: &std::path::Path,
+    errors: &mut ErrorSink,
+) -> bool {
+    if crate::firstparty::MYSQL_TLS_MODES
+        .iter()
+        .any(|(mode, _)| *mode == text)
+    {
+        return true;
+    }
+    errors.push_for(
+        Some(path),
+        CompileError::new(
+            "bynk.capability.invalid_option",
+            ann.span,
+            format!("`{text}` is not a TLS mode a `{base}` can use"),
+        )
+        .with_note(format!(
+            "the modes are {}; `\"required\"` is the default",
+            crate::firstparty::MYSQL_TLS_MODES
+                .iter()
+                .map(|(m, _)| format!("`\"{m}\"`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    );
+    false
 }
 
 /// #3302: whether every entry of an `Email` instance's address list is an
@@ -1656,16 +1883,16 @@ fn email_list_ok(
     false
 }
 
-/// Whether `text` is a jurisdiction an `R2` bucket can be pinned to. Pushes the
-/// error and returns `false` otherwise.
-fn r2_jurisdiction_ok(
+/// Whether `text` is a jurisdiction an `R2` bucket or a `D1` database can be
+/// pinned to. Pushes the error and returns `false` otherwise.
+fn jurisdiction_ok(
     text: &str,
     base: &str,
     ann: &bynk_syntax::ast::Annotation,
     path: &std::path::Path,
     errors: &mut ErrorSink,
 ) -> bool {
-    if crate::firstparty::R2_JURISDICTIONS.contains(&text) {
+    if crate::firstparty::is_jurisdiction(text) {
         return true;
     }
     errors.push_for(
@@ -1673,16 +1900,12 @@ fn r2_jurisdiction_ok(
         CompileError::new(
             "bynk.capability.invalid_option",
             ann.span,
-            format!("`{text}` is not a jurisdiction a `{base}` bucket can be pinned to"),
+            format!(
+                "`{text}` is not a jurisdiction a `{base}` {} can be pinned to",
+                if base == "D1" { "database" } else { "bucket" }
+            ),
         )
-        .with_note(format!(
-            "the jurisdictions are {}",
-            crate::firstparty::R2_JURISDICTIONS
-                .iter()
-                .map(|j| format!("`\"{j}\"`"))
-                .collect::<Vec<_>>()
-                .join(" and ")
-        )),
+        .with_note(crate::firstparty::jurisdictions_note()),
     );
     false
 }
@@ -2372,6 +2595,87 @@ fn conflicts_with_first_party_pin(
     true
 }
 
+/// #3984/#4348: the `uses` map a suite's view sees: each target's own, plus the test-only commons
+/// the `suites` (indices into `parsed`) `uses`, so those names reach them as they reach the
+/// target's own commons. Only the test pass reads it, so no deployable module imports a
+/// test-only commons. Checking passes one suite at a time, so a test-only commons is in scope only
+/// where it is `uses`d; the emitted test module passes every suite.
+pub fn unit_uses_with_suite_uses(
+    unit_uses: &HashMap<String, Vec<String>>,
+    parsed: &[ParsedFile],
+    suites: &[usize],
+) -> HashMap<String, Vec<String>> {
+    let test_only: HashSet<String> = parsed
+        .iter()
+        .filter_map(|pf| match pf.unit() {
+            SourceUnit::Commons(c) if c.test_only => Some(c.name.joined()),
+            _ => None,
+        })
+        .collect();
+    let mut out = unit_uses.clone();
+    for pf in suites.iter().map(|&i| &parsed[i]) {
+        let SourceUnit::Suite(t) = pf.unit() else {
+            continue;
+        };
+        for u in t.uses.iter().map(|u| u.target.joined()) {
+            if test_only.contains(&u) {
+                let entry = out.entry(t.target.joined()).or_default();
+                if !entry.contains(&u) {
+                    entry.push(u);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// #3984: a `commons x.y for tests` is the test build's alone. A unit that is not a suite or
+/// another test-only commons and `uses` one is `bynk.uses.test_only_commons`, and a deployable
+/// build (`tests` off) leaves every test-only commons out, as it does a suite.
+pub fn phase_test_only_commons(parsed: &mut Vec<ParsedFile>, tests: bool, errors: &mut ErrorSink) {
+    let is_test_only = |pf: &ParsedFile| matches!(pf.unit(), SourceUnit::Commons(c) if c.test_only);
+    let names: HashSet<String> = parsed
+        .iter()
+        .filter(|pf| is_test_only(pf))
+        .map(|pf| match pf.unit() {
+            SourceUnit::Commons(c) => c.name.joined(),
+            _ => String::new(),
+        })
+        .collect();
+    if names.is_empty() {
+        return;
+    }
+    let mut refused = false;
+    for pf in parsed.iter() {
+        if is_test_only(pf) || matches!(pf.unit(), SourceUnit::Suite(_)) {
+            continue;
+        }
+        for u in pf
+            .uses()
+            .iter()
+            .filter(|u| names.contains(&u.target.joined()))
+        {
+            refused = true;
+            errors.push_for(
+                Some(pf.identity_path().as_path()),
+                CompileError::new(
+                    "bynk.uses.test_only_commons",
+                    u.span,
+                    format!(
+                        "`{}` is a test-only commons, which only a suite or another test-only commons may `uses`",
+                        u.target.joined()
+                    ),
+                )
+                .with_note("a test-only commons (`commons x.y for tests`) is left out of every deployable, so production code cannot depend on it; move what it needs into a production commons"),
+            );
+        }
+    }
+    // A refused `uses` leaves the commons in, so it is reported once, not again as unknown.
+    if !tests && !refused {
+        parsed.retain(|pf| !is_test_only(pf));
+    }
+}
+
 /// v0.20a: apply the function-type boundary confinement to every serialisable
 /// or boundary-crossing position in a file's items: record fields and sum
 /// payloads (types can cross contexts and persist), service/agent handler
@@ -2401,11 +2705,36 @@ pub fn phase_function_type_boundaries(parsed: &[ParsedFile], errors: &mut ErrorS
     let types = collect_type_decls(parsed.iter().flat_map(|pf| pf.items()));
     for pf in parsed {
         let mut file_errors: Vec<CompileError> = Vec::new();
-        check_function_type_boundary_items(pf.items(), &types, &mut file_errors);
+        // #4111: `consumes bynk { Secret as Token }` writes the type as `Token` here, so a
+        // file that renames a type sees it under the new name too.
+        let aliased = with_consumed_type_aliases(&types, pf.consumes());
+        check_function_type_boundary_items(
+            pf.items(),
+            aliased.as_ref().unwrap_or(&types),
+            &mut file_errors,
+        );
         for err in file_errors {
             errors.push_for(Some(&pf.identity_path()), err);
         }
     }
+}
+
+/// `types` plus, for each `consumes U { T as Alias }` of a file, `Alias` naming the declaration
+/// of `T`; `None` when the file renames nothing, so the common case copies nothing.
+fn with_consumed_type_aliases(
+    types: &HashMap<String, Arc<TypeDecl>>,
+    consumes: &[ConsumesDecl],
+) -> Option<HashMap<String, Arc<TypeDecl>>> {
+    let mut out: Option<HashMap<String, Arc<TypeDecl>>> = None;
+    for item in consumes.iter().flat_map(|c| c.selected.iter().flatten()) {
+        let (Some(alias), Some(decl)) = (&item.alias, types.get(&item.name.name)) else {
+            continue;
+        };
+        out.get_or_insert_with(|| types.clone())
+            .entry(alias.name.clone())
+            .or_insert_with(|| Arc::clone(decl));
+    }
+    out
 }
 
 /// v0.174 (#592): a `name -> TypeDecl` table over a set of items, for the
@@ -2488,8 +2817,12 @@ pub fn check_function_type_boundary_items(
             CommonsItem::Type(t) => match &t.body {
                 TypeBody::Record(r) => {
                     check_polymorphic_recursion(t, types, errors);
-                    for f in &r.fields {
-                        reject_fn_types(&f.type_ref, RECORD_FIELD, types, errors);
+                    // #4111: `bynk`'s own `Request` holds an `Authorization`, which is how a secret
+                    // reaches `Fetch`; its fields are not the ones a program declares.
+                    if !crate::context_checks::is_firstparty_decl(t) {
+                        for f in &r.fields {
+                            reject_fn_types(&f.type_ref, RECORD_FIELD, types, errors);
+                        }
                     }
                 }
                 TypeBody::Sum(s) => {
@@ -2617,6 +2950,11 @@ pub fn check_function_type_boundary_items(
                         if streamed_body {
                             continue;
                         }
+                        // #3752: a pass-through route's `request` is where an
+                        // `InboundRequest` arrives (`crate::http_pass_through`).
+                        if crate::http_pass_through::is_inbound_request(&p.type_ref, types) {
+                            continue;
+                        }
                         if !type_ref_is_held(&p.type_ref) && !http_headers && !multipart_body {
                             // Only the `@name` arm is relaxed for a request record;
                             // every other boundary check still runs on it.
@@ -2628,7 +2966,14 @@ pub fn check_function_type_boundary_items(
                             reject_fn_types(&p.type_ref, what, types, errors);
                         }
                     }
-                    reject_fn_types(&h.return_type, "a service handler signature", types, errors);
+                    // #3752: a pass-through route returns `PassThrough`, which holds the
+                    // `Forwarded` it passes through.
+                    if crate::http_pass_through::returns_pass_through(&h.return_type, types) {
+                    } else if matches!(h.kind, HandlerKind::Http { .. }) {
+                        crate::api_key::reject_http_result(&h.return_type, types, errors);
+                    } else {
+                        reject_fn_types(&h.return_type, "a service handler signature", types, errors);
+                    }
                 }
             }
             CommonsItem::Agent(a) => {
@@ -2685,6 +3030,12 @@ pub fn phase_symbol_tables(
         // #696: build_unit_table pairs each diagnostic with its declaring file.
         let mut table_errors: Vec<(PathBuf, CompileError)> = Vec::new();
         let table = build_unit_table(name, kind, indices, parsed, &mut table_errors);
+        for &i in indices {
+            let type_of = |t: &str| table.types.get(t).map(|d| &**d);
+            for e in crate::symbols::own_of_refusals(name, parsed[i].items(), &type_of) {
+                table_errors.push((parsed[i].identity_path(), e));
+            }
+        }
         for (path, err) in table_errors {
             errors.push_for(Some(&path), err);
         }
@@ -2750,6 +3101,8 @@ pub fn phase_tables_uses_consts(
 ) -> (HashMap<String, UnitTable>, HashMap<String, Vec<String>>) {
     let mut unit_tables = phase_symbol_tables(groups, kinds, parsed, errors);
     let unit_uses = phase_resolve_uses(groups, kinds, parsed, &unit_tables, policy, errors);
+    // #4455: the items of a braced `uses` list are references to what they select.
+    crate::uses_view::record_selected_items(&unit_uses, parsed, groups, &unit_tables, refs);
     crate::annotation_consts::resolve_annotation_consts(
         groups,
         kinds,
@@ -2989,37 +3342,33 @@ pub fn phase_resolve_consumes(
                     );
                     continue;
                 }
+                // #4044: a commons consumes types only: braced, from an adapter.
+                if kind == UnitKind::Commons
+                    && let Some(err) = commons_consumes_refusal(
+                        c,
+                        &target,
+                        target_kind,
+                        unit_tables,
+                        &exports_type,
+                    )
+                {
+                    errors.push_for(Some(&parsed[i].identity_path()), err);
+                    continue;
+                }
                 // v0.18: adapter dependencies are adapter-to-adapter (spec §4.5) —
                 // an adapter consuming a *context* would pull service logic into
                 // the host boundary.
                 if kind == UnitKind::Adapter && target_kind == UnitKind::Context {
-                    errors.push_for(Some(&parsed[i].identity_path()),
-                        CompileError::new(
-                            "bynk.adapter.consumes_context",
-                            c.span,
-                            format!(
-                                "adapter `{name}` cannot `consumes` the context `{target}` — adapter dependencies are adapter-to-adapter"
-                            ),
-                        )
-                        .with_note(
-                            "an adapter may only depend on capabilities exported by other adapters (e.g. the `bynk` surface)",
-                        ),
+                    errors.push_for(
+                        Some(&parsed[i].identity_path()),
+                        adapter_consumes_context(name, &target, c.span),
                     );
                     continue;
                 }
                 if target == *name {
-                    let kind_word = if kind == UnitKind::Adapter {
-                        "adapter"
-                    } else {
-                        "context"
-                    };
                     errors.push_for(
                         Some(&parsed[i].identity_path()),
-                        CompileError::new(
-                            "bynk.consumes.self_reference",
-                            c.span,
-                            format!("{kind_word} `{name}` cannot `consumes` itself"),
-                        ),
+                        consumes_self_reference(kind, name, c.span),
                     );
                     continue;
                 }
@@ -3039,10 +3388,13 @@ pub fn phase_resolve_consumes(
                         .unwrap_or_default();
                     for item in names {
                         let cap = &item.name;
-                        if !parsed[i].is_synthetic()
-                            && let Some(err) =
-                                policy.check(&format!("{target}.{}", cap.name), cap.span)
-                        {
+                        for err in crate::cap_params::selection_gates(
+                            policy,
+                            &target,
+                            cap,
+                            parsed[i].is_synthetic(),
+                            kind == UnitKind::Commons && exported.contains(&cap.name),
+                        ) {
                             errors.push_for(Some(&parsed[i].identity_path()), err);
                         }
                         // #2765: the braces may also name a type `U` exports
@@ -3557,163 +3909,6 @@ pub fn phase_private_in_public(
                     if private_types.contains(&n.name.name) {
                         report(n.name.span, "`exports` list", &n.name.name);
                     }
-                }
-            }
-        }
-    }
-}
-
-/// Phase 6: for each unit, detect when two `uses`-imported commons declare the
-/// same (non-shadowed) type or function name — an unrenamable conflict at the use
-/// site. Diagnostics go into `errors`.
-pub fn phase_uses_name_conflicts(
-    unit_uses: &HashMap<String, Vec<String>>,
-    unit_tables: &HashMap<String, UnitTable>,
-    parsed: &[ParsedFile],
-    groups: &BTreeMap<String, Vec<usize>>,
-    errors: &mut ErrorSink,
-) {
-    for (name, targets) in unit_uses {
-        let local = unit_tables.get(name).expect("unit table present");
-        let mut imported: HashMap<String, String> = HashMap::new();
-        for t in targets {
-            // #2618: `private` declarations never come in, so never conflict.
-            let used = unit_tables
-                .get(t)
-                .expect("used unit table present")
-                .importable();
-            for type_name in used.types.keys() {
-                // Unlike the fn and asset loops below, a local service, agent,
-                // provider or asset does not skip this (#1927, review of
-                // #1933). It hides an imported type from naming, but the type
-                // stays composed so its values resolve, and with two used
-                // commons declaring it, which one the unit's values carry is
-                // still ambiguous.
-                if local.types.contains_key(type_name) || local.fns.contains_key(type_name) {
-                    continue;
-                }
-                if let Some(prev) = imported.get(type_name) {
-                    let site = uses_span_of(parsed, &groups[name], t);
-                    let span = site.map(|(_, s)| s).unwrap_or_default();
-                    let file = site.map(|(i, _)| parsed[i].identity_path());
-                    errors.push_for(file.as_deref(),
-                        CompileError::new(
-                            "bynk.uses.name_conflict",
-                            span,
-                            format!(
-                                "`{name}` uses two commons that both declare `{type_name}`: `{prev}` and `{t}`",
-                            ),
-                        )
-                        .with_note(
-                            "name conflicts at the use site are not yet renamable; remove or restructure one of the imports",
-                        ),
-                    );
-                } else {
-                    imported.insert(type_name.clone(), t.clone());
-                }
-            }
-            for fn_name in used.fns.keys() {
-                // #1925: any local value hides the import (`shadowed_imports`),
-                // so two used commons declaring it leave nothing ambiguous.
-                if crate::symbols::local_value_kind(local, fn_name).is_some() {
-                    continue;
-                }
-                if let Some(prev) = imported.get(fn_name) {
-                    let site = uses_span_of(parsed, &groups[name], t);
-                    let span = site.map(|(_, s)| s).unwrap_or_default();
-                    let file = site.map(|(i, _)| parsed[i].identity_path());
-                    errors.push_for(file.as_deref(),
-                        CompileError::new(
-                            "bynk.uses.name_conflict",
-                            span,
-                            format!(
-                                "`{name}` uses two commons that both declare `{fn_name}`: `{prev}` and `{t}`",
-                            ),
-                        )
-                        .with_note(
-                            "name conflicts at the use site are not yet renamable; remove or restructure one of the imports",
-                        ),
-                    );
-                } else {
-                    imported.insert(fn_name.clone(), t.clone());
-                }
-            }
-            // #1883, slice 1a ([DECISION G]): a commons' assets come in
-            // through `uses` like its functions, and share their namespace.
-            for asset_name in used.assets.keys() {
-                // #1925: any local value hides the import, as above.
-                if crate::symbols::local_value_kind(local, asset_name).is_some() {
-                    continue;
-                }
-                if let Some(prev) = imported.get(asset_name) {
-                    let site = uses_span_of(parsed, &groups[name], t);
-                    let span = site.map(|(_, s)| s).unwrap_or_default();
-                    let file = site.map(|(i, _)| parsed[i].identity_path());
-                    errors.push_for(file.as_deref(),
-                        CompileError::new(
-                            "bynk.uses.name_conflict",
-                            span,
-                            format!(
-                                "`{name}` uses two commons that both declare `{asset_name}`: `{prev}` and `{t}`",
-                            ),
-                        )
-                        .with_note(
-                            "name conflicts at the use site are not yet renamable; remove or restructure one of the imports",
-                        ),
-                    );
-                } else {
-                    imported.insert(asset_name.clone(), t.clone());
-                }
-            }
-            // #2387, slice 1: a commons' embeds come in through `uses` the
-            // same way, in the same namespace.
-            for embed_name in used.embeds.keys() {
-                if crate::symbols::local_value_kind(local, embed_name).is_some() {
-                    continue;
-                }
-                if let Some(prev) = imported.get(embed_name) {
-                    let site = uses_span_of(parsed, &groups[name], t);
-                    let span = site.map(|(_, s)| s).unwrap_or_default();
-                    let file = site.map(|(i, _)| parsed[i].identity_path());
-                    errors.push_for(file.as_deref(),
-                        CompileError::new(
-                            "bynk.uses.name_conflict",
-                            span,
-                            format!(
-                                "`{name}` uses two commons that both declare `{embed_name}`: `{prev}` and `{t}`",
-                            ),
-                        )
-                        .with_note(
-                            "name conflicts at the use site are not yet renamable; remove or restructure one of the imports",
-                        ),
-                    );
-                } else {
-                    imported.insert(embed_name.clone(), t.clone());
-                }
-            }
-            // #2617: and its constants, the same way.
-            for const_name in used.consts.keys() {
-                if crate::symbols::local_value_kind(local, const_name).is_some() {
-                    continue;
-                }
-                if let Some(prev) = imported.get(const_name) {
-                    let site = uses_span_of(parsed, &groups[name], t);
-                    let span = site.map(|(_, s)| s).unwrap_or_default();
-                    let file = site.map(|(i, _)| parsed[i].identity_path());
-                    errors.push_for(file.as_deref(),
-                        CompileError::new(
-                            "bynk.uses.name_conflict",
-                            span,
-                            format!(
-                                "`{name}` uses two commons that both declare `{const_name}`: `{prev}` and `{t}`",
-                            ),
-                        )
-                        .with_note(
-                            "name conflicts at the use site are not yet renamable; remove or restructure one of the imports",
-                        ),
-                    );
-                } else {
-                    imported.insert(const_name.clone(), t.clone());
                 }
             }
         }
@@ -5526,8 +5721,9 @@ pub fn phase_topology(
 ) {
     phase_workers_unprovided_capabilities(target, parsed, groups, kinds, unit_tables, errors);
     crate::email::phase_duplicate_addresses(parsed, groups, kinds, errors);
+    crate::email_fallback::phase_fallback_claimed(parsed, groups, kinds, errors);
     crate::queue_consumers::phase_duplicate_queue_consumers(parsed, groups, kinds, errors);
-    crate::queue_delivery::phase_dead_letter_consumers(parsed, groups, kinds, errors);
+    crate::event_queue_names::phase_event_queue_collisions(parsed, groups, kinds, errors);
     phase_workers_ws_open_split(target, parsed, groups, kinds, unit_tables, errors);
 }
 
@@ -5866,6 +6062,21 @@ pub fn phase_bundle_composition_unprovided(
     unit_flattened: &HashMap<String, HashMap<String, String>>,
     errors: &mut ErrorSink,
 ) {
+    // #3877, #4305: a dead-letter queue's consumer against the source consumer, by the same
+    // comparison as a producer's send.
+    crate::queue_delivery::phase_dead_letter_consumers(
+        parsed,
+        groups,
+        kinds,
+        &crate::queue_producers::Project {
+            tables: unit_tables,
+            uses: unit_uses,
+            consumes: unit_consumes,
+        },
+        errors,
+    );
+    // #3899: a signed queue's dead-letter consumer is signed too.
+    crate::queue_delivery::phase_dead_letter_signing(parsed, groups, kinds, errors);
     // #3879: a producer's message type against the queue's consumer.
     crate::queue_producers::phase_queue_producers(
         parsed,
@@ -5878,6 +6089,8 @@ pub fn phase_bundle_composition_unprovided(
         tys,
         errors,
     );
+    // #4441: a `Producer` refinement names only contexts that produce to the queue.
+    crate::producer_admission::phase_producer_admission(parsed, groups, kinds, unit_tables, errors);
     // #3890: the whole-program call checks share this entry point, which both
     // pipelines call once the per-unit checks are done: a call the callee's
     // `Caller` refinement does not admit, and an `IsContext(…)` name that is no
@@ -6342,6 +6555,101 @@ fn suggest_alias(target: &str, type_name: &str) -> String {
         .map(|c| c.to_uppercase().collect())
         .unwrap_or_default();
     format!("{head}{}{type_name}", chars.as_str())
+}
+
+/// `bynk.consumes.self_reference`: a unit that `consumes` itself.
+fn consumes_self_reference(kind: UnitKind, name: &str, span: Span) -> CompileError {
+    let kind_word = if kind == UnitKind::Adapter {
+        "adapter"
+    } else {
+        "context"
+    };
+    CompileError::new(
+        "bynk.consumes.self_reference",
+        span,
+        format!("{kind_word} `{name}` cannot `consumes` itself"),
+    )
+}
+
+/// `bynk.adapter.consumes_context`: adapter dependencies are adapter-to-adapter
+/// (spec §4.5), so an adapter consuming a context would pull service logic into
+/// the host boundary.
+fn adapter_consumes_context(name: &str, target: &str, span: Span) -> CompileError {
+    CompileError::new(
+        "bynk.adapter.consumes_context",
+        span,
+        format!(
+            "adapter `{name}` cannot `consumes` the context `{target}` — adapter dependencies are adapter-to-adapter"
+        ),
+    )
+    .with_note(
+        "an adapter may only depend on capabilities exported by other adapters (e.g. the `bynk` surface)",
+    )
+}
+
+/// #4044: why a commons may not write this `consumes`, or `None` when it names
+/// only types an adapter exports, in braces. A commons is shared, pure code, so
+/// it takes types from another unit and nothing else: no whole-unit or aliased
+/// form (those bring services), no capability, and no context (a context's
+/// exported types belong to its boundary, and naming one would tie shared code
+/// to one deployable). `T as Alias` stays allowed, as in a context's `consumes`.
+fn commons_consumes_refusal(
+    c: &bynk_syntax::ast::ConsumesDecl,
+    target: &str,
+    target_kind: UnitKind,
+    unit_tables: &HashMap<String, UnitTable>,
+    exports_type: &dyn Fn(&str, &str) -> bool,
+) -> Option<CompileError> {
+    const CODE: &str = "bynk.commons.consumes_not_types";
+    let capabilities = unit_tables.get(target).map(|t| &t.exported_capabilities);
+    let refuse = |span: Span, msg: String, note: &str| {
+        Some(CompileError::new(CODE, span, msg).with_note(note.to_string()))
+    };
+    let Some(names) = &c.selected else {
+        let form = if c.alias.is_some() {
+            "an aliased"
+        } else {
+            "a whole-unit"
+        };
+        return refuse(
+            c.span,
+            format!("a commons cannot write {form} `consumes {target}`"),
+            "a commons may list types only: write `consumes U { Type, … }`",
+        );
+    };
+    if target_kind == UnitKind::Context {
+        return refuse(
+            c.target.span,
+            format!("a commons cannot consume the context `{target}`"),
+            "a context's exported types belong to its boundary, so a commons that named one would tie shared code to one deployable; a commons consumes types of an adapter",
+        );
+    }
+    for item in names {
+        let n = &item.name;
+        if capabilities.is_some_and(|caps| caps.contains(&n.name)) {
+            // #3959: a first-party unit's capability, contract only, for a
+            // function's capability parameters and shared capabilities.
+            if crate::firstparty::unit(target).is_some() {
+                continue;
+            }
+            return refuse(
+                n.span,
+                format!(
+                    "`{}` is a capability of `{target}`, which is not a first-party unit",
+                    n.name
+                ),
+                "a commons may list a capability only from a first-party unit (`bynk`, `bynk.cloudflare`, …), for its functions' `given`; from a project's adapter it lists types, and a context uses the adapter's capabilities with `consumes` and `given`",
+            );
+        }
+        if !exports_type(target, &n.name) {
+            return refuse(
+                n.span,
+                format!("`{target}` does not export a type named `{}`", n.name),
+                "a commons may list only the types an adapter exports: `consumes U { Type, … }`",
+            );
+        }
+    }
+    None
 }
 
 /// Phase 8b: merge one context's `consumes` exports into the composed symbol
@@ -7049,6 +7357,53 @@ fn close_imported<S: ScopeTables + ?Sized>(
     hidden
 }
 
+/// #4626: the scopes the defaults of this unit's imported and consumed records are read in.
+///
+/// A record's field default names its type in the declaring unit's scope (`Cookie`'s
+/// `sameSite: SameSite = Lax` means `bynk`'s `SameSite`), but a unit that declares its own type of
+/// the same name shadows the imported one in the composed table, so a default read there finds the
+/// wrong declaration and no value. For each such record with a default, this holds the declaring unit's own types
+/// (its own, then its `uses`), which the emitter reads the defaults in.
+pub fn default_scopes(
+    name: &str,
+    unit_info: &BTreeMap<String, UnitInfo>,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    consumed: &HashMap<String, ConsumedType>,
+    imported_from: &HashMap<String, String>,
+) -> HashMap<String, Arc<HashMap<String, Arc<TypeDecl>>>> {
+    let mut out = HashMap::new();
+    let mut by_owner: HashMap<&str, Arc<HashMap<String, Arc<TypeDecl>>>> = HashMap::new();
+    for (type_name, decl) in types {
+        let TypeBody::Record(r) = &decl.body else {
+            continue;
+        };
+        let owner = match (imported_from.get(type_name), consumed.get(type_name)) {
+            (Some(o), _) => o.as_str(),
+            (None, Some(c)) => c.owning_context.as_str(),
+            (None, None) => continue,
+        };
+        if owner == name || !unit_info.contains_key(owner) {
+            continue;
+        }
+        // A default reaches names through `Option`, `List`, generic arguments, sum
+        // payloads and a nested record's own defaults, so no shallower test is
+        // sound: any foreign record with a default is read in its owner's scope.
+        if !r.fields.iter().any(|f| f.init.is_some()) {
+            continue;
+        }
+        let scope = by_owner
+            .entry(owner)
+            .or_insert_with(|| {
+                Arc::new(crate::symbols::combined_types_for_unit_info(
+                    owner, unit_info,
+                ))
+            })
+            .clone();
+        out.insert(type_name.clone(), scope);
+    }
+    out
+}
+
 /// What [`close_reachable_types`] finds beyond the unit's composed table.
 #[derive(Debug, Clone, Default)]
 pub struct ReachedTypes {
@@ -7201,13 +7556,18 @@ pub(crate) fn type_ref_names(r: &TypeRef, vars: &HashSet<&str>, out: &mut Vec<St
         }
         TypeRef::Option(t, _)
         | TypeRef::Effect(t, _)
-        | TypeRef::HttpResult(t, _)
         | TypeRef::List(t, _)
         | TypeRef::Set(t, _)
         | TypeRef::Query(t, _)
         | TypeRef::Stream(t, _)
         | TypeRef::Connection(t, _)
         | TypeRef::History(t, _) => type_ref_names(t, vars, out),
+        TypeRef::HttpResult(t, e, _) => {
+            type_ref_names(t, vars, out);
+            if let Some(e) = e {
+                type_ref_names(e, vars, out);
+            }
+        }
         TypeRef::Fn(params, ret, _) => {
             for p in params {
                 type_ref_names(p, vars, out);
@@ -7261,6 +7621,7 @@ pub fn compose_unit_symbols(
             .expect("used unit present")
             .table
             .importable();
+        let used = local_table.seen_through(t, &used);
         for (type_name, decl) in &used.types {
             if !combined_types.contains_key(type_name) {
                 combined_types.insert(type_name.clone(), decl.clone());
@@ -7362,12 +7723,16 @@ pub fn shadowed_imports(
     let Some(info) = unit_info.get(name) else {
         return HashMap::new();
     };
-    shadowed_imports_in(
+    let mut out = shadowed_imports_in(
         &info.table,
-        info.uses
-            .iter()
-            .filter_map(|t| unit_info.get(t).map(|u| (t, &u.table))),
-    )
+        info.uses.iter().filter_map(|t| {
+            unit_info
+                .get(t)
+                .map(|u| (t, info.table.seen_through(t, &u.table)))
+        }),
+    );
+    crate::uses_view::add_ambiguous_imports(&info.table, &mut out);
+    out
 }
 
 /// [`shadowed_imports`] over a unit's own table and its `uses` targets'
@@ -7399,6 +7764,7 @@ pub fn shadowed_imports_in<'a>(
                     imported,
                     local: kind,
                     local_span,
+                    ambiguous: Vec::new(),
                 };
                 // The first `uses` target to declare a name decides, except
                 // that a type replaces a function or asset (review of #1933).
@@ -7433,8 +7799,15 @@ pub fn phase_detect_consumes_cycles(
     errors: &mut ErrorSink,
 ) {
     let mut consumes_sites: HashMap<(String, String), (PathBuf, Span)> = HashMap::new();
+    // #4044: a commons may `consumes` an adapter that `uses` it, so the cycle
+    // check walks each unit's `uses` edges too.
+    let mut unit_uses: HashMap<String, Vec<String>> = HashMap::new();
     for (name, indices) in groups {
         for &i in indices {
+            unit_uses
+                .entry(name.clone())
+                .or_default()
+                .extend(parsed[i].uses().iter().map(|u| u.target.joined()));
             if parsed[i].is_synthetic() {
                 continue;
             }
@@ -7446,7 +7819,12 @@ pub fn phase_detect_consumes_cycles(
         }
     }
     let mut cycle_errors: Vec<(Option<PathBuf>, CompileError)> = Vec::new();
-    detect_consumes_cycles(unit_consumes, &consumes_sites, &mut cycle_errors);
+    detect_dependency_cycles(
+        unit_consumes,
+        &unit_uses,
+        &consumes_sites,
+        &mut cycle_errors,
+    );
     for (path, err) in cycle_errors {
         errors.push_for(path.as_deref(), err);
     }
@@ -7533,6 +7911,7 @@ mod native_platform_closure_tests {
         CapRef {
             context: prefix.map(qualified),
             name: ident(name),
+            bound: None,
             span: Span::default(),
         }
     }
@@ -7554,6 +7933,7 @@ mod native_platform_closure_tests {
         UnitTable {
             exec_plan: Default::default(),
             kind: None,
+            test_only: false,
             removed_agents: Vec::new(),
             types: StdHashMap::new(),
             fns: StdHashMap::new(),
@@ -7569,10 +7949,16 @@ mod native_platform_closure_tests {
             consumed_type_aliases: StdHashMap::new(),
             unselected_consumed_types: Default::default(),
             unlisted_consumed_types: Default::default(),
+            first_party_consumes: Default::default(),
             assets: StdHashMap::new(),
             embeds: StdHashMap::new(),
             consts: StdHashMap::new(),
             derived: StdHashMap::new(),
+            use_views: Default::default(),
+            ambiguous_uses: Default::default(),
+            use_origin: Default::default(),
+            message_codes: None,
+            bundle_render_spellings: Default::default(),
         }
     }
 
@@ -7662,6 +8048,61 @@ mod view_closure_tests {
         let pf = ParsedFile::new(path.clone(), path, None, src.to_string(), unit, kind, false);
         let mut errors = Vec::new();
         build_unit_table(name, kind, &[0], &[pf], &mut errors)
+    }
+
+    /// #4618: a first-party type a service signature reaches is in the contract table, and a name
+    /// it reaches that the context binds to a declaration of its own keeps the first-party meaning
+    /// under a qualified key, so the context's `SameSite` is not the one `Cookie.sameSite` has.
+    #[test]
+    fn an_adapter_type_keeps_its_own_names_where_the_context_declares_the_same_one() {
+        use bynk_syntax::ast::{TypeBody, TypeRef};
+        let bynk = table(
+            "bynk",
+            UnitKind::Adapter,
+            "adapter bynk {\n  exports transparent { Cookie, SameSite }\n  type SameSite = enum { Strict, Lax }\n  type Cookie = { name: String, sameSite: SameSite }\n}\n",
+        );
+        let mut orders = table(
+            "t.orders",
+            UnitKind::Context,
+            "context t.orders\n\nconsumes bynk { Cookie }\n\ntype SameSite = enum { Mine, Yours }\n\ntype Session = { cookie: Cookie, mine: SameSite }\n\nservice s {\n  on call() -> Effect[Session] by Caller { Effect.pure(Session { cookie: Cookie { name: \"a\" }, mine: Mine }) }\n}\n",
+        );
+        orders.first_party_consumes.insert("bynk".to_string());
+        let tables: HashMap<String, UnitTable> =
+            [("bynk".to_string(), bynk), ("t.orders".to_string(), orders)].into();
+        let (types, _) = crate::symbols::contract_types_for(
+            "t.orders",
+            &tables,
+            &HashMap::new(),
+            &HashMap::new(),
+        );
+        let TypeBody::Record(cookie) = &types["Cookie"].body else {
+            panic!("Cookie is a record");
+        };
+        let TypeRef::Named(id) = &cookie.fields[1].type_ref else {
+            panic!("sameSite names a type");
+        };
+        assert_eq!(
+            id.name, "bynk__SameSite",
+            "Cookie's reference is the first-party one"
+        );
+        let TypeBody::Sum(prelude) = &types["bynk__SameSite"].body else {
+            panic!("the first-party SameSite is a sum");
+        };
+        let variants = |s: &bynk_syntax::ast::SumBody| {
+            s.variants
+                .iter()
+                .map(|v| v.name.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(variants(prelude), ["Strict", "Lax"]);
+        let TypeBody::Sum(own) = &types["SameSite"].body else {
+            panic!("the context's SameSite is a sum");
+        };
+        assert_eq!(
+            variants(own),
+            ["Mine", "Yours"],
+            "the context's own type is untouched"
+        );
     }
 
     /// Review of #1814: a table built without a kind (`UnitTable::default()`,
@@ -8936,6 +9377,7 @@ mod cross_caps_first_party_tests {
         CapRef {
             context: None,
             name: ident(name),
+            bound: None,
             span: Span::default(),
         }
     }

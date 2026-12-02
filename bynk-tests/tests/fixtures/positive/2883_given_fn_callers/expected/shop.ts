@@ -20,6 +20,9 @@ export const Frame = {
 export type RoomId = string & { readonly __brand: "shop.RoomId" };
 
 export const RoomId = {
+  __bynkCheck(value: string): Result<RoomId, ValidationError> {
+    return Ok(value as RoomId);
+  },
   of(value: string): RoomId {
     return value as RoomId;
   },
@@ -28,6 +31,9 @@ export const RoomId = {
 export type UserId = string & { readonly __brand: "shop.UserId" };
 
 export const UserId = {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
+    return Ok(value as UserId);
+  },
   of(value: string): UserId {
     return value as UserId;
   },
@@ -72,12 +78,17 @@ export class LoggedAudit implements Audit {
 export const __LoggedAuditProvider = { token: __AuditToken, factory: (deps: { Logger: Logger }) => new LoggedAudit(deps) };
 
 export const chat = {
+  maxFrame: 1048576,
+  encodeOut: (frame: Frame) => __serialise_Frame(frame),
   async open(connection: Connection<Frame>, roomId: RoomId, deps: { identity: UserId }): globalThis.Promise<void> {
     const __r0 = await __makeRoom(roomId).join(deps.identity, connection, deps);
     return undefined;
   },
   async message(connection: Connection<Frame>, roomId: RoomId, frame: Frame, deps: { Logger: Logger; identity: UserId }): globalThis.Promise<void> {
     const __r0 = await warn(frame.text, deps);
+    return undefined;
+  },
+  async close(connection: Connection<Frame>, roomId: RoomId, deps: { identity: UserId }): globalThis.Promise<void> {
     return undefined;
   },
 };
@@ -186,6 +197,24 @@ export function __makeSurface(deps: __ShopDeps) {
   };
 }
 
+export function __serialise_Frame(value: Frame): __JsonValue {
+  return {
+    text: value.text as __JsonValue,
+  };
+}
+
+export function __deserialise_Frame(json: __JsonValue, path: string = "$"): Result<Frame, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  if (typeof obj["text"] !== "string") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.text`, expected: "string", actual: typeof obj["text"] });
+  }
+  const __text = obj["text"];
+  return Ok({ text: __text } as Frame);
+}
+
 export function __serialise_UserId(value: UserId): __JsonValue {
   return value as unknown as string;
 }
@@ -194,9 +223,7 @@ export function __deserialise_UserId(json: __JsonValue, path: string = "$"): Res
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (UserId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (UserId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as UserId) as Result<unknown, ValidationError>);
+  const validated = (UserId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

@@ -1,0 +1,106 @@
+// #3898 slice 5b: an agent's emission reaches its subscriber through the outbox (system tier).
+context shop
+
+consumes bynk { Events }
+
+event Bumped = { id: String }
+
+// #4732: a websocket handler that emits directly.
+event Greeted = { who: String }
+
+type RoomKey = String where Matches("^[a-z]+$")
+type Frame = { text: String }
+
+agent Seen {
+  key id: String
+  store n: Cell[Int] = 0
+
+  on call add() -> Effect[()] {
+    let _ <- n.update((v) => v + 1)
+  }
+
+  on call get() -> Effect[Int] {
+    n
+  }
+}
+
+agent Counter {
+  key id: String
+  store total: Cell[Int] = 0
+
+  on call bump(k: Int) -> Effect[()] given Events {
+    let _ <- total.update((v) => v + k)
+    do Events.emit[Bumped](Bumped { id: "x" })
+  }
+
+  // #3898 slice 5c: an erase carries its emission, and a later erase that emits nothing keeps rows.
+  on call bumpAndErase() -> Effect[()] given Events {
+    do Events.emit[Bumped](Bumped { id: "x" })
+    self.erase()
+  }
+
+  on call erase() -> Effect[()] {
+    self.erase()
+  }
+}
+
+service OnB from Events(Bumped) {
+  on event(e: Bumped) -> Effect[()] {
+    let s = Seen("k")
+    let _ <- s.add()
+  }
+}
+
+service OnGreeted from Events(Greeted) {
+  on event(e: Greeted) -> Effect[()] {
+    let s = Seen("k")
+    let _ <- s.add()
+  }
+}
+
+service lobby from websocket(in: Frame, out: Frame) {
+  // `on open` cannot declare `given`, so the emissions are the `on message` and `on close` handlers'.
+  on open(room: RoomKey) -> Effect[()] by who: Visitor {
+    let _ <- Rooms(room).keep(connection)
+  }
+
+  on message(room: RoomKey, frame: Frame) -> Effect[()] by who: Visitor given Events {
+    do Events.emit[Greeted](Greeted { who: frame.text })
+  }
+
+  on close(room: RoomKey) -> Effect[()] by who: Visitor given Events {
+    do Events.emit[Greeted](Greeted { who: "left" })
+  }
+}
+
+agent Rooms {
+  key id: RoomKey
+  store held: Map[String, Connection[Frame]]
+
+  on call keep(conn: Connection[Frame]) -> Effect[()] {
+    let _ <- held.put("c", conn)
+    ()
+  }
+}
+
+service api from http {
+  on POST("/bump") () -> Effect[HttpResult[String]] by Visitor {
+    let c = Counter("a")
+    let _ <- c.bump(1)
+    Ok("ok")
+  }
+
+  on POST("/erase") () -> Effect[HttpResult[String]] by Visitor {
+    let c = Counter("b")
+    let _ <- c.bumpAndErase()
+    let d = Counter("b")
+    let _ <- d.erase()
+    Ok("ok")
+  }
+
+  on GET("/seen") () -> Effect[HttpResult[Int]] by Visitor {
+    let s = Seen("k")
+    let v <- s.get()
+    Ok(v)
+  }
+}

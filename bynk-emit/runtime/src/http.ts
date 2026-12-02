@@ -1,7 +1,8 @@
 import type { JsonValue, BoundaryError } from "./boundary.ts";
-import type { DecodeError } from "./errors.ts";
+import type { DecodeError, DecodeErrorKind } from "./errors.ts";
 import type { Result, Option } from "./result.ts";
-import type { HttpResult } from "./httpresult.ts";
+import type { ContentRange, HttpResult, SseEvent } from "./httpresult.ts";
+import { outgoingTraceparent } from "./traceparent.ts";
 
 // #3908: the path's segments, percent-decoded once (empty segments dropped, so
 // `/items`, `/items/` and `//items` agree). `null` when a segment is not valid
@@ -28,11 +29,25 @@ export function decodePath(path: string): string[] | null {
 // percent-encoding whose shape the pattern would match answers `malformed` (a
 // description naming the segment's position) instead of throwing, so the route
 // answers a `400 MalformedPath` before its handler, actor or body is touched.
+//
+// #3752 (D3, D4): a pattern whose last segment is a `*name` rest matches when the
+// segments before it match (decoded, as above) and binds `name` to the rest of
+// the path as received: sliced from the raw path, never rebuilt from segments, so
+// it stays percent-encoded and keeps its empty segments and trailing slash
+// (`/blog/*path` binds `""` for `/blog`, `"/"` for `/blog/`, `"//x"` for
+// `/blog//x`). A malformed escape inside the rest is the handler's to judge. A dot
+// segment inside it (`.`, `..`, or either percent-encoded), which a WHATWG URL
+// never holds, answers `malformed`: defence in depth for a host that does not
+// normalise. A rest never matches a path under the reserved `/_bynk/`.
 export function matchPath(
   pattern: string,
   path: string,
 ): { params: Record<string, string>; malformed?: string } | null {
   const patternSegments = pattern.split("/").filter(Boolean);
+  const last = patternSegments[patternSegments.length - 1];
+  if (last !== undefined && isRestSegment(last)) {
+    return matchRest(patternSegments.slice(0, -1), last.slice(1), path);
+  }
   const pathSegments = path.split("/").filter(Boolean);
   if (patternSegments.length !== pathSegments.length) return null;
   const params: Record<string, string> = {};
@@ -57,6 +72,50 @@ export function matchPath(
   return { params };
 }
 
+// #3752 (D2): a `*name` rest segment: `*` then an identifier, the whole segment.
+function isRestSegment(seg: string): boolean {
+  return /^\*[A-Za-z_][A-Za-z0-9_]*$/.test(seg);
+}
+
+// #3752: whether a raw path segment is a dot segment, `.` or `..`, spelt with any
+// mix of `.` and `%2e` (either case).
+function isDotSegment(raw: string): boolean {
+  const s = raw.replace(/%2e/gi, ".");
+  return s === "." || s === "..";
+}
+
+// #3752: `matchPath` for a pattern ending in a rest: `prefix` is its segments
+// before the rest, `name` the rest's name.
+function matchRest(
+  prefix: readonly string[],
+  name: string,
+  path: string,
+): { params: Record<string, string>; malformed?: string } | null {
+  // Walk the raw path past `prefix.length` non-empty segments; the rest is what
+  // follows, from the `/` after the last of them (or the whole path at the root).
+  const raw: string[] = [];
+  let at = 0;
+  while (raw.length < prefix.length) {
+    while (path[at] === "/") at++;
+    if (at >= path.length) return null;
+    const end = path.indexOf("/", at);
+    const stop = end === -1 ? path.length : end;
+    raw.push(path.slice(at, stop));
+    at = stop;
+  }
+  const rest = path.slice(at);
+  // `/_bynk/` is Bynk's: the prefixes it serves are dispatched before any route, and a
+  // rest (a root catch-all, or one after a `:name`) never takes the others.
+  if (path.split("/").find((s) => s !== "") === "_bynk") return null;
+  const head = prefix.length === 0 ? null : matchPath("/" + prefix.join("/"), "/" + raw.join("/"));
+  if (prefix.length !== 0 && head === null) return null;
+  if (head?.malformed !== undefined) return head;
+  if (rest.split("/").some(isDotSegment)) {
+    return { params: {}, malformed: "the path holds a `.` or `..` segment" };
+  }
+  return { params: { ...(head?.params ?? {}), [name]: rest } };
+}
+
 // #3909: the `Allow` of a path whose routes overlap. `base` is the `Allow` of the
 // routes that match every request to the matched pattern; `extras` are routes that
 // match only some of them, each with its own `Allow`, added when `path` is one of
@@ -69,22 +128,28 @@ export function allowUnion(base: string, path: string, extras: readonly (readonl
   return [...methods].sort().join(", ");
 }
 
+// #3927: a page's content type, fixed: not an argument of `Page` or `PageError`.
+const PAGE_CONTENT_TYPE = "text/html; charset=utf-8";
+
 // The HTTP status code each HttpResult variant maps to. Kept in sync with
 // HTTP_VARIANTS in bynk-syntax/src/ast.rs (the compiler-side source of truth).
-// `RawError` carries its own status, so it has no row.
-const HTTP_STATUS: Record<Exclude<HttpResult<unknown>["tag"], "RawError">, number> = {
+// `RawError` and `PageError` carry their own status, so they have no row.
+const HTTP_STATUS: Record<Exclude<HttpResult<unknown>["tag"], "RawError" | "PageError">, number> = {
   Ok: 200,
   Streaming: 200,
   Raw: 200,
   RawTagged: 200,
   RawStreamed: 200,
+  Page: 200,
   RawCreated: 201,
   Created: 201,
   Accepted: 202,
   NoContent: 204,
+  PartialContent: 206,
   MovedPermanently: 301,
   Found: 302,
   SeeOther: 303,
+  NotModified: 304,
   TemporaryRedirect: 307,
   PermanentRedirect: 308,
   BadRequest: 400,
@@ -97,9 +162,11 @@ const HTTP_STATUS: Record<Exclude<HttpResult<unknown>["tag"], "RawError">, numbe
   Conflict: 409,
   Gone: 410,
   LengthRequired: 411,
+  PreconditionFailed: 412,
   PayloadTooLarge: 413,
   UnsupportedMediaType: 415,
   UnprocessableEntity: 422,
+  PreconditionRequired: 428,
   TooManyRequests: 429,
   UnavailableForLegalReasons: 451,
   ServerError: 500,
@@ -117,16 +184,50 @@ const HTTP_STATUS: Record<Exclude<HttpResult<unknown>["tag"], "RawError">, numbe
 // Each stream element is one SSE event; a multi-line element becomes multiple
 // `data:` lines, terminated by a blank line. The body is a ReadableStream, so
 // this is a Web standard that runs unchanged on Workers and Node.
-function sseResponse(stream: AsyncIterable<string>): Response {
+function sseResponse(stream: AsyncIterable<string | SseEvent>, heartbeatMs?: number): Response {
   const encoder = new TextEncoder();
-  const body = pullBody(stream, (value) => [
-    ...value.split("\n").map((line) => encoder.encode(`data: ${line}\n`)),
-    encoder.encode("\n"),
-  ]);
+  const body = pullBody(
+    stream,
+    (value) => {
+      if (typeof value === "string") {
+        return [...value.split("\n").map((line) => encoder.encode(`data: ${line}\n`)), encoder.encode("\n")];
+      }
+      return sseEventChunks(value).map((line) => encoder.encode(line));
+    },
+    // A comment line (`:`) is ignored by every `EventSource`, so it only keeps the connection warm.
+    heartbeatMs === undefined ? undefined : { everyMs: heartbeatMs, chunk: encoder.encode(":\n\n") },
+  );
   return new Response(body, {
     status: 200,
     headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
   });
+}
+
+// #3918: one structured event as the lines of the HTML event-stream format, `event:`, `id:` and
+// `retry:` before the `data:` lines, and a blank line to end it. `data` splits on any line break
+// (CRLF, LF or CR) into one `data:` line each, so an embedded break can never end the event early.
+// An `event` or `id` with a line break, an `id` with NUL, or a `retry` that is not a whole
+// number of milliseconds throws, which errors the body at this element, in-band, as a throw from
+// the source does: a value the wire cannot carry is never written as a different one.
+function sseEventChunks(e: SseEvent): string[] {
+  const out: string[] = [];
+  if (e.event.tag === "Some") {
+    if (/[\r\n]/.test(e.event.value)) throw new Error("bynk: an SSE `event` name cannot contain a line break");
+    out.push(`event: ${e.event.value}\n`);
+  }
+  if (e.id.tag === "Some") {
+    if (/[\r\n]/.test(e.id.value)) throw new Error("bynk: an SSE `id` cannot contain a line break");
+    if (e.id.value.includes("\0")) throw new Error("bynk: an SSE `id` cannot contain NUL");
+    out.push(`id: ${e.id.value}\n`);
+  }
+  if (e.retry.tag === "Some") {
+    const ms = e.retry.value;
+    if (!Number.isSafeInteger(ms) || ms < 0) throw new Error("bynk: an SSE `retry` must be a whole number of milliseconds");
+    out.push(`retry: ${ms}\n`);
+  }
+  for (const line of e.data.split(/\r\n|\r|\n/)) out.push(`data: ${line}\n`);
+  out.push("\n");
+  return out;
 }
 
 // K-streams (#2623): mark `stream` as read, or throw if it already was. A
@@ -155,19 +256,51 @@ export function claimStream(stream: object): void {
 // returns the iterator so an abandoned read releases the source promptly. A
 // throw from the source errors the body, aborting a response whose status is
 // already sent.
+// One read of a source stream: `done` once it has ended, else the next `value`.
+type Step<T> = { readonly done?: boolean; readonly value: T };
+
+// #3918: with a `heartbeat`, a pull that finds the source idle for `everyMs` writes `chunk`
+// and returns, keeping the pending read for the next pull, so the source is never advanced twice.
 function pullBody<T>(
   stream: AsyncIterable<T>,
   encode: (value: T) => readonly Uint8Array[],
+  heartbeat?: { readonly everyMs: number; readonly chunk: Uint8Array },
 ): ReadableStream<Uint8Array> {
   claimStream(stream);
   const iterator = stream[Symbol.asyncIterator]();
+  let pending: Promise<Step<T>> | undefined;
+  const nextOrIdle = async (): Promise<Step<T> | "idle"> => {
+    pending ??= iterator.next();
+    const read = pending;
+    if (heartbeat === undefined) {
+      pending = undefined;
+      return read;
+    }
+    read.catch(() => {}); // a rejection is surfaced when the read is awaited, not as unhandled
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const idle = new Promise<"idle">((resolve) => {
+      timer = setTimeout(() => resolve("idle"), heartbeat.everyMs);
+    });
+    try {
+      const got = await Promise.race([read, idle]);
+      if (got !== "idle") pending = undefined;
+      return got;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   return new ReadableStream<Uint8Array>(
     {
       // An element that encodes to nothing (an empty chunk) is skipped
       // here: a `pull` that enqueues nothing isn't called again.
       async pull(controller) {
         for (;;) {
-          const { value, done } = await iterator.next();
+          const got = await nextOrIdle();
+          if (got === "idle") {
+            controller.enqueue(heartbeat!.chunk);
+            return;
+          }
+          const { value, done } = got;
           if (done) {
             controller.close();
             return;
@@ -295,10 +428,89 @@ export function withPlainJson<T>(serialise: (v: T) => JsonValue): (v: T) => Json
   };
 }
 
+// #3916: `errors { format: problem }`. An error response as RFC 9457 problem details: `type`,
+// `title`, `status` and `detail` (when there is one), and a router rejection's `kind` and
+// `path` as extension members. A problem with no more to say than its status has `type`
+// `about:blank` (RFC 9457 §4.2.1); a router rejection has a stable
+// `https://bynk-lang.org/problems/<kind>` URI.
+const REASON_PHRASES: Readonly<Record<number, string>> = {
+  400: "Bad Request",
+  401: "Unauthorized",
+  403: "Forbidden",
+  404: "Not Found",
+  405: "Method Not Allowed",
+  406: "Not Acceptable",
+  408: "Request Timeout",
+  409: "Conflict",
+  412: "Precondition Failed",
+  413: "Payload Too Large",
+  415: "Unsupported Media Type",
+  422: "Unprocessable Entity",
+  428: "Precondition Required",
+  429: "Too Many Requests",
+  451: "Unavailable For Legal Reasons",
+  500: "Internal Server Error",
+  501: "Not Implemented",
+  502: "Bad Gateway",
+  503: "Service Unavailable",
+  504: "Gateway Timeout",
+};
+
+function problemResponse(
+  status: number,
+  fields: { readonly detail?: string; readonly kind?: string; readonly extra?: Record<string, unknown> },
+  headers?: Headers,
+): Response {
+  // A rejection's own structured members (`path`, `expected`, `actual`, a refinement's `violation`)
+  // ride as extension members; the members RFC 9457 defines are written after, so they always win.
+  const body: Record<string, unknown> = {
+    ...fields.extra,
+    type:
+      fields.kind === undefined
+        ? "about:blank"
+        : `https://bynk-lang.org/problems/${fields.kind.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()}`,
+    title: REASON_PHRASES[status] ?? "Error",
+    status,
+  };
+  if (fields.detail !== undefined && fields.detail !== "") body.detail = fields.detail;
+  if (fields.kind !== undefined) body.kind = fields.kind;
+  const out = new Headers(headers);
+  out.delete("content-length");
+  out.set("content-type", "application/problem+json");
+  return new Response(JSON.stringify(body), { status, headers: out });
+}
+
+/**
+ * A router rejection as problem details. Only a JSON rejection (`400`, `413`, `415`, with the
+ * `kind` the router writes) is rewritten; a body-less `401` or `405`, and anything else, passes
+ * through, since RFC 9457 does not require a body. Applied before `on rejected`, which still
+ * sees the `kind` and `detail` and may replace the whole response with a `RawError`.
+ */
+export async function problemRejection(response: Response): Promise<Response> {
+  if (response.status < 400 || !(response.headers.get("content-type") ?? "").startsWith("application/json")) {
+    return response;
+  }
+  let body: Record<string, unknown>;
+  try {
+    body = (await response.clone().json()) as Record<string, unknown>;
+  } catch {
+    return response;
+  }
+  if (typeof body.kind !== "string") return response;
+  // `details` becomes `detail`, and `kind` is written by the writer; everything else the router put in
+  // the body (`path`, `expected`, `actual`, a refinement's `violation`) is carried as it was written.
+  const { kind: _kind, details: _details, error: _error, type: _type, title: _title, status: _status, detail: _detail, ...extra } = body;
+  return problemResponse(
+    response.status,
+    { detail: rejectionDetail(body), kind: body.kind, extra },
+    response.headers,
+  );
+}
+
 export function httpResultToResponse<T>(
   result: HttpResult<T>,
   serialiseValue: (v: T) => JsonValue,
-  opts?: { readonly weakEtag?: boolean },
+  opts?: { readonly weakEtag?: boolean; readonly problem?: boolean; readonly notGet?: string },
 ): Response {
   const response = baseHttpResultToResponse(result, serialiseValue, opts);
   // #3277: one `Set-Cookie` per cookie the handler attached. A cookie that is
@@ -312,13 +524,250 @@ export function httpResultToResponse<T>(
     // route is `@cache` (which also forces `private`, below).
     if (!response.headers.has("cache-control")) response.headers.set("cache-control", "private");
   }
+  appendResultHeaders(response, result);
   return response;
+}
+
+// #3915: response headers a handler adds to an `HttpResult` with `withHeader`,
+// `retryAfter`, `at` and `download`. A result carries them as `[name, value, own?]`
+// triples in a `headers` list (the way it carries `cookies`), and the router appends
+// one header line per triple when it builds the response. `own` marks one of the
+// typed helpers, which may write a header `withHeader` may not (`Location`,
+// `Content-Disposition`).
+type HeaderTriple = readonly [name: string, value: string, own?: boolean];
+
+// The headers the router owns, which `withHeader` may not set, lower case. The
+// checker holds the same list for a literal name (`RESERVED` in
+// `response_headers.rs`); `access-control-*` is a prefix.
+export const RESERVED_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
+  "age",
+  "allow",
+  "cache-control",
+  "cdn-cache-control",
+  "cloudflare-cdn-cache-control",
+  "connection",
+  "content-disposition",
+  "content-length",
+  "content-range",
+  "content-security-policy",
+  "content-type",
+  "etag",
+  "expires",
+  "keep-alive",
+  "last-modified",
+  "location",
+  "pragma",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "referrer-policy",
+  "retry-after",
+  "set-cookie",
+  "strict-transport-security",
+  "surrogate-control",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "vary",
+  "www-authenticate",
+  "x-content-type-options",
+]);
+
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+function headersOf(result: object): readonly HeaderTriple[] {
+  return (result as { readonly headers?: readonly HeaderTriple[] }).headers ?? [];
+}
+
+function withHeaderTriple<R extends object>(result: R, triple: HeaderTriple): R {
+  // A typed helper sets one header, so a later call replaces an earlier one rather than
+  // sending a second value of a header that is not a list.
+  const held = triple[2] === true ? headersOf(result).filter(([n]) => n.toLowerCase() !== triple[0]) : headersOf(result);
+  return { ...result, headers: [...held, triple] };
+}
+
+/** `result.withHeader(name, value)`: one more header line on the response. */
+export function withResponseHeader<R extends object>(result: R, name: string, value: string): R {
+  return withHeaderTriple(result, [name, value]);
+}
+
+/** `result.retryAfter(delay)`: `Retry-After` in whole seconds, rounded up. */
+export function withRetryAfter<R extends object>(result: R, delayMillis: number): R {
+  return withHeaderTriple(result, ["retry-after", String(Math.max(0, Math.ceil(delayMillis / 1000))), true]);
+}
+
+/** #3918: `Streaming(…).heartbeat(every)`: a comment line whenever the event stream is idle this long. */
+export function withHeartbeat<R extends object>(result: R, everyMillis: number): R {
+  if (!(everyMillis >= 1000)) throw new Error("heartbeat: the interval must be at least one second");
+  return { ...result, heartbeatMs: everyMillis };
+}
+
+/** `result.at(url)`: the `Location` of a created resource. */
+export function withLocation<R extends object>(result: R, url: string): R {
+  return withHeaderTriple(result, ["location", encodeNonAscii(url), true]);
+}
+
+/**
+ * `result.etag(tag)` (#4466): the handler's own validator on a `PartialContent` or `NotModified`, an
+ * entity tag it took from the representation (an R2 object's `etag`). The router owns `ETag` on every
+ * other answer, so only these two variants take one from the handler.
+ */
+export function withETag<R extends object>(result: R, tag: string): R {
+  if (!isEntityTag(tag)) {
+    throw new Error(
+      `etag: ${JSON.stringify(tag)} is not an entity tag (RFC 9110 §8.8.3: quoted, optionally W/-prefixed, e.g. "v1" or W/"v1")`,
+    );
+  }
+  return withHeaderTriple(result, ["etag", tag, true]);
+}
+
+/** `result.lastModified(at)` (#4466): `Last-Modified` for a `PartialContent` or `NotModified`, in IMF-fixdate. */
+export function withLastModified<R extends object>(result: R, epochMillis: number): R {
+  const at = new Date(Math.floor(epochMillis / 1000) * 1000);
+  // An IMF-fixdate has a four-digit year, so an instant outside `Date`'s range or before year 0 or after
+  // 9999 is a fault, not a malformed `Last-Modified`.
+  if (Number.isNaN(at.getTime()) || at.getUTCFullYear() < 0 || at.getUTCFullYear() > 9999) {
+    throw new Error("lastModified: the instant is outside the years an HTTP-date can write (0 to 9999)");
+  }
+  // `toUTCString` is the IMF-fixdate form (`Sun, 06 Nov 1994 08:49:37 GMT`), at whole seconds.
+  return withHeaderTriple(result, ["last-modified", at.toUTCString(), true]);
+}
+
+/**
+ * #4466: the router's safety net for `If-Range` (RFC 9110 §13.1.5). A `206` answers a `Range` request,
+ * and a client that sent `If-Range` wants the range only if its validator still names the current
+ * representation, otherwise the whole body. The router cannot build the whole body from a part, so a
+ * handler decides with `ifRangeHolds`; this guard makes a handler that forgot to fail closed instead of
+ * sending bytes of a changed representation. A `206` to an `If-Range` request whose validator the
+ * handler did not attach, or does not match, is a fault (`500`, logged), never sent. The comparison is
+ * the strong one: a weak entity tag never matches, and a date matches `Last-Modified` exactly.
+ */
+export function ifRangeGuard<R extends Response>(response: R, request: Request): R {
+  if (response.status !== 206) return response;
+  const ifRange = request.headers.get("if-range");
+  if (ifRange === null) return response;
+  const held = ifRange.trim();
+  const etag = response.headers.get("etag");
+  const lastModified = response.headers.get("last-modified");
+  const holds = held.startsWith('"')
+    ? etag !== null && !etag.startsWith("W/") && held === etag
+    : !held.startsWith("W/") && lastModified !== null && held === lastModified;
+  if (holds) return response;
+  response.body?.cancel().catch(() => {});
+  throw new Error(
+    "PartialContent for a stale If-Range: check ifRangeHolds before answering 206 " +
+      (etag === null && lastModified === null
+        ? "(the 206 carries no validator: attach one with .etag(...) or .lastModified(...))"
+        : "(the request's If-Range does not match the validator the 206 carries)"),
+  );
+}
+
+/** `result.download(filename)`: `Content-Disposition: attachment` for `filename`. */
+export function withDownload<R extends object>(result: R, filename: string): R {
+  return withHeaderTriple(result, ["content-disposition", contentDisposition(filename), true]);
+}
+
+// A URL with every character outside printable ASCII percent-encoded as UTF-8, so a slug with an
+// accent is a valid `Location` (a header value is bytes, and `Headers.append` refuses a code
+// point above U+00FF).
+function encodeNonAscii(url: string): string {
+  return url.replace(/[^\x20-\x7e]/gu, (c) => encodeURIComponent(c));
+}
+
+// An RFC 8187 `value-chars` encoding: every octet outside `attr-char` is `%XX`.
+function encodeExtValue(text: string): string {
+  return encodeURIComponent(text).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+/**
+ * RFC 6266 `Content-Disposition: attachment` for a download: an ASCII `filename` fallback
+ * for old clients (each character outside printable ASCII, and `"`, `\`, `%` and path
+ * separators, becomes `_`) and the exact name as an RFC 8187 `filename*`. A name with a
+ * control character, or an empty one, is refused.
+ */
+export function contentDisposition(filename: string): string {
+  if (filename === "") throw new Error("download: the filename is empty");
+  if (/[\x00-\x1f\x7f]/.test(filename)) {
+    throw new Error(`download: ${JSON.stringify(filename)} contains a control character`);
+  }
+  const fallback = filename.replace(/[^\x20-\x7e]|["\\%/]/g, "_");
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeExtValue(filename)}`;
+}
+
+/**
+ * The headers a result carries, as a test reads them: lower-case names, each with its
+ * values in the order they were added. The headers the router owns are not here.
+ */
+export function resultHeaders(result: object): ReadonlyMap<string, readonly string[]> {
+  const out = new Map<string, string[]>();
+  for (const [name, value] of headersOf(result)) {
+    const key = name.toLowerCase();
+    const held = out.get(key);
+    if (held === undefined) out.set(key, [value]);
+    else held.push(value);
+  }
+  return out;
+}
+
+// Append a result's headers to its response. A name that is not a token, a router-owned
+// one set with `withHeader`, or a value with a control character throws, so the
+// dispatch answers `500` and logs the route: a malformed header never reaches the wire.
+function appendResultHeaders(response: Response, result: object): void {
+  for (const [name, value, own] of headersOf(result)) {
+    if (!HEADER_NAME.test(name)) {
+      throw new Error(`withHeader: ${JSON.stringify(name)} is not a valid header name (an RFC 9110 token)`);
+    }
+    const lower = name.toLowerCase();
+    if (own !== true && (RESERVED_RESPONSE_HEADERS.has(lower) || lower.startsWith("access-control-"))) {
+      throw new Error(`withHeader: ${lower} is a header the router owns`);
+    }
+    if (/[\x00-\x1f\x7f]/.test(value)) {
+      throw new Error(`withHeader: the value of ${lower} contains a control character`);
+    }
+    if (/[^\x00-\xff]/.test(value)) {
+      throw new Error(`withHeader: the value of ${lower} has a character outside Latin-1; a header value is bytes`);
+    }
+    response.headers.append(name, value);
+  }
+}
+
+// #4389: the body of a `PartialContent` answer, held to its range: a stream that yields more or fewer
+// bytes than `end - start + 1` errors, which aborts the response (as a fault mid-body does), so a client
+// stitching parts together never gets bytes the `Content-Range` does not describe.
+async function* rangeBody(body: AsyncIterable<Uint8Array>, range: ContentRange): AsyncGenerator<Uint8Array> {
+  const expected = range.end - range.start + 1;
+  let seen = 0;
+  for await (const chunk of body) {
+    seen += chunk.byteLength;
+    if (seen > expected) {
+      throw new Error(`PartialContent: the body is longer than its range (${expected} bytes)`);
+    }
+    yield chunk;
+  }
+  if (seen !== expected) {
+    throw new Error(`PartialContent: the body is ${seen} bytes, but its range covers ${expected}`);
+  }
+}
+
+// #4389: the `Content-Range` value of a `PartialContent` answer: `bytes first-last/total`, with
+// `*` for an unknown total (RFC 9110 §14.4).
+function contentRangeHeader(range: ContentRange): string {
+  const { start, end } = range;
+  const total = range.total.tag === "Some" ? range.total.value : undefined;
+  const whole = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
+  if (!whole(start) || !whole(end) || start > end || (total !== undefined && (!whole(total) || end >= total))) {
+    throw new Error(
+      `PartialContent: ${start}-${end}${total === undefined ? "" : `/${total}`} is not a byte range ` +
+        `(RFC 9110 §14.4: 0 <= start <= end, and end below the total when it is known)`,
+    );
+  }
+  return `bytes ${start}-${end}/${total === undefined ? "*" : total}`;
 }
 
 function baseHttpResultToResponse<T>(
   result: HttpResult<T>,
   serialiseValue: (v: T) => JsonValue,
-  opts?: { readonly weakEtag?: boolean },
+  opts?: { readonly weakEtag?: boolean; readonly problem?: boolean; readonly notGet?: string },
 ): Response {
   // #2341 (L4): an author-chosen error status with an author-owned body.
   if (result.tag === "RawError") {
@@ -327,7 +776,25 @@ function baseHttpResultToResponse<T>(
       headers: { "content-type": result.contentType },
     });
   }
+  // #3927: an error page: the markup under the author's error status, always `text/html`.
+  if (result.tag === "PageError") {
+    return new Response(new TextEncoder().encode(result.html) as BodyInit, {
+      status: result.status,
+      headers: { "content-type": PAGE_CONTENT_TYPE },
+    });
+  }
   const status = HTTP_STATUS[result.tag];
+  // #4389: a range or conditional answer belongs to a `GET`. The compiler refuses one named in a
+  // non-`GET` handler's own body; one built in a helper `fn` and returned from such a route is
+  // caught here, as a fault (`500`, logged), never sent. `notGet` is the route it was returned
+  // from, `POST /orders`, so the log line names the route to fix (#4467).
+  if (opts?.notGet !== undefined && (result.tag === "PartialContent" || result.tag === "NotModified")) {
+    throw new Error(
+      `${result.tag} (${status}) is a GET answer, but ${opts.notGet} returned it: ` +
+        `a range or conditional read is only served by a GET route, so build it in a GET handler ` +
+        `(a helper fn cannot be checked at compile time)`,
+    );
+  }
   switch (result.tag) {
     // 2xx with a body — the serialised value as JSON.
     case "Ok":
@@ -348,7 +815,7 @@ function baseHttpResultToResponse<T>(
     }
     // 200 with a streamed body — each stream element is one SSE event.
     case "Streaming":
-      return sseResponse(result.stream);
+      return sseResponse(result.stream, result.heartbeatMs);
     // 200 with a raw body — author-owned bytes with an explicit content-type.
     // No codec runs; the Uint8Array is written straight into the Response. The
     // `as BodyInit` cast satisfies TS 5.7, whose `Uint8Array<ArrayBufferLike>`
@@ -365,6 +832,17 @@ function baseHttpResultToResponse<T>(
         headers["etag"] = weakETagBytes(result.body);
       }
       return new Response(result.body as BodyInit, { status: 200, headers });
+    }
+    // #3927: 200 with a page. The content type is fixed, whatever the markup, so a page is never
+    // another type's answer. Like a small `Raw` body, it carries a weak validator on a `GET` that
+    // opts in; it sets no `Cache-Control`, so a page is no more cacheable by default than `Raw` is.
+    case "Page": {
+      const body = new TextEncoder().encode(result.html);
+      const headers: Record<string, string> = { "content-type": PAGE_CONTENT_TYPE };
+      if (opts?.weakEtag && body.byteLength <= RAW_WEAK_ETAG_MAX_BYTES) {
+        headers["etag"] = weakETagBytes(body);
+      }
+      return new Response(body as BodyInit, { status: 200, headers });
     }
     // 200 with a raw body and the handler's own validator, sent as the `ETag`
     // without hashing, whatever the body's size and method. A malformed tag throws,
@@ -389,6 +867,15 @@ function baseHttpResultToResponse<T>(
         status: 200,
         headers: { "content-type": result.contentType },
       });
+    // #4389: 206 with a streamed body and the `Content-Range` its range states. A range
+    // that is not one (`start` past `end`, `end` at or past a known total, a negative or
+    // non-integer end) throws, so the dispatch's fault path answers `500` and logs the
+    // route: a malformed `Content-Range` is never sent.
+    case "PartialContent":
+      return new Response(byteStreamBody(rangeBody(result.body, result.range)), {
+        status: 206,
+        headers: { "content-type": result.contentType, "content-range": contentRangeHeader(result.range) },
+      });
     // 201 with a raw body — `Raw`'s writer at the creation status (#2403, L6).
     // It answers a write, so it carries no validator, whatever `weakEtag` says.
     case "RawCreated":
@@ -406,9 +893,11 @@ function baseHttpResultToResponse<T>(
     // Error variants carrying an explanatory message — `{ error }` JSON body.
     case "BadRequest":
     case "Conflict":
+    case "PreconditionFailed":
     case "PayloadTooLarge":
     case "UnsupportedMediaType":
     case "UnprocessableEntity":
+    case "PreconditionRequired":
     case "TooManyRequests":
     case "UnavailableForLegalReasons":
     case "ServerError":
@@ -416,11 +905,13 @@ function baseHttpResultToResponse<T>(
     case "BadGateway":
     case "ServiceUnavailable":
     case "GatewayTimeout":
+      if (opts?.problem === true) return problemResponse(status, { detail: result.message });
       return new Response(JSON.stringify({ error: result.message }), {
         status,
         headers: { "content-type": "application/json" },
       });
     // Self-describing statuses — bodyless.
+    case "NotModified":
     case "NoContent":
     case "Unauthorized":
     case "Forbidden":
@@ -464,9 +955,11 @@ const STATUS_TO_TAG: Record<number, HttpResult<unknown>["tag"]> = {
   201: "Created",
   202: "Accepted",
   204: "NoContent",
+  206: "PartialContent",
   301: "MovedPermanently",
   302: "Found",
   303: "SeeOther",
+  304: "NotModified",
   307: "TemporaryRedirect",
   308: "PermanentRedirect",
   400: "BadRequest",
@@ -479,9 +972,11 @@ const STATUS_TO_TAG: Record<number, HttpResult<unknown>["tag"]> = {
   409: "Conflict",
   410: "Gone",
   411: "LengthRequired",
+  412: "PreconditionFailed",
   413: "PayloadTooLarge",
   415: "UnsupportedMediaType",
   422: "UnprocessableEntity",
+  428: "PreconditionRequired",
   429: "TooManyRequests",
   451: "UnavailableForLegalReasons",
   500: "ServerError",
@@ -625,6 +1120,33 @@ async function decodeHttpResult<T>(
       const value = (decoded.tag === "Ok" ? decoded.value : (json as unknown)) as T;
       return { tag, value };
     }
+    // #4389: a 206 reads back as `PartialContent`, its range from `Content-Range`.
+    case "PartialContent": {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const m = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(response.headers.get("content-range") ?? "");
+      // The router always sends a valid `Content-Range` with a 206, so a missing or malformed one is
+      // the answer's fault, not a range to invent.
+      if (m === null) {
+        throw new globalThis.Error(
+          `the 206 answer's Content-Range is missing or malformed: ${JSON.stringify(response.headers.get("content-range"))}`,
+        );
+      }
+      const total = m[3] === "*" ? undefined : Number(m[3]);
+      const range = {
+        start: Number(m[1]),
+        end: Number(m[2]),
+        total: total === undefined ? ({ tag: "None" } as const) : ({ tag: "Some", value: total } as const),
+      };
+      const body = (async function* () {
+        yield bytes;
+      })();
+      return {
+        tag: "PartialContent",
+        body,
+        contentType: response.headers.get("content-type") ?? "application/octet-stream",
+        range,
+      } as unknown as HttpResult<T>;
+    }
     case "MovedPermanently":
     case "Found":
     case "SeeOther":
@@ -633,9 +1155,11 @@ async function decodeHttpResult<T>(
       return { tag, location: response.headers.get("location") ?? "" };
     case "BadRequest":
     case "Conflict":
+    case "PreconditionFailed":
     case "PayloadTooLarge":
     case "UnsupportedMediaType":
     case "UnprocessableEntity":
+    case "PreconditionRequired":
     case "TooManyRequests":
     case "UnavailableForLegalReasons":
     case "ServerError":
@@ -687,6 +1211,7 @@ function rejectionDetail(body: Record<string, unknown>): string {
     case "MalformedPath":
     case "PayloadTooLarge":
     case "UnsupportedMediaType":
+    case "RateLimited":
       return str(body.details);
     case "StructuralMismatch":
       return `${str(body.path)}: expected ${str(body.expected)}, got ${str(body.actual)}`;
@@ -709,7 +1234,14 @@ async function rejectionOf(
 ): Promise<{ readonly tag: string; readonly detail: string } | null> {
   if (response.status === 401) return { tag: "Unauthorized", detail: "" };
   if (response.status === 405) return { tag: "MethodNotAllowed", detail: "" };
-  if (response.status !== 400 && response.status !== 413 && response.status !== 415) return null;
+  if (
+    response.status !== 400 &&
+    response.status !== 413 &&
+    response.status !== 415 &&
+    response.status !== 429
+  ) {
+    return null;
+  }
   let body: Record<string, unknown> | null = null;
   try {
     body = (await response.clone().json()) as Record<string, unknown>;
@@ -787,11 +1319,14 @@ export function jsonMediaTypeMatches(request: Request): boolean {
 // headers with ", " (both the platform `Headers.get` contract); `bearer` is the
 // token of an `Authorization: Bearer <token>` header and nothing else;
 // `clientIp` is the address Cloudflare reports (`CF-Connecting-IP`, which
-// `wrangler dev` sets too).
+// `wrangler dev` sets too). #3752 (D12): `entries` is every header, by lower-case
+// name, a repeated field combined as `get` combines it; the consumed credential
+// is absent from it as from `get`.
 export interface RequestHeaders {
   get(name: string): Option<string>;
   bearer(): Option<string>;
   clientIp(): Option<string>;
+  entries(): ReadonlyMap<string, string>;
 }
 
 /** #2341 (L4): the request's headers, or — in a test — `"name: value"` lines
@@ -822,7 +1357,14 @@ export function requestHeaders(
     headers = new Headers();
     for (const line of source) {
       const i = line.indexOf(":");
-      if (i > 0) headers.append(line.slice(0, i).trim(), line.slice(i + 1).trim());
+      if (i <= 0) continue;
+      const name = line.slice(0, i).trim();
+      const value = line.slice(i + 1).trim();
+      // #3752 (D12): repeated `Cookie` lines are one cookie-string, joined with "; " as
+      // RFC 6265 sends it, not with the ", " `Headers.append` would use.
+      const cookie = name.toLowerCase() === "cookie" ? headers.get("cookie") : null;
+      if (cookie !== null) headers.set("cookie", `${cookie}; ${value}`);
+      else headers.append(name, value);
     }
   }
   const opt = (v: string | null): Option<string> =>
@@ -834,6 +1376,12 @@ export function requestHeaders(
       return m === null ? { tag: "None" } : { tag: "Some", value: m[1] };
     },
     clientIp: () => opt(headers.get("cf-connecting-ip")),
+    entries: () => {
+      // `Headers` iterates lower-case names in order, each once, repeats combined.
+      const out = new Map<string, string>();
+      headers.forEach((value, name) => out.set(name, value));
+      return out;
+    },
   };
   // The system-tier driver sends a test's headers on its real request.
   Object.defineProperty(view, REQUEST_HEADER_PAIRS, { value: headers, enumerable: false });
@@ -940,14 +1488,13 @@ export function requestQuerySearch(view: RequestQuery): string {
  *  when every field is absent. A list repeats its key, an `Option` is its value
  *  or nothing, and an enum is its variant's name. Test drivers use it. */
 export function queryString(wire: JsonValue, fields?: readonly QueryField[]): string {
-  wire = renamedWire(wire, fields);
   const params = new URLSearchParams();
   const leaf = (v: JsonValue): string | undefined => {
     if (v === null) return undefined;
     if (typeof v === "object" && !Array.isArray(v)) {
       if (v.kind === "None") return undefined;
       if (v.kind === "Some") return leaf(v.value ?? null);
-      return typeof v.kind === "string" ? v.kind : undefined;
+      return variantWireName(v);
     }
     return String(v);
   };
@@ -980,8 +1527,8 @@ export function multipartForm(wire: JsonValue, fields: readonly QueryField[]): F
     return v;
   };
   for (const f of fields) {
-    const value = wire[f.name];
     const key = wireName(f);
+    const value = wire[key];
     if (value === undefined || value === null) continue;
     for (const item of f.list && Array.isArray(value) ? value : [value]) {
       const v = some(item);
@@ -993,7 +1540,8 @@ export function multipartForm(wire: JsonValue, fields: readonly QueryField[]): F
         const bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
         form.append(key, new Blob([bytes], { type: file.contentType }), typeof name === "string" ? name : "");
       } else if (v !== null && typeof v === "object" && !Array.isArray(v)) {
-        if (typeof v.kind === "string") form.append(key, v.kind);
+        const name = variantWireName(v);
+        if (name !== undefined) form.append(key, name);
       } else {
         form.append(key, String(v));
       }
@@ -1002,24 +1550,16 @@ export function multipartForm(wire: JsonValue, fields: readonly QueryField[]): F
   return form;
 }
 
+/** #3975: the variant name in a payload-less sum's wire form, `{ "<discriminator>": "Name" }`: the
+ *  object's one value, whatever key the sum's `@discriminator` gave it (`kind` by default). */
+function variantWireName(v: { readonly [key: string]: JsonValue | undefined }): string | undefined {
+  const first = Object.values(v)[0];
+  return typeof first === "string" ? first : undefined;
+}
+
 /** #3343: the key a field is read from and written to on the wire. */
 function wireName(f: QueryField): string {
   return f.wire ?? f.name;
-}
-
-/** #3343: `wire` (a record's JSON form, keyed by field name) with each renamed
- *  field's key replaced by its `@name`, so the writers below emit what the readers
- *  look for. Fields without a rename, and a `fields` that is absent, pass through. */
-function renamedWire(wire: JsonValue, fields?: readonly QueryField[]): JsonValue {
-  if (fields === undefined || typeof wire !== "object" || wire === null || Array.isArray(wire)) {
-    return wire;
-  }
-  const renames = new Map<string, string>();
-  for (const f of fields) if (f.wire !== undefined) renames.set(f.name, f.wire);
-  if (renames.size === 0) return wire;
-  const out: { [key: string]: JsonValue } = {};
-  for (const [name, value] of Object.entries(wire)) out[renames.get(name) ?? name] = value;
-  return out;
 }
 
 /** #2854: how one field of a handler's typed `query` record reads off the wire. */
@@ -1296,7 +1836,7 @@ export function headersObject(
   hideCookie?: string,
 ): { ok: true; value: JsonValue } | { ok: false; error: BoundaryError } {
   const hide = new Set((hidden ?? []).map((h) => h.toLowerCase()));
-  const lowered = fields.map((f) => ({ ...f, wire: wireName(f).toLowerCase() }));
+  const lowered = fields.map((f) => ({ ...f, key: wireName(f), wire: wireName(f).toLowerCase() }));
   const search = new URLSearchParams();
   for (const f of lowered) {
     let raw = hide.has(f.wire) ? null : request.headers.get(f.wire);
@@ -1354,16 +1894,23 @@ export function requestCookiesHeader(view: RequestCookies): string {
 
 /** #3446: the text a typed cookie write gives `value` — the inverse of `fieldsObject`'s leaf
  *  rules, so a cookie the write produces decodes back to the value written: an `Int` its
- *  digits, a `Bool` `true`/`false`, an enum (in memory `{ tag }`) its variant's name, and
+ *  digits, a `Bool` `true`/`false`, an enum (in memory `{ tag }`) its variant's wire name, and
  *  anything else (a `String`, a refined or opaque type over one, a `Decimal` already
  *  rendered) its text. `kind` is the field's `QueryField` kind. */
-export function cookieValue(kind: QueryField["kind"], value: unknown): string {
+export function cookieValue(
+  kind: QueryField["kind"],
+  value: unknown,
+  names?: Readonly<Record<string, string>>,
+): string {
   switch (kind) {
     case "int":
     case "bool":
       return String(value);
-    case "enum":
-      return (value as { readonly tag: string }).tag;
+    case "enum": {
+      // #3975: `names` maps a variant to its `@name` on the wire, when any variant has one.
+      const tag = (value as { readonly tag: string }).tag;
+      return names?.[tag] ?? tag;
+    }
     default:
       return value as string;
   }
@@ -1454,7 +2001,13 @@ export function formDecode(
       : e.kind === "RefinementViolation"
         ? e.violation.message
         : e.details;
-  return { tag: "Err", error: { kind: e.kind, path, message } } as Result<JsonValue, DecodeError>;
+  const kind: DecodeErrorKind =
+    e.kind === "StructuralMismatch"
+      ? { tag: "StructuralMismatch" }
+      : e.kind === "RefinementViolation"
+        ? { tag: "RefinementViolation" }
+        : { tag: "Malformed" };
+  return { tag: "Err", error: { kind, path, message } } as Result<JsonValue, DecodeError>;
 }
 
 /** The JSON a text value of `kind` reads as: an `Int` that is plain digits within the safe-integer
@@ -1473,7 +2026,9 @@ function leafValue(kind: QueryField["kind"], raw: string, form: boolean): JsonVa
       }
       return raw === "true" ? true : raw === "false" ? false : raw;
     case "enum":
-      return { kind: raw };
+      // #3975: the text is the variant's wire name, which is how a payload-less sum's codec reads
+      // a bare string (whatever its `@discriminator`); the object form would hard-code the key.
+      return raw;
     default:
       return raw;
   }
@@ -1488,33 +2043,37 @@ export function pathLeaf(kind: QueryField["kind"], raw: string): JsonValue {
 
 function fieldsObject(
   search: URLSearchParams,
-  fields: readonly QueryField[],
+  fields: readonly (QueryField & { readonly key?: string })[],
   prefix: string,
   form: boolean,
 ): { ok: true; value: JsonValue } | { ok: false; error: BoundaryError } {
   const out: Record<string, JsonValue> = {};
   const leaf = (kind: QueryField["kind"], raw: string): JsonValue => leafValue(kind, raw, form);
   for (const f of fields) {
+    // #3975: the record's codec reads each field under its wire key, so that is the key the object
+    // is built under; `key` is the declared spelling where the request is matched another way (a
+    // header's name is matched without case).
+    const key = f.key ?? wireName(f);
     // A browser sends an unfilled input as `name=`: absent, except for a plain
     // `String`, whose `""` the field's own refinements judge.
     const skipEmpty = form && (f.option || f.kind !== "string");
     const values = search.getAll(wireName(f)).filter((v) => !(skipEmpty && v === ""));
     if (values.length === 0) continue;
     if (f.list) {
-      out[f.name] = values.map((v) => leaf(f.kind, v));
+      out[key] = values.map((v) => leaf(f.kind, v));
     } else if (values.length > 1) {
       return {
         ok: false,
         error: {
           kind: "StructuralMismatch",
-          path: `${prefix}.${f.name}`,
+          path: `${prefix}.${key}`,
           expected: "a single value",
           actual: `${values.length} values`,
         },
       };
     } else {
       const v = leaf(f.kind, values[0]);
-      out[f.name] = f.option ? { kind: "Some", value: v } : v;
+      out[key] = f.option ? { kind: "Some", value: v } : v;
     }
   }
   return { ok: true, value: out };
@@ -1596,12 +2155,11 @@ export async function multipartObject(
     if (list === undefined) uploaded.set(name, [value]);
     else list.push(value);
   }
-  // #3343: a rejection names the field the author wrote, not its `@name` wire key.
-  const fieldOf = new Map(fields.map((f) => [wireName(f), f.name] as const));
+  // #3975: a rejection names the field's wire key, as the codec's own error paths do.
   const mismatch = (name: string, expected: string, actual: string): MultipartRead => ({
     ok: false,
     status: 400,
-    error: { kind: "StructuralMismatch", path: `body.${fieldOf.get(name) ?? name}`, expected, actual },
+    error: { kind: "StructuralMismatch", path: `body.${name}`, expected, actual },
   });
   const textFields = fields.filter((f) => f.kind !== "file");
   const fileNames = new Set(fields.filter((f) => f.kind === "file").map(wireName));
@@ -1630,10 +2188,10 @@ export async function multipartObject(
       })),
     );
     if (f.list) {
-      value[f.name] = read.map(() => FILE_PLACEHOLDER);
+      value[wireName(f)] = read.map(() => FILE_PLACEHOLDER);
       files[f.name] = read;
     } else if (read.length === 1) {
-      value[f.name] = f.option ? { kind: "Some", value: FILE_PLACEHOLDER } : FILE_PLACEHOLDER;
+      value[wireName(f)] = f.option ? { kind: "Some", value: FILE_PLACEHOLDER } : FILE_PLACEHOLDER;
       files[f.name] = f.option ? { tag: "Some", value: read[0] } : read[0];
     } else if (f.option) {
       files[f.name] = { tag: "None" };
@@ -1700,14 +2258,21 @@ export async function responseToHttpOutcome<T>(
   // A capped route's `413` and a raw route's `415` are the router's own
   // synthesised refusals, told from a handler's `PayloadTooLarge`/
   // `UnsupportedMediaType` (whose body is `{ error }`) by the `kind` they carry.
-  if (response.status === 413 || response.status === 415) {
+  // #3926: and a `@rateLimit` route's `429`, told from a handler's `TooManyRequests`
+  // (whose body is `{ error }`) the same way.
+  if (response.status === 413 || response.status === 415 || response.status === 429) {
     let body: { kind?: unknown } | null = null;
     try {
       body = (await response.clone().json()) as { kind?: unknown };
     } catch {
       body = null;
     }
-    if (body && (body.kind === "PayloadTooLarge" || body.kind === "UnsupportedMediaType")) {
+    if (
+      body &&
+      (body.kind === "PayloadTooLarge" ||
+        body.kind === "UnsupportedMediaType" ||
+        body.kind === "RateLimited")
+    ) {
       const fields = body as Record<string, unknown>;
       return {
         tag: "Rejected",
@@ -1753,11 +2318,14 @@ export async function responseToUnauthOutcome<T>(
 // derived from the service's routes at emit time (never restated by the author);
 // `allowHeaders` carries the resolved list (the `content-type`/`Authorization`
 // default, or the author's override). `maxAgeSecs` is the `Access-Control-Max-Age`
-// in whole seconds, absent when the author gave no `maxAge`.
+// in whole seconds, absent when the author gave no `maxAge`. #3925: `exposeHeaders`
+// is the `Access-Control-Expose-Headers` list: the headers Bynk writes for a client to
+// read plus the author's `expose` names (or `["*"]`).
 export interface CorsPolicy {
   readonly origins: readonly string[];
   readonly allowMethods: readonly string[];
   readonly allowHeaders: readonly string[];
+  readonly exposeHeaders: readonly string[];
   readonly credentials: boolean;
   readonly maxAgeSecs: number | null;
 }
@@ -1772,6 +2340,44 @@ function corsResolveOrigin(policy: CorsPolicy, requestOrigin: string | null): st
   if (policy.origins.length === 1 && policy.origins[0] === "*") return "*";
   if (requestOrigin !== null && policy.origins.includes(requestOrigin)) return requestOrigin;
   return null;
+}
+
+// #3926: `@rateLimit(Limiter, key: clientIp)`. The router asks the limiter, before it reads
+// the request body, whether this client may have another request in the window.
+// Cloudflare's `CF-Connecting-IP` is the client's address and is reliable only behind
+// Cloudflare's edge; a request without it (`bynk dev`, a test that sets none) shares the
+// one `unknown` key rather than going uncounted.
+export async function rateLimitAllows(
+  limiter: { limit(options: { key: string }): Promise<{ success: boolean }> },
+  request: Request,
+): Promise<boolean> {
+  return rateLimitAllowsKey(limiter, request.headers.get("cf-connecting-ip") ?? "unknown");
+}
+
+// #3926: `@rateLimit(Limiter, key: identity)`. The same question for the verified caller's
+// `sub`, asked after the route's actor has been verified and before the body is read, so a
+// forged or expired credential never reaches it.
+export async function rateLimitAllowsKey(
+  limiter: { limit(options: { key: string }): Promise<{ success: boolean }> },
+  key: string,
+): Promise<boolean> {
+  return (await limiter.limit({ key })).success;
+}
+
+// #3926: the router's `429` to a client over its limit: `Retry-After` is the limiter's window
+// in seconds, and the body is the `RateLimited` rejection, so `on rejected` can render it and
+// a system test can assert `Rejected(RateLimited)`.
+export function rateLimitedResponse(periodSecs: number): Response {
+  return new Response(
+    JSON.stringify({
+      kind: "RateLimited",
+      details: `too many requests: try again in ${periodSecs} seconds`,
+    }),
+    {
+      status: 429,
+      headers: { "content-type": "application/json", "retry-after": String(periodSecs) },
+    },
+  );
 }
 
 // Stamp the CORS response headers onto an already-built `Response`, in place.
@@ -1791,9 +2397,11 @@ export function applyCors<R extends Response>(
   response.headers.set("access-control-allow-origin", allowOrigin);
   if (allowOrigin !== "*") response.headers.append("vary", "Origin");
   if (policy.credentials) response.headers.set("access-control-allow-credentials", "true");
-  // #3914 (E): a `401`'s challenge is readable by a browser client.
-  if (response.headers.has("www-authenticate")) {
-    response.headers.append("access-control-expose-headers", "WWW-Authenticate");
+  // #3925: the headers a browser script may read from a cross-origin response: the ones Bynk
+  // writes for a client (a `401`'s challenge, #3914; `Retry-After`; `Location`; `ETag`) and the
+  // author's `expose` names. Naming a header the response does not carry is harmless.
+  if (policy.exposeHeaders.length > 0) {
+    response.headers.set("access-control-expose-headers", policy.exposeHeaders.join(", "));
   }
   return response;
 }
@@ -1852,6 +2460,10 @@ export interface SecurityPolicy {
   // #3923: the `Content-Security-Policy` and `Referrer-Policy` an HTML response gets,
   // both resolved at compile time (the `security { }` fields or their defaults).
   readonly htmlCsp: string;
+  // #3927 (§12): what a forwarded pass-through answer is given where its upstream sent no policy. Absent, it is
+  // `htmlCsp`. A service with `csp: computed` sets it to the framing policy alone, because the
+  // computed `htmlCsp` lists the hashes of this service's own pages, which the proxied page is not.
+  readonly htmlCspForward?: string;
   readonly htmlReferrerPolicy: string;
 }
 
@@ -1884,8 +2496,8 @@ export function applySecurityHeaders<R extends Response>(
 // v0.140 (ADR 0163): a **weak** validator over a response's serialised body, from
 // a fast non-cryptographic hash (FNV-1a, 32-bit). Weak (`W/"…"`) is correct here —
 // the guarantee is *semantic* equivalence of the representation, which weak
-// validators exist for, and Bynk serves no byte-range requests (the one place a
-// strong validator is required). Synchronous, so `httpResultToResponse` stays sync
+// validators exist for, and a byte range (the one place a strong validator is
+// required) is answered only by a handler's own `PartialContent`, which carries its own strong tag (#4466). Synchronous, so `httpResultToResponse` stays sync
 // (no `await crypto.subtle`); a stronger hash (SHA-256) is a drop-in swap behind
 // this name if ever needed.
 export function weakETag(body: string): string {
@@ -2025,11 +2637,14 @@ export function notModifiedIfMatch<R extends Response>(
   response: R,
   request: Request,
 ): R | Response {
+  // #4466: RFC 9110 §13.2.2 evaluates `If-None-Match` (step 3) before `If-Range` (step 5), so a
+  // matching `If-None-Match` is answered `304` first: a bodyless answer cannot leak stale bytes. A
+  // `206` that does not short-circuit is checked against `If-Range` before it is sent.
   const etag = response.headers.get("etag");
-  if (etag === null) return response;
   const ifNoneMatch = request.headers.get("if-none-match");
-  if (ifNoneMatch === null) return response;
-  if (!ifNoneMatchMatches(ifNoneMatch, etag)) return response;
+  if (etag === null || ifNoneMatch === null || !ifNoneMatchMatches(ifNoneMatch, etag)) {
+    return ifRangeGuard(response, request);
+  }
   const headers = new Headers();
   headers.set("etag", etag);
   const cacheControl = response.headers.get("cache-control");
@@ -2061,4 +2676,719 @@ function ifNoneMatchMatches(headerValue: string, etag: string): boolean {
 
 function stripWeakPrefix(tag: string): string {
   return tag.startsWith("W/") ? tag.slice(2) : tag;
+}
+
+// ---------------------------------------------------------------------------
+// #3752 (pass-through HTTP, slice 3): an `on ANY(…)` route, its request and the
+// upstream answer it passes through (`design/tracks/pass-through-http.md` §6, §7).
+
+const INBOUND_REQUEST = Symbol("bynk.inboundRequest");
+const FORWARDED_RESPONSE = Symbol("bynk.forwardedResponse");
+
+/** D11: the request an `ANY` route forwards. Its body is read only by
+ *  `Upstream.forward`, once. */
+export interface InboundRequestView {
+  method(): string;
+  headers(): RequestHeaders;
+  query(): string;
+}
+
+/** D8: an upstream's answer, produced only by `Upstream.forward` (or, in a suite,
+ *  `Forwarded.of`). */
+export interface ForwardedView {
+  status(): number;
+  header(name: string): Option<string>;
+}
+
+interface InboundState {
+  readonly request: Request;
+  consumed: boolean;
+  /** D15: the route's effective `maxBody`, which bounds the body `forward` streams. */
+  readonly cap: number | undefined;
+  /** D16: where the route matched the request, for reversing its mapping. */
+  readonly place: PassThroughPlace | undefined;
+}
+
+/** D16: where an `ANY` route matched a request. `mount` is rebuilt from the segments the route
+ *  matched before its rest, each as it appeared in the request, joined by single `/`: never sliced
+ *  from the raw path, so `//blog/x` mounts at `/blog`, and a root mount is `""`. `rest` is the raw
+ *  rest the router bound. */
+export interface PassThroughPlace {
+  readonly mount: string;
+  readonly rest: string;
+}
+
+/** D16: the place `pattern` matched `path` at. */
+export function passThroughPlace(pattern: string, path: string): PassThroughPlace {
+  const segments = pattern.split("/").filter(Boolean);
+  const last = segments[segments.length - 1];
+  const before = last !== undefined && isRestSegment(last) ? segments.length - 1 : segments.length;
+  const raw: string[] = [];
+  let at = 0;
+  while (raw.length < before) {
+    while (path[at] === "/") at++;
+    if (at >= path.length) break;
+    const end = path.indexOf("/", at);
+    const stop = end === -1 ? path.length : end;
+    raw.push(path.slice(at, stop));
+    at = stop;
+  }
+  return { mount: raw.length === 0 ? "" : `/${raw.join("/")}`, rest: path.slice(at) };
+}
+
+/** The `InboundRequest` view of `request`; `headers` is the route's own
+ *  `RequestHeaders` view, its consumed credential hidden. */
+export function inboundRequest<T extends InboundRequestView = InboundRequestView>(
+  request: Request,
+  headers: RequestHeaders,
+  cap?: number,
+  place?: PassThroughPlace,
+): T {
+  const url = new URL(request.url);
+  const view: InboundRequestView = {
+    method: () => request.method.toUpperCase(),
+    headers: () => headers,
+    query: () => url.search.startsWith("?") ? url.search.slice(1) : url.search,
+  };
+  const state: InboundState = { request, consumed: false, cap, place };
+  Object.defineProperty(view, INBOUND_REQUEST, { value: state, enumerable: false });
+  // The program's `InboundRequest` is this view under its brand.
+  return view as T;
+}
+
+function inboundState(view: InboundRequestView): InboundState {
+  const state = (view as unknown as { [INBOUND_REQUEST]?: InboundState })[INBOUND_REQUEST];
+  if (state === undefined) throw new Error("bynk: not an inbound request");
+  return state;
+}
+
+/** The platform request behind `view`, for `Upstream.forward`. A second forward of
+ *  one request faults, as a second read of a `Stream` does (D11). */
+export function inboundRequestTake(view: InboundRequestView): Request {
+  const state = (view as unknown as { [INBOUND_REQUEST]?: InboundState })[INBOUND_REQUEST];
+  if (state === undefined) throw new Error("bynk: not an inbound request");
+  if (state.consumed) throw new Error("bynk: an inbound request is forwarded at most once");
+  state.consumed = true;
+  return state.request;
+}
+
+/** A `Forwarded` over an upstream's `response`. */
+export function forwarded(response: Response): ForwardedView {
+  const view: ForwardedView = {
+    status: () => response.status,
+    header: (name: string) => {
+      const v = response.headers.get(name);
+      return v === null ? { tag: "None" } : { tag: "Some", value: v };
+    },
+  };
+  Object.defineProperty(view, FORWARDED_RESPONSE, { value: response, enumerable: false });
+  return view;
+}
+
+/** D20: `Forwarded.of(status, headerLines, body)`, a suite's upstream answer: the
+ *  status, `"name: value"` header lines (a line without a colon is ignored) and a
+ *  streamed body, which a null-body status (`101`, `204`, `205`, `304`) drops. */
+export function forwardedOf<T extends ForwardedView = ForwardedView>(
+  status: number,
+  headerLines: readonly string[],
+  body: AsyncIterable<Uint8Array>,
+): T {
+  const headers = new Headers();
+  for (const line of headerLines) {
+    const i = line.indexOf(":");
+    if (i > 0) headers.append(line.slice(0, i).trim(), line.slice(i + 1).trim());
+  }
+  const nullBody = status === 101 || status === 204 || status === 205 || status === 304;
+  const init = { status: status === 101 ? 200 : status, headers };
+  const response = new Response(nullBody ? null : byteStreamBody(body), init);
+  // A `101` can't be constructed; it stands for an upstream that answered one.
+  if (status === 101) Object.defineProperty(response, "status", { value: 101 });
+  // The program's `Forwarded` is this view under its brand.
+  return forwarded(response) as T;
+}
+
+function forwardedResponse(view: ForwardedView): Response {
+  const response = (view as unknown as { [FORWARDED_RESPONSE]?: Response })[FORWARDED_RESPONSE];
+  if (response === undefined) throw new Error("bynk: not a forwarded response");
+  return response;
+}
+
+/** The methods an `ANY` route forwards (D7); any other is answered `501`. */
+const PASS_THROUGH_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+
+/** D7, D15: whether an `ANY` route refuses `request` with `501` before its handler
+ *  runs: a method outside the seven (`TRACE`, `CONNECT`, `PROPFIND`), or an
+ *  `Upgrade` (a WebSocket would tunnel through the proxy). */
+export function passThroughRefuses(request: Request): boolean {
+  return !PASS_THROUGH_METHODS.has(request.method.toUpperCase()) || request.headers.has("upgrade");
+}
+
+/** D5: whether an `ANY` route matching `path` yields it to an ordinary route,
+ *  one of `ordinary`, that is as specific: that route owns the path, for every
+ *  method, so a wrong method there is its `405`, never the upstream's. */
+export function passThroughYields(path: string, ordinary: readonly string[]): boolean {
+  return ordinary.some((p) => matchPath(p, path) !== null);
+}
+
+/** D5, D10: whether an `ANY` route owns `path`; each entry is an `ANY` route's
+ *  pattern and the ordinary patterns it yields to. A CORS preflight never answers
+ *  for a path a pass-through route owns. */
+export function passThroughOwns(
+  path: string,
+  routes: readonly (readonly [string, readonly string[]])[],
+): boolean {
+  return routes.some(([p, ordinary]) => matchPath(p, path) !== null && !passThroughYields(path, ordinary));
+}
+
+/** RFC 9110 §7.6.1: hop-by-hop response headers, never passed on. */
+const HOP_BY_HOP = ["connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"];
+
+/** #3927 (§12): the answers a pass-through route made itself (`Respond`), as opposed to forwarded. A
+ *  page of the service's own is given its `htmlCsp`, which a computed policy makes from its own pages;
+ *  a forwarded page is not one of them and is given `htmlCspForward`. */
+const ownAnswers = new WeakSet<Response>();
+
+/** D9: the response an `ANY` route's `PassThrough` becomes. A `Forward` passes the
+ *  upstream's status, headers and body through, streamed, never buffered: no
+ *  `ETag`, `304`, `HEAD` body, `Allow` or CORS is synthesised. Hop-by-hop headers,
+ *  `proxy-authenticate`, `set-cookie` (slice 4 adds the opt-in) and the upstream's
+ *  own `strict-transport-security` (the proxy's policy is stamped after) never
+ *  pass. A `Respond` is an ordinary `HttpResult[()]` answer. */
+export function passThroughResponse(
+  result:
+    | { readonly tag: "Forward"; readonly response: ForwardedView }
+    | { readonly tag: "Respond"; readonly result: HttpResult<unknown> },
+  request: Request,
+  opts?: {
+    readonly weakEtag?: boolean;
+    readonly problem?: boolean;
+    /** D9: the route's actor carries a credential. */
+    readonly credentialed?: boolean;
+    /** D9: the Worker answers through the edge cache. */
+    readonly edgeCache?: boolean;
+  },
+): Response {
+  if (result.tag === "Respond") {
+    const answer = httpResultToResponse(result.result, () => null, { problem: opts?.problem });
+    const own = request.method.toUpperCase() === "HEAD" ? headResponse(answer) : answer;
+    ownAnswers.add(own);
+    return own;
+  }
+  const upstream = forwardedResponse(result.response);
+  if (upstream.status === 101) {
+    // §7.4: no `Upgrade` is forwarded, so a `101` is an upstream fault.
+    upstream.body?.cancel().catch(() => {});
+    return new Response(null, { status: 502 });
+  }
+  const policy = forwardedPolicy(result.response);
+  const answer = withoutUpstreamOnlyHeaders(upstream, policy.cookies);
+  if (opts?.credentialed === true || policy.credentialed) privateOnly(answer.headers);
+  if (opts?.edgeCache === true) varyGuard(request, answer.headers);
+  return answer;
+}
+
+/** D9: a `Cache-Control` that keeps one caller's answer out of a shared cache: `private`, with
+ *  `public`, `s-maxage` and `proxy-revalidate` removed and the rest kept; `no-store` is left alone. */
+function privateOnly(headers: Headers): void {
+  const given = headers.get("cache-control") ?? "";
+  const directives = given.split(",").map((d) => d.trim()).filter((d) => d !== "");
+  if (directives.some((d) => d.toLowerCase() === "no-store")) return;
+  const kept = directives.filter((d) => !/^(public|private|proxy-revalidate|s-maxage\s*=.*)$/i.test(d));
+  headers.set("cache-control", ["private", ...kept].join(", "));
+}
+
+/** D9 (§8 cache poisoning): the edge cache keys on the URL and ignores `Vary` beyond
+ *  `Accept-Encoding`, so an answer that varies on anything else is never stored there. */
+function varyGuard(request: Request, headers: Headers): void {
+  const method = request.method.toUpperCase();
+  if (method !== "GET" && method !== "HEAD") return;
+  const vary = (headers.get("vary") ?? "").split(",").map((v) => v.trim().toLowerCase()).filter((v) => v !== "");
+  if (vary.some((v) => v !== "accept-encoding")) headers.set("cache-control", "no-store");
+}
+
+/** What `forward` did to a `Forwarded` (D9, D14): whether it kept re-scoped `Set-Cookie`s, and
+ *  whether a credential went to the upstream or came back. A `Forwarded` built otherwise (a stub of
+ *  `forward`) has neither, so its cookies are stripped. */
+interface ForwardedPolicy {
+  readonly cookies: boolean;
+  readonly credentialed: boolean;
+}
+
+const FORWARDED_POLICY = Symbol("bynk.forwardedPolicy");
+
+function forwardedPolicy(view: ForwardedView): ForwardedPolicy {
+  return (view as unknown as { [FORWARDED_POLICY]?: ForwardedPolicy })[FORWARDED_POLICY] ?? { cookies: false, credentialed: false };
+}
+
+/** D9: `response` without the headers an upstream's answer never passes on: hop-by-hop ones and
+ *  the names listed in `Connection`, `proxy-authenticate`, `set-cookie` and the upstream's own
+ *  `strict-transport-security`. `forward` applies it to what the exchange answered, so a suite's
+ *  `Forwarded` is already the answer the router passes through, and the router applies it again. */
+function withoutUpstreamOnlyHeaders(upstream: Response, keepCookies = false): Response {
+  const headers = new Headers(upstream.headers);
+  const listed = (headers.get("connection") ?? "").split(",").map((n) => n.trim().toLowerCase()).filter((n) => n !== "");
+  const cookies = keepCookies ? headers.getSetCookie() : [];
+  for (const name of [...HOP_BY_HOP, ...listed, "proxy-authenticate", "set-cookie", "strict-transport-security"]) {
+    headers.delete(name);
+  }
+  for (const cookie of cookies) headers.append("set-cookie", cookie);
+  return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
+}
+
+/** D9: the service's security headers on a pass-through answer. `nosniff` and the
+ *  policy's HSTS are stamped (the upstream's own HSTS never reached here); an HTML
+ *  answer's `Content-Security-Policy` and `Referrer-Policy` are filled only where
+ *  the upstream sent none, since the proxied site knows its own. */
+export function applyPassThroughSecurity(response: Response, policy: SecurityPolicy): Response {
+  if (policy.nosniff) response.headers.set("x-content-type-options", "nosniff");
+  if (policy.hstsMaxAgeSecs !== null) {
+    response.headers.set("strict-transport-security", `max-age=${policy.hstsMaxAgeSecs}`);
+  }
+  const mediaType = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+  if (mediaType === "text/html") {
+    const csp = ownAnswers.has(response) ? policy.htmlCsp : (policy.htmlCspForward ?? policy.htmlCsp);
+    if (!response.headers.has("content-security-policy")) response.headers.set("content-security-policy", csp);
+    if (!response.headers.has("referrer-policy")) response.headers.set("referrer-policy", policy.htmlReferrerPolicy);
+  }
+  return response;
+}
+
+/** D13: an `Upstream` instance's declared origin and head timeout. */
+export interface UpstreamConfig {
+  readonly origin: string;
+  readonly timeoutSecs: number;
+  /** D14: the credential headers forwarded (`@forwardHeaders`); `authorization` and `cookie` are stripped otherwise. */
+  readonly forwardHeaders?: readonly string[];
+  /** D14: whether `X-Forwarded-For` is sent (`@forwardedFor`, on by default). */
+  readonly forwardedFor?: boolean;
+  /** D18: whether the current trace is sent (`@propagateTrace`, off by default). */
+  readonly propagateTrace?: boolean;
+  /** D14: whether the upstream's `Set-Cookie`s are kept, re-scoped (`@responseCookies`, off by default). */
+  readonly responseCookies?: boolean;
+  /** #4669, #4670: the cookies the proxy owns (its `SignedCookie` actors', and every field of a
+   *  handler's `cookies` record), which an upstream's `Set-Cookie` never replaces: one of these
+   *  names is dropped. */
+  readonly ownCookies?: readonly string[];
+  /** D14: the request header the platform reports the client's address in, which a client can't
+   *  set (`cf-connecting-ip` on Workers). Without one no `X-Forwarded-For` is sent. */
+  readonly clientIpHeader?: string;
+}
+
+/** D14: request headers never forwarded: hop-by-hop ones (RFC 9110 §7.6.1), the ones the platform
+ *  owns, `proxy-authorization`, the forwarding headers (replaced below), the other client-address
+ *  headers an upstream may trust (`true-client-ip` and the like: a visitor can set any of them) and
+ *  the client's trace (ADR 1024: a client's trace is never believed). `cf-*` and `x-forwarded-*`
+ *  go by prefix. */
+const NEVER_FORWARDED = new Set([
+  "connection", "keep-alive", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade",
+  "host", "content-length", "expect", "proxy-authorization", "forwarded", "x-real-ip",
+  "true-client-ip", "x-client-ip", "x-cluster-client-ip", "client-ip", "fastly-client-ip",
+  "x-originating-ip", "x-remote-ip", "x-remote-addr",
+  "traceparent", "tracestate",
+]);
+
+/** D14: the headers `forward` sends. Every end-to-end header the handler sees (the route actor's
+ *  consumed credential is already hidden from it), less the ones never forwarded and the names
+ *  `Connection` lists, all compared in lower case; `authorization` and `cookie` only when the
+ *  instance names them. Then the forwarding headers, set here and never taken from the client:
+ *  `X-Forwarded-For` from the platform's own report of the client's address, `X-Forwarded-Proto`
+ *  and `X-Forwarded-Host` from the URL the client used, and `traceparent` when asked (D18). */
+export function upstreamRequestHeaders(config: UpstreamConfig, view: InboundRequestView, request: Request): Headers {
+  const inbound = view.headers().entries();
+  const connection = request.headers.get("connection") ?? inbound.get("connection") ?? "";
+  const listed = new Set(connection.split(",").map((n) => n.trim().toLowerCase()).filter((n) => n !== ""));
+  const credentials = new Set((config.forwardHeaders ?? []).map((n) => n.toLowerCase()));
+  const out = new Headers();
+  for (const [raw, value] of inbound) {
+    const name = raw.trim().toLowerCase();
+    if (NEVER_FORWARDED.has(name) || listed.has(name) || name.startsWith("cf-") || name.startsWith("x-forwarded-")) continue;
+    if ((name === "authorization" || name === "cookie") && !credentials.has(name)) continue;
+    out.set(name, value);
+  }
+  const url = new URL(request.url);
+  if (config.forwardedFor !== false && config.clientIpHeader !== undefined) {
+    const address = request.headers.get(config.clientIpHeader)?.trim();
+    if (address !== undefined && address !== "") out.set("x-forwarded-for", address);
+  }
+  out.set("x-forwarded-proto", url.protocol.replace(/:$/, ""));
+  out.set("x-forwarded-host", url.host);
+  if (config.propagateTrace === true) {
+    const traceparent = outgoingTraceparent();
+    if (traceparent !== undefined) out.set("traceparent", traceparent);
+  }
+  return out;
+}
+
+/** D15: `body` read under `cap`, counted as it streams; the pull that crosses it errors the stream
+ *  (and `crossed` records it), so the exchange is aborted. */
+function cappedBody(body: ReadableStream<Uint8Array>, cap: number, crossed: { hit: boolean }): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let size = 0;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) {
+        controller.close();
+        return;
+      }
+      size += value.byteLength;
+      if (size > cap) {
+        crossed.hit = true;
+        reader.cancel().catch(() => {});
+        controller.error(new BodyTooLarge(cap));
+        return;
+      }
+      controller.enqueue(value);
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
+
+/** D15: the body `forward` streams, under the route's cap. A declared `Content-Length` over it is
+ *  `BodyTooLarge` before anything is sent, which the router answers `413`. One within it reaches
+ *  the upstream with the same length where the platform can frame it so (`FixedLengthStream` on
+ *  Workers); otherwise the body is sent chunked. */
+function upstreamBody(request: Request, cap: number | undefined, crossed: { hit: boolean }): ReadableStream<Uint8Array> | null {
+  if (request.body === null) return null;
+  const declared = request.headers.get("content-length");
+  const length = declared === null ? undefined : Number(declared);
+  const known = length !== undefined && Number.isSafeInteger(length) && length >= 0;
+  if (cap !== undefined && known && length > cap) throw new BodyTooLarge(cap);
+  const body = cap === undefined ? request.body : cappedBody(request.body, cap, crossed);
+  const Fixed = (globalThis as { FixedLengthStream?: new (n: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream;
+  return known && Fixed !== undefined ? body.pipeThrough(new Fixed(length)) : body;
+}
+
+type UpstreamFailure = { readonly tag: "Timeout" } | { readonly tag: "Unreachable" } | { readonly tag: "InvalidPath" };
+
+/** Each `%XX` escape of `segment` decoded alone, so a malformed one stays as
+ *  written rather than failing the whole segment. */
+function decodeEscapes(segment: string): string {
+  return segment.replace(/%([0-9a-fA-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+const isDot = (part: string): boolean => part === "." || part === "..";
+
+/** How many times a segment is decoded: an upstream, or a cache or framework in
+ *  front of it, may decode a path more than once. */
+const DECODE_ROUNDS = 3;
+
+/** Why one raw `segment` of a path can't be sent, or `null`. It is decoded up to
+ *  [`DECODE_ROUNDS`] times; at every stage it may hold no control character, and
+ *  split on `/` and `\` it may have no `.` or `..` component. A segment still
+ *  changing after the last round is refused: it could decode to anything. */
+function segmentProblem(segment: string): string | null {
+  let current = segment;
+  for (let round = 0; ; round++) {
+    if (/[\u0000-\u001f\u007f]/.test(current)) return "holds a control character once decoded";
+    if (current.split(/[/\\]/).some(isDot)) return "has a `.` or `..` segment";
+    const next = decodeEscapes(current);
+    if (next === current) return null;
+    if (round === DECODE_ROUNDS) return "is still encoded after decoding it three times";
+    current = next;
+  }
+}
+
+/** D13, §8 (SSRF into the upstream's private paths): why `path` can't be sent, or
+ *  `null`. It must start with `/` and hold no `?`, `#` or control character. No
+ *  segment, with `\` read as `/` as a URL parser does, may be or decode to a `.`
+ *  or `..` component (`%2e%2e`, `..%2F..%2Fadmin`, `..%5Cadmin`, the double-encoded
+ *  `%252e%252e`) or a control character (`%0d%0a`), however many times an upstream
+ *  or a middlebox decodes it. An encoded slash with no dot component (`a%2Fb`) is
+ *  sent as received. */
+export function upstreamPathProblem(path: string): string | null {
+  if (!path.startsWith("/")) return "does not start with `/`";
+  if (/[?#\u0000-\u001f\u007f]/.test(path)) return "holds `?`, `#` or a control character";
+  for (const segment of path.split(/[/\\]/)) {
+    const problem = segmentProblem(segment);
+    if (problem !== null) return problem;
+  }
+  return null;
+}
+
+/** D13: the URL `forward` sends, built textually (origin, then path, then `?` and
+ *  the raw query), never by resolving a reference against a base. */
+export function upstreamUrl(origin: string, path: string, query: string): string {
+  return query === "" ? `${origin}${path}` : `${origin}${path}?${query}`;
+}
+
+/** D13: `Upstream.forward`. The path is checked, the URL built textually and its
+ *  origin compared with the declared one before anything is sent; the method and
+ *  raw query pass, the body streams, no inbound header is forwarded (slice 4 adds
+ *  the header policy) and a redirect is returned, never followed. `@timeout` bounds
+ *  the head; the body streams after it. */
+export async function upstreamForward(
+  config: UpstreamConfig,
+  view: InboundRequestView,
+  path: string,
+  fetcher: (input: string, init: RequestInit) => Promise<Response> = (input, init) => globalThis.fetch(input, init),
+): Promise<Result<ForwardedView, UpstreamFailure>> {
+  return upstreamExchange(config, view, path, async (url, init) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), config.timeoutSecs * 1000);
+    try {
+      return { tag: "Ok", value: forwarded(await fetcher(url, { ...init, signal: controller.signal })) };
+    } catch {
+      return { tag: "Err", error: controller.signal.aborted ? { tag: "Timeout" } : { tag: "Unreachable" } };
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+}
+
+/** The policy `upstreamForward` applies before anything is sent (D13, D15): the path checks, the
+ *  textual URL and its origin, the method, raw query and streamed body, manual redirects and no
+ *  inbound header. Only `send`, the exchange itself, differs between the platform and D20's double. */
+async function upstreamExchange(
+  config: UpstreamConfig,
+  view: InboundRequestView,
+  path: string,
+  send: (url: string, init: RequestInit & { duplex?: "half" }) => Promise<Result<ForwardedView, UpstreamFailure>>,
+): Promise<Result<ForwardedView, UpstreamFailure>> {
+  if (upstreamPathProblem(path) !== null) return { tag: "Err", error: { tag: "InvalidPath" } };
+  const url = upstreamUrl(config.origin, path, view.query());
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    return { tag: "Err", error: { tag: "InvalidPath" } };
+  }
+  if (target.origin !== new URL(config.origin).origin) return { tag: "Err", error: { tag: "InvalidPath" } };
+  const headers = upstreamRequestHeaders(config, view, inboundState(view).request);
+  const { cap, place } = inboundState(view);
+  const request = inboundRequestTake(view);
+  const method = request.method.toUpperCase();
+  const init: RequestInit & { duplex?: "half" } = { method, redirect: "manual", headers };
+  const crossed = { hit: false };
+  if (method !== "GET" && method !== "HEAD") {
+    const body = upstreamBody(request, cap, crossed);
+    if (body !== null) {
+      init.body = body;
+      init.duplex = "half";
+    }
+  }
+  const answer = await send(url, init);
+  // D15: a body that ran past the cap aborted the exchange; the router answers `413`, and the
+  // handler never sees an `Err` for it.
+  if (crossed.hit) throw new BodyTooLarge(cap ?? 0);
+  if (answer.tag === "Err") return answer;
+  // An upstream `101` is kept as it is: the router answers it `502`.
+  const response = forwardedResponse(answer.value);
+  if (response.status === 101) return answer;
+  const reverse = reverseMapping(place, path);
+  const answered = upstreamAnswer(response, config, url, reverse, path);
+  const sentCredential = headers.has("authorization") || headers.has("cookie");
+  const passed = forwarded(answered.response);
+  Object.defineProperty(passed, FORWARDED_POLICY, {
+    value: { cookies: answered.cookies, credentialed: sentCredential || answered.cookies } satisfies ForwardedPolicy,
+    enumerable: false,
+  });
+  return { tag: "Ok", value: passed };
+}
+
+/** D16: the reversal of a route's mapping: for a path on the upstream, the path on the proxy, or
+ *  `null` when the path is outside the upstream base. `B` is the path `forward` sent (`P`) less the
+ *  raw rest the route bound (`R`), its trailing `/` removed; a path is inside it on a segment
+ *  boundary (`B` itself, or `B` + `/`…), and an empty `B` holds every path. The proxy path is the
+ *  mount `M` + the path less `B`. `null` overall when `P` doesn't end with `R`. */
+function reverseMapping(place: PassThroughPlace | undefined, sent: string): ((path: string) => string | null) | null {
+  if (place === undefined || !sent.endsWith(place.rest)) return null;
+  const base = sent.slice(0, sent.length - place.rest.length).replace(/\/+$/, "");
+  return (path) => {
+    if (base !== "" && path !== base && !path.startsWith(`${base}/`)) return null;
+    return place.mount + path.slice(base.length);
+  };
+}
+
+/** Whether `path` starts with exactly one `/`: never `//` or `/\`, which a browser reads as another host. */
+function onTheProxy(path: string): boolean {
+  return path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\");
+}
+
+/** D16: a `Location` into the upstream's origin, rewritten onto the proxy by `reverse`; the
+ *  resolved absolute URL when the mapping can't be reversed or the rewrite wouldn't stay on the
+ *  proxy; any other `Location` unchanged. `sent` is the URL the redirect answered. */
+export function rewrittenLocation(location: string, sent: string, origin: string, reverse: ((path: string) => string | null) | null): string {
+  let resolved: URL;
+  try {
+    resolved = new URL(location, sent);
+  } catch {
+    return location;
+  }
+  if (resolved.origin !== new URL(origin).origin) return location;
+  const mapped = reverse?.(resolved.pathname) ?? null;
+  if (mapped === null) return resolved.href;
+  const out = `${mapped}${resolved.search}${resolved.hash}`;
+  return onTheProxy(out) ? out : resolved.href;
+}
+
+/** D14, D16: an upstream `Set-Cookie`, re-scoped onto the proxy, or `null` when it is dropped.
+ *  `Domain` is removed, so it is host-only on the proxy; its `Path` (RFC 6265's default path of
+ *  `sent` when it has none) is mapped by `reverse`. A path outside the base, or a mapping that
+ *  can't be reversed, drops it; so does a `__Host-` cookie whose mapped path is not `/`. */
+export function rescopedCookie(cookie: string, sent: string, reverse: ((path: string) => string | null) | null): string | null {
+  const [pair = "", ...attributes] = cookie.split(";");
+  const name = pair.split("=")[0]!.trim();
+  let path: string | undefined;
+  const kept: string[] = [];
+  for (const attribute of attributes) {
+    const key = attribute.split("=")[0]!.trim().toLowerCase();
+    if (key === "domain") continue;
+    if (key === "path") {
+      path = attribute.slice(attribute.indexOf("=") + 1).trim();
+      continue;
+    }
+    if (attribute.trim() !== "") kept.push(attribute.trim());
+  }
+  const upstreamPath = path !== undefined && path.startsWith("/") ? path : defaultCookiePath(sent);
+  const mapped = reverse?.(upstreamPath) ?? null;
+  if (mapped === null) return null;
+  const scoped = mapped === "" ? "/" : mapped;
+  if (!onTheProxy(scoped)) return null;
+  if (cookiePrefix(name) === "__host-" && scoped !== "/") return null;
+  return [pair.trim(), ...kept, `Path=${scoped}`].join("; ");
+}
+
+/** The `__Host-` or `__Secure-` prefix of a cookie name, lower-cased, or `""`. Browsers match
+ *  these prefixes case-insensitively (RFC 6265bis §4.1.3), so `__HOST-s` is a `__Host-` cookie. */
+function cookiePrefix(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.startsWith("__host-")) return "__host-";
+  if (lower.startsWith("__secure-")) return "__secure-";
+  return "";
+}
+
+/** #4669: whether an upstream `Set-Cookie` could replace one of the proxy's own cookies, `own`.
+ *  Names are compared exactly once a `__Host-` or `__Secure-` prefix (in any case) is set aside, so
+ *  `__Host-session` and `session` collide with `session`. A browser keeps those apart, so this
+ *  over-approximates on purpose: it errs towards dropping, and covers a server that reads either
+ *  name. A nameless cookie (`=sid=evil`, or no `=` at all) always collides: RFC 6265bis §5.6
+ *  stores it with an empty name and sends it back as its bare value, so the server reads it as
+ *  whatever name that value starts with, one of `own` included. */
+export function collidesWithOwnCookie(cookie: string, own: readonly string[]): boolean {
+  const bare = (name: string) => name.slice(cookiePrefix(name).length);
+  const pair = cookie.split(";")[0]!;
+  const at = pair.indexOf("=");
+  const raw = at < 0 ? "" : pair.slice(0, at).trim();
+  if (raw === "") return true;
+  const name = bare(raw);
+  return own.some((o) => bare(o) === name);
+}
+
+/** RFC 6265 §5.1.4: the default path of a cookie set in answer to `path`. */
+function defaultCookiePath(path: string): string {
+  const at = path.lastIndexOf("/");
+  return at <= 0 ? "/" : path.slice(0, at);
+}
+
+/** D9, D14, D16: what `forward` returns of the upstream's answer: the headers it never passes on
+ *  removed, a `Location` into the upstream rewritten onto the proxy, and, under
+ *  `@responseCookies(true)`, each `Set-Cookie` re-scoped or dropped (a dropped one is logged, with
+ *  no value). `cookies` says whether any `Set-Cookie` survives. */
+function upstreamAnswer(
+  response: Response,
+  config: UpstreamConfig,
+  sentUrl: string,
+  reverse: ((path: string) => string | null) | null,
+  sent: string,
+): { readonly response: Response; readonly cookies: boolean } {
+  const given = config.responseCookies === true ? response.headers.getSetCookie() : [];
+  const answer = withoutUpstreamOnlyHeaders(response);
+  const location = answer.headers.get("location");
+  if (location !== null) answer.headers.set("location", rewrittenLocation(location, sentUrl, config.origin, reverse));
+  let kept = 0;
+  for (const cookie of given) {
+    if (collidesWithOwnCookie(cookie, config.ownCookies ?? [])) {
+      console.warn("bynk: an upstream Set-Cookie was dropped: its name is one of the proxy's own cookies");
+      continue;
+    }
+    const scoped = rescopedCookie(cookie, sent, reverse);
+    if (scoped === null) {
+      console.warn("bynk: an upstream Set-Cookie was dropped: its path is outside what the proxy exposes");
+      continue;
+    }
+    answer.headers.append("set-cookie", scoped);
+    kept++;
+  }
+  return { response: answer, cookies: kept > 0 };
+}
+
+/** D20: what a suite sees of an exchange, `bynk.UpstreamRequest`: the method, the URL, the headers
+ *  sent (lower-case names) and whether a body went with it. */
+export interface UpstreamSent {
+  readonly method: string;
+  readonly url: string;
+  readonly headers: Map<string, string>;
+  readonly hasBody: boolean;
+}
+
+function upstreamSent(url: string, init: RequestInit): UpstreamSent {
+  const headers = new Map<string, string>();
+  new Headers(init.headers).forEach((value, name) => headers.set(name, value));
+  return { method: init.method ?? "GET", url, headers, hasBody: init.body !== undefined && init.body !== null };
+}
+
+/** D20: the `request` a suite case's address of an `ANY` route hands its handler: the method
+ *  sent, and the headers (`RequestHeaders.of([…])`, an `Authorization` among them), query
+ *  (`RequestQuery.of([…])`) and streamed body the case gives. The route's default cap bounds the
+ *  body, as the router's does. */
+export function testInboundRequest<T extends InboundRequestView = InboundRequestView>(
+  method: string,
+  headers?: RequestHeaders,
+  query?: RequestQuery,
+  body?: AsyncIterable<Uint8Array>,
+  pattern?: string,
+  params?: Readonly<Record<string, string>>,
+): T {
+  const init: RequestInit & { duplex?: "half" } = {
+    method,
+    headers: headers === undefined ? undefined : requestHeaderPairs(headers),
+  };
+  if (body !== undefined) {
+    init.body = byteStreamBody(body);
+    init.duplex = "half";
+  }
+  // D16: the path a request for `pattern` with `params` carries: a path parameter as its
+  // percent-encoded value, a rest as the raw rest it is.
+  const path = pattern === undefined ? "/" : testRequestPath(pattern, params ?? {});
+  const search = query === undefined ? "" : requestQuerySearch(query);
+  const request = new Request(`https://test.invalid${path}${search}`, init);
+  const place = pattern === undefined ? undefined : passThroughPlace(pattern, path);
+  return inboundRequest<T>(request, requestHeaders(request), 1048576, place);
+}
+
+function testRequestPath(pattern: string, params: Readonly<Record<string, string>>): string {
+  let out = "";
+  for (const segment of pattern.split("/").filter(Boolean)) {
+    if (isRestSegment(segment)) out += params[segment.slice(1)] ?? "";
+    else if (segment.startsWith(":")) out += `/${encodeURIComponent(params[segment.slice(1)] ?? "")}`;
+    else out += `/${segment}`;
+  }
+  return out === "" ? "/" : out;
+}
+
+/** D20: the unit tier's `Upstream` instance. `forward` is the shipped policy (`upstreamExchange`),
+ *  and only the exchange is the suite's: `exchange` faults until a case stubs it. A stub overlay
+ *  calls `forward` with itself as `this` (`__bynkThroughOverlay`), so the stubbed or recorded
+ *  `exchange` is the one reached. */
+export function upstreamDouble(config: UpstreamConfig, name: string): {
+  forward(view: InboundRequestView, path: string): Promise<Result<ForwardedView, UpstreamFailure>>;
+  exchange(sent: UpstreamSent): Promise<Result<ForwardedView, UpstreamFailure>>;
+} {
+  const forward = function (
+    this: { exchange(sent: UpstreamSent): Promise<Result<ForwardedView, UpstreamFailure>> },
+    view: InboundRequestView,
+    path: string,
+  ): Promise<Result<ForwardedView, UpstreamFailure>> {
+    return upstreamExchange(config, view, path, (url, init) => this.exchange(upstreamSent(url, init)));
+  };
+  Object.defineProperty(forward, "__bynkThroughOverlay", { value: true });
+  return {
+    forward,
+    async exchange(): Promise<Result<ForwardedView, UpstreamFailure>> {
+      throw new Error(`bynk: \`${name}.exchange\` is not stubbed, and a test never reaches an upstream — add \`stub ${name}.exchange(_) returns …\``);
+    },
+  };
 }

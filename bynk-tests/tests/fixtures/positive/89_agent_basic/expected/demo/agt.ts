@@ -11,14 +11,17 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 export type Counter = number & { readonly __brand: "demo.agt.Counter" };
 
 export const Counter = {
-  of(value: number): Result<Counter, ValidationError> {
+  __bynkCheck(value: number): Result<Counter, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Counter", message: "must be a safe integer", value });
+      return Err({ field: "Counter", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 0)) {
-      return Err({ field: "Counter", message: "must be non-negative", value });
+      return Err({ field: "Counter", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Counter);
+  },
+  of(value: number): Result<Counter, ValidationError> {
+    return Counter.__bynkCheck(value);
   },
   unsafe(value: number): Counter {
     return value as Counter;
@@ -36,7 +39,7 @@ const __entryFieldsOfBox = [] as const;
 
 function __rehydrateBoxState(s: BoxState, stored: BoxState): void {
   if (globalThis.Object.prototype.hasOwnProperty.call(stored, "n")) {
-    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "n", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "n", expected: "safe integer", actual: String(__v) } as __BoundaryError))((s.n as unknown as __JsonValue));
+    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "n", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "n", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))((s.n as unknown as __JsonValue));
     if (__r.tag === "Err") throw __rehydrationViolation("Box", __r.error);
     (s as { -readonly [K in keyof typeof s]: (typeof s)[K] }).n = __r.value as unknown as (typeof s)["n"];
   }

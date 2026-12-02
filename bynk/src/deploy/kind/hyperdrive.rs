@@ -735,8 +735,12 @@ mod tests {
                 lock: &lock,
                 live: HyperdriveRun::default(),
                 tools: Tools {
-                    api: &Wrangler::new(&provenance, Path::new("/nonexistent")),
+                    api: &crate::cloudflare::Account::new(Wrangler::new(
+                        &provenance,
+                        Path::new("/nonexistent"),
+                    )),
                     project_root: Path::new("/nonexistent"),
+                    visibility: crate::deploy::visible::VISIBILITY_PACING,
                 },
             },
             &OrphanHyperdrive {

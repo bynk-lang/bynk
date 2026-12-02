@@ -11,11 +11,14 @@ import { QueueResult } from "../../__bynk_runtime/queue.js";
 export type UserId = string & { readonly __brand: "media.store.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "UserId", message: "must be non-empty", value });
+      return Err({ field: "UserId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
 };
 
@@ -53,10 +56,10 @@ export const api = {
   async http_GET_at_Param_url_Param_path(url: string, path: string, deps: {}): globalThis.Promise<HttpResult<number>> {
     return HttpResult.Ok(url.length + path.length);
   },
-  async http_GET_bearer_Param_request_Param_result(request: string, result: string, deps: { identity: UserId }): globalThis.Promise<HttpResult<number>> {
+  async http_GET_bearer_Param_request_Param_result(request: string, result: string, deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<number>> {
     return HttpResult.Ok(request.length + result.length);
   },
-  async http_GET_sum_Param_request_Param_result(request: string, result: string, deps: { who: { tag: "User"; identity: UserId } | { tag: "Visitor" } }): globalThis.Promise<HttpResult<number>> {
+  async http_GET_sum_Param_request_Param_result(request: string, result: string, deps: { who: { tag: "User"; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } } | { tag: "Visitor" } }): globalThis.Promise<HttpResult<number>> {
     return HttpResult.Ok(request.length + result.length);
   },
   async http_POST_echo(body: string, deps: {}): globalThis.Promise<HttpResult<number>> {
@@ -102,5 +105,5 @@ export function __deserialise_Result_Unit_String(json: __JsonValue, path: string
     const __e = obj["error"];
     return Ok(Err(__e) as Result<void, string>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }

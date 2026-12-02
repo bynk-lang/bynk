@@ -2,11 +2,12 @@
 //! constructor, its state record and the zero entries that seed it.
 
 use super::{
-    AgentDispatchFacts, AgentLoadFns, AgentPersistFns, AgentStoreLayout, GivenDeps, WsDepsRebuild,
-    WsOpenHost, agent_key_codec_name, agent_reads_key, classify_agent_store, consumed_type_ns,
-    emit_agent_dispatch, emit_agent_factory, emit_agent_handlers, emit_agent_history_driver,
-    emit_agent_load_commit_state, emit_agent_state_persistence, emit_ws_do_method,
-    ws_close_do_method_name, ws_message_do_method_name, ws_open_do_method_name, ws_open_hosts_for,
+    AgentDispatchFacts, AgentLoadFns, AgentPersistFns, AgentStoreLayout, GivenDeps, UniqueIndex,
+    WsDepsRebuild, WsOpenHost, agent_key_codec_name, agent_reads_key, classify_agent_store,
+    consumed_type_ns, emit_agent_dispatch, emit_agent_factory, emit_agent_handlers,
+    emit_agent_history_driver, emit_agent_load_commit_state, emit_agent_state_persistence,
+    emit_ws_do_method, ws_close_do_method_name, ws_message_do_method_name, ws_open_do_method_name,
+    ws_open_hosts_for, ws_register_encoder_stmt,
 };
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{BodyMode, ModuleCtx};
@@ -15,7 +16,7 @@ use crate::emitter::lower_ctx::LowerCtx;
 use crate::emitter::ts_types::{ts_ty_to_ts_type, ts_type_ref_to_ts_type};
 use crate::emitter::zero_value::zero_expr as zero_value_expr;
 use crate::emitter::{BuildTarget, Pre, UnitFacts, agent_registry_name, compact_iife};
-use crate::ts_build::{call, ident, member, str_lit};
+use crate::ts_build::{binary, call, ident, member, str_lit};
 use bynk_check::checker::TypedCommons;
 use bynk_model::{StoreFieldIr, StoreKindIr};
 use bynk_syntax::ast::{AgentDecl, Expr, RecordField, Refinement, TypeDecl, TypeRef};
@@ -99,7 +100,21 @@ fn agent_zero_entries(
             Vec::new()
         } else {
             vec![bynk_ts::TsExpr::array(
-                indexed.into_iter().map(|f| map_indexer(f)).collect(),
+                indexed
+                    .into_iter()
+                    .map(|f| {
+                        map_indexer(
+                            f,
+                            layout
+                                .composite_indexes
+                                .contains(&(name.name.clone(), f.clone())),
+                            layout
+                                .unique_indexes
+                                .iter()
+                                .find(|u| u.map == name.name && u.field == *f),
+                        )
+                    })
+                    .collect(),
             )]
         };
         entries.push(bynk_ts::TsObjectEntry::prop(
@@ -184,9 +199,34 @@ fn store_handle_init(
 }
 
 /// `{ index: "<field>", of: (__v) => String(__v.<field>) }`: how a `Map` handle derives the posting
-/// key of one `@indexed(by:)` field.
-fn map_indexer(field: &str) -> bynk_ts::TsExpr {
-    bynk_ts::TsExpr::object(vec![
+/// key of one `@indexed(by:)` field (its canonical encoding when the field is not a scalar, #4037).
+/// A `@unique(by:)` field (#4038) also carries `unique: true`, and when it is an `Option` its `of` is
+/// the `Some` payload's key, or `undefined` for a `None`, which is not indexed.
+fn map_indexer(field: &str, composite: bool, unique: Option<&UniqueIndex>) -> bynk_ts::TsExpr {
+    let key = |x: bynk_ts::TsExpr, composite: bool| {
+        call(
+            ident(if composite {
+                "__bynkKeyEncode"
+            } else {
+                "String"
+            }),
+            vec![x],
+        )
+    };
+    let value = member(ident("__v"), field);
+    let derived = match unique.and_then(|u| u.optional) {
+        Some(inner_composite) => bynk_ts::TsExpr::Conditional {
+            test: Box::new(binary(
+                bynk_ts::TsBinaryOp::StrictEq,
+                member(value.clone(), "tag"),
+                str_lit("Some"),
+            )),
+            consequent: Box::new(key(member(value, "value"), inner_composite)),
+            alternate: Box::new(ident("undefined")),
+        },
+        None => key(value, composite),
+    };
+    let mut entries = vec![
         ("index".to_string(), str_lit(field)),
         (
             "of".to_string(),
@@ -195,13 +235,17 @@ fn map_indexer(field: &str) -> bynk_ts::TsExpr {
                 is_async: false,
                 generics: Vec::new(),
                 return_type: None,
-                body: Box::new(bynk_ts::TsArrowBody::Expr(Box::new(call(
-                    ident("String"),
-                    vec![member(ident("__v"), field)],
-                )))),
+                body: Box::new(bynk_ts::TsArrowBody::Expr(Box::new(derived))),
             },
         ),
-    ])
+    ];
+    if unique.is_some() {
+        entries.push((
+            "unique".to_string(),
+            bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Bool(true)),
+        ));
+    }
+    bynk_ts::TsExpr::object(entries)
 }
 
 /// The lowered, static initialiser of a state field. A static initialiser lowers to a pure
@@ -492,8 +536,18 @@ fn emit_agent_state_record(
                 fs.sort();
                 fs.into_iter()
                     .map(|f| {
+                        // #4038: a `@unique` index says so, so the recorded index set tells it from `@indexed`.
+                        let unique = if layout
+                            .unique_indexes
+                            .iter()
+                            .any(|u| u.map == name.name && &u.field == f)
+                        {
+                            ", unique: true"
+                        } else {
+                            ""
+                        };
                         format!(
-                            "{{ index: \"{f}\", recordField: \"{}__idx_{f}\" }}",
+                            "{{ index: \"{f}\", recordField: \"{}__idx_{f}\"{unique} }}",
                             name.name
                         )
                     })
@@ -637,14 +691,9 @@ pub(crate) fn emit_agent(
                 .unwrap_or_default(),
         )
     });
-    // Events track, slice 0 (spine #936): the same wire problem #527 already
-    // solved for capability providers hits `deps.__eventsDispatch` too — it is
-    // a function, so it does not survive the DO's JSON wire either. An agent
-    // whose own handler body emits directly (`body_emits_directly`'s
-    // per-handler test, mirrored here at the whole-agent level) needs its
-    // fetch dispatch to rebuild it from `env.EVENTS_FANOUT` exactly as a
-    // `given` provider is rebuilt, so it takes the same env-carrying
-    // constructor.
+    // Events track, slice 0 (spine #936): an agent whose own handler body emits directly takes the
+    // env-carrying constructor (#4799: on Workers its emissions go to its outbox, which reads
+    // `this.__env`; the `__eventsDispatch` callback it once rebuilt for the RPC branch is gone).
     let agent_uses_emit = a
         .handlers
         .iter()
@@ -666,8 +715,19 @@ pub(crate) fn emit_agent(
             .any(|h| h.reaches_env(commons));
     // The `/_bynk/agent/` RPC branch rebuilds on its own condition; the ws
     // hosts only widen the constructor (and the ws entry points).
-    let rpc_rebuilds_env = given_deps_expr.is_some() || agent_uses_emit || agent_reaches_env;
-    let needs_env_ctor = rpc_rebuilds_env || ws_hosts_reach_env;
+    let rpc_rebuilds_env = given_deps_expr.is_some() || agent_reaches_env;
+    // #4732: a websocket body that emits reads `this.__env` too (the outbox write and its flush), so the
+    // constructor that stores it is named for that dependency rather than left to `on open` happening to
+    // construct an agent.
+    let ws_hosts_emit = ctx.target == BuildTarget::Workers
+        && ws_open_hosts_for(&a.name.name, commons, &ctx.local_agents, &ctx.actors)
+            .iter()
+            .any(|h| h.emits(commons));
+    let needs_env_ctor = env_ctor_wanted(
+        rpc_rebuilds_env || agent_uses_emit,
+        ws_hosts_reach_env,
+        ws_hosts_emit,
+    );
     let constructor = agent_constructor(needs_env_ctor, &mut fields);
     let mut methods = Vec::new();
     emit_agent_load_commit_state(
@@ -713,7 +773,6 @@ pub(crate) fn emit_agent(
     for host in &mut ws_open_hosts {
         host.rebuild = WsDepsRebuild {
             given: given_deps_expr.clone(),
-            uses_emit: agent_uses_emit,
             reaches_env: host.reaches_env(commons),
         };
     }
@@ -757,7 +816,6 @@ pub(crate) fn emit_agent(
             reads_key,
             given_deps_expr: &given_deps_expr,
             rpc_rebuilds_env,
-            agent_uses_emit,
             agent_reaches_env,
             agent_versions: &agent_versions,
         },
@@ -773,6 +831,11 @@ pub(crate) fn emit_agent(
         bynk_ts::TsDecl::Export(Box::new(class)),
         None,
     ));
+    // #4549: each hosted service's `out` codec, registered under its name so a socket's `send` writes a frame
+    // with it (the socket's attachment names the service).
+    for host in &ws_open_hosts {
+        stmts.extend(ws_register_encoder_stmt(host, commons, ctx));
+    }
     // #3932: `@busyAfter(d)` lowers this class's queue wait; the runtime reads it where the
     // class is wrapped, on every target and tier.
     if let Some(ms) = bynk_check::agent_busy::busy_after_ms(a) {
@@ -811,4 +874,23 @@ pub(crate) fn emit_agent(
         &mut stmts,
     );
     stmts
+}
+
+/// Whether the agent's constructor stores the Worker `env`: any of the three readers of `this.__env`.
+fn env_ctor_wanted(rpc_rebuilds_env: bool, ws_hosts_reach_env: bool, ws_hosts_emit: bool) -> bool {
+    rpc_rebuilds_env || ws_hosts_reach_env || ws_hosts_emit
+}
+
+#[cfg(test)]
+mod env_ctor_tests {
+    use super::env_ctor_wanted;
+
+    #[test]
+    fn a_websocket_body_that_emits_wants_the_env_constructor_on_its_own() {
+        // Holds today only because every `on open` constructs an agent; this fails if the emit term is dropped.
+        assert!(env_ctor_wanted(false, false, true));
+        assert!(env_ctor_wanted(false, true, false));
+        assert!(env_ctor_wanted(true, false, false));
+        assert!(!env_ctor_wanted(false, false, false));
+    }
 }

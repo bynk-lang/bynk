@@ -38,7 +38,7 @@
 //! *project* symbols.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
@@ -152,6 +152,25 @@ pub fn complete_in(
     doc_text: &str,
     files: Option<&HashMap<PathBuf, String>>,
 ) -> Vec<Completion> {
+    let mut items = complete_base(project_root, line_prefix, doc_text, files);
+    // #3931: `self.<cursor>` in a document with an agent — `erase`, offered beside whatever else the
+    // position offers (the key's fields), not instead of it.
+    if let Some(erase) = crate::agent_erase::erase_member_candidates(line_prefix, doc_text) {
+        for e in erase {
+            if !items.iter().any(|i| i.label == e.label) {
+                items.push(e);
+            }
+        }
+    }
+    items
+}
+
+fn complete_base(
+    project_root: Option<&Path>,
+    line_prefix: &str,
+    doc_text: &str,
+    files: Option<&HashMap<PathBuf, String>>,
+) -> Vec<Completion> {
     // #2223: the project's own files and its dependencies' reachable units,
     // resolved once per request and only by the branches that name units.
     let split = || split_dependency_files(files, project_root);
@@ -173,10 +192,20 @@ pub fn complete_in(
             })
             .collect();
     }
+    // 0'. #4035: after `violates` in a claim — the invariants, transitions and `@unique`
+    //     constraints the project declares.
+    if let Some(names) = crate::violates::name_candidates(line_prefix, doc_text, files) {
+        return names;
+    }
     // 0a. #3875: inside `on schedule(<cursor>` — the in-scope `String` and
     //     `CronSchedule` constants, which name a schedule.
     if in_schedule_argument(line_prefix) {
         return schedule_constant_candidates(doc_text, files);
+    }
+    // 0a''. #3889: inside `from email(<cursor>` — the in-scope constants declared exactly
+    //       `String`, which name an address.
+    if in_email_address_argument(line_prefix) {
+        return constants_of_types(doc_text, files, &["String"]);
     }
     // 0a'. #3951: inside a refinement predicate's argument list — the in-scope
     //      constants of the type that argument takes.
@@ -202,6 +231,19 @@ pub fn complete_in(
         if names_a_brace_alias(line_prefix) {
             return Vec::new();
         }
+        // #4044: a commons lists the types an adapter exports, never a capability.
+        if current_unit_is_commons(doc_text) {
+            return exported_types_of_unit(&unit, doc_text, &split())
+                .into_iter()
+                .map(|t| {
+                    let detail = format!(
+                        "type exported by `{unit}`{}",
+                        stability_suffix(experimental(&format!("{unit}.{t}")))
+                    );
+                    Completion::item(t, CompletionKind::Type, Some(detail))
+                })
+                .collect();
+        }
         return capabilities_of_unit(&unit, doc_text, &split())
             .into_iter()
             .map(|c| {
@@ -212,6 +254,17 @@ pub fn complete_in(
                 Completion::item(c, CompletionKind::Capability, Some(detail))
             })
             .collect();
+    }
+    // 1b. #4045: inside `uses U { … <cursor>` — the public names U declares. After `X as`
+    //     the next word is the alias, a name of the user's own: nothing to suggest.
+    if let Some(unit) = uses_brace_unit(line_prefix) {
+        if names_a_brace_alias(line_prefix) {
+            return Vec::new();
+        }
+        let listed = listed_uses_names(line_prefix);
+        let mut names = public_names_of_commons(&unit, doc_text, &split());
+        names.retain(|c| !listed.contains(&c.label));
+        return names;
     }
     // 2. After `consumes <prefix>` — consumable unit names.
     if is_consumes_target(line_prefix) {
@@ -231,11 +284,20 @@ pub fn complete_in(
     if let Some(keys) = signed_cookie_key_candidates(line_prefix) {
         return keys;
     }
+    if let Some(keys) = bearer_key_candidates(line_prefix)
+        .or_else(|| crate::api_key_completion::key_candidates(line_prefix))
+    {
+        return keys;
+    }
     if auth_scheme_position(line_prefix) {
         return auth_scheme_candidates();
     }
     // 3b'. #3894: `<context>.<service>.<cursor>` on a consumed service — `outcome`.
     if let Some(items) = crate::call_outcome::outcome_member_candidates(line_prefix, doc_text) {
+        return items;
+    }
+    // 3b''. #3937: `<binder>.<cursor>` on a verified actor's binder — `claims`.
+    if let Some(items) = crate::token_claims::claims_member_candidates(line_prefix, doc_text) {
         return items;
     }
     // 3c. #3446: `Record.field.<cursor>` on a cookie record — the typed cookie write and deletion.
@@ -312,8 +374,13 @@ pub fn complete_in(
         return constraint_candidates();
     }
     // 4g'. #3890: `actor A = Caller where <cursor>` — the `Caller` predicate.
-    if is_caller_refinement_where(line_prefix) {
+    // #3899: a `Producer` refinement takes the same predicate.
+    if is_caller_refinement_where(line_prefix) || is_producer_refinement_where(line_prefix) {
         return vec![Completion::snippet("IsContext", "IsContext(${1:context})")];
+    }
+    // 4g''. #3888: `actor A = Sender where <cursor>` — the `Sender` predicate.
+    if is_sender_refinement_where(line_prefix) {
+        return vec![Completion::snippet("Dmarc", "Dmarc(${1:DmarcPass})")];
     }
     // 4g. `where <cursor>` — the closed refinement-predicate vocabulary.
     // Shared by a type declaration's `type X = Base where <cursor>` and
@@ -388,8 +455,93 @@ fn is_snapshot_clause_position(line: &str) -> bool {
     ends_a_value
         && !matches!(
             last_word,
-            Some("and" | "or" | "not" | "is" | "if" | "else" | "match" | "faults" | "called")
+            Some(
+                "and"
+                    | "or"
+                    | "not"
+                    | "is"
+                    | "if"
+                    | "else"
+                    | "match"
+                    | "faults"
+                    | "violates"
+                    | "called"
+            )
         )
+}
+
+/// #4045: `uses U { … ` with the brace still open at the cursor → `Some(U)`.
+fn uses_brace_unit(line: &str) -> Option<String> {
+    let after = line.trim_start().strip_prefix("uses")?;
+    if !after.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let open = after.find('{')?;
+    if after[open + 1..].contains('}') {
+        return None;
+    }
+    let unit = after[..open].trim();
+    (!unit.is_empty() && is_qualified_name(unit)).then(|| unit.to_string())
+}
+
+/// #4045: the names already written in the open `uses U { … ` list, by the name
+/// the commons declares (`format` in `format as formatMoney`). Listing a name twice
+/// is refused, so completion does not offer it again. Like `consumes`, the list is
+/// read only on the line `uses` starts on.
+fn listed_uses_names(line: &str) -> HashSet<String> {
+    let Some(open) = line.find('{') else {
+        return HashSet::new();
+    };
+    line[open + 1..]
+        .split(',')
+        .filter_map(|item| item.split_whitespace().next())
+        .map(str::to_string)
+        .collect()
+}
+
+/// #4045: the names the commons `unit` declares and does not mark `private`, as
+/// completion items kinded by what they are: a type, a function, or a constant,
+/// asset or embed. Empty when `unit` is not a commons the project knows. A commons
+/// split over several files offers the names of every one of them.
+fn public_names_of_commons(unit: &str, doc_text: &str, split: &SplitFiles<'_>) -> Vec<Completion> {
+    let mut out: Vec<Completion> = Vec::new();
+    let mut visit = |u: &SourceUnit| {
+        let SourceUnit::Commons(c) = u else { return };
+        if c.name.joined() != unit {
+            return;
+        }
+        for item in &c.items {
+            let (name, kind, what, private) = match item {
+                CommonsItem::Type(t) => (&t.name, CompletionKind::Type, "type", t.private),
+                CommonsItem::Fn(f) if f.name.type_name().is_none() => (
+                    f.name.ident(),
+                    CompletionKind::Function,
+                    "function",
+                    f.private,
+                ),
+                CommonsItem::Const(k) => (&k.name, CompletionKind::Constant, "constant", k.private),
+                CommonsItem::Asset(a) => (&a.name, CompletionKind::Constant, "asset", a.private),
+                CommonsItem::Embed(e) => (&e.name, CompletionKind::Constant, "embed", e.private),
+                _ => continue,
+            };
+            if private.is_none() && !out.iter().any(|o| o.label == name.name) {
+                out.push(Completion::item(
+                    name.name.clone(),
+                    kind,
+                    Some(format!("{what} declared by `{unit}`")),
+                ));
+            }
+        }
+    };
+    let mut in_deps = false;
+    for (_, dep) in split.deps.iter().filter(|(label, _)| label == unit) {
+        in_deps = true;
+        visit(dep);
+    }
+    if !in_deps {
+        for_each_unit(doc_text, split.own(), visit);
+    }
+    out
 }
 
 /// `consumes U { … ` with the brace still open at the cursor → `Some(U)`.
@@ -1029,7 +1181,7 @@ fn record_pattern_receiver(line: &str) -> Option<(String, Vec<String>)> {
 
 /// v0.131: the CORS policy fields, offered at a field-name position inside a
 /// `cors { }` block. `Allow-Methods` is deliberately absent (derived from the
-/// routes), so the closed set is these four.
+/// routes), so the closed set is these five.
 pub const CORS_FIELDS: &[(&str, &str)] = &[
     (
         "origins",
@@ -1038,6 +1190,10 @@ pub const CORS_FIELDS: &[(&str, &str)] = &[
     (
         "headers",
         "the `Access-Control-Allow-Headers` a preflight advertises",
+    ),
+    (
+        "expose",
+        "the response headers a browser script may read, beside the ones Bynk writes for a client",
     ),
     (
         "credentials",
@@ -1100,6 +1256,33 @@ pub const LIMITS_FIELDS: &[(&str, &str)] = &[
     ),
 ];
 
+/// #3905: a `from websocket` service's `limits { }` has the one field `maxFrame`.
+pub const WS_LIMITS_FIELDS: &[(&str, &str)] = &[(
+    "maxFrame",
+    "the largest frame in bytes the service reads or sends (a positive `Int`; default 1_048_576, at most Cloudflare's 33_554_432); a larger inbound frame is closed with `1009`",
+)];
+
+/// #3905: whether the `{` at `brace` opens a `service … from websocket` body, read from its header
+/// line.
+fn brace_opens_websocket_service(text: &str, brace: usize) -> bool {
+    let header_start = text[..brace].rfind('\n').map_or(0, |i| i + 1);
+    let header = &text[header_start..brace];
+    header.contains("service ") && header.contains("from websocket")
+}
+
+/// #3905: the cursor is in a `limits { … }` block of a `from websocket` service, or at an item start in
+/// the body of one, so `maxFrame` is the field to offer instead of the request-body fields.
+pub fn in_websocket_service_limits(text: &str, offset: usize) -> bool {
+    let Some(open) = innermost_open_brace(text, offset) else {
+        return false;
+    };
+    if word_before_brace(text, open) == "limits" {
+        return innermost_open_brace(text, open)
+            .is_some_and(|service| brace_opens_websocket_service(text, service));
+    }
+    brace_opens_websocket_service(text, open)
+}
+
 /// #2858: the response-JSON policy fields, offered at a field-name position
 /// inside a `json { }` block (and as `@json( … )` arguments). The closed set is
 /// this one.
@@ -1120,6 +1303,93 @@ pub const JSON_OPTIONS_VALUES: &[(&str, &str)] = &[
     ),
 ];
 
+/// #3916: the error-body policy fields, offered at a field-name position inside
+/// an `errors { }` block (and as `@errors( … )` arguments). The closed set is
+/// this one.
+pub const ERRORS_FIELDS: &[(&str, &str)] = &[(
+    "format",
+    "the shape of error bodies: `bynk` (Bynk's own, the default) or `problem` (RFC 9457 `application/problem+json`)",
+)];
+
+/// #3916: the values of an `errors` / `@errors` `format`.
+pub const ERRORS_FORMAT_VALUES: &[(&str, &str)] = &[
+    (
+        "bynk",
+        "Bynk's own bodies: `{ \"error\": message }` from a variant, `{ \"kind\", \"details\" }` from a router rejection (the default)",
+    ),
+    (
+        "problem",
+        "RFC 9457 `application/problem+json` with `type`, `title`, `status` and `detail`",
+    ),
+];
+
+/// #3916: the cursor is at a field-*name* position inside an `errors { … }`
+/// block. Mirrors [`in_json_field_position`].
+pub fn in_errors_field_position(text: &str, offset: usize) -> bool {
+    let Some(open) = innermost_open_brace(text, offset) else {
+        return false;
+    };
+    if word_before_brace(text, open) != "errors" {
+        return false;
+    }
+    let Some(seg) = text.get(open + 1..offset.min(text.len())) else {
+        return false;
+    };
+    let current = seg.rsplit(['\n', ',']).next().unwrap_or("");
+    !current.contains(':')
+}
+
+/// #3916: the cursor is at the value of `format:` — inside `errors { … }` or
+/// `@errors( … )` — where `bynk` / `problem` are offered.
+pub fn in_errors_format_value_position(text: &str, offset: usize) -> bool {
+    let Some(head) = text.get(..offset.min(text.len())) else {
+        return false;
+    };
+    let in_block = innermost_open_brace(text, offset)
+        .is_some_and(|open| word_before_brace(text, open) == "errors");
+    let in_annotation = innermost_open_paren(text, offset).is_some_and(|open| {
+        word_before_brace(text, open) == "errors"
+            && text[..open]
+                .trim_end()
+                .trim_end_matches("errors")
+                .trim_end()
+                .ends_with('@')
+    });
+    if !in_block && !in_annotation {
+        return false;
+    }
+    let line = head.rsplit(['\n', ',', '(', '{']).next().unwrap_or("");
+    line.trim_start()
+        .strip_prefix("format")
+        .and_then(|rest| rest.trim_start().strip_prefix(':'))
+        .is_some_and(|value| {
+            value
+                .chars()
+                .all(|c| c.is_alphabetic() || c.is_whitespace())
+        })
+}
+
+/// #3916: the cursor is at an argument-*name* position inside an `@errors( … )`
+/// annotation. Mirrors [`in_json_arg_position`].
+pub fn in_errors_arg_position(text: &str, offset: usize) -> bool {
+    let Some(open) = innermost_open_paren(text, offset) else {
+        return false;
+    };
+    if word_before_brace(text, open) != "errors" {
+        return false;
+    }
+    let head = text[..open].trim_end();
+    let before = head[..head.len() - "errors".len()].trim_end();
+    if !before.ends_with('@') {
+        return false;
+    }
+    let Some(seg) = text.get(open + 1..offset.min(text.len())) else {
+        return false;
+    };
+    let current = seg.rsplit(['\n', ',']).next().unwrap_or("");
+    !current.contains(':')
+}
+
 /// #3875: whether the cursor is inside the parentheses of `on schedule(`, at a
 /// bare (possibly empty) name: a schedule written as a string literal has
 /// nothing to complete.
@@ -1128,6 +1398,16 @@ pub fn in_schedule_argument(line_prefix: &str) -> bool {
         return false;
     };
     let after = &line_prefix[at + "on schedule(".len()..];
+    after.chars().all(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// #3889: whether the cursor is inside the parentheses of `from email(`, at a bare
+/// (possibly empty) name: an address written as a string literal has nothing to complete.
+pub fn in_email_address_argument(line_prefix: &str) -> bool {
+    let Some(at) = line_prefix.rfind("from email(") else {
+        return false;
+    };
+    let after = &line_prefix[at + "from email(".len()..];
     after.chars().all(|c| c.is_alphanumeric() || c == '_')
 }
 
@@ -1338,7 +1618,7 @@ pub fn in_http_param_name_position(text: &str, offset: usize) -> bool {
     };
     if !matches!(
         &before[method_start..],
-        "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+        "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "ANY"
     ) {
         return false;
     }
@@ -1750,7 +2030,12 @@ pub fn instance_option_values(
     let Some(open) = innermost_open_paren(text, offset) else {
         return &[];
     };
-    if !on_capability_declaration(text, open) {
+    // #3819: an agent's `@jurisdiction(` sits on its own line above `agent`, not on a
+    // `capability` line.
+    let on_agent_jurisdiction = text[text[..open].rfind('\n').map_or(0, |i| i + 1)..open]
+        .trim_start()
+        .starts_with("@jurisdiction");
+    if !on_capability_declaration(text, open) && !on_agent_jurisdiction {
         return &[];
     }
     let Some(seg) = text.get(open + 1..offset.min(text.len())) else {
@@ -1765,10 +2050,22 @@ pub fn instance_option_values(
         return &[];
     }
     match word_before_brace(text, open) {
-        "period" => RATELIMIT_PERIODS,
+        "period" if !on_agent_jurisdiction => RATELIMIT_PERIODS,
+        "jurisdiction" => JURISDICTIONS,
         _ => &[],
     }
 }
+
+/// #3819: the jurisdictions `@jurisdiction(` takes on an `R2`, a `D1` and an agent, as a value
+/// completion offers them.
+pub const JURISDICTIONS: &[(&str, &str)] = &[
+    ("\"eu\"", "keeps the data in the European Union"),
+    (
+        "\"fedramp\"",
+        "keeps the data in FedRAMP-compliant data centres",
+    ),
+    ("\"us\"", "keeps the data in the United States"),
+];
 
 /// P3 (#2342): the instance completions on a `capability X = …` line, as
 /// `(label, detail, insert text)`: after the `=`, each instantiable platform
@@ -1879,6 +2176,20 @@ pub fn in_raw_arg_position(text: &str, offset: usize) -> bool {
 fn is_caller_refinement_where(line_prefix: &str) -> bool {
     let t = line_prefix.trim_start();
     t.starts_with("actor ") && t.contains("= Caller where")
+}
+
+/// #3899: the cursor follows `where` in an `actor <Name> = Producer where …`
+/// refinement, which takes `IsContext(…)` like a `Caller` one.
+fn is_producer_refinement_where(line_prefix: &str) -> bool {
+    let t = line_prefix.trim_start();
+    t.starts_with("actor ") && t.contains("= Producer where")
+}
+
+/// #3888: the cursor follows `where` in an `actor <Name> = Sender where …`
+/// refinement, whose predicate is `Dmarc(…)` over the `DmarcVerdict` variants.
+fn is_sender_refinement_where(line_prefix: &str) -> bool {
+    let t = line_prefix.trim_start();
+    t.starts_with("actor ") && t.contains("= Sender where")
 }
 
 /// v0.124 (slice 3): the cursor is completing the argument to a leading clause
@@ -2152,7 +2463,7 @@ pub fn nested_variant_completions(
             "Err" => variants_for_ty(*e, tys, doc_text, files),
             _ => Vec::new(),
         },
-        Ty::HttpResult(t) if outer_variant == "Ok" => variants_for_ty(*t, tys, doc_text, files),
+        Ty::HttpResult(t, _) if outer_variant == "Ok" => variants_for_ty(*t, tys, doc_text, files),
         Ty::Option(t) if outer_variant == "Some" => variants_for_ty(*t, tys, doc_text, files),
         Ty::Named {
             kind: NamedKind::Sum,
@@ -2164,7 +2475,7 @@ pub fn nested_variant_completions(
 }
 
 /// The built-in variant names of `Result`/`Option` as `Variant` completions.
-fn built_in_variants(names: &[&str], of: &str) -> Vec<Completion> {
+pub(crate) fn built_in_variants(names: &[&str], of: &str) -> Vec<Completion> {
     names
         .iter()
         .map(|v| {
@@ -2243,8 +2554,8 @@ fn protocol_candidates() -> Vec<Completion> {
 /// The handler kinds offerable after `on`.
 fn handler_kind_candidates() -> Vec<Completion> {
     [
-        "call", "GET", "POST", "PUT", "PATCH", "DELETE", "schedule", "message", "open", "close",
-        "rejected",
+        "call", "GET", "POST", "PUT", "PATCH", "DELETE", "ANY", "schedule", "message", "open",
+        "close", "rejected",
     ]
     .into_iter()
     .map(|k| Completion::item(k, CompletionKind::Keyword, Some("handler kind".into())))
@@ -2535,6 +2846,10 @@ fn auth_scheme_candidates() -> Vec<Completion> {
             "a signed, expiring session cookie that Bynk issues and verifies",
         ),
         ("Oidc", "an OIDC/JWKS provider token"),
+        (
+            "ApiKey",
+            "an opaque API key the service mints and stores as a peppered hash (experimental)",
+        ),
         ("Signature", "a webhook HMAC signature"),
         ("Internal", "an in-system caller"),
         ("Foreign", "a caller that is not Bynk, signing the call"),
@@ -2548,6 +2863,53 @@ fn auth_scheme_candidates() -> Vec<Completion> {
         )
     })
     .collect()
+}
+
+/// #3821: inside the parentheses of `auth = Bearer(…`, the config keys not yet written.
+fn bearer_key_candidates(line_prefix: &str) -> Option<Vec<Completion>> {
+    let open = line_prefix.rfind("Bearer(")? + "Bearer(".len();
+    let args = &line_prefix[open..];
+    if args.contains(')') {
+        return None;
+    }
+    let current = args.rsplit(',').next().unwrap_or(args);
+    if current.contains('=') {
+        return Some(Vec::new());
+    }
+    let written: Vec<&str> = args
+        .split(',')
+        .filter_map(|part| part.split('=').next().map(str::trim))
+        .collect();
+    Some(
+        [
+            (
+                "secret",
+                "the environment variable holding the signing secret (required)",
+            ),
+            (
+                "issuer",
+                "the `iss` a token must carry; unchecked when not given",
+            ),
+            (
+                "audience",
+                "the `aud` a token must carry (or contain, for an array); unchecked when not given. Two actors on one secret need different ones",
+            ),
+            (
+                "trustFrom",
+                "an environment variable whose JSON `{ \"issuer\", \"audience\" }` replaces the declared values at run time",
+            ),
+        ]
+        .into_iter()
+        .filter(|(key, _)| !written.contains(key))
+        .map(|(key, detail)| {
+            Completion::item(
+                key,
+                CompletionKind::Field,
+                Some(format!("Bearer key — {detail}")),
+            )
+        })
+        .collect(),
+    )
 }
 
 /// #3386: inside the parentheses of `auth = SignedCookie(…`, the config keys not yet written.
@@ -2585,6 +2947,10 @@ fn signed_cookie_key_candidates(line_prefix: &str) -> Option<Vec<Completion>> {
                 "sameSite",
                 "`Lax` (the default), `Strict` or `Unrestricted`",
             ),
+            (
+                "sessions",
+                "`true` keeps each session in a generated agent the seam checks on every request (costs an agent call per request); `expire()` then ends the session server-side",
+            ),
         ]
         .into_iter()
         .filter(|(key, _)| !written.contains(key))
@@ -2605,18 +2971,33 @@ pub fn is_signed_cookie_actor(a: &bynk_syntax::ast::ActorDecl) -> bool {
 }
 
 /// #3386: the members a `SignedCookie` actor has inside its context, as `(name, signature)`.
-pub fn signed_cookie_members(a: &bynk_syntax::ast::ActorDecl) -> [(&'static str, String); 2] {
+pub fn signed_cookie_members(a: &bynk_syntax::ast::ActorDecl) -> Vec<(&'static str, String)> {
+    // #3938: with `sessions = true`, `expire` also ends the session in its agent, so it is an effect.
+    let expire_signature =
+        if bynk_check::actors::signed_cookie_seam_of(a, None).is_some_and(|s| s.sessions) {
+            "expire() -> Effect[Cookie]".to_string()
+        } else {
+            "expire() -> Cookie".to_string()
+        };
     let identity = a
         .identity
         .as_ref()
         .map_or_else(|| "identity".to_string(), crate::symbols::type_ref_str);
-    [
+    let mut members = vec![
         (
             "issue",
             format!("issue(identity: {identity}) -> Effect[Cookie]"),
         ),
-        ("expire", "expire() -> Cookie".to_string()),
-    ]
+        ("expire", expire_signature),
+    ];
+    // #3938: `revokeAll` ends every session of an identity, so only a `sessions` actor has it.
+    if bynk_check::actors::signed_cookie_seam_of(a, None).is_some_and(|s| s.sessions) {
+        members.push((
+            "revokeAll",
+            format!("revokeAll(identity: {identity}) -> Effect[()]"),
+        ));
+    }
+    members
 }
 
 /// #3147: the signature of `D1.peek`, a built-in of an `integration` or
@@ -2665,6 +3046,8 @@ fn member_candidates_from(
     // S4a (#1966): a derived capability's (`capability Sessions = Kv`) base,
     // whose operations it has.
     let mut derived_base: Option<String> = None;
+    // #4560: whether the receiver is an enum, which has the built-in `fromWireName`.
+    let mut enum_receiver = false;
     for (label, detail) in builtin_sum_variants(receiver) {
         if seen.insert(label.clone()) {
             out.push(Completion::item(
@@ -2690,6 +3073,7 @@ fn member_candidates_from(
             match item {
                 CommonsItem::Type(t) if t.name.name == receiver => match &t.body {
                     bynk_syntax::ast::TypeBody::Sum(s) => {
+                        enum_receiver = bynk_check::checker::enum_wire::is_enum(t);
                         for v in &s.variants {
                             if seen.insert(v.name.name.clone()) {
                                 out.push(
@@ -2714,6 +3098,12 @@ fn member_candidates_from(
                                 refinement.as_ref(),
                                 false,
                             ) =>
+                            {
+                                format!("of(value) -> {receiver}")
+                            }
+                            // #4111: a `Secret`'s `of` cannot fail.
+                            bynk_syntax::ast::TypeBody::Opaque { .. }
+                                if bynk_check::context_checks::is_secret_decl(t) =>
                             {
                                 format!("of(value) -> {receiver}")
                             }
@@ -2767,16 +3157,43 @@ fn member_candidates_from(
                 CommonsItem::Actor(a) if a.name.name == receiver && is_signed_cookie_actor(a) => {
                     for (label, sig) in signed_cookie_members(a) {
                         if seen.insert(label.to_string()) {
-                            out.push(Completion::item(
+                            let item = Completion::item(
                                 label,
                                 CompletionKind::Member,
                                 Some(format!("{sig} — session cookie of `{receiver}`")),
+                            );
+                            // #3825: a handler that issues is refused when cross-site, like a guarded one.
+                            out.push(if label == "issue" {
+                                item.with_doc(Some(
+                                    "CSRF-checked: a non-`GET` route that issues a session is refused when the request is cross-site (fetch metadata, then `Origin` against the service's `cors` origins), before its body runs.",
+                                ))
+                            } else {
+                                item
+                            });
+                        }
+                    }
+                }
+                // #3939: an `ApiKey` actor mints its keys.
+                CommonsItem::Actor(a)
+                    if a.name.name == receiver
+                        && crate::api_key_completion::is_api_key_actor(a) =>
+                {
+                    for (label, sig) in crate::api_key_completion::members(a) {
+                        if seen.insert(label.to_string()) {
+                            out.push(Completion::item(
+                                label,
+                                CompletionKind::Member,
+                                Some(format!("{sig} — API keys of `{receiver}`")),
                             ));
                         }
                     }
                 }
                 CommonsItem::Capability(c) if c.name.name == receiver => {
                     for op in &c.ops {
+                        // #3752 (D20): `Upstream.exchange` is offered only in a suite.
+                        if crate::upstream_seam::hidden(c, &op.name.name, doc_text) {
+                            continue;
+                        }
                         if seen.insert(op.name.name.clone()) {
                             // Typed signature (params + return), the same
                             // `type_ref_str` rendering hover/signature help use —
@@ -2796,14 +3213,46 @@ fn member_candidates_from(
             }
         }
     });
+    // #4560: an enum's built-in inverse of `wireName`, after the type's own statics so a
+    // `fromWireName` it declares keeps its own signature.
+    if enum_receiver && seen.insert(bynk_check::checker::enum_wire::FROM_WIRE_NAME.to_string()) {
+        out.push(Completion::item(
+            bynk_check::checker::enum_wire::FROM_WIRE_NAME,
+            CompletionKind::Member,
+            Some(format!("fromWireName(text: String) -> Option[{receiver}]")),
+        ));
+    }
     // #2865: a derived `D1`'s typed reads, which the compiler lowers.
     // Hyperdrive H3 (#3320): and a derived `Postgres`'s.
     if let Some(base) = derived_base
         .as_deref()
         .filter(|b| crate::signature_help::TYPED_READ_BASES.contains(b))
     {
-        for member in ["select", "firstAs"] {
+        for member in [
+            "select",
+            "firstAs",
+            "writeValue",
+            "queryValue",
+            "getByIdsValue",
+        ] {
             if let Some(sig) = crate::signature_help::typed_read(base, member)
+                && seen.insert(member.to_string())
+            {
+                out.push(Completion::item(
+                    member.to_string(),
+                    CompletionKind::Member,
+                    Some(format!("{sig} — operation of `{receiver}`")),
+                ));
+            }
+        }
+    }
+    // #4099: `Ai.generateValue[T]` and `AnalyticsSql.select[T]`, which the compiler lowers, are
+    // members of the bare capabilities once the capability's own operations are in scope.
+    if matches!(receiver, "Ai" | "AnalyticsSql")
+        && crate::analytics_tooling::consumes_cloudflare(doc_text, receiver)
+    {
+        for member in ["generateValue", "select"] {
+            if let Some(sig) = crate::signature_help::typed_read(receiver, member)
                 && seen.insert(member.to_string())
             {
                 out.push(Completion::item(
@@ -2895,6 +3344,10 @@ pub const SNIPPETS: &[(&str, &str)] = &[
     (
         "agent",
         "agent ${1:Name} {\n\tkey ${2:id}: ${3:String}\n\n\tstore ${4:status}: Cell[${5:Int}] = ${6:0}\n\n\tinvariant ${7:non_negative}: ${8:status >= 0}\n\n\ttransition ${9:monotonic}: ${10:new.status >= old.status}\n\n\ton call ${11:op}(${12}) -> Effect[Result[${13:()}, String]] {\n\t\tOk(${14:()})\n\t}\n}",
+    ),
+    (
+        "agent jurisdiction",
+        "@jurisdiction(\"${1:eu}\")\nagent ${2:Name} {\n\tkey ${3:id}: ${4:String}\n\n\tstore ${5:status}: Cell[${6:Int}] = ${7:0}\n\n\ton call ${8:op}(${9}) -> Effect[${10:()}] {\n\t\t$0\n\t}\n}",
     ),
     (
         "agent busyAfter",
@@ -3352,7 +3805,7 @@ fn keyword_and_snippet_candidates() -> Vec<Completion> {
 
 /// Lex + recovery-parse one source, yielding its primary [`SourceUnit`]
 /// (`None` when nothing parses — an empty or header-broken file).
-fn parse_source_unit(src: &str) -> Option<SourceUnit> {
+pub(crate) fn parse_source_unit(src: &str) -> Option<SourceUnit> {
     let tokens = lexer::tokenize(src).ok()?;
     parser::parse_unit_with_recovery(&tokens, src).0
 }
@@ -3595,6 +4048,46 @@ fn consumable_units(doc_text: &str, split: &SplitFiles<'_>) -> Vec<Completion> {
 /// Finding #62: a first-wins guard, for the same buffer-vs-stale-disk-copy
 /// reason as [`record_field_names`] — the `BTreeSet` still dedups a single
 /// matching unit's own (possibly repeated) export clauses.
+/// #4044: whether the document is a `commons`, which may list types, not
+/// capabilities, in a braced `consumes`.
+fn current_unit_is_commons(doc_text: &str) -> bool {
+    let Ok(tokens) = lexer::tokenize(doc_text) else {
+        return false;
+    };
+    matches!(
+        parser::parse_unit_with_recovery(&tokens, doc_text).0,
+        Some(SourceUnit::Commons(_))
+    )
+}
+
+/// #4044: the types the adapter `unit` exports (`opaque` or `transparent`), what
+/// a commons may list in `consumes unit { … }`.
+fn exported_types_of_unit(unit: &str, doc_text: &str, split: &SplitFiles<'_>) -> Vec<String> {
+    let mut out: BTreeSet<String> = BTreeSet::new();
+    let mut collect = |exports: &[bynk_syntax::ast::ExportsDecl]| {
+        for clause in exports {
+            if matches!(clause.kind, ExportKind::Type(_)) {
+                out.extend(clause.names.iter().map(|e| e.name.name.clone()));
+            }
+        }
+    };
+    if let Some((_, SourceUnit::Adapter(a))) = split.deps.iter().find(|(label, _)| label == unit) {
+        collect(&a.exports);
+        return out.into_iter().collect();
+    }
+    let mut found = false;
+    for_each_unit(doc_text, split.own(), |u| {
+        if let SourceUnit::Adapter(a) = u
+            && !found
+            && a.name.joined() == unit
+        {
+            found = true;
+            collect(&a.exports);
+        }
+    });
+    out.into_iter().collect()
+}
+
 fn capabilities_of_unit(unit: &str, doc_text: &str, split: &SplitFiles<'_>) -> Vec<String> {
     // #2223: `<alias>.<unit>` names a dependency's adapter, declared there
     // under its own name.
@@ -3722,6 +4215,41 @@ pub fn value_receiver_rewrite(text: &str, offset: usize) -> Option<(String, usiz
     Some((rewritten, dot.saturating_sub(1)))
 }
 
+/// #4312: like [`value_receiver_rewrite`], for a store field reached through
+/// `old.` or `new.` in a transition predicate (`old.lines.`): the buffer with
+/// the trailing `.partial` dropped, and the offset of the field's last
+/// character. `None` for any other dotted receiver.
+pub fn predicate_field_rewrite(text: &str, offset: usize) -> Option<(String, usize)> {
+    let prefix = text.get(..offset)?;
+    let head = prefix
+        .trim_end_matches(|c: char| c.is_alphanumeric() || c == '_')
+        .strip_suffix('.')?;
+    let (_, field_start) = ident_ending_at(head, head.len())?;
+    let before = head[..field_start].strip_suffix('.')?;
+    let (state, state_start) = ident_ending_at(before, before.len())?;
+    if !matches!(state, "old" | "new") || before[..state_start].ends_with('.') {
+        return None;
+    }
+    let dot = head.len();
+    let rewritten = format!("{}{}", &text[..dot], &text[offset..]);
+    Some((rewritten, dot.saturating_sub(1)))
+}
+
+/// #4312: the members of a store field read in an invariant or transition
+/// predicate — `size` for a `Map` or `Set`, nothing for a `Log` —
+/// when the receiver is a store field there; `None` for any other receiver, so
+/// the caller falls back to the general path. A predicate allows no other
+/// member of a collection, so the receiver's kernel vocabulary must not leak in.
+pub fn predicate_store_member_candidates(
+    rewritten: &str,
+    recv_offset: usize,
+    locals: &[LocalBinding],
+) -> Option<Vec<Completion>> {
+    crate::symbols::store_field_kind_at(rewritten, recv_offset + 1, locals)?;
+    crate::symbols::store_field_in_predicate_at(rewritten, recv_offset + 1)
+        .then(|| store_field_member_candidates(rewritten, recv_offset, locals))
+}
+
 /// The identifier run ending at byte `end` in `text` — `(name, start)` — the
 /// trim-back-to-a-non-identifier-boundary scan shared by every receiver/
 /// identifier extraction in the LSP: [`value_receiver_rewrite`] above,
@@ -3752,17 +4280,13 @@ pub fn value_member_candidates(
 ) -> Vec<Completion> {
     let mut out: Vec<Completion> = kernel_methods::methods_for(ty, tys)
         .iter()
-        .map(|km| {
-            Completion::item(
-                km.name,
-                CompletionKind::Member,
-                Some(km.signature.to_string()),
-            )
-        })
+        .map(|km| Completion::item(km.name, CompletionKind::Member, Some(km.detail())))
         .collect();
     // #3955: `compare` on every orderable receiver. A named type is orderable
     // when its declaration says `derives Ord`.
     let mut ord_names: BTreeSet<String> = BTreeSet::new();
+    // #4560: and `wireName` on every enum (a sum whose variants carry no payload).
+    let mut enum_names: BTreeSet<String> = BTreeSet::new();
     for_each_unit(doc_text, files, |unit| {
         let items = match unit {
             SourceUnit::Commons(c) => &c.items,
@@ -3776,16 +4300,26 @@ pub fn value_member_candidates(
             {
                 ord_names.insert(t.name.name.clone());
             }
+            if let CommonsItem::Type(t) = item
+                && bynk_check::checker::enum_wire::is_enum(t)
+            {
+                enum_names.insert(t.name.name.clone());
+            }
         }
     });
+    if kernel_methods::is_enum_receiver(ty, tys, &|n| enum_names.contains(n)) {
+        out.extend(
+            kernel_methods::ENUM_RECEIVER_TABLE
+                .iter()
+                .map(|km| Completion::item(km.name, CompletionKind::Member, Some(km.detail()))),
+        );
+    }
     if kernel_methods::is_ord_receiver(ty, tys, &|n| ord_names.contains(n)) {
-        out.extend(kernel_methods::ORD_RECEIVER_TABLE.iter().map(|km| {
-            Completion::item(
-                km.name,
-                CompletionKind::Member,
-                Some(km.signature.to_string()),
-            )
-        }));
+        out.extend(
+            kernel_methods::ORD_RECEIVER_TABLE
+                .iter()
+                .map(|km| Completion::item(km.name, CompletionKind::Member, Some(km.detail()))),
+        );
     }
     // An asset's one field (#1883).
     if matches!(&*tys.get(ty), Ty::Asset) {
@@ -3963,6 +4497,20 @@ mod tests {
         let got = complete("  on schedule(", doc, None);
         let labels: Vec<&str> = got.iter().map(|c| c.label.as_str()).collect();
         assert_eq!(labels, ["Nightly"], "{labels:?}");
+    }
+
+    /// #3889: inside `from email(` the constants declared exactly `String` are offered, and
+    /// no other (an address has no refined type).
+    #[test]
+    fn email_argument_offers_string_constants() {
+        assert!(in_email_address_argument("service s from email("));
+        assert!(in_email_address_argument("service s from email(Supp"));
+        assert!(!in_email_address_argument("service s from email(\"a@b"));
+        assert!(!in_email_address_argument("service s from http"));
+        let doc = "context app.support\n\ntype Short = String where MaxLength(9)\n\nconst Support: String = \"support@shop.example\"\nconst Limit: Int = 3\nconst Tight: Short = \"a@b.c\"\n\nfn helper() -> Int { 1 }\n";
+        let got = complete("service s from email(", doc, None);
+        let labels: Vec<&str> = got.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(labels, ["Support"], "{labels:?}");
     }
 
     /// #3951: inside a refinement predicate's argument list the constants of the
@@ -4152,6 +4700,20 @@ mod tests {
         assert!(got.contains(&"Clock".to_string()), "{got:?}");
         assert!(got.contains(&"Random".to_string()), "{got:?}");
         assert!(got.contains(&"Logger".to_string()), "{got:?}");
+    }
+
+    /// #4044: in a commons the braces list types, so the exported types are
+    /// offered and the capabilities are not.
+    #[test]
+    fn a_commons_consumes_brace_suggests_exported_types_not_capabilities() {
+        let got = labels(
+            "consumes bynk { ",
+            "commons a.b
+",
+        );
+        assert!(got.contains(&"TimedOut".to_string()), "{got:?}");
+        assert!(got.contains(&"Uuid".to_string()), "{got:?}");
+        assert!(!got.contains(&"Clock".to_string()), "{got:?}");
     }
 
     /// #2868: a context function's `given` completes capability names, as a
@@ -4486,6 +5048,79 @@ mod tests {
         );
     }
 
+    /// #4045: a braced `uses` list completes the commons' public names, kinded, and
+    /// leaves out what it marks `private`, methods, and the name after `as`.
+    #[test]
+    fn uses_brace_suggests_the_commons_public_names() {
+        let doc = "commons lib.money {\n  type Money = Int where NonNegative\n  private type Cents = Int\n  fn format(m: Money) -> String { \"m\" }\n  fn Money.double(self) -> Money { self }\n  const Limit: Int = 1\n}\n";
+        let files = HashMap::from([(synthetic_path("money"), doc.to_string())]);
+        let got = complete("uses lib.money { ", "commons app.z\n", Some(&files));
+        assert!(
+            find(&got, "Money", CompletionKind::Type).is_some(),
+            "{:?}",
+            got.iter().map(|c| &c.label).collect::<Vec<_>>()
+        );
+        assert!(
+            find(&got, "format", CompletionKind::Function).is_some(),
+            "{:?}",
+            got.iter().map(|c| &c.label).collect::<Vec<_>>()
+        );
+        assert!(
+            find(&got, "Limit", CompletionKind::Constant).is_some(),
+            "{:?}",
+            got.iter().map(|c| &c.label).collect::<Vec<_>>()
+        );
+        let labels: Vec<&str> = got.iter().map(|c| c.label.as_str()).collect();
+        assert!(
+            !labels.contains(&"Cents") && !labels.contains(&"double"),
+            "{labels:?}"
+        );
+        // After a comma it still completes; after `as` the name is the user's own.
+        assert!(!complete("uses lib.money { Money, ", "commons app.z\n", Some(&files)).is_empty());
+        assert!(
+            complete(
+                "uses lib.money { Money as ",
+                "commons app.z\n",
+                Some(&files)
+            )
+            .is_empty()
+        );
+        // The whole-commons form still completes commons names, not these.
+        assert!(!is_uses_target("uses lib.money { "));
+    }
+
+    /// #4045: a commons split over two files offers the names of both, and a name
+    /// already in the list is not offered again.
+    #[test]
+    fn uses_brace_offers_every_file_of_a_split_commons_and_skips_listed_names() {
+        let files = HashMap::from([
+            (
+                synthetic_path("money_a"),
+                "commons lib.money\n\nfn format(m: Int) -> String { \"m\" }\n".to_string(),
+            ),
+            (
+                synthetic_path("money_b"),
+                "commons lib.money\n\nconst Limit: Int = 1\n".to_string(),
+            ),
+        ]);
+        let got = complete("uses lib.money { ", "commons app.z\n", Some(&files));
+        let names: Vec<&str> = got.iter().map(|c| c.label.as_str()).collect();
+        assert!(
+            names.contains(&"format") && names.contains(&"Limit"),
+            "{names:?}"
+        );
+        let got = complete(
+            "uses lib.money { format as f, ",
+            "commons app.z\n",
+            Some(&files),
+        );
+        let names: Vec<&str> = got.iter().map(|c| c.label.as_str()).collect();
+        assert!(
+            names.contains(&"Limit") && !names.contains(&"format"),
+            "{names:?}"
+        );
+    }
+
     #[test]
     fn consumes_with_as_is_not_a_target_completion() {
         // `consumes X as ` is aliasing, not target-name completion.
@@ -4702,6 +5337,38 @@ mod tests {
     }
 
     #[test]
+    fn a_bearer_actor_completes_its_claim_keys() {
+        // #3821
+        let keys = complete(
+            "actor User { auth = Bearer(secret = \"K\", ",
+            "context a.b\n",
+            None,
+        );
+        for key in ["issuer", "audience", "trustFrom"] {
+            assert!(find(&keys, key, CompletionKind::Field).is_some(), "{key}");
+        }
+        assert!(
+            find(&keys, "secret", CompletionKind::Field).is_none(),
+            "already written"
+        );
+        let after_issuer = complete(
+            "actor User { auth = Bearer(secret = \"K\", issuer = \"web\", ",
+            "context a.b\n",
+            None,
+        );
+        assert!(find(&after_issuer, "issuer", CompletionKind::Field).is_none());
+        assert!(find(&after_issuer, "audience", CompletionKind::Field).is_some());
+        assert!(
+            complete(
+                "actor User { auth = Bearer(issuer = ",
+                "context a.b\n",
+                None
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
     fn a_signed_cookie_actor_offers_issue_and_expire() {
         let doc = "context a.b\n\ntype UserId = String where NonEmpty\n\nactor User { auth = SignedCookie(secret = \"K\", ttl = 1.hour), identity = UserId }\n";
         let items = complete("    User.", doc, None);
@@ -4785,6 +5452,71 @@ mod tests {
                 .is_some_and(|d| d.contains("PgReadError")),
             "{:?}",
             select.detail
+        );
+    }
+
+    /// #4100: `Ai.` offers `generateStream` beside the other operations, with its signature.
+    #[test]
+    fn the_ai_name_offers_generate_stream() {
+        let doc = "context a.b\n\nconsumes bynk.cloudflare { Ai }\n";
+        let items = complete("    Ai.", doc, None);
+        let gs = find(&items, "generateStream", CompletionKind::Member).expect("`generateStream`");
+        assert!(
+            gs.detail
+                .as_deref()
+                .is_some_and(|d| d.contains("GenerateRequest") && d.contains("Stream[String]")),
+            "{:?}",
+            gs.detail
+        );
+    }
+
+    /// #4099: `Ai.` offers `generateValue` beside the declared operations, with its signature, and
+    /// never the private `generateJson` it is lowered over.
+    #[test]
+    fn the_ai_name_offers_generate_value() {
+        let doc = "context a.b\n\nconsumes bynk.cloudflare { Ai }\n";
+        let items = complete("    Ai.", doc, None);
+        let gv = find(&items, "generateValue", CompletionKind::Member).expect("`generateValue`");
+        assert!(
+            gv.detail
+                .as_deref()
+                .is_some_and(|d| d.contains("Result[T, AiError]")),
+            "{:?}",
+            gv.detail
+        );
+        assert!(find(&items, "generate", CompletionKind::Member).is_some());
+        assert!(find(&items, "generateJson", CompletionKind::Member).is_none());
+        // A project's own capability of the same name is not the first-party one.
+        let own = "context a.b\n\ncapability Ai {\n  fn ask(q: String) -> Effect[String]\n}\n";
+        let items = complete("    Ai.", own, None);
+        assert!(find(&items, "generateValue", CompletionKind::Member).is_none());
+        assert!(find(&items, "ask", CompletionKind::Member).is_some());
+    }
+
+    /// #4101: a derived `Vectorize` offers the typed reads beside the text operations.
+    #[test]
+    fn a_derived_vectorize_offers_the_typed_reads() {
+        let doc = "context a.b\n\nconsumes bynk.cloudflare { Vectorize }\n\ncapability Docs = Vectorize @dimensions(32) @metric(\"cosine\")\n";
+        let items = complete("    Docs.", doc, None);
+        for op in [
+            "queryValue",
+            "getByIdsValue",
+            "query",
+            "getByIds",
+            "upsertValue",
+        ] {
+            assert!(
+                find(&items, op, CompletionKind::Member).is_some(),
+                "`{op}` offered"
+            );
+        }
+        let q = find(&items, "queryValue", CompletionKind::Member).expect("`queryValue`");
+        assert!(
+            q.detail
+                .as_deref()
+                .is_some_and(|d| d.contains("VectorMatchOf[M]")),
+            "{:?}",
+            q.detail
         );
     }
 
@@ -5079,6 +5811,82 @@ fn Box.size(self) -> Int { 1 }
     }
 
     #[test]
+    fn wire_name_is_offered_on_an_enum_only() {
+        // #4560: `wireName` on a value of an enum (a sum with no payload variant), not on a sum
+        // with a payload or a record.
+        use bynk_check::checker::NamedKind;
+        let named = |name: &str, kind| {
+            TYS.intern(Ty::Named {
+                name: name.to_string(),
+                kind,
+                args: Vec::new(),
+            })
+        };
+        let doc = "commons m {\n  type Status = enum { Open, Shipped }\n  type Shape = | Dot | Circle(r: Int)\n  type Order = { id: Int }\n}\n";
+        let status = named("Status", NamedKind::Sum);
+        let items = value_member_candidates(status, &TYS, doc, None);
+        let wire = find(&items, "wireName", CompletionKind::Member).expect("wireName on an enum");
+        assert_eq!(wire.detail.as_deref(), Some("wireName() -> String"));
+        let shape = named("Shape", NamedKind::Sum);
+        assert!(
+            find(
+                &value_member_candidates(shape, &TYS, doc, None),
+                "wireName",
+                CompletionKind::Member
+            )
+            .is_none()
+        );
+        let order = named("Order", NamedKind::Record);
+        assert!(
+            find(
+                &value_member_candidates(order, &TYS, doc, None),
+                "wireName",
+                CompletionKind::Member
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn from_wire_name_is_offered_on_an_enum_type_only() {
+        // #4560: `Status.` offers the variants and the built-in `fromWireName`; a payload sum and a
+        // record do not get it, and a `fromWireName` the type declares keeps its own signature.
+        let doc = "commons a.b\n\ntype Status = enum { Open, Shipped }\n\ntype Shape = | Dot | Circle(r: Int)\n\ntype Order = { id: Int }\n";
+        let items = complete("  Status.", doc, None);
+        let from =
+            find(&items, "fromWireName", CompletionKind::Member).expect("fromWireName on an enum");
+        assert_eq!(
+            from.detail.as_deref(),
+            Some("fromWireName(text: String) -> Option[Status]")
+        );
+        assert!(find(&items, "Open", CompletionKind::Variant).is_some());
+        assert!(
+            find(
+                &complete("  Shape.", doc, None),
+                "fromWireName",
+                CompletionKind::Member
+            )
+            .is_none()
+        );
+        assert!(
+            find(
+                &complete("  Order.", doc, None),
+                "fromWireName",
+                CompletionKind::Member
+            )
+            .is_none()
+        );
+        let own = "commons a.b\n\ntype Status = enum { Open, Shipped }\n\nfn Status.fromWireName(s: String) -> Option[Status] { None }\n";
+        let items = complete("  Status.", own, None);
+        let from =
+            find(&items, "fromWireName", CompletionKind::Member).expect("the declared static");
+        assert_eq!(
+            from.detail.as_deref(),
+            Some("fromWireName(s: String) -> Option[Status]")
+        );
+    }
+
+    #[test]
     fn value_member_candidates_lists_record_fields() {
         use bynk_check::checker::NamedKind;
         let order = TYS.intern(Ty::Named {
@@ -5156,6 +5964,48 @@ fn Box.size(self) -> Int { 1 }
         assert!(labels(&notes, "quiet: notes.").is_empty());
         let handler = format!("{head}  on call g() -> Effect[()] {{\n    lines.\n  }}\n}}\n");
         assert!(labels(&handler, "    lines.").len() > 1);
+    }
+
+    #[test]
+    fn predicate_receivers_reach_a_store_field_through_old_new_and_bare() {
+        // #4312: `old.lines.`, `new.lines.` and a bare `lines.` in a predicate
+        // each offer `size` and nothing else; a `Log` offers nothing.
+        let head = "context shop\n\nagent Basket {\n  key id: String\n  store lines: Map[String, Int]\n  store notes: Log[String]\n\n";
+        let tail = "\n  on call f() -> Effect[()] {\n    Effect.pure(())\n  }\n}\n";
+        let labels = |pred: &str, marker: &str| -> Option<Vec<String>> {
+            let doc = format!("{head}  {pred}\n{tail}");
+            let at = doc.find(marker).unwrap() + marker.len();
+            let (rewritten, recv) =
+                value_receiver_rewrite(&doc, at).or_else(|| predicate_field_rewrite(&doc, at))?;
+            predicate_store_member_candidates(&rewritten, recv, &[])
+                .map(|v| v.into_iter().map(|c| c.label).collect())
+        };
+        assert_eq!(
+            labels("invariant bounded: lines.", "lines."),
+            Some(vec!["size".to_string()])
+        );
+        assert_eq!(
+            labels("transition grows: new.lines.", "new.lines."),
+            Some(vec!["size".to_string()])
+        );
+        assert_eq!(
+            labels("transition grows: old.lines.", "old.lines."),
+            Some(vec!["size".to_string()])
+        );
+        assert_eq!(
+            labels("transition quiet: old.notes.", "old.notes."),
+            Some(vec![]),
+            "a `Log` has no `size()`"
+        );
+        // Not a predicate receiver: a handler body, and a dotted receiver that
+        // is neither `old` nor `new`.
+        let doc = format!("{head}  on call g() -> Effect[()] {{\n    old.lines.\n  }}\n}}\n");
+        let at = doc.find("old.lines.").unwrap() + "old.lines.".len();
+        let (rewritten, recv) = predicate_field_rewrite(&doc, at).expect("dotted receiver");
+        assert!(predicate_store_member_candidates(&rewritten, recv, &[]).is_none());
+        let other = format!("{head}  invariant x: a.lines.\n{tail}");
+        let at = other.find("a.lines.").unwrap() + "a.lines.".len();
+        assert!(predicate_field_rewrite(&other, at).is_none());
     }
 
     #[test]
@@ -5408,6 +6258,20 @@ fn Box.size(self) -> Int { 1 }
     }
 
     #[test]
+    fn websocket_limits_offers_max_frame() {
+        // #3905: a `from websocket` service's `limits { }` and item start are the WebSocket forms.
+        let ws = "service Audio from websocket(in: Bytes, out: Bytes) {\n  limits {\n    ";
+        assert!(in_websocket_service_limits(ws, ws.len()));
+        let ws_item = "service Audio from websocket(in: Bytes, out: Bytes) {\n  ";
+        assert!(in_websocket_service_limits(ws_item, ws_item.len()));
+        let http = "service api from http {\n  limits {\n    ";
+        assert!(!in_websocket_service_limits(http, http.len()));
+        let http_item = "service api from http {\n  ";
+        assert!(!in_websocket_service_limits(http_item, http_item.len()));
+        assert_eq!(WS_LIMITS_FIELDS.len(), 1);
+    }
+
+    #[test]
     fn cors_field_position_inside_cors_block() {
         // Cursor at a fresh field-name line inside a `cors { }` block.
         let doc = "service api from http {\n  cors {\n    ";
@@ -5551,6 +6415,7 @@ fn Box.size(self) -> Int { 1 }
             "WrongAudience",
             "WrongAlgorithm",
             "NoSubject",
+            "Revoked",
         ] {
             assert!(labels.iter().any(|l| l == name), "{name}: {labels:?}");
         }
@@ -5644,6 +6509,8 @@ fn Box.size(self) -> Int { 1 }
         assert_eq!(
             bases,
             [
+                // #3752 (D13): the portable `bynk` surface's one, first.
+                "Upstream",
                 "Kv",
                 "Service",
                 "R2",
@@ -5710,6 +6577,18 @@ fn Box.size(self) -> Int { 1 }
             .collect();
         assert_eq!(offered, ["10.seconds", "60.seconds"]);
         assert!(instance_option_values("let x = period(", 15).is_empty());
+        // #3819: `@jurisdiction(` offers the two jurisdictions, on an agent and on an `R2`.
+        for doc in [
+            "context a\n@jurisdiction(",
+            "context a\ncapability Files = R2 @jurisdiction(",
+            "context a\ncapability Orders = D1 @jurisdiction(",
+        ] {
+            let offered: Vec<&str> = instance_option_values(doc, doc.len())
+                .iter()
+                .map(|(v, _)| *v)
+                .collect();
+            assert_eq!(offered, ["\"eu\"", "\"fedramp\"", "\"us\""], "{doc}");
+        }
         let doc = "service api from http {\n  @period(";
         assert!(instance_option_values(doc, doc.len()).is_empty());
     }
@@ -5783,6 +6662,28 @@ fn Box.size(self) -> Int { 1 }
     fn a_derivation_cycle_completes_nothing() {
         let doc = "context a\n\ncapability A = B\ncapability B = C\ncapability C = A\n";
         assert!(member_candidates("A", doc, None).is_empty());
+    }
+
+    /// #3752 (D20): `Upstream.exchange` is completed only in a suite file, where the
+    /// checker allows it; `forward` everywhere.
+    #[test]
+    fn upstream_exchange_is_completed_only_in_a_suite() {
+        let labels = |doc: &str| -> Vec<String> {
+            member_candidates("Pages", doc, None)
+                .into_iter()
+                .map(|c| c.label)
+                .collect()
+        };
+        let program = labels(
+            "context a\n\nconsumes bynk { Upstream }\n\ncapability Pages = Upstream @origin(\"https://upstream.example\")\n",
+        );
+        assert!(program.iter().any(|l| l == "forward"), "{program:?}");
+        assert!(!program.iter().any(|l| l == "exchange"), "{program:?}");
+        let suite = labels(concat!(
+            "context a\n\nconsumes bynk { Upstream }\n\ncapability Pages = Upstream @origin(\"https://upstream.example\")\n",
+            "\nsuite a {\n}\n"
+        ));
+        assert!(suite.iter().any(|l| l == "exchange"), "{suite:?}");
     }
 
     /// S4a (#1966): a derived capability completes its base's operations.
@@ -6089,6 +6990,26 @@ mod snapshot_completion_tests {
             .into_iter()
             .map(|c| c.label)
             .collect()
+    }
+
+    /// #3888: a refinement over `Sender` offers `Dmarc`, and a refinement over
+    /// `Caller` still offers only `IsContext`.
+    #[test]
+    fn a_sender_refinement_offers_dmarc() {
+        assert_eq!(labels("actor A = Sender where "), vec!["Dmarc".to_string()]);
+        assert_eq!(
+            labels("actor A = Caller where "),
+            vec!["IsContext".to_string()]
+        );
+    }
+
+    /// #3899: a refinement over `Producer` offers `IsContext`, as one over `Caller` does.
+    #[test]
+    fn a_producer_refinement_offers_is_context() {
+        assert_eq!(
+            labels("actor A = Producer where "),
+            vec!["IsContext".to_string()]
+        );
     }
 
     /// #2842: `matches snapshot` is offered after the value of an `expect`, while

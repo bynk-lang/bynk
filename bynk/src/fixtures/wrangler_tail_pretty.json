@@ -1,0 +1,190 @@
+{
+    "outcome": "exception",
+    "scriptName": "shop-orders",
+    "eventTimestamp": 1788000000000,
+    "event": {
+        "request": {
+            "url": "https://shop.example.com/orders/42?private=1",
+            "method": "POST",
+            "headers": {
+                "content-type": "application/json"
+            },
+            "cf": {
+                "colo": "LHR"
+            }
+        },
+        "response": {
+            "status": 500
+        }
+    },
+    "logs": [
+        {
+            "timestamp": 1788000000001,
+            "level": "log",
+            "message": [
+                "saved"
+            ]
+        },
+        {
+            "timestamp": 1788000000002,
+            "level": "error",
+            "message": [
+                "failed",
+                {
+                    "id": 42
+                }
+            ]
+        }
+    ],
+    "exceptions": [
+        {
+            "timestamp": 1788000000003,
+            "name": "Error",
+            "message": "boom",
+            "stack": "Error: boom\n    at http_POST (handlers.ts:2:1)\n    at index.js:9:9"
+        }
+    ],
+    "diagnosticsChannelEvents": []
+}
+{
+    "outcome": "exceededCpu",
+    "scriptName": "shop-orders",
+    "eventTimestamp": 1788000001000,
+    "event": {
+        "request": {
+            "url": "https://shop.example.com/orders/7",
+            "method": "GET",
+            "headers": {
+                "content-type": "application/json"
+            },
+            "cf": {
+                "colo": "LHR"
+            }
+        }
+    },
+    "logs": [
+        {
+            "timestamp": 1788000001001,
+            "level": "warn",
+            "message": [
+                "slow"
+            ]
+        }
+    ],
+    "exceptions": [],
+    "diagnosticsChannelEvents": []
+}
+{
+    "outcome": "ok",
+    "scriptName": "shop-orders",
+    "eventTimestamp": 1788000002000,
+    "event": {
+        "request": {
+            "url": "https://shop.example.com/admin/secret/abc123",
+            "method": "GET",
+            "headers": {
+                "content-type": "application/json"
+            },
+            "cf": {
+                "colo": "LHR"
+            }
+        },
+        "response": {
+            "status": 404
+        }
+    },
+    "logs": [
+        {
+            "timestamp": 1788000002001,
+            "level": "log",
+            "message": [
+                "__bynk_trace:{\"context\":\"shop.billing\",\"id\":\"r1\"}"
+            ]
+        }
+    ],
+    "exceptions": [],
+    "diagnosticsChannelEvents": []
+}
+{
+    "outcome": "ok",
+    "scriptName": "shop-orders",
+    "eventTimestamp": 1788000003000,
+    "event": {
+        "queue": "shop-intake",
+        "batchSize": 3
+    },
+    "logs": [
+        {
+            "timestamp": 1788000003001,
+            "level": "info",
+            "message": [
+                "drained"
+            ]
+        }
+    ],
+    "exceptions": [],
+    "diagnosticsChannelEvents": []
+}
+{
+    "outcome": "unknown",
+    "eventTimestamp": 1788000004000,
+    "event": {
+        "type": "overload",
+        "message": "Tail is overloaded"
+    },
+    "logs": [],
+    "exceptions": [],
+    "diagnosticsChannelEvents": []
+}
+{
+    "outcome": "exception",
+    "scriptName": "shop-orders",
+    "eventTimestamp": 1788000005000,
+    "event": {
+        "request": {
+            "url": "https://shop.example.com/orders/42?private=1",
+            "method": "POST",
+            "headers": {}
+        },
+        "response": {
+            "status": 500
+        }
+    },
+    "logs": [
+        {
+            "timestamp": 1788000005001,
+            "level": "log",
+            "message": [
+                "__bynk_trace:{\"context\":\"shop.orders\",\"id\":\"5d5e\",\"parent\":null,\"route\":\"POST /orders/42\",\"status\":500,\"duration_ms\":12.5,\"steps\":[{\"kind\":\"call\",\"target\":\"shop.payment.authorise\",\"span\":{\"file\":\"src/shop/orders.bynk\",\"line\":23,\"col\":14},\"start_ms\":1,\"ms\":3.1,\"outcome\":\"fault\",\"request\":\"9a41\"}],\"truncated\":false,\"fault\":\"Error: boom\\n    at http_POST (handlers.ts:2:1)\"}"
+            ]
+        }
+    ],
+    "exceptions": [],
+    "diagnosticsChannelEvents": []
+}
+{
+    "outcome": "ok",
+    "scriptName": "shop-payment",
+    "eventTimestamp": 1788000006000,
+    "event": {
+        "request": {
+            "url": "https://shop-payment.example.com/_bynk/call/payment",
+            "method": "POST",
+            "headers": {}
+        },
+        "response": {
+            "status": 200
+        }
+    },
+    "logs": [
+        {
+            "timestamp": 1788000006001,
+            "level": "log",
+            "message": [
+                "__bynk_trace:{\"context\":\"shop.payment\",\"id\":\"9a41\",\"parent\":\"5d5e\",\"route\":\"POST /_bynk/call/payment\",\"status\":200,\"duration_ms\":3.0,\"steps\":[],\"truncated\":false,\"fault\":null}"
+            ]
+        }
+    ],
+    "exceptions": [],
+    "diagnosticsChannelEvents": []
+}

@@ -90,6 +90,78 @@ impl<'a> Parser<'a> {
         Ok(out)
     }
 
+    /// #3975: zero or more `@name(args)` annotations at the current position.
+    pub(crate) fn parse_leading_annotations(&mut self) -> Result<Vec<Annotation>, CompileError> {
+        let mut annotations = Vec::new();
+        while self.peek_kind() == Some(TokenKind::At) {
+            annotations.push(self.parse_annotation()?);
+        }
+        Ok(annotations)
+    }
+
+    /// #3975: whether the item at the cursor is a `type`: the keyword itself, or annotations (and
+    /// then an optional `private`) before it. Reads ahead over each `@name(args)` by its brackets.
+    pub(crate) fn leads_type_item(&self) -> bool {
+        let kind = |i: usize| self.nth(i).map(|t| t.kind);
+        let mut i = 0;
+        loop {
+            match kind(i) {
+                Some(TokenKind::Type) => return true,
+                Some(TokenKind::At) => {
+                    i += 2;
+                    if kind(i) == Some(TokenKind::LParen) {
+                        let mut depth = 0;
+                        loop {
+                            match kind(i) {
+                                Some(TokenKind::LParen) => depth += 1,
+                                Some(TokenKind::RParen) => {
+                                    depth -= 1;
+                                    if depth == 0 {
+                                        i += 1;
+                                        break;
+                                    }
+                                }
+                                None => return false,
+                                _ => {}
+                            }
+                            i += 1;
+                        }
+                    }
+                }
+                Some(TokenKind::Ident)
+                    if i > 0 && self.nth(i).is_some_and(|t| self.slice(t.span) == "private") =>
+                {
+                    i += 1;
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    /// #3975: a type declaration at item position, after its annotations when it has them
+    /// (`@discriminator("type") private type E = …`). `allow_private` is whether the unit may
+    /// declare a `private` type, as for the modifier before the annotations.
+    pub(crate) fn parse_type_decl_at_item(
+        &mut self,
+        allow_private: bool,
+    ) -> Result<TypeDecl, CompileError> {
+        if self.peek_kind() != Some(TokenKind::At) {
+            return self.parse_type_decl();
+        }
+        let annotations = self.parse_leading_annotations()?;
+        let private = self.take_private_modifier(allow_private)?;
+        let mut decl = self.parse_type_decl()?;
+        if let Some(first) = annotations.first() {
+            decl.span = first.span.merge(decl.span);
+        }
+        decl.annotations = annotations;
+        if let Some(sp) = private {
+            decl.private = Some(sp);
+            decl.span = sp.merge(decl.span);
+        }
+        Ok(decl)
+    }
+
     pub(crate) fn parse_type_decl(&mut self) -> Result<TypeDecl, CompileError> {
         let kw = self.expect(TokenKind::Type, "to start a type declaration")?;
         let name = self.expect_ident("after `type`")?;
@@ -185,6 +257,7 @@ impl<'a> Parser<'a> {
             derives,
             derives_kw,
             documentation: None,
+            annotations: Vec::new(),
             span: kw.span.merge(end_span),
             trivia: Trivia::default(),
             private: None,
@@ -258,10 +331,7 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn parse_record_field(&mut self) -> Result<RecordField, CompileError> {
         // #3343: annotations before the field name.
-        let mut annotations = Vec::new();
-        while self.peek_kind() == Some(TokenKind::At) {
-            annotations.push(self.parse_annotation()?);
-        }
+        let annotations = self.parse_leading_annotations()?;
         let name = self.expect_label("as a record field name")?;
         self.expect(TokenKind::Colon, "after the field name")?;
         let type_ref = self.parse_type_ref("as the field type")?;
@@ -271,6 +341,12 @@ impl<'a> Parser<'a> {
             let mut r = self.parse_refinement()?;
             end_span = self.parse_refinement_annotations(&mut r)?;
             refinement = Some(r);
+        }
+        // #3793: `name: T replaces old`, between the type (and its refinement) and the
+        // initialiser.
+        let replaces = self.parse_field_replaces(true)?;
+        if let Some(r) = &replaces {
+            end_span = r.span;
         }
         // v0.11: an optional `= <expr>` initial-value, used by agent state
         // fields. Parsed for every record field; the checker restricts where it
@@ -287,6 +363,7 @@ impl<'a> Parser<'a> {
             name: name.clone(),
             type_ref,
             refinement,
+            replaces,
             init,
             span: start.merge(end_span),
             // The caller takes a field's doc, as it does its comments.
@@ -353,6 +430,8 @@ impl<'a> Parser<'a> {
             let (lead, documentation) = self.collect_member_lead(TokenKind::RBrace);
             leading.extend(lead);
             let bar = self.expect(TokenKind::Pipe, "to start a sum variant")?;
+            // #3975: annotations between the `|` and the variant name.
+            let annotations = self.parse_leading_annotations()?;
             let name = self.expect_variant_name("after `|` in a sum variant")?;
             let mut payload = Vec::new();
             let mut end_span = name.span;
@@ -384,6 +463,7 @@ impl<'a> Parser<'a> {
                 None
             };
             variants.push(Variant {
+                annotations,
                 name,
                 payload,
                 span: v_span,
@@ -490,10 +570,14 @@ impl<'a> Parser<'a> {
                 eq_line = leading;
                 break;
             }
+            let annotations = self.parse_leading_annotations()?;
             let name = self.expect_variant_name("as an enum tag name")?;
-            let span = name.span;
+            let span = annotations
+                .first()
+                .map_or(name.span, |a| a.span.merge(name.span));
             let comma = self.eat(TokenKind::Comma);
             variants.push(Variant {
+                annotations,
                 name,
                 payload: Vec::new(),
                 span,
@@ -525,6 +609,8 @@ impl<'a> Parser<'a> {
     /// with the lead, and `bynk fmt`'s comment-loss guard refuses rather than
     /// lose it.
     fn parse_variant_field(&mut self) -> Result<VariantField, CompileError> {
+        // #3975: annotations before the payload field name.
+        let annotations = self.parse_leading_annotations()?;
         let name = self.expect_label("as a variant payload field name")?;
         self.expect(TokenKind::Colon, "after the variant payload field name")?;
         let type_ref = self.parse_type_ref("as the variant payload field type")?;
@@ -545,8 +631,12 @@ impl<'a> Parser<'a> {
                  field, or hold the optional values in a record with defaults",
             ));
         }
-        let span = name.span.merge(type_ref.span());
+        let span = annotations
+            .first()
+            .map_or(name.span, |a| a.span)
+            .merge(type_ref.span());
         Ok(VariantField {
+            annotations,
             name,
             type_ref,
             span,
@@ -1016,6 +1106,36 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// `HttpResult[T]` or `HttpResult[T, E]` (v0.9; #4394): the optional second argument is the element a
+    /// `Streaming` body carries. `head` is the span of the `HttpResult` word, already consumed.
+    fn parse_http_result_type(&mut self, head: Span) -> Result<TypeRef, CompileError> {
+        if self.peek_kind() != Some(TokenKind::LBracket) {
+            return Err(CompileError::new(
+                "bynk.parse.expected_token",
+                head,
+                "the built-in `HttpResult` type requires one type argument: `HttpResult[T]`",
+            ));
+        }
+        self.bump();
+        let arg = self.parse_type_ref("as the `HttpResult` type argument")?;
+        let element = if self.eat(TokenKind::Comma).is_some() {
+            Some(Box::new(self.parse_type_ref(
+                "as the `HttpResult` streaming element type",
+            )?))
+        } else {
+            None
+        };
+        let close = self.expect(
+            TokenKind::RBracket,
+            "to close the `HttpResult` type arguments",
+        )?;
+        Ok(TypeRef::HttpResult(
+            Box::new(arg),
+            element,
+            head.merge(close.span),
+        ))
+    }
+
     /// v0.20a: a type reference — an atom, a parenthesised group, or a
     /// function type. `->` is **right-associative** (`A -> B -> C` is
     /// `A -> (B -> C)`). A parenthesised list is a function-type parameter
@@ -1211,8 +1331,7 @@ impl<'a> Parser<'a> {
                     Ok(TypeRef::Effect(Box::new(arg), t.span.merge(close.span)))
                 }
                 TokenKind::Ident => {
-                    self.bump();
-                    let name = self.slice(t.span).to_string();
+                    let (name, t) = self.bump_type_name(t);
                     // Built-in type-name dispatch. Each arm below uses the exact
                     // `name == "<Name>"` idiom: the drift guard
                     // `builtin_type_names_match_parser_dispatch`
@@ -1224,20 +1343,7 @@ impl<'a> Parser<'a> {
                     //
                     // v0.9: `HttpResult` is a predeclared built-in generic.
                     if name == "HttpResult" {
-                        if self.peek_kind() != Some(TokenKind::LBracket) {
-                            return Err(CompileError::new(
-                                "bynk.parse.expected_token",
-                                t.span,
-                                "the built-in `HttpResult` type requires one type argument: `HttpResult[T]`",
-                            ));
-                        }
-                        self.bump();
-                        let arg = self.parse_type_ref("as the `HttpResult` type argument")?;
-                        let close = self.expect(
-                            TokenKind::RBracket,
-                            "to close the `HttpResult` type argument",
-                        )?;
-                        return Ok(TypeRef::HttpResult(Box::new(arg), t.span.merge(close.span)));
+                        return self.parse_http_result_type(t.span);
                     }
                     // v0.44: `QueueResult` is a predeclared non-generic built-in.
                     if name == "QueueResult" {

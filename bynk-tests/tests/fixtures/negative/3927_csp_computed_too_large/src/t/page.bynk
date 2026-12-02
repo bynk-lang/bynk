@@ -1,0 +1,13 @@
+// #3927 (typed HTML, slice 8): a page with more distinct inline scripts than a header can list.
+commons t.page
+
+uses bynk.html
+
+---
+A page of many inline scripts.
+---
+template big = "embeds/page.html"
+
+fn home() -> Html {
+	big
+}

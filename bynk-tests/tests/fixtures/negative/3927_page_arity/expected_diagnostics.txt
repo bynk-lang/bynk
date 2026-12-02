@@ -1,0 +1,3 @@
+# exact
+bynk.types.variant_arity	src/t/web.bynk:8:3
+bynk.types.variant_arity	src/t/web.bynk:12:3

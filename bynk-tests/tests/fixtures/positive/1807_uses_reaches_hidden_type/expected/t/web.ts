@@ -11,6 +11,7 @@ import { Job as __CommonsJob, Run as __CommonsRun, first } from "./model.js";
 export type Job = __CommonsJob & { readonly __ctxBrand?: "t.web" };
 export type Repo = __CommonsRepo & { readonly __ctxBrand?: "t.web" };
 export const Repo = {
+  __bynkCheck(value: string): Result<Repo, ValidationError> { return __CommonsRepo.__bynkCheck(value); },
   of(value: string): Result<Repo, ValidationError> { return __CommonsRepo.of(value); },
   shout(self: Repo): string { return __CommonsRepo.shout(self); },
 };

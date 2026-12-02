@@ -8,14 +8,15 @@ use super::{
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{BodyMode, HandlerShared, ModuleCtx};
 use crate::emitter::lower_ctx::LowerCtx;
-use crate::emitter::lower_stmt::function_body_stmts;
+use crate::emitter::lower_stmt::{block_body_with_return, function_body_stmts};
 use crate::emitter::serialisation;
 use crate::emitter::ts_types::{ts_ty_to_ts_type, ts_type_ref_to_ts_type};
 use crate::emitter::{RuntimeUse, TyRender, UnitFacts, ts_ident, ty_to_type_ref};
-use crate::ts_build::{ident, member, num_lit};
+use crate::ts_build::{
+    as_expr, bool_lit, call, ident, if_, member, new, not_expr, num_lit, return_, str_lit,
+};
 use bynk_check::actors::ActorDecl;
 use bynk_check::checker::{TyId, TypedCommons};
-use bynk_check::firstparty::FirstPartyCap;
 use bynk_model::{
     IrHandlerKind, ProtocolIr, is_effectful_return, lower_handler_kind_ir,
     lower_protocol_ir_from_commons,
@@ -46,6 +47,15 @@ pub(super) struct WsOpenHost<'a> {
     pub(super) message: Option<&'a Handler>,
     pub(super) close: Option<&'a Handler>,
     pub(super) seam: Option<bynk_check::actors::BearerSeam>,
+    /// #3904: the credential is an `Oidc` token, offered after `bynk.oidc` rather than `bynk.bearer`.
+    pub(super) oidc: bool,
+    /// #3905: the service's `limits { maxFrame }` (or the default), the largest frame in bytes the
+    /// Durable Object reads or sends.
+    pub(super) max_frame: i64,
+    /// #3905: the `in:` frame type is `Bytes`, so inbound frames are binary and not JSON text.
+    pub(super) in_bytes: bool,
+    /// #3905: the `out:` frame type is `Bytes`, so the connection sends binary messages.
+    pub(super) out_bytes: bool,
     /// An actor-sum `by who: A | B`: the members in first-wins order. The edge
     /// forwards which one verified (`{ tag, identity? }`) and the DO rebuilds
     /// `deps.who` from it. Mutually exclusive with `seam`, which a sum never has.
@@ -64,6 +74,25 @@ impl WsOpenHost<'_> {
     /// `webSocketMessage`/`webSocketClose` can recover them.
     pub(super) fn has_inbound(&self) -> bool {
         self.message.is_some() || self.close.is_some()
+    }
+
+    /// #3900: whether the upgrade reads a Bearer token from `Sec-WebSocket-Protocol`: a lone `Bearer`
+    /// actor, or an actor sum with a `Bearer` member.
+    pub(super) fn reads_bearer_token(&self) -> bool {
+        self.seam.is_some()
+            || self.sum.as_ref().is_some_and(|members| {
+                members
+                    .iter()
+                    .any(|m| matches!(m.seam, bynk_check::actors::SumMemberSeam::Bearer { .. }))
+            })
+    }
+
+    /// #4732: whether any of the service's hosted lifecycle bodies emits events directly.
+    pub(super) fn emits(&self, commons: &TypedCommons) -> bool {
+        std::iter::once(self.handler)
+            .chain(self.message)
+            .chain(self.close)
+            .any(|h| bynk_model::block_uses_emit(&h.body, &commons.callees))
     }
 
     /// #3109: whether any of the service's hosted lifecycle bodies reaches the
@@ -136,8 +165,18 @@ pub(super) fn ws_open_hosts_for<'a>(
                     seam: if h.by_clause.as_ref().is_some_and(|by| by.is_sum()) {
                         None
                     } else {
-                        bynk_check::actors::bearer_seam_for(h, actors)
+                        bynk_check::actors::ws_principal_seam_for(h, actors)
                     },
+                    max_frame: s
+                        .limits
+                        .as_ref()
+                        .map_or(bynk_syntax::ast::DEFAULT_MAX_FRAME, |l| l.max_frame()),
+                    in_bytes: is_plain_bytes(commons, in_ty),
+                    out_bytes: is_plain_bytes(commons, out_ty),
+                    oidc: h
+                        .by_clause
+                        .as_ref()
+                        .is_some_and(|by| bynk_check::actors::by_clause_is_oidc(by, actors)),
                     agent_key: None,
                     rebuild: WsDepsRebuild::default(),
                 });
@@ -195,22 +234,6 @@ fn ws_frame_json_expr() -> bynk_ts::TsExpr {
     }
 }
 
-/// `void code; void reason; void wasClean;`: the close handler's parameters, marked used.
-fn ws_close_unused_params() -> Vec<bynk_ts::TsStmt> {
-    ["code", "reason", "wasClean"]
-        .into_iter()
-        .map(|name| {
-            bynk_ts::TsStmt::expr_stmt(
-                bynk_ts::TsExpr::Unary {
-                    op: bynk_ts::TsUnaryOp::Void,
-                    expr: Box::new(bynk_ts::TsExpr::Ident(name.to_string())),
-                },
-                None,
-            )
-        })
-        .collect()
-}
-
 /// `try { <target> = <value>; } catch { ws.close(1003, "<reason>"); return; }`:
 /// one step of decoding an incoming WebSocket frame, closing the socket and
 /// returning when it fails.
@@ -241,6 +264,175 @@ fn ws_decode_attempt(target: &str, value: bynk_ts::TsExpr, reason: &str) -> bynk
         bynk_ts::TsStmt::inline_block(vec![close, bynk_ts::TsStmt::return_stmt(None, None)], None),
         None,
     )
+}
+
+/// #3905: whether a frame type is exactly `Bytes`. Both directions key on this one rule: a plain `Bytes`
+/// frame is a binary message and any other frame type is JSON text, so an opaque or refined type over
+/// `Bytes` is JSON in both.
+fn is_plain_bytes(commons: &TypedCommons, ty: TyId) -> bool {
+    matches!(
+        &*commons.tys().get(ty),
+        bynk_check::checker::Ty::Base(bynk_syntax::ast::BaseType::Bytes)
+    )
+}
+
+/// #3905: the socket attachment's send settings: the frame ceiling `maxFrame` and, for an `out: Bytes`
+/// service, `bin`, so `send` reads both after any wake, whatever handlers the service declares.
+fn ws_send_meta(host: &WsOpenHost<'_>) -> Vec<(String, bynk_ts::TsExpr)> {
+    let mut meta = vec![("max".to_string(), num_lit(host.max_frame))];
+    if host.out_bytes {
+        meta.push(("bin".to_string(), bool_lit(true)));
+    } else {
+        // #4549: the service's name, under which its `out` codec is registered, so `send` writes a frame
+        // with it after any wake. A binary service has no codec.
+        meta.push(("svc".to_string(), str_lit(host.service)));
+    }
+    meta
+}
+
+/// #4549: the codec an `out` frame of type `out_ty` is written with, as `(frame) => <wire value>`, or `None`
+/// for a plain `Bytes` frame, which is sent as the binary message it is. The same serialiser `in` frames'
+/// decoder pairs with and the HTTP side uses; it also notes the helpers it names, so the module declares them.
+pub(super) fn ws_out_encoder(
+    out_ty: TyId,
+    commons: &TypedCommons,
+    ctx: &EmitProjectCtx,
+) -> Option<bynk_ts::TsExpr> {
+    if is_plain_bytes(commons, out_ty) {
+        return None;
+    }
+    // As `in_type` below: `check_service_protocols` already constrains a frame type to a codec-eligible one.
+    let tys = UnitFacts::of(ctx).render(commons);
+    let out_type = ty_to_type_ref(out_ty, tys.types()).unwrap_or_else(|| {
+        panic!(
+            "bynk internal error: a `from websocket` service's own `out:` frame type did not \
+             round-trip to a TypeRef, but check_service_protocols already certified it codec-eligible"
+        )
+    });
+    let body = serialisation::serialise_expr(&out_type, &ident("frame"), &ctx.runtime_use);
+    Some(bynk_ts::TsExpr::Arrow {
+        params: vec![bynk_ts::TsParam::new(
+            "frame".to_string(),
+            Some(ts_ty_to_ts_type(out_ty, tys)),
+        )],
+        is_async: false,
+        generics: Vec::new(),
+        return_type: None,
+        body: Box::new(bynk_ts::TsArrowBody::Expr(Box::new(body))),
+    })
+}
+
+/// #4549: `__registerFrameEncoder("<service>", <encoder>);`, the module-level statement that makes a hosted
+/// service's `out` codec known to the sockets it accepts. `None` for a binary service.
+pub(super) fn ws_register_encoder_stmt(
+    host: &WsOpenHost<'_>,
+    commons: &TypedCommons,
+    ctx: &EmitProjectCtx,
+) -> Option<bynk_ts::TsStmt> {
+    let encode = ws_out_encoder(host.out_ty, commons, ctx)?;
+    Some(bynk_ts::TsStmt::expr_stmt(
+        call(
+            ident("__registerFrameEncoder"),
+            vec![str_lit(host.service), encode],
+        ),
+        None,
+    ))
+}
+
+/// #3905: `if (!__webSocketAdmit(ws, message, <maxFrame>, <binary>)) return;`: the first thing an
+/// inbound frame meets. A frame over `maxFrame` is closed with `1009` and one of the wrong kind with
+/// `1003`, before it is decoded or parsed.
+fn ws_admit_stmt(host: &WsOpenHost<'_>) -> bynk_ts::TsStmt {
+    if_(
+        not_expr(call(
+            ident("__webSocketAdmit"),
+            vec![
+                ident("ws"),
+                ident("message"),
+                num_lit(host.max_frame),
+                bool_lit(host.in_bytes),
+            ],
+        )),
+        return_(None),
+    )
+}
+
+/// #3905: `new globalThis.Uint8Array(message as globalThis.ArrayBuffer)`: a binary frame as `Bytes`.
+fn ws_frame_bytes_expr() -> bynk_ts::TsExpr {
+    new(
+        ident("globalThis.Uint8Array"),
+        vec![as_expr(
+            ident("message"),
+            bynk_ts::TsType::named("globalThis.ArrayBuffer"),
+        )],
+    )
+}
+
+/// The statements that read a text frame into its decoded value `__dec`: the text, the JSON, and the
+/// codec, each failure closing the socket (`1003` for an unreadable or malformed frame, `1008` for
+/// one the codec refuses).
+#[allow(clippy::vec_init_then_push)]
+fn ws_text_decode_stmts(decode: bynk_ts::TsExpr) -> Vec<bynk_ts::TsStmt> {
+    let mut out = Vec::new();
+    out.push(bynk_ts::TsStmt::let_stmt(
+        bynk_ts::TsBindingName::Ident("__raw".to_string()),
+        Some(bynk_ts::TsType::named("string")),
+        None,
+        None,
+    ));
+    out.push(ws_decode_attempt(
+        "__raw",
+        ws_frame_text_expr(),
+        "unreadable frame",
+    ));
+    out.push(bynk_ts::TsStmt::let_stmt(
+        bynk_ts::TsBindingName::Ident("__json".to_string()),
+        Some(bynk_ts::TsType::named("__JsonValue")),
+        None,
+        None,
+    ));
+    out.push(ws_decode_attempt(
+        "__json",
+        ws_frame_json_expr(),
+        "malformed frame",
+    ));
+    out.push(bynk_ts::TsStmt::const_stmt(
+        bynk_ts::TsBindingName::Ident("__dec".to_string()),
+        None,
+        decode,
+        None,
+    ));
+    out.push(bynk_ts::TsStmt::if_stmt(
+        bynk_ts::TsExpr::Binary {
+            op: bynk_ts::TsBinaryOp::StrictEq,
+            left: Box::new(bynk_ts::TsExpr::Member {
+                object: Box::new(bynk_ts::TsExpr::Ident("__dec".to_string())),
+                property: "tag".to_string(),
+            }),
+            right: Box::new(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str("Err".to_string()))),
+        },
+        bynk_ts::TsStmt::inline_block(
+            vec![
+                bynk_ts::TsStmt::expr_stmt(
+                    bynk_ts::TsExpr::Call {
+                        callee: Box::new(bynk_ts::TsExpr::Member {
+                            object: Box::new(bynk_ts::TsExpr::Ident("ws".to_string())),
+                            property: "close".to_string(),
+                        }),
+                        args: vec![
+                            bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Num("1008".to_string())),
+                            bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str("invalid frame".to_string())),
+                        ],
+                    },
+                    None,
+                ),
+                bynk_ts::TsStmt::return_stmt(None, None),
+            ],
+            None,
+        ),
+        None,
+    ));
+    out
 }
 
 /// Emit the DO method that runs a hosted `from websocket` lifecycle body (`on
@@ -344,7 +536,19 @@ pub(super) fn emit_ws_do_method(
         cx.declare_binder(&p.name.name);
     }
     let async_tail = is_effectful_return(&h.return_type);
-    let body = function_body_stmts(&h.body, &mut cx, async_tail, Some(&h.return_type));
+    // #4732: a body that emits directly gets the emit-only outbox path, so its emissions are committed
+    // before they are sent (at least once); the three entry points all run through these methods.
+    let body = if bynk_model::block_uses_emit(&h.body, &commons.callees) {
+        super::agent_dispatch::emitting_ws_body(block_body_with_return(
+            &h.body,
+            &mut cx,
+            async_tail,
+            Some(&h.return_type),
+        ))
+        .into_stmts()
+    } else {
+        function_body_stmts(&h.body, &mut cx, async_tail, Some(&h.return_type))
+    };
     let mut deps_members = build_deps_object_ty_with_surface(
         &effective_given(&bynk_model::lower_handler_given_ir(h), &cx),
         &cx,
@@ -361,24 +565,8 @@ pub(super) fn emit_ws_do_method(
     if let Some(members) = &host.sum {
         append_deps_field(&mut deps_members, "who", actor_sum_ts_union(members));
     }
-    // #3045: the body hands its `deps` on to an agent handler that emits (or emits
-    // itself), so `deps` must carry `__eventsDispatch` as an HTTP handler's does.
-    // The entry points above spread `__eventsDeps` into it from the DO's `env`.
-    if cx.is_first_party(FirstPartyCap::Events)
-        && (bynk_model::block_uses_emit(&h.body, &commons.callees)
-            || cx
-                .agent_given_caps_used()
-                .is_some_and(|m| m.contains_key("Events")))
-    {
-        append_deps_field(
-            &mut deps_members,
-            "__eventsDispatch",
-            bynk_ts::TsType::named(format!(
-                "(events: globalThis.Array<{}>) => globalThis.Promise<void>",
-                crate::emitter::EVENTS_WIRE_EVENT_TS_TYPE
-            )),
-        );
-    }
+    // #4799: no `__eventsDispatch`: on Workers every agent handler's emissions go to its outbox, so a body
+    // that hands its `deps` on to one has nothing to supply.
     params.push(bynk_ts::TsParam::new(
         "deps".to_string(),
         Some(bynk_ts::TsType::Object(deps_members)),
@@ -404,10 +592,13 @@ pub(super) fn wake_and_inspect_branches(
     a: &AgentDecl,
     agent_versions: &Option<bynk_check::schema_registry::AgentVersions>,
     ctx: &EmitProjectCtx,
+    commons: &TypedCommons,
 ) -> Vec<bynk_ts::TsStmt> {
     let mut branches = Vec::new();
     if let Some(v) = agent_versions {
-        branches.push(migrate_wake_branch_stmt(v.version));
+        let unique = super::unique_store_indexes(a, &commons.types);
+        let outbox = super::agent_dispatch::agent_has_outbox(a, commons, ctx);
+        branches.push(migrate_wake_branch_stmt(v.version, &unique, outbox));
     }
     if ctx.inspect_agents {
         branches.push(inspect_branch_stmt(a, agent_versions));
@@ -477,7 +668,15 @@ fn inspect_branch_stmt(
 /// "/_bynk/migrate") return await __wakeForMigration(await
 /// this.state.storage.get("state"), <version>, () => this.loadState(), (s) =>
 /// this.commitState(s));`
-fn migrate_wake_branch_stmt(version: i64) -> bynk_ts::TsStmt {
+///
+/// #4390: a class with `@unique(by:)` indexes passes them as the wake's last argument, `[["map", "field"], …]`
+/// (after `undefined` for the layout, which the runtime defaults), so the answer reports the values more than one
+/// key already holds.
+fn migrate_wake_branch_stmt(
+    version: i64,
+    unique: &[super::UniqueIndex],
+    outbox: bool,
+) -> bynk_ts::TsStmt {
     let arrow = |params: Vec<bynk_ts::TsParam>, body: bynk_ts::TsExpr| bynk_ts::TsExpr::Arrow {
         params,
         is_async: false,
@@ -507,7 +706,10 @@ fn migrate_wake_branch_stmt(version: i64) -> bynk_ts::TsStmt {
                 vec![bynk_ts::TsParam::new("s".to_string(), None)],
                 this_call("commitState", vec![bynk_ts::TsExpr::Ident("s".to_string())]),
             ),
-        ],
+        ]
+        .into_iter()
+        .chain(unique_wake_args(unique, outbox))
+        .collect(),
     }));
     bynk_ts::TsStmt::if_stmt(
         bynk_ts::TsExpr::Binary {
@@ -525,53 +727,40 @@ fn migrate_wake_branch_stmt(version: i64) -> bynk_ts::TsStmt {
     )
 }
 
-/// `const __eventsDeps = { __eventsDispatch: (events) => __dispatchToEventsFanout(env.EVENTS_FANOUT, events) };`
-/// — the fan-out callback is a function, so it never survives the DO wire and is
-/// rebuilt from the DO's own `env` (which must already be in scope).
-pub(super) fn events_deps_const_stmt() -> bynk_ts::TsStmt {
-    let bind = crate::emitter::bindings::events_fanout_binding().name;
-    // P7.2: `env` is now `Record<string, unknown>` (above), so this
-    // specific binding needs its own cast to what
-    // `dispatchToEventsFanout` actually declares.
-    bynk_ts::TsStmt::const_stmt(
-        bynk_ts::TsBindingName::Ident("__eventsDeps".to_string()),
-        None,
-        bynk_ts::TsExpr::object(vec![(
-            "__eventsDispatch".to_string(),
-            bynk_ts::TsExpr::Arrow {
-                params: vec![bynk_ts::TsParam::new(
-                    "events".to_string(),
-                    Some(bynk_ts::TsType::named_with_args(
-                        "globalThis.Array",
-                        vec![bynk_ts::TsType::named(
-                            crate::emitter::EVENTS_WIRE_EVENT_TS_TYPE,
-                        )],
-                    )),
-                )],
-                is_async: false,
-                generics: Vec::new(),
-                return_type: None,
-                body: Box::new(bynk_ts::TsArrowBody::Expr(Box::new(
-                    bynk_ts::TsExpr::Call {
-                        callee: Box::new(bynk_ts::TsExpr::Ident(
-                            "__dispatchToEventsFanout".to_string(),
-                        )),
-                        args: vec![
-                            bynk_ts::TsExpr::As {
-                                expr: Box::new(bynk_ts::TsExpr::Member {
-                                    object: Box::new(bynk_ts::TsExpr::Ident("env".to_string())),
-                                    property: bind,
-                                }),
-                                ty: bynk_ts::TsType::named("__DurableObjectNamespace"),
-                            },
-                            bynk_ts::TsExpr::Ident("events".to_string()),
-                        ],
-                    },
-                ))),
-            },
-        )]),
-        None,
-    )
+/// #4390: the wake's trailing `undefined, [["map", "field"], …]`, empty for a class with no `@unique(by:)`.
+/// #3898 slice 5c: an agent with an outbox adds the flush the wake runs, `() => __bynkFlushOutbox(storage, env)`,
+/// whose rows-left count the wake reports as `pending`.
+fn unique_wake_args(unique: &[super::UniqueIndex], outbox: bool) -> Vec<bynk_ts::TsExpr> {
+    if unique.is_empty() && !outbox {
+        return Vec::new();
+    }
+    let str_lit = |s: &str| bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(s.to_string()));
+    let pairs = unique
+        .iter()
+        .map(|u| bynk_ts::TsExpr::array(vec![str_lit(&u.map), str_lit(&u.field)]))
+        .collect();
+    let mut args = vec![
+        bynk_ts::TsExpr::Ident("undefined".to_string()),
+        bynk_ts::TsExpr::array(pairs),
+    ];
+    if outbox {
+        args.push(bynk_ts::TsExpr::Arrow {
+            params: Vec::new(),
+            is_async: false,
+            generics: Vec::new(),
+            return_type: None,
+            body: Box::new(bynk_ts::TsArrowBody::Expr(Box::new(
+                bynk_ts::TsExpr::Call {
+                    callee: Box::new(bynk_ts::TsExpr::Ident("__bynkFlushOutbox".to_string())),
+                    args: vec![
+                        bynk_ts::TsExpr::Ident("this.state.storage".to_string()),
+                        bynk_ts::TsExpr::Ident("this.__env".to_string()),
+                    ],
+                },
+            ))),
+        });
+    }
+    args
 }
 
 /// `const __givenDeps = <expr>;` — the agent's `given` providers rebuilt in-process.
@@ -592,23 +781,22 @@ pub(super) type GivenDeps = (String, Vec<String>);
 
 /// The in-DO deps a WebSocket entry point (`on open`'s fetch branch,
 /// `webSocketMessage`, `webSocketClose`) rebuilds from the DO's own `env`, as the
-/// `/_bynk/agent/` branch does: the `given` providers and the events fan-out
-/// callback. Neither survives the wire or the socket attachment. Returns the
-/// statements (`env`, `__givenDeps`, `__eventsDeps`) and the spreads to append
+/// `/_bynk/agent/` branch does: the `given` providers and the Worker
+/// `env`. Neither survives the wire or the socket attachment. Returns the
+/// statements (`env`, `__givenDeps`) and the spreads to append
 /// last in the deps object so the rebuilt providers win. Spreads, unlike the
 /// shorthand `env`, are exempt from excess-property checks, so the body's own
 /// `deps` type need not name them.
 #[derive(Clone, Default)]
 pub(super) struct WsDepsRebuild {
     pub(super) given: Option<GivenDeps>,
-    pub(super) uses_emit: bool,
     /// #3109: a body reaches `deps.env` (Service Bindings, DO namespaces).
     pub(super) reaches_env: bool,
 }
 
 impl WsDepsRebuild {
     pub(super) fn is_empty(&self) -> bool {
-        self.given.is_none() && !self.uses_emit && !self.reaches_env
+        self.given.is_none() && !self.reaches_env
     }
 
     pub(super) fn stmts(&self) -> Vec<bynk_ts::TsStmt> {
@@ -619,9 +807,6 @@ impl WsDepsRebuild {
         if let Some(expr) = &self.given {
             stmts.push(given_deps_const_stmt(expr));
         }
-        if self.uses_emit {
-            stmts.push(events_deps_const_stmt());
-        }
         stmts
     }
 
@@ -630,11 +815,6 @@ impl WsDepsRebuild {
         if self.given.is_some() {
             v.push(bynk_ts::TsObjectEntry::Spread(bynk_ts::TsExpr::Ident(
                 "__givenDeps".to_string(),
-            )));
-        }
-        if self.uses_emit {
-            v.push(bynk_ts::TsObjectEntry::Spread(bynk_ts::TsExpr::Ident(
-                "__eventsDeps".to_string(),
             )));
         }
         if self.reaches_env {
@@ -727,7 +907,13 @@ pub(super) fn ws_open_fetch_branch_stmt(
     } else {
         ""
     };
-    let payload_ty = format!("{{ args: unknown[]{id_field}{key_field} }}");
+    // #3903: a Bearer upgrade forwards the credential's expiry, which the attachment keeps.
+    let exp_field = if host.reads_bearer_token() {
+        "; exp?: number"
+    } else {
+        ""
+    };
+    let payload_ty = format!("{{ args: unknown[]{id_field}{key_field}{exp_field} }}");
     let mut stmts = vec![
         bynk_ts::TsStmt::const_stmt(
             bynk_ts::TsBindingName::Ident("__pair".to_string()),
@@ -817,6 +1003,18 @@ pub(super) fn ws_open_fetch_branch_stmt(
                 },
             ));
         }
+        // #3905: the frame ceiling and kind, which `send` reads from the socket after any wake.
+        meta.extend(ws_send_meta(host));
+        // #3903: and the credential's expiry, which a waking `webSocketMessage` checks.
+        if host.reads_bearer_token() {
+            meta.push((
+                "exp".to_string(),
+                bynk_ts::TsExpr::Member {
+                    object: Box::new(bynk_ts::TsExpr::Ident("__payload".to_string())),
+                    property: "exp".to_string(),
+                },
+            ));
+        }
         // #1818: a waking `webSocketMessage`/`webSocketClose` recovers the key
         // from the attachment, as it does the identity and route args.
         if host.agent_key.is_some() {
@@ -829,6 +1027,8 @@ pub(super) fn ws_open_fetch_branch_stmt(
             ));
         }
         accept_args.push(bynk_ts::TsExpr::object(meta));
+    } else {
+        accept_args.push(bynk_ts::TsExpr::object(ws_send_meta(host)));
     }
     // #1818: the edge forwards the agent's key with the upgrade.
     if let Some((codec, key_ty)) = &host.agent_key {
@@ -898,15 +1098,41 @@ pub(super) fn ws_open_fetch_branch_stmt(
         },
         None,
     ));
+    let mut upgrade_args = vec![bynk_ts::TsExpr::Member {
+        object: Box::new(bynk_ts::TsExpr::Ident("__pair".to_string())),
+        property: "client".to_string(),
+    }];
+    // #3900: a Bearer upgrade selects the `bynk.bearer` subprotocol the client offered, so a browser,
+    // which fails a connection whose response selects none of the subprotocols it offered, keeps it.
+    // An upgrade with no Bearer seam offers none and is answered with none.
+    if host.reads_bearer_token() {
+        upgrade_args.push(bynk_ts::TsExpr::Call {
+            callee: Box::new(bynk_ts::TsExpr::Ident(
+                "__webSocketBearerProtocol".to_string(),
+            )),
+            args: protocol_args(
+                host,
+                bynk_ts::TsExpr::Call {
+                    callee: Box::new(bynk_ts::TsExpr::Member {
+                        object: Box::new(bynk_ts::TsExpr::Member {
+                            object: Box::new(bynk_ts::TsExpr::Ident("request".to_string())),
+                            property: "headers".to_string(),
+                        }),
+                        property: "get".to_string(),
+                    }),
+                    args: vec![bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(
+                        "Sec-WebSocket-Protocol".to_string(),
+                    ))],
+                },
+            ),
+        });
+    }
     stmts.push(bynk_ts::TsStmt::return_stmt(
         Some(bynk_ts::TsExpr::Call {
             callee: Box::new(bynk_ts::TsExpr::Ident(
                 "__webSocketUpgradeResponse".to_string(),
             )),
-            args: vec![bynk_ts::TsExpr::Member {
-                object: Box::new(bynk_ts::TsExpr::Ident("__pair".to_string())),
-                property: "client".to_string(),
-            }],
+            args: upgrade_args,
         }),
         None,
     ));
@@ -922,6 +1148,18 @@ pub(super) fn ws_open_fetch_branch_stmt(
         bynk_ts::TsStmt::block(stmts, None),
         None,
     )
+}
+
+/// #3904: the arguments of `__webSocketBearerProtocol`: the offered subprotocols, then the marker an
+/// `Oidc` upgrade selects in place of `bynk.bearer`.
+fn protocol_args(host: &WsOpenHost<'_>, offered: bynk_ts::TsExpr) -> Vec<bynk_ts::TsExpr> {
+    let mut args = vec![offered];
+    if host.oidc {
+        args.push(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(
+            "bynk.oidc".to_string(),
+        )));
+    }
+    args
 }
 
 /// v0.106 (slice 3b-iii): the deps argument a hosted `on message`/`on close` body
@@ -1005,7 +1243,7 @@ pub(super) fn emit_ws_dispatch_handlers(
     };
     // The firing socket's minimal structural surface (attachment + send/close), so
     // emitted code stays free of `@cloudflare/workers-types`.
-    let ws_ty = "{ deserializeAttachment(): unknown; send(data: string): void; close(code?: number, reason?: string): void }";
+    let ws_ty = super::websocket_close::WS_CLOSE_TY;
     let deps_arg = ws_attachment_deps_arg(host);
     let att_or_null = bynk_ts::TsType::union(vec![
         bynk_ts::TsType::named(att_ty.clone()),
@@ -1104,71 +1342,23 @@ pub(super) fn emit_ws_dispatch_handlers(
                  codec-eligible"
             )
         });
-        let decode =
-            serialisation::deserialise_expr(&in_type, &ident("__json"), "frame", runtime_use);
-        let mut stmts = Vec::new();
+        // A `Bytes` frame is binary and is never decoded, so its codec is not built (nor its imports noted).
+        let decode = (!host.in_bytes).then(|| {
+            serialisation::deserialise_expr(&in_type, &ident("__json"), "frame", runtime_use)
+        });
+        let mut stmts = vec![ws_admit_stmt(host)];
         att_guard(&mut stmts);
         stmts.extend(host.rebuild.stmts());
-        stmts.push(bynk_ts::TsStmt::let_stmt(
-            bynk_ts::TsBindingName::Ident("__raw".to_string()),
-            Some(bynk_ts::TsType::named("string")),
-            None,
-            None,
-        ));
-        stmts.push(ws_decode_attempt(
-            "__raw",
-            ws_frame_text_expr(),
-            "unreadable frame",
-        ));
-        stmts.push(bynk_ts::TsStmt::let_stmt(
-            bynk_ts::TsBindingName::Ident("__json".to_string()),
-            Some(bynk_ts::TsType::named("__JsonValue")),
-            None,
-            None,
-        ));
-        stmts.push(ws_decode_attempt(
-            "__json",
-            ws_frame_json_expr(),
-            "malformed frame",
-        ));
-        stmts.push(bynk_ts::TsStmt::const_stmt(
-            bynk_ts::TsBindingName::Ident("__dec".to_string()),
-            None,
-            decode,
-            None,
-        ));
-        stmts.push(bynk_ts::TsStmt::if_stmt(
-            bynk_ts::TsExpr::Binary {
-                op: bynk_ts::TsBinaryOp::StrictEq,
-                left: Box::new(bynk_ts::TsExpr::Member {
-                    object: Box::new(bynk_ts::TsExpr::Ident("__dec".to_string())),
-                    property: "tag".to_string(),
-                }),
-                right: Box::new(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str("Err".to_string()))),
-            },
-            bynk_ts::TsStmt::inline_block(
-                vec![
-                    bynk_ts::TsStmt::expr_stmt(
-                        bynk_ts::TsExpr::Call {
-                            callee: Box::new(bynk_ts::TsExpr::Member {
-                                object: Box::new(bynk_ts::TsExpr::Ident("ws".to_string())),
-                                property: "close".to_string(),
-                            }),
-                            args: vec![
-                                bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Num("1008".to_string())),
-                                bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(
-                                    "invalid frame".to_string(),
-                                )),
-                            ],
-                        },
-                        None,
-                    ),
-                    bynk_ts::TsStmt::return_stmt(None, None),
-                ],
-                None,
-            ),
-            None,
-        ));
+        // #3903: a frame after the credential's expiry closes the connection before `on message` runs.
+        if let Some(c) = host.close.filter(|_| host.reads_bearer_token()) {
+            stmts.push(super::websocket_close::expiry_check(
+                host, c, types, &deps_arg,
+            ));
+        }
+        // #3905: a `Bytes` frame is binary and is handed over as it arrived; any other frame is JSON text.
+        if let Some(decode) = decode {
+            stmts.extend(ws_text_decode_stmts(decode));
+        }
         // The decoded frame fills the param typed as the service `in`; the rest are
         // route values recovered (positionally) from the attachment args.
         let mut call_args = vec![ident("connection")];
@@ -1187,7 +1377,11 @@ pub(super) fn emit_ws_dispatch_handlers(
         };
         for p in &m.params {
             if resolve_ty(&p.type_ref) == host.in_ty {
-                call_args.push(member(ident("__dec"), "value"));
+                call_args.push(if host.in_bytes {
+                    ws_frame_bytes_expr()
+                } else {
+                    member(ident("__dec"), "value")
+                });
             } else {
                 call_args.push(ws_arg_cast("__att", route_idx, &p.type_ref));
                 route_idx += 1;
@@ -1226,54 +1420,30 @@ pub(super) fn emit_ws_dispatch_handlers(
     }
 
     if let Some(c) = host.close {
-        let method = ws_close_do_method_name(host.service);
-        let mut stmts = ws_close_unused_params();
-        att_guard(&mut stmts);
-        stmts.extend(host.rebuild.stmts());
-        let mut call_args = vec![ident("connection")];
-        for (i, p) in c.params.iter().enumerate() {
-            call_args.push(ws_arg_cast("__att", i, &p.type_ref));
-        }
-        stmts.push(bynk_ts::TsStmt::expr_stmt(
-            bynk_ts::TsExpr::Await(Box::new(bynk_ts::TsExpr::Call {
-                callee: Box::new(bynk_ts::TsExpr::Member {
-                    object: Box::new(bynk_ts::TsExpr::Ident("this".to_string())),
-                    property: method,
-                }),
-                args: call_args.into_iter().chain([deps_arg]).collect(),
-            })),
-            None,
-        ));
-        let close_method = bynk_ts::TsClassMethod::new(
-            "webSocketClose",
-            true,
-            vec![
-                bynk_ts::TsParam::new("ws".to_string(), Some(bynk_ts::TsType::named(ws_ty))),
-                bynk_ts::TsParam::new("code".to_string(), Some(bynk_ts::TsType::named("number"))),
-                bynk_ts::TsParam::new("reason".to_string(), Some(bynk_ts::TsType::named("string"))),
-                bynk_ts::TsParam::new(
-                    "wasClean".to_string(),
-                    Some(bynk_ts::TsType::named("boolean")),
-                ),
-            ],
-            Some(bynk_ts::TsType::named_with_args(
-                "globalThis.Promise",
-                vec![bynk_ts::TsType::named("void")],
-            )),
-            stmts,
-        );
-        methods.push(close_method);
+        super::websocket_close::emit_close_methods(methods, host, c, types, &att_guard, &deps_arg);
     }
 }
 
 /// `<holder>.args[<i>] as <type>`: a wire argument recovered from a hibernated connection's
 /// attachment (or the forwarded payload), read at its declared type.
-fn ws_arg_cast(holder: &str, i: usize, ty: &TypeRef) -> bynk_ts::TsExpr {
+pub(super) fn ws_arg_cast(holder: &str, i: usize, ty: &TypeRef) -> bynk_ts::TsExpr {
     bynk_ts::TsExpr::As {
         expr: Box::new(bynk_ts::TsExpr::Index {
             object: Box::new(member(ident(holder), "args")),
             index: Box::new(num_lit(i)),
         }),
         ty: ts_type_ref_to_ts_type(ty, None),
+    }
+}
+
+#[cfg(test)]
+mod wake_args_tests {
+    use super::unique_wake_args;
+
+    #[test]
+    fn a_wake_passes_the_outbox_flush_only_for_an_agent_with_an_outbox() {
+        assert!(unique_wake_args(&[], false).is_empty());
+        // #3898 slice 5c: `undefined, [], () => flush(storage, env)` after the four fixed arguments.
+        assert_eq!(unique_wake_args(&[], true).len(), 3);
     }
 }

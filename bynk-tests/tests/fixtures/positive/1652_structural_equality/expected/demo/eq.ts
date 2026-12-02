@@ -5,7 +5,7 @@ import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime
 import { __bynkBytesEqual } from "../__bynk_runtime/bytes.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
 import type { ValidationError, DecodeError } from "../__bynk_runtime/errors.js";
-import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js";
+import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../__bynk_runtime/boundary.js";
 
 /**
  * #1652: `==` is structural (type-system §2.3.5). The suite proves it at runtime
@@ -50,8 +50,11 @@ export const Blob = {
 export type Token = globalThis.Uint8Array & { readonly __brand: "Token" };
 
 export const Token = {
-  of(value: globalThis.Uint8Array): Result<Token, ValidationError> {
+  __bynkCheck(value: globalThis.Uint8Array): Result<Token, ValidationError> {
     return Ok(value as Token);
+  },
+  of(value: globalThis.Uint8Array): Result<Token, ValidationError> {
+    return Token.__bynkCheck(value);
   },
   unsafe(value: globalThis.Uint8Array): Token {
     return value as Token;
@@ -68,12 +71,12 @@ export function decodedGreen(): Light {
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
     } catch (__e) {
-      return Err({ kind: "Malformed", path: "$", message: String(__e) });
+      return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
     }
     const __r = __deserialise_Light(__j, "$");
     if (__r.tag === "Ok") return Ok(__r.value as Light);
     const __be = __r.error;
-    return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+    return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
   })(globalThis.JSON.stringify(__serialise_Light(Light.Green)));
   switch (__r0.tag) {
     case "Ok": {
@@ -149,6 +152,16 @@ export function __serialise_Light(value: Light): __JsonValue {
 }
 
 export function __deserialise_Light(json: __JsonValue, path: string = "$"): Result<Light, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Red":
+        return Ok({ tag: "Red" } as Light);
+      case "Green":
+        return Ok({ tag: "Green" } as Light);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -160,7 +173,7 @@ export function __deserialise_Light(json: __JsonValue, path: string = "$"): Resu
     case "Green":
       return Ok({ tag: "Green" } as Light);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 

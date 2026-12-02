@@ -1,0 +1,2 @@
+# exact
+bynk.types.let_annotation_mismatch let binding's value has type `String`,

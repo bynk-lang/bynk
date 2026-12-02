@@ -3,7 +3,7 @@
 //!
 //! An installed wrangler (on `PATH`, or the project's own
 //! `node_modules/.bin`) runs directly. A provisionable one goes through the
-//! package manager's runner (`npx --yes -p wrangler@4 wrangler`, `pnpm dlx`,
+//! package manager's runner (`npx --yes -p wrangler@<version> wrangler`, `pnpm dlx`,
 //! `bunx`), pinned to [`super::pins::WRANGLER_SPEC`]. A missing one gives
 //! `None`.
 
@@ -59,7 +59,16 @@ mod tests {
     #[test]
     fn a_runner_provisions_the_pinned_spec() {
         let cmd = command(&Provenance::Runner(PackageManager::Npm), "dev").unwrap();
-        assert_eq!(argv(&cmd), ["--yes", "-p", "wrangler@4", "wrangler", "dev"]);
+        assert_eq!(
+            argv(&cmd),
+            [
+                "--yes",
+                "-p",
+                super::super::pins::WRANGLER_SPEC,
+                "wrangler",
+                "dev"
+            ]
+        );
     }
 
     #[test]

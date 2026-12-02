@@ -52,8 +52,12 @@ const fn rule(annotation: &'static str, label: Option<&'static str>, base: BaseT
     }
 }
 
-/// The record-field annotations: `@name("…")` (ADR 0812 C).
+/// The record-field annotations: `@name("…")` (ADR 0812 C). A sum's variants and payload fields
+/// take the same one (#3975).
 const FIELD_RULES: &[ArgRule] = &[rule("name", None, BaseType::String)];
+
+/// A sum type's annotation: `@discriminator("…")` (#3975).
+const TYPE_RULES: &[ArgRule] = &[rule("discriminator", None, BaseType::String)];
 
 /// A `store` field's annotations: `@ttl(d)` and `@retain(d)`.
 const STORE_RULES: &[ArgRule] = &[
@@ -64,8 +68,11 @@ const STORE_RULES: &[ArgRule] = &[
 /// An event's annotation: `@schema(n)`.
 const EVENT_RULES: &[ArgRule] = &[rule("schema", None, BaseType::Int)];
 
-/// An agent's annotation: `@busyAfter(d)`.
-const AGENT_RULES: &[ArgRule] = &[rule("busyAfter", None, BaseType::Duration)];
+/// An agent's annotations: `@busyAfter(d)` and `@jurisdiction("eu")`.
+const AGENT_RULES: &[ArgRule] = &[
+    rule("busyAfter", None, BaseType::Duration),
+    rule("jurisdiction", None, BaseType::String),
+];
 
 /// A handler's annotations: `@cache(maxAge:, immutable:)`, `@limit(…)` and
 /// `@raw(contentType:)`. The keyword arguments (`@cache(scope: public)`,
@@ -101,6 +108,35 @@ impl<'a> Scope<'a> {
     }
 }
 
+/// Resolve one annotation argument that is a bare constant name to the literal
+/// of type `base` it denotes, in place. Returns whether it changed; an argument
+/// that does not resolve is left as written.
+fn resolve_arg(
+    arg: &mut bynk_syntax::ast::AnnotationArg,
+    base: BaseType,
+    scope: &Scope,
+    refs: &mut RefSink,
+) -> bool {
+    let ExprKind::Ident(id) = &arg.value.kind else {
+        return false;
+    };
+    let Some(found) =
+        crate::consts::resolve_const_literal(|u| scope.lookup(u), scope.unit, &id.name, base)
+    else {
+        return false;
+    };
+    let same_file = found.owner.is_none() && scope.file_consts.contains(&id.name);
+    arg.from_const = Some(ConstRef {
+        name: id.clone(),
+        decl_span: same_file.then_some(found.decl.name.span),
+    });
+    // The reference is a use of the constant: go-to-definition, hover,
+    // find-references and rename see it as one (#3445 H).
+    refs.record(id.span, SymbolKind::Const, &id.name);
+    arg.value.kind = found.literal.kind.clone();
+    true
+}
+
 /// Rewrite the arguments of `annotations` named by `rules`. Returns whether any
 /// argument changed.
 fn rewrite_annotations(
@@ -112,33 +148,131 @@ fn rewrite_annotations(
     let mut changed = false;
     for ann in annotations {
         for arg in &mut ann.args {
-            let ExprKind::Ident(id) = &arg.value.kind else {
-                continue;
-            };
             let Some(rule) = rules.iter().find(|r| {
                 r.annotation == ann.name.name
                     && r.label == arg.label.as_ref().map(|l| l.name.as_str())
             }) else {
                 continue;
             };
-            let Some(found) = crate::consts::resolve_const_literal(
-                |u| scope.lookup(u),
-                scope.unit,
-                &id.name,
-                rule.base,
-            ) else {
-                continue;
-            };
-            let same_file = found.owner.is_none() && scope.file_consts.contains(&id.name);
-            arg.from_const = Some(ConstRef {
-                name: id.clone(),
-                decl_span: same_file.then_some(found.decl.name.span),
-            });
-            // The reference is a use of the constant: go-to-definition, hover,
-            // find-references and rename see it as one (#3445 H).
-            refs.record(id.span, SymbolKind::Const, &id.name);
-            arg.value.kind = found.literal.kind.clone();
-            changed = true;
+            changed |= resolve_arg(arg, rule.base, scope, refs);
+        }
+    }
+    changed
+}
+
+/// #3942: a derived capability instance's options (`Service @worker`, `Queue
+/// @name`, `Email @to`, `RateLimit @limit` and `@period`, …) take a constant
+/// by the same rule. The option's kind comes from the base kind's own table, so
+/// each option resolves to the literal its validator then reads. A list option
+/// (`@allowedRecipients`) takes constants for its string elements.
+fn rewrite_instance_options(
+    derived: &mut bynk_syntax::ast::DerivedCapability,
+    scope: &Scope,
+    refs: &mut RefSink,
+) -> bool {
+    use bynk_std::OptionKind;
+    // #3752: `bynk`'s `Upstream` is instantiable too.
+    let Some(kind) =
+        crate::firstparty::instantiable(crate::firstparty::CLOUDFLARE_UNIT, &derived.base.name)
+            .or_else(|| crate::firstparty::instantiable(bynk_std::BYNK_UNIT, &derived.base.name))
+    else {
+        return false;
+    };
+    let mut changed = false;
+    for ann in &mut derived.annotations {
+        let Some(option) = kind.option_kind(&ann.name.name) else {
+            continue;
+        };
+        for arg in &mut ann.args {
+            match option {
+                OptionKind::Str => changed |= resolve_arg(arg, BaseType::String, scope, refs),
+                OptionKind::PositiveInt => changed |= resolve_arg(arg, BaseType::Int, scope, refs),
+                OptionKind::Duration => {
+                    changed |= resolve_arg(arg, BaseType::Duration, scope, refs)
+                }
+                // A type's name is not a constant (#4112).
+                OptionKind::Type => {}
+                OptionKind::Bool => changed |= resolve_arg(arg, BaseType::Bool, scope, refs),
+                OptionKind::StrList => {
+                    if let ExprKind::ListLit(items, ..) = &mut arg.value.kind {
+                        for item in items {
+                            if let Some(c) = resolve_element(item, BaseType::String, scope, refs) {
+                                arg.element_consts.push(c);
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    changed
+}
+
+/// [`resolve_arg`] for a list element, which has no argument of its own to carry
+/// the constant: the reference is recorded as a use, and returned for the list
+/// argument's [`bynk_syntax::ast::AnnotationArg::element_consts`].
+fn resolve_element(
+    item: &mut bynk_syntax::ast::Expr,
+    base: BaseType,
+    scope: &Scope,
+    refs: &mut RefSink,
+) -> Option<ConstRef> {
+    let ExprKind::Ident(id) = &item.kind else {
+        return None;
+    };
+    let found =
+        crate::consts::resolve_const_literal(|u| scope.lookup(u), scope.unit, &id.name, base)?;
+    let same_file = found.owner.is_none() && scope.file_consts.contains(&id.name);
+    let reference = ConstRef {
+        name: id.clone(),
+        decl_span: same_file.then_some(found.decl.name.span),
+    };
+    refs.record(id.span, SymbolKind::Const, &id.name);
+    item.kind = found.literal.kind.clone();
+    Some(reference)
+}
+
+/// #3925: a `cors { origins: … }` value may name constants: the whole list as
+/// one `List[String]` constant (`origins: AppOrigins`), or any element of a
+/// written list as a `String` constant (`origins: [AppOrigin, "https://b.example"]`).
+/// Each resolves to the literal it is bound to, as an annotation argument does
+/// (ADR 0826), through the same helpers, so the checks for a wildcard and for
+/// credentials, and the emitter, read literal text. A name that does not resolve
+/// is left as written, so `bynk.http.cors_invalid_origins` fires on it.
+fn rewrite_cors(
+    policy: Option<&mut bynk_syntax::ast::CorsPolicy>,
+    scope: &Scope,
+    refs: &mut RefSink,
+) -> bool {
+    let Some(policy) = policy else {
+        return false;
+    };
+    let mut changed = false;
+    for field in policy
+        .fields
+        .iter_mut()
+        .filter(|f| f.name.name == "origins")
+    {
+        match &mut field.value.kind {
+            ExprKind::Ident(id) => {
+                let Some(found) = crate::consts::resolve_string_list_const(
+                    |u| scope.lookup(u),
+                    scope.unit,
+                    &id.name,
+                ) else {
+                    continue;
+                };
+                refs.record(id.span, SymbolKind::Const, &id.name);
+                field.value.kind = found.literal.kind.clone();
+                changed = true;
+            }
+            ExprKind::ListLit(items, ..) => {
+                for item in items {
+                    changed |= resolve_element(item, BaseType::String, scope, refs).is_some();
+                }
+            }
+            _ => {}
         }
     }
     changed
@@ -241,6 +375,51 @@ fn rewrite_fields(fields: &mut [RecordField], scope: &Scope, refs: &mut RefSink)
     changed
 }
 
+/// #3889: `from email(Support)`: resolve the named constant to the literal it denotes
+/// and fill the protocol's address with it, so the address checks, the duplicate
+/// check, the route table, `wrangler.toml` and the deploy ledger all see the literal.
+/// A constant declared exactly `String` resolves; anything else is left with its
+/// refusal recorded for `check_email_services` to report. The literal is checked as
+/// an address afterwards, where a literal address is.
+fn rewrite_email_address(
+    protocol: &mut bynk_syntax::ast::ServiceProtocol,
+    scope: &Scope,
+    refs: &mut RefSink,
+) -> bool {
+    use bynk_syntax::ast::{AddressRefusal, ServiceProtocol};
+    let ServiceProtocol::Email {
+        address,
+        address_const: Some(ac),
+    } = protocol
+    else {
+        return false;
+    };
+    let name = ac.name.name.clone();
+    match crate::consts::resolve_address_literal(|u| scope.lookup(u), scope.unit, &name) {
+        Ok(found) => {
+            let ExprKind::StrLit(text) = &found.literal.kind else {
+                return false;
+            };
+            let same_file = found.owner.is_none() && scope.file_consts.contains(&name);
+            ac.decl_span = same_file.then_some(found.decl.name.span);
+            refs.record(ac.name.span, SymbolKind::Const, &name);
+            *address = text.clone();
+            true
+        }
+        Err(declared) => {
+            ac.refusal = Some(match declared {
+                None => AddressRefusal::Unknown,
+                Some(d) => {
+                    AddressRefusal::Declared(crate::context_checks::ts_type_ref_display(&d.ty))
+                }
+            });
+            // Changed: the unit's table is rebuilt, so the refusal reaches the checker
+            // with the service.
+            true
+        }
+    }
+}
+
 fn rewrite_handlers(handlers: &mut [Handler], scope: &Scope, refs: &mut RefSink) -> bool {
     let mut changed = false;
     for h in handlers {
@@ -289,7 +468,7 @@ fn rewrite_schedule(h: &mut Handler, scope: &Scope, refs: &mut RefSink) -> bool 
 }
 
 pub(crate) fn rewrite_type(decl: &mut TypeDecl, scope: &Scope, refs: &mut RefSink) -> bool {
-    let mut changed = false;
+    let mut changed = rewrite_annotations(&mut decl.annotations, TYPE_RULES, scope, refs);
     match &mut decl.body {
         TypeBody::Refined {
             base, refinement, ..
@@ -309,7 +488,15 @@ pub(crate) fn rewrite_type(decl: &mut TypeDecl, scope: &Scope, refs: &mut RefSin
                 }
             }
         }
-        _ => {}
+        // #3975: a variant's and a payload field's `@name`.
+        TypeBody::Sum(sum) => {
+            for v in &mut sum.variants {
+                changed |= rewrite_annotations(&mut v.annotations, FIELD_RULES, scope, refs);
+                for p in &mut v.payload {
+                    changed |= rewrite_annotations(&mut p.annotations, FIELD_RULES, scope, refs);
+                }
+            }
+        }
     }
     changed
 }
@@ -322,10 +509,17 @@ fn rewrite_items(items: &mut [CommonsItem], scope: &Scope, refs: &mut RefSink) -
             CommonsItem::Type(decl) => changed |= rewrite_type(decl, scope, refs),
             CommonsItem::Event(ev) => {
                 changed |= rewrite_fields(&mut ev.body.fields, scope, refs);
+                // #3975: an event field's `@name`.
+                for field in &mut ev.body.fields {
+                    changed |=
+                        rewrite_annotations(&mut field.annotations, FIELD_RULES, scope, refs);
+                }
                 changed |= rewrite_annotations(&mut ev.annotations, EVENT_RULES, scope, refs);
             }
             CommonsItem::Service(svc) => {
+                changed |= rewrite_email_address(&mut svc.protocol, scope, refs);
                 changed |= rewrite_delivery(svc.delivery.as_mut(), scope, refs);
+                changed |= rewrite_cors(svc.cors.as_mut(), scope, refs);
                 changed |= rewrite_handlers(&mut svc.handlers, scope, refs)
             }
             CommonsItem::Agent(agent) => {
@@ -334,6 +528,11 @@ fn rewrite_items(items: &mut [CommonsItem], scope: &Scope, refs: &mut RefSink) -
                     changed |= rewrite_annotations(&mut f.annotations, STORE_RULES, scope, refs);
                 }
                 changed |= rewrite_handlers(&mut agent.handlers, scope, refs);
+            }
+            CommonsItem::Capability(cap) => {
+                if let Some(derived) = cap.derived.as_mut() {
+                    changed |= rewrite_instance_options(derived, scope, refs);
+                }
             }
             _ => {}
         }
@@ -400,8 +599,24 @@ pub fn resolve_annotation_consts(
 /// Attach the constant's declaration to `err` as a related span, when the
 /// argument was a reference to a constant in the same file.
 pub fn with_const_origin(err: CompileError, arg: &bynk_syntax::ast::AnnotationArg) -> CompileError {
-    let Some(c) = &arg.from_const else {
-        return err;
+    // A list argument's element is found by the reference's span, which the
+    // resolved element keeps (#3942).
+    let Some(c) = arg
+        .from_const
+        .as_ref()
+        .or_else(|| arg.element_consts.iter().find(|c| c.name.span == err.span))
+    else {
+        // A check that reports on the whole list, not an element: say which
+        // constants the list took values from.
+        if arg.element_consts.is_empty() {
+            return err;
+        }
+        let names: Vec<String> = arg
+            .element_consts
+            .iter()
+            .map(|c| format!("`const {}`", c.name.name))
+            .collect();
+        return err.with_note(format!("some of the values come from {}", names.join(", ")));
     };
     let err = match c.decl_span {
         Some(span) => err.with_label(span, format!("`{}` is declared here", c.name.name)),

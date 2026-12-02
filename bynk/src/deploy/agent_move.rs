@@ -13,8 +13,22 @@ use bynk_driver::emsg;
 use std::collections::BTreeMap;
 
 use super::config::Resources;
-use super::ledger::DeployLock;
-use super::plan::{DeployOptions, GroupNames};
+use super::ledger::{AgentMoveEntry, AgentMoveRecord, DeployLock};
+use super::move_sets::{MoveSet, PlannedSet, Resumes, move_sets, place};
+use super::plan::{DeployOptions, Entry, GroupNames};
+
+/// The refusal of an agent move (#3562) and the codes the JSON plan gives its siblings (#3797).
+pub(crate) const AGENT_MOVE_REFUSED: &str = "bynk.deploy.agent_move_refused";
+const AGENT_STARTS_FRESH: &str = "bynk.deploy.agent_starts_fresh";
+const ACCEPT_FRESH_AGENT_UNUSED: &str = "bynk.deploy.accept_fresh_agent_unused";
+/// #3565: a `--move-agent` name that matches no move of the run, and the window warning of a
+/// planned move set.
+const MOVE_AGENT_UNUSED: &str = "bynk.deploy.move_agent_unused";
+const AGENT_MOVE_WINDOW: &str = "bynk.deploy.agent_move_window";
+/// #3565 (D8): a move is under way, and this run's manifest does not finish it.
+pub(crate) const MOVE_OPEN: &str = "bynk.deploy.move_open";
+/// #3565 (D8): a `--cancel-move` name that matches no move under way.
+pub(crate) const CANCEL_MOVE_UNUSED: &str = "bynk.deploy.cancel_move_unused";
 
 /// One context with agent state that the plan would put on another script.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +45,9 @@ pub(crate) struct AgentMove {
     /// The same Worker (key) now has another script (a group renamed in place): Cloudflare cannot
     /// rename a script, and the ledger would keep no record of the script left holding the data.
     pub(crate) renamed_in_place: bool,
+    /// #3565: the old classes of the class tombstones the context carries (a `replaces`, a
+    /// `removed agent`). A supported move of such a context is refused in v1 (`tombstones`).
+    pub(crate) tombstones: Vec<String>,
 }
 
 /// The moves of the Workers this run deploys (`order`): each context that hosts agents whose
@@ -60,6 +77,11 @@ pub(crate) fn agent_moves(
                 classes: classes.clone(),
                 old_script_built: built_scripts.contains(&from_script),
                 renamed_in_place: from_worker == *worker,
+                tombstones: resources[worker]
+                    .agent_tombstones
+                    .get(context)
+                    .cloned()
+                    .unwrap_or_default(),
                 from_worker,
                 from_script,
                 to_worker: worker.clone(),
@@ -70,40 +92,86 @@ pub(crate) fn agent_moves(
     moves
 }
 
+/// Whether `--accept-fresh-agent` names this move's context (a `-` stands for a `.`).
+pub(crate) fn is_named(context: &str, accepted: &[String]) -> bool {
+    accepted
+        .iter()
+        .any(|a| a == context || a.replace('-', ".") == context)
+}
+
 /// Why a move is refused: it is not named in `accepted`, or it is but cannot be accepted.
-pub(crate) fn refusals(moves: &[AgentMove], accepted: &[String]) -> Vec<String> {
-    let named = |m: &AgentMove| {
-        accepted
-            .iter()
-            .any(|a| a == &m.context || a.replace('-', ".") == m.context)
-    };
+///
+/// #3797: each as an entry of the JSON plan's `refusals` (`reason` says which way it is refused;
+/// only a move not yet named carries the flag that would let it through).
+#[cfg(test)]
+pub(crate) fn refusals(moves: &[AgentMove], accepted: &[String]) -> Vec<Entry> {
+    move_refusals(moves, accepted, &[])
+}
+
+/// [`refusals`], with the contexts `--move-agent` names (#3565): a move named there is refused by
+/// its set ([`set_refusals`]), unless `--accept-fresh-agent` names it too (`both`); a move named
+/// in neither is refused as before, with `--move-agent` as the flag that lets it through.
+fn move_refusals(moves: &[AgentMove], accepted: &[String], moving: &[String]) -> Vec<Entry> {
+    let named = |m: &AgentMove| is_named(&m.context, accepted);
+    let moved = |m: &AgentMove| is_named(&m.context, moving);
     moves
         .iter()
         .filter_map(|m| {
+            if moved(m) && !named(m) {
+                return None;
+            }
             let what = format!(
-                "bynk.deploy.agent_move_refused: context `{}` hosts {} and would move from Worker script `{}` to `{}`; an agent's state belongs to its script, so it would start empty there and the old data would stay behind",
+                "context `{}` hosts {} and would move from Worker script `{}` to `{}`; an agent's state belongs to its script, so it would start empty there and the old data would stay behind",
                 m.context,
                 classes_phrase(&m.classes),
                 m.from_script,
                 m.to_script
             );
-            if !named(m) {
-                Some(format!(
-                    "{what}.\n  Keep `{}` on `{}`, or, if its state may be discarded, start it fresh with `--accept-fresh-agent {}`.",
-                    m.context, m.from_script, m.context
-                ))
+            let (reason, message) = if moved(m) {
+                (
+                    "both",
+                    format!(
+                        "{what}, and both `--move-agent {c}` and `--accept-fresh-agent {c}` name it: a move keeps the state and a fresh start discards it, so name one.",
+                        c = m.context
+                    ),
+                )
+            } else if !named(m) {
+                (
+                    "not_accepted",
+                    format!(
+                        "{what}.\n  Keep `{}` on `{}`, move it with its state with `--move-agent {}`, or, if its state may be discarded, start it fresh with `--accept-fresh-agent {}`.",
+                        m.context, m.from_script, m.context, m.context
+                    ),
+                )
             } else if m.renamed_in_place {
-                Some(format!(
-                    "{what}, and the Worker is renamed in place: its old script would keep the data with nothing in the ledger to say so, so renaming a group that hosts agents is not supported (not even with `--accept-fresh-agent`); change its key as well, or keep its `name`."
-                ))
+                (
+                    "renamed_in_place",
+                    format!(
+                        "{what}, and the Worker is renamed in place: its old script would keep the data with nothing in the ledger to say so, so renaming a group that hosts agents is not supported (not even with `--accept-fresh-agent`); change its key as well, or keep its `name`."
+                    ),
+                )
             } else if m.old_script_built {
-                Some(format!(
-                    "{what}, and `{}` keeps running without it: Cloudflare cannot drop a class from a Worker that stays, so this move is not supported (not even with `--accept-fresh-agent`).",
-                    m.from_script
-                ))
+                (
+                    "old_script_stays",
+                    format!(
+                        "{what}, and `{}` keeps running without it: Cloudflare cannot drop a class from a Worker that stays, so this move is not supported (not even with `--accept-fresh-agent`).",
+                        m.from_script
+                    ),
+                )
             } else {
-                None
-            }
+                return None;
+            };
+            let entry = Entry::new(AGENT_MOVE_REFUSED, message)
+                .with("reason", reason)
+                .with("context", m.context.as_str())
+                .with("agents", m.classes.clone())
+                .with("from", m.from_script.as_str())
+                .with("to", m.to_script.as_str());
+            Some(if reason == "not_accepted" {
+                entry.overridden_by(format!("--move-agent {}", m.context))
+            } else {
+                entry
+            })
         })
         .collect()
 }
@@ -116,21 +184,28 @@ pub(crate) fn unused_accepts(moves: &[AgentMove], accepted: &[String]) -> Vec<St
         .filter(|a| {
             !moves
                 .iter()
-                .any(|m| *a == &m.context || a.replace('-', ".") == m.context)
+                .any(|m| is_named(&m.context, std::slice::from_ref(*a)))
         })
         .cloned()
         .collect()
 }
 
 /// The warning for an accepted move: the class and the old script that keeps the data.
-pub(crate) fn fresh_warning(m: &AgentMove) -> String {
-    format!(
-        "bynk: warning: `{}` starts with fresh {} on `{}`; the old state stays in script `{}`, which is no longer a Worker of this project: do not delete it if the data matters.\n",
-        m.context,
-        classes_phrase(&m.classes),
-        m.to_script,
-        m.from_script
+pub(crate) fn fresh_warning(m: &AgentMove) -> Entry {
+    Entry::new(
+        AGENT_STARTS_FRESH,
+        format!(
+            "`{}` starts with fresh {} on `{}`; the old state stays in script `{}`, which is no longer a Worker of this project: do not delete it if the data matters.",
+            m.context,
+            classes_phrase(&m.classes),
+            m.to_script,
+            m.from_script
+        ),
     )
+    .with("context", m.context.as_str())
+    .with("agents", m.classes.clone())
+    .with("from", m.from_script.as_str())
+    .with("to", m.to_script.as_str())
 }
 
 /// The orphan report's line for a script that holds agent state (context → classes).
@@ -167,48 +242,517 @@ pub(crate) fn record_fresh_moves(
     moves: &[AgentMove],
 ) {
     let accepted = &opts.accept_fresh_agent;
-    for m in moves.iter().filter(|m| {
-        m.to_worker == worker
-            && accepted
-                .iter()
-                .any(|a| a == &m.context || a.replace('-', ".") == m.context)
-    }) {
+    for m in moves
+        .iter()
+        .filter(|m| m.to_worker == worker && is_named(&m.context, accepted))
+    {
         lock.record_fresh_agents(&opts.environment, &m.from_worker, &m.context, &m.classes);
     }
 }
 
-/// The moves of this run, if it may go on: [`gate`] over [`agent_moves`], printing what it must.
+/// What the agent-move check of a run found (#3562, #3797): the moves, and the refusals and
+/// warnings it has to say. #3565: the move sets `--move-agent` names, as the plan lists them,
+/// when the run plans them.
+#[derive(Debug)]
+pub(crate) struct AgentGate {
+    pub(crate) moves: Vec<AgentMove>,
+    pub(crate) refusals: Vec<Entry>,
+    pub(crate) warnings: Vec<Entry>,
+    pub(crate) planned: Vec<PlannedSet>,
+    /// #3565 (slice 4b): the planned sets as the apply walks them, when there are any.
+    pub(crate) placed: Option<Placed>,
+}
+
+impl AgentGate {
+    /// Every refusal and every `--accept-fresh-agent` name that matches no move stops the run;
+    /// an accepted move warns.
+    pub(crate) fn may_go_on(&self) -> bool {
+        self.refusals.is_empty()
+    }
+
+    /// The stderr lines, as a run has always printed them: each refusal, and the warnings only
+    /// when the run goes on.
+    pub(crate) fn eprint(&self) {
+        for refusal in &self.refusals {
+            emsg!("bynk: error: {}", refusal.line());
+        }
+        if self.may_go_on() {
+            for warning in &self.warnings {
+                colour::eprint(&format!("bynk: warning: {}\n", warning.message));
+            }
+        }
+    }
+}
+
+/// What a run knows that the move sets are checked against (#3565).
+pub(crate) struct MoveCx<'a> {
+    pub(crate) resources: &'a BTreeMap<String, Resources>,
+    pub(crate) order: &'a [String],
+    /// Each Worker of the build that declares `routes` or `custom_domains`, with the key it
+    /// declares (D12: a move of such a Worker's set is refused in v1).
+    pub(crate) attached: &'a BTreeMap<String, &'static str>,
+    /// A `--worker` or `--context` run, which deploys only part of the project.
+    pub(crate) partial: bool,
+    /// The environment the run deploys to.
+    pub(crate) environment: &'a str,
+    /// Each Worker's script, for the plan's names.
+    pub(crate) script: &'a dyn Fn(&str) -> String,
+    /// The moves under way in this environment (D8): each resumes, unless the manifest no longer
+    /// asks for it.
+    pub(crate) open: &'a [AgentMoveRecord],
+}
+
+/// The moves of this run, and what they need said: [`gate`] over [`agent_moves`].
 pub(crate) fn checked_agent_moves(
     lock: &DeployLock,
     opts: &DeployOptions,
     resources: &BTreeMap<String, Resources>,
     order: &[String],
     groups: &GroupNames,
-) -> Option<Vec<AgentMove>> {
+    attached: &BTreeMap<String, &'static str>,
+) -> AgentGate {
     let moves = agent_moves(lock, &opts.environment, resources, order, groups);
-    gate(&moves, &opts.accept_fresh_agent).then_some(moves)
+    let script = |w: &str| groups.script(w);
+    let cx = MoveCx {
+        resources,
+        order,
+        attached,
+        partial: opts.context.is_some(),
+        environment: &opts.environment,
+        script: &script,
+        open: lock.open_moves(&opts.environment),
+    };
+    gate(moves, &opts.accept_fresh_agent, &opts.move_agent, &cx)
 }
 
-/// Print what the moves of this run need said, and whether the run may go on: every refusal and
-/// every `--accept-fresh-agent` name that matches no move stops it; an accepted move warns.
-pub(crate) fn gate(moves: &[AgentMove], accepted: &[String]) -> bool {
-    let refused = refusals(moves, accepted);
-    let unused = unused_accepts(moves, accepted);
-    for why in &refused {
-        emsg!("bynk: error: {why}");
-    }
-    for name in &unused {
-        emsg!(
-            "bynk: error: `--accept-fresh-agent {name}` names no context that would move with agent state in this run"
+/// What the moves of this run need said: every refusal, every `--accept-fresh-agent` or
+/// `--move-agent` name that matches no move (an error, as neither flag is ever a blanket), a
+/// warning for each accepted move, and, for the move sets `--move-agent` names, their refusals
+/// or, when none, their plan and the window's warning.
+pub(crate) fn gate(
+    moves: Vec<AgentMove>,
+    accepted: &[String],
+    moving: &[String],
+    cx: &MoveCx<'_>,
+) -> AgentGate {
+    // D8: a context an open record moves is that move's, and resumes without a flag; the record
+    // is the consent already given.
+    let resuming = |context: &str| {
+        cx.open
+            .iter()
+            .any(|r| r.moves.iter().any(|m| m.context == context))
+    };
+    let moves: Vec<AgentMove> = moves
+        .into_iter()
+        .filter(|m| !resuming(&m.context))
+        .collect();
+    let (resumed, mut refusals) = resumed_sets(cx);
+    refusals.extend(move_refusals(&moves, accepted, moving));
+    for name in unused_accepts(&moves, accepted) {
+        refusals.push(
+            Entry::new(
+                ACCEPT_FRESH_AGENT_UNUSED,
+                format!(
+                    "`--accept-fresh-agent {name}` names no context that would move with agent state in this run"
+                ),
+            )
+            .with("name", name),
         );
     }
-    if !refused.is_empty() || !unused.is_empty() {
-        return false;
+    for name in unused_accepts(&moves, moving)
+        .into_iter()
+        .filter(|name| !resuming(name) && !resuming(&name.replace('-', ".")))
+    {
+        refusals.push(
+            Entry::new(
+                MOVE_AGENT_UNUSED,
+                format!(
+                    "`--move-agent {name}` names no context that would move with agent state in this run"
+                ),
+            )
+            .with("name", name),
+        );
     }
-    for m in moves {
-        colour::eprint(&fresh_warning(m));
+    let moved: Vec<AgentMove> = moves
+        .iter()
+        .filter(|m| is_named(&m.context, moving) && !is_named(&m.context, accepted))
+        .cloned()
+        .collect();
+    refusals.extend(overlapping_open(&moved, cx.open));
+    let (set_refused, planned, placed) = plan_sets(&moved, resumed, cx);
+    refusals.extend(set_refused);
+    // Warnings say what a run goes ahead with, so a refused run has none: its refusals are the
+    // whole story, as on stderr. (A move that is refused is said by its refusal, not as though it
+    // were happening.)
+    if !refusals.is_empty() {
+        return AgentGate {
+            moves,
+            refusals,
+            warnings: Vec::new(),
+            planned: Vec::new(),
+            placed: None,
+        };
     }
-    true
+    let mut warnings: Vec<Entry> = moves
+        .iter()
+        .filter(|m| is_named(&m.context, accepted))
+        .map(fresh_warning)
+        .collect();
+    warnings.extend(planned.iter().map(window_warning));
+    AgentGate {
+        moves,
+        refusals,
+        warnings,
+        planned,
+        placed,
+    }
+}
+
+/// The move sets of `moved` (the moves `--move-agent` names), checked: each set's refusals; or,
+/// when it has none, the sets as the plan lists them and as the apply walks them, placed in the
+/// order (§3.2).
+fn plan_sets(
+    moved: &[AgentMove],
+    resumed: Vec<(MoveSet, Resumes)>,
+    cx: &MoveCx<'_>,
+) -> (Vec<Entry>, Vec<PlannedSet>, Option<Placed>) {
+    if moved.is_empty() && resumed.is_empty() {
+        return (Vec::new(), Vec::new(), None);
+    }
+    let mut sets = move_sets(moved);
+    let fresh = sets.len();
+    let mut resumes: Vec<Option<Resumes>> = vec![None; fresh];
+    for (set, resume) in resumed {
+        sets.push(set);
+        resumes.push(Some(resume));
+    }
+    let mut refused = Vec::new();
+    for set in &sets {
+        refused.extend(set_refusals(set, cx));
+    }
+    if !refused.is_empty() {
+        return (refused, Vec::new(), None);
+    }
+    let placement = match place(&sets, cx.order, cx.resources) {
+        Ok(placement) => placement,
+        Err(cycle) => {
+            let entry = Entry::new(
+                AGENT_MOVE_REFUSED,
+                format!(
+                    "the agent moves of this run cannot be placed in the upload order: {}. A move set's receivers are pushed first, then the Workers that call them, then its sources and its receivers again, and this run's bindings need another order; split the move across two deploys.",
+                    cycle.join(" → ")
+                ),
+            )
+            .with("reason", "order")
+            .with("cycle", cycle);
+            return (vec![entry], Vec::new(), None);
+        }
+    };
+    let planned: Vec<PlannedSet> = sets
+        .iter()
+        .zip(&placement.callers)
+        .zip(resumes.iter().cloned())
+        .map(|((set, callers), resumes)| PlannedSet {
+            resumes,
+            ..PlannedSet::of(set, callers, cx.script)
+        })
+        .collect();
+    let placed = Placed {
+        sets,
+        resumes,
+        steps: placement.steps,
+    };
+    (Vec::new(), planned, Some(placed))
+}
+
+/// #3565 (slice 4b): the run's move sets as the apply walks them: each set, the move under way it
+/// resumes (if any), and the run's order with each set as its two nodes.
+#[derive(Debug, Clone)]
+pub(crate) struct Placed {
+    pub(crate) sets: Vec<MoveSet>,
+    pub(crate) resumes: Vec<Option<Resumes>>,
+    pub(crate) steps: Vec<super::move_sets::Step>,
+}
+
+/// D8: each move under way in this environment, as a set to resume; or, when this run's manifest
+/// no longer puts one of its contexts on its receiver, the refusal that says so
+/// ([`MOVE_OPEN`]). A record is resumed whole or not at all: it was recorded and pushed as one.
+fn resumed_sets(cx: &MoveCx<'_>) -> (Vec<(MoveSet, Resumes)>, Vec<Entry>) {
+    let (mut sets, mut refused) = (Vec::new(), Vec::new());
+    for record in cx.open {
+        let gone: Vec<&AgentMoveEntry> = record
+            .moves
+            .iter()
+            .filter(|m| {
+                !cx.resources
+                    .get(&m.to_worker)
+                    .is_some_and(|r| r.agent_contexts.contains_key(&m.context))
+                    || (cx.script)(&m.to_worker) != m.to_script
+            })
+            .collect();
+        if gone.is_empty() {
+            sets.push((
+                MoveSet {
+                    moves: record.moves.iter().map(|m| resumed_move(m, cx)).collect(),
+                },
+                Resumes {
+                    move_id: record.move_id.clone(),
+                    step: super::move_apply::step_name(record.step).to_string(),
+                },
+            ));
+            continue;
+        }
+        for m in gone {
+            refused.push(
+                Entry::new(
+                    MOVE_OPEN,
+                    format!(
+                        "an agent move is under way in this environment (move `{}`, at step `{}`): it moves context `{}` from `{}` to `{}`, and this manifest no longer puts `{}` on `{}`, so the move cannot be finished. Put it back on `{}` and deploy again to finish the move.",
+                        record.move_id,
+                        super::move_apply::step_name(record.step),
+                        m.context,
+                        m.from_script,
+                        m.to_script,
+                        m.context,
+                        m.to_script,
+                        m.to_script
+                    ),
+                )
+                .with("move", record.move_id.as_str())
+                .with("step", super::move_apply::step_name(record.step))
+                .with("context", m.context.as_str())
+                .with("from", m.from_script.as_str())
+                .with("to", m.to_script.as_str()),
+            );
+        }
+    }
+    (sets, refused)
+}
+
+/// A move under way as the run plans it: from its record, with nothing the record already
+/// settled checked again (its tombstones, a rename in place).
+fn resumed_move(m: &AgentMoveEntry, cx: &MoveCx<'_>) -> AgentMove {
+    AgentMove {
+        context: m.context.clone(),
+        classes: m.classes.clone(),
+        from_worker: m.from_worker.clone(),
+        from_script: m.from_script.clone(),
+        to_worker: m.to_worker.clone(),
+        to_script: m.to_script.clone(),
+        old_script_built: cx.resources.contains_key(&m.from_worker)
+            && (cx.script)(&m.from_worker) == m.from_script,
+        renamed_in_place: false,
+        tombstones: Vec::new(),
+    }
+}
+
+/// D8: a new move that shares a Worker script with a move under way waits for it to finish.
+fn overlapping_open(moved: &[AgentMove], open: &[AgentMoveRecord]) -> Vec<Entry> {
+    moved
+        .iter()
+        .filter_map(|m| {
+            let record = open.iter().find(|r| {
+                r.moves.iter().any(|o| {
+                    [&o.from_script, &o.to_script]
+                        .iter()
+                        .any(|s| **s == m.from_script || **s == m.to_script)
+                })
+            })?;
+            Some(
+                Entry::new(
+                    MOVE_OPEN,
+                    format!(
+                        "context `{}` would move from `{}` to `{}`, but the agent move `{}` under way in this environment (at step `{}`) involves one of those scripts; finish that move with a `bynk deploy` first, then move `{}`.",
+                        m.context,
+                        m.from_script,
+                        m.to_script,
+                        record.move_id,
+                        super::move_apply::step_name(record.step),
+                        m.context
+                    ),
+                )
+                .with("move", record.move_id.as_str())
+                .with("step", super::move_apply::step_name(record.step))
+                .with("context", m.context.as_str())
+                .with("from", m.from_script.as_str())
+                .with("to", m.to_script.as_str()),
+            )
+        })
+        .collect()
+}
+
+/// Why one move set `--move-agent` names cannot be moved (D9, D12, the tombstones ruling).
+fn set_refusals(set: &super::move_sets::MoveSet, cx: &MoveCx<'_>) -> Vec<Entry> {
+    let mut refused = Vec::new();
+    let entry = |reason: &str, message: String, m: &AgentMove| {
+        Entry::new(AGENT_MOVE_REFUSED, message)
+            .with("reason", reason)
+            .with("context", m.context.as_str())
+            .with("agents", m.classes.clone())
+            .with("from", m.from_script.as_str())
+            .with("to", m.to_script.as_str())
+    };
+    for m in &set.moves {
+        if m.renamed_in_place {
+            refused.push(entry(
+                "renamed_in_place",
+                format!(
+                    "context `{}` would move from Worker script `{}` to `{}` because its Worker is renamed in place: the old script would keep no ledger record once the move closed, so renaming a group that hosts agents is not supported; change its key as well, or keep its `name`.",
+                    m.context, m.from_script, m.to_script
+                ),
+                m,
+            ));
+        }
+        if !m.tombstones.is_empty() {
+            refused.push(
+                entry(
+                    "tombstones",
+                    format!(
+                        "context `{}` carries class tombstones ({}): where they belong once its agents move from `{}` to `{}` is not settled, so moving a context that carries them is not supported yet. Deploy the rename or removal where the context is first, then move it once the tombstones are gone.",
+                        m.context,
+                        m.tombstones
+                            .iter()
+                            .map(|t| format!("`{t}`"))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        m.from_script,
+                        m.to_script
+                    ),
+                    m,
+                )
+                .with("tombstones", m.tombstones.clone()),
+            );
+        }
+    }
+    let contexts: Vec<String> = set.moves.iter().map(|m| m.context.clone()).collect();
+    let set_entry = |reason: &str, message: String| {
+        Entry::new(AGENT_MOVE_REFUSED, message)
+            .with("reason", reason)
+            .with("contexts", contexts.clone())
+    };
+    if let Some(script) = set.chained() {
+        refused.push(
+            set_entry(
+                "chained",
+                format!(
+                    "Worker script `{script}` would both give up and receive agent state in this run ({}); a Worker cannot be a source and a receiver of one move. Give one of the groups a new key, or make the change in two deploys.",
+                    contexts_phrase(&contexts)
+                ),
+            )
+            .with("script", script),
+        );
+    }
+    // A source the build no longer has commits through a stub, which is not a Worker of the build
+    // and so is pushed without the `[env.<name>]` block a named environment needs: it would land on
+    // the default environment's script. Refused there until the stub carries one.
+    if cx.environment != bynk_project::vars::DEFAULT_ENVIRONMENT {
+        let dissolved: Vec<String> = set
+            .moves
+            .iter()
+            .filter(|m| !(m.old_script_built && cx.resources.contains_key(&m.from_worker)))
+            .map(|m| m.from_script.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if !dissolved.is_empty() {
+            refused.push(
+                set_entry(
+                    "named_environment_stub",
+                    format!(
+                        "the move of {} in environment `{}` would commit {} through a stub, and this release pushes a stub only to the default environment; move it in the default environment, or keep the old Worker in the build until the move is done.",
+                        contexts_phrase(&contexts),
+                        cx.environment,
+                        dissolved
+                            .iter()
+                            .map(|s| format!("`{s}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                )
+                .with("environment", cx.environment)
+                .with("sources", dissolved),
+            );
+        }
+    }
+    let workers = set.built_workers(cx.resources);
+    if cx.partial {
+        // The set's own Workers, and every Worker that calls a receiver: each is rebound before the
+        // commit, and one this run leaves out would stay bound to the source after it.
+        let receivers = set.receivers();
+        let callers = cx.resources.iter().filter_map(|(w, r)| {
+            (!workers.contains(w) && r.binds_to.iter().any(|t| receivers.contains(t))).then_some(w)
+        });
+        let left_out: Vec<String> = workers
+            .iter()
+            .chain(callers)
+            .filter(|w| !cx.order.contains(w))
+            .map(|w| (cx.script)(w))
+            .collect();
+        if !left_out.is_empty() {
+            refused.push(
+                set_entry(
+                    "partial_selection",
+                    format!(
+                        "the move of {} pushes {}, which this `--worker`/`--context` run leaves out; a move set is pushed as one, with every Worker that calls its receivers, so run the whole project.",
+                        contexts_phrase(&contexts),
+                        left_out
+                            .iter()
+                            .map(|w| format!("`{w}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                )
+                .with("workers", left_out),
+            );
+        }
+    }
+    for w in &workers {
+        if let Some(key) = cx.attached.get(w) {
+            refused.push(
+                set_entry(
+                    "routes",
+                    format!(
+                        "Worker `{}` declares `{key}` in `[deploy.workers.{w}]`, and moving {} with its routes or custom domains is not supported yet: a domain attaches to one Worker at a time, and this release cannot hand it over behind the move.",
+                        (cx.script)(w),
+                        contexts_phrase(&contexts)
+                    ),
+                )
+                .with("worker", (cx.script)(w))
+                .with("key", *key),
+            );
+        }
+    }
+    refused
+}
+
+/// The window warning of one planned move set (D11).
+fn window_warning(set: &PlannedSet) -> Entry {
+    let contexts: Vec<String> = set.moves.iter().map(|m| m.context.clone()).collect();
+    Entry::new(
+        AGENT_MOVE_WINDOW,
+        format!(
+            "moving {} keeps its agents' state, but from the commit on {} until {} goes live again, calls to the moving contexts fail: a window of about 10–15 seconds under load (measured).",
+            contexts_phrase(&contexts),
+            set.commit.join(", "),
+            set.go_live.join(", ")
+        ),
+    )
+    .with("contexts", contexts)
+    .with("commit", set.commit.clone())
+    .with("go_live", set.go_live.clone())
+}
+
+fn contexts_phrase(contexts: &[String]) -> String {
+    match contexts {
+        [one] => format!("context `{one}`"),
+        many => format!(
+            "contexts {}",
+            many.iter()
+                .map(|c| format!("`{c}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -302,11 +846,12 @@ mod tests {
         assert!(!m[0].old_script_built);
         let why = refusals(&m, &[]);
         assert!(
-            why[0].contains("bynk.deploy.agent_move_refused") && why[0].contains("`Cart`"),
+            why[0].line().contains("bynk.deploy.agent_move_refused")
+                && why[0].line().contains("`Cart`"),
             "{why:?}"
         );
         assert!(
-            why[0].contains("--accept-fresh-agent shop.orders"),
+            why[0].line().contains("--accept-fresh-agent shop.orders"),
             "{why:?}"
         );
     }
@@ -329,7 +874,7 @@ mod tests {
         assert!(m[0].old_script_built);
         let accepted = vec!["shop.orders".to_string()];
         let why = refusals(&m, &accepted);
-        assert!(why[0].contains("not supported"), "{why:?}");
+        assert!(why[0].line().contains("not supported"), "{why:?}");
     }
 
     #[test]
@@ -420,7 +965,7 @@ mod tests {
             unused_accepts(&m, &["shop.nope".to_string()]),
             ["shop.nope"]
         );
-        assert!(fresh_warning(&m[0]).contains("`shop-orders`"));
+        assert!(fresh_warning(&m[0]).message.contains("`shop-orders`"));
         deployed(&mut l, "core", &["shop.orders", "shop.pay"], None);
         record_fresh_moves(
             &mut l,
@@ -514,7 +1059,7 @@ mod tests {
         assert!(m[0].renamed_in_place);
         let why = refusals(&m, &["shop.orders".to_string()]);
         assert!(
-            why[0].contains("renamed in place") && why[0].contains("not supported"),
+            why[0].line().contains("renamed in place") && why[0].line().contains("not supported"),
             "{why:?}"
         );
     }

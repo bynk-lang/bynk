@@ -1,0 +1,11 @@
+context api
+
+type Token = opaque String
+
+// #4719: a record literal of an opaque type, in a handler body.
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by v: Visitor {
+    let t = Token { value: "a" }
+    Ok("hi")
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "blurb": "`T.of(value)` is a refined or opaque type's checked constructor: it checks the refinement, and every codec decodes a `T` through it. A declared `fn T.of` would replace that check with whatever the function does, so `Json.decode` would accept a value the refinement refuses. Give the function another name; `T.of` keeps checking the refinement.",
+  "category": "Type checking",
+  "categoryAnchor": "type-checking",
+  "code": "bynk.types.refined_own_of",
+  "constructs": [],
+  "example": "type Slug = String where Matches(r\"[a-z]+\")\n\nfn Slug.of(s: String) -> Option[Slug] {   // ✗ replaces the checked constructor\nfn Slug.parse(s: String) -> Option[Slug] {   // ✓",
+  "severity": "error",
+  "summary": "A unit declares a static `of` on a refined or opaque type, the type's checked constructor, which codecs decode through (#3927)."
+}

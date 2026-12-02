@@ -1,0 +1,38 @@
+// #3927 (typed HTML, slice 8): the pages of a service with `csp: computed`. The template's inline
+// script and style, and the fragment's inline script, are listed in the policy by hash.
+commons t.page
+
+uses bynk.html
+
+---
+What the page shell needs.
+---
+type PageFields = {
+	title: String,
+	widget: Html,
+}
+
+---
+The page shell, with an inline style and an inline script of its own.
+---
+template shell: PageFields = "embeds/shell.html"
+
+fn widget() -> Html {
+	html"<div id=\"w\"></div><script>document.getElementById('w').textContent = 'ui';</script>"
+}
+
+fn home(title: String) -> Html {
+	shell.fill(PageFields { title: title, widget: widget() })
+}
+
+fn crlf() -> Html {
+	html"<script>let a = 1;\r\nlet b = 2;\r\n</script>"
+}
+
+fn lf() -> Html {
+	html"<script>let a = 1;\nlet b = 2;\n</script>"
+}
+
+fn missing() -> Html {
+	html"<style>p { color: red }</style><p>Not found.</p>"
+}

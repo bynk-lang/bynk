@@ -1,7 +1,11 @@
 ---
 title: Type system
 ---
+<!-- sorted: headings -->
+
 ## Built-in base types
+
+<!-- sorted: table -->
 
 | Type | Values | Emits |
 |---|---|---|
@@ -14,6 +18,8 @@ title: Type system
 | `Int` | integer literals (`0`, `-42`); a JS safe integer, ±(2^53 − 1) | `number` |
 | `String` | string literals (`"…"`) | `string` |
 
+<!-- /sorted -->
+
 The unit type is written `()`. `Int` and `Float` are **distinct and
 incompatible** — there is no implicit coercion (`bynk.types.no_numeric_coercion`).
 Convert explicitly: `i.toFloat()` (Int → Float, total) or `f.round()` /
@@ -23,6 +29,8 @@ result is not a safe integer); parse a string with `Int.parse(s)` /
 decimal only (`" 7 "`, `"0x10"` and, for `Int`, `"1e3"` are `None`). An `Int`
 is a JS safe integer at every entry point: a larger literal, a wire value, a
 parse result or a conversion is rejected, and `Int` division by zero faults.
+
+<!-- sorted: headings -->
 
 ### Bytes
 
@@ -206,6 +214,23 @@ is named rather than hidden in `d.toMillis() / 1000`. A `Duration` can be refine
 [Refined types](/reference/refined-types/)). It round-trips through the JSON codec as an integer. See
 [Operators](/reference/operators/#duration--instant-arithmetic).
 
+#### Text (#3977)
+
+`d.toString() -> String` writes the span in units, largest first: `1h30m`, `5m`, `250ms`,
+`1d2h`. The units are `d`, `h`, `m`, `s` and `ms`, each part is an integer, a zero part is left
+out, a zero span is `0s`, and a negative span takes a leading `-` (`-5s`). A day is a 24-hour
+span, as `1.day` is. The text is worked out from whole milliseconds with integer arithmetic, so a
+large span is exact. A `Duration` also fills an interpolation hole, as `toString()` does:
+`"retry in \(backoff)"` is `retry in 1m30s`.
+
+`d.toIso() -> String` writes ISO 8601: `PT1H30M`, `P1DT2H`, `PT0.25S`, `-PT5S`, `PT0S`. Days are
+the largest unit, since months and years are not fixed spans, and the seconds carry the
+millisecond fraction without trailing zeros. The leading `-` of a negative span is a widely
+accepted extension of ISO 8601, not part of the standard.
+
+`toString()` used to give the bare millisecond count (`300000`, with no unit). Code that read it
+back as a number should call `toMillis()`.
+
 ### Instant
 
 `Instant` (v0.90) is an **absolute point in time**, erased to a `number` of Unix
@@ -226,8 +251,10 @@ millis is `t.toEpochMillis() -> Int`; the zero is the epoch. Timestamp math goes
 `t.toIso() -> String` writes an instant as RFC 3339 text in UTC, always
 `YYYY-MM-DDTHH:mm:ss.sssZ`: three fraction digits and `Z`, so the text sorts in
 time order. Outside the years 0000 to 9999 the year takes the expanded `±YYYYYY`
-form, and an instant beyond ±8.64e15 ms (past any date) faults. `toString()`
-still gives the epoch milliseconds, and the JSON codec still writes a number.
+form, and an instant beyond ±8.64e15 ms (past any date) faults. `toString()` is the same text
+(#3977; it used to give the epoch milliseconds, which `toEpochMillis()` still does), an `Instant`
+fills an interpolation hole as `toString()` does (`"expires at \(expiry)"`), and the JSON codec
+still writes a number.
 
 `Instant.fromIso(s) -> Option[Instant]` reads the RFC 3339 date-time profile:
 
@@ -302,7 +329,11 @@ is deprecated for it. URLs and query strings are in `bynk.url`, written over `pe
 [Related first-party modules](/reference/bynk-capabilities/#related-first-party-modules)).
 A method not in this table is `bynk.types.method_not_found`.
 
+<!-- /sorted -->
+
 ## Built-in generic types
+
+<!-- sorted: table -->
 
 | Type | Variants | Purpose |
 |---|---|---|
@@ -313,6 +344,8 @@ A method not in this table is `bynk.types.method_not_found`.
 | `Result[T, E]` | `Ok(T)`, `Err(E)` | success or error |
 | `Set[T]` | — | an immutable set of [`Key`](#keys) elements (see [Set](#set)) |
 | `Stream[T]` | — | a value-over-time source (see [Stream](#stream)) |
+
+<!-- /sorted -->
 
 ### `Option` and `Result` methods {#option-and-result-methods}
 
@@ -357,20 +390,70 @@ On an `Effect[Result[T, E]]`, `map` and `andThen` act on the whole `Result`; `ma
 `Effect` is an error, since it would nest one effect in another: use `andThen`. A method
 an `Effect` does not have is `bynk.types.method_not_found`.
 
+### `ValidationError` {#validationerror}
+
 `ValidationError` is the error type returned by refined-type `.of` constructors.
 
-A `ValidationError` has two `String` fields:
+A `ValidationError` has two `String` fields and the rule that failed:
 
 | Field | Meaning |
 |---|---|
 | `field` | the name of the refined type or field that failed validation |
-| `message` | a human-readable description of the failure |
+| `message` | a human-readable description of the failure, generated from the rule |
+| `rule` | the predicate that failed, with its argument, as a `ValidationRule` |
+
+`ValidationRule` is a closed sum with a variant per predicate, and `Bound` carries a
+numeric argument of whichever base the refined type has. Both are in scope with no
+`uses`, as `ValidationError` is:
+
+```bynk,fragment
+type ValidationRule =
+  | NonNegative
+  | Positive
+  | InRange(lo: Bound, hi: Bound)
+  | AtLeast(bound: Bound)
+  | AtMost(bound: Bound)
+  | NonEmpty
+  | MinLength(limit: Int)
+  | MaxLength(limit: Int)
+  | Length(limit: Int)
+  | Matches(pattern: String)
+  | IsoDate
+  | Cron
+  | WellFormed
+
+type Bound =
+  | IntBound(value: Int)
+  | FloatBound(value: Float)
+  | DecimalBound(value: Decimal)
+  | DurationBound(value: Duration)
+```
+
+`WellFormed` is a value that is not a valid member of its base type at all (a number that is
+not finite, an `Int` outside the safe range), before any predicate was tried. A `match` on
+`e.rule` is checked for exhaustiveness, so a new predicate is a visible change; the `_` arm
+opts out:
+
+```bynk,fragment
+fn noteProblem(e: ValidationError) -> String {
+  match e.rule {
+    MaxLength(limit) => "Keep it to \(limit) characters",
+    MinLength(limit) => "At least \(limit) characters",
+    NonEmpty => "Required",
+    _ => e.message,
+  }
+}
+```
+
+The variants name a `ValidationRule` only where the context says so (a `match` or `is` on
+one, an expected type, the other side of `==` or `!=`), so a type of your own with a
+`Positive` or `MaxLength` variant is untouched. `ValidationRule.MaxLength(…)` always works.
 
 It has no string form, so `"\(e)"` is refused
 (`bynk.types.interpolation_non_scalar`); interpolate its fields instead:
 `"\(e.field): \(e.message)"`. The offending value is also carried at runtime
-but is not reachable from Bynk yet, so `e.value` is refused
-(`bynk.types.unknown_field`).
+but is not reachable from Bynk, so `e.value` is refused
+(`bynk.types.unknown_field`), and it is never written to an HTTP response.
 
 ## Connection
 
@@ -408,7 +491,7 @@ disposal (`bynk.held.use_after_consume`), and branches that dispose inconsistent
 A `service … from websocket(in:, out:)` produces connections. The upgrade
 **authenticates at the edge** — like an HTTP route, `on open` must name its actor
 with `by` (there is no anonymous upgrade; a browser `WebSocket` carries a Bearer
-token in the `Sec-WebSocket-Protocol` subprotocol, since it cannot set an
+token in the `Sec-WebSocket-Protocol` subprotocols (`["bynk.bearer", token]`), since it cannot set an
 `Authorization` header) — and the handler receives a fresh, owned `Connection[out]`
 it must dispose, the canonical disposal being transfer into an agent:
 
@@ -590,6 +673,8 @@ be generic (its base is a fixed primitive); only a record or **sum** body may be
 The types an `on http` handler uses for cookies and uploaded files. See
 [HTTP](/reference/http/) for how a handler uses them.
 
+<!-- sorted: headings -->
+
 ### Cookie and SameSite {#cookie}
 
 `Cookie` is the record a handler attaches to a result with
@@ -631,6 +716,8 @@ and is built in a test with `RequestCookies.of(pairs)` or `RequestCookies.empty(
 a boundary type: it cannot be stored, sent or returned. See
 [Reading a prefixed cookie](/reference/http/#request-cookies).
 
+<!-- /sorted -->
+
 ## The JSON codec
 
 Four compiler-backed statics decode and encode JSON at a typed boundary:
@@ -638,7 +725,7 @@ Four compiler-backed statics decode and encode JSON at a typed boundary:
 | Form | Type | Purpose |
 |---|---|---|
 | `Json.encode(v)` | `String` | serialise a checked value to a JSON string |
-| `Json.encodePlain(v)` | `String` | `encode` writing an `Option` as the value or `null`, as a non-Bynk API sends it (see [Plain JSON](#plain-json)) |
+| `Json.encodePlain(v)` | `String` | `encode` writing an `Option` as the value or `null`, an enum as its name, a `String`-keyed `Map` as an object and an `Instant` as an RFC 3339 string, as a non-Bynk API sends them (see [Plain JSON](#plain-json)) |
 | `Json.decode[T](s)` | `Result[T, DecodeError]` | parse a JSON string into `T`, validating structure (and any refinements) |
 | `Json.decodeSql[T](s)` | `Result[T, DecodeError]` | `decode` for a `D1` row or list of rows, which also reads `0`/`1` as a `Bool` ([SQL databases](/reference/bynk-capabilities/#sql-databases-d1)) |
 
@@ -653,7 +740,10 @@ program only as a fully-checked value. `DecodeError` is the error it returns
 `Json.encode` writes an `Option[U]` in Bynk's tagged form, `{"kind":"Some","value":v}`
 or `{"kind":"None"}`. `Json.encodePlain(v)` writes what a `json { options: plain }`
 route writes ([JSON for non-Bynk clients](/reference/http/#json-for-non-bynk-clients)):
-`Some(v)` as `v` and `None` as `null`, at any depth.
+`Some(v)` as `v` and `None` as `null`, at any depth. It also writes a sum with no
+payload variant (an `enum`) as its variant's name (`"Opened"`), a `Map` with a
+`String` key as a JSON object and an `Instant` as an RFC 3339 string in UTC
+(`"2026-11-22T10:00:00.000Z"`).
 
 ```bynk
 commons comments
@@ -678,8 +768,9 @@ fn plain(c: NewComment) -> String {
 
 Use it for the text a non-Bynk API reads or sends: an outbound `Fetch.send` body, or
 a test stubbing an external API at the wire. `Json.decode` reads the plain text back
-to the same value (the decoder accepts both forms). It changes `Option` only: sums,
-`Result` and `Map` keep their shapes.
+to the same value (the decoder accepts both forms, and reads these three shapes
+from any JSON, plain mode or not). A sum with a payload variant, `Result` and a
+`Map` with another key type keep their shapes.
 
 Two refusals keep it honest. An `Option` whose payload can itself be `null`
 (`Option[Option[T]]`, `Option[()]`) anywhere in the value's type is
@@ -689,23 +780,49 @@ Two refusals keep it honest. An `Option` whose payload can itself be `null`
 witness, which writes the tagged form, so encode at a concrete type. `Queue.sendValue`
 and the other typed capability writes stay tagged, because a Bynk consumer reads them.
 
-`DecodeError` is a record of three `String` fields, so a failed decode can be
-explained in Bynk. It was called `JsonError` before it became the error type of
+`DecodeError` is a record of two `String` fields and a `DecodeErrorKind`, so a failed
+decode can be explained in Bynk. It was called `JsonError` before it became the error type of
 every decoder: the old spelling still compiles, as the same type, with a
 `bynk.types.deprecated_json_error` warning whose fix rewrites it (`bynk fmt`
 rewrites it too). Its fields let a failed decode be explained in Bynk:
 
 | Field | Meaning |
 |---|---|
-| `kind` | what went wrong: `Malformed` (the text is not JSON), `StructuralMismatch` (the JSON has the wrong shape or a wrong-typed value), or `RefinementViolation` (a value broke a refined type's predicate) |
+| `kind` | what went wrong, a `DecodeErrorKind` (below): `Malformed` (the text is not JSON), `StructuralMismatch` (the JSON has the wrong shape or a wrong-typed value), or `RefinementViolation` (a value broke a refined type's predicate); `Yaml.decode` adds the refusals listed under [`Yaml.decode`](#yaml-decode) |
 | `path` | where, as a path from the root `$`: `$` for the whole document, `$.qty` for a field, `$.items[2].id` for a list element's field |
-| `message` | a human-readable description, such as `expected number, got string` |
+| `message` | a human-readable description, such as `expected number, got string`. It names the path, what was expected and the JSON *kind* found (`string`, `number`, `object`, `unrecognised variant`), and it **never contains the value being decoded**, so it is safe to log: a number that is not a safe integer reads `integer outside the safe range` or `non-integer number`, and text that is not JSON reads `not valid JSON at offset 5`, without the parser's own words (which can quote the input) |
 
 A `DecodeError` has no string form, so `"\(e)"` is refused
 (`bynk.types.interpolation_non_scalar`); interpolate its fields instead:
 `"\(e.kind) at \(e.path): \(e.message)"` reads `StructuralMismatch at $.a:
-expected number, got string`. `kind` is a `String`, not a sum type, so compare it
-as text.
+expected number, got string`. `kind` interpolates as the variant's name.
+
+`DecodeErrorKind` is a closed sum, shared by every decoder (`Json.decode`,
+`Json.decodeSql`, `Yaml.decode`, `Form.decode`), declared in `bynk.decode`, which a
+unit reaches with no `uses` as soon as it names the type or reads `.kind`. Its variants are
+`Malformed`, `StructuralMismatch`, `RefinementViolation`, `UnsupportedAnchor`,
+`UnsupportedAlias`, `UnsupportedMergeKey`, `UnsupportedTag`, `MultipleDocuments`,
+`UnsupportedSyntax`, `UnsupportedValue`, `DuplicateKey` and `LimitExceeded`. A `match` on
+it is checked for exhaustiveness (use `_` to opt out), and the variants name a
+`DecodeErrorKind` only where the context says so (a `match` or `is` on one, an expected
+type, the other side of `==` or `!=`), so a sum of your own with a `Malformed` variant is
+unaffected:
+
+```bynk,fragment
+fn explain(e: DecodeError) -> String {
+	match e.kind {
+		Malformed => "not JSON",
+		RefinementViolation => "invalid value at \(e.path)",
+		_ => "\(e.path): \(e.message)",
+	}
+}
+```
+
+Comparing `e.kind` with a string, `e.kind == "Malformed"`, is a type error with a fix to
+`e.kind == Malformed` (`bynk check --fix`); a string that names no kind gets no fix, and
+the error says so. An HTTP `400` body still writes the kind as text. A single-file
+program cannot reach `bynk.decode`, so it can no longer read `e.kind` at all (it was a `String` there
+before): `e.kind` is available in a project only, as `e.rule` on a `ValidationError` is.
 
 `Json.decode` accepts the tagged form and also the forms other JSON producers
 use for an optional value:
@@ -1086,6 +1203,99 @@ A narrower arm may precede a wider one (`Some(Red)` then `Some(_)`), and a
 guarded arm never counts as covering, because its guard may fail. So an
 unguarded arm with the same pattern can always follow it.
 
+<!-- sorted: headings -->
+
+### Binding the whole value
+
+A pattern can check a value's shape but, on its own, cannot keep the value. `pattern as name`
+binds `name` to the whole value the pattern matched (#3971):
+
+```bynk,fragment
+match o {
+  Some(Order { status: Paid, .. } as paid) => ship(paid)
+  Some(Order { status: Pending, .. }) => wait()
+  Some(Order { status: Cancelled, .. }) => nothing()
+  None => nothing()
+}
+```
+
+```bynk,fragment
+let [first as head, ..] = jobs else { 0 }
+```
+
+```bynk,fragment
+if e is (Shipped(tracking: t) as s) { notify(s, t) } else { skip() }
+```
+
+```bynk,fragment
+let totals = orders.map((Order { id, .. } as order) => order.total)
+```
+
+- `name` has the type of the position the pattern sits at: the sum for a variant
+  pattern, the record for a record pattern, the element type for a list element.
+- `as` **never narrows** what the pattern matches. Exhaustiveness and reachability read straight
+  through it, so the match above needs no `_` arm. The guard form it replaces,
+  `Some(paid) if paid.status == Paid`, moves the shape check into a guard, and a guarded arm never
+  counts towards exhaustiveness.
+- `as` binds **tighter than `|`**: `A | B as x` is `A | (B as x)`, which fails the or-pattern rule
+  (every alternative binds the same names, at the same types) unless `A` binds `x` too. Write
+  `(A | B) as x` to bind whichever alternative matched; the formatter keeps the parentheses.
+- It is allowed wherever a pattern is: a match arm, a variant payload, a record field, a list
+  element, an or-alternative, `let … else`, a lambda's record-pattern parameter and after `is`
+  (where a record pattern keeps its parentheses, as in `x is (Order { .. } as o)`). After `is`, an
+  `as` name is bound like the other flat names of its position; what a nested pattern binds
+  deeper stays match-only.
+- `_ as x` is [`bynk.match.as_on_wildcard`](/reference/diagnostics/bynk.match.as_on_wildcard/), a
+  warning: `_` already matches every value, so `x` alone binds the same one. The quick fix writes
+  `x`.
+- `as` stays contextual: only a pattern followed by `as` takes this reading, and `consumes … as`
+  and `embeds … as` are unchanged.
+
+### Decimal literal patterns
+
+A `Decimal` literal is a pattern that matches **by value** (#3973), as `==` compares:
+
+```bynk
+fn band(rate: Decimal) -> String {
+	match rate {
+		0d => "zero-rated",
+		5d => "reduced",
+		20.0d => "standard",
+		_ => "other",
+	}
+}
+```
+
+- `20.0d` matches `20d` and `20.00d` too, whatever scale the value has. A negative literal
+  (`-1.5d`) is a pattern, as `-5` is.
+- Like a `String` literal, a `Decimal` literal never completes the type: a `match` over `Decimal`
+  literals needs a `_` arm or a name.
+- An arm whose literal is equal by value to an earlier one (`20d` after `20.0d`) is
+  `bynk.types.unreachable_arm`.
+- A `Decimal` literal nests (`Some(1.25d)`), and an or-pattern of them (`1d | 2d`) is allowed.
+- A **`Float`** literal is refused, at the top level and nested:
+  [`bynk.types.float_literal_pattern`](/reference/diagnostics/bynk.types.float_literal_pattern/).
+  Floating-point equality is exact and `NaN` never equals itself, so a literal arm rarely means
+  what it seems. A `Float` is not a `match` scrutinee, so compare it with `<`, `>=` or a tolerance in
+  an `if`.
+- A refined pattern (`_ where …`) is not offered for a `Decimal`; the literals above are.
+
+### Each name once
+
+A pattern binds each name at most once. `Both(a, a)`, `Order { id: x, total: x, .. }`,
+`[x, ..x]` and `Some(a as a)` are
+[`bynk.types.duplicate_pattern_binding`](/reference/diagnostics/bynk.types.duplicate_pattern_binding/),
+reported at the repeat, with the first binding marked. Otherwise the body would read one name for
+two values. The rule holds at every depth and in every pattern position: a match arm, `let … else`,
+a destructuring `let`, a lambda's pattern parameter, after `is`, and in a suite case. Rename one of
+the bindings, or write `_` where the value isn't needed.
+
+An or-pattern's alternatives are the exception, because they *must* bind the same names (the
+or-pattern rule above). `Dot(x) | Line(x, _)` binds `x` once, from whichever alternative matched.
+A name repeated *within* one alternative, as in `Dot(x) | Line(x, x)`, is still refused. A field
+listed twice in one record pattern is the separate
+[`bynk.types.duplicate_pattern_field`](/reference/diagnostics/bynk.types.duplicate_pattern_field/).
+
 ### Exhaustiveness and reachability
 
 Both checks are one rule (patterns track, slice 3, #2665): an arm is reachable
@@ -1312,6 +1522,8 @@ record pattern (`bynk.parse.lambda_pattern_not_record`) and takes no annotation
 generic record takes its type arguments from the expected function type. Function,
 method and handler parameters stay plain names.
 
+<!-- /sorted -->
+
 ## Named types
 
 ```bynk
@@ -1390,9 +1602,9 @@ commons and context, as `Option` can. A unit that names `Ordering` or calls
 written `uses bynk.ordering`; a unit that never mentions them is unchanged, and
 nothing is emitted for it. A type of your own named `Ordering` takes precedence
 in your unit. Building `Ordering.Less` inside a context is not a rebrand
-construction: the type is shared by every context as it is. `compare` is not
-available in a single-file program (`bynk check page.bynk`), which has no other
-units to reach.
+construction: the type is shared by every context as it is. A single-file
+program (`bynk check page.bynk`) has no other unit to `uses`, so the commons is
+merged into it instead, on the same words, and `compare` works there too.
 
 Its variants name an `Ordering` only where the context says so: an expected type
 (`-> Ordering { Less }`), the other operand of `==`, `!=` or an ordering
@@ -1512,7 +1724,7 @@ returnable from a pure helper, passable. A query is **agent-local** and reads
 **staged** state (read-your-writes).
 
 **Builders** are pure and return a further `Query` — `filter`, `map`, `flatMap`,
-`sortBy`, `sortByDescending`, `take`, `skip`, `distinct`, plus the joins and `groupBy` below.
+`sortBy`, `sortByDescending`, `take`, `skip`, `distinct`, plus the joins and `groupBy` below. `filterMap(f)`, `takeWhile(p)` and `skipWhile(p)` are the [`List`](#list-methods) combinators of the same names (#4246): [`takeWhile` and `skipWhile` need an ordered query](#order-while).
 
 **Terminals** execute the query and are `Effect`-typed (awaited with `<-`), folding
 into the storage capability the `store` fields already carry (no new `given`):
@@ -1522,6 +1734,7 @@ into the storage capability the `store` fields already carry (no new `given`):
 | `.collect()` | `Effect[List[T]]` |
 | `.first()` | `Effect[Option[T]]` |
 | `.count()` | `Effect[Int]` |
+| `.count(p)` | `Effect[Int]`, the elements `p` holds for (#4246) |
 | `.sum(key)` / `.min(key)` / `.max(key)` / `.average(key)` | `Effect[…]` (empty-total: `Option`, or the zero for `sum`) |
 | `.any(p)` / `.all(p)` | `Effect[Bool]` |
 | `.fold(init, f)` | `Effect[acc]` |
@@ -1530,23 +1743,7 @@ into the storage capability the `store` fields already carry (no new `given`):
 
 On a `Query`, and so on a store or held `Map`, the concurrent step that returns `()` is `parForEach`, the name it has on a `List`. Before #4177 it was `parTraverse`; that spelling is now the error `bynk.query.par_traverse_renamed`, whose fix (`bynk check --fix`) renames the call. A `Query` has no value-returning `parTraverse`: `collect()` it, then `parTraverse` the list.
 
-### Which terminals stop reading early
-
-A terminal over a `store` collection reads its pages from storage. Where the answer is known
-before the last page, the read stops there, and the pages after it are never fetched:
-
-| Collection | Stops early | Reads every entry |
-|---|---|---|
-| `Log` | `.any(p)`, `.all(p)`, `.first()`, `.firstOrElse(d)`, `.take(n).collect()` | the other terminals |
-| `Map` | `.any(p)`, `.all(p)` | `.first()`, `.firstOrElse(d)`, `.take(n)`, and the other terminals |
-
-Only `filter`, `map` and `flatMap` (and `skip`, on a `Log`) may come before such a terminal. A
-`sortBy`, `sortByDescending`, `distinct`, `distinctBy`, `groupBy`, join or aggregate needs the whole
-input, so `sortBy(…).first()` reads everything while `first()` does not. A `Log` is read oldest first,
-so `first()` is its oldest match. A `Map` is scanned in insertion order, which only reading every
-entry recovers, so its order-dependent terminals read everything. An equality `filter` on an
-[`@indexed`](/reference/agents/#indexed-routing) field reads its posting list as before. A query
-held in a `let` reads its pages whole. The answer is the same either way; only the cost differs.
+<!-- sorted: headings -->
 
 ### Joins and grouping
 
@@ -1591,6 +1788,52 @@ items.entries.map((e) => TodoItem { id: e.key, seq: e.value.seq, title: e.value.
 This is what lets a stored value drop the denormalised copy of its own key. The
 accessors are paren-less builders on the *storage* map, distinct from the eager
 in-memory `Map` value methods `.keys()`/`.values()` that return `List`s.
+
+### Stopping on order: `takeWhile` and `skipWhile` {#order-while}
+
+`q.filterMap(f: T -> Option[U])` is `Query[U]`, the `Some` results of `f`; `q.takeWhile(p)` is the
+longest prefix of `q` whose elements all satisfy `p`; `q.skipWhile(p)` is what is left after that
+prefix. All three have the `List` signatures and meanings (#3963), and `q.count(p)` counts the
+elements `p` holds for.
+
+`takeWhile` and `skipWhile` stop where `p` first fails, so what they keep depends on the order the
+elements come in, and a query plan does not express that as a filter. They are therefore accepted
+only on a query with a **declared order**: an explicit `sortBy` or `sortByDescending` before them,
+with only `filter`, `map`, `filterMap`, `skip`, `take` or another `takeWhile` or
+`skipWhile` between, or a [`Log`](#which-terminals-stop-reading-early), which is read oldest first, or
+a window of one (`since`, `before`, `between`, `recent` or `reversed`, which flips it). A `flatMap` loses
+the order, since each inner query is joined in its own.
+A `Map` scan, a join, a grouping, a `distinct` and a query held in a `let` have none the author can
+see, so the call is `bynk.query.while_needs_order` instead of a guess; put a `sortBy` before it.
+
+```bynk,fragment
+// the readings below 20, in time order
+readings.values.sortBy((r) => r.at).takeWhile((r) => r.value < 20).collect()
+```
+
+These builders read the whole source and then cut, as `sortBy` and `take` on a `Map` already do, so a
+store backend that cannot push the cut down pays the read the rest of the query already pays.
+
+### Which terminals stop reading early
+
+A terminal over a `store` collection reads its pages from storage. Where the answer is known
+before the last page, the read stops there, and the pages after it are never fetched:
+
+| Collection | Stops early | Reads every entry |
+|---|---|---|
+| `Log` | `.any(p)`, `.all(p)`, `.first()`, `.firstOrElse(d)`, `.take(n).collect()` | the other terminals |
+| `Map` | `.any(p)`, `.all(p)` | `.first()`, `.firstOrElse(d)`, `.take(n)`, and the other terminals |
+
+Only `filter`, `map` and `flatMap` (and `skip`, on a `Log`) may come before such a terminal. A
+`sortBy`, `sortByDescending`, `distinct`, `distinctBy`, `groupBy`, join or aggregate needs the whole
+input, so `sortBy(…).first()` reads everything while `first()` does not. A `Log` is read oldest first,
+so `first()` is its oldest match. A `Map` is scanned in insertion order, which only reading every
+entry recovers, so its order-dependent terminals read everything. An equality `filter` on an
+[`@indexed`](/reference/agents/#indexed-routing) field reads that value's posting list, and `any` and
+`all` over it read the list a page at a time and stop at the answer, while `first` and `take` read it all.
+A query held in a `let` reads its pages whole. The answer is the same either way; only the cost differs.
+
+<!-- /sorted -->
 
 ## Record types
 
@@ -1647,34 +1890,89 @@ fn kind(a: Account) -> String {
 
 The emitted TypeScript keeps the field name: `a.type`, `{ type: "Organization" }`.
 
-### Field annotations: `@name` {#field-name}
+### Wire names: `@name` and `@discriminator` {#field-name}
 
-A record field may carry `@name("…")` before it, naming the key the field has on an HTTP
-request where that is not an identifier:
+A type's wire names are part of its one encoding. `@name("…")` before a record field, a sum
+variant or a variant's payload field names the key (or, for a variant, the value) it has on the
+wire, and `@discriminator("…")` before a sum's `type` names the key that carries the variant, in
+place of `kind`. They apply at every boundary the type is encoded at: an HTTP body or result,
+`Json`, `Yaml` and `Form`, a cross-context call, a queue, an event and stored state, and they are
+what OpenAPI, the MCP tool descriptions and a decode error's path show.
 
 ```bynk,fragment
-type Filter = {
-  @name("page-size") pageSize: Option[Int],
-  @name("filter[status]") status: Option[String],
-  owner: Option[String],
+type Charge = {
+  id: String,
+  @name("amount_captured") captured: Int,
+  @name("content-type") contentType: String,
 }
+
+@discriminator("type")
+type StripeEvent =
+  | @name("charge.succeeded") ChargeSucceeded(data: Charge)
+  | @name("charge.refunded") ChargeRefunded(@name("object") body: Charge)
+  | Ping
+
+type Action = enum { @name("opened") Opened, @name("closed") Closed }
 ```
 
-The field is `pageSize` everywhere in Bynk (access, construction, defaults, refinements);
-only the key a request reader looks for changes. It is legal only on a field of a record used as the
-`cookies`, `query` or `@form`/`@multipart` `body` record of an `on http` handler
-(`bynk.types.field_name_not_request_record`), takes exactly one string literal, or
-a `String` constant bound to one (`bynk.types.field_name_bad_arg`), and such a record may not be used as a JSON body, a result,
-a store field, an event or a call argument (`bynk.types.field_name_record_not_boundary`), since
-its JSON key is the field name. Two fields may not read the same name
-(`bynk.types.field_name_duplicate`), a cookie name must be a token and no name may be empty
-(`bynk.types.field_name_invalid`), and cookie and query names that differ only in case are
-refused (`bynk.types.field_name_case_conflict`). The request readers apply it: a
-`cookies`, `query` or `@form`/`@multipart` `body` record reads each renamed field from its wire
-key (the typed system-test drivers and `Form.encode` write it there, and the OpenAPI document
-and hover name it), while a failure still names the field, as `query.pageSize`. A tracked
-follow-up moves `examples/sessions` to a typed `@name("__Host-sid")` read
-([#3343](https://github.com/bynk-lang/bynk/issues/3343)).
+The Bynk names never change: a `Charge` has `captured` and `contentType`, a `StripeEvent` is matched
+on `ChargeSucceeded` and `Ping`, and a diagnostic says `captured`. Only the codec, the OpenAPI
+document, the typed test drivers and a decode error's path use the wire name, so a bad
+`amount_captured` is reported at `$.amount_captured`. The sum above reads
+`{"type": "charge.succeeded", "data": { … }}` and writes the same; its default key `kind`, and
+the Bynk variant name `ChargeSucceeded`, no longer read. An `enum` whose variants are named reads
+the bare string too (`"opened"`), whatever its discriminator, and a path, query, header or cookie
+value of that enum is the wire name. `Option` and `Result` keep their fixed shapes.
+
+An enum's wire name is also readable in the language. `e.wireName()` is the `String` the plain JSON
+codec, `Form`, and a path, query, header or cookie value use for `e`: the variant's `@name`, else its
+own name. `E.fromWireName(text)` is its inverse, an `Option[E]`: the variant whose wire name is
+exactly `text` (case-sensitive, so the Bynk name of a renamed variant is not it), else `None`.
+Both read the one table the codecs read, so they agree with them by construction, `@name`
+included, and a variant added later is covered without a `match` to update.
+
+```bynk
+type Action = enum { @name("opened") Opened, @name("closed") Closed }
+
+fn label(a: Action) -> String { a.wireName() }               // "opened"
+fn parse(text: String) -> Option[Action] { Action.fromWireName(text) }
+```
+
+They apply to an `enum` (a sum whose variants carry no payload, written `enum { … }` or with
+pipes), not to a sum with a payload variant or a record. A type that declares its own `wireName`
+method or `fromWireName` static keeps it: the built-in answers only where the type has none.
+
+Annotations go before the name they apply to: before the field (as for any annotation), after the
+`|` of a pipe-form variant or before a tag of the `enum { }` shorthand, before a payload field
+inside the parentheses, and before the `type` keyword (after its doc comment) for
+`@discriminator`.
+
+The checks:
+
+- `@name` takes exactly one string literal, or a `String` constant bound to one
+  (`bynk.types.field_name_bad_arg`), may appear once on a field or variant, and may not be empty
+  (`bynk.types.field_name_invalid`).
+- Two fields of a record, two payload fields of a variant and two variants of a sum may not share
+  a wire name (`bynk.types.field_name_duplicate`).
+- `@discriminator` takes one non-empty string literal (`bynk.types.discriminator_bad_arg`), is
+  legal on a sum only (`bynk.types.discriminator_not_sum`), and no payload field's wire name may be
+  the discriminator, `kind` unless the sum names another (`bynk.types.discriminator_collides`).
+- Any other annotation on a type or a variant is `bynk.types.annotation_unknown`; on a payload
+  field, `bynk.types.field_annotation_unknown`.
+- A request record adds its own rules: a cookie or header name must be a token, and cookie and
+  query names that differ only in case are refused (`bynk.types.field_name_invalid`,
+  `bynk.types.field_name_case_conflict`). A `cookies`, `query`, `headers` or `@form`/`@multipart`
+  `body` record reads each field from its wire name off the request.
+
+A wire name is part of the stored and the contract shape. Changing it on a type held by a `store`
+field, or by a locked event, changes what is on disk or in flight: on a field of an event, or of a
+record stored in an agent, `replaces` names the previous key (`bynk.field.replaces_conflict`
+refuses a clause that names the field's own current key), and a store whose recorded shape no longer
+matches needs a `migrate` step, as for any other change to a stored shape
+([Rename a field safely](/book/guides/type-system/rename-a-field-safely/)). On a type that only
+crosses an HTTP or `Json` boundary it is a contract change, and `contractDiff` reports it as one:
+a different request key is breaking, as is a different discriminator, a different variant name or a
+different payload key.
 
 A name that two places must agree on can be a constant. `@name` accepts a bare reference
 to a constant declared exactly `String` (not a refined type) and bound to a string literal,
@@ -1690,7 +1988,60 @@ type Prefs = {
 
 The compiler reads `@name(VisitsCookie)` as `@name("__Host-visits")`: the token rule and the
 duplicate and case checks run on the resolved text, and a diagnostic points at the reference
-and names the constant. Go-to-definition, hover and rename work on it.
+and names the constant. Go-to-definition, hover and rename work on it. `@discriminator` takes a
+constant the same way.
+
+### Renaming a field: `replaces` {#field-replaces}
+
+A field renamed from an earlier name says so with `replaces` after its type (and refinement), before
+any default:
+
+```bynk,fragment
+type User = {
+	displayName: String replaces name,
+	age: Int replaces years = 18,
+}
+```
+
+`replaces` is contextual, so a field, a type or a value named `replaces` elsewhere is unaffected. The
+clause is a record field's, an event field's and a `store` field's; a sum variant's payload field has none.
+
+- **Decoding accepts both names.** `{"name": "Ada"}` and `{"displayName": "Ada"}` both decode to a
+  `User` whose `displayName` is `"Ada"`, on every path that decodes the record: a request body, a call
+  argument, `Json.decode`, an event payload. The new key wins when both arrive. A key absent under both
+  names takes the field's default, or `None` for an `Option`, as for any absent key. A field renamed
+  twice reads the name its clause gives; a payload from before an earlier rename needs its own clause.
+- **Encoding writes the new name only**, so a payload is never doubled and the rename can finish.
+- **A request is compatible, a response is not.** A callee that renames a request field still
+  understands a caller built against the old contract, so the contract diff reports it compatible. A
+  callee that renames a response field writes only the new key, which a caller built against the old
+  contract no longer finds, so it reports it breaking. An event field is read like a request
+  and recorded additive in `bynk.schema.lock`
+  ([Understand events](/book/concepts/events/understand-events/#renaming-an-event-field)).
+- **The old name must be free.** `replaces` cannot name the field itself, a field the record still
+  declares, or a name another field replaces (`bynk.field.replaces_conflict`).
+- **`replaces` does not change what Bynk code sees.** The field is `displayName` everywhere in the
+  program: access, construction, defaults, refinements.
+
+For the stored and locked sides, see [Renaming a store field](/reference/agents/#rename-a-store-field).
+
+### Field annotations: `@index` {#field-index}
+
+A record field may carry `@index`, with no argument, to mark it as the sampling key when the record
+is written as an Analytics Engine data point (`Signups.writeValue(point)`, see
+[`Analytics`](/reference/bynk-capabilities/#writing-events-analytics)). At most one field of a record
+is `@index`, and it is a `String` (or a refined or opaque `String`); anything else is
+`bynk.types.analytics_point_shape` when the record is written. The annotation is accepted on a field
+of any record and means something only to `writeValue`: it changes nothing about the type, its
+codecs or its construction.
+
+```bynk,fragment
+type Signup = {
+  @index plan: String,
+  channel: String,
+  seats: Int,
+}
+```
 
 ### Field defaults {#field-defaults}
 
@@ -2048,3 +2399,5 @@ sum declares and works inside a context but has no codec yet, so it is refused
 where a codec is required, with `bynk.generics.recursive_generic_at_boundary`
 (see [Generic record types](#generic-record-types)). A generic sum may not carry an
 `embeds` clause (`bynk.generics.generic_sum_embeds`).
+
+<!-- /sorted -->

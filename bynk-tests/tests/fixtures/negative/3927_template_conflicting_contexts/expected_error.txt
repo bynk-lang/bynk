@@ -1,0 +1,2 @@
+bynk.template.conflicting_contexts `\(v)` is a whole URL here and text or an attribute value elsewhere, and no type is both
+# exact

@@ -2,9 +2,13 @@
 //!
 //! Crate-hygiene D1 (#2982, PR 2): split out of `tests_emit.rs`.
 
+use super::stub_clause::{alias_tested_args, arg_alias, clause_reply_payload, type_key_cond};
 use super::*;
+
+mod r2;
 use crate::emitter::RuntimeUse;
 use crate::emitter::ts_types::ts_type_ref_qualified_multi_ts_type;
+use r2::R2_DOUBLE_BODY;
 // #1759: every namespace a test module imports, from one definition.
 use crate::emitter::emit::test_scaffold_ns as test_ns;
 use bynk_check::checker::Types;
@@ -20,6 +24,133 @@ use bynk_ts::{
     TsStmt, TsSwitchCase, TsType,
 };
 use std::sync::Arc;
+
+/// #4373: `union` (a target's `uses`, with every suite's test-only commons) restricted to the
+/// test-only commons in `own`: what the suite declaring a clause can name, so two suites'
+/// same-named test-only names each resolve to their own suite's commons.
+pub(super) fn scoped_imports(
+    union: &HashMap<String, Vec<String>>,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit: &str,
+    own: &[String],
+) -> HashMap<String, Vec<String>> {
+    let mut out = union.clone();
+    if let Some(list) = out.get_mut(unit) {
+        list.retain(|u| own.contains(u) || !unit_tables.get(u).is_some_and(|t| t.test_only));
+    }
+    out
+}
+
+/// #4373: the `uses` map clause `idx`'s value is emitted over: its declaring suite's.
+fn clause_imports(
+    rp: &ResolvedStub,
+    idx: usize,
+    unit: &str,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_uses: &HashMap<String, Vec<String>>,
+) -> HashMap<String, Vec<String>> {
+    scoped_imports(unit_uses, unit_tables, unit, &rp.clause_suite_uses[idx])
+}
+
+/// #4373: a clause's own block, binding the test-only commons its declaring suite `uses` ahead of
+/// the statements `body` gained from `start` on, so the names it spells are that suite's.
+fn bind_clause_commons(
+    body: &mut Vec<TsStmt>,
+    start: usize,
+    clause_imports: &HashMap<String, Vec<String>>,
+    unit: &str,
+    unit_tables: &HashMap<String, UnitTable>,
+) {
+    let test_only: Vec<String> = clause_imports
+        .get(unit)
+        .into_iter()
+        .flatten()
+        .filter(|u| unit_tables.get(*u).is_some_and(|t| t.test_only))
+        .cloned()
+        .collect();
+    if test_only.is_empty() {
+        return;
+    }
+    let only = HashMap::from([(unit.to_string(), test_only)]);
+    let mut stmts: Vec<TsStmt> = Vec::new();
+    for (ns, names, types) in
+        used_commons_destructures(unit, unit_tables, &only, &mut HashSet::new())
+    {
+        stmts.extend(emit_ns_destructure(&ns, &names, &types));
+    }
+    stmts.extend(body.split_off(start));
+    body.push(block(stmts));
+}
+
+/// The namespace each type name in the stubbed capability's *signature* resolves to.
+fn signature_type_ns(
+    rp: &ResolvedStub,
+    owning_unit: &str,
+    type_ns: &HashMap<String, String>,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_uses: &HashMap<String, Vec<String>>,
+) -> HashMap<String, String> {
+    // #2887: the stubbed capability's signature names its own unit's types by
+    // the names that unit declares, which this target may have renamed
+    // (`consumes U { T as Alias }`) to keep them off a type of its own: those
+    // names are `U`'s whatever else the target binds them to.
+    let mut sig_type_ns = type_ns.clone();
+    add_service_sig_types(rp, unit_tables, &mut sig_type_ns);
+    if let Some(owner) = unit_tables
+        .get(owning_unit)
+        .and_then(|t| t.flattened_caps.get(&rp.cap))
+    {
+        for a in unit_tables[owning_unit]
+            .consumed_type_aliases
+            .values()
+            .filter(|a| a.target == *owner)
+        {
+            sig_type_ns.insert(a.original.clone(), test_ns(owner));
+        }
+        // #2994: the signature's other names are the declaring unit's own, or a
+        // commons it `uses` (`bynk`'s `Locale.current` returns the `uses`d
+        // `bynk.locale.types`' `LocaleTag`) — whether or not the target uses that
+        // commons. Qualify them by the namespace that declares them, over
+        // the target's own view, which is not the one the signature was written
+        // in. The unit's own types win over a used commons', as they do there.
+        let mut declared: HashMap<String, String> = HashMap::new();
+        for used in unit_uses.get(owner).into_iter().flatten() {
+            if let Some(table) = unit_tables.get(used) {
+                for n in public_types(table) {
+                    declared.entry(n.clone()).or_insert_with(|| test_ns(used));
+                }
+            }
+        }
+        if let Some(table) = unit_tables.get(owner) {
+            for n in table.types.keys() {
+                declared.insert(n.clone(), test_ns(owner));
+            }
+        }
+        for (n, ns) in declared {
+            sig_type_ns.insert(n, ns);
+        }
+    }
+    sig_type_ns
+}
+
+/// #3945: the types a clause's explicit type arguments resolve in, for its call key.
+fn clause_key_types(
+    owning_unit: &str,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_uses: &HashMap<String, Vec<String>>,
+    unit_consumes: &HashMap<String, Vec<String>>,
+    unit_consumes_aliases: &HashMap<String, HashMap<String, String>>,
+) -> HashMap<String, Arc<bynk_syntax::ast::TypeDecl>> {
+    test_suites::build_privileged_resolved(
+        owning_unit,
+        unit_tables,
+        unit_uses,
+        unit_consumes,
+        unit_consumes_aliases,
+    )
+    .map(|(r, _)| r.types)
+    .unwrap_or_default()
+}
 
 /// v0.118: emit the `__Stub_<Cap>` stub class for a capability seam
 /// overridden by `stub` clauses (testing track slice 6). One async method
@@ -95,46 +226,14 @@ pub(super) fn emit_stub_class(
             type_ns.entry(n.clone()).or_insert_with(|| uns.clone());
         }
     }
-    // #2887: the stubbed capability's signature names its own unit's types by
-    // the names that unit declares, which this target may have renamed
-    // (`consumes U { T as Alias }`) to keep them off a type of its own: those
-    // names are `U`'s whatever else the target binds them to.
-    let mut sig_type_ns = type_ns.clone();
-    add_service_sig_types(rp, unit_tables, &mut sig_type_ns);
-    if let Some(owner) = unit_tables
-        .get(&owning_unit)
-        .and_then(|t| t.flattened_caps.get(&rp.cap))
-    {
-        for a in unit_tables[&owning_unit]
-            .consumed_type_aliases
-            .values()
-            .filter(|a| a.target == *owner)
-        {
-            sig_type_ns.insert(a.original.clone(), test_ns(owner));
-        }
-        // #2994: the signature's other names are the declaring unit's own, or a
-        // commons it `uses` (`bynk`'s `Locale.current` returns the `uses`d
-        // `bynk.locale.types`' `LocaleTag`) — whether or not the target uses that
-        // commons. Qualify them by the namespace that declares them, over
-        // the target's own view, which is not the one the signature was written
-        // in. The unit's own types win over a used commons', as they do there.
-        let mut declared: HashMap<String, String> = HashMap::new();
-        for used in unit_uses.get(owner).into_iter().flatten() {
-            if let Some(table) = unit_tables.get(used) {
-                for n in public_types(table) {
-                    declared.entry(n.clone()).or_insert_with(|| test_ns(used));
-                }
-            }
-        }
-        if let Some(table) = unit_tables.get(owner) {
-            for n in table.types.keys() {
-                declared.insert(n.clone(), test_ns(owner));
-            }
-        }
-        for (n, ns) in declared {
-            sig_type_ns.insert(n, ns);
-        }
-    }
+    let sig_type_ns = signature_type_ns(rp, &owning_unit, &type_ns, unit_tables, unit_uses);
+    let key_types = clause_key_types(
+        &owning_unit,
+        unit_tables,
+        unit_uses,
+        unit_consumes,
+        unit_consumes_aliases,
+    );
     let scope_names: Vec<String> = if let Some(table) = unit_tables.get(&owning_unit) {
         let mut v: Vec<String> = table
             .types
@@ -221,24 +320,42 @@ pub(super) fn emit_stub_class(
         ));
     }
 
+    let base_uses = scoped_imports(unit_uses, unit_tables, &owning_unit, &[]);
     for (method, clause_idxs) in &by_method {
         let Some(op) = rp.cap_decl.ops.iter().find(|o| &o.name.name == method) else {
             continue;
         };
-        let params: Vec<TsParam> = op
+        // #3945: a generic operation's signature names its own type parameters, which a class
+        // method cannot spell, so its parameters and reply are `unknown`; each clause is typed
+        // against its own substituted operation, and the call's trailing type-key argument
+        // (`__tk`) picks which clauses answer.
+        let generic = !op.type_params.is_empty();
+        let mut params: Vec<TsParam> = op
             .params
             .iter()
             .map(|p| {
-                TsParam::new(
-                    p.name.name.clone(),
-                    Some(ts_type_ref_qualified_multi_ts_type(
-                        &p.type_ref,
-                        &sig_type_ns,
-                    )),
-                )
+                let ty = if generic {
+                    TsType::named("unknown")
+                } else {
+                    ts_type_ref_qualified_multi_ts_type(&p.type_ref, &sig_type_ns)
+                };
+                TsParam::new(p.name.name.clone(), Some(ty))
             })
             .collect();
-        let return_ty = ts_type_ref_qualified_multi_ts_type(&op.return_type, &sig_type_ns);
+        let return_ty = if generic {
+            TsType::named("Promise<unknown>")
+        } else {
+            ts_type_ref_qualified_multi_ts_type(&op.return_type, &sig_type_ns)
+        };
+        if generic {
+            params.push(TsParam {
+                optional: true,
+                ..TsParam::new(
+                    "__tk",
+                    Some(TsType::named("{ __bynkTypeKey?: string } | undefined")),
+                )
+            });
+        }
 
         let (mut body, mut taken) =
             method_scope(rp, unit_tables, &scope_ns, &scope_names, &scope_type_names);
@@ -247,9 +364,12 @@ pub(super) fn emit_stub_class(
         // one binds the same `uses` commons' names `emit_test_scope_setup`
         // does (assets and embeds included). A method without one is unchanged.
         if clause_idxs.iter().any(|&i| !rp.clause_fns[i].is_empty()) {
-            for (ns, names, types) in
-                used_commons_destructures(&owning_unit, unit_tables, unit_uses, &mut HashSet::new())
-            {
+            for (ns, names, types) in used_commons_destructures(
+                &owning_unit,
+                unit_tables,
+                &base_uses,
+                &mut HashSet::new(),
+            ) {
                 taken.extend(names.iter().chain(types.iter().map(|(n, _)| n)).cloned());
                 body.extend(emit_ns_destructure(&ns, &names, &types));
             }
@@ -287,8 +407,13 @@ pub(super) fn emit_stub_class(
                 &declared,
             ));
         }
+        alias_tested_args(&mut body, rp, clause_idxs, op);
         for &idx in clause_idxs {
             let clause = &rp.clauses[idx];
+            let start = body.len();
+            let cl_uses = &clause_imports(rp, idx, &owning_unit, unit_tables, unit_uses);
+            let clause_op = rp.op_for_clause(idx).unwrap_or_else(|| op.clone());
+            let op = &clause_op;
             // Argument-pattern consts: a `Value(e)` pattern lowers to a const the
             // condition compares structurally; an `Any` pattern contributes none.
             let mut cond_parts: Vec<TsExpr> = Vec::new();
@@ -303,18 +428,19 @@ pub(super) fn emit_stub_class(
                         clause_items(rp, idx),
                         target_name,
                         unit_tables,
-                        unit_uses,
+                        cl_uses,
                         unit_consumes,
                         unit_consumes_aliases,
                         runtime_use,
                         hidden,
                         tys,
+                        None,
                     );
                     let vname = format!("__pv_{idx}_{i}");
                     body.push(const_(vname.clone(), await_expr(iife(value))));
                     cond_parts.push(call(
                         ident("__bynkEq"),
-                        vec![ident(param.name.name.clone()), ident(vname)],
+                        vec![ident(arg_alias(i)), ident(vname)],
                     ));
                 }
             }
@@ -322,34 +448,38 @@ pub(super) fn emit_stub_class(
             if *scope != StubScope::Every {
                 cond_parts.insert(0, scopes_test(&[scope]));
             }
+            if generic && !clause.type_args.is_empty() {
+                cond_parts.push(type_key_cond(&clause.type_args, &key_types, tys));
+            }
             let cond = cond_parts
                 .into_iter()
                 .reduce(and_expr)
                 .unwrap_or_else(|| bool_lit(true));
-            let rhs_body = emit_stub_rhs(
-                clause,
-                idx,
-                op,
-                clause_items(rp, idx),
-                target_name,
-                unit_tables,
-                unit_uses,
-                unit_consumes,
-                unit_consumes_aliases,
-                runtime_use,
-                hidden,
-                tys,
-            );
+            let rhs_body = if rp.agent {
+                agent_stub_rhs(clause, cap)
+            } else {
+                emit_stub_rhs(
+                    clause,
+                    idx,
+                    op,
+                    clause_items(rp, idx),
+                    target_name,
+                    unit_tables,
+                    cl_uses,
+                    unit_consumes,
+                    unit_consumes_aliases,
+                    runtime_use,
+                    hidden,
+                    tys,
+                    clause_reply_payload(rp, clause, &clause_op).as_ref(),
+                )
+            };
             body.push(if_(cond, block(rhs_body)));
+            bind_clause_commons(&mut body, start, cl_uses, &owning_unit, unit_tables);
         }
-        body.push(TsStmt::throw_stmt(
-            new(
-                ident("globalThis.Error"),
-                vec![str_lit(format!(
-                    "bynk: no stub clause matched for {cap}.{method}"
-                ))],
-            ),
-            None,
+        body.push(no_stub_match_stmt(
+            rp,
+            format!("bynk: no stub clause matched for {cap}.{method}"),
         ));
 
         methods.push(TsClassMethod::new(
@@ -433,9 +563,11 @@ pub(super) fn emit_stub_rhs(
     runtime_use: &RuntimeUse,
     hidden: &BTreeMap<String, String>,
     tys: &Arc<Types>,
+    // #4382: the payload a typed read's reply is encoded as; see `encoded_reply_payload`.
+    reply_payload: Option<&TypeRef>,
 ) -> Vec<TsStmt> {
     let lower = |e: &Expr| {
-        lower_stub_value_block(
+        let value = lower_stub_value_block(
             e,
             &op.return_type,
             &op.params,
@@ -448,7 +580,18 @@ pub(super) fn emit_stub_rhs(
             runtime_use,
             hidden,
             tys,
-        )
+            reply_payload,
+        );
+        match reply_payload {
+            // The call site decodes the reply with the payload's codec, so the value is
+            // handed back encoded the way that codec reads it.
+            Some(payload) => vec![ret(crate::emitter::serialisation::serialise_expr(
+                payload,
+                &await_expr(iife(value)),
+                runtime_use,
+            ))],
+            None => value,
+        }
     };
     match &clause.rhs {
         StubRhs::Returns(e) => match &clause.after {
@@ -468,6 +611,7 @@ pub(super) fn emit_stub_rhs(
                     runtime_use,
                     hidden,
                     tys,
+                    None,
                 );
                 let after_name = format!("__after_{clause_idx}");
                 let mut out = vec![
@@ -557,6 +701,9 @@ pub(super) fn lower_stub_value_block(
     runtime_use: &RuntimeUse,
     hidden: &BTreeMap<String, String>,
     tys: &Arc<Types>,
+    // #4382: the payload type the value is handed back encoded as; its serialiser is generated
+    // with the value's other codecs.
+    reply_payload: Option<&TypeRef>,
 ) -> Vec<TsStmt> {
     // #2850: the declaring suite's fixtures are names for module-level
     // constants. An operation parameter of the same name shadows one, as in the
@@ -602,10 +749,13 @@ pub(super) fn lower_stub_value_block(
         // #2907: and its helpers, declared ahead of the value like the fixtures.
         let mut errs: Vec<CompileError> = Vec::new();
         if !items.fns.is_empty() {
+            let caps =
+                test_suites::target_capability_map(&owning_unit, unit_tables, &resolved, tys);
             let (expr_types, callees) = test_suites::check_suite_fns(
                 items.fns,
                 &mut resolved,
                 unit_tables.get(&owning_unit),
+                Some(&caps),
                 &mut errs,
                 &mut RefSink::new(),
                 &mut LocalsSink::new(),
@@ -614,6 +764,11 @@ pub(super) fn lower_stub_value_block(
             typed.expr_types.extend(expr_types);
             typed.callees.extend(callees);
             test_suites::add_suite_fns_to_typed(&mut typed, items.fns);
+            helpers.extend(super::test_cases::suite_given_aliases(
+                items.fns,
+                &owning_unit,
+                &resolved.cross_context,
+            ));
             for f in items.fns {
                 let stmts = emitter::emit_suite_fn(f, &typed, runtime_use);
                 helpers.extend(stmts);
@@ -678,6 +833,11 @@ pub(super) fn lower_stub_value_block(
     // map is discarded — it stays unmapped (a deliberate scope cut).
     let body =
         case_body::lower_block_to_async_stmts(&block, ret_type, &mut typed, &cross, runtime_use);
+    if let Some(payload) = reply_payload
+        && let Some(root) = checker::resolve_type_ref(payload, &typed.types, tys)
+    {
+        runtime_use.note_json_codec_root(root);
+    }
     // #3111: the codecs the value reached for beyond the always-present ones.
     let late_codecs = suite_late_codec_stmts(items, &typed, runtime_use, roots_mark);
     let aliases = fixtures.iter().map(|f| {
@@ -782,36 +942,42 @@ pub(super) fn synthetic_typed_commons_for_target(
     // resolves against the same set of names the source can mention.
     if let Some(used) = unit_uses.get(target_name) {
         for u in used {
-            if let Some(t) = unit_tables.get(u) {
-                // #2702: a used commons' `private` declarations are not in the
-                // case's scope, so they must not claim a name (and with it the
-                // codec, the methods or the call a visible one resolves to).
-                for (n, d) in &t.types {
-                    if d.private.is_none() {
-                        types.entry(n.clone()).or_insert_with(|| d.clone());
+            if let Some(plain) = unit_tables.get(u) {
+                // #4403: the target's own view of it first, so a name its `uses` clauses
+                // qualify (`lib.x.Status`) or rename is in scope under that spelling, then
+                // the commons' own names. (`table.use_views` read directly: `table` is
+                // partly moved above.)
+                for t in table.use_views.get(u).into_iter().chain([plain]) {
+                    // #2702: a used commons' `private` declarations are not in the
+                    // case's scope, so they must not claim a name (and with it the
+                    // codec, the methods or the call a visible one resolves to).
+                    for (n, d) in &t.types {
+                        if d.private.is_none() {
+                            types.entry(n.clone()).or_insert_with(|| d.clone());
+                        }
                     }
-                }
-                for (n, f) in &t.fns {
-                    if f.private.is_none() {
-                        fns.entry(n.clone()).or_insert_with(|| f.clone());
+                    for (n, f) in &t.fns {
+                        if f.private.is_none() {
+                            fns.entry(n.clone()).or_insert_with(|| f.clone());
+                        }
                     }
-                }
-                for (n, mt) in &t.methods {
-                    if t.types.get(n).is_some_and(|d| d.private.is_some()) {
-                        continue;
-                    }
-                    let entry = methods.entry(n.clone()).or_default();
-                    for (m, decl) in &mt.instance {
-                        entry
-                            .instance
-                            .entry(m.clone())
-                            .or_insert_with(|| decl.clone());
-                    }
-                    for (m, decl) in &mt.statics {
-                        entry
-                            .statics
-                            .entry(m.clone())
-                            .or_insert_with(|| decl.clone());
+                    for (n, mt) in &t.methods {
+                        if t.types.get(n).is_some_and(|d| d.private.is_some()) {
+                            continue;
+                        }
+                        let entry = methods.entry(n.clone()).or_default();
+                        for (m, decl) in &mt.instance {
+                            entry
+                                .instance
+                                .entry(m.clone())
+                                .or_insert_with(|| decl.clone());
+                        }
+                        for (m, decl) in &mt.statics {
+                            entry
+                                .statics
+                                .entry(m.clone())
+                                .or_insert_with(|| decl.clone());
+                        }
                     }
                 }
             }
@@ -833,6 +999,7 @@ pub(super) fn synthetic_typed_commons_for_target(
     }
     checker::TypedCommons {
         commons: Arc::new(Commons {
+            test_only: false,
             name: QualifiedName {
                 parts: target_name
                     .split('.')
@@ -845,6 +1012,7 @@ pub(super) fn synthetic_typed_commons_for_target(
             },
             items: capability_items,
             uses: Vec::new(),
+            consumes: Vec::new(),
             documentation: None,
             form: CommonsForm::Brace,
             span: Span::default(),
@@ -873,6 +1041,7 @@ pub(super) fn synthetic_typed_commons_for_target(
         unselected_types: Default::default(),
         stability: Default::default(),
         exec_plan: table_plan,
+        default_scopes: HashMap::new(),
     }
 }
 
@@ -1167,6 +1336,23 @@ pub(super) const KV_DOUBLE_BODY: &str = r#"  type Entry = { bytes: Uint8Array; m
     async putBytes(key, value, options) {
       write(key, value.slice(), options);
     },
+    // #4048: the encoded text is stored, so a test runs the round trip production does; the reply
+    // is the encoding of an `Option` over the parsed JSON, which the call site decodes.
+    async getValue(key) {
+      checkKey(key);
+      const e = store.get(key);
+      if (e === undefined) return { kind: "None" };
+      let value: unknown;
+      try {
+        value = globalThis.JSON.parse(dec.decode(e.bytes));
+      } catch {
+        fault("getValue returned a value that is not JSON");
+      }
+      return { kind: "Some", value };
+    },
+    async putValue(key, value, options) {
+      write(key, enc.encode(globalThis.JSON.stringify(value)), options);
+    },
     async listPage(options) {
       const limit = options.limit.tag === "Some" ? options.limit.value : 1000;
       if (!globalThis.Number.isInteger(limit) || limit < 1 || limit > 1000) fault(`a page holds 1 to 1000 keys, not ${limit}`);
@@ -1182,153 +1368,6 @@ pub(super) const KV_DOUBLE_BODY: &str = r#"  type Entry = { bytes: Uint8Array; m
         }),
         cursor: page.length < names.length ? Some(page[page.length - 1]) : None,
       };
-    },
-  };
-"#;
-
-/// P5 (#2323): the body of `bynk.cloudflare`'s `R2` unit-tier double
-/// ([`platform_double`]). P5b (#2626) adds the streamed reads and writes and
-/// multipart uploads, which check sizes and parts as the integration tier's
-/// `makeIntegrationR2` does (the 5 MiB minimum part aside).
-pub(super) const R2_DOUBLE_BODY: &str = r#"  const store = new globalThis.Map<string, any>();
-  let version = 0;
-  const meta = (key: string) => {
-    const e = store.get(key);
-    return { key, size: e.body.length, etag: e.etag, uploaded: 0, contentType: e.contentType, metadata: e.metadata };
-  };
-  const write = (key: string, body: Uint8Array, contentType: any, metadata: any) => {
-    version += 1;
-    store.set(key, { body: body.slice(), etag: `etag-${version}`, contentType, metadata });
-    return meta(key);
-  };
-  type Upload = {
-    options: { readonly contentType: Option<string>; readonly metadata: globalThis.ReadonlyMap<string, string> };
-    parts: globalThis.Map<number, { etag: string; body: globalThis.Uint8Array }>;
-  };
-  const uploads = new globalThis.Map<string, Upload>();
-  const claim = (stream: object) => {
-    const s = stream as { [k: symbol]: boolean };
-    const k = globalThis.Symbol.for('bynk.stream.read');
-    if (s[k]) throw new globalThis.Error("bynk: a stream can be read only once");
-    s[k] = true;
-  };
-  const collect = async (op: string, body: AsyncIterable<globalThis.Uint8Array>, size: number) => {
-    if (!globalThis.Number.isSafeInteger(size) || size < 0) {
-      throw new globalThis.Error(`bynk.cloudflare.R2.${op}: size must be a whole number of bytes, not ${size}`);
-    }
-    claim(body);
-    const chunks: globalThis.Uint8Array[] = [];
-    let held = 0;
-    for await (const c of body) {
-      held += c.length;
-      if (held > size) break;
-      chunks.push(c);
-    }
-    if (held !== size) {
-      throw new globalThis.Error(`bynk.cloudflare.R2.${op}: the stream held ${held > size ? `at least ${held}` : held} bytes, not the declared size ${size}`);
-    }
-    const out = new globalThis.Uint8Array(size);
-    let at = 0;
-    for (const c of chunks) {
-      out.set(c, at);
-      at += c.length;
-    }
-    return out;
-  };
-  const open = (u: { key: string; uploadId: string }) => {
-    const e = uploads.get(`${u.key}\u0000${u.uploadId}`);
-    if (e === undefined) throw new globalThis.Error(`R2: no multipart upload ${u.uploadId} of ${u.key}`);
-    return e;
-  };
-  return {
-    async get(key) {
-      const e = store.get(key);
-      return e === undefined ? None : Some(e.body.slice());
-    },
-    async head(key) {
-      return store.has(key) ? Some(meta(key)) : None;
-    },
-    async put(key, body) {
-      return write(key, body, None, new globalThis.Map());
-    },
-    async putWith(key, body, options) {
-      const c = options.onlyIf;
-      if (c.tag === "Absent" && store.has(key)) return None;
-      if (c.tag === "EtagMatches" && store.get(key)?.etag !== c.etag) return None;
-      return Some(write(key, body, options.contentType, options.metadata));
-    },
-    async delete(key) {
-      store.delete(key);
-    },
-    async list(prefix, cursor) {
-      const keys = [...store.keys()]
-        .filter((k) => (prefix.tag === "None" || k.startsWith(prefix.value)) && (cursor.tag === "None" || k > cursor.value))
-        .sort();
-      const page = keys.slice(0, 1000);
-      return { keys: page.map(meta), cursor: keys.length > page.length ? Some(page[page.length - 1]) : None };
-    },
-    async getStream(key) {
-      const e = store.get(key);
-      if (e === undefined) return None;
-      const bytes = e.body.slice();
-      const chunks = async function* () {
-        for (let at = 0; at < bytes.length; at += 65536) yield bytes.slice(at, at + 65536);
-      };
-      return Some({ object: meta(key), body: chunks() });
-    },
-    async putStream(key, body, size) {
-      return write(key, await collect("putStream", body, size), None, new globalThis.Map());
-    },
-    async putStreamWith(key, body, size, options) {
-      const bytes = await collect("putStreamWith", body, size);
-      const c = options.onlyIf;
-      if (c.tag === "Absent" && store.has(key)) return None;
-      if (c.tag === "EtagMatches" && store.get(key)?.etag !== c.etag) return None;
-      return Some(write(key, bytes, options.contentType, options.metadata));
-    },
-    async createUpload(key, options) {
-      version += 1;
-      const uploadId = `upload-${version}`;
-      uploads.set(`${key}\u0000${uploadId}`, { options, parts: new globalThis.Map() });
-      return { key, uploadId };
-    },
-    async uploadPart(upload, partNumber, body) {
-      const e = open(upload);
-      if (!globalThis.Number.isInteger(partNumber) || partNumber < 1 || partNumber > 10000) {
-        throw new globalThis.Error(`R2: part number ${partNumber} is not between 1 and 10,000`);
-      }
-      version += 1;
-      const etag = `part-${version}`;
-      e.parts.set(partNumber, { etag, body: body.slice() });
-      return { partNumber, etag };
-    },
-    async completeUpload(upload, parts) {
-      const e = open(upload);
-      const listed = [...parts].sort((a, b) => a.partNumber - b.partNumber);
-      const bodies = listed.map((p, i) => {
-        const part = e.parts.get(p.partNumber);
-        if (part === undefined || part.etag !== p.etag) throw new globalThis.Error(`R2: part ${p.partNumber} was not uploaded with etag ${p.etag}`);
-        if (i > 0 && listed[i - 1].partNumber === p.partNumber) throw new globalThis.Error(`R2: part ${p.partNumber} is listed twice`);
-        return part.body;
-      });
-      if (bodies.length === 0) throw new globalThis.Error("R2: a multipart upload needs at least one part");
-      if (bodies.slice(0, -1).some((b) => b.length !== bodies[0].length)) {
-        throw new globalThis.Error("R2: every part but the last must be the same size");
-      }
-      if (bodies.length > 1 && bodies[bodies.length - 1].length > bodies[0].length) {
-        throw new globalThis.Error("R2: the last part must be no larger than the others");
-      }
-      const out = new globalThis.Uint8Array(bodies.reduce((n, b) => n + b.length, 0));
-      let at = 0;
-      for (const b of bodies) {
-        out.set(b, at);
-        at += b.length;
-      }
-      uploads.delete(`${upload.key}\u0000${upload.uploadId}`);
-      return write(upload.key, out, e.options.contentType, e.options.metadata);
-    },
-    async abortUpload(upload) {
-      uploads.delete(`${upload.key}\u0000${upload.uploadId}`);
     },
   };
 "#;
@@ -1485,6 +1524,7 @@ pub(super) fn platform_double(
             );
             return Some(double_fn(name, ns, cap, params, body, &double_uses(owner, cap, harness_clock, false)));
         }
+        ("bynk", "Upstream") => return Some(upstream_double(name, ns, cap)),
         // L7 (#2414): there is no edge cache in a test, so each instance
         // accepts every purge, checking its prefixes as the binding does;
         // `stub Edge.purge(_) returns false` refuses one, and observation
@@ -1582,12 +1622,18 @@ pub(super) fn platform_double(
                     "    async {op}() {{\n      throw new globalThis.Error(\"bynk: `Ai.{op}` is not stubbed, and a test never reaches Workers AI — add `stub Ai.{op}({args}) returns …`\");\n    }},\n"
                 )
             };
+            // #4099: `Ai.generateValue[T]` is lowered over a `generateJson` that is not an
+            // operation of `Ai`, so it joins the double past the interface's type; a case stubs
+            // `generate`, whose text it reads.
+            let generate_json = "    async generateJson() {\n      throw new globalThis.Error(\"bynk: `Ai.generateValue` is not stubbed, and a test never reaches Workers AI — add `stub Ai.generate(_, _) returns …` (its `text` is the JSON the model answered)\");\n    },\n";
             format!(
-                "  return {{\n{}{}{}{}  }};\n",
+                "  return globalThis.Object.assign({{\n{}{}{}{}{}  }}, {{\n{}  }});\n",
                 op("run", "_, _"),
                 op("generate", "_, _"),
                 op("embed", "_, _"),
-                op("runStream", "_, _")
+                op("runStream", "_, _"),
+                op("generateStream", "_, _"),
+                generate_json
             )
         }
         // #3515: a test never reaches Cloudflare Images, so every operation
@@ -1608,7 +1654,7 @@ pub(super) fn platform_double(
         }
         // #3513 B: a test never reads the account's datasets, so `query` faults until it is
         // stubbed. A fabricated result set would pass for the wrong reason.
-        ("bynk.cloudflare", "AnalyticsSql") => "  return {\n    async query() {\n      throw new globalThis.Error(\"bynk: `AnalyticsSql.query` is not stubbed, and a test never reads Analytics Engine — add `stub AnalyticsSql.query(_, _) returns …`\");\n    },\n  };\n".to_string(),
+        ("bynk.cloudflare", "AnalyticsSql") => "  return {\n    async query() {\n      throw new globalThis.Error(\"bynk: `AnalyticsSql.query` is not stubbed, and a test never reads Analytics Engine — add `stub AnalyticsSql.query(_, _, _) returns …`\");\n    },\n  };\n".to_string(),
         // #3479: the real `WorkersVectorize` over an exact in-memory index built
         // from the instance's declaration, so a retrieval flow (store, filter,
         // rank) runs in a test. Ranking is exact and a write is visible at once,
@@ -1700,6 +1746,25 @@ pub(super) fn platform_double(
     ))
 }
 
+/// #3752 (D20): an `Upstream` instance runs the shipped `forward` policy with the
+/// exchange its own `exchange`, which faults until a case stubs it, so a test never
+/// reaches an upstream. The bare capability's double takes a stand-in origin.
+fn upstream_double(name: &str, ns: &str, cap: &str) -> TsStmt {
+    let params = vec![TsParam {
+        default: Some(TsExpr::object(vec![
+            ("origin".to_string(), str_lit("https://upstream.invalid")),
+            ("timeoutSecs".to_string(), num_lit("30")),
+        ])),
+        ..TsParam::new(
+            "config",
+            Some(TsType::named("Parameters<typeof __upstreamDouble>[0]")),
+        )
+    }];
+    let body = "  return __upstreamDouble(config, __NAME__) as never;\n"
+        .replace("__NAME__", &bynk_project::json_string(name));
+    double_fn(name, ns, cap, params, body, &["__upstreamDouble"])
+}
+
 /// A platform double as a function declaration: `function __bynkTest_<name>(params): <ns>.<cap> {
 /// body }`. The body is one authored text statement (a fixed object literal or a call into the
 /// capability's real binding, with named substitutions), carrying the runtime and sibling names it
@@ -1761,7 +1826,7 @@ fn double_uses(owner: &str, cap: &str, harness_clock: bool, pglite: bool) -> Vec
 }
 
 /// #2134: the `Secrets` test double of a module whose cases run with `env`
-/// entries: it answers `Some(value)` for a name the running case's `env`
+/// entries: it answers `Some(secret)` (the value wrapped as a `Secret`) for a name the running case's `env`
 /// gives (`__bynkEnv`), and `None` for any other, as [`platform_double`]'s
 /// does for every name. `None` for any other capability.
 pub(super) fn env_secrets_double(owner: &str, cap: &str, ns: &str, name: &str) -> Option<TsStmt> {
@@ -1773,8 +1838,8 @@ pub(super) fn env_secrets_double(owner: &str, cap: &str, ns: &str, name: &str) -
         ns,
         cap,
         Vec::new(),
-        "  return {\n    async get(key) {\n      const v = __bynkEnv[key];\n      return v === undefined ? None : Some(v);\n    },\n  };\n".to_string(),
-        &["None", "Some", "__bynkEnv"],
+        "  return {\n    async get(key) {\n      const v = __bynkEnv[key];\n      return v === undefined ? None : Some(__bynkSecret(v) as never);\n    },\n  };\n".to_string(),
+        &["None", "Some", "__bynkEnv", "__bynkSecret"],
     ))
 }
 
@@ -1895,7 +1960,7 @@ mod tests {
         let def = env_secrets_double("bynk", "Secrets", "ns", "X").expect("a Secrets double");
         let printed = bynk_ts::print_stmt(&def, 0);
         let body = printed.split_once('\n').map_or("", |(_, rest)| rest);
-        let declared: BTreeSet<String> = ["None", "Some", "__bynkEnv"]
+        let declared: BTreeSet<String> = ["None", "Some", "__bynkEnv", "__bynkSecret"]
             .into_iter()
             .map(str::to_string)
             .collect();

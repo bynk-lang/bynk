@@ -64,6 +64,13 @@ contracts = false           # `release` default
 compatibility_flags = []    # extra Cloudflare flags, after the default
 workers_dev = true          # false takes each Worker off workers.dev; left out unless set
 
+cpu_ms = 50                 # each Worker's CPU limit in ms, 1 to 300000; left out unless set
+placement = "smart"         # "smart" turns on Smart Placement; "off" (the default) leaves it out
+
+[workers.observability]
+enabled = true              # Workers Logs on, so Logger.log's fields are queryable; the default
+head_sampling_rate = 1      # the fraction of invocations whose logs are kept, 0 to 1; the default
+
 [check]
 d1_sql = true               # false stops literal D1 SQL being checked: prepared against the migrations' schema, and its parameter count
 
@@ -76,8 +83,14 @@ connection_env = "MAIN_DATABASE_URL"   # the variable `bynk deploy` reads the co
 [deploy.vectorize.Docs]     # no default: a `Vectorize` instance's existing index
 index = { production = "docs-prod" }   # adopted for that environment, never created or deleted
 
+[deploy.email."support@shop.example"]   # no default: a named environment's inbound-email address
+address = { staging = "support@staging.shop.example" }   # claimed for that environment instead
+
 [deploy.containers.Renderer]   # no default: a `Container` instance's prebuilt image
 image = { production = "registry.cloudflare.com/<ACCOUNT_ID>/renderer@sha256:<DIGEST>" }   # run for that environment, never built
+
+[deploy.environments.staging]   # no default: an environment's deploy settings
+trace_sample = 0.01         # the fraction of requests its deployed Workers trace; default: 0 (off)
 
 [deploy.workers.core]       # no default: contexts that share one Worker
 contexts = ["shop.orders", "shop.pricing"]   # qualified names, each context in one group only
@@ -595,6 +608,15 @@ checked, and the duplicate warning below still appears.
 |---|---|---|---|
 | `compatibility_flags` | array of strings | `[]` | Extra [compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/) for every Worker's `wrangler.toml`, after the default set. |
 | `workers_dev` | boolean | unset | Whether every Worker is served on its `*.workers.dev` URL. Set `false` to turn that off; unset leaves the key out of `wrangler.toml`, so Cloudflare's default (on) applies. |
+| `observability` | table | on, keeping every invocation | Workers Logs; see [Workers Logs](#workers-logs) below. |
+| `cpu_ms` | integer, 1 to 300000 | unset | The CPU time each Worker may use per request, written as `[limits] cpu_ms`. Raise it for CPU-heavy work, such as password hashing. Unset leaves Cloudflare's default. A limit above what the account's plan allows is Cloudflare's error at deploy; Bynk checks only the platform's absolute maximum. |
+| `placement` | `"smart"` or `"off"` | `"off"` | `"smart"` turns on [Smart Placement](https://developers.cloudflare.com/workers/configuration/placement/), written as `[placement] mode = "smart"`: a Worker that mostly talks to one `D1` database or one Hyperdrive-fronted Postgres runs near it rather than near the user. It changes latency characteristics, so it is opt-in. |
+
+Every Worker gets `nodejs_als` as well, whatever this list says, unless the list
+holds `nodejs_compat`, which provides the same thing. It gives the Worker
+`AsyncLocalStorage`, where a request's
+[trace](/book/guides/projects-build-and-deployment/follow-a-request-across-contexts/)
+is held; without it a request is served and its logs carry no trace.
 
 Every Worker gets `global_fetch_strictly_public` whatever this list says. In
 Bynk, a `Fetch` to a URL goes over the public internet, and the flag makes
@@ -614,6 +636,7 @@ compatibility_flags = ["nodejs_compat"]
 ```toml
 # workers/<context>/wrangler.toml (generated)
 compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
+# (no "nodejs_als": nodejs_compat provides it)
 ```
 
 Flag names aren't checked, so a flag newer than the compiler works, and a
@@ -627,6 +650,58 @@ is an error.
 generated `wrangler.toml`. It must be `true` or `false`; anything else is an
 error. A deployment environment inherits it, so `bynk deploy --env` doesn't
 repeat it.
+
+`cpu_ms` and `placement` are inherited by a deployment environment, and a
+[worker group](#worker-groups) overrides either for its own Worker.
+
+### Workers Logs
+
+`Logger.log` promises that Workers Logs indexes the keys of its structured
+fields, so `fields.orderId` is queryable (see [Log levels and structured
+fields](/reference/bynk-capabilities/#log-levels-and-structured-fields)). Cloudflare collects a Worker's logs
+only while its configuration enables observability, so Bynk writes the setting
+itself. A project that says nothing gets it on. (Cloudflare turns Workers Logs on
+for a new Worker by default, so writing it explicitly pins the behaviour the
+`Logger.log` promise rests on rather than changing it.)
+
+```toml
+# workers/<context>/wrangler.toml (generated)
+[observability]
+enabled = true
+head_sampling_rate = 1.0
+```
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `enabled` | boolean | `true` | `false` turns Workers Logs off for every Worker. |
+| `head_sampling_rate` | number, 0 to 1 | `1` | The fraction of invocations whose logs are kept. Lower it for a noisy Worker, to bound log volume and cost. A rate outside 0 to 1 is an error. |
+
+A [worker group](#worker-groups) overrides either key for its own Worker under
+`[deploy.workers.<key>.observability]`, key by key: a group that sets only
+`head_sampling_rate` keeps the project's `enabled`. A deployment environment
+inherits the setting, so `bynk deploy --env` doesn't repeat it.
+
+## `[vars]` and `[env.<name>.vars]`
+
+Build-time values for the project's [`env(NAME)` constants](/reference/constants/#values-that-differ-per-environment).
+A variable's name is capital letters, digits and `_`, starting with a capital
+letter, and its value is a string, a whole number, `true` or `false`, or an array
+of strings.
+
+```toml
+[vars]                                   # every environment, `default` included
+APP_ORIGIN = "https://app.shop.example"
+
+[env.staging.vars]                       # this environment, over `[vars]`
+APP_ORIGIN = "https://staging.app.shop.example"
+BILLING_WORKER = "legacy-billing-staging"
+```
+
+The value a build uses is its environment's own `[env.<name>.vars]`, then
+`[vars]`, then the constant's default. These are not Wrangler's run-time `[vars]`:
+they are read when the project is built, from this committed file only. A
+variable no `env(…)` constant reads is an error (`bynk.env.unknown_variable`).
+`[env.<name>]` holds `vars` and nothing else.
 
 ## `[deploy]` and `[dev]`
 
@@ -681,6 +756,47 @@ an environment the entry does not name still creates its own, and the deploy say
 See [Deploy to
 Cloudflare](/book/guides/projects-build-and-deployment/deploy-to-cloudflare/#vectorize-indexes).
 
+### Mapping inbound-email addresses per environment
+
+Wrangler's `addresses` is top-level only, so a named environment cannot reuse the
+addresses a `from email` service names: they are production's. A named environment
+therefore claims none unless it is mapped one:
+
+```toml
+[deploy.email."support@shop.example"]
+address = { staging = "support@staging.shop.example" }
+```
+
+| Key | Table | Type | Notes |
+|---|---|---|---|
+| `address` | `[deploy.email."<address>"]` | table of strings | The address each deployment environment (an `--env` name; `default` cannot be mapped) claims in place of `<address>`. The Worker accepts mail to it and delivers it to the service that names `<address>`. An environment not listed claims no address and leaves `addresses` out of its configuration. |
+
+The table's key must be an address a `from email` service in the project names (an
+unknown key is an error, with a suggestion), each mapped address must be one Email
+Routing can match (`bynk.email.invalid_address`'s rule), and no address may be claimed
+by two environments or by both the source and an environment. See
+[Receiving mail](/book/guides/projects-build-and-deployment/deploy-to-cloudflare/#receiving-mail-email-routing).
+
+### Tracing a sample of requests
+
+```toml
+[deploy.environments.staging]
+trace_sample = 0.01
+```
+
+`trace_sample` is the fraction of an environment's requests whose deployed
+Worker records a request trace, from `0` to `1`: `0.01` is one in a hundred and
+`1` is every request. It is **off by default**: an environment with no entry, or
+`0`, deploys the Worker exactly as it is built without it. `bynk deploy --env
+staging` builds the Worker for that environment, so another environment is
+unaffected, and `bynk deploy --plan` reports the rate (`request traces sampled
+at 1% of requests`, and `trace_sample` in `--format json`).
+
+Each sampled request prints one `__bynk_trace:` line, and `bynk tail --format
+json` reports it as a `request` event ([Request traces](/reference/tooling/bynk-cli/#request-traces-on-a-deployed-worker)).
+A key other than `trace_sample` is an error. `bynk dev` ignores the table: its
+`--trace-events` records every request.
+
 ### Containers
 
 A `Container` instance's image is built from its Dockerfile by `wrangler deploy`,
@@ -723,6 +839,9 @@ routes = ["pay.example.com/*"]
 | `name` | `[deploy.workers.<key>]` | string | The Worker's script name on Cloudflare: 1 to 63 lowercase letters, digits or `-`. Default: the key. |
 | `routes` | `[deploy.workers.<key>]` | array of strings | Route patterns the Worker is attached to, like `pay.example.com/*`: a host (a leading `*.` is allowed), then `/` and a path, with no scheme. |
 | `custom_domains` | `[deploy.workers.<key>]` | array of strings | Custom domains the Worker is attached to, like `pay.example.com`. No scheme, path or wildcard. |
+| `observability` | `[deploy.workers.<key>]` | table | This Worker's [Workers Logs](#workers-logs) settings, laid over the project's `[workers.observability]` key by key (`enabled`, `head_sampling_rate`). |
+| `cpu_ms` | `[deploy.workers.<key>]` | integer | This Worker's CPU limit, over `[workers] cpu_ms`: `cpu_ms = 2000` for a Worker that hashes passwords. |
+| `placement` | `[deploy.workers.<key>]` | `"smart"` or `"off"` | This Worker's placement, over `[workers] placement`. |
 
 The **key** is the group's identity: its entry in `bynk.deploy.lock`, its
 `--worker` selector and its `workers/<key>/` directory. `name` only changes
@@ -753,8 +872,10 @@ member serves the whole group that holds it.
 
 A context that hosts agents keeps its agents' state with its Worker's script, so
 moving it into or out of a group, between groups, or renaming or re-keying its group
-is refused by `bynk deploy` (`bynk.deploy.agent_move_refused`); `--accept-fresh-agent
-<context>` starts it fresh and leaves the old state in the old script.
+is refused by `bynk deploy` (`bynk.deploy.agent_move_refused`) until the run says what
+happens to that state. `--move-agent <context>` moves it with its state (see
+[Moving a context that hosts agents](/book/guides/projects-build-and-deployment/deploy-to-cloudflare/#moving-a-context-that-hosts-agents));
+`--accept-fresh-agent <context>` starts it fresh and leaves the old state in the old script.
 
 ### Acknowledging a remote-only binding
 

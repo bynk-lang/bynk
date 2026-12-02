@@ -516,7 +516,7 @@ pub(super) fn ty_draws_bigint(
         | checker::Ty::Result(..)
         | checker::Ty::Option(_)
         | checker::Ty::Effect(_)
-        | checker::Ty::HttpResult(_)
+        | checker::Ty::HttpResult(_, _)
         | checker::Ty::QueueResult
         | checker::Ty::HttpOutcome(_)
         | checker::Ty::BoundaryRejection
@@ -805,12 +805,17 @@ pub(super) fn gen_ts_for_ty(
                 }
             }
         }
+        // #4120: a collection or an option draws from its element's generator.
+        checker::Ty::List(_)
+        | checker::Ty::Set(_)
+        | checker::Ty::Map(..)
+        | checker::Ty::Option(_) => collection_gen_ts(ty, types, depth, tys, site)
+            .unwrap_or_else(|| site.missing_fact("a generator for a collection")),
         checker::Ty::Error
         | checker::Ty::Never
         | checker::Ty::Result(..)
-        | checker::Ty::Option(_)
         | checker::Ty::Effect(_)
-        | checker::Ty::HttpResult(_)
+        | checker::Ty::HttpResult(_, _)
         | checker::Ty::QueueResult
         | checker::Ty::HttpOutcome(_)
         | checker::Ty::BoundaryRejection
@@ -819,9 +824,6 @@ pub(super) fn gen_ts_for_ty(
         | checker::Ty::RequestQuery
         | checker::Ty::RequestCookies
         | checker::Ty::TokenClaims
-        | checker::Ty::List(_)
-        | checker::Ty::Map(..)
-        | checker::Ty::Set(_)
         | checker::Ty::Query(_)
         | checker::Ty::Stream(_)
         | checker::Ty::Connection(_)
@@ -935,12 +937,17 @@ pub(super) fn canon_ts_for_ty(
                 }
             }
         }
+        // #4120: its canonical value is the empty collection, or `None`.
+        checker::Ty::List(_)
+        | checker::Ty::Set(_)
+        | checker::Ty::Map(..)
+        | checker::Ty::Option(_) => collection_canon_ts(ty, tys)
+            .unwrap_or_else(|| site.missing_fact("a canonical value for a collection")),
         checker::Ty::Error
         | checker::Ty::Never
         | checker::Ty::Result(..)
-        | checker::Ty::Option(_)
         | checker::Ty::Effect(_)
-        | checker::Ty::HttpResult(_)
+        | checker::Ty::HttpResult(_, _)
         | checker::Ty::QueueResult
         | checker::Ty::HttpOutcome(_)
         | checker::Ty::BoundaryRejection
@@ -949,9 +956,6 @@ pub(super) fn canon_ts_for_ty(
         | checker::Ty::RequestQuery
         | checker::Ty::RequestCookies
         | checker::Ty::TokenClaims
-        | checker::Ty::List(_)
-        | checker::Ty::Map(..)
-        | checker::Ty::Set(_)
         | checker::Ty::Query(_)
         | checker::Ty::Stream(_)
         | checker::Ty::Connection(_)
@@ -1180,12 +1184,17 @@ pub(super) fn binding_gen(
                 TsExpr::array(vec![]),
             ),
         },
+        // #4120: the empty collection and a one-element one; shrinks by dropping, then shrinking.
+        checker::Ty::List(_)
+        | checker::Ty::Set(_)
+        | checker::Ty::Map(..)
+        | checker::Ty::Option(_) => collection_boundaries_shrink(ty, types, tys, site)
+            .unwrap_or_else(|| (Vec::new(), TsExpr::array(vec![]))),
         checker::Ty::Error
         | checker::Ty::Never
         | checker::Ty::Result(..)
-        | checker::Ty::Option(_)
         | checker::Ty::Effect(_)
-        | checker::Ty::HttpResult(_)
+        | checker::Ty::HttpResult(_, _)
         | checker::Ty::QueueResult
         | checker::Ty::HttpOutcome(_)
         | checker::Ty::BoundaryRejection
@@ -1194,9 +1203,6 @@ pub(super) fn binding_gen(
         | checker::Ty::RequestQuery
         | checker::Ty::RequestCookies
         | checker::Ty::TokenClaims
-        | checker::Ty::List(_)
-        | checker::Ty::Map(..)
-        | checker::Ty::Set(_)
         | checker::Ty::Query(_)
         | checker::Ty::Stream(_)
         | checker::Ty::Connection(_)
@@ -1302,6 +1308,7 @@ mod tests {
 
     fn refined_int_decl(name: &str) -> TypeDecl {
         TypeDecl {
+            annotations: Vec::new(),
             derives: Vec::new(),
             derives_kw: None,
             name: Ident {
@@ -1323,6 +1330,7 @@ mod tests {
 
     fn opaque_int_decl(name: &str) -> TypeDecl {
         TypeDecl {
+            annotations: Vec::new(),
             derives: Vec::new(),
             derives_kw: None,
             name: Ident {
@@ -1447,6 +1455,7 @@ mod tests {
 
     fn sum_decl(name: &str, variants: Vec<(&str, Vec<(&str, TypeRef)>)>) -> TypeDecl {
         TypeDecl {
+            annotations: Vec::new(),
             derives: Vec::new(),
             derives_kw: None,
             name: Ident {
@@ -1458,6 +1467,7 @@ mod tests {
                 variants: variants
                     .into_iter()
                     .map(|(vname, fields)| bynk_syntax::ast::Variant {
+                        annotations: Vec::new(),
                         documentation: None,
                         name: Ident {
                             name: vname.to_string(),
@@ -1466,6 +1476,7 @@ mod tests {
                         payload: fields
                             .into_iter()
                             .map(|(fname, type_ref)| bynk_syntax::ast::VariantField {
+                                annotations: Vec::new(),
                                 documentation: None,
                                 name: Ident {
                                     name: fname.to_string(),

@@ -25,6 +25,7 @@ get a task done.
   [the agent model](/book/concepts/agents-and-state/the-agent-model/) and
   [invariants as contracts](/book/concepts/agents-and-state/understand-invariants/).
 - **Events:** [Understand events](/book/concepts/events/understand-events/).
+- **HTML:** [Understand HTML safety](/book/concepts/html/understand-html-safety/).
 - **Localisation:** [Understand localisation](/book/concepts/localisation/understand-localisation/).
 - **Testing:** [The testing philosophy](/book/concepts/testing/philosophy/).
 - **Projects, build & deployment:** [Why compile to TypeScript](/book/concepts/projects-build-and-deployment/why-compile-to-typescript/).

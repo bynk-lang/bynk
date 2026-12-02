@@ -33,6 +33,13 @@ pub struct Cli {
     pub command: Command,
 }
 
+/// `bynk eval --tier` (#3798).
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvalTierArg {
+    Unit,
+    System,
+}
+
 /// The flags of `bynk eval` (#3585).
 #[derive(clap::Args, Debug, Clone)]
 pub struct EvalCommand {
@@ -56,6 +63,10 @@ pub struct EvalCommand {
     /// named by `--unit`. By default the project's own suites are left out.
     #[arg(long, value_name = "UNIT")]
     pub suite: Option<String>,
+    /// The test tier the snippet runs at: `unit` (the default), or `system`, where `Wire(…)` and
+    /// the HTTP boundary a route's own refusals come from are available (a slower evaluation).
+    #[arg(long, value_enum, default_value_t = EvalTierArg::Unit)]
+    pub tier: EvalTierArg,
     /// Kill the evaluation after this many seconds and report it timed out.
     #[arg(long, value_name = "SECONDS", default_value_t = crate::eval::default_timeout_secs(), value_parser = clap::value_parser!(u64).range(1..))]
     pub timeout: u64,
@@ -245,13 +256,17 @@ pub enum Command {
     /// Runs `wrangler tail` with stack frames rewritten to `.bynk` locations,
     /// as `bynk dev` does for the local server (#2546). The project is
     /// compiled so the frames can be mapped through the emitter's source maps,
-    /// but nothing is deployed or provisioned. Everything after `--` is forwarded to `wrangler tail`.
+    /// but nothing is deployed or provisioned. `--format json` emits structured
+    /// log and exception events. Everything after `--` is forwarded to `wrangler tail`.
     Tail {
         /// Project directory (anywhere inside the project). Defaults to `.`.
         #[arg(default_value = ".")]
         path: PathBuf,
         #[command(flatten)]
         lock: LockArgs,
+        /// Human-readable text or one structured JSON event per line.
+        #[arg(long, value_enum, default_value_t = TailFormatArg::Human)]
+        format: TailFormatArg,
         /// Which context's Worker to tail. Optional when the project has one
         /// context. Accepts the dotted name or its dasherised worker-dir form.
         #[arg(long = "context", value_name = "NAME")]
@@ -305,6 +320,11 @@ pub enum Command {
         /// `node_modules` themselves, and CI. Also set by `BYNK_NO_INSTALL=1`.
         #[arg(long)]
         no_install: bool,
+        /// Refuse a deploy to a named environment whose `env(…)` constants take
+        /// a `[vars]` or default value instead of the environment's own: the
+        /// staging Worker would use production's value (#3941).
+        #[arg(long)]
+        strict_environments: bool,
         /// Plan output format. `short` is line-oriented; `json` is for CI.
         #[arg(long, value_enum, default_value = "short")]
         format: DeployFormatArg,
@@ -328,18 +348,40 @@ pub enum Command {
         /// version for every secret every time.
         #[arg(long)]
         force: bool,
+        /// Re-key every edge key on this context at once, with no grace window.
+        /// A rotation (`--force`, or a Worker redeployed after it was deleted)
+        /// keeps the key it replaces verifying on the consumer for 15 days, so
+        /// messages already in a queue are not lost; use this instead when the
+        /// old key leaked, so it stops verifying immediately. Repeatable. Needs
+        /// both Workers of each edge in the run.
+        #[arg(long = "revoke-previous-edge-key", value_name = "CONTEXT")]
+        revoke_previous_edge_key: Vec<String>,
         /// Delete every reported orphan — a KV namespace or queue the ledger
         /// remembers that the current build no longer declares. Never
         /// deletes a Worker. Prompts separately from the creation
         /// confirmation unless --yes is also given; omit to report only.
         #[arg(long)]
         prune: bool,
+        /// With `--prune`, delete an orphaned queue (with `--force`, an event
+        /// queue) even when it may hold messages (#4680). Cloudflare deletes a
+        /// queue's messages without warning, so a queue with a backlog in the
+        /// last 30 minutes, or one whose backlog cannot be read, is otherwise
+        /// kept and the run fails.
+        #[arg(long, requires = "prune")]
+        prune_backlog: bool,
         /// Confirm deleting this agent class's stored data, named as the plan
         /// prints it (`<context>.<Class>`). Repeatable. A `removed agent`
         /// declaration deletes data irreversibly, so `--yes` never stands in
         /// for this.
         #[arg(long = "confirm-delete", value_name = "CONTEXT.CLASS")]
         confirm_delete: Vec<String>,
+        /// Confirm changing this agent class's `@jurisdiction`, named as the plan
+        /// prints it (`<context>.<Class>`). Repeatable. A Durable Object id minted
+        /// under another jurisdiction is a different id for the same name, so a
+        /// change orphans every existing instance irreversibly, and `--yes` never
+        /// stands in for this.
+        #[arg(long = "confirm-jurisdiction", value_name = "CONTEXT.CLASS")]
+        confirm_jurisdiction: Vec<String>,
         /// Let this context start with fresh agent state on another Worker script
         /// than the one it was last deployed to (into or out of a
         /// `[deploy.workers.<key>]` group, or after a group is renamed or re-keyed).
@@ -349,6 +391,25 @@ pub enum Command {
         /// Repeatable; each context is named, never a blanket.
         #[arg(long = "accept-fresh-agent", value_name = "CONTEXT")]
         accept_fresh_agent: Vec<String>,
+        /// Move this context's agent state to the Worker script it is now planned
+        /// onto, with its data (#3565): the deploy pushes the receiving Worker, the
+        /// callers and the source in phases, so the agents keep their state, with a
+        /// window of about 10–15 seconds under load in which calls to the context fail. Repeatable;
+        /// each context is named, never a blanket. A move stopped part-way resumes on
+        /// the next `bynk deploy`, without the flag.
+        #[arg(long = "move-agent", value_name = "CONTEXT")]
+        move_agent: Vec<String>,
+        /// Cancel the agent move under way that moves this context, with every other
+        /// context of its set (#3565): each receiving Worker is pushed without its
+        /// pending transfers, still forwarding to the old script, and the move's record
+        /// is closed. Refused once a commit may have landed: from then on the only way is
+        /// forward, with a plain `bynk deploy`.
+        #[arg(
+            long = "cancel-move",
+            value_name = "CONTEXT",
+            conflicts_with = "move_agent"
+        )]
+        cancel_move: Option<String>,
         /// With `--context`: deploy a callee ahead of live callers still on an
         /// older contract, when every such change is compatible for them. The
         /// older contracts are recorded in `bynk.contracts.lock` (commit it),
@@ -382,9 +443,14 @@ pub enum Command {
     },
     /// Type-check a file or project.
     ///
-    /// Writes no output.
+    /// Writes no compiled output.
     ///
-    /// Runs the compiler pipeline in-process.
+    /// Runs the compiler pipeline in-process. A project with dependencies is
+    /// resolved first, so the first check creates `bynk.lock` (and says so on
+    /// stderr) and a later one writes it again only when the dependency
+    /// graph changed, and a git dependency missing from the store is fetched
+    /// into it; pass `--locked` to fail instead of writing the lock, or
+    /// `--offline` to fail instead of fetching.
     Check {
         /// Input `.bynk` file or project root. Defaults to the current directory.
         #[arg(default_value = ".")]
@@ -395,7 +461,11 @@ pub enum Command {
         /// for tooling (the VS Code problem-matcher, CI, scripts).
         /// In both, `path` is the file as you'd type it from the working
         /// directory (the input you passed, joined with the file's place in
-        /// it), the same path `fmt` reports.
+        /// it), the same path `fmt` reports. `json` writes one versioned JSON
+        /// document to stdout, and `ndjson` one diagnostic per line plus a
+        /// summary line; both carry each diagnostic's code, severity, range
+        /// (UTF-16 columns and a byte offset), labels, notes and fixes, hints
+        /// included. The exit status is the same in every format.
         #[arg(long, value_enum, default_value = "rich")]
         format: CheckFormatArg,
         /// Apply the machine-applicable fix suggestions to the sources, in
@@ -431,6 +501,23 @@ pub enum Command {
         /// it changes nothing; at a project, or inside one, it is an error.
         #[arg(long)]
         each: bool,
+        /// The environment whose `[env.<name>.vars]` values `env(…)` constants
+        /// take (#3941): its own table, then `[vars]`, then each constant's
+        /// default. Omit it for `default`.
+        #[arg(long, default_value = "default", value_name = "NAME")]
+        env: String,
+        /// List every `Html.unsafe` call the build compiles (#3927), grouped by
+        /// package with the project's own first, each with its file, line and
+        /// reason: the one place typed HTML's escaping stops, in the project
+        /// and in its dependencies. A second section lists, for each service
+        /// with `security { csp: computed }`, what its pages hold that the
+        /// computed policy blocks (a `style` attribute, an event handler, a
+        /// `<base href>`, a plugin element, inline speculation rules, and
+        /// `Html.unsafe` markup). `--format short` prints one line per site and
+        /// `--format json` one document. The check's diagnostics are reported
+        /// as usual and fail the run. A project directory only.
+        #[arg(long, conflicts_with_all = ["fix", "emit", "each"])]
+        unsafe_html: bool,
         #[command(flatten)]
         lock: LockArgs,
     },
@@ -460,6 +547,14 @@ pub enum Command {
         /// (contract checks on). `[profile.<name>]` overrides its defaults.
         #[arg(long, value_enum)]
         profile: Option<bynk_driver::CliProfile>,
+        /// Print a JSON document containing each Worker bundle's size.
+        #[arg(long, value_enum)]
+        format: Option<DeployFormatArg>,
+        /// The environment whose `[env.<name>.vars]` values `env(…)` constants
+        /// take (#3941): its own table, then `[vars]`, then each constant's
+        /// default. Omit it for `default`.
+        #[arg(long, default_value = "default", value_name = "NAME")]
+        env: String,
         #[command(flatten)]
         lock: LockArgs,
     },
@@ -497,6 +592,11 @@ pub enum Command {
         /// Compile the unsaved buffers given as JSON on stdin (see above).
         #[arg(long)]
         sources_stdin: bool,
+        /// The environment whose `[env.<name>.vars]` values `env(…)` constants
+        /// take (#3941): its own table, then `[vars]`, then each constant's
+        /// default. Omit it for `default`.
+        #[arg(long, default_value = "default", value_name = "NAME")]
+        env: String,
         #[command(flatten)]
         lock: LockArgs,
     },
@@ -775,7 +875,9 @@ pub enum Command {
     /// Maintain `bynk.schema.lock` by hand.
     ///
     /// `accept-order` records a `derives Ord` type's new field or variant order
-    /// after a reorder that `bynk.types.ord_order_changed` refused.
+    /// after a reorder that `bynk.types.ord_order_changed` refused; `accept-analytics`
+    /// records an `Analytics` instance's new column mapping after a change that
+    /// `bynk.analytics.mapping_changed` refused.
     Lock {
         #[command(subcommand)]
         command: LockCommand,
@@ -1001,6 +1103,30 @@ pub enum LockCommand {
         #[arg(long, value_name = "PATH", default_value = ".")]
         path: PathBuf,
     },
+    /// Accept the new column mapping of an `Analytics` instance: rewrite its entry under
+    /// `[analytics]` in `bynk.schema.lock` to the mapping its `writeValue` now writes (#4105).
+    ///
+    /// Points already written keep their old column positions, so a build refuses a reorder,
+    /// a retyped field or a removed field of the written record
+    /// (`bynk.analytics.mapping_changed`) until it is accepted. This is the deliberate step, and the
+    /// rewritten lock belongs in the same commit as the change. Name the instance, qualified
+    /// (`shop.cart.Signups`) or not when it is the only one so called, or pass `--all` to accept
+    /// every changed instance (it lists what it accepts).
+    AcceptAnalytics {
+        /// The instance to accept. Omit with `--all`.
+        #[arg(
+            value_name = "INSTANCE",
+            required_unless_present = "all",
+            conflicts_with = "all"
+        )]
+        instance: Option<String>,
+        /// Accept every instance whose mapping differs from the lock.
+        #[arg(long)]
+        all: bool,
+        /// Project directory. Defaults to the current directory.
+        #[arg(long, value_name = "PATH", default_value = ".")]
+        path: PathBuf,
+    },
 }
 
 /// `bynk migrate`'s subcommands (state-migrations S4, #2259).
@@ -1056,7 +1182,7 @@ pub enum MigrateCommand {
     },
 }
 
-/// `bynk check --format` selector (rich/short).
+/// `bynk check --format` selector (rich/short/json/ndjson).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default, ValueEnum)]
 pub enum CheckFormatArg {
     /// Ariadne rendering with full source context (the default).
@@ -1065,6 +1191,11 @@ pub enum CheckFormatArg {
     /// One terse `path:line:col: severity[category]: message` line per
     /// diagnostic — for the VS Code problem-matcher, CI, and scripts.
     Short,
+    /// One JSON document on stdout: every diagnostic with its code, severity,
+    /// file, range, labels, notes and fixes, and a summary (#4123).
+    Json,
+    /// The same diagnostics as JSON, one per line, then a summary line (#4123).
+    Ndjson,
 }
 
 /// `--only` selector. Mirrors [`Capability`] minus the internal distinctions.
@@ -1109,6 +1240,16 @@ pub enum DevFormatArg {
     #[default]
     Human,
     /// Also one JSON lifecycle event per line on stdout.
+    Json,
+}
+
+/// Output choices for `bynk tail`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default, ValueEnum)]
+pub enum TailFormatArg {
+    /// Wrangler's readable tail output.
+    #[default]
+    Human,
+    /// One structured JSON event per line.
     Json,
 }
 

@@ -35,6 +35,26 @@ export function __bynkViolationOf(e: any): { kind: string, agent: string, name: 
   const v = e && e.invariantViolation;
   return v === undefined ? undefined : { kind: v.declaration, agent: v.agent, name: v.invariant, location: v.location };
 }
+// #4035: `expect <call> violates <name>`. The claim holds when the call faulted with an
+// `InvariantViolation` for the named declaration. `name` is `name`, `Agent.name` or `field.index`
+// (an `@unique` constraint is named by its field and key), so a violation matches when the name
+// is its own, or the agent's name before it. Anything else fails with what actually happened.
+export function __bynkViolates(e: any, name: string, location: string, start: number, end: number, src: string): boolean {
+  const v = e && e.invariantViolation;
+  if (v !== undefined && (v.invariant === name || `${v.agent}.${v.invariant}` === name)) return true;
+  let what: string;
+  if (v !== undefined) {
+    const kind = v.declaration === "transition" ? "transition" : v.declaration === "unique" ? "unique constraint" : "invariant";
+    what = `the commit was refused by ${kind} ${v.invariant}, not ${name}`;
+  } else {
+    const raised = e && typeof e === "object" && typeof e.kind === "string" ? e.kind : e instanceof Error ? (e.message === "" ? e.name : `${e.name}: ${e.message}`) : typeof e;
+    what = `the call faulted, but not with a refusal: ${raised}`;
+  }
+  throw new ExpectationError(location, start, end, `${src}\n  ${what}`);
+}
+export function __bynkViolatesNone(location: string, start: number, end: number, src: string): never {
+  throw new ExpectationError(location, start, end, `${src}\n  the call returned without faulting`);
+}
 // #4198: a `Decimal` (`{ coefficient: bigint, scale }`) and a `Bytes` (`Uint8Array`) print in
 // Bynk's own form, wherever they sit, instead of throwing in `JSON.stringify` or printing
 // as a bare object. `Duration` and `Instant` are plain numbers at runtime.
@@ -58,7 +78,16 @@ export function __bynkShow(v: unknown): string {
     const leaf = __bynkShowLeaf(v);
     if (typeof leaf === "string" && leaf !== v) return leaf;
     if (Array.isArray(v)) return "[" + v.map((e) => __bynkShow(e)).join(",") + "]";
+    // #4120: a set and a map print as the `Set.of` and `Map.of` that builds them.
+    if (v instanceof Set) return "Set.of([" + [...v].map((e) => __bynkShow(e)).join(",") + "])";
+    if (v instanceof Map) {
+      return "Map.of([" + [...v].map(([k, x]) => "{\"key\":" + __bynkShow(k) + ",\"value\":" + __bynkShow(x) + "}").join(",") + "])";
+    }
     if (v !== null && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
+      // An `Option` prints as it is written.
+      const keys = Object.keys(v);
+      if ((v as any).tag === "None" && keys.length === 1) return "None";
+      if ((v as any).tag === "Some" && keys.length === 2 && keys.includes("value")) return "Some(" + __bynkShow((v as any).value) + ")";
       return "{" + Object.keys(v).map((k) => JSON.stringify(k) + ":" + __bynkShow((v as any)[k])).join(",") + "}";
     }
     return JSON.stringify(v) ?? String(v);
@@ -99,7 +128,10 @@ export function __bynkShowTyped(v: unknown, shape: any): string {
       const obj = v as any;
       switch (shape[0]) {
         case "l": if (Array.isArray(v)) return "[" + v.map((e) => __bynkShowTyped(e, shape[1])).join(",") + "]"; break;
-        case "o": if (obj !== null && typeof obj === "object") return __bynkShowFields(obj, { value: shape[1] }); break;
+        case "o":
+          if (obj !== null && typeof obj === "object" && obj.tag === "None") return "None";
+          if (obj !== null && typeof obj === "object" && obj.tag === "Some") return "Some(" + __bynkShowTyped(obj.value, shape[1]) + ")";
+          break;
         case "res": if (obj !== null && typeof obj === "object") return __bynkShowFields(obj, { value: shape[1], error: shape[2] }); break;
         case "r": if (obj !== null && typeof obj === "object") return __bynkShowFields(obj, shape[1]); break;
         case "s": if (obj !== null && typeof obj === "object") return __bynkShowFields(obj, shape[1][obj.tag] ?? {}); break;

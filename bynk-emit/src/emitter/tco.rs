@@ -132,6 +132,7 @@ fn walk_expr(
         | ExprKind::DurationLit { .. }
         | ExprKind::StrLit(_)
         | ExprKind::InterpStr(_)
+        | ExprKind::HtmlLit(_)
         | ExprKind::BoolLit(_)
         | ExprKind::Ident(_)
         | ExprKind::Call { .. }
@@ -212,6 +213,7 @@ fn call_parts<'e>(
         | ExprKind::DurationLit { .. }
         | ExprKind::StrLit(_)
         | ExprKind::InterpStr(_)
+        | ExprKind::HtmlLit(_)
         | ExprKind::BoolLit(_)
         | ExprKind::Ident(_)
         | ExprKind::Lambda(_)
@@ -264,20 +266,33 @@ fn self_call_args<'e>(
         | Callee::Value(_)
         | Callee::Ctor { .. }
         | Callee::Refine(_)
+        | Callee::EnumFromWireName(_)
         | Callee::Unsafe(_)
         | Callee::Kernel { .. }
         | Callee::SignedCookie { .. }
+        | Callee::SessionRevokeAll { .. }
+        | Callee::ApiKeyMint { .. }
+        | Callee::ApiKeyMember { .. }
+        | Callee::ApiKeyEqual
+        | Callee::TemplateFill { .. }
+        | Callee::HtmlLit(_)
+        | Callee::HtmlUnsafe(_)
         | Callee::CookieField { .. }
         | Callee::Intrinsic { .. }
         | Callee::Fault { .. }
         | Callee::Capability { .. }
         | Callee::D1Select { .. }
+        | Callee::AnalyticsWrite { .. }
+        | Callee::AnalyticsSelect { .. }
+        | Callee::AiGenerateValue { .. }
+        | Callee::VectorValueRead { .. }
         | Callee::D1Sql(_)
         | Callee::D1Peek { .. }
         | Callee::D1Decode(_)
         | Callee::CrossCap { .. }
         | Callee::Cross { .. }
         | Callee::AgentInit(_)
+        | Callee::AgentErase
         | Callee::Agent { .. }
         | Callee::TestService { .. }
         | Callee::TestAssetFetch { .. }
@@ -286,7 +301,7 @@ fn self_call_args<'e>(
         | Callee::Const(..)
         | Callee::Principal(_) => return None,
     };
-    if !same_fn(decl, f) {
+    if !same_fn(decl, f) || !binds_identically(e) {
         return None;
     }
     let slots = usize::from(f.has_self) + f.params.len();
@@ -355,6 +370,21 @@ fn self_call_args<'e>(
         }
     }
     Some(all)
+}
+
+/// #3959: whether a self call binds each capability parameter to itself
+/// (`given Store = Store`). The loop keeps the function's own `deps`, so a call
+/// that rebinds one (`given A = B, B = A`) must stay a real call, which builds
+/// the `deps` it names.
+fn binds_identically(e: &Expr) -> bool {
+    let ExprKind::Call {
+        bindings: Some(b), ..
+    } = &e.kind
+    else {
+        return true;
+    };
+    b.iter()
+        .all(|b| !b.value.is_cross_context() && b.value.key() == b.param.name)
 }
 
 fn is_self_call(e: &Expr, f: &FnDecl, commons: &TypedCommons, tys: TyRender<'_>) -> bool {

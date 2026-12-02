@@ -468,10 +468,10 @@ mod tests {
             render_rule(&g, "match_arm").unwrap(),
             "(pattern | refined_pattern) (\"if\" expression)? \"=>\" expression \",\"?"
         );
-        // `http_method` is a plain choice, unchanged.
+        // `http_method` is a plain choice, unchanged (#3752 adds `ANY`).
         assert_eq!(
             render_rule(&g, "http_method").unwrap(),
-            "\"GET\" | \"POST\" | \"PUT\" | \"PATCH\" | \"DELETE\""
+            "\"GET\" | \"POST\" | \"PUT\" | \"PATCH\" | \"DELETE\" | \"ANY\""
         );
         // `http_handler` references `_type_ref` and `block` — display, not raw.
         let http = render_rule(&g, "http_handler").unwrap();
@@ -590,7 +590,18 @@ mod tests {
         // #3443 (removal of `~>`) removed: effect_send_stmt. Net -1.
         // #3877 (queue `delivery { }`) added: delivery_policy, delivery_field.
         // Net +2.
-        assert_eq!(rules.len(), 198);
+        // #3916 (`errors { }`) added: errors_policy, errors_field. Net +2.
+        // #4045 (`uses` braced list and alias) added: qualified_type_ref. Net +1.
+        // #4035 (`expect <call> violates <name>`) added: violates_name. Net +1.
+        // #3885 (email `fallback { }`) added: fallback_policy, fallback_field. Net +2.
+        // #3975 (wire names) added: _variant_annotation. Net +1.
+        // #3971 (`pattern as name`) added: as_pattern, _is_as_pattern, _let_as_pattern,
+        // _lambda_as_pattern. Net +4.
+        // #3959 (capability parameters) added: capability_parameter,
+        // capability_bindings, capability_binding, _call_arguments. Net +4.
+        // #3927 (typed HTML templates) added: template_decl. Net +1.
+        // #3927 (typed HTML fragments, slice 3) added: html_string. Net +1.
+        assert_eq!(rules.len(), 215);
         assert!(rules.iter().any(|r| r == "http_handler"));
         assert!(rules.iter().any(|r| r == "_type_ref"));
         // The two trivial wrappers the display layer collapses are excluded.

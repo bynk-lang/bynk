@@ -6,7 +6,8 @@
 //! the deploy for KV (Cloudflare refuses a second namespace of one title). With
 //! `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set, the plan asks the
 //! account, `--dry-run` included, for the kinds it would otherwise call
-//! `create`, and says `reuse` for a name it finds. Without them the plan stays
+//! `create`, and says `reuse` for a name it finds; a recorded event queue is asked too, and says
+//! `create` when the account no longer has it (#4751). Without them the plan stays
 //! ledger-only, as before, and says so once. A listing that fails is named in
 //! one note and leaves that kind ledger-only: the check never fails a deploy.
 //!
@@ -157,7 +158,8 @@ impl Listings for RestListings {
             KindId::Kv => self.paged("/storage/kv/namespaces?per_page=100", "title"),
             KindId::R2 => self.buckets(jurisdiction),
             KindId::D1 => self.paged("/d1/database?per_page=100", "name"),
-            KindId::Queue => self.paged("/queues", "queue_name"),
+            // #3898 (3c): event queues are queues; their kind lists through `Queue`'s listing.
+            KindId::Queue | KindId::EventQueue => self.paged("/queues", "queue_name"),
             KindId::Vectorize => self.paged("/vectorize/v2/indexes", "name"),
             // Neither a Hyperdrive config's name nor a rate limiter's id is checked against the
             // account, nor anything linked or adopted: the plan never asks.

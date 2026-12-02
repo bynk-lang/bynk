@@ -117,7 +117,7 @@
 //!   (`target == BuildTarget::Workers`) can never pass against this entry
 //!   point's hardcoded `BuildTarget::Bundle`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -147,6 +147,30 @@ use bynk_syntax::ast::{AgentDecl, ServiceDecl, TypeDecl};
 pub struct ContextSequenceInfo {
     pub cross_context: crate::resolver::CrossContextInfo,
     pub agents: HashMap<String, Arc<AgentDecl>>,
+    /// Parameter names for the calls and constructors the sequence model can
+    /// classify. Keys are private to the IDE model; unresolved or ambiguous
+    /// names are intentionally absent.
+    pub argument_names: HashMap<String, Vec<String>>,
+    /// #4768: the project functions a handler's body can call, for the sequence model to walk
+    /// into: for the context itself and every commons it reaches through `uses`, the scope a
+    /// call in that unit's code resolves in, keyed by the unit's name. Never std or a dependency
+    /// package's functions, and never a method (a method needs its receiver's type).
+    pub helpers: HashMap<String, Arc<HelperScope>>,
+}
+
+/// #4768: a unit's callable project functions, by the spelling a call to one is written with:
+/// `f` for its own functions and a `uses`'d commons' public ones, `Y.f` through an alias,
+/// `lib.y.f` through the commons' own path, and `g` for `uses lib.y { f as g }`.
+pub type HelperScope = HashMap<String, Arc<HelperFn>>;
+
+/// #4768: a project function the sequence model can walk into.
+#[derive(Debug, Clone)]
+pub struct HelperFn {
+    /// The unit that declares it.
+    pub unit: String,
+    /// The project-relative file it is declared in: its body's spans are in that file.
+    pub file: PathBuf,
+    pub decl: Arc<bynk_syntax::ast::FnDecl>,
 }
 
 /// #855: the per-unit slice of resolution the wire-contract peek needs —
@@ -166,6 +190,21 @@ pub struct ContextBoundaryInfo {
     pub agents: HashMap<String, Arc<AgentDecl>>,
     /// #3386: the unit's actors, so a document can describe the credential a route needs.
     pub actors: HashMap<String, bynk_syntax::ast::ActorDecl>,
+}
+
+/// Project-wide declared types, for tooling that builds a domain model.
+/// Unlike `ContextBoundaryInfo::types`, this table contains only declarations
+/// owned by the unit: imported types and synthetic consumed types are absent.
+#[derive(Debug, Clone, Default)]
+pub struct UnitTypeInfo {
+    pub types: HashMap<String, Arc<TypeDecl>>,
+    pub events: HashMap<String, bynk_syntax::ast::EventDecl>,
+    pub agents: HashMap<String, Arc<AgentDecl>>,
+    /// Each type name this unit can write (its own, those `uses` and `consumes` bring in, under
+    /// the spelling it reads them by: an alias `Y.Status` or a rename `YStatus`) to the id
+    /// (`unit.Name`) of the type that spelling resolves to. The checker's own resolution, kept
+    /// so a model never re-derives it from text. Empty for a unit that did not check.
+    pub scope: HashMap<String, String>,
 }
 
 /// v0.24: the analyse-mode result — every discovered file's analysed text
@@ -229,6 +268,11 @@ pub struct ProjectAnalysis {
     /// Only contexts/adapters have an entry; empty when the pipeline bails
     /// before the checker.
     pub boundary_info: HashMap<String, ContextBoundaryInfo>,
+    /// #4502: the column mapping of each `Analytics` instance written with `writeValue`, keyed
+    /// `<unit>.<Instance>`, for the editor's hover on a written field's column and the completion
+    /// of a typed read's fields. Empty when no unit writes a typed point.
+    pub analytics:
+        std::collections::BTreeMap<String, bynk_project::schema_registry::AnalyticsEntry>,
     /// #848: qualified unit name → its doc-comment intra-doc-link search
     /// order — itself first, then its `uses` targets, then its `consumes`
     /// targets, in that order. Empty when the pipeline bails before the
@@ -236,6 +280,8 @@ pub struct ProjectAnalysis {
     pub doc_scope: HashMap<String, Vec<String>>,
     /// #2467: what the contract-diff view lists. See [`ContractDiff`].
     pub contract_diff: ContractDiff,
+    /// Qualified unit name -> the declarations owned by that unit.
+    pub type_info: HashMap<String, UnitTypeInfo>,
 }
 
 /// #2467: the boundary changes since `bynk.schema.lock`, and the contract
@@ -256,8 +302,28 @@ pub struct ContractDiff {
     /// What reading `bynk.schema.lock` gave.
     pub lock: LockState,
     pub changes: Vec<crate::schema_registry::BoundaryChange>,
+    /// Live event and agent keys that exist in `bynk.schema.lock`, independent
+    /// of whether their shape changed in this round.
+    pub locked_events: BTreeSet<String>,
+    pub locked_agents: BTreeSet<String>,
+    /// #3688: the version the lock records for each locked event (its `@schema`) and agent class
+    /// (its state version), by key, changed or not.
+    pub event_versions: std::collections::BTreeMap<String, i64>,
+    pub agent_versions: std::collections::BTreeMap<String, i64>,
     /// Qualified context name → what it provides now.
     pub services: std::collections::BTreeMap<String, ProvidedContracts>,
+}
+
+impl ContractDiff {
+    /// The lock was read: note it, and which events and agents it holds, whether or not their
+    /// shape changed this round.
+    fn record_lock(&mut self, lock: &bynk_project::schema_registry::SchemaRegistry) {
+        self.lock = LockState::Read;
+        self.locked_events = lock.event_keys().into_iter().collect();
+        self.locked_agents = lock.agent_keys().into_iter().collect();
+        self.event_versions = lock.event_versions();
+        self.agent_versions = lock.agent_versions();
+    }
 }
 
 /// What the analysis found when it read `bynk.schema.lock`.
@@ -317,8 +383,10 @@ fn bailed(
         sequence_info: HashMap::new(),
         architecture_facts: Default::default(),
         boundary_info: HashMap::new(),
+        analytics: Default::default(),
         doc_scope: HashMap::new(),
         contract_diff: ContractDiff::default(),
+        type_info: HashMap::new(),
     }
 }
 
@@ -506,9 +574,10 @@ fn per_unit_infos(
     unit_consumes_aliases: &HashMap<String, HashMap<String, String>>,
     unit_uses: &HashMap<String, Vec<String>>,
     unit_flattened: &HashMap<String, HashMap<String, String>>,
-    (layout, contract_diff): (
+    (layout, contract_diff, parsed): (
         &bynk_project::worker_layout::WorkerLayout,
         &mut ContractDiff,
+        &[ParsedFile],
     ),
 ) -> (
     HashMap<String, ContextSequenceInfo>,
@@ -516,6 +585,7 @@ fn per_unit_infos(
 ) {
     let mut sequence_info: HashMap<String, ContextSequenceInfo> = HashMap::new();
     let mut boundary_info: HashMap<String, ContextBoundaryInfo> = HashMap::new();
+    let helper_scopes = helper_scopes(parsed, unit_tables);
     for (name, kind) in kinds {
         if !matches!(kind, UnitKind::Context | UnitKind::Adapter) {
             continue;
@@ -533,15 +603,19 @@ fn per_unit_infos(
         cross_context.flattened_caps = unit_flattened.get(name).cloned().unwrap_or_default();
         // Both infos share the table's `Arc`'d agents (#3243: no deep clone per info).
         let agents: HashMap<String, Arc<AgentDecl>> = table.agents.clone();
+        let contract_types =
+            crate::symbols::contract_types_for(name, unit_tables, unit_uses, unit_consumes).0;
+        let argument_names =
+            sequence_argument_names(name, table, &cross_context, &contract_types, unit_tables);
         sequence_info.insert(
             name.clone(),
             ContextSequenceInfo {
                 cross_context,
                 agents: agents.clone(),
+                argument_names,
+                helpers: reachable_helper_scopes(name, unit_uses, &helper_scopes),
             },
         );
-        let contract_types =
-            crate::symbols::contract_types_for(name, unit_tables, unit_uses, unit_consumes).0;
         // Recorded even when empty: a context that dropped its last `on call`
         // service still has a Worker whose live contracts it no longer provides.
         contract_diff.services.insert(
@@ -566,7 +640,377 @@ fn per_unit_infos(
     (sequence_info, boundary_info)
 }
 
-/// The callees of a unit's checked files that later passes read (events emits, cross-context
+/// #4768: every project unit's [`HelperScope`], from its parsed files. A file of a dependency
+/// package or a toolchain-injected unit (std) is not the project's own and brings none.
+fn helper_scopes(
+    parsed: &[ParsedFile],
+    unit_tables: &HashMap<String, crate::symbols::UnitTable>,
+) -> HashMap<String, Arc<HelperScope>> {
+    use bynk_syntax::ast::{CommonsItem, FnName, SourceUnit, UsesDecl};
+    let mut own: HashMap<String, BTreeMap<String, Arc<HelperFn>>> = HashMap::new();
+    let mut uses: HashMap<String, Vec<UsesDecl>> = HashMap::new();
+    for pf in parsed {
+        if pf.is_synthetic() || pf.package().is_some() {
+            continue;
+        }
+        let (name, items, file_uses) = match pf.unit() {
+            SourceUnit::Commons(c) => (c.name.joined(), &c.items, &c.uses),
+            SourceUnit::Context(c) => (c.name.joined(), &c.items, &c.uses),
+            _ => continue,
+        };
+        let fns = own.entry(name.clone()).or_default();
+        for item in items {
+            // The declaration is the unit table's own `Arc`, not a copy of its body.
+            if let CommonsItem::Fn(f) = item
+                && let FnName::Free(id) = &f.name
+                && let Some(decl) = unit_tables.get(&name).and_then(|t| t.fns.get(&id.name))
+            {
+                fns.insert(
+                    id.name.clone(),
+                    Arc::new(HelperFn {
+                        unit: name.clone(),
+                        file: pf.identity_path(),
+                        decl: decl.clone(),
+                    }),
+                );
+            }
+        }
+        uses.entry(name)
+            .or_default()
+            .extend(file_uses.iter().cloned());
+    }
+    let mut scopes = HashMap::new();
+    for (unit, fns) in &own {
+        let mut scope: HelperScope = fns.iter().map(|(n, h)| (n.clone(), h.clone())).collect();
+        for decl in uses.get(unit).into_iter().flatten() {
+            let target = decl.target.joined();
+            let Some(theirs) = own.get(&target) else {
+                continue;
+            };
+            // What a unit's importers reach: not what it keeps `private`.
+            let public = theirs.iter().filter(|(_, h)| h.decl.private.is_none());
+            for (name, helper) in public {
+                let mut spell = |s: String| {
+                    scope.entry(s).or_insert_with(|| helper.clone());
+                };
+                spell(format!("{target}.{name}"));
+                match (&decl.alias, &decl.selected) {
+                    (Some(alias), _) => spell(format!("{}.{name}", alias.name)),
+                    (None, Some(selected)) => {
+                        for item in selected.iter().filter(|i| i.name.name == *name) {
+                            spell(item.alias.as_ref().unwrap_or(&item.name).name.clone());
+                        }
+                    }
+                    (None, None) => spell(name.clone()),
+                }
+            }
+        }
+        scopes.insert(unit.clone(), Arc::new(scope));
+    }
+    scopes
+}
+
+/// #4768: the scopes a context's body reaches: its own and those of every commons it `uses`,
+/// through however many commons.
+fn reachable_helper_scopes(
+    unit: &str,
+    unit_uses: &HashMap<String, Vec<String>>,
+    scopes: &HashMap<String, Arc<HelperScope>>,
+) -> HashMap<String, Arc<HelperScope>> {
+    let mut found = HashMap::new();
+    let mut todo = vec![unit.to_string()];
+    while let Some(next) = todo.pop() {
+        if found.contains_key(&next) {
+            continue;
+        }
+        if let Some(scope) = scopes.get(&next) {
+            found.insert(next.clone(), scope.clone());
+        }
+        todo.extend(unit_uses.get(&next).into_iter().flatten().cloned());
+    }
+    found
+}
+
+fn sequence_argument_names(
+    unit: &str,
+    table: &crate::symbols::UnitTable,
+    cross_context: &crate::resolver::CrossContextInfo,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    unit_tables: &HashMap<String, crate::symbols::UnitTable>,
+) -> HashMap<String, Vec<String>> {
+    let mut names = std::collections::HashMap::new();
+    let mut ambiguous_variants = std::collections::HashSet::new();
+    let mut variants = HashMap::<String, Vec<String>>::new();
+    let mut consumed_capabilities = HashMap::<String, Vec<String>>::new();
+    let mut ambiguous_capabilities = std::collections::HashSet::new();
+
+    let mut local_capabilities: std::collections::HashSet<String> =
+        table.capabilities.keys().cloned().collect();
+    local_capabilities.extend(cross_context.flattened_caps.keys().cloned());
+    for capability in local_capabilities {
+        let mut visited = std::collections::HashSet::new();
+        if let Some(ops) = resolved_capability_ops(unit, &capability, unit_tables, &mut visited) {
+            for (op, params) in ops {
+                names.insert(format!("capability:{capability}.{op}"), params);
+            }
+        }
+    }
+    for (consumed_unit, capabilities) in &cross_context.consumed_capabilities {
+        for (capability, declaration) in capabilities {
+            for op in &declaration.ops {
+                let params: Vec<String> = op.params.iter().map(|(name, _)| name.clone()).collect();
+                names.insert(
+                    format!("capability:{consumed_unit}.{capability}.{}", op.name),
+                    params.clone(),
+                );
+                record_unique_name(
+                    &mut consumed_capabilities,
+                    &mut ambiguous_capabilities,
+                    format!("{capability}.{}", op.name),
+                    params,
+                );
+            }
+        }
+    }
+    for (capability_op, params) in consumed_capabilities {
+        let key = format!("capability:{capability_op}");
+        if !names.contains_key(&key) && !ambiguous_capabilities.contains(&capability_op) {
+            names.insert(key, params);
+        }
+    }
+    for (agent, declaration) in &table.agents {
+        for handler in &declaration.handlers {
+            if let Some(method) = &handler.method_name {
+                names.insert(
+                    format!("agent:{agent}.{}", method.name),
+                    handler
+                        .params
+                        .iter()
+                        .map(|param| param.name.name.clone())
+                        .collect(),
+                );
+            }
+        }
+    }
+    for (unit, services) in &cross_context.consumed_services {
+        for (service, declaration) in services {
+            names.insert(
+                format!("service:{unit}.{service}"),
+                declaration
+                    .params
+                    .iter()
+                    .map(|(name, _)| name.clone())
+                    .collect(),
+            );
+        }
+    }
+    for (type_name, declaration) in types {
+        if let bynk_syntax::ast::TypeBody::Sum(sum) = &declaration.body {
+            for variant in &sum.variants {
+                let params: Vec<String> = variant
+                    .payload
+                    .iter()
+                    .map(|field| field.name.name.clone())
+                    .collect();
+                names.insert(
+                    format!("variant:{type_name}:{}", variant.name.name),
+                    params.clone(),
+                );
+                names.insert(
+                    format!("variant:{}:{}", declaration.name.name, variant.name.name),
+                    params.clone(),
+                );
+                let key = format!("variant:{}", variant.name.name);
+                record_unique_name(&mut variants, &mut ambiguous_variants, key, params);
+            }
+        }
+    }
+    for variant in bynk_syntax::ast::HTTP_VARIANTS {
+        let params: Vec<String> = variant
+            .payload
+            .field_names()
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
+        names.insert(
+            format!("variant:HttpResult:{}", variant.name),
+            params.clone(),
+        );
+        let key = format!("variant:{}", variant.name);
+        record_unique_name(&mut variants, &mut ambiguous_variants, key, params);
+    }
+    for variant in bynk_syntax::ast::QUEUE_VARIANTS {
+        let params = match variant.payload {
+            bynk_syntax::ast::QueueVariantPayload::None => vec![],
+            bynk_syntax::ast::QueueVariantPayload::Message => vec!["message".to_string()],
+            bynk_syntax::ast::QueueVariantPayload::MessageDelay => {
+                vec!["message".to_string(), "delay".to_string()]
+            }
+        };
+        names.insert(
+            format!("variant:QueueResult:{}", variant.name),
+            params.clone(),
+        );
+        record_unique_name(
+            &mut variants,
+            &mut ambiguous_variants,
+            format!("variant:{}", variant.name),
+            params,
+        );
+    }
+    names.insert("variant:Result:Ok".to_string(), vec!["value".to_string()]);
+    names.insert("variant:Result:Err".to_string(), vec!["error".to_string()]);
+    variants.insert("variant:Some".to_string(), vec!["value".to_string()]);
+    names.insert("variant:Option:Some".to_string(), vec!["value".to_string()]);
+    names.insert("variant:Option:None".to_string(), vec![]);
+    names.extend(variants);
+    names
+}
+
+fn record_unique_name(
+    variants: &mut HashMap<String, Vec<String>>,
+    ambiguous_variants: &mut std::collections::HashSet<String>,
+    key: String,
+    params: Vec<String>,
+) {
+    match variants.entry(key.clone()) {
+        std::collections::hash_map::Entry::Occupied(entry) => {
+            entry.remove();
+            ambiguous_variants.insert(key);
+        }
+        std::collections::hash_map::Entry::Vacant(entry) => {
+            if !ambiguous_variants.contains(&key) {
+                entry.insert(params);
+            }
+        }
+    }
+}
+
+fn resolved_capability_ops(
+    unit: &str,
+    capability: &str,
+    unit_tables: &HashMap<String, crate::symbols::UnitTable>,
+    visited: &mut std::collections::HashSet<(String, String)>,
+) -> Option<Vec<(String, Vec<String>)>> {
+    if !visited.insert((unit.to_string(), capability.to_string())) {
+        return None;
+    }
+    let table = unit_tables.get(unit)?;
+    if let Some(declaration) = table.capabilities.get(capability) {
+        if let Some(derived) = &declaration.derived {
+            return resolved_capability_ops(unit, &derived.base.name, unit_tables, visited);
+        }
+        return Some(
+            declaration
+                .ops
+                .iter()
+                .map(|op| {
+                    (
+                        op.name.name.clone(),
+                        op.params
+                            .iter()
+                            .map(|param| param.name.name.clone())
+                            .collect(),
+                    )
+                })
+                .collect(),
+        );
+    }
+    let provider = table.flattened_caps.get(capability)?;
+    resolved_capability_ops(provider, capability, unit_tables, visited)
+}
+
+/// The lock's registry as read, and as the round reconciled it so far; neither is written anywhere.
+type LockRegistries = (
+    bynk_project::schema_registry::SchemaRegistry,
+    bynk_project::schema_registry::SchemaRegistry,
+);
+
+/// What each unit declares itself, for [`ProjectAnalysis::type_info`], with the names it can
+/// write for types (`scopes`, from the composed tables the unit was checked against).
+fn unit_type_info(
+    unit_tables: &HashMap<String, crate::symbols::UnitTable>,
+    mut scopes: HashMap<String, TypeScope>,
+) -> HashMap<String, UnitTypeInfo> {
+    unit_tables
+        .iter()
+        .map(|(unit, table)| {
+            // The id of a provider's type: its own name for it, which a rename or an alias spelling
+            // (`YStatus`, `Y.Status`) does not change; found by the declaration's span.
+            let scope = scopes.remove(unit).unwrap_or_default();
+            let scope = scope
+                .into_iter()
+                .map(|(written, (owner, span))| {
+                    let own = unit_tables
+                        .get(&owner)
+                        .and_then(|t| t.types.iter().find(|(_, d)| d.span == span).map(|(n, _)| n));
+                    let id = format!("{owner}.{}", own.unwrap_or(&written));
+                    (written, id)
+                })
+                .collect();
+            (
+                unit.clone(),
+                UnitTypeInfo {
+                    types: table.types.clone(),
+                    events: table.events.clone(),
+                    agents: table.agents.clone(),
+                    scope,
+                },
+            )
+        })
+        .collect()
+}
+
+/// Each name a unit can write for a type, with its provider and the declaration's span.
+type TypeScope = HashMap<String, (String, bynk_syntax::span::Span)>;
+
+/// Record, for each name `unit` can write for a type, its provider (`imported_from`, which
+/// `consumes` fills too; a name with none is the unit's own, as a local declaration shadows an
+/// imported one) and the declaration's span, under the spelling the composed table keys it by,
+/// so an alias or a rename resolves as the checker resolved it.
+fn scope_types(
+    scopes: &mut HashMap<String, TypeScope>,
+    unit: &str,
+    combined_types: &HashMap<String, Arc<TypeDecl>>,
+    imported_from: &HashMap<String, String>,
+) {
+    let scope = combined_types
+        .iter()
+        .map(|(written, decl)| {
+            let owner = imported_from.get(written).map_or(unit, String::as_str);
+            (written.clone(), (owner.to_string(), decl.span))
+        })
+        .collect();
+    scopes.insert(unit.to_string(), scope);
+}
+
+/// #4502: the Analytics column mappings the checked units write, for the editor, and the lock's
+/// check of them (which needs the checked units, so it runs after them and not with the
+/// declaration-only passes). The registry is the scratch copy the round already reconciled; the
+/// lock is never written.
+fn analytics_round(
+    lock_state: Option<LockRegistries>,
+    unit_callees: &project_model::UnitCallees,
+    parsed: &[ParsedFile],
+    errors: &mut ErrorSink,
+) -> std::collections::BTreeMap<String, bynk_project::schema_registry::AnalyticsEntry> {
+    if let Some((existing, mut scratch)) = lock_state {
+        let mut analytics_errors: Vec<bynk_syntax::error::CompileError> = Vec::new();
+        crate::analytics_lock::reconcile_analytics(
+            &existing,
+            &mut scratch,
+            unit_callees,
+            &mut analytics_errors,
+        );
+        errors.extend_attributed_by_span(parsed, analytics_errors);
+    }
+    crate::analytics_lock::live_mappings(unit_callees)
+        .into_iter()
+        .map(|(key, live)| (key, live.entry))
+        .collect()
+}
+
+/// The callees later project passes read (KV writes, queue sends, event emits, cross-context
 /// service calls and agent calls), merged into the project-wide accumulator.
 fn retain_unit_callees(
     unit_callees: &mut project_model::UnitCallees,
@@ -582,7 +1026,17 @@ fn retain_unit_callees(
                     || crate::queue_producers::is_queue_send(c)
                     || matches!(
                         c,
-                        crate::checker::Callee::Cross { .. } | crate::checker::Callee::Agent { .. }
+                        crate::checker::Callee::Capability { op, .. }
+                            if matches!(
+                                op.as_str(),
+                                "put" | "putTtl" | "putWith" | "putBytes" | "putValue"
+                            )
+                    )
+                    || matches!(
+                        c,
+                        crate::checker::Callee::Cross { .. }
+                            | crate::checker::Callee::Agent { .. }
+                            | crate::checker::Callee::AnalyticsWrite { .. }
                     )
             })
             .map(|(id, c)| (*id, c.clone())),
@@ -657,6 +1111,8 @@ fn analyse_project_inner(
 
     // -- 2b. Normalize service-level `by`/`given` defaults (v0.155). --
     normalize_service_defaults(&mut parsed);
+    // #3941: `env(NAME)` constants take the default environment's values.
+    project_model::resolve_env_consts(&mut parsed, roots.project_root(), overlay, &mut errors);
     // #3243: `parsed` is final here. Register its files once, so the per-unit
     // attribution below does not re-register every file for every unit.
     errors.register_parsed(&parsed);
@@ -785,26 +1241,22 @@ fn analyse_project_inner(
     // -- 5c. `consumes` cycles. --
     project_model::phase_detect_consumes_cycles(&groups, &parsed, &unit_consumes, &mut errors);
 
-    // -- 6. `uses` name-conflict detection. --
-    project_model::phase_uses_name_conflicts(
-        &unit_uses,
-        &unit_tables,
-        &parsed,
-        &groups,
-        &mut errors,
-    );
+    // -- 6. `uses` views: selection, renames, aliases, qualified names, and the
+    //       names two used commons share (#4045). --
+    let mut unit_tables = unit_tables;
+    crate::uses_view::phase_use_views(&unit_uses, &parsed, &groups, &mut unit_tables, &mut errors);
+    let unit_tables = unit_tables;
     // -- 6.1. #2618: a public signature naming a private type. --
     project_model::phase_private_in_public(&parsed, &groups, &mut errors);
 
-    // -- 6a0. #1883, slice 1b: every declared asset names a file in the
-    //         `assets/` folder, listed from disk as discovery already reads
-    //         it. An unreadable folder skips the check rather than flagging
-    //         every asset in the editor.
+    // -- 6a0. #1883, slice 1b: every declared asset names a file in the `assets/` folder, listed
+    //         from disk as discovery already reads it. An unreadable folder skips the check.
     let available_assets = bynk_project::assets::list_asset_files(roots.project_root()).ok();
     crate::assets::phase_asset_files(&parsed, available_assets.as_ref(), &mut errors);
-    // #2387, slice 2: likewise every declared embed names a file in `embeds/`.
-    let available_embeds = bynk_project::assets::list_embed_files(roots.project_root()).ok();
-    crate::embeds::phase_embed_files(&parsed, available_embeds.as_ref(), &mut errors);
+    // #2387, #3927: every embed names a file in `embeds/`, and each template's text is checked.
+    let root = roots.project_root();
+    let at = (root, overlay, &*parsed, &unit_tables, &unit_uses);
+    crate::templates::editor_phase(at, &policy, &mut snapshots, &mut errors, &mut refs);
     // #2841: and every suite `fixture` names a file in `fixtures/`.
     let available_fixtures = bynk_project::assets::list_fixture_files(roots.project_root()).ok();
     crate::fixtures::phase_fixture_files(&parsed, available_fixtures.as_ref(), &mut errors);
@@ -909,11 +1361,12 @@ fn analyse_project_inner(
     //        #1133's cost note about paying for it on every keystroke. The
     //        reconciled registry is discarded: analysis never writes. --
     let mut contract_diff = ContractDiff::default();
+    let mut lock_state: Option<LockRegistries> = None; // for `analytics_round` (#4502)
     if let SchemaLock::On { existing } = schema_lock {
         match crate::schema_registry::parse_or_diagnose(existing.as_deref(), roots.project_root()) {
             Ok(existing_reg) => {
                 // #2467: the same registry, reported as a diff (read-only).
-                contract_diff.lock = LockState::Read;
+                contract_diff.record_lock(&existing_reg);
                 contract_diff.changes = crate::schema_registry::diff_against_lock(
                     &existing_reg,
                     &unit_tables,
@@ -922,7 +1375,7 @@ fn analyse_project_inner(
                 let mut schema_errors: Vec<bynk_syntax::error::CompileError> = Vec::new();
                 let (mut updated, _) = crate::schema_registry::reconcile(
                     &existing_reg,
-                    &unit_tables,
+                    (&unit_tables, &unit_uses),
                     &mut schema_errors,
                 );
                 errors.extend_for(None, schema_errors);
@@ -946,6 +1399,7 @@ fn analyse_project_inner(
                     &mut order_errors,
                 );
                 errors.extend_attributed_by_span(&parsed, order_errors);
+                lock_state = Some((existing_reg, updated));
             }
             Err(err) => {
                 contract_diff.lock = LockState::Unreadable;
@@ -993,6 +1447,7 @@ fn analyse_project_inner(
     // service and agent calls, for the architecture facts (model-diagrams
     // slice 5).
     let mut unit_callees = project_model::UnitCallees::new();
+    let mut type_scopes = HashMap::new();
     for name in project_model::uses_first_order(unit_info.keys(), &unit_uses) {
         let info = &unit_info[name];
         let kind = info.kind;
@@ -1035,6 +1490,7 @@ fn analyse_project_inner(
         }
 
         let local_names: HashSet<String> = local_table.types.keys().cloned().collect();
+        scope_types(&mut type_scopes, name, &combined_types, &imported_from);
         let local_methods_for_type = collect_unit_methods(indices, &parsed);
         let mut ctx = prepare_unit_check_ctx(
             name,
@@ -1110,20 +1566,16 @@ fn analyse_project_inner(
     // means threading a file through many internal push sites — out of scope
     // here, same as there).
     crate::phase_timing::mark(crate::phase_timing::Level::Definition);
-    let mut test_errors: Vec<bynk_syntax::error::CompileError> = Vec::new();
-    let _ready_tests = crate::test_suites::phase_test_bodies(
-        &test_groups,
-        &parsed,
-        &kinds,
-        &unit_tables,
-        &exports_visibility,
-        &unit_consumes,
-        &unit_consumes_aliases,
-        &unit_uses,
+    let test_errors = unit_suite_errors(
+        (&test_groups, &parsed, &kinds, &unit_tables, &policy),
+        (
+            &exports_visibility,
+            &unit_consumes,
+            &unit_consumes_aliases,
+            &unit_uses,
+        ),
         &broken,
-        &mut test_errors,
-        &mut refs,
-        &mut locals,
+        (&mut refs, &mut locals),
         tys,
         d1_sql.as_deref(),
     );
@@ -1166,6 +1618,7 @@ fn analyse_project_inner(
         &unit_uses,
         &unit_consumes,
         &unit_type_aliases,
+        &unit_tables,
         std::mem::take(&mut refs),
     );
 
@@ -1187,7 +1640,7 @@ fn analyse_project_inner(
         &unit_consumes_aliases,
         &unit_uses,
         &unit_flattened,
-        (&layout, &mut contract_diff),
+        (&layout, &mut contract_diff, &parsed),
     );
 
     let architecture_facts =
@@ -1201,6 +1654,7 @@ fn analyse_project_inner(
             unit_consumes_aliases: &unit_consumes_aliases,
             unit_flattened: &unit_flattened,
             callees: &unit_callees,
+            tys,
         });
 
     let mut doc_scope: HashMap<String, Vec<String>> = HashMap::new();
@@ -1211,6 +1665,8 @@ fn analyse_project_inner(
         doc_scope.insert(name.clone(), scope);
     }
 
+    let analytics = analytics_round(lock_state, &unit_callees, &parsed, &mut errors);
+    let type_info = unit_type_info(&unit_tables, type_scopes);
     crate::phase_timing::finish();
     ProjectAnalysis {
         snapshots,
@@ -1226,9 +1682,65 @@ fn analyse_project_inner(
         sequence_info,
         architecture_facts,
         boundary_info,
+        analytics,
         doc_scope,
         contract_diff,
+        type_info,
     }
+}
+
+/// The suites, their targets' kinds and tables, and the stability policy.
+type SuiteTargets<'a> = (
+    &'a BTreeMap<String, Vec<usize>>,
+    &'a [ParsedFile],
+    &'a BTreeMap<String, UnitKind>,
+    &'a HashMap<String, crate::symbols::UnitTable>,
+    &'a crate::stability::StabilityPolicy,
+);
+
+/// The project's exports, `consumes` (with aliases) and `uses`, per unit.
+type SuiteMaps<'a> = (
+    &'a HashMap<String, HashMap<String, bynk_syntax::ast::Visibility>>,
+    &'a HashMap<String, Vec<String>>,
+    &'a HashMap<String, HashMap<String, String>>,
+    &'a HashMap<String, Vec<String>>,
+);
+
+/// The unit suites' diagnostics (category 7 of `analyse_project_inner`). #3959:
+/// a commons suite's suite-local instances join its target's table first, in a
+/// copy the suites alone are checked against.
+fn unit_suite_errors(
+    (test_groups, parsed, kinds, unit_tables, policy): SuiteTargets<'_>,
+    (exports_visibility, unit_consumes, unit_consumes_aliases, unit_uses): SuiteMaps<'_>,
+    broken: &crate::project_model::BrokenDeclNames,
+    (refs, locals): (&mut RefSink, &mut LocalsSink),
+    tys: &Arc<Types>,
+    d1_sql: Option<&crate::d1_sql::D1Sql>,
+) -> Vec<bynk_syntax::error::CompileError> {
+    let (suite_tables, mut test_errors) = crate::suite_instances::suite_instance_tables(
+        test_groups,
+        parsed,
+        kinds,
+        unit_tables,
+        policy,
+    );
+    crate::test_suites::phase_test_bodies(
+        test_groups,
+        parsed,
+        kinds,
+        suite_tables.as_ref().unwrap_or(unit_tables),
+        exports_visibility,
+        unit_consumes,
+        unit_consumes_aliases,
+        unit_uses,
+        broken,
+        &mut test_errors,
+        refs,
+        locals,
+        tys,
+        d1_sql,
+    );
+    test_errors
 }
 
 /// The whole-program checks that run after the per-unit checks, each only on an
@@ -1301,7 +1813,30 @@ fn phase_clean_program_checks(
 
 #[cfg(test)]
 mod tests {
+    use super::record_unique_name;
     use crate::testkit::analyse;
+    use std::collections::HashMap;
+
+    #[test]
+    fn duplicate_unqualified_capability_signatures_are_ambiguous() {
+        let mut names = HashMap::new();
+        let mut ambiguous = std::collections::HashSet::new();
+        record_unique_name(
+            &mut names,
+            &mut ambiguous,
+            "capability:Clock.now".to_string(),
+            vec!["instant".to_string()],
+        );
+        record_unique_name(
+            &mut names,
+            &mut ambiguous,
+            "capability:Clock.now".to_string(),
+            vec!["time".to_string()],
+        );
+
+        assert!(!names.contains_key("capability:Clock.now"));
+        assert!(ambiguous.contains("capability:Clock.now"));
+    }
 
     const MONEY: &str = "commons demo.money\n\ntype Cents = Int where NonNegative\n";
 

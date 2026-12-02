@@ -89,6 +89,27 @@ pub struct ArchProvider {
     /// external binding rather than a Bynk body (`ProviderDecl::external`).
     pub external: bool,
     pub loc: Located,
+    /// #3784: the whole `provides … { … }` declaration, as document symbols
+    /// range it.
+    pub extent: Located,
+    /// #3784: the provider's operations, each with its own extent.
+    pub handlers: Vec<ArchHandler>,
+}
+
+/// #3784: a handler (or a provider operation) of a service, agent or provider,
+/// with the span of the whole declaration beside the name a click lands on, so
+/// a client can fold line-based facts (coverage, diagnostics) over it without a
+/// per-file document-symbol request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchHandler {
+    /// The request descriptor, spelled as `ArchMember::handler` spells it (a
+    /// provider operation's name).
+    pub name: String,
+    /// What document symbols select: a call handler's method name, else the
+    /// handler's own span; a provider operation's name.
+    pub loc: Located,
+    /// The whole handler declaration.
+    pub extent: Located,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,6 +117,10 @@ pub struct ArchService {
     pub name: String,
     pub handler_count: usize,
     pub loc: Located,
+    /// #3784: the whole `service` declaration.
+    pub extent: Located,
+    /// #3784: each handler, in declaration order.
+    pub handlers: Vec<ArchHandler>,
     /// Model-diagrams slice 4: how the service is reached — `call` (no
     /// `from`), `http`, `cron`, `queue`, `websocket`, `events` or `email` —
     /// for the architecture map's ingress ports.
@@ -142,6 +167,10 @@ pub struct ArchAgent {
     pub name: String,
     pub handler_count: usize,
     pub loc: Located,
+    /// #3784: the whole `agent` declaration.
+    pub extent: Located,
+    /// #3784: each handler, in declaration order.
+    pub handlers: Vec<ArchHandler>,
     /// Model-diagrams slice 5: the key, as written (`id: ClientId`).
     pub key: String,
     /// Model-diagrams slice 5: the `store` field names, in declaration order.
@@ -158,6 +187,9 @@ pub struct ArchNode {
     pub kind: NodeKind,
     /// The unit-name declaration site — the node box's own click target.
     pub loc: Located,
+    /// #3784: the whole unit declaration, one per file the unit spans (file
+    /// order), since a single range cannot span files.
+    pub extents: Vec<Located>,
     pub capabilities: Vec<ArchCapability>,
     pub providers: Vec<ArchProvider>,
     pub services: Vec<ArchService>,
@@ -204,8 +236,34 @@ pub struct ArchStub {
 pub struct ArchHandlerUses {
     pub member: ArchMember,
     pub uses: Vec<ArchUse>,
+    pub writes: Vec<ArchWrite>,
     /// Model-diagrams slice 5: the services and agents the handler calls.
     pub calls: Vec<ArchCall>,
+    /// #3959: the instance each call binds to a commons function's capability
+    /// parameter, so a diagram draws which instance a library reaches.
+    pub bindings: Vec<ArchBinding>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchWrite {
+    pub kind: String,
+    pub capability: Option<String>,
+    pub queue: Option<String>,
+    pub event: Option<String>,
+    pub value_type: Option<String>,
+    pub loc: Located,
+}
+
+/// #3959: one `given Param = Instance` binding of a call to a commons function.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchBinding {
+    /// The commons function called.
+    pub function: String,
+    /// Its capability parameter.
+    pub parameter: String,
+    /// The handler's capability bound to it.
+    pub capability: String,
+    pub loc: Located,
 }
 
 /// Model-diagrams slice 5: one service or agent a handler calls, at its first
@@ -305,6 +363,7 @@ pub fn architecture_model(
 
         let mut kind = None;
         let mut loc = None;
+        let mut extents = Vec::new();
         let mut capabilities = Vec::new();
         let mut providers = Vec::new();
         let mut services = Vec::new();
@@ -321,17 +380,34 @@ pub fn architecture_model(
             };
             let (unit_opt, _errs) = bynk_syntax::parser::parse_unit_with_recovery(&tokens, text);
             let Some(unit) = unit_opt else { continue };
-            let (this_kind, name_span, items, consumes): (
+            let (this_kind, name_span, unit_span, items, consumes): (
                 NodeKind,
+                Span,
                 Span,
                 &[CommonsItem],
                 &[ConsumesDecl],
             ) = match &unit {
-                SourceUnit::Context(c) => (NodeKind::Context, c.name.span, &c.items, &c.consumes),
-                SourceUnit::Adapter(a) => (NodeKind::Adapter, a.name.span, &a.items, &a.consumes),
+                SourceUnit::Context(c) => (
+                    NodeKind::Context,
+                    c.name.span,
+                    c.span,
+                    &c.items,
+                    &c.consumes,
+                ),
+                SourceUnit::Adapter(a) => (
+                    NodeKind::Adapter,
+                    a.name.span,
+                    a.span,
+                    &a.items,
+                    &a.consumes,
+                ),
                 SourceUnit::Commons(_) | SourceUnit::Suite(_) => continue,
             };
             kind.get_or_insert(this_kind);
+            extents.push(Located {
+                file: file.clone(),
+                span: unit_span,
+            });
             loc.get_or_insert(Located {
                 file: file.clone(),
                 span: name_span,
@@ -355,6 +431,25 @@ pub fn architecture_model(
                             file: file.clone(),
                             span: p.provider_name.span,
                         },
+                        extent: Located {
+                            file: file.clone(),
+                            span: p.span,
+                        },
+                        handlers: p
+                            .ops
+                            .iter()
+                            .map(|op| ArchHandler {
+                                name: op.name.name.clone(),
+                                loc: Located {
+                                    file: file.clone(),
+                                    span: op.name.span,
+                                },
+                                extent: Located {
+                                    file: file.clone(),
+                                    span: op.span,
+                                },
+                            })
+                            .collect(),
                     }),
                     CommonsItem::Service(s) => services.push(ArchService {
                         name: s.name.name.clone(),
@@ -363,6 +458,11 @@ pub fn architecture_model(
                             file: file.clone(),
                             span: s.name.span,
                         },
+                        extent: Located {
+                            file: file.clone(),
+                            span: s.span,
+                        },
+                        handlers: handlers_of(file, &s.handlers),
                         protocol: protocol_name(&s.protocol),
                         actors: service_actors(s),
                     }),
@@ -373,6 +473,11 @@ pub fn architecture_model(
                             file: file.clone(),
                             span: a.name.span,
                         },
+                        extent: Located {
+                            file: file.clone(),
+                            span: a.span,
+                        },
+                        handlers: handlers_of(file, &a.handlers),
                         key: format!(
                             "{}: {}",
                             a.key_name.name,
@@ -466,6 +571,7 @@ pub fn architecture_model(
             name: name.clone(),
             kind,
             loc,
+            extents,
             capabilities,
             providers,
             services,
@@ -506,6 +612,26 @@ pub fn architecture_model(
         edges: merged_edges,
         events: events_of(facts),
     }
+}
+
+/// #3784: a service's or agent's handlers, each with its name and whole span.
+/// The selection is what document symbols select: a call handler's method name,
+/// else the handler's own span.
+fn handlers_of(file: &std::path::Path, handlers: &[Handler]) -> Vec<ArchHandler> {
+    handlers
+        .iter()
+        .map(|h| ArchHandler {
+            name: bynk_check::architecture_facts::handler_label(h),
+            loc: Located {
+                file: file.to_path_buf(),
+                span: h.method_name.as_ref().map_or(h.span, |m| m.span),
+            },
+            extent: Located {
+                file: file.to_path_buf(),
+                span: h.span,
+            },
+        })
+        .collect()
 }
 
 fn located(site: &FactSite) -> Located {
@@ -590,6 +716,18 @@ fn node_uses(unit: &str, facts: &ArchitectureFacts) -> Vec<ArchHandlerUses> {
                     stubbed_in: stubbed_in(&u.capability),
                 })
                 .collect(),
+            writes: h
+                .writes
+                .iter()
+                .map(|w| ArchWrite {
+                    kind: w.kind.clone(),
+                    capability: w.capability.clone(),
+                    queue: w.queue.clone(),
+                    event: w.event.clone(),
+                    value_type: w.value_type.clone(),
+                    loc: located(&w.site),
+                })
+                .collect(),
             calls: h
                 .calls
                 .iter()
@@ -608,6 +746,16 @@ fn node_uses(unit: &str, facts: &ArchitectureFacts) -> Vec<ArchHandlerUses> {
                         handler: Some(handler.clone()),
                         loc: located(&c.site),
                     },
+                })
+                .collect(),
+            bindings: h
+                .bindings
+                .iter()
+                .map(|b| ArchBinding {
+                    function: b.function.clone(),
+                    parameter: b.parameter.clone(),
+                    capability: b.capability.clone(),
+                    loc: located(&b.site),
                 })
                 .collect(),
         })
@@ -1026,6 +1174,55 @@ service checkout {
 }
 "#;
 
+    /// #3959 (capability-parameters track §13, slice 4): a handler that calls a
+    /// commons function records the instance each capability parameter is bound
+    /// to, so a diagram draws which instance the library reaches.
+    #[test]
+    fn handlers_carry_the_instances_their_calls_bind() {
+        let root = setup_project(
+            "arch-bindings",
+            &[
+                (
+                    "bynk.toml",
+                    "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.given.parameters\"]\n",
+                ),
+                (
+                    "lib/cache.bynk",
+                    "commons lib.cache\n\nconsumes bynk.cloudflare { Kv }\n\nfn remember(key: String) -> Effect[()] given Store: Kv {\n  Store.put(key, \"v\")\n}\n",
+                ),
+                (
+                    "shop.bynk",
+                    "context shop\n\nconsumes bynk.cloudflare { Kv }\n\nuses lib.cache\n\ncapability Sessions = Kv\n\nservice api {\n  on call(key: String) -> Effect[()] by Caller given Sessions {\n    remember(key, given Store = Sessions)\n  }\n}\n",
+                ),
+            ],
+        );
+        let diag = crate::testkit::diagnose_project(&root);
+        let model = build_model(&diag);
+        let node = model
+            .nodes
+            .iter()
+            .find(|n| n.name == "shop")
+            .expect("the shop node");
+        let api = node
+            .uses
+            .iter()
+            .find(|h| h.member.container == "api")
+            .expect("the api handler");
+        let bindings: Vec<(&str, &str, &str)> = api
+            .bindings
+            .iter()
+            .map(|b| {
+                (
+                    b.function.as_str(),
+                    b.parameter.as_str(),
+                    b.capability.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(bindings, [("remember", "Store", "Sessions")]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn handlers_carry_their_calls_and_agents_their_key_and_state() {
         let root = setup_project(
@@ -1176,5 +1373,134 @@ service checkout {
         );
         // Every handler overrides the default, so no handler admits it.
         assert_eq!(svc("staff").actors, vec!["Admin".to_string()]);
+    }
+
+    // -- #3784: whole-declaration extents.
+
+    fn slice<'a>(src: &'a str, loc: &Located) -> &'a str {
+        &src[loc.span.start..loc.span.end]
+    }
+
+    /// A service and an agent each carry the span of their whole declaration
+    /// and one entry per handler, named as the handler's `uses` spells it.
+    #[test]
+    fn members_and_handlers_carry_their_whole_declaration() {
+        let root = setup_project("extents", &[("ratelimit.bynk", RATELIMIT_SRC)]);
+        let diag = crate::testkit::diagnose_project(&root);
+        let model = build_model(&diag);
+        let node = &model.nodes[0];
+
+        let svc = &node.services[0];
+        assert!(slice(RATELIMIT_SRC, &svc.extent).starts_with("service api from http {"));
+        assert!(slice(RATELIMIT_SRC, &svc.extent).ends_with('}'));
+        assert_eq!(svc.handlers.len(), svc.handler_count);
+        let h = &svc.handlers[0];
+        assert_eq!(h.name, "GET /check/:client");
+        assert!(slice(RATELIMIT_SRC, &h.extent).starts_with("on GET(\"/check/:client\")"));
+        // The handler's extent lies within its service's.
+        assert!(svc.extent.span.start <= h.extent.span.start);
+        assert!(h.extent.span.end <= svc.extent.span.end);
+
+        let agent = &node.agents[0];
+        assert!(slice(RATELIMIT_SRC, &agent.extent).starts_with("agent Limiter {"));
+        assert_eq!(agent.handlers.len(), 1);
+        assert_eq!(agent.handlers[0].name, "hit");
+        // A call handler is selected by its method name, not the whole handler.
+        assert_eq!(slice(RATELIMIT_SRC, &agent.handlers[0].loc), "hit");
+
+        // Every handler name matches one `uses` entry for the same member.
+        for h in svc.handlers.iter().chain(&agent.handlers) {
+            assert!(
+                node.uses.iter().any(|u| u.member.handler == h.name),
+                "no uses entry for handler `{}`",
+                h.name
+            );
+        }
+    }
+
+    /// A service with several handlers lists each one, in declaration order,
+    /// each extent covering only its own handler.
+    #[test]
+    fn a_service_with_several_handlers_lists_each_with_its_own_extent() {
+        const SRC: &str = r#"context multi
+
+service ops from http {
+  on GET("/first") () -> Effect[HttpResult[Int]] by Visitor {
+    Ok(1)
+  }
+
+  on GET("/second") () -> Effect[HttpResult[Int]] by Visitor {
+    Ok(22)
+  }
+
+  on GET("/third") () -> Effect[HttpResult[Int]] by Visitor {
+    Ok(333)
+  }
+}
+"#;
+        let root = setup_project("several", &[("multi.bynk", SRC)]);
+        let diag = crate::testkit::diagnose_project(&root);
+        let model = build_model(&diag);
+        let svc = &model.nodes[0].services[0];
+        let names: Vec<&str> = svc.handlers.iter().map(|h| h.name.as_str()).collect();
+        assert_eq!(names, vec!["GET /first", "GET /second", "GET /third"]);
+        for pair in svc.handlers.windows(2) {
+            assert!(
+                pair[0].extent.span.end <= pair[1].extent.span.start,
+                "handler extents overlap"
+            );
+        }
+        assert!(slice(SRC, &svc.handlers[1].extent).contains("Ok(22)"));
+        assert!(!slice(SRC, &svc.handlers[1].extent).contains("Ok(333)"));
+    }
+
+    /// A provider's operations are its handlers.
+    #[test]
+    fn a_provider_lists_its_operations_with_extents() {
+        let root = setup_project("provider", &[("platformtime.bynk", TWO_CAP_PROVIDER_SRC)]);
+        let diag = crate::testkit::diagnose_project(&root);
+        let model = build_model(&diag);
+        let p = model.nodes[0]
+            .providers
+            .iter()
+            .find(|p| p.provider_name == "SystemClock")
+            .unwrap();
+        assert!(slice(TWO_CAP_PROVIDER_SRC, &p.extent).starts_with("provides Clock = SystemClock"));
+        assert_eq!(p.handlers.len(), 1);
+        assert_eq!(p.handlers[0].name, "now");
+        assert!(slice(TWO_CAP_PROVIDER_SRC, &p.handlers[0].extent).starts_with("fn now()"));
+    }
+
+    /// A unit spread over two files carries one extent per file, in file
+    /// order.
+    #[test]
+    fn a_multi_file_unit_carries_one_extent_per_file() {
+        let root = setup_project(
+            "multifile_extents",
+            &[
+                ("platformtime.bynk", TWO_CAP_PROVIDER_SRC),
+                ("ops/jobs/a.bynk", CONSUMER_FILE_A),
+                ("ops/jobs/b.bynk", CONSUMER_FILE_B),
+            ],
+        );
+        let diag = crate::testkit::diagnose_project(&root);
+        let model = build_model(&diag);
+        let jobs = model.nodes.iter().find(|n| n.name == "ops.jobs").unwrap();
+        let files: Vec<&PathBuf> = jobs.extents.iter().map(|e| &e.file).collect();
+        assert_eq!(
+            files,
+            vec![
+                &PathBuf::from("ops/jobs/a.bynk"),
+                &PathBuf::from("ops/jobs/b.bynk")
+            ]
+        );
+        assert!(slice(CONSUMER_FILE_A, &jobs.extents[0]).starts_with("context ops.jobs"));
+        assert!(slice(CONSUMER_FILE_B, &jobs.extents[1]).starts_with("context ops.jobs"));
+        let single = model
+            .nodes
+            .iter()
+            .find(|n| n.name == "platformtime")
+            .unwrap();
+        assert_eq!(single.extents.len(), 1);
     }
 }

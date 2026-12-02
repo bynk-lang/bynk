@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 3): A secret has no string form, so it is not `Html.unsafe`'s markup
+commons t.page
+
+uses bynk.html
+
+consumes bynk { Secret }
+
+fn show(s: Secret) -> Html {
+	Html.unsafe(s, "no")
+}

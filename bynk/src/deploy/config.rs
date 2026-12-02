@@ -26,6 +26,19 @@ struct WorkerSettings {
     /// Email Routing rules wrangler reconciles on every deploy.
     #[serde(default)]
     addresses: Vec<String>,
+    /// #3786: the cron schedules, from `[triggers] crons`.
+    #[serde(default)]
+    triggers: TriggerSettings,
+    /// #3786: `workers_dev`, when the emitter wrote it.
+    #[serde(default)]
+    workers_dev: Option<bool>,
+}
+
+/// #3786: the `[triggers]` table of an emitted config.
+#[derive(Debug, Default, Deserialize)]
+struct TriggerSettings {
+    #[serde(default)]
+    crons: Vec<String>,
 }
 
 /// #3302: one `Email` instance's sender restriction, as the emitted config
@@ -87,6 +100,10 @@ struct Export {
 pub(crate) struct DurableObject {
     pub(crate) class: String,
     pub(crate) storage: String,
+    /// #3819: the agent's `@jurisdiction`, from the build's model. Not in the wrangler config
+    /// (a jurisdiction is a property of the id, not of the binding), so `deploy` records it per
+    /// class and compares it on the next run. `None` for an agent with no `@jurisdiction`.
+    pub(crate) jurisdiction: Option<String>,
 }
 
 /// P3b (#2582): one `Analytics` instance's dataset, as the emitted config
@@ -206,6 +223,8 @@ pub(crate) struct D1Decl {
     /// P4b (#2608): its migration files, by name in the order wrangler
     /// applies them; empty without a `migrations_dir`.
     pub(crate) migrations: Vec<String>,
+    /// #3820: the `@jurisdiction` the database is pinned to at creation, if any.
+    pub(crate) jurisdiction: Option<String>,
 }
 
 /// P5 (#2323): one `R2` instance's bucket, as the emitted config declares it.
@@ -289,6 +308,11 @@ pub(crate) struct Resources {
     /// leaves its agents' state behind. A group's comes from its `bynk-agents.json`; a
     /// Worker that is one context owns its own durable-object classes.
     pub(crate) agent_contexts: BTreeMap<String, Vec<String>>,
+    /// #3565: each context of [`Resources::agent_contexts`] that carries class tombstones (a
+    /// `replaces` or a `removed agent`), with the old classes they name. A supported move of such
+    /// a context is refused in v1: where its tombstones belong after the move is unsettled. A
+    /// group's comes from its `bynk-agents.json`; a Worker that is one context carries its own.
+    pub(crate) agent_tombstones: BTreeMap<String, Vec<String>>,
     /// The workers this one binds to — the edges the deploy order respects.
     /// Adapters are already excluded upstream (they are not Workers), and
     /// foreign Workers are in [`Resources::foreign_services`], so every edge
@@ -307,6 +331,27 @@ pub(crate) struct Resources {
     /// to a missing queue fails the deploy too), but recorded in the ledger
     /// only when Bynk created it.
     pub(crate) producer_queues: Vec<String>,
+    /// #3898 (3c): the compiler-owned event queues and event dead-letter queues of this
+    /// context's subscribing services, by their `default` names, in name order: the reserved
+    /// names (`bynk-ev-…`, `bynk-dl-…`), taken out of [`Resources::queues`] and
+    /// [`Resources::producer_queues`] for the `EventQueue` kind, which provisions and prunes
+    /// them by its own rules.
+    pub(crate) event_queues: Vec<String>,
+    /// #3899: the Workers of the signed queue consumers this context's producers send to, by
+    /// directory. Each is an edge key's other end ([`secrets::project_edges`]), though no Service
+    /// Binding joins them, so it never orders the deploy.
+    pub(crate) signs_queue_to: Vec<String>,
+    /// #3898 (4a): each event queue this Worker sends to, with the Worker whose service consumes
+    /// it, in queue order. Empty for a Worker that publishes nothing.
+    pub(crate) event_sends: Vec<declared::EventSend>,
+    /// #3898 (4a): the event queues the Worker consumes (a `from Events` service's), by `default`
+    /// name, so a publisher sending to one can rely on its messages being taken.
+    pub(crate) consumed_event_queues: BTreeSet<String>,
+    /// #3786: the cron schedules the config declares (`[triggers] crons`), sorted, each once.
+    pub(crate) crons: Vec<String>,
+    /// #3786: the config's `workers_dev`; `None` when the emitter left the key out, which leaves
+    /// it to Wrangler's default.
+    pub(crate) workers_dev: Option<bool>,
     /// #1796: the Durable Object classes the config declares in `exports`
     /// (each agent, plus the events fan-out class), in class-name order.
     /// **Advisory** — Cloudflare reconciles the declared set against the
@@ -380,6 +425,11 @@ pub(crate) struct Resources {
     /// Advisory in the plan, like a Durable Object export: Cloudflare owns the
     /// rules, and a rule for an address no longer listed is removed by the push.
     pub(crate) email_addresses: Vec<String>,
+    /// #3883: the addresses the source's `from email` services name, before the environment
+    /// decides which of them it claims. `email_addresses` is what is left for the
+    /// environment being deployed (see `deploy::email`), so a plan can say a Worker that has
+    /// addresses claims none in this environment.
+    pub(crate) email_source: Vec<String>,
     /// Slice 3: the secret names this context's handlers will read from `env` —
     /// an `actor`'s `auth` secret, read from the emitted `bynk-secrets.json`.
     ///
@@ -406,7 +456,7 @@ pub(crate) struct Resources {
 }
 
 /// #3386: one `SignedCookie` actor of a context, as the manifest records it: the env binding of
-/// its signing key, which `deploy` mints when unset.
+/// its signing key, which `deploy` mints when unset. #3939: or an `ApiKey` actor's pepper.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub(crate) struct SessionKey {
     /// The actor's name.
@@ -414,6 +464,24 @@ pub(crate) struct SessionKey {
     /// The name of the env binding holding the key: a name, never a value.
     #[serde(rename = "secret")]
     pub(crate) binding: String,
+    /// #3939: which kind of key it is, as the manifest says (additive within version 2: an entry
+    /// without it is a signing key, as every older manifest's is).
+    #[serde(default)]
+    pub(crate) kind: SessionKeyKind,
+    /// #3939 (slice 3): a pepper's declared `previous` variable, when the actor names one. A pepper
+    /// `deploy` mints cannot be moved into it, so the plan says rotation needs a supplied pepper.
+    #[serde(default)]
+    pub(crate) previous: Option<String>,
+}
+
+/// #3939: a `SignedCookie` actor's signing key, or an `ApiKey` actor's pepper. Both are minted when
+/// unset and take the same form, but `--force` replaces only a signing key (`decide_pepper`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum SessionKeyKind {
+    #[default]
+    Cookie,
+    Pepper,
 }
 
 /// I3 (#1971): one foreign caller a context admits, as the manifest records it.
@@ -428,9 +496,19 @@ pub(crate) struct ForeignCaller {
     /// The foreign Worker's name, when the declaration gives one.
     #[serde(default)]
     pub(crate) worker: Option<String>,
+    /// #3899: the sender signs queue messages to a `from queue` consumer rather than calls.
+    #[serde(default)]
+    pub(crate) queue: bool,
 }
 
 impl Resources {
+    /// #3883: whether this Worker has `from email` addresses in the source but, in the named
+    /// `environment`, claims none (`[deploy.email]` maps it none). Its push leaves `addresses`
+    /// out, so there is no rule to add and none to prune.
+    pub(crate) fn email_unclaimed(&self, environment: &str) -> bool {
+        environment != "default" && !self.email_source.is_empty() && self.email_addresses.is_empty()
+    }
+
     /// P2 (#2578): every queue this context names, consumed or produced to,
     /// in name order, each once: what deploy creates and what keeps a queue
     /// from being an orphan.
@@ -449,10 +527,17 @@ impl Default for Resources {
         Self {
             members: Vec::new(),
             agent_contexts: BTreeMap::new(),
+            agent_tombstones: BTreeMap::new(),
             binds_to: Vec::new(),
             foreign_services: Vec::new(),
             queues: Vec::new(),
             producer_queues: Vec::new(),
+            event_queues: Vec::new(),
+            signs_queue_to: Vec::new(),
+            event_sends: Vec::new(),
+            consumed_event_queues: BTreeSet::new(),
+            crons: Vec::new(),
+            workers_dev: None,
             durable_objects: Vec::new(),
             renamed_durable_objects: Vec::new(),
             deleted_durable_objects: Vec::new(),
@@ -470,6 +555,7 @@ impl Default for Resources {
             mtls_certificates: Vec::new(),
             email_senders: Vec::new(),
             email_addresses: Vec::new(),
+            email_source: Vec::new(),
             declared_secrets: Vec::new(),
             read_secrets: Vec::new(),
             reads_complete: true,
@@ -568,6 +654,23 @@ pub(super) fn migration_files(dir: &Path) -> Result<Vec<String>, String> {
     Ok(files)
 }
 
+/// #3898 (3c): take the reserved event queue names out of a Worker's consumed and produced
+/// queues, as one sorted list: the `EventQueue` kind's, not the `Queue` kind's.
+fn take_event_queues(queues: &mut Vec<String>, producer_queues: &mut Vec<String>) -> Vec<String> {
+    let reserved = |name: &String| bynk_project::environment::reserved_queue_prefix(name).is_some();
+    let mut out: Vec<String> = queues
+        .iter()
+        .chain(producer_queues.iter())
+        .filter(|name| reserved(name))
+        .cloned()
+        .collect();
+    queues.retain(|name| !reserved(name));
+    producer_queues.retain(|name| !reserved(name));
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// Read everything `deploy` acts on for one Worker: its settings out of the
 /// generated `config`, its secrets from the manifest beside it, and its
 /// bindings from `declared`, which the build's model gave.
@@ -604,6 +707,12 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
     // rather than an emitter detail deploy happens to inherit.
     queues.sort();
     queues.dedup();
+    let consumed_event_queues: BTreeSet<String> = queues
+        .iter()
+        .filter(|name| bynk_project::environment::reserved_queue_prefix(name).is_some())
+        .cloned()
+        .collect();
+    let event_queues = take_event_queues(&mut queues, &mut producer_queues);
     // A `BTreeMap`, so already in class-name order. A live class always has
     // a backend: Wrangler's schema requires `storage` unless `state` is a
     // tombstone. One without is refused, not skipped (review of #1803):
@@ -637,15 +746,30 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
         let storage = export.storage.ok_or_else(|| {
             format!("`exports.{class}` declares a Durable Object with no `storage`")
         })?;
-        durable_objects.push(DurableObject { class, storage });
+        let jurisdiction = declared.agent_jurisdictions.get(&class).cloned().flatten();
+        durable_objects.push(DurableObject {
+            class,
+            storage,
+            jurisdiction,
+        });
     }
     let mut addresses = parsed.addresses;
     addresses.sort();
+    let mut crons = parsed.triggers.crons;
+    crons.sort();
+    crons.dedup();
+    let workers_dev = parsed.workers_dev;
     Ok(Resources {
         binds_to: declared.binds_to,
         foreign_services: declared.foreign_services,
         queues,
         producer_queues,
+        event_queues,
+        signs_queue_to: declared.signs_queue_to,
+        event_sends: declared.event_sends,
+        consumed_event_queues,
+        crons,
+        workers_dev,
         durable_objects,
         renamed_durable_objects,
         deleted_durable_objects,
@@ -663,6 +787,7 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
         mtls_certificates: declared.mtls_certificates,
         email_senders: declared.email_senders,
         email_addresses: addresses,
+        email_source: Vec::new(),
         declared_secrets: secrets.declared,
         read_secrets: secrets.read,
         reads_complete: secrets.read_complete,
@@ -671,6 +796,7 @@ fn read_worker(config: &Path, declared: DeclaredBindings) -> Result<Resources, S
         // Filled in by `project_resources`, from the layout and the agents manifest.
         members: Vec::new(),
         agent_contexts: BTreeMap::new(),
+        agent_tombstones: BTreeMap::new(),
     })
 }
 
@@ -703,6 +829,9 @@ pub(crate) fn project_resources(
             .map_err(|e| format!("could not read the configuration for `{worker}`: {e}"))?;
         resources.agent_contexts =
             read_agent_contexts(&workers_dir.join(worker), worker, &resources)
+                .map_err(|e| format!("could not read the agent classes of `{worker}`: {e}"))?;
+        resources.agent_tombstones =
+            read_agent_tombstones(&workers_dir.join(worker), &resources)
                 .map_err(|e| format!("could not read the agent classes of `{worker}`: {e}"))?;
         // Each group Worker's members, which a push records in the version's
         // deploy facts (#3562).
@@ -746,6 +875,37 @@ fn read_agent_contexts(
         BTreeMap::new()
     } else {
         BTreeMap::from([(super::secrets::context_of(worker), own)])
+    })
+}
+
+/// #3565: the contexts of one Worker that host agents and carry class tombstones, with the old
+/// classes those name. A group's `bynk-agents.json` says so per context; a Worker that is one
+/// context carries its own `renamed` and `deleted` tombstones.
+fn read_agent_tombstones(
+    dir: &Path,
+    resources: &Resources,
+) -> Result<BTreeMap<String, Vec<String>>, String> {
+    #[derive(Deserialize)]
+    struct File {
+        #[serde(default)]
+        tombstones: BTreeMap<String, Vec<String>>,
+    }
+    if let Ok(text) = std::fs::read_to_string(dir.join(bynk_emit::AGENTS_MANIFEST)) {
+        return serde_json::from_str::<File>(&text)
+            .map(|f| f.tombstones)
+            .map_err(|e| format!("{}: {e}", bynk_emit::AGENTS_MANIFEST));
+    }
+    let mut old: Vec<String> = resources
+        .renamed_durable_objects
+        .iter()
+        .map(|(o, _)| o.clone())
+        .chain(resources.deleted_durable_objects.iter().cloned())
+        .collect();
+    old.sort();
+    old.dedup();
+    Ok(match resources.agent_contexts.keys().next() {
+        Some(context) if !old.is_empty() => BTreeMap::from([(context.clone(), old)]),
+        _ => BTreeMap::new(),
     })
 }
 
@@ -932,6 +1092,39 @@ pub(crate) fn materialise_d1_databases(
     std::fs::write(path, patched).is_ok()
 }
 
+/// #3898 (4b): the events fan-out Durable Object class is no longer built, so a Worker whose last
+/// push hosted it (the ledger records each pushed class) pushes a tombstone for it: `state =
+/// "deleted"` in the generated config, and in the Worker's declarations so the plan shows it. The
+/// class is stateless (it stored nothing), so no data is deleted and no confirmation is asked
+/// ([`plan::confirm_deletions`]). A Worker the ledger does not record as hosting it is left alone,
+/// because a tombstone for a class that was never created has no defined meaning on Cloudflare.
+pub(crate) fn retire_events_fanout(
+    resources: &mut BTreeMap<String, Resources>,
+    lock: &DeployLock,
+    environment: &str,
+    workers_dir: &Path,
+) {
+    use bynk_emit::emitter::wrangler::{EVENTS_FANOUT_CLASS_NAME as CLASS, add_deleted_class};
+    for (worker, r) in resources.iter_mut() {
+        let declared = r.durable_objects.iter().any(|d| d.class == CLASS)
+            || r.deleted_durable_objects.iter().any(|d| d == CLASS);
+        if declared || !lock.hosted_class(environment, worker, CLASS) {
+            continue;
+        }
+        let path = workers_dir.join(worker).join("wrangler.toml");
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(patched) = add_deleted_class(&text, CLASS) else {
+            continue;
+        };
+        if std::fs::write(&path, patched).is_ok() {
+            r.deleted_durable_objects.push(CLASS.to_string());
+            r.deleted_durable_objects.sort();
+        }
+    }
+}
+
 /// #3319: materialise each `Postgres` binding's Hyperdrive config id into the
 /// generated config at `path`, by binding. A named environment's block copies
 /// the stanza from here (`bynk_emit::emitter::wrangler::environment::render`). Only ids go in: the
@@ -1051,6 +1244,11 @@ pub(crate) mod tests {
             self.queues = names(queues);
             self
         }
+        /// #3898 (3c): its subscribing services' event queues and event dead-letter queues.
+        pub(crate) fn event_queues(mut self, queues: &[&str]) -> Self {
+            self.event_queues = names(queues);
+            self
+        }
         /// P2 (#2578): the queues its `Queue` instances send to.
         pub(crate) fn produces(mut self, queues: &[&str]) -> Self {
             self.producer_queues = names(queues);
@@ -1064,6 +1262,7 @@ pub(crate) mod tests {
                 .map(|class| DurableObject {
                     class: class.to_string(),
                     storage: "sqlite".to_string(),
+                    jurisdiction: None,
                 })
                 .collect();
             self
@@ -1161,6 +1360,7 @@ pub(crate) mod tests {
                     binding: binding.to_string(),
                     name: name.to_string(),
                     migrations: Vec::new(),
+                    jurisdiction: None,
                 })
                 .collect();
             self
@@ -1228,8 +1428,21 @@ pub(crate) mod tests {
                 .map(|(actor, binding)| SessionKey {
                     actor: actor.to_string(),
                     binding: binding.to_string(),
+                    kind: SessionKeyKind::Cookie,
+                    previous: None,
                 })
                 .collect();
+            self
+        }
+        /// #3939: the pepper each `ApiKey` actor of this context holds, as `(actor, binding)`.
+        pub(crate) fn api_key_peppers(mut self, keys: &[(&str, &str)]) -> Self {
+            self.session_keys
+                .extend(keys.iter().map(|(actor, binding)| SessionKey {
+                    actor: actor.to_string(),
+                    binding: binding.to_string(),
+                    kind: SessionKeyKind::Pepper,
+                    previous: None,
+                }));
             self
         }
         /// #3328: this context's `from email` addresses.
@@ -1650,13 +1863,20 @@ max_batch_size = 10
                 BindingSource::QueueProducer {
                     capability: cap(),
                     queue: "jobs".into(),
+                    signs_to: None,
                 },
             ),
             sample(
                 "AE_X",
                 BindingSource::AnalyticsDataset { capability: cap() },
             ),
-            sample("D1_X", BindingSource::D1Database { capability: cap() }),
+            sample(
+                "D1_X",
+                BindingSource::D1Database {
+                    capability: cap(),
+                    jurisdiction: None,
+                },
+            ),
             sample(
                 "SECRET_X",
                 BindingSource::StoredSecret {
@@ -1722,12 +1942,7 @@ max_batch_size = 10
                 "AGENT",
                 BindingSource::Agent {
                     class_name: "Counter".into(),
-                },
-            ),
-            sample(
-                "FANOUT",
-                BindingSource::EventsFanout {
-                    class_name: "Fanout".into(),
+                    jurisdiction: None,
                 },
             ),
         ];
@@ -1741,6 +1956,7 @@ max_batch_size = 10
                 | BindingSource::RateLimitInstance { .. }
                 | BindingSource::QueueProducer { .. }
                 | BindingSource::QueueDeadLetter { .. }
+                | BindingSource::EventQueueProducer { .. }
                 | BindingSource::AnalyticsDataset { .. }
                 | BindingSource::D1Database { .. }
                 | BindingSource::StoredSecret { .. }
@@ -1751,8 +1967,7 @@ max_batch_size = 10
                 | BindingSource::ContainerInstance { .. }
                 | BindingSource::AiSearchInstance { .. }
                 | BindingSource::MtlsCertificate { .. }
-                | BindingSource::Agent { .. }
-                | BindingSource::EventsFanout { .. } => {}
+                | BindingSource::Agent { .. } => {}
                 // Every registered singleton is added by the caller.
                 BindingSource::Singleton { .. } => unreachable!(),
             }
@@ -2025,6 +2240,7 @@ max_batch_size = 10
                 BindingSource::QueueProducer {
                     capability: "Cap".into(),
                     queue: queue.into(),
+                    signs_to: None,
                 },
             )
         };
@@ -2093,6 +2309,66 @@ dead_letter_queue = "outbound-email-dlq"
             declared.all_queues(),
             names(&["outbound-email", "outbound-email-dlq"])
         );
+    }
+
+    /// #3898 (3c): a subscriber's event queue and event dead-letter queue are the `EventQueue`
+    /// kind's, not the queues the project consumes or sends to; and the environment block names
+    /// them as the deploy and the Worker's entry do, hash kept and slug cut to fit.
+    #[test]
+    fn a_subscribers_event_queues_are_taken_out_of_its_queues() {
+        let ev =
+            bynk_project::environment::event_queue_name("default", "shop", "OnPlaced").unwrap();
+        let dl =
+            bynk_project::environment::event_dead_letter_queue_name("default", "shop", "OnPlaced")
+                .unwrap();
+        let config = format!(
+            "name = \"shop\"\nmain = \"index.ts\"\n\n[[queues.consumers]]\nqueue = \"jobs\"\n\n[[queues.consumers]]\nqueue = \"{ev}\"\nmax_retries = 3\ndead_letter_queue = \"{dl}\"\n"
+        );
+        let declared = parse_with("event-queues", &config, "shop", &[]);
+        assert_eq!(declared.queues, names(&["jobs"]));
+        assert!(declared.producer_queues.is_empty());
+        // #3898 (4a): the consumed event queue, and only it (the dead-letter queue is sent to).
+        assert_eq!(declared.consumed_event_queues, BTreeSet::from([ev.clone()]));
+        let mut both = vec![ev.clone(), dl.clone()];
+        both.sort();
+        assert_eq!(declared.event_queues, both);
+        let out = environment_block(&config, "staging", &kv_ids(&[]), &BTreeSet::new()).unwrap();
+        let doc: toml::Table = out.parse().unwrap();
+        let consumer = &doc["env"]["staging"]["queues"]["consumers"][1];
+        assert_eq!(
+            consumer["queue"].as_str(),
+            bynk_project::environment::qualify_event_queue("staging", &ev).as_deref()
+        );
+        assert_eq!(
+            consumer["dead_letter_queue"].as_str(),
+            bynk_project::environment::qualify_event_queue("staging", &dl).as_deref()
+        );
+        // The Worker is told its environment, so its entry routes the queue's exact name there.
+        assert_eq!(
+            doc["env"]["staging"]["vars"]["__BYNK_ENVIRONMENT"].as_str(),
+            Some("staging")
+        );
+    }
+
+    /// #4652 follow-up: a Worker that consumes only its own queues is told its environment too, so
+    /// its entry routes `jobs-staging` to `jobs` exactly, never by a prefix; a Worker that
+    /// consumes no queue, and any Worker in `default`, is told nothing.
+    #[test]
+    fn a_queue_consumer_is_told_its_environment() {
+        let plain = "name = \"shop\"\n\n[[queues.consumers]]\nqueue = \"jobs\"\n";
+        let out = environment_block(plain, "staging", &kv_ids(&[]), &BTreeSet::new()).unwrap();
+        let doc: toml::Table = out.parse().unwrap();
+        assert_eq!(
+            doc["env"]["staging"]["vars"]["__BYNK_ENVIRONMENT"].as_str(),
+            Some("staging"),
+            "{out}"
+        );
+        let producer =
+            "name = \"shop\"\n\n[[queues.producers]]\nqueue = \"jobs\"\nbinding = \"JOBS\"\n";
+        let out = environment_block(producer, "staging", &kv_ids(&[]), &BTreeSet::new()).unwrap();
+        assert!(!out.contains("__BYNK_ENVIRONMENT"), "{out}");
+        let out = environment_block(plain, "default", &kv_ids(&[]), &BTreeSet::new()).unwrap();
+        assert!(!out.contains("__BYNK_ENVIRONMENT"), "{out}");
     }
 
     #[test]
@@ -2214,10 +2490,12 @@ type = "worker"
                 DurableObject {
                     class: "Basket".to_string(),
                     storage: "legacy-kv".to_string(),
+                    jurisdiction: None,
                 },
                 DurableObject {
                     class: "Cart".to_string(),
                     storage: "sqlite".to_string(),
+                    jurisdiction: None,
                 },
             ],
         );
@@ -2256,6 +2534,63 @@ state = "deleted"
             vec!["Wishlist".to_string()]
         );
         assert_eq!(resources.durable_objects.len(), 1);
+    }
+
+    /// #3898 (4b): a Worker whose last push hosted the events fan-out class is told to retire it:
+    /// the tombstone goes into its generated config and its declarations. A Worker the ledger does
+    /// not record as hosting it, or one that declares the class, is left alone.
+    #[test]
+    fn the_fan_out_class_is_retired_only_where_the_ledger_hosted_it() {
+        use bynk_emit::emitter::wrangler::EVENTS_FANOUT_CLASS_NAME as CLASS;
+        let dir = std::env::temp_dir().join(format!("bynk-retire-fanout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let config = "name = \"shop\"\nmain = \"index.ts\"\n";
+        for worker in ["hosted", "never", "declared"] {
+            std::fs::create_dir_all(dir.join(worker)).unwrap();
+            std::fs::write(dir.join(worker).join("wrangler.toml"), config).unwrap();
+        }
+        let mut lock = DeployLock::default();
+        for worker in ["hosted", "declared"] {
+            lock.record_agent_jurisdictions(
+                "default",
+                worker,
+                BTreeMap::from([(CLASS.to_string(), "none".to_string())]),
+            );
+        }
+        let mut resources = BTreeMap::from([
+            ("hosted".to_string(), Resources::default()),
+            ("never".to_string(), Resources::default()),
+            (
+                "declared".to_string(),
+                Resources::default().exports(&[CLASS]),
+            ),
+        ]);
+        retire_events_fanout(&mut resources, &lock, "default", &dir);
+        assert_eq!(resources["hosted"].deleted_durable_objects, [CLASS]);
+        let text = std::fs::read_to_string(dir.join("hosted/wrangler.toml")).unwrap();
+        assert!(
+            text.contains(&format!("[exports.{CLASS}]"))
+                && text.contains("type = \"durable-object\"")
+                && text.contains("state = \"deleted\""),
+            "{text}"
+        );
+        // Not recorded as hosted: untouched, file and declarations.
+        assert!(resources["never"].deleted_durable_objects.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("never/wrangler.toml")).unwrap(),
+            config
+        );
+        // Declared live by the build: nothing to retire.
+        assert!(resources["declared"].deleted_durable_objects.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("declared/wrangler.toml")).unwrap(),
+            config
+        );
+        // Another environment has no record.
+        let mut other = BTreeMap::from([("hosted".to_string(), Resources::default())]);
+        retire_events_fanout(&mut other, &lock, "staging", &dir);
+        assert!(other["hosted"].deleted_durable_objects.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2408,6 +2743,7 @@ state = "deleted"
                 "D1_ORDERS",
                 BindingSource::D1Database {
                     capability: "Cap".into(),
+                    jurisdiction: None,
                 },
             )],
             &WorkerLayout::identity(),
@@ -2429,6 +2765,7 @@ state = "deleted"
                 name,
                 BindingSource::D1Database {
                     capability: "Cap".into(),
+                    jurisdiction: None,
                 },
             )
         };
@@ -2445,11 +2782,13 @@ state = "deleted"
                     binding: "D1_AUDIT".into(),
                     name: "shop-cart-audit".into(),
                     migrations: Vec::new(),
+                    jurisdiction: None,
                 },
                 D1Decl {
                     binding: "D1_ORDERS".into(),
                     name: "shop-cart-orders".into(),
                     migrations: Vec::new(),
+                    jurisdiction: None,
                 },
             ]
         );
@@ -2747,6 +3086,27 @@ state = "deleted"
         assert_eq!(read.read, vec!["API_KEY".to_string()]);
         assert!(!read.read_complete);
 
+        // #3939 (K1): a pepper's entry says so; an entry without `kind` is a signing key, as every
+        // older manifest's is.
+        std::fs::write(
+            &path,
+            r#"{"version":2,"declared":[],"session":[{"actor":"User","secret":"SESSION_KEY"},{"actor":"Client","secret":"CLIENT_KEY_PEPPER","kind":"pepper"}]}"#,
+        )
+        .unwrap();
+        let read = read_secrets_manifest(&dir).expect("a v2 manifest with session keys parses");
+        let kinds: Vec<(&str, SessionKeyKind)> = read
+            .session
+            .iter()
+            .map(|k| (k.binding.as_str(), k.kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                ("SESSION_KEY", SessionKeyKind::Cookie),
+                ("CLIENT_KEY_PEPPER", SessionKeyKind::Pepper)
+            ]
+        );
+
         // v1 is refused rather than read with defaults, and that is the point:
         // a v1 file carries no evidence either way about computed names, so
         // defaulting `read_complete` to true for it would make the driver claim
@@ -2962,6 +3322,22 @@ service = "legacy-billing"
         .unwrap();
         let read = read_agent_contexts(&dir, "core", &resources).unwrap();
         assert_eq!(read["shop.orders"], ["Cart"]);
+        // #3565: a manifest without `tombstones` carries none; one with names them per context.
+        assert!(read_agent_tombstones(&dir, &resources).unwrap().is_empty());
+        std::fs::write(
+            dir.join(bynk_emit::AGENTS_MANIFEST),
+            r#"{"agents":{"shop.orders":["Cart"]},"tombstones":{"shop.orders":["Trolley"]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            read_agent_tombstones(&dir, &resources).unwrap()["shop.orders"],
+            ["Trolley"]
+        );
+        // An older bynk reads the agents as before: its reader knows no `tombstones` and skips it.
+        assert_eq!(
+            read_agent_contexts(&dir, "core", &resources).unwrap()["shop.orders"],
+            ["Cart"]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

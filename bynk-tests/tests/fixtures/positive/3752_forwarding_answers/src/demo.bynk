@@ -1,0 +1,73 @@
+context demo
+
+// #4670: the `cookies` record comes from a commons; `other` declares a `Prefs` that isn't one.
+uses shared
+
+consumes bynk { Upstream, InboundRequest, PassThrough, UpstreamError }
+
+type UserId = String where NonEmpty
+
+actor User { auth = Bearer(secret = "AUTH_SECRET"), identity = UserId }
+
+--- #4669: the proxy's own session cookie, `__Host-sid`, which an upstream's `Set-Cookie` never replaces.
+actor Member { auth = SignedCookie(secret = "SESSION_KEY", ttl = 1.hour, cookie = "__Host-sid"), identity = UserId }
+
+--- The blog: its cookies are its own, so none reaches the proxy.
+capability Pages = Upstream @origin("https://upstream.example")
+
+--- An upstream whose session the proxy keeps, re-scoped under the mount.
+capability Shop = Upstream @origin("https://shop.example") @responseCookies(true)
+
+service proxy from http {
+  on ANY("/blog/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Pages {
+    let got <- Pages.forward(request, path)
+    match got {
+      Ok(response) => Forward(response)
+      Err(_) => Respond(BadGateway("the upstream is unreachable"))
+    }
+  }
+
+  // A mapping with a base: `/shop/x` is the upstream's `/v1/x`.
+  on ANY("/shop/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Shop {
+    let got <- Shop.forward(request, "/v1".concat(path))
+    match got {
+      Ok(response) => Forward(response)
+      Err(_) => Respond(BadGateway("the upstream is unreachable"))
+    }
+  }
+
+  // D9: a credentialed route's answer is `private` at the router, whatever the upstream said.
+  on ANY("/account/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by User given Pages {
+    let got <- Pages.forward(request, path)
+    match got {
+      Ok(response) => Forward(response)
+      Err(_) => Respond(BadGateway("the upstream is unreachable"))
+    }
+  }
+
+  // A parameter in the mount.
+  on ANY("/t/:tenant/*path") (tenant: String, path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Pages {
+    let got <- Pages.forward(request, path)
+    match got {
+      Ok(response) => Forward(response)
+      Err(_) => Respond(BadGateway("the upstream is unreachable"))
+    }
+  }
+}
+
+service prefs from http {
+  on GET("/prefs") (cookies: Prefs) -> Effect[HttpResult[String]] by Visitor {
+    Ok(cookies.theme)
+  }
+}
+
+service root from http {
+  // A root mount: `M` is "".
+  on ANY("/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Shop {
+    let got <- Shop.forward(request, path)
+    match got {
+      Ok(response) => Forward(response)
+      Err(_) => Respond(BadGateway("the upstream is unreachable"))
+    }
+  }
+}

@@ -17,75 +17,93 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 export type Label = string & { readonly __brand: "boundary.provider.Label" };
 
 export const Label = {
-  of(value: string): Result<Label, ValidationError> {
+  __bynkCheck(value: string): Result<Label, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 8)) {
-      return Err({ field: "Label", message: "length must be at most 8", value });
+      return Err({ field: "Label", message: "length must be at most 8", rule: { tag: "MaxLength", limit: 8 }, value });
     }
     return Ok(value as Label);
+  },
+  of(value: string): Result<Label, ValidationError> {
+    return Label.__bynkCheck(value);
   },
 };
 
 export type Qty = number & { readonly __brand: "boundary.provider.Qty" };
 
 export const Qty = {
-  of(value: number): Result<Qty, ValidationError> {
+  __bynkCheck(value: number): Result<Qty, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Qty", message: "must be a safe integer", value });
+      return Err({ field: "Qty", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 0)) {
-      return Err({ field: "Qty", message: "must be non-negative", value });
+      return Err({ field: "Qty", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Qty);
+  },
+  of(value: number): Result<Qty, ValidationError> {
+    return Qty.__bynkCheck(value);
   },
 };
 
 export type Ratio = number & { readonly __brand: "boundary.provider.Ratio" };
 
 export const Ratio = {
-  of(value: number): Result<Ratio, ValidationError> {
+  __bynkCheck(value: number): Result<Ratio, ValidationError> {
     if (!globalThis.Number.isFinite(value)) {
-      return Err({ field: "Ratio", message: "must be a finite number", value });
+      return Err({ field: "Ratio", message: "must be a finite number", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 0.0 && value <= 2.0)) {
-      return Err({ field: "Ratio", message: "must be in range [0.0, 2.0]", value });
+      return Err({ field: "Ratio", message: "must be in range [0.0, 2.0]", rule: { tag: "InRange", lo: { tag: "FloatBound", value: 0.0 }, hi: { tag: "FloatBound", value: 2.0 } }, value });
     }
     return Ok(value as Ratio);
+  },
+  of(value: number): Result<Ratio, ValidationError> {
+    return Ratio.__bynkCheck(value);
   },
 };
 
 export type Price = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "boundary.provider.Price" };
 
 export const Price = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
     if (!((((value).coefficient * 10n ** globalThis.BigInt(2) >= (0n) * 10n ** globalThis.BigInt((value).scale)) && ((value).coefficient * 10n ** globalThis.BigInt(2) <= (1000n) * 10n ** globalThis.BigInt((value).scale))))) {
-      return Err({ field: "Price", message: "must be in range [0.00, 10.00]", value: __bynkDecimalToString(value) });
+      return Err({ field: "Price", message: "must be in range [0.00, 10.00]", rule: { tag: "InRange", lo: { tag: "DecimalBound", value: { coefficient: 0n, scale: 2 } }, hi: { tag: "DecimalBound", value: { coefficient: 1000n, scale: 2 } } }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Price);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+    return Price.__bynkCheck(value);
   },
 };
 
 export type Slug = string & { readonly __brand: "boundary.provider.Slug" };
 
 export const Slug = {
-  of(value: string): Result<Slug, ValidationError> {
+  __bynkCheck(value: string): Result<Slug, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 8)) {
-      return Err({ field: "Slug", message: "length must be at most 8", value });
+      return Err({ field: "Slug", message: "length must be at most 8", rule: { tag: "MaxLength", limit: 8 }, value });
     }
     if (!(__bynkRegExp("^(?:" + "[a-z]+" + ")$", "u").test(value))) {
-      return Err({ field: "Slug", message: "must match /[a-z]+/", value });
+      return Err({ field: "Slug", message: "must match /[a-z]+/", rule: { tag: "Matches", pattern: "[a-z]+" }, value });
     }
     return Ok(value as Slug);
+  },
+  of(value: string): Result<Slug, ValidationError> {
+    return Slug.__bynkCheck(value);
   },
 };
 
 export type Reply = string & { readonly __brand: "boundary.provider.Reply" };
 
 export const Reply = {
-  of(value: string): Result<Reply, ValidationError> {
+  __bynkCheck(value: string): Result<Reply, ValidationError> {
     if (!(__bynkCodePointLength(value) <= 4)) {
-      return Err({ field: "Reply", message: "length must be at most 4", value });
+      return Err({ field: "Reply", message: "length must be at most 4", rule: { tag: "MaxLength", limit: 4 }, value });
     }
     return Ok(value as Reply);
+  },
+  of(value: string): Result<Reply, ValidationError> {
+    return Reply.__bynkCheck(value);
   },
 };
 

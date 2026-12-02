@@ -15,7 +15,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[path = "../require/mod.rs"]
 mod require;
@@ -46,6 +46,56 @@ fn skip(reason: &str) -> bool {
         panic!("{REQUIRE_ENV} is set but {reason}");
     }
     true
+}
+
+/// Wait for the Worker `child` serves on `port` (logging to `log_path`) to log its Ready line and
+/// answer `GET /` at `url`: the body it answered. `Err` says why it did not, with what wrangler
+/// logged. #4174: a wrangler that has already exited will never serve, so that ends the wait at
+/// once; one that could not bind its port is a failure, not a skip.
+fn boot_answer(
+    child: &mut wrangler::Wrangler,
+    log_path: &Path,
+    port: u16,
+    url: &str,
+) -> Result<String, String> {
+    let body = std::cell::RefCell::new(None);
+    // What the last probe said, as the old loops kept it: a Ready Worker that never answers `200`
+    // is told apart from one that never answered at all by that status line.
+    let last_err = std::cell::RefCell::new(String::new());
+    wrangler::wait_until_ready_or_exit(
+        log_path,
+        port,
+        &|| match fetch(url, "/") {
+            Ok(answer) => {
+                *body.borrow_mut() = Some(answer);
+                true
+            }
+            Err(e) => {
+                *last_err.borrow_mut() = e;
+                false
+            }
+        },
+        &mut || {
+            child
+                .child()
+                .try_wait()
+                .ok()
+                .flatten()
+                .map(|status| status.to_string())
+        },
+    )
+    .map(|()| body.into_inner().expect("the probe answered"))
+    .map_err(|why| {
+        // Stop first: the log is read once the whole group is gone.
+        child.stop();
+        let logs = fs::read_to_string(log_path).unwrap_or_default();
+        assert!(
+            !logs.contains("Address already in use"),
+            "wrangler dev could not bind its ports ({why}): {logs}\n--- who has {port} now ---\n{}",
+            wrangler::port_holders(port)
+        );
+        format!("{why}; last probe: {}\n{logs}", last_err.borrow())
+    })
 }
 
 #[test]
@@ -83,6 +133,9 @@ fn hello_world_serves_on_workerd() {
 
     // #4174: a port the OS has just handed out, as for the other smokes (`wrangler::ports`).
     let [port, inspector_port] = wrangler::ports::free_ports();
+    let log_path = tmp.join("wrangler.log");
+    let out_log = fs::File::create(&log_path).unwrap();
+    let err_log = out_log.try_clone().unwrap();
     let child = wrangler::Wrangler::spawn(
         wrangler::npx()
             .args([
@@ -94,8 +147,8 @@ fn hello_world_serves_on_workerd() {
                 &inspector_port.to_string(),
             ])
             .current_dir(&worker_dir)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
+            .stdout(Stdio::from(out_log))
+            .stderr(Stdio::from(err_log)),
         &tmp.join("registry"),
     );
     let mut child = match child {
@@ -110,70 +163,32 @@ fn hello_world_serves_on_workerd() {
 
     // First run provisions wrangler + workerd via npx; allow a generous
     // boot window, then a strict assertion.
-    let deadline = Instant::now() + Duration::from_secs(180);
     let url = format!("http://127.0.0.1:{port}/");
-    let mut last_err = String::new();
-    loop {
-        // #4174: a wrangler that has already exited will never serve; say so now (see
-        // `serve_smoke_with_args`).
-        if let Ok(Some(status)) = child.child().try_wait() {
-            // Stop first: the pipe reaches EOF only once the whole group is gone, and a
-            // descendant may outlive the leader.
-            child.stop();
-            let mut logs = String::new();
-            if let Some(mut e) = child.child().stderr.take() {
-                let _ = e.read_to_string(&mut logs);
-            }
-            assert!(
-                !logs.contains("Address already in use"),
-                "wrangler dev could not bind its port ({status}): {logs}"
-            );
+    let body = match boot_answer(&mut child, &log_path, port, &url) {
+        Ok(body) => body,
+        Err(why) => {
             if skip(&format!(
-                "wrangler dev exited ({status}) before serving (likely no network to \
-                 provision {WRANGLER}); last error: {last_err}\n{logs}"
+                "{why} (likely no network to provision {WRANGLER})"
             )) {
                 return;
             }
             unreachable!()
         }
-        if Instant::now() > deadline {
-            let mut child = child;
-            // Stop first: the pipe reaches EOF only once the whole group is gone.
-            child.stop();
-            let mut logs = String::new();
-            if let Some(mut e) = child.child().stderr.take() {
-                let _ = e.read_to_string(&mut logs);
-            }
-            if skip(&format!(
-                "wrangler dev did not serve within the boot window (likely no \
-                 network to provision {WRANGLER}); last error: {last_err}\n{logs}"
-            )) {
-                return;
-            }
-            unreachable!()
-        }
-        std::thread::sleep(Duration::from_millis(500));
-        match fetch(&url, "/") {
-            Ok(body) => {
-                assert!(
-                    body.contains("Hello, World!"),
-                    "unexpected body from workerd: {body}"
-                );
-                // Drop stops wrangler and its workerds before cleanup.
-                drop(child);
-                // #1686: nothing wrangler started may outlive it. Checked
-                // before the removal, which would hide a survivor's cwd.
-                #[cfg(target_os = "linux")]
-                {
-                    let left = wrangler::processes_under(&tmp);
-                    assert!(left.is_empty(), "wrangler left processes running: {left:?}");
-                }
-                let _ = fs::remove_dir_all(&tmp);
-                return;
-            }
-            Err(e) => last_err = e,
-        }
+    };
+    assert!(
+        body.contains("Hello, World!"),
+        "unexpected body from workerd: {body}"
+    );
+    // Drop stops wrangler and its workerds before cleanup.
+    drop(child);
+    // #1686: nothing wrangler started may outlive it. Checked
+    // before the removal, which would hide a survivor's cwd.
+    #[cfg(target_os = "linux")]
+    {
+        let left = wrangler::processes_under(&tmp);
+        assert!(left.is_empty(), "wrangler left processes running: {left:?}");
     }
+    let _ = fs::remove_dir_all(&tmp);
 }
 
 /// #1649 (runtime-semantics track §3.2): agent state round-trips through real
@@ -455,6 +470,124 @@ fn the_migrate_route_wakes_a_stored_instance_on_workerd() {
     assert!(
         got.contains("owner=ada"),
         "the record carried `owner`: {got}"
+    );
+}
+
+/// #4390: `@unique(by: email)` added to a `Map` that already holds duplicates. The v1 build stores
+/// six people over three emails (held by 2, 3 and 1 key); the v2 build declares the constraint, and the
+/// sweep's wake reports the values more than one key holds, as holder counts: never a value.
+const UNIQUE_SWEEP_V1: &str = r#"context smoke
+
+type Person = { id: String, email: String }
+
+agent Directory {
+  key id: String
+  store people: Map[String, Person]
+
+  on call seed() -> Effect[()] {
+    let _ <- people.put("k1", Person { id: "k1", email: "a@x" })
+    let _ <- people.put("k2", Person { id: "k2", email: "a@x" })
+    let _ <- people.put("k3", Person { id: "k3", email: "b@x" })
+    let _ <- people.put("k4", Person { id: "k4", email: "b@x" })
+    let _ <- people.put("k5", Person { id: "k5", email: "b@x" })
+    let _ <- people.put("k6", Person { id: "k6", email: "c@x" })
+  }
+}
+
+service api from http {
+  on GET("/") () -> Effect[HttpResult[String]] by v: Visitor {
+    Ok("up")
+  }
+
+  on GET("/seed") () -> Effect[HttpResult[String]] by v: Visitor {
+    do Directory("d").seed()
+    Ok("seeded")
+  }
+}
+"#;
+
+const UNIQUE_SWEEP_V2: &str = r#"context smoke
+
+type Person = { id: String, email: String }
+
+agent Directory {
+  key id: String
+  store people: Map[String, Person] @unique(by: email)
+
+  on call size() -> Effect[Int] { people.size() }
+}
+
+service api from http {
+  on GET("/") () -> Effect[HttpResult[String]] by v: Visitor {
+    Ok("up")
+  }
+}
+"#;
+
+#[test]
+fn the_migrate_route_reports_unique_duplicates_already_stored_on_workerd() {
+    use bynk_check::wire_format as wf;
+    let persist = std::env::temp_dir().join(format!("bynk-workerd-unique-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&persist);
+    fs::create_dir_all(&persist).unwrap();
+    let lock = {
+        let dir = persist.join("lock-src");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("smoke.bynk"), UNIQUE_SWEEP_V1).unwrap();
+        bynk_driver::project::compile_project(
+            &bynk_testkit::compile_options_single(&dir)
+                .target(bynk_driver::project::BuildTarget::Workers)
+                .schema_registry(bynk_driver::project::SchemaLock::On { existing: None }),
+        )
+        .map_err(bynk_driver::project::ProjectFailure::flatten)
+        .expect("the first build compiles")
+        .schema_lock
+    };
+    let store = persist.join("state");
+    {
+        let Some(served) = serve_smoke_with(
+            &[("smoke.bynk", UNIQUE_SWEEP_V1)],
+            "unique-v1",
+            None,
+            Some(&store),
+        ) else {
+            let _ = fs::remove_dir_all(&persist);
+            return;
+        };
+        fetch(&served.url, "/seed").expect("GET /seed stores the duplicates");
+    }
+    let id = stored_object_ids(&store.join("v3/do/smoke-Directory"))
+        .into_iter()
+        .next()
+        .expect("the v1 run persisted one Durable Object");
+    let key = "sweep-unique-key";
+    let Some(served) = serve_smoke_with_args(
+        &[("smoke.bynk", UNIQUE_SWEEP_V2)],
+        "unique-v2",
+        lock,
+        Some(&store),
+        &["--var".to_string(), format!("{}:{key}", wf::MIGRATE_KEY)],
+    ) else {
+        let _ = fs::remove_dir_all(&persist);
+        return;
+    };
+    let path = format!("{}Directory", wf::MIGRATE_PATH_PREFIX);
+    let body = format!("{{\"ids\":[\"{id}\"]}}");
+    let wake = post(
+        &served.url,
+        &path,
+        &migrate_signed_headers(key, &path, &body),
+        &body,
+    );
+    drop(served);
+    let _ = fs::remove_dir_all(&persist);
+    assert!(
+        wake.contains("\"unique\":[{\"map\":\"people\",\"by\":\"email\",\"holders\":[2,3]}]"),
+        "the wake reports the two shared values by their holders: {wake}"
+    );
+    assert!(
+        !wake.contains("@x") && !wake.contains("k3"),
+        "no stored value or key is named: {wake}"
     );
 }
 
@@ -916,6 +1049,9 @@ fn serve_smoke_with_args(
     // pid % 10000` collided with another test's (`Address already in use`), wrangler exited
     // at once, and the wait below polled the dead process for the whole boot window.
     let [port, inspector_port] = wrangler::ports::free_ports();
+    let log_path = tmp.join("wrangler.log");
+    let out_log = fs::File::create(&log_path).unwrap();
+    let err_log = out_log.try_clone().unwrap();
     let mut args: Vec<String> = [
         "dev",
         "--port",
@@ -935,8 +1071,8 @@ fn serve_smoke_with_args(
         wrangler::npx()
             .args(&args)
             .current_dir(&worker_dir)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped()),
+            .stdout(Stdio::from(out_log))
+            .stderr(Stdio::from(err_log)),
         &tmp.join("registry"),
     );
     let mut child = match child {
@@ -949,53 +1085,14 @@ fn serve_smoke_with_args(
         }
     };
 
-    let deadline = Instant::now() + Duration::from_secs(180);
     let url = format!("http://127.0.0.1:{port}/");
-    let mut last_err = String::new();
-    loop {
-        // A wrangler that has already exited will never serve: say so now, with what it said,
-        // instead of waiting out the boot window.
-        if let Ok(Some(status)) = child.child().try_wait() {
-            // Stop first: the pipe reaches EOF only once the whole group is gone, and a
-            // descendant may outlive the leader.
-            child.stop();
-            let mut logs = String::new();
-            if let Some(mut e) = child.child().stderr.take() {
-                let _ = e.read_to_string(&mut logs);
-            }
-            assert!(
-                !logs.contains("Address already in use"),
-                "wrangler dev could not bind its ports ({status}): {logs}"
-            );
-            if skip(&format!(
-                "wrangler dev exited ({status}) before serving (likely no network to \
-                 provision {WRANGLER}); last error: {last_err}\n{logs}"
-            )) {
-                return None;
-            }
-            unreachable!()
+    if let Err(why) = boot_answer(&mut child, &log_path, port, &url) {
+        if skip(&format!(
+            "{why} (likely no network to provision {WRANGLER})"
+        )) {
+            return None;
         }
-        if Instant::now() > deadline {
-            let mut child = child;
-            // Stop first: the pipe reaches EOF only once the whole group is gone.
-            child.stop();
-            let mut logs = String::new();
-            if let Some(mut e) = child.child().stderr.take() {
-                let _ = e.read_to_string(&mut logs);
-            }
-            if skip(&format!(
-                "wrangler dev did not serve within the boot window (likely no \
-                 network to provision {WRANGLER}); last error: {last_err}\n{logs}"
-            )) {
-                return None;
-            }
-            unreachable!()
-        }
-        std::thread::sleep(Duration::from_millis(500));
-        match fetch(&url, "/") {
-            Ok(_) => break,
-            Err(e) => last_err = e,
-        }
+        unreachable!()
     }
     Some(Served {
         url,
@@ -1059,6 +1156,10 @@ service live from websocket(in: Frame, out: Frame) {
     let _ <- Board("ci").join(user, connection)
     ()
   }
+
+  on close (user: String) -> Effect[()] by v: Visitor {
+    ()
+  }
 }
 
 agent Board {
@@ -1098,6 +1199,10 @@ type Frame = { text: String }
 service live from websocket(in: Frame, out: Frame) {
   on open (room: String, user: String) -> Effect[()] by v: Visitor {
     let _ <- Room(room).join(user, connection)
+    ()
+  }
+
+  on close (room: String, user: String) -> Effect[()] by v: Visitor {
     ()
   }
 }
@@ -1243,6 +1348,922 @@ fn a_broadcast_reaches_websockets_opened_through_a_route_keyed_upgrade_on_worker
             "room=r1&user=bob",
             "room=r2&user=carol",
         ],
+    );
+}
+
+/// #3902: a client leaving is released by `on close`, with the close code the client sent, and the
+/// close goes out before `on close` runs (so the client sees its own code echoed). `join` closes a banned user's connection with a code and
+/// reason of the agent's choosing; `leave` removes a departed client and records the code `on close`
+/// was given. A room that kept a dead connection (no `on close`) would raise on the next broadcast.
+const WS_CLOSE_SOURCE: &str = r#"context smoke
+
+consumes bynk { CloseInfo }
+
+type Frame = { text: String }
+
+service live from websocket(in: Frame, out: Frame) {
+  on open (room: String, user: String) -> Effect[()] by v: Visitor {
+    let _ <- Room(room).join(user, connection)
+    ()
+  }
+
+  on close (room: String, user: String, close: CloseInfo) -> Effect[()] by v: Visitor {
+    let _ <- Room(room).leave(user, close.code)
+    ()
+  }
+}
+
+agent Room {
+  key id: String
+  store conns: Map[String, Connection[Frame]]
+  store lastCode: Cell[Int]
+
+  on call join(user: String, conn: Connection[Frame]) -> Effect[()] {
+    if user == "banned" {
+      let _ <- conn.close(4001, "banned")
+      ()
+    } else {
+      let _ <- conns.put(user, conn)
+      ()
+    }
+  }
+
+  on call leave(user: String, code: Int) -> Effect[()] {
+    let _ <- conns.remove(user)
+    lastCode := code
+    ()
+  }
+
+  on call post(text: String) -> Effect[()] {
+    let _ <- conns.parForEach((c: Connection[Frame]) => c.send(Frame { text: text }))
+    ()
+  }
+
+  on call last() -> Effect[Int] {
+    lastCode
+  }
+}
+
+service api from http {
+  on GET("/") () -> Effect[HttpResult[String]] by v: Visitor {
+    Ok("up")
+  }
+
+  on GET("/post") () -> Effect[HttpResult[String]] by v: Visitor {
+    do Room("r1").post("hello")
+    Ok("posted")
+  }
+
+  on GET("/last") () -> Effect[HttpResult[String]] by v: Visitor {
+    let code <- Room("r1").last()
+    Ok("\(code)")
+  }
+}
+"#;
+
+/// Real clients: `banned` is closed by the server with `4001 "banned"` and sees exactly that; `alice`
+/// and `bob` join; `alice` closes with `4002 "bye"` and, once the Durable Object has run `on close`,
+/// sees `4002 "bye"` echoed back; the room then records `4002`, and a broadcast reaches
+/// only `bob` (a dead connection would have raised on the way). Prints the observations as JSON.
+const WS_CLOSE_CLIENTS_JS: &str = r#"
+const [port] = process.argv.slice(2);
+const within = (p, ms, what) => Promise.race([
+  p,
+  new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms)),
+]);
+const open = (user) => within(new Promise((resolve, reject) => {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/?room=r1&user=${user}`);
+  const frames = [];
+  const closed = new Promise((done) => {
+    ws.addEventListener("close", (e) => done({ code: e.code, reason: e.reason }));
+  });
+  ws.addEventListener("message", (e) => frames.push(String(e.data)));
+  ws.addEventListener("open", () => resolve({ ws, frames, closed }));
+  ws.addEventListener("error", () => reject(new Error(`upgrade failed: ${user}`)));
+}), 15000, `the upgrade for ${user}`);
+(async () => {
+  const banned = await open("banned");
+  const bannedClose = await within(banned.closed, 15000, "the server's close of the banned client");
+  const alice = await open("alice");
+  const bob = await open("bob");
+  alice.ws.close(4002, "bye");
+  const aliceClose = await within(alice.closed, 15000, "the close handshake reply for alice");
+  const last = await within(fetch(`http://127.0.0.1:${port}/last`).then((r) => r.text()), 15000, "/last");
+  const post = await within(fetch(`http://127.0.0.1:${port}/post`), 15000, "/post");
+  if (!post.ok) throw new Error(`the broadcast answered ${post.status}`);
+  await within(new Promise((resolve) => {
+    const tick = () => (bob.frames.length > 0 ? resolve() : setTimeout(tick, 50));
+    tick();
+  }), 15000, "the broadcast on bob");
+  console.log(JSON.stringify({ bannedClose, aliceClose, last, bob: bob.frames, alice: alice.frames }));
+  bob.ws.close();
+  process.exit(0);
+})().catch((e) => { console.error(String(e)); process.exit(1); });
+"#;
+
+#[test]
+fn a_departing_client_runs_on_close_with_its_code_and_the_handshake_completes_on_workerd() {
+    let Some(served) = serve_smoke(WS_CLOSE_SOURCE, "ws-close") else {
+        return;
+    };
+    let port = served
+        .url
+        .rsplit(':')
+        .next()
+        .and_then(|p| p.trim_end_matches('/').parse::<u16>().ok())
+        .expect("the served url carries a port");
+    let script = served.tmp.join("ws-close-clients.js");
+    fs::write(&script, WS_CLOSE_CLIENTS_JS).expect("write the client script");
+    let out = Command::new("node")
+        .arg(&script)
+        .arg(port.to_string())
+        .output()
+        .expect("node runs");
+    let report = format!(
+        "status: {}\nstdout: {}\nstderr: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.status.success(),
+        "the close clients must run green:\n{report}"
+    );
+    let seen: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("report is JSON ({e}):\n{report}"));
+    assert_eq!(
+        seen["bannedClose"],
+        serde_json::json!({ "code": 4001, "reason": "banned" }),
+        "`connection.close(4001, \"banned\")` reaches the client with that code and reason\n{report}"
+    );
+    // The close goes out before `on close` runs, so the release `on close` performs (`conns.remove`
+    // closes the held connection with no code) cannot replace it: the client sees the code and reason
+    // it closed with echoed back (#4491).
+    assert_eq!(
+        seen["aliceClose"],
+        serde_json::json!({ "code": 4002, "reason": "bye" }),
+        "the close reply carries the client's own code and reason\n{report}"
+    );
+    assert_eq!(
+        seen["last"],
+        serde_json::json!("\"4002\""),
+        "`on close` ran with the code the client closed with\n{report}"
+    );
+    assert_eq!(
+        seen["bob"],
+        serde_json::json!(["{\"text\":\"hello\"}"]),
+        "a later broadcast reaches the remaining client\n{report}"
+    );
+    assert_eq!(
+        seen["alice"],
+        serde_json::json!([]),
+        "and not the one that left\n{report}"
+    );
+}
+
+/// #3903: a connection is closed when its credential expires. The upgrade records the Bearer token's
+/// `exp`, and a frame arriving after it closes the socket with `1008 authentication expired` and runs
+/// `on close` (once), without running `on message` for that frame. `heard` counts the frames
+/// `on message` ran for, and `lastCode` is the code `on close` was given.
+const WS_EXPIRY_SOURCE: &str = r#"context smoke
+
+consumes bynk { CloseInfo }
+
+type UserId = String where NonEmpty
+type Frame = { text: String }
+
+actor Member { auth = Bearer(secret = "WS_SECRET"), identity = UserId }
+
+service live from websocket(in: Frame, out: Frame) {
+  on open (room: String) -> Effect[()] by user: Member {
+    let _ <- Room(room).join(connection)
+    ()
+  }
+
+  on message (room: String, frame: Frame) -> Effect[()] by user: Member {
+    let _ <- Room(room).heard()
+    ()
+  }
+
+  on close (room: String, close: CloseInfo) -> Effect[()] by user: Member {
+    let _ <- Room(room).left(close.code)
+    ()
+  }
+}
+
+agent Room {
+  key id: String
+  store conns: Map[String, Connection[Frame]]
+  store count: Cell[Int]
+  store lastCode: Cell[Int]
+
+  on call join(conn: Connection[Frame]) -> Effect[()] {
+    let _ <- conns.put("c", conn)
+    ()
+  }
+
+  on call heard() -> Effect[()] {
+    let _ <- count.update((c) => c + 1)
+    ()
+  }
+
+  on call left(code: Int) -> Effect[()] {
+    let _ <- conns.remove("c")
+    lastCode := code
+    ()
+  }
+
+  on call snapshot() -> Effect[String] {
+    "\(count):\(lastCode)"
+  }
+}
+
+service api from http {
+  on GET("/") () -> Effect[HttpResult[String]] by v: Visitor {
+    Ok("up")
+  }
+
+  on GET("/state") () -> Effect[HttpResult[String]] by v: Visitor {
+    let s <- Room("r1").snapshot()
+    Ok(s)
+  }
+}
+"#;
+
+/// A real client: it signs a token that expires a few seconds from now, opens the upgrade with
+/// `["bynk.bearer", token]`, sends one frame before the expiry (handled), waits past it, and sends
+/// another, which closes the connection. Prints the observations as JSON.
+const WS_EXPIRY_CLIENT_JS: &str = r#"
+const crypto = require("node:crypto");
+const [port, secret, ttl] = process.argv.slice(2);
+const b64 = (o) => Buffer.from(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url");
+const exp = Math.floor(Date.now() / 1000) + Number(ttl);
+const head = b64({ alg: "HS256", typ: "JWT" });
+const body = b64({ sub: "ada", exp });
+const sig = crypto.createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url");
+const token = `${head}.${body}.${sig}`;
+const within = (p, ms, what) => Promise.race([
+  p,
+  new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms)),
+]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const state = () => fetch(`http://127.0.0.1:${port}/state`).then((r) => r.text());
+(async () => {
+  const ws = await within(new Promise((resolve, reject) => {
+    const w = new WebSocket(`ws://127.0.0.1:${port}/?room=r1`, ["bynk.bearer", token]);
+    w.addEventListener("open", () => resolve(w));
+    w.addEventListener("error", () => reject(new Error("upgrade failed")));
+  }), 15000, "the upgrade");
+  const closed = new Promise((done) => ws.addEventListener("close", (e) => done({ code: e.code, reason: e.reason })));
+  ws.send(JSON.stringify({ text: "early" }));
+  await sleep(1000);
+  const before = await state();
+  // Past the credential's expiry (`exp < now`), plus a margin for clock rounding.
+  await sleep((exp + 2) * 1000 - Date.now());
+  ws.send(JSON.stringify({ text: "late" }));
+  const close = await within(closed, 15000, "the close after expiry");
+  const after = await state();
+  console.log(JSON.stringify({ before, close, after }));
+  process.exit(0);
+})().catch((e) => { console.error(String(e)); process.exit(1); });
+"#;
+
+#[test]
+fn a_frame_after_the_credential_expires_closes_the_connection_on_workerd() {
+    let secret = "expiry-smoke-secret";
+    let Some(served) = serve_smoke_with_args(
+        &[("smoke.bynk", WS_EXPIRY_SOURCE)],
+        "ws-expiry",
+        None,
+        None,
+        &["--var".to_string(), format!("WS_SECRET:{secret}")],
+    ) else {
+        return;
+    };
+    let port = served
+        .url
+        .rsplit(':')
+        .next()
+        .and_then(|p| p.trim_end_matches('/').parse::<u16>().ok())
+        .expect("the served url carries a port");
+    let script = served.tmp.join("ws-expiry-client.js");
+    fs::write(&script, WS_EXPIRY_CLIENT_JS).expect("write the client script");
+    let out = Command::new("node")
+        .arg(&script)
+        .arg(port.to_string())
+        .arg(secret)
+        .arg("5")
+        .output()
+        .expect("node runs");
+    let report = format!(
+        "status: {}\nstdout: {}\nstderr: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.status.success(),
+        "the expiry client must run green:\n{report}"
+    );
+    let seen: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("report is JSON ({e}):\n{report}"));
+    assert_eq!(
+        seen["before"],
+        serde_json::json!("\"1:0\""),
+        "a frame before the expiry is handled as usual, and nothing has closed\n{report}"
+    );
+    assert_eq!(
+        seen["close"],
+        serde_json::json!({ "code": 1008, "reason": "authentication expired" }),
+        "a frame after the expiry closes the socket with 1008\n{report}"
+    );
+    assert_eq!(
+        seen["after"],
+        serde_json::json!("\"1:1008\""),
+        "`on message` did not run for the late frame, and `on close` ran with 1008\n{report}"
+    );
+}
+
+/// #3904: a cookie-authenticated upgrade through the deployed Worker. The service lists one origin in
+/// `cors`; `joined` counts the connections the Durable Object accepted, so a refused upgrade that
+/// reached it would show.
+const WS_COOKIE_SOURCE: &str = r#"context smoke
+
+type UserId = String where NonEmpty
+type Frame = { text: String }
+
+actor Member { auth = SignedCookie(secret = "SESSION_KEY", ttl = 1.hour), identity = UserId }
+
+service live from websocket(in: Frame, out: Frame) {
+  cors { origins: ["https://app.example.com"], credentials: true }
+
+  on open (room: String) -> Effect[()] by user: Member {
+    let _ <- Room(room).join(connection)
+    ()
+  }
+
+  on close (room: String) -> Effect[()] by user: Member {
+    let _ <- Room(room).left()
+    ()
+  }
+}
+
+agent Room {
+  key id: String
+  store conns: Map[String, Connection[Frame]]
+  store joined: Cell[Int]
+
+  on call join(conn: Connection[Frame]) -> Effect[()] {
+    let _ <- conns.put("c", conn)
+    let _ <- joined.update((c) => c + 1)
+    ()
+  }
+
+  on call left() -> Effect[()] {
+    let _ <- conns.remove("c")
+    ()
+  }
+
+  on call snapshot() -> Effect[String] {
+    "\(joined)"
+  }
+}
+
+service api from http {
+  on GET("/") () -> Effect[HttpResult[String]] by v: Visitor {
+    Ok("up")
+  }
+
+  on GET("/state") () -> Effect[HttpResult[String]] by v: Visitor {
+    let s <- Room("r1").snapshot()
+    Ok(s)
+  }
+}
+"#;
+
+/// A real client that sends raw upgrade requests, so it can set `Origin` and `Cookie` as a browser
+/// would, and reports the status of each. A `101` is the upgrade accepted.
+const WS_COOKIE_CLIENT_JS: &str = r#"
+const crypto = require("node:crypto");
+const http = require("node:http");
+const [port, keyB64] = process.argv.slice(2);
+const b64 = (o) => Buffer.from(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url");
+const key = Buffer.from(keyB64, "base64url");
+const kid = crypto.createHash("sha256").update(key).digest().subarray(0, 6).toString("base64url");
+const cookie = (aud, ttl, secret = key) => {
+  const iat = Math.floor(Date.now() / 1000);
+  const head = b64({ alg: "HS256", typ: "bynk+session", kid });
+  const body = b64({ sub: "ada", aud, iat, exp: iat + ttl });
+  const mac = crypto.createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url");
+  return `${head}.${body}.${mac}`;
+};
+const upgrade = (origin, cookieValue) => new Promise((resolve, reject) => {
+  const headers = {
+    Connection: "Upgrade",
+    Upgrade: "websocket",
+    "Sec-WebSocket-Version": "13",
+    "Sec-WebSocket-Key": crypto.randomBytes(16).toString("base64"),
+  };
+  if (origin !== null) headers.Origin = origin;
+  if (cookieValue !== null) headers.Cookie = `__Host-session=${cookieValue}`;
+  const req = http.request({ host: "127.0.0.1", port, path: "/?room=r1", headers });
+  req.on("upgrade", (res, socket) => { socket.destroy(); resolve(res.statusCode); });
+  req.on("response", (res) => { res.resume(); resolve(res.statusCode); });
+  req.on("error", reject);
+  req.end();
+});
+const state = () => fetch(`http://127.0.0.1:${port}/state`).then((r) => r.text());
+(async () => {
+  const good = cookie("Member", 3600);
+  const out = {};
+  out.listed = await upgrade("https://app.example.com", good);
+  await new Promise((r) => setTimeout(r, 500));
+  out.afterListed = await state();
+  out.noOrigin = await upgrade(null, good);
+  out.otherOrigin = await upgrade("https://evil.example", good);
+  out.nearOrigin = await upgrade("https://app.example.com.evil.example", good);
+  out.noOriginNoCookie = await upgrade(null, null);
+  out.noCookie = await upgrade("https://app.example.com", null);
+  out.foreignKey = await upgrade("https://app.example.com", cookie("Member", 3600, crypto.randomBytes(32)));
+  out.otherActor = await upgrade("https://app.example.com", cookie("Other", 3600));
+  await new Promise((r) => setTimeout(r, 500));
+  out.afterRefused = await state();
+  console.log(JSON.stringify(out));
+  process.exit(0);
+})().catch((e) => { console.error(String(e)); process.exit(1); });
+"#;
+
+#[test]
+fn a_cookie_upgrade_needs_a_listed_origin_through_the_worker_on_workerd() {
+    let key = "c2Vzc2lvbi1rZXktZm9yLXRoZS13b3JrZXJkLXNtb2tlLXRlc3Q";
+    let Some(served) = serve_smoke_with_args(
+        &[("smoke.bynk", WS_COOKIE_SOURCE)],
+        "ws-cookie",
+        None,
+        None,
+        &["--var".to_string(), format!("SESSION_KEY:{key}")],
+    ) else {
+        return;
+    };
+    let port = served
+        .url
+        .rsplit(':')
+        .next()
+        .and_then(|p| p.trim_end_matches('/').parse::<u16>().ok())
+        .expect("the served url carries a port");
+    let script = served.tmp.join("ws-cookie-client.js");
+    fs::write(&script, WS_COOKIE_CLIENT_JS).expect("write the client script");
+    let out = Command::new("node")
+        .arg(&script)
+        .arg(port.to_string())
+        .arg(key)
+        .output()
+        .expect("node runs");
+    let report = format!(
+        "status: {}\nstdout: {}\nstderr: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.status.success(),
+        "the cookie client must run green:\n{report}"
+    );
+    let seen: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("report is JSON ({e}):\n{report}"));
+    assert_eq!(
+        seen["listed"], 101,
+        "a listed Origin with a valid cookie upgrades\n{report}"
+    );
+    assert_eq!(
+        seen["afterListed"],
+        serde_json::json!("\"1\""),
+        "the Durable Object accepted it\n{report}"
+    );
+    for case in ["noOrigin", "otherOrigin", "nearOrigin", "noOriginNoCookie"] {
+        assert_eq!(
+            seen[case], 403,
+            "{case}: a missing or unlisted Origin is 403\n{report}"
+        );
+    }
+    for case in ["noCookie", "foreignKey", "otherActor"] {
+        assert_eq!(
+            seen[case], 401,
+            "{case}: a listed Origin with a bad cookie is 401\n{report}"
+        );
+    }
+    assert_eq!(
+        seen["afterRefused"],
+        serde_json::json!("\"1\""),
+        "no refused upgrade reached the Durable Object\n{report}"
+    );
+}
+
+/// #3905: frame limits and binary frames through the deployed Worker. `heard` counts the frames
+/// `on message` ran for, so a frame refused before decoding shows as not heard. One service per
+/// source (the Worker routes an upgrade to the first), in a `Bytes` and a JSON form.
+fn ws_frame_source(in_ty: &str, handler_frame: &str, echo: &str) -> String {
+    format!(
+        r#"context smoke
+
+type UserId = String where NonEmpty
+type Frame = {{ text: String }}
+
+actor Member {{ auth = Bearer(secret = "WS_SECRET"), identity = UserId }}
+
+service live from websocket(in: {in_ty}, out: {in_ty}) {{
+  limits {{ maxFrame: 64 }}
+
+  on open (room: String) -> Effect[()] by user: Member {{
+    let _ <- Room(room).join(connection)
+    ()
+  }}
+
+  on message (room: String, frame: {handler_frame}) -> Effect[()] by user: Member {{
+    let _ <- Room(room).heard()
+    let _ <- connection.send({echo})
+    ()
+  }}
+
+  on close (room: String) -> Effect[()] by user: Member {{
+    let _ <- Room(room).left()
+    ()
+  }}
+}}
+
+agent Room {{
+  key id: String
+  store conns: Map[String, Connection[{in_ty}]]
+  store count: Cell[Int]
+
+  on call join(conn: Connection[{in_ty}]) -> Effect[()] {{
+    let _ <- conns.put("c", conn)
+    ()
+  }}
+
+  on call heard() -> Effect[()] {{
+    let _ <- count.update((c) => c + 1)
+    ()
+  }}
+
+  on call left() -> Effect[()] {{
+    let _ <- conns.remove("c")
+    ()
+  }}
+
+  on call snapshot() -> Effect[String] {{
+    "\(count)"
+  }}
+}}
+
+service api from http {{
+  on GET("/") () -> Effect[HttpResult[String]] by v: Visitor {{
+    Ok("up")
+  }}
+
+  on GET("/state") () -> Effect[HttpResult[String]] by v: Visitor {{
+    let s <- Room("r1").snapshot()
+    Ok(s)
+  }}
+}}
+"#
+    )
+}
+
+/// A real client: it opens a socket with a Bearer pair, sends the frames its mode names and reports
+/// what came back (an echoed frame's kind and size, or the close code), then the service's `heard`.
+const WS_FRAMES_CLIENT_JS: &str = r#"
+const crypto = require("node:crypto");
+const [port, secret, mode] = process.argv.slice(2);
+const b64 = (o) => Buffer.from(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url");
+const exp = Math.floor(Date.now() / 1000) + 3600;
+const head = b64({ alg: "HS256", typ: "JWT" });
+const body = b64({ sub: "ada", exp });
+const sig = crypto.createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url");
+const token = `${head}.${body}.${sig}`;
+const within = (p, ms, what) => Promise.race([
+  p,
+  new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), ms)),
+]);
+const state = () => fetch(`http://127.0.0.1:${port}/state`).then((r) => r.text());
+// Open a socket, send `frame`, and report the first thing that happens: a frame back or the close.
+async function trial(frame) {
+  const ws = await within(new Promise((resolve, reject) => {
+    const w = new WebSocket(`ws://127.0.0.1:${port}/?room=r1`, ["bynk.bearer", token]);
+    w.binaryType = "arraybuffer";
+    w.addEventListener("open", () => resolve(w));
+    w.addEventListener("error", () => reject(new Error("upgrade failed")));
+  }), 15000, "the upgrade");
+  const outcome = within(new Promise((done) => {
+    ws.addEventListener("message", (e) => done(typeof e.data === "string"
+      ? { text: e.data.length }
+      : { binary: e.data.byteLength }));
+    ws.addEventListener("close", (e) => done({ close: e.code, reason: e.reason }));
+  }), 15000, "a reply");
+  ws.send(frame);
+  const result = await outcome;
+  try { ws.close(); } catch {}
+  await new Promise((r) => setTimeout(r, 300));
+  return result;
+}
+(async () => {
+  const out = {};
+  if (mode === "bytes") {
+    out.small = await trial(new Uint8Array(10).fill(7));
+    out.tooBig = await trial(new Uint8Array(65).fill(7));
+    out.text = await trial(JSON.stringify({ text: "hi" }));
+  } else {
+    out.small = await trial(JSON.stringify({ text: "hi" }));
+    out.tooBig = await trial(JSON.stringify({ text: "x".repeat(100) }));
+    out.binary = await trial(new Uint8Array(10).fill(7));
+  }
+  out.heard = await state();
+  console.log(JSON.stringify(out));
+  process.exit(0);
+})().catch((e) => { console.error(String(e)); process.exit(1); });
+"#;
+
+fn run_ws_frames(source: &str, tag: &str, mode: &str) -> Option<serde_json::Value> {
+    let secret = "frames-smoke-secret";
+    let served = serve_smoke_with_args(
+        &[("smoke.bynk", source)],
+        tag,
+        None,
+        None,
+        &["--var".to_string(), format!("WS_SECRET:{secret}")],
+    )?;
+    let port = served
+        .url
+        .rsplit(':')
+        .next()
+        .and_then(|p| p.trim_end_matches('/').parse::<u16>().ok())
+        .expect("the served url carries a port");
+    let script = served.tmp.join("ws-frames-client.js");
+    fs::write(&script, WS_FRAMES_CLIENT_JS).expect("write the client script");
+    let out = Command::new("node")
+        .arg(&script)
+        .arg(port.to_string())
+        .arg(secret)
+        .arg(mode)
+        .output()
+        .expect("node runs");
+    let report = format!(
+        "status: {}\nstdout: {}\nstderr: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.status.success(),
+        "the frames client must run green:\n{report}"
+    );
+    Some(
+        serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("report is JSON ({e}):\n{report}")),
+    )
+}
+
+#[test]
+fn a_bytes_service_echoes_binary_frames_and_refuses_text_and_oversize_on_workerd() {
+    let source = ws_frame_source("Bytes", "Bytes", "frame");
+    let Some(seen) = run_ws_frames(&source, "ws-bytes", "bytes") else {
+        return;
+    };
+    assert_eq!(
+        seen["small"],
+        serde_json::json!({ "binary": 10 }),
+        "a binary frame is echoed as binary\n{seen}"
+    );
+    assert_eq!(
+        seen["tooBig"],
+        serde_json::json!({ "close": 1009, "reason": "message too large" }),
+        "a frame over maxFrame is closed with 1009\n{seen}"
+    );
+    assert_eq!(
+        seen["text"],
+        serde_json::json!({ "close": 1003, "reason": "text frame not accepted" }),
+        "a text frame to a Bytes service is closed with 1003\n{seen}"
+    );
+    assert_eq!(
+        seen["heard"],
+        serde_json::json!("\"1\""),
+        "only the one admitted frame reached `on message`\n{seen}"
+    );
+}
+
+#[test]
+fn a_json_service_refuses_binary_and_oversize_frames_before_parsing_on_workerd() {
+    let source = ws_frame_source("Frame", "Frame", "frame");
+    let Some(seen) = run_ws_frames(&source, "ws-json-frames", "json") else {
+        return;
+    };
+    assert_eq!(
+        seen["small"],
+        serde_json::json!({ "text": 13 }),
+        "a JSON frame is echoed as text\n{seen}"
+    );
+    assert_eq!(
+        seen["tooBig"],
+        serde_json::json!({ "close": 1009, "reason": "message too large" }),
+        "a frame over maxFrame is closed with 1009\n{seen}"
+    );
+    assert_eq!(
+        seen["binary"],
+        serde_json::json!({ "close": 1003, "reason": "binary frame not accepted" }),
+        "a binary frame to a JSON service is closed with 1003\n{seen}"
+    );
+    assert_eq!(
+        seen["heard"],
+        serde_json::json!("\"1\""),
+        "only the one admitted frame reached `on message`\n{seen}"
+    );
+}
+
+/// #4549: an `out` frame is written by its type's serialisation codec, the one `in` frames are decoded with, not
+/// as the runtime's own shape. The frame has an `Option` in each state, a `Decimal`, an `Instant`, a sum, a nested
+/// record and a list of `Option`s: each of which `JSON.stringify` of the runtime value wrote differently (an
+/// `Option` as `{"tag":"None"}`, a `Decimal` not at all, since it holds a bigint).
+const WS_OUT_CODEC_SOURCE: &str = r#"context smoke
+
+type UserId = String where NonEmpty
+
+type Shape =
+  | Circle(radius: Int)
+  | Dot
+
+type Inner = { label: String, rank: Option[Int] }
+
+type Ping = { go: Bool }
+
+type Out = {
+  id: Int,
+  note: Option[String],
+  price: Decimal,
+  at: Instant,
+  shape: Shape,
+  inner: Inner,
+  ranks: List[Option[Int]],
+}
+
+actor Member { auth = Bearer(secret = "WS_SECRET"), identity = UserId }
+
+service live from websocket(in: Ping, out: Out) {
+  on open (room: String) -> Effect[()] by user: Member {
+    let _ <- Room(room).join(connection)
+    ()
+  }
+
+  on message (room: String, frame: Ping) -> Effect[()] by user: Member {
+    match Decimal.parse("12.50") {
+      Some(p) => {
+        let _ <- connection.send(Out {
+          id: 1,
+          note: Some("hello"),
+          price: p,
+          at: Instant.fromEpochMillis(1700000000000),
+          shape: Circle(3),
+          inner: Inner { label: "a", rank: Some(7) },
+          ranks: [Some(1), None],
+        })
+        let _ <- connection.send(Out {
+          id: 2,
+          note: None,
+          price: p,
+          at: Instant.fromEpochMillis(0),
+          shape: Dot,
+          inner: Inner { label: "b", rank: None },
+          ranks: [],
+        })
+        ()
+      }
+      None => ()
+    }
+  }
+
+  on close (room: String) -> Effect[()] by user: Member {
+    let _ <- Room(room).left()
+    ()
+  }
+}
+
+agent Room {
+  key id: String
+  store conns: Map[String, Connection[Out]]
+
+  on call join(conn: Connection[Out]) -> Effect[()] {
+    let _ <- conns.put("c", conn)
+    ()
+  }
+
+  on call left() -> Effect[()] {
+    let _ <- conns.remove("c")
+    ()
+  }
+}
+
+service api from http {
+  on GET("/") () -> Effect[HttpResult[String]] by v: Visitor {
+    Ok("up")
+  }
+}
+"#;
+
+const WS_OUT_CODEC_CLIENT_JS: &str = r#"
+const crypto = require("node:crypto");
+const [port, secret] = process.argv.slice(2);
+const b64 = (o) => Buffer.from(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url");
+const exp = Math.floor(Date.now() / 1000) + 3600;
+const head = b64({ alg: "HS256", typ: "JWT" });
+const body = b64({ sub: "ada", exp });
+const token = `${head}.${body}.${crypto.createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url")}`;
+const within = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`timed out waiting for ${what}`)), ms))]);
+(async () => {
+  const ws = await within(new Promise((resolve, reject) => {
+    const w = new WebSocket(`ws://127.0.0.1:${port}/?room=r1`, ["bynk.bearer", token]);
+    w.addEventListener("open", () => resolve(w));
+    w.addEventListener("error", () => reject(new Error("upgrade failed")));
+  }), 15000, "the upgrade");
+  const frames = [];
+  const two = within(new Promise((done, fail) => {
+    ws.addEventListener("message", (e) => { frames.push(e.data); if (frames.length === 2) done(); });
+    ws.addEventListener("close", (e) => fail(new Error(`closed ${e.code} ${e.reason} after ${frames.length} frames`)));
+  }), 15000, "two frames");
+  ws.send(JSON.stringify({ go: true }));
+  await two;
+  ws.close();
+  console.log(JSON.stringify(frames));
+  process.exit(0);
+})().catch((e) => { console.error(String(e)); process.exit(1); });
+"#;
+
+#[test]
+fn an_out_frame_is_written_by_its_types_codec_on_workerd() {
+    let secret = "out-codec-secret";
+    let Some(served) = serve_smoke_with_args(
+        &[("smoke.bynk", WS_OUT_CODEC_SOURCE)],
+        "ws-out-codec",
+        None,
+        None,
+        &["--var".to_string(), format!("WS_SECRET:{secret}")],
+    ) else {
+        return;
+    };
+    let port = served
+        .url
+        .rsplit(':')
+        .next()
+        .and_then(|p| p.trim_end_matches('/').parse::<u16>().ok())
+        .expect("the served url carries a port");
+    let script = served.tmp.join("ws-out-codec-client.js");
+    fs::write(&script, WS_OUT_CODEC_CLIENT_JS).expect("write the client script");
+    let out = Command::new("node")
+        .arg(&script)
+        .arg(port.to_string())
+        .arg(secret)
+        .output()
+        .expect("node runs");
+    let report = format!(
+        "status: {}\nstdout: {}\nstderr: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "the client must run green:\n{report}");
+    let frames: Vec<String> = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("report is a JSON list ({e}):\n{report}"));
+    let parsed: Vec<serde_json::Value> = frames
+        .iter()
+        .map(|f| serde_json::from_str(f).unwrap_or_else(|e| panic!("a frame is JSON ({e}): {f}")))
+        .collect();
+    // The codec's own wire form: `Option` as `{ kind: "Some", value }` / `{ kind: "None" }`, a `Decimal` as its
+    // text, an `Instant` as its epoch milliseconds, a sum as `{ kind, ... }`.
+    assert_eq!(
+        parsed[0],
+        serde_json::json!({
+            "id": 1,
+            "note": { "kind": "Some", "value": "hello" },
+            "price": "12.50",
+            "at": 1700000000000_i64,
+            "shape": { "kind": "Circle", "radius": 3 },
+            "inner": { "label": "a", "rank": { "kind": "Some", "value": 7 } },
+            "ranks": [{ "kind": "Some", "value": 1 }, { "kind": "None" }],
+        }),
+        "the first frame is written by the codec\n{}",
+        frames[0]
+    );
+    assert_eq!(
+        parsed[1],
+        serde_json::json!({
+            "id": 2,
+            "note": { "kind": "None" },
+            "price": "12.50",
+            "at": 0,
+            "shape": { "kind": "Dot" },
+            "inner": { "label": "b", "rank": { "kind": "None" } },
+            "ranks": [],
+        }),
+        "the second frame is written by the codec\n{}",
+        frames[1]
     );
 }
 

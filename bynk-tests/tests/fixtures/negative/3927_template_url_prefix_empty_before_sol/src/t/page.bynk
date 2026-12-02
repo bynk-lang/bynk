@@ -1,0 +1,11 @@
+// #3927 (typed HTML, slice 2): `&sol;` between placeholders is `/`, and `//` with the first value empty starts a host (C6)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	org: String,
+	repo: String,
+}
+
+template shell: F = "embeds/page.html"

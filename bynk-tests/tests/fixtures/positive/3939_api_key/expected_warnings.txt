@@ -1,0 +1,4 @@
+# #4614: `GET /quota` is limited by `key: identity` alone, which counts a verified key holder after the
+# seam, so nothing bounds a guessing attacker's unverified requests and the route still warns. `GET /usage`
+# carries a `clientIp` limit beside its `identity` one and does not.
+bynk.actor.api_key_unlimited

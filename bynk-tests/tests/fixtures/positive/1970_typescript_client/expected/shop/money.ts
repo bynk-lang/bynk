@@ -9,11 +9,14 @@ import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js
 export type Currency = string & { readonly __brand: "Currency" };
 
 export const Currency = {
-  of(value: string): Result<Currency, ValidationError> {
+  __bynkCheck(value: string): Result<Currency, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[A-Z]{3}" + ")$", "u").test(value))) {
-      return Err({ field: "Currency", message: "must match /[A-Z]{3}/", value });
+      return Err({ field: "Currency", message: "must match /[A-Z]{3}/", rule: { tag: "Matches", pattern: "[A-Z]{3}" }, value });
     }
     return Ok(value as Currency);
+  },
+  of(value: string): Result<Currency, ValidationError> {
+    return Currency.__bynkCheck(value);
   },
 };
 
@@ -33,9 +36,7 @@ export function __deserialise_Currency(json: __JsonValue, path: string = "$"): R
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Currency as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Currency as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Currency) as Result<unknown, ValidationError>);
+  const validated = (Currency as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -58,11 +59,11 @@ export function __deserialise_Money(json: __JsonValue, path: string = "$"): Resu
     return Err({ kind: "StructuralMismatch", path: `${path}.cents`, expected: "number", actual: typeof obj["cents"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["cents"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.cents`, expected: "safe integer", actual: String(obj["cents"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.cents`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["cents"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __cents = obj["cents"];
   if (!(__cents >= 0)) {
-    return Err({ kind: "RefinementViolation", path: `${path}.cents`, violation: { field: "cents", message: "must be non-negative", value: __cents } });
+    return Err({ kind: "RefinementViolation", path: `${path}.cents`, violation: { field: "cents", message: "must be non-negative", rule: { tag: "NonNegative" }, value: __cents } });
   }
   const __r_currency = __deserialise_Currency(obj["currency"], `${path}.currency`);
   if (__r_currency.tag === "Err") return __r_currency;

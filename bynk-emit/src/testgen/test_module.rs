@@ -34,6 +34,22 @@ fn real_provider_double_factory(owner: &str, cap: &str, pglite: bool) -> Option<
     }
 }
 
+/// #4373: the `uses` map suite `i`'s runners are emitted over (see [`super::stubs::scoped_imports`]);
+/// module-level imports keep the union.
+fn suite_scoped_imports(
+    union: &HashMap<String, Vec<String>>,
+    unit_tables: &HashMap<String, UnitTable>,
+    parsed: &[ParsedFile],
+    i: usize,
+    target_name: &str,
+) -> HashMap<String, Vec<String>> {
+    let own: Vec<String> = parsed[i]
+        .test()
+        .map(|t| t.uses.iter().map(|u| u.target.joined()).collect())
+        .unwrap_or_default();
+    super::stubs::scoped_imports(union, unit_tables, target_name, &own)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_test_module(
     target_name: &str,
@@ -315,8 +331,7 @@ pub(super) fn emit_test_module(
             }
         }
     }
-    uses_imports.sort();
-    uses_imports.dedup();
+    let uses_imports = sorted_with_qualifiers(uses_imports, target_name, unit_tables, unit_uses);
     for (ns, path) in &uses_imports {
         stmts.push(TsStmt::decl(
             TsDecl::ImportNamespace {
@@ -337,7 +352,7 @@ pub(super) fn emit_test_module(
     // fires (property helpers, history helpers, observation helpers, stub
     // helpers, or — if this module has none of those — the deps factory,
     // always last in that chain and so the guaranteed fallback).
-    stmts.push(TestRuntimeModule::Expectation.splice());
+    stmts.extend(expectation_runtime(has_eval_case(indices, parsed)));
     // #1883, slice 3: the embedded files and `__bynkAssetGet`, for an asset
     // fetch in a case.
     if let Some(assets) = &asset_harness {
@@ -598,6 +613,7 @@ pub(super) fn emit_test_module(
         let rel_path = parsed[i].identity_path();
         let rel_path = rel_path.to_string_lossy();
         let suite = run_suite(i);
+        let suite_uses = &suite_scoped_imports(unit_uses, unit_tables, parsed, i, target_name);
         for case in &test_decl.cases {
             discovered.push(DiscoveredCase {
                 name: case.name.clone(),
@@ -642,7 +658,7 @@ pub(super) fn emit_test_module(
                 target_kind,
                 stubs,
                 unit_tables,
-                unit_uses,
+                suite_uses,
                 unit_consumes,
                 unit_consumes_aliases,
                 parsed[i].source(),
@@ -684,6 +700,7 @@ pub(super) fn emit_test_module(
         let rel_path = parsed[i].identity_path();
         let rel_path = rel_path.to_string_lossy();
         let suite = run_suite(i);
+        let suite_uses = &suite_scoped_imports(unit_uses, unit_tables, parsed, i, target_name);
         for prop in &test_decl.properties {
             discovered.push(DiscoveredCase {
                 name: prop.name.clone(),
@@ -715,7 +732,7 @@ pub(super) fn emit_test_module(
                     target_name,
                     target_kind,
                     unit_tables,
-                    unit_uses,
+                    suite_uses,
                     unit_consumes,
                     unit_consumes_aliases,
                     parsed[i].source(),
@@ -734,7 +751,7 @@ pub(super) fn emit_test_module(
                     target_name,
                     target_kind,
                     unit_tables,
-                    unit_uses,
+                    suite_uses,
                     unit_consumes,
                     unit_consumes_aliases,
                     parsed[i].source(),
@@ -973,6 +990,15 @@ pub(super) fn relative_import_for_test(target_dir: &Path) -> String {
     } else {
         format!("../{}", parts.join("/"))
     }
+}
+
+/// Whether a suite of the module holds a `bynk eval` snippet's case (#3700).
+fn has_eval_case(indices: &[usize], parsed: &[ParsedFile]) -> bool {
+    indices.iter().any(|&i| {
+        parsed[i]
+            .test()
+            .is_some_and(|t| t.cases.iter().any(|c| c.name == super::EVAL_CASE))
+    })
 }
 
 /// #2842: the snapshots each of the module's suite files takes, keyed by the
@@ -1215,6 +1241,8 @@ pub(super) fn event_delivery_helpers(
                                 "schemaVersion".to_string(),
                                 crate::ts_build::num_lit(version),
                             ),
+                            // #3895: a test emission is outside any trace.
+                            ("trace".to_string(), ident("None")),
                         ]),
                     )
                 }
@@ -1300,7 +1328,7 @@ pub(super) fn case_advances_clock(b: &Block) -> bool {
                 ExprKind::Match { arms, .. } => arms.iter().any(|a| {
                     matches!(&a.body, bynk_syntax::ast::MatchBody::Block(b) if case_advances_clock(b))
                 }),
-                ExprKind::IntLit { .. } | ExprKind::FloatLit { .. } | ExprKind::DecimalLit { .. } | ExprKind::DurationLit { .. } | ExprKind::StrLit(..) | ExprKind::InterpStr(..) | ExprKind::BoolLit(..) | ExprKind::Ident(..) | ExprKind::Call { .. } | ExprKind::Lambda(..) | ExprKind::BinOp(..) | ExprKind::UnaryOp(..) | ExprKind::Paren(..) | ExprKind::Ok(..) | ExprKind::Err(..) | ExprKind::Question(..) | ExprKind::RecordConstruction { .. } | ExprKind::FieldAccess { .. } | ExprKind::MethodCall { .. } | ExprKind::Is { .. } | ExprKind::Some(..) | ExprKind::None | ExprKind::UnitLit | ExprKind::RecordSpread { .. } | ExprKind::EffectPure(..) | ExprKind::Expect(..) | ExprKind::Val { .. } | ExprKind::Wire(..) | ExprKind::ListLit(..) | ExprKind::Observation(..) | ExprKind::Faults(..) | ExprKind::Trace { .. } => false,
+                ExprKind::IntLit { .. } | ExprKind::FloatLit { .. } | ExprKind::DecimalLit { .. } | ExprKind::DurationLit { .. } | ExprKind::StrLit(..) | ExprKind::InterpStr(..) | ExprKind::HtmlLit(..) | ExprKind::BoolLit(..) | ExprKind::Ident(..) | ExprKind::Call { .. } | ExprKind::Lambda(..) | ExprKind::BinOp(..) | ExprKind::UnaryOp(..) | ExprKind::Paren(..) | ExprKind::Ok(..) | ExprKind::Err(..) | ExprKind::Question(..) | ExprKind::RecordConstruction { .. } | ExprKind::FieldAccess { .. } | ExprKind::MethodCall { .. } | ExprKind::Is { .. } | ExprKind::Some(..) | ExprKind::None | ExprKind::UnitLit | ExprKind::RecordSpread { .. } | ExprKind::EffectPure(..) | ExprKind::Expect(..) | ExprKind::Val { .. } | ExprKind::Wire(..) | ExprKind::ListLit(..) | ExprKind::Observation(..) | ExprKind::Faults(..) | ExprKind::Trace { .. } => false,
             };
         });
     }
@@ -1487,6 +1515,7 @@ mod tests {
         );
         let commons = |name: &str| {
             SourceUnit::Commons(Commons {
+                test_only: false,
                 name: QualifiedName {
                     parts: vec![Ident {
                         name: name.to_string(),
@@ -1496,6 +1525,7 @@ mod tests {
                 },
                 items: vec![],
                 uses: vec![],
+                consumes: Vec::new(),
                 documentation: None,
                 form: CommonsForm::Fragment,
                 span: Span::new(0, 0),
@@ -1560,4 +1590,28 @@ mod hosted_envelope_tests {
             )
         );
     }
+}
+
+/// #4403: `imports`, with the namespace imports a case's qualified names (`lib.x.Status`,
+/// `X.Status`) read through added (each as the binding name and the module it imports),
+/// sorted and without repeats.
+fn sorted_with_qualifiers(
+    mut imports: Vec<(String, String)>,
+    target_name: &str,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_uses: &HashMap<String, Vec<String>>,
+) -> Vec<(String, String)> {
+    imports.extend(
+        super::test_deps::use_qualifier_imports(target_name, unit_tables, unit_uses)
+            .into_iter()
+            .map(|(binding, commons)| {
+                (
+                    binding,
+                    relative_import_for_test(&commons_dir_for(&commons)),
+                )
+            }),
+    );
+    imports.sort();
+    imports.dedup();
+    imports
 }

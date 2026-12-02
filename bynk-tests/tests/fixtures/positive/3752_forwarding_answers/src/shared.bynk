@@ -1,0 +1,7 @@
+commons shared
+
+--- #4670: cookies the program reads and writes from a record, which an upstream's never replaces.
+type Prefs = {
+  theme: String = "light",
+  @name("__Host-basket") basket: Int = 0,
+}

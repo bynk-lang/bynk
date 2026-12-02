@@ -8,7 +8,7 @@ use crate::emitter::{RuntimeUse, UnitFacts, payload_prop, ts_ident};
 use crate::ts_build::{call, ident};
 use bynk_check::checker::{TyId, TypedCommons};
 use bynk_model::TypeShape;
-use bynk_syntax::ast::{BaseType, PredKind, Refinement, TypeDecl, TypeParam};
+use bynk_syntax::ast::{BaseType, CommonsItem, FnName, PredKind, Refinement, TypeDecl, TypeParam};
 
 /// P6.x (#1188): reads `shape` — `t`'s already-lowered `bynk-emit::ir::TypeShape`
 /// — instead of walking `t.body` (the AST's own `TypeBody`) directly. (This file
@@ -155,6 +155,11 @@ pub(in crate::emitter) struct RefinedShape<'a> {
 /// itself, whose own top-level loop already inserts exactly one blank line
 /// between adjacent real statements; keeping both would have doubled every
 /// blank line this function's own two-statement output produces.
+/// #4689: the reserved member of a refined or opaque type's object that checks a value against the
+/// type's predicate. Every codec, parameter reader and identity mint validates through it, not
+/// through `of`, which a unit's own static of that name replaces.
+pub(in crate::emitter) const BYNK_CHECK: &str = "__bynkCheck";
+
 fn emit_refined_type(
     t: &TypeDecl,
     shape: RefinedShape<'_>,
@@ -169,57 +174,115 @@ fn emit_refined_type(
         is_opaque,
     } = shape;
     let name = t.name.name.clone();
+    if let Some(stmts) = pass_through_carrier_type(t, is_opaque, brand_prefix) {
+        return stmts;
+    }
     let base_ty = bynk_ts::TsType::named(ts_base(base));
+    // #4111: a `Secret` is a runtime `BynkSecret`, not a string, so its text never reaches
+    // `String(...)`, `JSON.stringify` or a log line; the brand sits on the wrapper.
+    let is_secret = is_opaque && bynk_check::context_checks::is_secret_carrier(t);
+    let carrier_ty = if is_secret {
+        bynk_ts::TsType::named("__BynkSecret")
+    } else {
+        base_ty.clone()
+    };
 
-    let brand_ty = bynk_ts::TsType::Object(vec![bynk_ts::TsTypeMember::readonly_prop(
-        "__brand",
-        bynk_ts::TsType::named(format!("\"{brand_prefix}{name}\"")),
-    )]);
+    let brand_ty = brand_type(brand_prefix, &name);
     let type_alias = bynk_ts::TsStmt::decl(
         bynk_ts::TsDecl::Export(Box::new(bynk_ts::TsDecl::TypeAlias {
             name: name.clone(),
             type_params: Vec::new(),
-            ty: bynk_ts::TsType::intersection(vec![base_ty.clone(), brand_ty]),
+            ty: bynk_ts::TsType::intersection(vec![carrier_ty, brand_ty]),
         })),
         None,
     );
     let mut stmts = vec![type_alias];
 
     let cast_to_name = bynk_ts::TsExpr::As {
-        expr: Box::new(bynk_ts::TsExpr::Ident("value".to_string())),
+        expr: Box::new(branded_carrier(is_secret)),
         ty: bynk_ts::TsType::named(name.clone()),
     };
-    let total = bynk_syntax::ast::of_is_total(base, refinement, is_opaque);
-    let of_body = refined_of_body(
-        t,
-        &name,
-        shape_parts(base, refinement, is_opaque),
-        runtime_use,
-    );
+    let total = (is_opaque && bynk_check::context_checks::is_secret_decl(t))
+        || bynk_syntax::ast::of_is_total(base, refinement, is_opaque);
+    // #4689: the reserved member every reader validates through. It is emitted first, so no member
+    // a unit declares can come before it, and its name cannot be written in source (a leading
+    // underscore is not part of an identifier), so none can replace it. A type that declares its own
+    // `of` has a `__bynkCheck` that refuses: its constructor is its only way in.
+    let own_of = declares_own_of(commons, &name);
+    let result_ty = || {
+        bynk_ts::TsType::named_with_args(
+            "Result",
+            vec![
+                bynk_ts::TsType::named(name.clone()),
+                bynk_ts::TsType::named("ValidationError"),
+            ],
+        )
+    };
+    let check_body = if own_of {
+        fail_closed_check_body(&name)
+    } else {
+        refined_check_body(
+            t,
+            &name,
+            shape_parts(base, refinement, is_opaque),
+            runtime_use,
+        )
+    };
     let mut entries: Vec<bynk_ts::TsObjectEntry> = vec![bynk_ts::TsObjectEntry::Method {
-        name: "of".to_string(),
+        name: BYNK_CHECK.to_string(),
         is_async: false,
         generics: Vec::new(),
         params: vec![bynk_ts::TsParam::new(
             "value".to_string(),
             Some(base_ty.clone()),
         )],
-        return_type: Some(if total {
-            bynk_ts::TsType::named(name.clone())
-        } else {
-            bynk_ts::TsType::named_with_args(
-                "Result",
-                vec![
-                    bynk_ts::TsType::named(name.clone()),
-                    bynk_ts::TsType::named("ValidationError"),
-                ],
-            )
-        }),
+        return_type: Some(result_ty()),
         doc: None,
         inline: false,
-        body: of_body,
+        body: check_body,
         span: None,
     }];
+    // The built-in `of` is the check, unless the type declares its own: then that one, emitted
+    // with the unit's methods below, is the only `of`.
+    if !own_of {
+        let of_body = if total {
+            refined_of_body(
+                t,
+                &name,
+                shape_parts(base, refinement, is_opaque),
+                runtime_use,
+            )
+        } else {
+            vec![bynk_ts::TsStmt::return_stmt(
+                Some(call(
+                    bynk_ts::TsExpr::Member {
+                        object: Box::new(ident(&name)),
+                        property: BYNK_CHECK.to_string(),
+                    },
+                    vec![ident("value")],
+                )),
+                None,
+            )]
+        };
+        entries.push(bynk_ts::TsObjectEntry::Method {
+            name: "of".to_string(),
+            is_async: false,
+            generics: Vec::new(),
+            params: vec![bynk_ts::TsParam::new(
+                "value".to_string(),
+                Some(base_ty.clone()),
+            )],
+            return_type: Some(if total {
+                bynk_ts::TsType::named(name.clone())
+            } else {
+                result_ty()
+            }),
+            doc: None,
+            inline: false,
+            body: of_body,
+            span: None,
+        });
+    }
     // ADR 0182: only opaque types expose a public `unsafe` constructor. A refined
     // or alias type omits it — host code cannot bypass the predicate — and its
     // admitted/generated values brand via an inline `as` cast instead (see
@@ -237,13 +300,11 @@ fn emit_refined_type(
             span: None,
         });
     }
-    entries.extend(emit_attached_methods(
-        &t.name.name,
-        &t.type_params,
-        commons,
-        runtime_use,
-        unit,
-    ));
+    let attached = emit_attached_methods(&t.name.name, &t.type_params, commons, runtime_use, unit);
+    // #3927: a type that declares its own static `of` (`bynk.html`'s `Href.of`, which checks and
+    // returns an `Option`) has no built-in `of` (omitted above), so its own is the only one; the
+    // reserved `__bynkCheck` stays, and refuses (#4689).
+    entries.extend(attached);
     let const_decl = bynk_ts::TsStmt::decl(
         bynk_ts::TsDecl::Export(Box::new(bynk_ts::TsDecl::ConstDecl {
             name,
@@ -254,6 +315,54 @@ fn emit_refined_type(
     );
     stmts.push(const_decl);
     stmts
+}
+
+/// `{ readonly __brand: "<prefix><name>" }`, the brand a refined or opaque type's
+/// carrier is intersected with.
+fn brand_type(brand_prefix: &str, name: &str) -> bynk_ts::TsType {
+    bynk_ts::TsType::Object(vec![bynk_ts::TsTypeMember::readonly_prop(
+        "__brand",
+        bynk_ts::TsType::named(format!("\"{brand_prefix}{name}\"")),
+    )])
+}
+
+/// #3752 (D8, D11): `bynk`'s `InboundRequest` and `Forwarded` are runtime views (the
+/// router's request, an upstream's answer), not strings, and only the router and
+/// `Upstream.forward` make one. So each is its view's structural type under the brand,
+/// which keeps `bynk.ts` from importing the HTTP runtime, with an empty companion:
+/// no `of` or `unsafe` builds one from text.
+fn pass_through_carrier_type(
+    t: &TypeDecl,
+    is_opaque: bool,
+    brand_prefix: &str,
+) -> Option<Vec<bynk_ts::TsStmt>> {
+    use bynk_check::http_pass_through::{PassThroughType, pass_through_type_of};
+    let carrier = match pass_through_type_of(t).filter(|_| is_opaque)? {
+        PassThroughType::InboundRequest => crate::emitter::ts_types::inbound_request_ts_type(),
+        PassThroughType::Forwarded => crate::emitter::ts_types::forwarded_ts_type(),
+        PassThroughType::PassThrough | PassThroughType::UpstreamError => return None,
+    };
+    let name = t.name.name.clone();
+    let brand_ty = brand_type(brand_prefix, &name);
+    let alias = bynk_ts::TsStmt::decl(
+        bynk_ts::TsDecl::Export(Box::new(bynk_ts::TsDecl::TypeAlias {
+            name: name.clone(),
+            type_params: Vec::new(),
+            ty: bynk_ts::TsType::intersection(vec![carrier, brand_ty]),
+        })),
+        None,
+    );
+    // The companion every `bynk` type pairs with (a plain record's is `{}` too), so
+    // an import or a suite's namespace destructure binds the name as for any type.
+    let companion = bynk_ts::TsStmt::decl(
+        bynk_ts::TsDecl::Export(Box::new(bynk_ts::TsDecl::ConstDecl {
+            name,
+            ty: None,
+            init: bynk_ts::TsExpr::object(vec![]),
+        })),
+        None,
+    );
+    Some(vec![alias, companion])
 }
 
 /// The statements of a refined or opaque type's `of(value)`: its guards, then the
@@ -270,12 +379,35 @@ pub(in crate::emitter) fn refined_of_body(
     shape: RefinedShape<'_>,
     runtime_use: &RuntimeUse,
 ) -> Vec<bynk_ts::TsStmt> {
+    refined_body(t, cast_name, shape, runtime_use, false)
+}
+
+/// #4689: the body of `__bynkCheck`, the reserved member every codec and parameter reader
+/// validates through. The checks of [`refined_of_body`], but it always answers a `Result`
+/// (a total type's is `Ok`), so a reader never has to ask whether the type has a check.
+pub(in crate::emitter) fn refined_check_body(
+    t: &TypeDecl,
+    cast_name: &str,
+    shape: RefinedShape<'_>,
+    runtime_use: &RuntimeUse,
+) -> Vec<bynk_ts::TsStmt> {
+    refined_body(t, cast_name, shape, runtime_use, true)
+}
+
+fn refined_body(
+    t: &TypeDecl,
+    cast_name: &str,
+    shape: RefinedShape<'_>,
+    runtime_use: &RuntimeUse,
+    always_result: bool,
+) -> Vec<bynk_ts::TsStmt> {
     let RefinedShape {
         base,
         refinement,
         is_opaque,
     } = shape;
-    let total = bynk_syntax::ast::of_is_total(base, refinement, is_opaque);
+    let total = (is_opaque && bynk_check::context_checks::is_secret_decl(t))
+        || bynk_syntax::ast::of_is_total(base, refinement, is_opaque);
     let mut body = if total {
         Vec::new()
     } else {
@@ -287,11 +419,13 @@ pub(in crate::emitter) fn refined_of_body(
         runtime_use.note_decimal("__bynkDecimalToString");
     }
     let cast = bynk_ts::TsExpr::As {
-        expr: Box::new(bynk_ts::TsExpr::Ident("value".to_string())),
+        expr: Box::new(branded_carrier(
+            is_opaque && bynk_check::context_checks::is_secret_carrier(t),
+        )),
         ty: bynk_ts::TsType::named(cast_name.to_string()),
     };
     body.push(bynk_ts::TsStmt::return_stmt(
-        Some(if total {
+        Some(if total && !always_result {
             cast
         } else {
             bynk_ts::TsExpr::Call {
@@ -302,6 +436,63 @@ pub(in crate::emitter) fn refined_of_body(
         None,
     ));
     body
+}
+
+/// #4689: the body of `__bynkCheck` on a type that declares its own `of` (a standard-library type
+/// whose constructor enforces more than its predicate, as `Href`'s does): it refuses, so a boundary
+/// path that reached the type without the checker noticing refuses the value instead of admitting
+/// one the type's own `of` never saw.
+fn fail_closed_check_body(name: &str) -> Vec<bynk_ts::TsStmt> {
+    let message = format!("{name} is built only by {name}.of");
+    let violation = bynk_ts::TsExpr::object_entries(vec![
+        bynk_ts::TsObjectEntry::prop(
+            "field".to_string(),
+            bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(name.to_string())),
+        ),
+        bynk_ts::TsObjectEntry::prop(
+            "message".to_string(),
+            bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(message)),
+        ),
+        bynk_ts::TsObjectEntry::prop(
+            "rule".to_string(),
+            bynk_ts::TsExpr::object_entries(vec![bynk_ts::TsObjectEntry::prop(
+                "tag".to_string(),
+                bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str("WellFormed".to_string())),
+            )]),
+        ),
+        bynk_ts::TsObjectEntry::Shorthand("value".to_string()),
+    ]);
+    vec![bynk_ts::TsStmt::return_stmt(
+        Some(bynk_ts::TsExpr::Call {
+            callee: Box::new(bynk_ts::TsExpr::Ident("Err".to_string())),
+            args: vec![violation],
+        }),
+        None,
+    )]
+}
+
+/// Whether `commons` declares a static `of` on `type_name`: the type has its own constructor, which
+/// the compiler no longer trusts to be the check (#4689).
+fn declares_own_of(commons: &TypedCommons, type_name: &str) -> bool {
+    commons.commons.items.iter().any(|item| {
+        matches!(item, CommonsItem::Fn(f) if !f.has_self
+            && matches!(&f.name, FnName::Method { type_name: t, method_name }
+                if t.name == type_name && method_name.name == "of"))
+    })
+}
+
+/// #4111: the value a refined or opaque type's constructor brands: the parameter itself, or,
+/// for `Secret`, the runtime wrapper built around it.
+fn branded_carrier(is_secret: bool) -> bynk_ts::TsExpr {
+    let value = bynk_ts::TsExpr::Ident("value".to_string());
+    if is_secret {
+        bynk_ts::TsExpr::Call {
+            callee: Box::new(bynk_ts::TsExpr::Ident("__bynkSecret".to_string())),
+            args: vec![value],
+        }
+    } else {
+        value
+    }
 }
 
 /// The parts of a refined or opaque body [`refined_of_body`] reads.
@@ -372,6 +563,7 @@ fn numeric_guard_stmt(name: &str, method: &str, message: &str) -> bynk_ts::TsStm
         cond,
         bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(name.to_string())),
         bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(message.to_string())),
+        bynk_ts::well_formed_rule_expr(),
         false,
     )
 }
@@ -383,6 +575,7 @@ fn guard_if_stmt(
     cond: bynk_ts::TsExpr,
     field: bynk_ts::TsExpr,
     message: bynk_ts::TsExpr,
+    rule: bynk_ts::TsExpr,
     decimal: bool,
 ) -> bynk_ts::TsStmt {
     let value_entry = if decimal {
@@ -396,6 +589,7 @@ fn guard_if_stmt(
     let err_obj = bynk_ts::TsExpr::object_entries(vec![
         bynk_ts::TsObjectEntry::prop("field".to_string(), field),
         bynk_ts::TsObjectEntry::prop("message".to_string(), message),
+        bynk_ts::TsObjectEntry::prop("rule".to_string(), rule),
         value_entry,
     ]);
     let return_stmt = bynk_ts::TsStmt::return_stmt(
@@ -433,6 +627,7 @@ fn pred_check_stmt(type_name: &str, pred: &PredKind, base: BaseType) -> bynk_ts:
         cond_expr,
         bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(type_name.to_string())),
         bynk_ts::TsExpr::VerbatimExpr(format!("\"{msg}\""), bynk_ts::VerbatimOrigin::Emit),
+        bynk_ts::pred_rule_expr(pred),
         base == BaseType::Decimal,
     )
 }
@@ -804,7 +999,7 @@ mod refined_checks_tests {
                 2
             ),
             "    if (!globalThis.Number.isInteger(value)) {\n      \
-             return Err({ field: \"Cents\", message: \"must be an integer\", value });\n    \
+             return Err({ field: \"Cents\", message: \"must be an integer\", rule: { tag: \"WellFormed\" }, value });\n    \
              }\n"
         );
     }
@@ -821,7 +1016,7 @@ mod refined_checks_tests {
         assert_eq!(
             out,
             "    if (!(value >= 0)) {\n      \
-             return Err({ field: \"Cents\", message: \"must be non-negative\", value });\n    \
+             return Err({ field: \"Cents\", message: \"must be non-negative\", rule: { tag: \"NonNegative\" }, value });\n    \
              }\n"
         );
     }
@@ -1037,12 +1232,13 @@ commons envelope {
         );
         assert!(
             ts.contains(
-                "export const Age = {\n  of(value: number): Result<Age, ValidationError> {\n    \
+                "export const Age = {\n  __bynkCheck(value: number): Result<Age, ValidationError> {\n    \
                  if (!globalThis.Number.isSafeInteger(value)) {\n      \
-                 return Err({ field: \"Age\", message: \"must be a safe integer\", value });\n    }\n    \
+                 return Err({ field: \"Age\", message: \"must be a safe integer\", rule: { tag: \"WellFormed\" }, value });\n    }\n    \
                  if (!(value > 0)) {\n      \
-                 return Err({ field: \"Age\", message: \"must be positive\", value });\n    }\n    \
-                 return Ok(value as Age);\n  },\n};\n"
+                 return Err({ field: \"Age\", message: \"must be positive\", rule: { tag: \"Positive\" }, value });\n    }\n    \
+                 return Ok(value as Age);\n  },\n  \
+                 of(value: number): Result<Age, ValidationError> {\n    return Age.__bynkCheck(value);\n  },\n};\n"
             ),
             "{ts}"
         );
@@ -1059,6 +1255,37 @@ commons envelope {
         assert!(
             ts.contains("  unsafe(value: number): UserId {\n    return value as UserId;\n  },\n"),
             "{ts}"
+        );
+    }
+
+    /// #4689: a first-party type that declares its own `of` (`bynk.html`'s `Href` does) has no
+    /// built-in `of`, and its reserved check refuses: a boundary path that reached it would refuse
+    /// rather than admit, whatever the type's own constructor answers.
+    #[test]
+    fn a_type_with_its_own_of_gets_a_check_that_always_refuses() {
+        let ts = emit_source(
+            r#"
+commons bynk.demo {
+  type Link = opaque String
+
+  fn Link.of(s: String) -> Option[Link] {
+    None
+  }
+}
+"#,
+        );
+        assert!(
+            ts.contains("__bynkCheck(value: string): Result<Link, ValidationError> {"),
+            "{ts}"
+        );
+        assert!(
+            ts.contains("Link is built only by Link.of"),
+            "the check must refuse every value: {ts}"
+        );
+        assert_eq!(
+            ts.matches("  of(").count(),
+            1,
+            "only the type's own `of` is emitted, not a built-in beside it: {ts}"
         );
     }
 

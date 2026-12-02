@@ -56,6 +56,16 @@ impl Body {
         self.0.extend(items);
     }
 
+    /// How many items the body holds so far.
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// The items from `at` on, taken out of the body.
+    pub(super) fn split_off(&mut self, at: usize) -> Vec<Item> {
+        self.0.split_off(at)
+    }
+
     /// Append `other`'s items, at the same level.
     pub(super) fn append(&mut self, other: Body) {
         self.0.extend(other.0);
@@ -332,8 +342,12 @@ fn emit_block_inner(body: &mut Body, block: &Block, cx: &mut LowerCtx, async_tai
             // and no temp number is burned on a discarded attempt.
             let mut pre = Pre::new();
             let cond_expr = pre.lower_node(cond, cx);
+            let (cond_expr, narrowing) =
+                super::lower::expect_narrowing::enter_branches(cond_expr, cx);
             let then_tail = lower_tail_expr(&then_block.tail, cx, async_tail);
+            narrowing.else_branch(cx);
             let else_tail = lower_tail_expr(&else_block.tail, cx, async_tail);
+            narrowing.leave(cx);
             body.extend(pre.items());
             if then_tail.pre.is_empty() && else_tail.pre.is_empty() {
                 // `finish_built` is the one place a `bynk_ts::TsExpr` becomes a
@@ -499,8 +513,12 @@ fn lower_tail_expr(e: &Expr, cx: &mut LowerCtx, async_tail: bool) -> Lowered {
         } if ternary_shaped(cond, then_block, else_block, cx) => {
             let mut pre = Pre::new();
             let cond_expr = pre.lower_node(cond, cx);
+            let (cond_expr, narrowing) =
+                super::lower::expect_narrowing::enter_branches(cond_expr, cx);
             let then_tail = lower_tail_expr(&then_block.tail, cx, true);
+            narrowing.else_branch(cx);
             let else_tail = lower_tail_expr(&else_block.tail, cx, true);
+            narrowing.leave(cx);
             if then_tail.pre.is_empty() && else_tail.pre.is_empty() {
                 return pre.finish(ternary_built(cond_expr, then_tail.expr, else_tail.expr));
             }
@@ -514,6 +532,7 @@ fn lower_tail_expr(e: &Expr, cx: &mut LowerCtx, async_tail: bool) -> Lowered {
         | ExprKind::DurationLit { .. }
         | ExprKind::StrLit(..)
         | ExprKind::InterpStr(..)
+        | ExprKind::HtmlLit(..)
         | ExprKind::BoolLit(..)
         | ExprKind::Ident(..)
         | ExprKind::Call { .. }
@@ -756,19 +775,22 @@ fn lower_effect_let_value(
         let kind = call_site_principal(cx, principal);
         if kind == CallSitePrincipal::Nobody {
             cx.call_site_no_credential = true;
-        } else if let CallSitePrincipal::BadCredential(bad) = kind {
+        } else if let Some(driver) = crate::emitter::lower_call::test_calls::BadDriver::of(
+            &kind,
+            bynk_check::actors::bad_principal_arm(principal),
+        ) {
             // #2135: `by Forged` / `by Stale` name no identity either.
-            cx.call_site_bad_signature = Some(bad.driver());
+            cx.call_site_bad_signature = Some(driver);
         } else {
             cx.call_site_identity = principal.identity.as_ref().map(|id| pre.lower_node(id, cx));
-            // #3052: a `system` call mints its `Oidc` token's claims from the
+            // #3052, #3937: a `system` call mints its `Oidc` or `Bearer` token's claims from the
             // lines of a literal `TokenClaims.of(lines)` (the checker admits
             // no other form there, `bynk.test.system_claims_need_literal`),
             // and never builds the in-process `TokenClaims` value, so the
             // lines are lowered once and in place of it.
             let literal_lines = match principal.claims.as_deref().map(|c| &c.kind) {
                 Some(ExprKind::MethodCall { args, .. })
-                    if cx.is_system_oidc_body()
+                    if cx.is_system_claims_body()
                         && args.len() == 1
                         && matches!(
                             principal
@@ -974,6 +996,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             let mut pre = Pre::new();
             let json = json_encode(&mut pre, &a.value, cx, false);
             body.extend(pre.items());
+            let first = body.len();
             match json {
                 // The snapshot's name is a string-literal node, spelled as the printer
                 // spells every string.
@@ -997,6 +1020,14 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                     )));
                 }
             }
+            soften_expect(
+                body,
+                first,
+                cx,
+                a,
+                ["expect ", &src, " matches snapshot \"", &clause.name, "\""].concat(),
+                false,
+            );
         }
         Statement::Expect(a) => {
             // Inside a test case body, `expect <pred>` lowers to a runtime check
@@ -1025,7 +1056,17 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                     lv = pre.bind_temp(lv, cx);
                     rv = pre.bind_temp(rv, cx);
                 }
+                // Lowering the comparison widens a read an earlier one narrowed (#3775); this one
+                // is recorded only afterwards, so it does not widen itself.
                 let cond = build_value_bin_op(*op, l, vec![lv.clone(), rv.clone()], cx);
+                if matches!(op, BinOp::Eq | BinOp::NotEq) {
+                    super::lower::expect_narrowing::record_narrowing(
+                        *op == BinOp::Eq,
+                        &lv,
+                        &rv,
+                        cx,
+                    );
+                }
                 // #2622: an operand that holds a `Decimal` prints through the
                 // decimal-aware show, since `JSON.stringify` throws on a `bigint`.
                 let decimal = cx
@@ -1063,12 +1104,14 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 was = Some((r, head));
                 (c, ExpectDetail::Message(text))
             } else {
+                let c = pre.lower_node(&a.value, cx);
                 (
-                    pre.lower_node(&a.value, cx),
+                    super::lower::expect_narrowing::narrowing_proof_cond(c, cx),
                     ExpectDetail::Message(format!("expect {src}")),
                 )
             };
             body.extend(pre.items());
+            let first = body.len();
             match was {
                 Some((r, head)) if !r.runtime_args().is_empty() => {
                     body.push(stmt_item(super::lower::expect_was::guard(
@@ -1088,13 +1131,22 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
                 )),
             }
             // #3981: the names a statement-form `is` binds stay in scope to the end of the block.
-            if cx.expect_is_bindings {
-                body.extend(
-                    super::lower::expect_bindings::declarations(&a.value, cx)
-                        .into_iter()
-                        .map(stmt_item),
-                );
-            }
+            let declarations = if cx.expect_is_bindings {
+                super::lower::expect_bindings::declarations(&a.value, cx)
+            } else {
+                Vec::new()
+            };
+            // #3776: the names would be read off a value that did not match, so a failed `is`
+            // that binds ends a `bynk eval` run instead of going on.
+            soften_expect(
+                body,
+                first,
+                cx,
+                a,
+                ["expect ", &src].concat(),
+                !declarations.is_empty(),
+            );
+            body.extend(declarations.into_iter().map(stmt_item));
         }
         Statement::Advance(a) => {
             // #2137: move the case's harness clock (`testgen/test_runtime/clock.ts`),
@@ -1141,6 +1193,26 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             };
             body.push(assign_item(target, value));
         }
+    }
+}
+
+/// #3776: under a `bynk eval` snippet, record the outcome of the `expect` statement `a` (whose
+/// check is `body`'s items from `first`) instead of throwing it.
+fn soften_expect(
+    body: &mut Body,
+    first: usize,
+    cx: &LowerCtx,
+    a: &bynk_syntax::ast::ExpectStmt,
+    text: String,
+    ends_run: bool,
+) {
+    if cx.soft_expect {
+        let outcome = super::lower::expect_soft::Outcome {
+            location: expect_location_raw(cx, a.span.start),
+            text,
+            ends_run,
+        };
+        super::lower::expect_soft::soften(body, first, &outcome, cx);
     }
 }
 
@@ -1342,12 +1414,13 @@ fn pattern_is_has_bindings(pattern: &Pattern, value: &Expr, cx: &LowerCtx) -> bo
                 // even though the pattern carries none.
                 || (bindings.is_empty() && cx.is_refined_is_check(value, &variant.name))
         }
-        Pattern::Record { fields, .. } => fields.iter().any(|(_, sub)| {
-            sub.as_ref()
-                .is_none_or(|p| matches!(p, Pattern::Binding(_)))
-        }),
+        // #3971: an `as` name is always a binding.
+        Pattern::As { .. } => true,
+        Pattern::Record { fields, .. } => fields
+            .iter()
+            .any(|(_, sub)| sub.as_ref().is_none_or(|p| p.flat_binder().is_some())),
         Pattern::List { elems, rest, .. } => {
-            elems.iter().any(|p| matches!(p, Pattern::Binding(_)))
+            elems.iter().any(|p| p.flat_binder().is_some())
                 || rest.as_ref().is_some_and(|r| r.binder.is_some())
         }
         // #474: Rule 1 guarantees every alternative binds the same names, so
@@ -1373,6 +1446,7 @@ pub(super) fn if_tail(
 ) {
     let mut pre = Pre::new();
     let cond_expr = pre.lower_node(cond, cx);
+    let (cond_expr, narrowing) = super::lower::expect_narrowing::enter_branches(cond_expr, cx);
     body.extend(pre.items());
     // is-binding declarations on the truthy path. #908: scoped to the
     // then-branch only (see the IIFE sibling above for the same reasoning).
@@ -1384,6 +1458,7 @@ pub(super) fn if_tail(
     then_body.extend(is_bindings.iter().map(super::lower::stmt_item));
     emit_block_inner(&mut then_body, then_block, cx, async_tail);
     cx.shadow_scopes.pop();
+    narrowing.else_branch(cx);
     // #1654: the else-branch's bindings, those the condition's falsity proves.
     cx.shadow_scopes.push(HashMap::new());
     let mut else_bindings = Vec::new();
@@ -1392,6 +1467,7 @@ pub(super) fn if_tail(
     else_body.extend(else_bindings.iter().map(super::lower::stmt_item));
     emit_block_inner(&mut else_body, else_block, cx, async_tail);
     cx.shadow_scopes.pop();
+    narrowing.leave(cx);
     push_if(body, cond_expr, then_body, else_body);
 }
 
@@ -1482,6 +1558,25 @@ pub(super) fn match_tail(
 /// what follows the discriminant in a tail `match` and fills a value-position
 /// `match`'s arrow.
 pub(super) fn match_dispatch(
+    body: &mut Body,
+    path: &PatPath,
+    disc_ty: &Option<TyId>,
+    arms: &[MatchArm],
+    cx: &mut LowerCtx,
+    async_tail: bool,
+) {
+    // #4520: the arms of a literal `switch` narrow its scrutinee to their literal; an if-chain's do
+    // not (its guards and nested patterns are tests, not literal cases).
+    let narrowing = (is_literal_match(disc_ty, cx.commons().tys())
+        && !bynk_model::match_needs_if_chain(arms))
+    .then(|| super::lower::expect_narrowing::enter_arms(path.node(), cx));
+    match_dispatch_arms(body, path, disc_ty, arms, cx, async_tail);
+    if let Some(outer) = narrowing {
+        super::lower::expect_narrowing::leave_arms(outer, cx);
+    }
+}
+
+fn match_dispatch_arms(
     body: &mut Body,
     path: &PatPath,
     disc_ty: &Option<TyId>,
@@ -1586,6 +1681,9 @@ fn match_case(
         Pattern::Range(_) => {
             unreachable!("a Pattern::Range arm always routes through match_if_chain")
         }
+        Pattern::As { .. } => {
+            unreachable!("a Pattern::As arm always routes through match_if_chain")
+        }
         Pattern::Variant {
             variant, bindings, ..
         } => {
@@ -1646,6 +1744,9 @@ fn match_case(
                     }
                     Pattern::Range(_) => {
                         unreachable!("a range alternative routes through match_if_chain")
+                    }
+                    Pattern::As { .. } => {
+                        unreachable!("an `as` alternative binds, so it routes through match_if_chain")
                     }
                     // #472/#474: the parser only ever wraps a *whole*,
                     // already-folded `|`-chain in `Refined` (never the other

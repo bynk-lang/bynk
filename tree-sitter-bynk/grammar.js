@@ -59,6 +59,8 @@ module.exports = grammar({
     // #3932: after `capability X = K`, an `@…` is the derived capability's own
     // annotation or the first of an `agent`'s; the next token (`agent` or not) decides.
     [$.capability_decl],
+    // #3975: `@…` before a `type` or an `agent` in a context body; the next token decides.
+    [$.type_decl, $.agent_decl],
     [$.opaque_type],
     [$.refined_type],
     // #2654: `let (T { … })` is a parenthesised pattern either way; only the
@@ -71,6 +73,15 @@ module.exports = grammar({
     // content (match arms / block statements vs field inits) decides which one
     // survives at parse time.
     [$.record_construction, $.record_spread, $._primary],
+    // #4403: the same ambiguity one segment on — after `a.b`, a `{` opens a match/if
+    // body (the expression `a.b`) or a record construction/spread `a.b { … }`.
+    [$.qualified_type_ref, $._primary],
+    // An `expect` also admits an observation over a capability seam, whose subject
+    // `Cap.op` overlaps a `field_access` (the start of an ordinary predicate) and,
+    // since #4403, a qualified record head `a.b { … }`. All parses survive until
+    // the token after the op reveals whether a matcher (`called`/`never`/`before`),
+    // a record body, or an ordinary continuation (`(`, an operator, …) follows.
+    [$.qualified_type_ref, $.observation_expr, $._primary],
     // v0.20a: `(x …` is ambiguous between a lambda parameter list and a
     // parenthesised expression (and `()` the unit literal) until the
     // closing `)` is followed — or not — by `=>`.
@@ -90,11 +101,6 @@ module.exports = grammar({
     // following `<n> times` count from the end of the observation — GLR keeps
     // both parses alive until the next token decides.
     [$.observation_expr],
-    // The subject `Cap.op` overlaps a `field_access` (start of an ordinary
-    // predicate); both parses survive until the token after the op reveals
-    // whether a matcher (`called`/`never`/`before`) or an ordinary continuation
-    // (`(`, an operator, …) follows.
-    [$.observation_expr, $._primary],
     // `trace` is contextual: `trace (` opens either the `trace(Cap.op)`
     // builtin or an ordinary call to a function named `trace` (the compiler
     // picks the builtin only on the exact `trace ( Ident . Ident )` shape). GLR
@@ -166,6 +172,8 @@ module.exports = grammar({
       seq(
         "commons",
         field("name", $.qualified_name),
+        // #3984: `commons x.y for tests`, a commons only suites may `uses`.
+        optional(seq("for", field("marker", alias("tests", $.test_only_marker)))),
         choice(
           seq("{", repeat($._commons_body_item), "}"),
           // Fragment form: header followed by items to EOF (or the next
@@ -222,6 +230,9 @@ module.exports = grammar({
     _commons_body_item: ($) =>
       choice(
         $.uses_decl,
+        // #4044: a commons may `consumes` types (braced, type-only); the
+        // checker refuses every other form (`bynk.commons.consumes_not_types`).
+        $.consumes_decl,
         $.type_decl,
         $.fn_decl,
         $.messages_decl,
@@ -238,6 +249,7 @@ module.exports = grammar({
         $.event_decl,
         $.asset_decl,
         $.embed_decl,
+        $.template_decl,
         $.const_decl,
       ),
 
@@ -257,6 +269,7 @@ module.exports = grammar({
         $.event_decl,
         $.asset_decl,
         $.embed_decl,
+        $.template_decl,
         $.const_decl,
         $.removed_agent_decl,
       ),
@@ -283,6 +296,7 @@ module.exports = grammar({
         $.event_decl,
         $.asset_decl,
         $.embed_decl,
+        $.template_decl,
         $.const_decl,
       ),
 
@@ -295,6 +309,8 @@ module.exports = grammar({
         $.fixture_decl,
         $.type_decl,
         $.const_decl,
+        // #3959: a commons suite's suite-local instance, `capability Archive = Kv`.
+        $.capability_decl,
         $.fn_decl,
         $.case,
         $.property_decl,
@@ -302,7 +318,20 @@ module.exports = grammar({
 
     // -- Headers / clauses --
 
-    uses_decl: ($) => seq("uses", field("target", $.qualified_name)),
+    uses_decl: ($) =>
+      seq(
+        "uses",
+        field("target", $.qualified_name),
+        optional(
+          choice(
+            // #4045: `uses lib.y as Y` — the commons' names are read as `Y.Status`.
+            seq("as", field("alias", $.identifier)),
+            // #4045: `uses lib.y { Status as YStatus, describe }` — selected
+            // names, any of them renamed with `as`.
+            seq("{", optional(sep1($.consumes_item, ",")), optional(","), "}"),
+          ),
+        ),
+      ),
     consumes_decl: ($) =>
       seq(
         "consumes",
@@ -394,8 +423,8 @@ module.exports = grammar({
 
     // -- Type declarations --
 
-    // #2618: `private` before a `fn`, `type`, `messages`, `asset`, `embed` or
-    // `const` declaration makes it unit-private. The word is contextual: with
+    // #2618: `private` before a `fn`, `type`, `messages`, `asset`, `embed`,
+    // `template` or `const` declaration makes it unit-private. The word is contextual: with
     // `word` set to `identifier`, it lexes as a keyword only where a
     // declaration may start, so `@cache(scope: private)` and a binding named
     // `private` keep parsing as identifiers. Placement (a commons or context, never an
@@ -404,6 +433,8 @@ module.exports = grammar({
 
     type_decl: ($) =>
       seq(
+        // #3975: `@discriminator("…")` before a sum's `type`.
+        repeat(field("annotation", $.store_annotation)),
         optional(field("visibility", $.visibility_modifier)),
         "type",
         field("name", $.identifier),
@@ -464,6 +495,8 @@ module.exports = grammar({
         optional(seq("where", field("refinement", $.refinement))),
         // #2686: `@example(…)` after the refinement.
         repeat(field("annotation", $.store_annotation)),
+        // #3793: `name: T replaces old`, the field's previous name. `replaces` is contextual.
+        optional(seq("replaces", field("replaces", $.identifier))),
         // v0.11: an optional initial-value expression. Meaningful on agent
         // `store` fields; the checker restricts where it applies.
         optional(seq("=", field("init", $._expression))),
@@ -511,6 +544,23 @@ module.exports = grammar({
         optional(field("visibility", $.visibility_modifier)),
         "embed",
         field("name", $.identifier),
+        "=",
+        field("path", $.string_literal),
+      ),
+
+    // Typed HTML (#3927, slice 1): `template name: Fields = "path"` or
+    // `template name = "path"` — an HTML file from `embeds/` whose `\(name)`
+    // placeholders are checked against the fields record. `template` is
+    // contextual: with `word` set to `identifier` it lexes as a keyword only
+    // where a declaration may start, so a binding named `template` keeps
+    // parsing as an identifier. Placement and the file's markup are checker
+    // concerns.
+    template_decl: ($) =>
+      seq(
+        optional(field("visibility", $.visibility_modifier)),
+        "template",
+        field("name", $.identifier),
+        optional(seq(":", field("fields", $._type_ref))),
         "=",
         field("path", $.string_literal),
       ),
@@ -568,6 +618,8 @@ module.exports = grammar({
     sum_variant: ($) =>
       seq(
         "|",
+        // #3975: `| @name("charge.succeeded") ChargeSucceeded`.
+        repeat(field("annotation", alias($._variant_annotation, $.store_annotation))),
         field("name", $.constant_name),
         optional(
           seq(
@@ -580,6 +632,8 @@ module.exports = grammar({
       ),
     variant_payload_field: ($) =>
       seq(
+        // #3975: `@name("pull_request") pr: PullRequest`.
+        repeat(field("annotation", $.store_annotation)),
         field("name", $.identifier),
         ":",
         field("type", $._type_ref),
@@ -589,7 +643,16 @@ module.exports = grammar({
       seq(
         "enum",
         "{",
-        optional(sep1(field("variant", $.constant_name), ",")),
+        // #3975: a tag may carry its `@name("…")`.
+        optional(
+          sep1(
+            seq(
+              repeat(field("annotation", alias($._variant_annotation, $.store_annotation))),
+              field("variant", $.constant_name),
+            ),
+            ",",
+          ),
+        ),
         optional(","),
         "}",
       ),
@@ -658,18 +721,40 @@ module.exports = grammar({
         $.validation_error_type,
         $.generic_type_ref,
         $.applied_type_ref,
+        $.qualified_type_ref,
         $.identifier,
+      ),
+
+    // #4045: a type named through a `uses` clause, `Y.Status` by an alias or
+    // `lib.y.Status` by the commons' full name.
+    qualified_type_ref: ($) =>
+      seq(
+        field("qualifier", $.identifier),
+        repeat1(seq(".", field("name", $.identifier))),
       ),
 
     // v0.157 (ADR 0183): `Name[Arg, …]` — an application of a user-declared
     // generic type. Distinct from `generic_type_ref` (the fixed built-in
     // generics); the head is a user identifier.
+    //
+    // #4403: the head may be a name read through a `uses` clause — `Y.Box[Int]`
+    // by an alias, `lib.y.Box[Int]` by the commons' full name — as it is a plain
+    // type name in `qualified_type_ref`.
     applied_type_ref: ($) =>
-      seq(
-        field("name", $.identifier),
-        "[",
-        sep1(field("arg", $._type_ref), ","),
-        "]",
+      choice(
+        seq(
+          field("name", $.identifier),
+          "[",
+          sep1(field("arg", $._type_ref), ","),
+          "]",
+        ),
+        seq(
+          field("qualifier", $.identifier),
+          repeat1(seq(".", field("name", $.identifier))),
+          "[",
+          sep1(field("arg", $._type_ref), ","),
+          "]",
+        ),
       ),
 
     // v0.20a: a function type — `A -> B`, `(A, B) -> C`, `() -> B`,
@@ -712,8 +797,6 @@ module.exports = grammar({
             choice(
               alias("Option", $.builtin_type),
               alias("Effect", $.builtin_type),
-              // v0.9: HTTP result type.
-              alias("HttpResult", $.builtin_type),
               // v0.20b: the built-in list collection.
               alias("List", $.builtin_type),
               // K6a (#2596): the built-in set collection.
@@ -729,6 +812,15 @@ module.exports = grammar({
           ),
           "[",
           field("arg", $._type_ref),
+          "]",
+        ),
+        // v0.9: the HTTP result type, `HttpResult[T]`. #4394: with an optional second argument naming
+        // what a `Streaming` body carries, `HttpResult[T, E]`.
+        seq(
+          field("name", alias("HttpResult", $.builtin_type)),
+          "[",
+          field("arg", $._type_ref),
+          optional(seq(",", field("arg", $._type_ref))),
           "]",
         ),
         // Binary built-ins — `Name[K, V]`.
@@ -912,9 +1004,15 @@ module.exports = grammar({
         // #2858: the optional `json { }` policy, likewise a header-position
         // `from http` concern restricted by the checker.
         optional(field("json", $.json_policy)),
+        // #3916: the optional `errors { }` policy, likewise a header-position
+        // `from http` concern restricted by the checker.
+        optional(field("errors", $.errors_policy)),
         // #3877: the optional `delivery { }` policy, a header-position
         // `from queue` concern restricted by the checker.
         optional(field("delivery", $.delivery_policy)),
+        // #3885: the optional `fallback { }` policy, a header-position
+        // `from email` concern restricted by the checker.
+        optional(field("fallback", $.fallback_policy)),
         // v0.140 (ADR 0163): a handler may carry one or more `@name(args)`
         // annotations (`@cache(maxAge: 5.minutes)`, `@limit(maxBody: …)`) —
         // the same shape `store_annotation` already gives store fields.
@@ -969,6 +1067,18 @@ module.exports = grammar({
       ),
     json_field: ($) =>
       seq(field("name", $.identifier), ":", field("value", $._expression)),
+    // #3916: `errors { <name>: <value>, … }`. `errors` is a contextual keyword (like
+    // `json`); the one field name, `format`, is an ordinary identifier matched by
+    // the checker.
+    errors_policy: ($) =>
+      seq(
+        "errors",
+        "{",
+        repeat(seq($.errors_field, optional(","))),
+        "}",
+      ),
+    errors_field: ($) =>
+      seq(field("name", $.identifier), ":", field("value", $._expression)),
     // #3877: `delivery { <name>: <value>, … }`. `delivery` is a contextual
     // keyword (like `json`); keys are ordinary identifiers matched against the
     // closed set by the checker.
@@ -980,6 +1090,17 @@ module.exports = grammar({
         "}",
       ),
     delivery_field: ($) =>
+      seq(field("name", $.identifier), ":", field("value", $._expression)),
+    // #3885: `fallback { forward: <address> }`. `fallback` is a contextual keyword (like
+    // `delivery`); the key is an ordinary identifier matched against the closed set by the checker.
+    fallback_policy: ($) =>
+      seq(
+        "fallback",
+        "{",
+        repeat(seq($.fallback_field, optional(","))),
+        "}",
+      ),
+    fallback_field: ($) =>
       seq(field("name", $.identifier), ":", field("value", $._expression)),
     // v0.44: `from <protocol>` on the service header.
     // v0.103: `from websocket(in: I, out: O)` binds the inbound/outbound frame
@@ -1001,7 +1122,13 @@ module.exports = grammar({
           seq("queue", "(", field("name", $.string_literal), ")"),
           // #3328: `from email("support@shop.example")` — inbound email.
           // `email` is contextual, like `websocket`.
-          seq("email", "(", field("address", $.string_literal), ")"),
+          // #3889: a string literal, or the name of a constant that is one.
+          seq(
+            "email",
+            "(",
+            field("address", choice($.string_literal, $.identifier)),
+            ")",
+          ),
           seq(
             "websocket",
             "(",
@@ -1164,6 +1291,8 @@ module.exports = grammar({
         ":",
         field("kind", $.store_kind),
         repeat(field("annotation", $.store_annotation)),
+        // #3793: `store name: Kind[T] replaces old`.
+        optional(seq("replaces", field("replaces", $.identifier))),
         optional(seq("=", field("init", $._expression))),
       ),
     store_kind: ($) =>
@@ -1177,6 +1306,17 @@ module.exports = grammar({
     // matches the closed registry). An argument is an optional `label:` then a
     // value expression — `by: orderId`, `5.minutes`.
     store_annotation: ($) =>
+      seq(
+        "@",
+        field("name", $.identifier),
+        optional(
+          seq("(", optional(sep1($.annotation_arg, ",")), optional(","), ")"),
+        ),
+      ),
+    // #3975: the annotation before a variant or an enum tag. A rule of its own, so the parser
+    // state after it is not shared with the places an identifier follows an annotation (a field
+    // name), and a capitalised variant name is read as one. Shown as a `store_annotation`.
+    _variant_annotation: ($) =>
       seq(
         "@",
         field("name", $.identifier),
@@ -1280,7 +1420,8 @@ module.exports = grammar({
         optional(field("given", $.given_clause)),
         field("body", $.block),
       ),
-    http_method: () => choice("GET", "POST", "PUT", "PATCH", "DELETE"),
+    // #3752 (D7): `ANY` declares a pass-through route.
+    http_method: () => choice("GET", "POST", "PUT", "PATCH", "DELETE", "ANY"),
     // v0.44: `on schedule("<expr>") (at: Int?) -> Effect[Result[(), E]] { … }`.
     cron_handler: ($) =>
       seq(
@@ -1349,8 +1490,24 @@ module.exports = grammar({
       ),
     given_clause: ($) =>
       // v0.15: a capability may be a bare local name or a dotted cross-context
-      // reference (`B.Cap` / `platform.time.Clock`).
-      seq("given", sep1(field("capability", $.qualified_name), ",")),
+      // reference (`B.Cap` / `platform.time.Clock`). #3959: or a commons
+      // function's capability parameter, `Store: Kv`.
+      seq(
+        "given",
+        sep1(field("capability", choice($.qualified_name, $.capability_parameter)), ","),
+      ),
+
+    // #3959: a capability parameter, `Name: Kind` — a name for the instance a
+    // caller binds, bounded by an instantiable kind.
+    capability_parameter: ($) =>
+      seq(field("name", $.identifier), ":", field("bound", $.identifier)),
+
+    // #3959: a call's capability bindings, after its ordinary arguments:
+    // `given Store = Sessions, To = Archive`. No trailing comma follows them.
+    capability_bindings: ($) => seq("given", sep1($.capability_binding, ",")),
+
+    capability_binding: ($) =>
+      seq(field("parameter", $.identifier), "=", field("value", $.qualified_name)),
 
     // v0.45: an actor declaration — a boundary contract. Normal form
     // `actor Name { auth = Scheme (, identity = Type)? }`. The refinement form
@@ -1393,9 +1550,10 @@ module.exports = grammar({
       ),
     // The closed, compiler-known scheme set. `None`/`Internal` are zero-crypto;
     // `Bearer` (JWT/HS256), `Signature` (HMAC over the body), and `Oidc`
-    // (JWKS/RS256+ES256) are compiler-generated verifiers.
+    // (JWKS/RS256+ES256) are compiler-generated verifiers. #3939: `ApiKey` verifies an opaque
+    // key against the digests its generated agents store.
     scheme: () =>
-      choice("None", "Internal", "Bearer", "Signature", "Oidc", "Foreign", "SignedCookie"),
+      choice("None", "Internal", "Bearer", "Signature", "Oidc", "Foreign", "SignedCookie", "ApiKey"),
     // v0.51: the keyed-args scheme config — `(key = value, …)`. Values are
     // string or integer literals; the checker validates which keys each scheme
     // admits (Bearer: secret; Signature: secret/header/timestamp/tolerance).
@@ -1420,6 +1578,8 @@ module.exports = grammar({
             // (`sameSite = Lax`).
             $.scheme_duration,
             $.identifier,
+            // #3938: a flag (`sessions = true`).
+            $.boolean_literal,
           ),
         ),
       ),
@@ -1459,6 +1619,8 @@ module.exports = grammar({
         // the operation.
         repeat(seq(field("path", $.identifier), ".")),
         field("op", $.identifier),
+        // #3945: a generic operation's type arguments, `stub Cap.op[T](…)`.
+        optional(seq("[", sep1(field("type_arg", $._type_ref), ","), "]")),
         "(",
         optional(
           seq(
@@ -1600,7 +1762,14 @@ module.exports = grammar({
       choice(
         seq(
           "let",
-          field("pattern", choice($._let_pattern, alias($._let_or_pattern, $.or_pattern))),
+          field(
+            "pattern",
+            choice(
+              $._let_pattern,
+              alias($._let_or_pattern, $.or_pattern),
+              alias($._let_as_pattern, $.as_pattern),
+            ),
+          ),
           field("bind", choice("=", "<-")),
           field("value", $._expression),
           optional(field("principal", $.call_site_actor)),
@@ -1623,6 +1792,9 @@ module.exports = grammar({
         ),
       ),
     _let_paren_record_pattern: ($) => seq("(", $.record_pattern, ")"),
+    // #3971: `let Some(x) as y = …` — `as` after a pattern that may open a `let … else`.
+    _let_as_pattern: ($) =>
+      prec.left(2, seq(field("pattern", $._let_pattern), "as", field("name", $.identifier))),
     // #2010: the patterns that may open a `let … else`, mirroring the Rust
     // parser's `let_pattern_ahead`: a literal, a parenthesised pattern, or a
     // variant with a payload or a qualifier. A bare name stays a binding (and
@@ -1766,8 +1938,15 @@ module.exports = grammar({
       seq(
         field("call", $._expression),
         optional(field("principal", $.call_site_actor)),
-        "faults",
+        choice("faults", seq("violates", field("name", $.violates_name))),
       ),
+
+    // #4035: `expect <call> violates <name>` holds when the named invariant,
+    // transition or `@unique` constraint refused the call's commit. `violates`
+    // is contextual, as `faults` is. The name is a dotted path: `name`,
+    // `Agent.name` or `field.index`.
+    violates_name: ($) =>
+      prec.right(seq($.identifier, repeat(seq(".", $.identifier)))),
 
     // #2842: a snapshot claim — `expect <value> matches snapshot "<name>"`
     // compares the value's canonical JSON with a stored snapshot. `matches` and
@@ -1790,6 +1969,8 @@ module.exports = grammar({
         field("cap", $.identifier),
         ".",
         field("op", $.identifier),
+        // #3945: `Cap.op[T] called …` observes one type argument of a generic operation.
+        optional(seq("[", sep1(field("type_arg", $._type_ref), ","), "]")),
         choice(
           seq(
             "called",
@@ -1889,7 +2070,17 @@ module.exports = grammar({
         $.record_pattern,
         $.list_pattern,
         $.or_pattern,
+        $.as_pattern,
         $.paren_pattern,
+      ),
+    // #3971: `pattern as name` binds the whole value the pattern matched. It
+    // binds tighter than `|` (`A | B as x` is `A | (B as x)`; `(A | B) as x`
+    // binds either alternative), so its precedence is above `or_pattern`'s.
+    // Never reachable from `refined_pattern`, whose inner form is `_` alone.
+    as_pattern: ($) =>
+      prec.left(
+        2,
+        seq(field("pattern", $._pattern), "as", field("name", $.identifier)),
       ),
     // #2641 (patterns track, slice 1): `Order { status: Paid, total, .. }`. Always
     // open, with the trailing `..` mandatory so that adding a field to the record
@@ -1934,6 +2125,14 @@ module.exports = grammar({
         $.variant_pattern,
         $.list_pattern,
         $.paren_pattern,
+        alias($._is_as_pattern, $.as_pattern),
+      ),
+    // #3971: after `is`, `as` follows a base pattern; a record pattern needs
+    // its parentheses, as everywhere in that position.
+    _is_as_pattern: ($) =>
+      prec.left(
+        2,
+        seq(field("pattern", $._is_base_pattern), "as", field("name", $.identifier)),
       ),
     _is_pattern: ($) =>
       choice($._is_base_pattern, alias($._is_or_pattern, $.or_pattern)),
@@ -1978,10 +2177,14 @@ module.exports = grammar({
       );
     },
     // v0.130 §2.3.4: a literal pattern — an integer (optionally negated), a
-    // string, or a boolean. A closed set (ADR 0001); no `Float`, no `()`.
+    // string, or a boolean (ADR 0001), and a `Decimal` or `Float` literal (#3973); no `()`.
     literal_pattern: ($) =>
       choice(
         seq(optional("-"), $.number_literal),
+        // #3973: a `Decimal` literal matches by value; a `Float` literal parses so the checker
+        // can say why it is refused (`bynk.types.float_literal_pattern`).
+        seq(optional("-"), $.decimal_literal),
+        seq(optional("-"), $.float_literal),
         $.string_literal,
         $.boolean_literal,
       ),
@@ -2067,6 +2270,7 @@ module.exports = grammar({
         $.float_literal,
         $.decimal_literal,
         $.string_literal,
+        $.html_string,
         $.boolean_literal,
         $.unit_literal,
         $.self_expr,
@@ -2110,6 +2314,14 @@ module.exports = grammar({
           optional(seq(":", field("type", $._type_ref))),
         ),
         field("pattern", alias($._lambda_record_pattern, $.record_pattern)),
+        // #3971: `(Item { sku, .. } as item) => …`
+        field("pattern", alias($._lambda_as_pattern, $.as_pattern)),
+      ),
+    _lambda_as_pattern: ($) =>
+      seq(
+        field("pattern", alias($._lambda_record_pattern, $.record_pattern)),
+        "as",
+        field("name", $.identifier),
       ),
     // The irrefutable subset a lambda parameter admits: each field is a bare
     // name, `name: binding`, `name: _`, or a nested such pattern. (A bare
@@ -2176,8 +2388,7 @@ module.exports = grammar({
           seq(
             field("name", choice($.identifier, $._contextual_identifier)),
             "(",
-            optional(sep1(field("arg", $._expression), ",")),
-            optional(","),
+            optional($._call_arguments),
             ")",
           ),
         ),
@@ -2190,10 +2401,20 @@ module.exports = grammar({
           sep1(field("type_arg", $._type_ref), ","),
           "]",
           "(",
-          optional(sep1(field("arg", $._expression), ",")),
-          optional(","),
+          optional($._call_arguments),
           ")",
         ),
+      ),
+
+    // A call's arguments, then (#3959) its capability bindings:
+    // `f(x, y)`, `f(x, given S = A)`, `f(given S = A)`.
+    _call_arguments: ($) =>
+      choice(
+        seq(
+          sep1(field("arg", $._expression), ","),
+          optional(choice(",", seq(",", field("bindings", $.capability_bindings)))),
+        ),
+        field("bindings", $.capability_bindings),
       ),
 
     // v0.20b: a list literal — `[a, b, c]`, optional trailing comma. A
@@ -2206,9 +2427,11 @@ module.exports = grammar({
         "]",
       ),
 
+    // #4403: the type may be read through a `uses` clause — `Y.Point { … }` by an
+    // alias, `lib.y.Point { … }` by the commons' full name.
     record_construction: ($) =>
       seq(
-        field("type", $.identifier),
+        field("type", choice($.identifier, $.qualified_type_ref)),
         "{",
         optional(sep1($.field_init, ",")),
         optional(","),
@@ -2223,7 +2446,7 @@ module.exports = grammar({
     record_spread: ($) =>
       choice(
         seq(
-          field("type", $.identifier),
+          field("type", choice($.identifier, $.qualified_type_ref)),
           "{",
           "...",
           field("base", $._expression),
@@ -2322,6 +2545,25 @@ module.exports = grammar({
         // #2619: a raw string (`r"…"`, `r#"…"#`, `r"""…"""`): no escapes, no
         // interpolation.
         $.raw_string,
+      ),
+    // #3927 (typed HTML, slice 3): an `html"…"` or `html"""…"""` fragment. The prefix is part of
+    // the opening token, so `html "x"` (an identifier and a string) is unchanged, and
+    // `"""html` stays a language tag. The body is a string's: escapes and `\(expr)` holes.
+    html_string: ($) =>
+      choice(
+        seq(
+          token('html"'),
+          repeat(
+            choice(
+              // Named, so that an editor can inject HTML into the markup between the holes.
+              alias(token.immediate(prec(1, /[^"\\\n]+/)), $.html_text),
+              $.escape_sequence,
+              $.string_interpolation,
+            ),
+          ),
+          '"',
+        ),
+        seq(token('html"""'), $._multiline_opener_rest, optional($.string_body), '"""'),
       ),
     // #2958: the rest of a multi-line string's opening line: a newline, or a
     // language tag, optional spaces or tabs, and a newline. No space may come

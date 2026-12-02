@@ -1,0 +1,20 @@
+context ev.emitter
+
+consumes bynk { Events }
+
+exports transparent { Pinged }
+
+event Pinged = {
+  n: Int,
+}
+
+fn emitOne(i: Int) -> Effect[()] given Events {
+  Events.emit[Pinged](Pinged { n: i })
+}
+
+service api from http {
+  on POST("/ping/:n") (n: String) -> Effect[HttpResult[String]] by Visitor given Events {
+    let _ <- emitOne(1)
+    Created("sent")
+  }
+}

@@ -75,12 +75,23 @@ pub fn value_receiver_rewrite(
     Some((rewritten, dot.saturating_sub(1)))
 }
 
-/// The kernel-method signature for `method` on receiver type `ty`, if any.
+/// The kernel-method signature for `method` on receiver type `ty`, if any: the
+/// first form when the method has several arities.
 pub fn kernel_method_signature(
     ty: bynk_check::checker::TyId,
     tys: &bynk_check::checker::Types,
     method: &str,
 ) -> Option<String> {
+    kernel_method_signatures(ty, tys, method).into_iter().next()
+}
+
+/// #4262: every form of the kernel method `method` on receiver type `ty`, one
+/// signature per arity; empty when there is no such method.
+pub fn kernel_method_signatures(
+    ty: bynk_check::checker::TyId,
+    tys: &bynk_check::checker::Types,
+    method: &str,
+) -> Vec<String> {
     // #3955: `compare` applies to every orderable receiver. A named type is
     // taken as orderable here (its `derives` is not known to this lookup; a
     // receiver that is not `Ord` is reported by the checker at the call).
@@ -89,11 +100,40 @@ pub fn kernel_method_signature(
     } else {
         &[]
     };
+    // #4560: `wireName` applies to every enum; a named sum is taken as one here, as for `ord`
+    // (a receiver that is not an enum is reported by the checker at the call).
+    let enum_table = if bynk_check::kernel_methods::is_enum_receiver(ty, tys, &|_| true) {
+        bynk_check::kernel_methods::ENUM_RECEIVER_TABLE
+    } else {
+        &[]
+    };
     bynk_check::kernel_methods::methods_for(ty, tys)
         .iter()
         .chain(ord)
+        .chain(enum_table)
         .find(|m| m.name == method)
-        .map(|m| m.signature.to_string())
+        .map(|m| m.signatures.iter().map(|s| s.to_string()).collect())
+        .unwrap_or_default()
+}
+
+/// #4262: which of a method's forms signature help marks active while the
+/// parameter at index `active_param` is being typed: the narrowest form that
+/// has that parameter, else (the call has more arguments than any form takes)
+/// the widest form, as the closest fit. Ties go to the earlier form.
+pub fn active_signature(labels: &[String], active_param: usize) -> usize {
+    let widths: Vec<usize> = labels.iter().map(|l| param_ranges(l).len()).collect();
+    let fitting = widths
+        .iter()
+        .enumerate()
+        .filter(|(_, w)| **w > active_param)
+        .min_by_key(|(_, w)| **w);
+    let widest = || {
+        widths
+            .iter()
+            .enumerate()
+            .max_by_key(|(i, w)| (**w, std::cmp::Reverse(*i)))
+    };
+    fitting.or_else(widest).map_or(0, |(i, _)| i)
 }
 
 /// Scan back for the `(` that is open at the cursor. A depth-0 `[` or `{` means
@@ -368,7 +408,11 @@ fn resolve_qualified_from(
                             base_name(*base),
                             bynk_syntax::ast::of_is_total(*base, refinement.as_ref(), false),
                         ),
-                        TypeBody::Opaque { base, .. } => (base_name(*base), false),
+                        // #4111: a `Secret`'s `of` cannot fail; every other opaque type's can.
+                        TypeBody::Opaque { base, .. } => (
+                            base_name(*base),
+                            bynk_check::context_checks::is_secret_decl(t),
+                        ),
                         _ => return,
                     };
                     out = Some(if member == "of" && total {
@@ -394,9 +438,22 @@ fn resolve_qualified_from(
                         .map(|(_, sig)| sig);
                     return;
                 }
+                // #3939: `Client.mint(identity, label)` on an `ApiKey` actor.
+                CommonsItem::Actor(a)
+                    if a.name.name == recv && crate::api_key_completion::is_api_key_actor(a) =>
+                {
+                    out = crate::api_key_completion::members(a)
+                        .into_iter()
+                        .find(|(label, _)| *label == member)
+                        .map(|(_, sig)| sig);
+                    return;
+                }
                 // `Cap.op` — a capability operation.
                 CommonsItem::Capability(c) if c.name.name == recv => {
-                    if let Some(op) = c.ops.iter().find(|o| o.name.name == member) {
+                    // #3752 (D20): `Upstream.exchange` is offered only in a suite.
+                    if let Some(op) = c.ops.iter().find(|o| {
+                        o.name.name == member && !crate::upstream_seam::hidden(c, member, doc_text)
+                    }) {
                         let params: Vec<String> = op
                             .params
                             .iter()
@@ -425,6 +482,13 @@ fn resolve_qualified_from(
             }
         }
     });
+    // #4502, #4099: `AnalyticsSql.select[T]` and `Ai.generateValue[T]` are compiler-lowered, so declared nowhere.
+    if out.is_none()
+        && matches!(recv, "AnalyticsSql" | "Ai")
+        && crate::analytics_tooling::consumes_cloudflare(doc_text, recv)
+    {
+        out = typed_read(recv, member).map(str::to_string);
+    }
     match (out, derived_base) {
         // #2865: a derived `D1`'s typed reads are lowered by the compiler, so
         // `D1` declares no operation for them.
@@ -463,12 +527,37 @@ pub(crate) fn typed_read(base: &str, member: &str) -> Option<&'static str> {
         ("MySql", "firstAs") => Some(
             "firstAs[T](tail: String, params: List[MySqlValue]) -> Effect[Result[Option[T], MySqlReadError]]",
         ),
+        // #4502: `Analytics.writeValue[T]` writes a record's mapped columns; `AnalyticsSql.select[T]`
+        // reads them back (the SQL tail may continue the select list).
+        // #4099: `Ai.generateValue[T]` asks the model for JSON that matches `T`'s schema.
+        ("Ai", "generateValue") => Some(
+            "generateValue[T](model: String, request: GenerateRequest) -> Effect[Result[T, AiError]]",
+        ),
+        ("Analytics", "writeValue") => Some("writeValue[T](value: T) -> Effect[()]"),
+        // #4101: a derived `Vectorize`'s typed reads, each match's metadata read as `M` on its own.
+        ("Vectorize", "queryValue") => Some(
+            "queryValue[M](vector: List[Float], options: QueryOptions) -> Effect[Result[List[VectorMatchOf[M]], VectorError]]",
+        ),
+        ("Vectorize", "getByIdsValue") => Some(
+            "getByIdsValue[M](ids: List[String]) -> Effect[Result[List[VectorReadOf[M]], VectorError]]",
+        ),
+        ("AnalyticsSql", "select") => Some(
+            "select[T](dataset: Analytics instance, tail: String, params: List[SqlValue]) -> Effect[Result[List[T], AnalyticsReadError]]",
+        ),
         _ => None,
     }
 }
 
 /// The bases whose derived instances have the compiler-lowered typed reads.
-pub(crate) const TYPED_READ_BASES: [&str; 3] = ["D1", "Postgres", "MySql"];
+pub(crate) const TYPED_READ_BASES: [&str; 7] = [
+    "D1",
+    "Postgres",
+    "MySql",
+    "Analytics",
+    "AnalyticsSql",
+    "Ai",
+    "Vectorize",
+];
 
 /// Whether `label` is the typed-read signature of the member `callee` names, so a
 /// user's own `select` operation is never taken for one.
@@ -569,6 +658,21 @@ mod tests {
         assert_eq!(param_ranges(&label).len(), 1);
     }
 
+    /// #3959 (capability-parameters track §13, slice 4): a commons function's
+    /// label shows each capability parameter with its bound, beside the shared
+    /// capabilities, so a caller sees what each binding takes. The bindings are
+    /// not ordinary parameters, so the parameter ranges count the arguments only.
+    #[test]
+    fn free_fn_label_shows_capability_parameters() {
+        let doc = "commons lib.cache\n\nconsumes bynk { Logger }\nconsumes bynk.cloudflare { Kv }\n\nfn remember(key: String) -> Effect[()] given Store: Kv, Logger {\n  Store.put(key, \"v\")\n}\n";
+        let label = resolve_label("remember", doc, None).expect("remember resolves");
+        assert_eq!(
+            label,
+            "remember(key: String) -> Effect[()] given Store: Kv, Logger"
+        );
+        assert_eq!(param_ranges(&label).len(), 1);
+    }
+
     /// Constrained generics slice 1: the label shows `Ord` bounds. The hidden
     /// comparator-witness parameters the emitter adds are not in the AST, so
     /// they are never offered as a parameter or in the label.
@@ -655,6 +759,24 @@ mod tests {
         let _ = call_context(t, t.len());
     }
 
+    /// #3752 (D20): `Upstream.exchange` has signature help only in a suite file.
+    #[test]
+    fn upstream_exchange_has_signature_help_only_in_a_suite() {
+        assert_eq!(
+            resolve_label(
+                "Pages.exchange",
+                "context a\n\nconsumes bynk { Upstream }\n\ncapability Pages = Upstream @origin(\"https://upstream.example\")\n",
+                None
+            ),
+            None
+        );
+        assert_eq!(
+            resolve_label("Pages.exchange", concat!("context a\n\nconsumes bynk { Upstream }\n\ncapability Pages = Upstream @origin(\"https://upstream.example\")\n", "\nsuite a {\n}\n"), None).as_deref(),
+            Some("exchange(sent: UpstreamRequest) -> Effect[Result[Forwarded, UpstreamError]]")
+        );
+        assert!(resolve_label("Pages.forward", "context a\n\nconsumes bynk { Upstream }\n\ncapability Pages = Upstream @origin(\"https://upstream.example\")\n", None).is_some());
+    }
+
     /// S4a (#1966): a derived capability's operation has its base's signature.
     #[test]
     fn a_derived_capability_op_has_its_bases_signature() {
@@ -684,6 +806,67 @@ mod tests {
                 .is_some_and(|l| l.starts_with("peek(<participant>"))
         );
         assert!(resolve_label("Orders.all", DOC, None).is_some());
+    }
+
+    /// #4502: the typed Analytics operations have signature help for their type argument.
+    #[test]
+    fn the_typed_analytics_operations_have_signatures() {
+        const DOC: &str = "context a\n\nconsumes bynk.cloudflare { Analytics, AnalyticsSql }\n\ncapability Signups = Analytics\n";
+        assert_eq!(
+            resolve_label("Signups.writeValue", DOC, None).as_deref(),
+            Some("writeValue[T](value: T) -> Effect[()]")
+        );
+        let select = resolve_label("AnalyticsSql.select", DOC, None).expect("a signature");
+        assert!(
+            select.starts_with("select[T](dataset: Analytics instance, tail: String"),
+            "{select}"
+        );
+        assert!(select.contains("AnalyticsReadError"), "{select}");
+    }
+
+    /// #4100: `Ai.generateStream` is a declared operation, so signature help reads it as any other.
+    #[test]
+    fn ai_generate_stream_has_a_signature() {
+        const DOC: &str = "context a\n\nconsumes bynk.cloudflare { Ai }\n";
+        assert_eq!(
+            resolve_label("Ai.generateStream", DOC, None).as_deref(),
+            Some(
+                "generateStream(model: String, request: GenerateRequest) -> Effect[Result[Stream[String], AiError]]"
+            )
+        );
+    }
+
+    /// #4099: `Ai.generateValue[T]` has a signature for its type argument and its two parameters.
+    #[test]
+    fn ai_generate_value_has_a_signature() {
+        const DOC: &str = "context a\n\nconsumes bynk.cloudflare { Ai }\n";
+        assert_eq!(
+            resolve_label("Ai.generateValue", DOC, None).as_deref(),
+            Some(
+                "generateValue[T](model: String, request: GenerateRequest) -> Effect[Result[T, AiError]]"
+            )
+        );
+        // The declared operations keep theirs.
+        assert!(resolve_label("Ai.generate", DOC, None).is_some());
+        // A project's own `Ai` is not the first-party one, so it has no such operation.
+        let own = "context a\n\ncapability Ai {\n  fn ask(q: String) -> Effect[String]\n}\n";
+        assert!(resolve_label("Ai.generateValue", own, None).is_none());
+    }
+
+    /// #4101: a derived `Vectorize` has the typed reads, which are lowered over `query` and `getByIds`.
+    #[test]
+    fn a_derived_vectorize_has_the_typed_reads() {
+        const DOC: &str = "context a\n\nconsumes bynk.cloudflare { Vectorize }\n\ncapability Docs = Vectorize @dimensions(32) @metric(\"cosine\")\n";
+        let q = resolve_label("Docs.queryValue", DOC, None).expect("queryValue");
+        assert!(
+            q.starts_with("queryValue[M](vector: List[Float], options: QueryOptions)"),
+            "{q}"
+        );
+        assert!(q.contains("VectorMatchOf[M]"), "{q}");
+        let g = resolve_label("Docs.getByIdsValue", DOC, None).expect("getByIdsValue");
+        assert!(g.contains("VectorReadOf[M]"), "{g}");
+        // The text operations keep theirs.
+        assert!(resolve_label("Docs.query", DOC, None).is_some());
     }
 
     /// Hyperdrive H3 (#3320): a derived `Postgres` has them too, over `PgValue`
@@ -825,6 +1008,46 @@ mod tests {
         let (rw, off) = value_receiver_rewrite(text, "xs.fold", open, text.len()).unwrap();
         assert_eq!(rw, "  let r = xs", "the `.fold(0, ` is dropped");
         assert_eq!(&text[off..=off], "s", "offset lands inside `xs`");
+    }
+
+    #[test]
+    fn an_overloaded_kernel_method_has_one_signature_per_arity() {
+        use bynk_check::checker::{Ty, Types};
+        use bynk_syntax::ast::BaseType;
+        let tys = &Types::new();
+        let list = tys.intern(Ty::List(tys.intern(Ty::Base(BaseType::Int))));
+        for (method, arities) in [("min", [1, 0]), ("max", [1, 0]), ("count", [0, 1])] {
+            let forms = kernel_method_signatures(list, tys, method);
+            let widths: Vec<usize> = forms.iter().map(|f| param_ranges(f).len()).collect();
+            assert_eq!(widths, arities, "{method}: {forms:?}");
+        }
+        let join = kernel_method_signatures(list, tys, "join");
+        assert_eq!(join.len(), 2, "{join:?}");
+        assert!(join.iter().all(|f| !f.contains(", or")), "{join:?}");
+    }
+
+    #[test]
+    fn the_active_form_follows_the_arguments_typed() {
+        use bynk_check::checker::{Ty, Types};
+        use bynk_syntax::ast::BaseType;
+        let tys = &Types::new();
+        let list = tys.intern(Ty::List(tys.intern(Ty::Base(BaseType::Int))));
+        // `xs.min(`: only the keyed form has a first parameter.
+        let min = kernel_method_signatures(list, tys, "min");
+        assert_eq!(active_signature(&min, 0), 0);
+        // `xs.count(`: the predicate form, not `count()`.
+        let count = kernel_method_signatures(list, tys, "count");
+        assert_eq!(active_signature(&count, 0), 1);
+        // `xs.join(a`: the narrow separator form; `xs.join(a, ` the three-argument
+        // form, whose second parameter is the one highlighted.
+        let join = kernel_method_signatures(list, tys, "join");
+        let sep = join.iter().position(|f| f.starts_with("join(sep")).unwrap();
+        let on = 1 - sep;
+        assert_eq!(active_signature(&join, 0), sep);
+        assert_eq!(active_signature(&join, 1), on);
+        // More arguments than any form takes: the widest form.
+        assert_eq!(active_signature(&join, 5), on);
+        assert_eq!(active_signature(&min, 3), 0);
     }
 
     #[test]

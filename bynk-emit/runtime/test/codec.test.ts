@@ -88,7 +88,16 @@ test("result: Ok and Err arms, and an unknown kind", () => {
   });
   assert.deepEqual(c.decode({ kind: "Maybe" }, "$"), {
     tag: "Err",
-    error: { kind: "StructuralMismatch", path: "$", expected: "Ok | Err", actual: "Maybe" },
+    error: { kind: "StructuralMismatch", path: "$", expected: "Ok | Err", actual: "unrecognised variant" },
+  });
+  // #4604: a tag that names no variant is never echoed (it can be personal data); a non-string is its typeof.
+  assert.deepEqual(c.decode({ kind: "hunter2-secret" }, "$"), {
+    tag: "Err",
+    error: { kind: "StructuralMismatch", path: "$", expected: "Ok | Err", actual: "unrecognised variant" },
+  });
+  assert.deepEqual(c.decode({ kind: 42 }, "$"), {
+    tag: "Err",
+    error: { kind: "StructuralMismatch", path: "$", expected: "Ok | Err", actual: "number" },
   });
 });
 
@@ -186,6 +195,35 @@ test("a reply that does not decode faults, naming the capability, operation, typ
   await assert.rejects(
     __bynkCapabilityReply(Promise.resolve("nope"), intCodec, { ...site, type: "Int" }, "fault"),
     { message: "bynk: Store.load returned a value that does not decode as Int: at $: expected number, got string" },
+  );
+});
+
+test("a fault over an Option payload names the value read, not the Option wrapper", async () => {
+  await assert.rejects(
+    __bynkCapabilityReply(Promise.resolve({ kind: "Some", value: "secret" }), __bynkCodecOption(intCodec), { ...site, type: "Option[Int]" }, "fault"),
+    { message: "bynk: Store.load returned a value that does not decode as Int: at $: expected number, got string" },
+  );
+});
+
+// The paths a fault over an Option payload reports, from the value read: a record's field (`$.user`)
+// and a list's index (`$[1]`), not the `$.value` the Option's own encoding adds.
+test("a fault over an Option payload reports a record field and a list index relative to the value", async () => {
+  const userCodec = {
+    encode: (v: { user: string }): JsonValue => v,
+    decode: (j: JsonValue, path: string): Result<{ user: string }, BoundaryError> => {
+      const user = (j as { user?: unknown } | null)?.user;
+      return typeof user === "string"
+        ? Ok({ user })
+        : Err({ kind: "StructuralMismatch", path: `${path}.user`, expected: "string", actual: typeof user });
+    },
+  };
+  await assert.rejects(
+    __bynkCapabilityReply(Promise.resolve({ kind: "Some", value: { user: 5 } }), __bynkCodecOption(userCodec), { ...site, type: "Option[Session]" }, "fault"),
+    { message: "bynk: Store.load returned a value that does not decode as Session: at $.user: expected string, got number" },
+  );
+  await assert.rejects(
+    __bynkCapabilityReply(Promise.resolve({ kind: "Some", value: [1, "x"] }), __bynkCodecOption(__bynkCodecList(intCodec)), { ...site, type: "Option[List[Int]]" }, "fault"),
+    { message: "bynk: Store.load returned a value that does not decode as List[Int]: at $[1]: expected number, got string" },
   );
 });
 

@@ -12,10 +12,12 @@ import { CustomerId as __CommonsCustomerId, OrderId as __CommonsOrderId } from "
 
 export type CustomerId = __CommonsCustomerId & { readonly __ctxBrand?: "commerce.orders" };
 export const CustomerId = {
+  __bynkCheck(value: string): Result<CustomerId, ValidationError> { return __CommonsCustomerId.__bynkCheck(value); },
   of(value: string): Result<CustomerId, ValidationError> { return __CommonsCustomerId.of(value); },
 };
 export type OrderId = __CommonsOrderId & { readonly __ctxBrand?: "commerce.orders" };
 export const OrderId = {
+  __bynkCheck(value: string): Result<OrderId, ValidationError> { return __CommonsOrderId.__bynkCheck(value); },
   of(value: string): Result<OrderId, ValidationError> { return __CommonsOrderId.of(value); },
 };
 
@@ -76,7 +78,7 @@ function __rehydrateOrderState(s: OrderState, stored: OrderState): void {
     (s as { -readonly [K in keyof typeof s]: (typeof s)[K] }).status = __r.value as unknown as (typeof s)["status"];
   }
   if (globalThis.Object.prototype.hasOwnProperty.call(stored, "items")) {
-    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "items", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "items", expected: "safe integer", actual: String(__v) } as __BoundaryError))((s.items as unknown as __JsonValue));
+    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "items", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "items", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))((s.items as unknown as __JsonValue));
     if (__r.tag === "Err") throw __rehydrationViolation("Order", __r.error);
     (s as { -readonly [K in keyof typeof s]: (typeof s)[K] }).items = __r.value as unknown as (typeof s)["items"];
   }
@@ -157,6 +159,18 @@ export function __serialise_OrderStatus(value: OrderStatus): __JsonValue {
 }
 
 export function __deserialise_OrderStatus(json: __JsonValue, path: string = "$"): Result<OrderStatus, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Pending":
+        return Ok({ tag: "Pending" } as OrderStatus);
+      case "Placed":
+        return Ok({ tag: "Placed" } as OrderStatus);
+      case "Cancelled":
+        return Ok({ tag: "Cancelled" } as OrderStatus);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -170,7 +184,7 @@ export function __deserialise_OrderStatus(json: __JsonValue, path: string = "$")
     case "Cancelled":
       return Ok({ tag: "Cancelled" } as OrderStatus);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 

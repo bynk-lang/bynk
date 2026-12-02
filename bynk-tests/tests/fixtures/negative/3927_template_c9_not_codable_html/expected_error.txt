@@ -1,0 +1,2 @@
+# exact
+bynk.template.json_not_codable `Html` has no JSON codec, so a JSON data block cannot take it

@@ -22,23 +22,58 @@ pub(super) struct EmailRoute {
     pub service: String,
     /// The address as declared (`support@shop.example` or `*@shop.example`).
     pub address: String,
+    /// #3888: the DMARC verdicts a `Sender` refinement admits (`DmarcPass`, …),
+    /// or `None` for a handler that admits any mail (`by Sender`).
+    pub admits: Option<Vec<&'static str>>,
+    /// #3885: the address mail the handler faulted on, or that could not be read, is forwarded to.
+    pub fallback: Option<String>,
+}
+
+/// The verdicts the service's handler admits when it names a refinement over
+/// the prelude `Sender`, or `None` when it admits all mail.
+fn admitted_verdicts(
+    table: &UnitTable,
+    service: &bynk_syntax::ast::ServiceDecl,
+) -> Option<Vec<&'static str>> {
+    let by = service
+        .handlers
+        .iter()
+        .find_map(|h| h.by_clause.as_ref())
+        .or(service.default_by.as_ref())?;
+    let decl = table.actors.get(&by.actors.first()?.name)?;
+    bynk_check::actors::sender_refinement(decl, &table.actors).map(|p| p.admitted())
 }
 
 /// The routes of every `from email` service in `table`, exact addresses before
 /// catch-alls and each group in address order, so the output is deterministic.
-pub(super) fn collect_routes(table: &UnitTable) -> Vec<EmailRoute> {
+///
+/// #3883: a service is also routed at each address a named environment claims in its place
+/// (`[deploy.email]`), so the Worker deployed to that environment accepts mail to it. The
+/// mapped address is the same service with the same admitted verdicts.
+pub(super) fn collect_routes(
+    table: &UnitTable,
+    layout: &bynk_project::worker_layout::WorkerLayout,
+) -> Vec<EmailRoute> {
     let mut routes: Vec<EmailRoute> = table
         .services
         .iter()
         .filter_map(|(name, s)| {
-            let ServiceProtocol::Email { address } = &s.protocol else {
+            let ServiceProtocol::Email { address, .. } = &s.protocol else {
                 return None;
             };
-            Some(EmailRoute {
+            let admits = admitted_verdicts(table, s);
+            let fallback = bynk_check::email_fallback::fallback_address(s).map(str::to_string);
+            let route = |address: String| EmailRoute {
                 service: name.clone(),
-                address: address.clone(),
-            })
+                address,
+                admits: admits.clone(),
+                fallback: fallback.clone(),
+            };
+            let mut own = vec![route(address.clone())];
+            own.extend(layout.email_aliases(address).into_iter().map(route));
+            Some(own)
         })
+        .flatten()
         .collect();
     routes.sort_by(|a, b| {
         a.address
@@ -82,13 +117,31 @@ pub(super) fn emit_email_handler(
                 args: vec![ident("mail"), ident("sender")],
             }))),
         };
-        TsExpr::object(vec![
-            (
-                "address".to_string(),
-                TsExpr::Lit(TsLit::Str(r.address.clone())),
-            ),
-            ("handle".to_string(), handle),
-        ])
+        let mut fields = vec![(
+            "address".to_string(),
+            TsExpr::Lit(TsLit::Str(r.address.clone())),
+        )];
+        // #3888: a `Sender` refinement's admitted verdicts; the runtime refuses
+        // other mail before the handler runs.
+        if let Some(admits) = &r.admits {
+            fields.push((
+                "admits".to_string(),
+                TsExpr::array(
+                    admits
+                        .iter()
+                        .map(|v| TsExpr::Lit(TsLit::Str((*v).to_string())))
+                        .collect(),
+                ),
+            ));
+        }
+        if let Some(fallback) = &r.fallback {
+            fields.push((
+                "fallback".to_string(),
+                TsExpr::Lit(TsLit::Str(fallback.clone())),
+            ));
+        }
+        fields.push(("handle".to_string(), handle));
+        TsExpr::object(fields)
     };
     let thunk = TsExpr::Arrow {
         params: Vec::new(),

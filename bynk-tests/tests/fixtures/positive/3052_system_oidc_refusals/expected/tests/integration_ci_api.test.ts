@@ -31,68 +31,68 @@ function __makeHarness() {
 <<bynk-shared: testing/jwt_signer>>
 const __bynkOidcRemote: boolean = false;
 <<bynk-shared: testing/oidc_issuer>>
-async function __sysdrive_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string, __claims: globalThis.Record<string, unknown>) {
+async function __sysdrive_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string, __claims: globalThis.Record<string, unknown>) {
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/who`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: __sub, claims: __claims, kind: "valid" })}` } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToHttpResult(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_noauth_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_noauth_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/who`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_forged_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_forged_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "forged" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/who`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_expired_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_expired_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "expired" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/who`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_wrongissuer_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_wrongissuer_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "wrongissuer" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/who`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_wrongaudience_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_wrongaudience_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "wrongaudience" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/who`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_algnone_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_algnone_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "algnone" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/who`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_alghs256_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_alghs256_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "alghs256" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/who`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_emptysub_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_emptysub_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "emptysub" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/who`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_nosub_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_nosub_api_http_GET_who(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "nosub" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/who`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
@@ -109,33 +109,33 @@ async function __sysdrive_nosubject_api_http_GET_who(...__a: Parameters<typeof _
   if (__first.tag !== "Rejected" || __first.value.tag !== "Unauthorized") return __first;
   return await __sysdrive_nosub_api_http_GET_who(...__a);
 }
-async function __sysdrive_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string, __claims: globalThis.Record<string, unknown>) {
+async function __sysdrive_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string, __claims: globalThis.Record<string, unknown>) {
   const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/release`, { method: "POST", headers: { "content-type": "application/json", ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: __sub, claims: __claims, kind: "valid" })}` }, body: __body });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToHttpResult(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_raw_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string, __claims: globalThis.Record<string, unknown>) {
+async function __sysdrive_raw_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string, __claims: globalThis.Record<string, unknown>) {
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/release`, { method: "POST", headers: { "content-type": "application/json", ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: __sub, claims: __claims, kind: "valid" })}` }, body: body });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToHttpOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_noauth_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_noauth_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/release`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json" }, body: __body });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_rawnoauth_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_rawnoauth_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/release`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json" }, body: body });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_forged_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_forged_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "forged" })}`;
   const __h = __makeHarness();
@@ -143,14 +143,14 @@ async function __sysdrive_forged_api_http_POST_release(body: string, __extraHead
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_rawforged_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_rawforged_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "forged" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/release`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": __token }, body: body });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_expired_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_expired_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "expired" })}`;
   const __h = __makeHarness();
@@ -158,14 +158,14 @@ async function __sysdrive_expired_api_http_POST_release(body: string, __extraHea
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_rawexpired_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_rawexpired_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "expired" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/release`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": __token }, body: body });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_wrongissuer_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_wrongissuer_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "wrongissuer" })}`;
   const __h = __makeHarness();
@@ -173,14 +173,14 @@ async function __sysdrive_wrongissuer_api_http_POST_release(body: string, __extr
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_rawwrongissuer_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_rawwrongissuer_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "wrongissuer" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/release`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": __token }, body: body });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_wrongaudience_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_wrongaudience_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "wrongaudience" })}`;
   const __h = __makeHarness();
@@ -188,14 +188,14 @@ async function __sysdrive_wrongaudience_api_http_POST_release(body: string, __ex
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_rawwrongaudience_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_rawwrongaudience_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "wrongaudience" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/release`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": __token }, body: body });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_algnone_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_algnone_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "algnone" })}`;
   const __h = __makeHarness();
@@ -203,14 +203,14 @@ async function __sysdrive_algnone_api_http_POST_release(body: string, __extraHea
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_rawalgnone_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_rawalgnone_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "algnone" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/release`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": __token }, body: body });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_alghs256_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_alghs256_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "alghs256" })}`;
   const __h = __makeHarness();
@@ -218,14 +218,14 @@ async function __sysdrive_alghs256_api_http_POST_release(body: string, __extraHe
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_rawalghs256_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_rawalghs256_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "alghs256" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/release`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": __token }, body: body });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_emptysub_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_emptysub_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "emptysub" })}`;
   const __h = __makeHarness();
@@ -233,14 +233,14 @@ async function __sysdrive_emptysub_api_http_POST_release(body: string, __extraHe
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_rawemptysub_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_rawemptysub_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "emptysub" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/release`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": __token }, body: body });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_nosub_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_nosub_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __body = globalThis.JSON.stringify(body as __JsonValue);
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "nosub" })}`;
   const __h = __makeHarness();
@@ -248,7 +248,7 @@ async function __sysdrive_nosub_api_http_POST_release(body: string, __extraHeade
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_rawnosub_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_rawnosub_api_http_POST_release(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, { issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, { sub: "bynk-test", claims: {}, kind: "nosub" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/release`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "content-type": "application/json", "authorization": __token }, body: body });
@@ -275,68 +275,68 @@ async function __sysdrive_rawnosubject_api_http_POST_release(...__a: Parameters<
   if (__first.tag !== "Rejected" || __first.value.tag !== "Unauthorized") return __first;
   return await __sysdrive_rawnosub_api_http_POST_release(...__a);
 }
-async function __sysdrive_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string, __claims: globalThis.Record<string, unknown>) {
+async function __sysdrive_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string, __claims: globalThis.Record<string, unknown>) {
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/pinned`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __bynkOidcToken(__bynkOidcRemote, __bynkOidcTrustOf({ issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, (__bynkEnv["PINNED_OIDC_TRUST"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["PINNED_OIDC_TRUST"] ?? "")), { sub: __sub, claims: __claims, kind: "valid" })}` } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToHttpResult(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_noauth_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_noauth_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/pinned`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_forged_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_forged_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, __bynkOidcTrustOf({ issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, (__bynkEnv["PINNED_OIDC_TRUST"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["PINNED_OIDC_TRUST"] ?? "")), { sub: "bynk-test", claims: {}, kind: "forged" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/pinned`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_expired_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_expired_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, __bynkOidcTrustOf({ issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, (__bynkEnv["PINNED_OIDC_TRUST"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["PINNED_OIDC_TRUST"] ?? "")), { sub: "bynk-test", claims: {}, kind: "expired" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/pinned`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_wrongissuer_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_wrongissuer_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, __bynkOidcTrustOf({ issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, (__bynkEnv["PINNED_OIDC_TRUST"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["PINNED_OIDC_TRUST"] ?? "")), { sub: "bynk-test", claims: {}, kind: "wrongissuer" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/pinned`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_wrongaudience_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_wrongaudience_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, __bynkOidcTrustOf({ issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, (__bynkEnv["PINNED_OIDC_TRUST"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["PINNED_OIDC_TRUST"] ?? "")), { sub: "bynk-test", claims: {}, kind: "wrongaudience" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/pinned`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_algnone_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_algnone_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, __bynkOidcTrustOf({ issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, (__bynkEnv["PINNED_OIDC_TRUST"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["PINNED_OIDC_TRUST"] ?? "")), { sub: "bynk-test", claims: {}, kind: "algnone" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/pinned`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_alghs256_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_alghs256_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, __bynkOidcTrustOf({ issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, (__bynkEnv["PINNED_OIDC_TRUST"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["PINNED_OIDC_TRUST"] ?? "")), { sub: "bynk-test", claims: {}, kind: "alghs256" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/pinned`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_emptysub_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_emptysub_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, __bynkOidcTrustOf({ issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, (__bynkEnv["PINNED_OIDC_TRUST"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["PINNED_OIDC_TRUST"] ?? "")), { sub: "bynk-test", claims: {}, kind: "emptysub" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/pinned`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
   const __res = await __h.env.CI_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
-async function __sysdrive_nosub_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } } | undefined, __sub: string) {
+async function __sysdrive_nosub_api_http_GET_pinned(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __token = `Bearer ${await __bynkOidcToken(__bynkOidcRemote, __bynkOidcTrustOf({ issuer: "https://issuer.example.com", audience: "bynk-registry", jwks: "https://issuer.example.com/.well-known/jwks.json" }, (__bynkEnv["PINNED_OIDC_TRUST"] ?? (globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["PINNED_OIDC_TRUST"] ?? "")), { sub: "bynk-test", claims: {}, kind: "nosub" })}`;
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/pinned`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
@@ -366,7 +366,7 @@ async function test_a_valid_token_with_chosen_claims_is_admitted() {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const r = await __sysdrive_api_http_GET_who(undefined, ("wid" as any), __bynkOidcClaims(["repository: acme/money"]));
+    const r = await __sysdrive_api_http_GET_who(undefined, ("wid" as any), __bynkClaimLines(["repository: acme/money"]));
     if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "wid acme/money"))) { throw __bynkExpectFailure("tests/api.bynk:9:10", 480, 505, "expect r is Ok(\"wid acme/money\")", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
@@ -383,7 +383,7 @@ async function test_a_valid_token_with_no_claims_is_admitted() {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const r = await __sysdrive_api_http_GET_who(undefined, ("wid" as any), __bynkOidcClaims([]));
+    const r = await __sysdrive_api_http_GET_who(undefined, ("wid" as any), __bynkClaimLines([]));
     if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "wid -"))) { throw __bynkExpectFailure("tests/api.bynk:14:10", 616, 632, "expect r is Ok(\"wid -\")", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
@@ -400,7 +400,7 @@ async function test_a_non_ASCII_subject_round_trips() {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const r = await __sysdrive_api_http_GET_who(undefined, ("ünï" as any), __bynkOidcClaims([]));
+    const r = await __sysdrive_api_http_GET_who(undefined, ("ünï" as any), __bynkClaimLines([]));
     if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "ünï -"))) { throw __bynkExpectFailure("tests/api.bynk:19:10", 736, 754, "expect r is Ok(\"ünï -\")", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
@@ -502,7 +502,7 @@ async function test_a_valid_raw_request_is_admitted() {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const r = await __sysdrive_raw_api_http_POST_release("\"v1\"", undefined, ("wid" as any), __bynkOidcClaims([]));
+    const r = await __sysdrive_raw_api_http_POST_release("\"v1\"", undefined, ("wid" as any), __bynkClaimLines([]));
     if (!(((__c: boolean) => __c)(r.tag === "Handled" && r.value.tag === "Ok" && r.value.value === "released v1"))) { throw __bynkExpectFailure("tests/api.bynk:49:10", 1489, 1520, "expect r is Handled(Ok(\"released v1\"))", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
@@ -553,7 +553,7 @@ async function test_the_trustFrom_variable_moves_the_trust_roots() {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const ok = await __sysdrive_api_http_GET_pinned(undefined, ("pid" as any), __bynkOidcClaims([]));
+    const ok = await __sysdrive_api_http_GET_pinned(undefined, ("pid" as any), __bynkClaimLines([]));
     const forged = await __sysdrive_forged_api_http_GET_pinned(undefined, "");
     const wrong = await __sysdrive_wrongaudience_api_http_GET_pinned(undefined, "");
     if (!(((__c: boolean) => __c)(ok.tag === "Ok" && ok.value === "pinned pid"))) { throw __bynkExpectFailure("tests/api.bynk:67:10", 2175, 2197, "expect ok is Ok(\"pinned pid\")", "ok", () => __bynkShow(ok)); }
@@ -574,7 +574,7 @@ async function test_a_trustFrom_without_an_audience_keeps_the_declared_one() {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
-    const ok = await __sysdrive_api_http_GET_pinned(undefined, ("pid" as any), __bynkOidcClaims([]));
+    const ok = await __sysdrive_api_http_GET_pinned(undefined, ("pid" as any), __bynkClaimLines([]));
     const wrong = await __sysdrive_wrongaudience_api_http_GET_pinned(undefined, "");
     if (!(((__c: boolean) => __c)(ok.tag === "Ok" && ok.value === "pinned pid"))) { throw __bynkExpectFailure("tests/api.bynk:76:10", 2582, 2604, "expect ok is Ok(\"pinned pid\")", "ok", () => __bynkShow(ok)); }
     if (!(((__c: boolean) => __c)(wrong.tag === "Rejected" && wrong.value.tag === "Unauthorized"))) { throw __bynkExpectFailure("tests/api.bynk:77:10", 2614, 2645, "expect wrong is Rejected(Unauthorized)", "wrong", () => __bynkShow(wrong)); }

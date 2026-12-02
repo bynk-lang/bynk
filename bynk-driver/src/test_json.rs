@@ -56,6 +56,23 @@ pub struct TestRun {
     /// layout is unchanged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub eval: Option<EvalValue>,
+    /// #3776: the outcome of each `expect` a `bynk eval` snippet ran, in order, with its position
+    /// in the file the snippet was built into. Absent when there are none. Last field.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub expectations: Vec<EvalExpectation>,
+}
+
+/// #3776: one `expect` a `bynk eval` snippet ran (an `eval-expect` event of the runner's stream).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EvalExpectation {
+    /// `path:line:col` of the statement, in the file the snippet was built into.
+    pub location: String,
+    /// `expect <predicate>`, as written.
+    pub text: String,
+    pub passed: bool,
+    /// The failure's message, with its position line; absent when it passed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 /// #3585: what a `bynk eval` snippet evaluated to: the wire shape of its final
@@ -306,6 +323,7 @@ impl TestRun {
             transport: None,
             snapshots: None,
             eval: None,
+            expectations: Vec::new(),
         }
     }
 
@@ -337,6 +355,7 @@ impl TestRun {
             transport: None,
             snapshots: None,
             eval: None,
+            expectations: Vec::new(),
         }
     }
 
@@ -360,6 +379,7 @@ impl TestRun {
             transport: None,
             snapshots: None,
             eval: None,
+            expectations: Vec::new(),
         }
     }
 
@@ -409,6 +429,7 @@ impl TestRun {
             transport: None,
             snapshots: None,
             eval: None,
+            expectations: Vec::new(),
         }
     }
 
@@ -556,6 +577,8 @@ pub struct ParsedRun {
     pub snapshots: Option<crate::snapshots::Report>,
     /// #3585: the value a `bynk eval` case reported.
     pub eval: Option<EvalValue>,
+    /// #3776: the outcome of each `expect` a `bynk eval` case ran.
+    pub expectations: Vec<EvalExpectation>,
 }
 
 impl ParsedRun {
@@ -575,6 +598,7 @@ impl ParsedRun {
                 transport: None,
                 snapshots: None,
                 eval: self.eval,
+                expectations: self.expectations,
             }
         } else {
             let trimmed = stderr.trim();
@@ -593,6 +617,7 @@ impl ParsedRun {
                 transport: None,
                 snapshots: None,
                 eval: None,
+                expectations: self.expectations,
             }
         }
     }
@@ -642,6 +667,12 @@ pub fn parse_ndjson(stdout: &str) -> ParsedRun {
                     ty: str_field(&value, "valueType"),
                 });
             }
+            Some("eval-expect") => run.expectations.push(EvalExpectation {
+                location: str_field(&value, "location"),
+                text: str_field(&value, "text"),
+                passed: value.get("passed").and_then(|p| p.as_bool()) == Some(true),
+                message: str_opt(&value, "message"),
+            }),
             Some("snapshots") => {
                 run.snapshots = value
                     .get("files")

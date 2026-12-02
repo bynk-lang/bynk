@@ -70,11 +70,10 @@ fn warn(what: String) -> Effect[()] given Logger {
 }
 ```
 
-- **Where.** Only a free function that returns `Effect[T]`, in a context. A function in a
-  `commons` or a suite cannot: those are shared by contexts that may consume different
-  capabilities, so they keep the function-value style (`log: (String) -> Effect[()]`). A
-  method cannot, and `Events` cannot be named (`bynk.given.fn_outside_context`,
-  `bynk.given.fn_unsupported`).
+- **Where.** Only a free function that returns `Effect[T]`, in a context, a commons
+  ([capability parameters](#capability-parameters), below) or a suite (a helper's `given`
+  names the target's capabilities). An adapter's helpers are pure, a method cannot, and
+  `Events` cannot be named (`bynk.given.fn_unsupported`).
 - **Calling it.** The caller's `given` MUST include the callee's. A call, or a reference
   to the function as a value, from a body that lacks one is
   `bynk.given.missing_for_call`, naming the capabilities missing. This is checked at
@@ -87,6 +86,129 @@ fn warn(what: String) -> Effect[()] given Logger {
 - **Emission.** The function takes a hidden trailing `deps` parameter that carries
   exactly the capabilities it names (before the execution context of
   [`detach`, `within` and `race`](#within)), and every call passes the caller's `deps` on.
+
+## Capability parameters in a commons {#capability-parameters}
+
+:::caution[Experimental]
+Capability parameters, the binding at a call, a capability in a commons' `consumes`
+and a commons suite's suite-local instances are experimental. A project opts in with
+`[unstable] allow = ["bynk.given.parameters"]`; without it each is
+`bynk.stability.experimental`.
+:::
+
+A commons is shared by contexts that hold different capabilities, and most
+`bynk.cloudflare` kinds (`D1`, `R2`, `Queue`, `Service`, …) are used only through a
+context's own derived instances. A **free function in a commons** therefore takes
+the instance it needs as a **capability parameter**, and every call names it. The
+guide [Write a library that uses a capability](/book/guides/effects-and-capabilities/write-a-library-that-uses-a-capability/)
+walks through one from declaration to tests:
+
+```bynk,fragment
+commons shop.cache
+
+consumes bynk { Logger }
+consumes bynk.cloudflare { Kv }
+
+fn remember(key: String, value: String) -> Effect[String] given Store: Kv, Logger {
+	let hit <- Store.get(key)
+	match hit {
+		Some(text) => Effect.pure(text),
+		None => {
+			let _ <- Store.put(key, value)
+			let _ <- Logger.info("stored \(key)")
+			Effect.pure(value)
+		},
+	}
+}
+```
+
+```bynk,fragment
+context shop
+
+uses shop.cache
+consumes bynk { Logger }
+consumes bynk.cloudflare { Kv }
+
+capability Sessions = Kv
+
+fn session(id: String) -> Effect[String] given Sessions, Logger {
+	remember(id, "fresh", given Store = Sessions)
+}
+```
+
+- **Selecting a kind.** A commons names a first-party capability by listing it in its
+  braced `consumes`, beside any types: `consumes bynk.cloudflare { Kv, KvEntry }`. The
+  selection imports the contract only: nothing is provided or bound, and a unit that
+  `uses` the commons gets no capability through it. A capability of a project's own
+  adapter is still `bynk.commons.consumes_not_types`, and one that no function's `given`
+  names is the warning `bynk.commons.capability_unused`. Naming a `bynk` capability is an
+  explicit `consumes bynk`, so the file then lists every `bynk` type it names too.
+- **Parameter or shared.** An **instantiable** kind (one a context may declare instances
+  of: `Kv`, `D1`, `R2`, `Queue`, `Service`, …) is always a parameter, `given Store: Kv`;
+  named bare it is `bynk.given.kind_needs_parameter`, so a library never silently means
+  "the caller's default instance". Any other first-party capability (`Clock`, `Random`,
+  `Logger`, `Fetch`, `Secrets`, `Locale`, `Idempotency`, the Cloudflare singletons,
+  `Crypto`) is **shared** and named bare, `given Logger`: it means the caller's one, and
+  the caller's `given` must hold it, as between context functions. As a bound it is
+  `bynk.given.shared_as_parameter`. `Events` stays refused.
+- **Naming.** A parameter is capitalised and is called like a capability
+  (`Store.get(key)`), lambdas in the body included. It may not shadow a capability or kind
+  the commons selects, a type parameter, or another parameter
+  (`bynk.given.parameter_name_conflict`), and it is never a value. Only a commons free
+  function, a test-only commons' included, takes parameters: anywhere else `given Name:
+  Kind` is `bynk.given.parameter_outside_commons`.
+- **Binding.** Every call binds every parameter, inside its argument list after the
+  ordinary arguments, behind `given`: `f(x, given Store = Sessions)`, or `f(given Store =
+  Sessions)` with no other arguments. The binding is part of the call, so it works in a
+  `<-`, `do`, `par`, a lambda and a method chain alike. Each parameter is bound exactly
+  once, in any order; a missing, unknown or repeated one is `bynk.given.binding_missing`,
+  `bynk.given.binding_unknown` or `bynk.given.binding_duplicate`, and a shared capability
+  is never bound (`bynk.given.binding_shared`).
+- **What may be bound.** The right-hand side is a capability in the caller's own `given`
+  (`bynk.given.missing_for_call` otherwise) of exactly the parameter's kind
+  (`bynk.given.binding_kind_mismatch` otherwise): a derived instance of it, the bare kind
+  where it allows a bare use (only `Kv` today: `given Store = Kv`, the caller's choice,
+  written out), or in a commons the caller's own parameter of that kind. One instance may
+  bind two parameters; the aliasing is visible at the call. A Bynk-bodied provider may
+  call a commons function and bind its own `given` capabilities.
+- **Forwarding.** A commons function calling another binds the callee's parameters to
+  its own, `middle(key, xs, given Mid = Store)`: the left name is the callee's, the right
+  the caller's. A commons body sees no instance, so it can bind only to its own
+  parameters. The rule is checked at each call, so it holds along a chain beside type
+  parameters and `Ord` bounds, through recursion (a recursive call may rebind its
+  parameters, `swap(n - 1, given A = B, B = A)`), and a binding missing deep in a chain is
+  reported at the function that leaves it out.
+- **Not a value.** A function with capability parameters cannot be named as a value
+  (`bynk.given.parameterised_fn_value`): a value would leave its bindings unchosen. Write a
+  lambda that binds instead, `keys.forEach((k) => evict(k, given Inner = Store))`. A
+  function with only shared capabilities may still be named as a value.
+- **Testing.** A test names capabilities, never parameters. In a context's suite a call
+  through `Store` reaches the bound instance, so the case stubs and observes that one:
+  `stub Sessions.get(_) returns None`, `expect Sessions.put called once`. A commons suite
+  holds a double of every capability its commons selects, named by the kind once the suite
+  file `consumes` it (`consumes bynk.cloudflare { Kv }`): a case binds a parameter to it,
+  `remember(key, given Store = Kv)`, and stubs and observes `Kv`; a shared capability's
+  double is observed the same way (`expect Logger.info called`). Each double is fresh per
+  case. For a second double of one kind, a commons suite declares a suite-local instance,
+  `capability Archive = Kv`, with no binding and no deploy effect. It is shared by every
+  suite of the commons, so it is declared once (`bynk.resolve.duplicate_capability`
+  otherwise) and named from any of them. A context's suite cannot
+  (`bynk.capability.derived_outside_context`), nor can a commons itself. A `given` suite
+  helper names the doubles it uses (`fn seed() -> Effect[()] given Kv`), and setup over a
+  parameter lives in a test-only commons, which a case calls with a binding. Naming a
+  parameter in a `stub` or an `expect … called` is `bynk.stub.not_a_seam` or
+  `bynk.observe.not_a_seam`, with a note naming what to stub instead.
+- **Never inferred.** A binding is written at every call, even when the caller holds only
+  one candidate, because reading the wrong instance is well-typed and nothing else would
+  catch it. The fix for `bynk.given.binding_missing` offers one binding per instance of
+  the kind the caller holds, and is applied by `bynk check --fix` only when there is
+  exactly one.
+- **Emission.** The function takes the same hidden `deps` as a context function, typed by
+  parameter and shared names (`deps: { Store: Kv; Logger: Logger }`), and a call builds it
+  from the caller's: `remember(id, "fresh", { Store: deps.Sessions, Logger: deps.Logger })`
+  (`this.deps` in a provider). It costs one object per call, and no runtime or binding
+  changes. In a test build `deps.Sessions` is already the recording proxy, so `expect
+  Sessions.put called` observes a call made through `Store`.
 
 ## Joining independent effects — `par` {#par}
 
@@ -276,9 +398,13 @@ service reserve {
 }
 ```
 
-Omitting `[T]` when no parameter's type mentions it is
-`bynk.generics.uninferable_type_arg`; the wrong number of type arguments is
-`bynk.generics.type_arg_mismatch`. The operation is emitted as a genuine
+Written type arguments bind the operation's **leading** type parameters, and the arguments
+determine the rest: for `fn dedup[T: Codable, K: Key](key: K)`, `Idempotency.dedup[Quote](id)`
+names `T` and takes `K` from `id` (#4116). Omitting a type argument that no argument determines is
+`bynk.generics.uninferable_type_arg`; more type arguments than parameters is
+`bynk.generics.type_arg_mismatch`. A qualified cross-context call (`B.Cap.op(…)`) infers a
+left-out type parameter only from an argument whose parameter is exactly that parameter
+(`key: K`). The operation is emitted as a genuine
 generic TypeScript interface method (`dedup<T>(key: string): Promise<Option<T>>`)
 — no monomorphisation, no erasure — and the call site names the type argument
 explicitly in the emitted TypeScript too, since nothing else at the call site
@@ -294,10 +420,16 @@ specialise a generic operation's `T` against:
   has. This means a capability with a generic operation can only be declared
   inside an `adapter`, never a plain `context` (whose provider must have a
   Bynk body).
-- **A generic operation cannot be stubbed in a test** (`bynk.stub.generic_op`)
-  — a `stub` clause's body has no way to construct a value of an unconstrained
-  `T`. Stubbing another, non-generic operation of the same capability is
-  unaffected.
+- **A `stub` of a generic operation names its type argument**
+  (`stub Idempotency.dedup[Int](_) returns None`). Writing the type argument the
+  way a call site does makes the clause typed: its arguments and its `returns`
+  value are checked against the operation with `T` replaced by `Int`, and the
+  clause answers only the calls made at `Int`. A call at another type argument
+  finds no matching clause, as a call with an unmatched argument does. A `stub`
+  without the type argument is refused (`bynk.stub.generic_op`), as is one that
+  gives the wrong number of them (`bynk.generics.type_arg_mismatch`). Stubbing
+  another, non-generic operation of the same capability is unaffected. See
+  [`stub`](/reference/testing/#stub).
 
 A generic operation is called the same way through a cross-context capability,
 both flattened (`consumes Adapter { Cap }` → `Cap.op[T](…)`) and qualified
@@ -374,12 +506,18 @@ on it unchanged.
 - The base must be a capability the context selects with `consumes U { K }`
   (`bynk.capability.unknown_base`), and a resource kind with instances
   (`bynk.capability.base_not_instantiable`). Today that is `bynk.cloudflare`'s
-  `Kv`, `Service`, `R2`, `RateLimit`, `Queue`, `Analytics`, `EdgeCache`,
+  `Kv`, `Service`, `R2`, `D1`, `RateLimit`, `Queue`, `Analytics`, `EdgeCache`,
   `StoredSecret`, `Email`, `Postgres` and `MySql`. `Version` is not: a Worker has one Version metadata binding, so it is used
   bare, with `given Version`.
 - Options follow the base as `@annotations`, from the kind's own set
   (`bynk.capability.unknown_option`), each one literal of the option's kind,
-  given once (`bynk.capability.invalid_option`). `Kv` takes none. `Service`
+  given once (`bynk.capability.invalid_option`). An option also takes a
+  [constant](/reference/constants/) declared exactly the option's type and bound
+  to a literal, or to another such constant (`@worker(BillingWorker)`); a list
+  option such as `@allowedRecipients` takes constants for its string elements.
+  The constant is replaced by its literal before the option is checked, so every
+  rule below applies to its value, and a constant that does not qualify keeps the
+  option's own error. `Kv` takes none. `Service`
   requires `@worker("name")`, the Worker it reaches
   (`bynk.capability.missing_option`), which must not be one of the project's own
   contexts' Workers. `R2` takes an optional `@jurisdiction("eu")`. `RateLimit`

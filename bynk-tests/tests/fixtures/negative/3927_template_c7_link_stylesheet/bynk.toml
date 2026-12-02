@@ -1,0 +1,6 @@
+[project]
+name = "c7-link-stylesheet"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.html.typed"]

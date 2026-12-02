@@ -7,7 +7,7 @@ import { __StoreMap, __fillHeld, __wireEntries, __wireHeld, __wireHeldOrder } fr
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult, __decodeAgentKey, __AGENT_WIRE_PASS } from "../../__bynk_runtime/agent.js";
-import { type Connection, __resolveConnection, __connIdOf, __acceptHibernatableConnection, __newWebSocketPair, __webSocketUpgradeResponse } from "../../__bynk_runtime/connection.js";
+import { type Connection, __resolveConnection, __connIdOf, __acceptHibernatableConnection, __newWebSocketPair, __webSocketUpgradeResponse, __WorkersConnection, __registerFrameEncoder, __webSocketClosing, __webSocketErrored } from "../../__bynk_runtime/connection.js";
 
 import { label } from "../../rooms/names.js";
 
@@ -113,13 +113,17 @@ export class Room {
     return undefined;
   }
 
+  async __wsClose_feed(connection: Connection<Frame>, deps: {}): globalThis.Promise<void> {
+    return undefined;
+  }
+
   async fetch(request: globalThis.Request): globalThis.Promise<globalThis.Response> {
     const url = new globalThis.URL(request.url);
     if (url.pathname === "/_bynk/ws/open/feed") {
       const __pair = __newWebSocketPair();
       const __payload = globalThis.JSON.parse(request.headers.get("X-Bynk-Ws-Open") ?? "{}") as { args: unknown[]; key: unknown };
       this.__key = __decodeAgentKey(__RoomKey, __payload.key) as string;
-      const connection = __acceptHibernatableConnection<Frame>(this.state, __pair.server);
+      const connection = __acceptHibernatableConnection<Frame>(this.state, __pair.server, { identity: "", args: __payload.args, max: 1048576, svc: "feed", key: __payload.key });
       const env = this.__env as unknown as globalThis.Record<string, unknown>;
       await this.__wsOpen_feed(connection, { ...{ env: env as never } });
       return __webSocketUpgradeResponse(__pair.client);
@@ -133,7 +137,31 @@ export class Room {
     }
     return new globalThis.Response("Not Found", { status: 404 });
   }
+
+  async webSocketClose(ws: { deserializeAttachment(): unknown; serializeAttachment(value: unknown): void; send(data: string): void; close(code?: number, reason?: string): void }, code: number, reason: string, wasClean: boolean): globalThis.Promise<void> {
+    const __att = ws.deserializeAttachment() as { connId: string; identity: string; args: unknown[]; key: unknown } | null;
+    if (__att === null) { ws.close(1011, "no session"); return; }
+    const connection = new __WorkersConnection<Frame>(ws, __att.connId);
+    this.__key = __decodeAgentKey(__RoomKey, __att.key) as string;
+    const env = this.__env as unknown as globalThis.Record<string, unknown>;
+    await __webSocketClosing(ws, __att, { code: code, reason: reason, clean: wasClean }, async (__info) => {
+      await this.__wsClose_feed(connection, { ...{ env: env as never } });
+    });
+  }
+
+  async webSocketError(ws: { deserializeAttachment(): unknown; serializeAttachment(value: unknown): void; send(data: string): void; close(code?: number, reason?: string): void }, error: unknown): globalThis.Promise<void> {
+    const __att = ws.deserializeAttachment() as { connId: string; identity: string; args: unknown[]; key: unknown } | null;
+    if (__att === null) { ws.close(1011, "no session"); return; }
+    const connection = new __WorkersConnection<Frame>(ws, __att.connId);
+    this.__key = __decodeAgentKey(__RoomKey, __att.key) as string;
+    const env = this.__env as unknown as globalThis.Record<string, unknown>;
+    await __webSocketErrored(ws, __att, error, async (__info) => {
+      await this.__wsClose_feed(connection, { ...{ env: env as never } });
+    });
+  }
 }
+
+__registerFrameEncoder("feed", (frame: Frame) => __serialise_Frame(frame));
 
 const __RoomWire: __AgentWire = {
   join: { args: [__AGENT_WIRE_PASS], result: { enc: (__v: void) => null, dec: (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError> } },
@@ -148,6 +176,25 @@ export function __makeRoom(key: string, env?: { ROOM?: __DurableObjectNamespace 
 export function __resetAgents(): void {
   __RoomRegistry.reset();
 }
+
+export function __serialise_Frame(value: Frame): __JsonValue {
+  return {
+    text: value.text as __JsonValue,
+  };
+}
+
+export function __deserialise_Frame(json: __JsonValue, path: string = "$"): Result<Frame, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  if (typeof obj["text"] !== "string") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.text`, expected: "string", actual: typeof obj["text"] });
+  }
+  const __text = obj["text"];
+  return Ok({ text: __text } as Frame);
+}
+
 
 export function __serialise_Option_String(value: Option<string>): __JsonValue {
   if (value.tag === "Some") return { kind: "Some", value: value.value as __JsonValue };

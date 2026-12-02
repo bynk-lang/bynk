@@ -14,27 +14,30 @@ export type Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "t.shadow" };
 export type Cents = number & { readonly __brand: "t.shadow.Cents" };
 
 export const Cents = {
-  of(value: number): Result<Cents, ValidationError> {
+  __bynkCheck(value: number): Result<Cents, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Cents", message: "must be a safe integer", value });
+      return Err({ field: "Cents", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 1 && value <= 5000)) {
-      return Err({ field: "Cents", message: "must be in range [1, 5000]", value });
+      return Err({ field: "Cents", message: "must be in range [1, 5000]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 1 }, hi: { tag: "IntBound", value: 5000 } }, value });
     }
     return Ok(value as Cents);
+  },
+  of(value: number): Result<Cents, ValidationError> {
+    return Cents.__bynkCheck(value);
   },
 };
 
 export const paged = {
   async call(deps: { env: { T_PAY: __ServiceBinding }; identity: string }): globalThis.Promise<number> {
     const size = 0;
-    return __callService(deps.env.T_PAY, "paged", __serialise_Page_t_pay__Cents(({ items: [(10 as Cents), (20 as Cents)], size } as unknown as globalThis.Parameters<typeof __serialise_Page_t_pay__Cents>[0])), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: String(__v) } as __BoundaryError))(__j), "t.shadow", "b47553082c55c98f", deps.env, "t.pay");
+    return __callService(deps.env.T_PAY, "paged", __serialise_Page_t_pay__Cents(({ items: [(10 as Cents), (20 as Cents)], size } as unknown as globalThis.Parameters<typeof __serialise_Page_t_pay__Cents>[0])), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "t.shadow", "b47553082c55c98f", deps.env, "t.pay");
   },
 };
 
 export const listed = {
   async call(deps: { env: { T_PAY: __ServiceBinding }; identity: string }): globalThis.Promise<number> {
-    return __callService(deps.env.T_PAY, "paged", __serialise_Page_t_pay__Cents(({ items: [(4 as Cents)], size: 1 } as unknown as globalThis.Parameters<typeof __serialise_Page_t_pay__Cents>[0])), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: String(__v) } as __BoundaryError))(__j), "t.shadow", "b47553082c55c98f", deps.env, "t.pay");
+    return __callService(deps.env.T_PAY, "paged", __serialise_Page_t_pay__Cents(({ items: [(4 as Cents)], size: 1 } as unknown as globalThis.Parameters<typeof __serialise_Page_t_pay__Cents>[0])), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "t.shadow", "b47553082c55c98f", deps.env, "t.pay");
   },
 };
 
@@ -47,10 +50,10 @@ export function __deserialise_t_pay__Cents(json: __JsonValue, path: string = "$"
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
   if (!globalThis.Number.isSafeInteger(json)) {
-    return Err({ kind: "RefinementViolation", path, violation: { field: "Cents", message: "must be a safe integer", value: json } });
+    return Err({ kind: "RefinementViolation", path, violation: { field: "Cents", message: "must be a safe integer", rule: { tag: "WellFormed" }, value: json } });
   }
   if (!(json >= 1 && json <= 1000)) {
-    return Err({ kind: "RefinementViolation", path, violation: { field: "Cents", message: "must be in range [1, 1000]", value: json } });
+    return Err({ kind: "RefinementViolation", path, violation: { field: "Cents", message: "must be in range [1, 1000]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 1 }, hi: { tag: "IntBound", value: 1000 } }, value: json } });
   }
   return Ok(json as unknown as t_pay.Cents);
 }
@@ -75,7 +78,7 @@ export function __deserialise_Page_t_pay__Cents(json: __JsonValue, path: string 
     return Err({ kind: "StructuralMismatch", path: `${path}.size`, expected: "number", actual: typeof obj["size"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["size"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.size`, expected: "safe integer", actual: String(obj["size"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.size`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["size"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __size = obj["size"];
   return Ok({ items: __items, size: __size } as __CommonsPage<t_pay.Cents>);

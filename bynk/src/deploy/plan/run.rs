@@ -1,20 +1,29 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::model::GroupNames;
 use super::model::account_name_problem;
 use super::model::confirm;
 use super::model::confirm_destructive;
 use super::model::derive_plan;
 use super::model::recreate_refusal;
-use crate::cloudflare::Wrangler;
+use super::shared::{
+    SharedWithDefault, comparison_skipped, has_comparable_bindings, shared_bindings,
+    shared_constants, strict_refusal, without_deliberate,
+};
+use super::{Entry, Stop, code, refusals, refused_report};
+use crate::cloudflare::{Account, Wrangler};
 use crate::deploy::LOCK_FILE;
-use crate::deploy::agent_move::checked_agent_moves;
+use crate::deploy::agent_move::{AgentGate, checked_agent_moves};
 use crate::deploy::apply::LedgerWriter;
 use crate::deploy::apply::PlanApply;
 use crate::deploy::apply::apply_plan;
 use crate::deploy::apply::prune_plan;
+use crate::deploy::cancel_manifest;
 use crate::deploy::config::Resources;
 use crate::deploy::config::deployed_worker_name;
 use crate::deploy::config::project_resources;
 use crate::deploy::config::read_contracts_manifest;
+use crate::deploy::config::script_names;
 use crate::deploy::containers::apply_adoptions;
 use crate::deploy::destinations::print_plan_then_forward_warnings;
 use crate::deploy::gates::AccountChecked;
@@ -35,16 +44,16 @@ use crate::deploy::kind::Lives;
 use crate::deploy::kind::ProjectCx;
 use crate::deploy::kind::Tools;
 use crate::deploy::ledger::DeployLock;
+use crate::deploy::ledger::UNRESTRICTED_AGENT;
 use crate::deploy::ledger::read_lock;
 use crate::deploy::provisioning::secrets_file_supported;
 use crate::deploy::provisioning::sweep_stale_upload_dirs;
+use crate::deploy::retire_events_fanout;
 use crate::deploy::secrets::SecretSource;
 use crate::deploy::secrets::wrangler_runner_in;
 use crate::probe::Toolbox;
 use crate::workers;
-use bynk_driver::colour;
-use bynk_driver::emsg;
-use std::collections::BTreeSet;
+use bynk_driver::{colour, emsg};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -67,10 +76,28 @@ fn build_dir_for(
         .ok()
 }
 
+/// #3790: the environment's `trace_sample` (parts per million) as `bynk.toml` names it.
+/// `manifest` is the text the build read when a cancel is rebuilt from the move's record (#4671),
+/// so the plan reports the rate the build used.
+fn trace_sample_of(
+    project_root: &Path,
+    opts: &DeployOptions,
+    manifest: Option<&str>,
+) -> Option<u32> {
+    bynk_project::trace_sample::sample_for(
+        project_root,
+        &workers::manifest_overlay(project_root, manifest),
+        &opts.environment,
+    )
+}
+
 /// The rebuild after recording older contracts: the same build as the first,
 /// so `--no-install` and `--dry-run` apply to it as well (#3350).
 pub(crate) fn rebuild(project_root: &Path, build_dir: &Path, opts: &DeployOptions) -> bool {
-    let build = workers::Build::new(true, opts.dry_run).no_install(opts.no_install);
+    let build = workers::Build::new(true, opts.dry_run)
+        .no_install(opts.no_install)
+        .environment(&opts.environment)
+        .sampled_traces();
     workers::compile_once_reporting(project_root, build_dir, build, None)
 }
 
@@ -87,6 +114,9 @@ pub struct DeployOptions {
     /// `--no-install` (or `BYNK_NO_INSTALL`): stop on a missing npm package
     /// instead of installing it (#3350).
     pub no_install: bool,
+    /// `--strict-environments` (#3941): refuse a named environment whose
+    /// `env(…)` constants fall back to `[vars]` or their default.
+    pub strict_environments: bool,
     pub format: DeployFormat,
     pub yes: bool,
     /// `--context NAME` — deploy this context alone, assuming the contexts it
@@ -114,15 +144,25 @@ pub struct DeployOptions {
     pub secrets: Vec<String>,
     /// `--force` — overwrite a secret already set, rather than skipping it.
     pub force: bool,
+    /// #4526: `--revoke-previous-edge-key <context>` (repeatable): re-key each edge key on this
+    /// context with no grace window, so the key it replaces stops verifying at once.
+    pub revoke_edge_keys: Vec<String>,
     /// `--prune` (slice 5) — delete every reported KV/queue orphan, behind
     /// its own confirmation. Never deletes a Worker (DECISION C). Defaults
     /// to report-only, matching the track's "report or prevent, never
     /// silently share/destroy" posture (§6).
     pub prune: bool,
+    /// #4680: `--prune-backlog` — delete an orphaned event queue that may still hold
+    /// undelivered events (a backlog in the last 30 minutes, or one that could not be read).
+    pub prune_backlog: bool,
     /// State-migrations S3 (#2248): `--confirm-delete <context>.<Class>` —
     /// each Durable Object class whose data a `removed agent` deletes, named
     /// back. `--yes` never stands in for it (Decision E).
     pub confirm_delete: Vec<String>,
+    /// #3819: `--confirm-jurisdiction <context>.<Class>` — each agent class whose
+    /// `@jurisdiction` changes since its last push, named back. A change mints different
+    /// Durable Object ids and orphans every instance, so `--yes` never stands in for it.
+    pub confirm_jurisdiction: Vec<String>,
     /// #2554: `--accept-compatible-skew` — with `--context`, deploy a callee
     /// ahead of live callers still on an older contract when each such change
     /// is compatible for them. Records the older contracts in
@@ -131,6 +171,11 @@ pub struct DeployOptions {
     /// #3562 (G5): `--accept-fresh-agent <context>` (repeatable): a context with agents that
     /// moves to another Worker script starts fresh, its old state staying in the old script.
     pub accept_fresh_agent: Vec<String>,
+    /// #3565: `--move-agent <context>` (repeatable): a context with agents that moves to another
+    /// Worker script keeps its state, moved in phases (`design/tracks/agent-context-moves.md`).
+    pub move_agent: Vec<String>,
+    /// #3565 (D8): `--cancel-move <context>`: cancel the move under way that moves it.
+    pub cancel_move: Option<String>,
     pub wrangler_args: Vec<String>,
 }
 
@@ -190,12 +235,49 @@ pub(crate) fn record_pushed_tombstones(
         worker,
         pushed.renamed_durable_objects.iter().cloned().collect(),
     );
-    // #3328: and the Email Routing addresses it carried.
-    lock.record_email_addresses(
+    // #3898 (4a): the event queues it consumed, which a later `--context` push of a publisher
+    // that sends by queue reads.
+    lock.record_event_consumer(environment, worker, pushed.consumed_event_queues.clone());
+    // #3898 (D6): and the guards a publisher was compiled to evaluate, which a later `--context`
+    // push of a subscriber compares with the pattern it now declares.
+    lock.record_event_routes(
         environment,
         worker,
-        pushed.email_addresses.iter().cloned().collect(),
+        pushed
+            .event_sends
+            .iter()
+            .map(|send| (send.queue.clone(), send.guard.clone()))
+            .collect(),
     );
+    // #3819: and the jurisdiction each hosted class's ids were minted under, which the next
+    // plan compares against.
+    lock.record_agent_jurisdictions(
+        environment,
+        worker,
+        pushed
+            .durable_objects
+            .iter()
+            .map(|object| {
+                (
+                    object.class.clone(),
+                    object
+                        .jurisdiction
+                        .clone()
+                        .unwrap_or_else(|| UNRESTRICTED_AGENT.to_string()),
+                )
+            })
+            .collect(),
+    );
+    // #3328: and the Email Routing addresses it carried. #3883: an environment that claims
+    // none omits `addresses`, which changes no rule, so what was recorded is still live and
+    // stays recorded (the plan names it).
+    if !pushed.email_unclaimed(environment) {
+        lock.record_email_addresses(
+            environment,
+            worker,
+            pushed.email_addresses.iter().cloned().collect(),
+        );
+    }
 }
 
 /// The `--` passthrough argument that conflicts with the driver's own
@@ -262,7 +344,21 @@ pub fn run(
 ) -> ExitCode {
     match deploy(tb, project_root, node_floor, opts) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(code) => code,
+        Err(stop) => {
+            // #3797: a client that asked for JSON reads the refusals from the document.
+            if opts.format == DeployFormat::Json && !stop.refusals.is_empty() {
+                print!(
+                    "{}",
+                    refused_report(
+                        &opts.environment,
+                        &stop.order,
+                        &stop.refusals,
+                        &stop.warnings
+                    )
+                );
+            }
+            stop.code
+        }
     }
 }
 
@@ -273,30 +369,24 @@ fn deploy(
     project_root: &Path,
     node_floor: (u32, u32),
     opts: &DeployOptions,
-) -> Result<(), ExitCode> {
+) -> Result<(), Stop> {
     preflight(tb, project_root, node_floor, opts)?;
 
     // `_scratch` removes a dry run's build when the run ends (#3796).
     let Some((build_dir, _scratch)) = build_dir_for(project_root, opts.dry_run) else {
-        return Err(ExitCode::FAILURE);
+        return Err(ExitCode::FAILURE.into());
     };
-    let Some(model) = workers::compile_built(
-        project_root,
-        &build_dir,
-        workers::Build::new(true, opts.dry_run).no_install(opts.no_install),
-        bynk_driver::progress::terminal_sink(),
-    ) else {
-        return Err(ExitCode::FAILURE);
+    let rebuilt = rebuilt_cancel(project_root, opts);
+    let manifest = rebuilt.as_ref().map(|r| r.text.as_str());
+    let Some(model) = compile_deploy_build(project_root, &build_dir, opts, manifest) else {
+        return Err(ExitCode::FAILURE.into());
     };
     // Slice 2: every context, ordered — not the one context slice 0 demanded.
     let workers_dir = build_dir.join("workers");
     let available = workers::discover_workers(&workers_dir);
     let selected = match select_workers(opts, project_root, &available) {
         Ok(selected) => selected,
-        Err(e) => {
-            emsg!("bynk: error: {e}");
-            return Err(ExitCode::FAILURE);
-        }
+        Err(entry) => return Err(Stop::error(entry)),
     };
     // Read spans the *whole* project even under `--context`: D4 needs the
     // selected context's binding targets to check they are live, and they are
@@ -304,19 +394,29 @@ fn deploy(
     let mut resources = match project_resources(&workers_dir, &available, &model) {
         Ok(resources) => resources,
         Err(e) => {
-            emsg!("bynk: error: {e}");
-            return Err(ExitCode::FAILURE);
+            return Err(Stop::error(refusals::workers_unreadable(&e)));
         }
     };
-    let (graph, groups) = (service_graph(&resources), GroupNames::of(project_root));
+    // #3883: a named environment claims only the addresses `[deploy.email]` maps it to.
+    if let Err(e) = crate::deploy::email::claim(&mut resources, &model.layout, &opts.environment) {
+        return Err(Stop::error(refusals::email_claim_refused(
+            &opts.environment,
+            &e,
+        )));
+    }
+    changed_agents_refusal(rebuilt.as_ref(), &resources)?;
+    let graph = service_graph(&resources);
+    let groups = GroupNames::of_manifest(project_root, manifest);
     // Read before the plan: a malformed `--secrets-file` is the user's typo, and
     // it should surface as one now rather than as a missing-secret failure
     // partway through a run that has already pushed a Worker.
     let secret_source = match SecretSource::read(opts) {
         Ok(source) => source,
         Err(e) => {
-            emsg!("bynk: error: {e}");
-            return Err(ExitCode::FAILURE);
+            return Err(Stop::error(Entry::new(
+                code::SECRETS_SOURCE_UNREADABLE,
+                e.to_string(),
+            )));
         }
     };
     let lock_path = project_root.join(LOCK_FILE);
@@ -324,10 +424,17 @@ fn deploy(
     let mut lock = match read_lock(&lock_path) {
         Ok(lock) => lock,
         Err(e) => {
-            emsg!("bynk: error: could not read {}: {e}", lock_path.display());
-            return Err(ExitCode::FAILURE);
+            return Err(Stop::error(
+                Entry::new(
+                    code::LEDGER_UNREADABLE,
+                    format!("could not read {}: {e}", lock_path.display()),
+                )
+                .with("path", lock_path.display().to_string()),
+            ));
         }
     };
+    // #3898 (4b): a Worker whose last push hosted the events fan-out class is told to retire it.
+    retire_events_fanout(&mut resources, &lock, &opts.environment, &workers_dir);
 
     // (D4) `--context` does not deploy a dependency closure, and a context deployed alone must
     // not skew the contracts of what it calls or what calls it.
@@ -340,32 +447,55 @@ fn deploy(
             graph: &graph,
             groups: &groups,
             lock: &lock,
+            resources: &resources,
             runner,
         },
         &selected,
     )?;
 
-    let order = ordered(&selected, &graph, &resources)?;
+    let order = ordered(&selected, &graph)?;
+    // #3797: every stop from here on has the upload order, which its document carries.
+    let order_names: Vec<String> = order
+        .iter()
+        .map(|worker| deployed_worker_name(&opts.environment, worker))
+        .collect();
+    let run_stop = |stop: Stop, warnings: &[Entry]| stop.with_run(&order_names, warnings);
 
-    // #3562 (G5): a context with agent state that would change scripts is refused before
-    // anything is pushed, `--dry-run` included.
-    let Some(moves) = checked_agent_moves(&lock, opts, &resources, &order, &groups) else {
-        return Err(ExitCode::FAILURE);
-    };
+    // #3562 (G5), #3565: the agent moves, refused or planned before anything is pushed.
+    let AgentGate {
+        moves,
+        warnings,
+        planned: planned_moves,
+        placed,
+        ..
+    } = agent_gate(project_root, &lock, opts, (&resources, &order, &groups))
+        .map_err(|stop| run_stop(stop, &[]))?;
+    let cancelling =
+        cancelling_set(opts, placed.as_ref()).map_err(|stop| run_stop(stop, &warnings))?;
+    dry_run_move_check(opts, cancelling, placed.as_ref(), &lock)
+        .map_err(|stop| run_stop(stop, &warnings))?;
 
-    check_foreign_pins(project_root, &workers_dir, &order, opts)?;
+    check_foreign_pins(project_root, &workers_dir, &order, opts)
+        .map_err(|stop| run_stop(stop, &warnings))?;
 
     // Review of #1974: names the account scopes (a namespace's title, a
     // bucket's, a database's, a dataset's) can coincide, so they are refused
     // before the plan, `--dry-run` included, not met as wrangler's own error.
     // #3479: an index `bynk.toml` names for this environment is adopted, not
     // created, so its name is known before the plan.
-    if apply_adoptions(project_root, &mut resources, &opts.environment).is_err() {
-        return Err(ExitCode::FAILURE);
+    let mut warnings = warnings;
+    match apply_adoptions(project_root, &mut resources, &opts.environment) {
+        Ok(notes) => warnings.extend(notes),
+        Err((notes, refusal)) => {
+            warnings.extend(notes);
+            return Err(run_stop(Stop::refused(refusal), &warnings));
+        }
     }
     if let Some(message) = account_name_problem(&resources, &lock, &opts.environment) {
-        emsg!("bynk: error: {message}");
-        return Err(ExitCode::FAILURE);
+        return Err(run_stop(
+            Stop::error(refusals::account_name_conflict(message)),
+            &warnings,
+        ));
     }
     // #2055: a first deploy hands `wrangler deploy` Bynk's own
     // `--secrets-file`, so a passthrough one would be a second, with
@@ -375,7 +505,10 @@ fn deploy(
         secrets_file_passthrough_refusal(&opts.wrangler_args, &order, &lock, &opts.environment)
     {
         colour::eprint(&refusal);
-        return Err(ExitCode::FAILURE);
+        return Err(run_stop(
+            Stop::refused(refusals::secrets_file_passthrough(&refusal)),
+            &warnings,
+        ));
     }
 
     // #3319: each `Postgres` binding's connection string is read now, from the
@@ -383,11 +516,18 @@ fn deploy(
     // deploy before the plan (`--dry-run` included) and the plan can show a
     // changed string as an update. The string itself goes no further than the
     // `Wants` below.
-    let Some(hyperdrive_wants) =
-        hyperdrive::wants_for_run(project_root, &order, &resources, &opts.environment)
-    else {
-        return Err(ExitCode::FAILURE);
-    };
+    let hyperdrive_wants =
+        match hyperdrive::wants_for_run(project_root, &order, &resources, &opts.environment) {
+            Ok(wants) => wants,
+            Err(refusals) => {
+                return Err(Stop {
+                    refusals,
+                    order: order_names.clone(),
+                    warnings: warnings.clone(),
+                    ..Stop::from(ExitCode::FAILURE)
+                });
+            }
+        };
     let plan = derive_plan(
         &order,
         &resources,
@@ -402,16 +542,32 @@ fn deploy(
         &lock,
         Lives::for_plan(&hyperdrive_wants),
     )
-    .checked_against_account();
-    print_plan_then_forward_warnings(&plan, opts, &order, &resources, project_root);
+    .checked_against_account()
+    .noting_unchecked_kv(!opts.dry_run)
+    .with_report(Vec::new(), warnings.clone())
+    .with_moves(planned_moves, trace_sample_of(project_root, opts, manifest))
+    .with_worker_facts(tb, opts, project_root, &workers_dir, &order);
+    let own_scripts: BTreeSet<String> =
+        script_names(&workers_dir, &available).into_keys().collect();
+    let shared = shared_with_default(project_root, opts, &model, &own_scripts)
+        .map_err(|stop| run_stop(stop, &warnings))?;
+    let mut plan = plan.with_shared(shared);
+    // P5 (#2323): a changed `@jurisdiction` is a new bucket beside the old,
+    // whose objects do not move, so it is only made on an explicit `--yes`. #3797: known before
+    // the plan is printed, so the JSON plan lists it; a dry run only shows the plan.
+    let recreate = recreate_refusal(&plan, opts.yes).filter(|_| !opts.dry_run);
+    if let Some(refusal) = recreate {
+        plan = plan.with_refusal(refusals::recreate_needs_yes(refusal));
+    }
+    let plan = print_plan_then_forward_warnings(plan, opts, &order, &resources, project_root);
+    note_cancel(cancelling, placed.as_ref(), opts.dry_run);
     if opts.dry_run {
         return Ok(());
     }
-    // P5 (#2323): a changed `@jurisdiction` is a new bucket beside the old,
-    // whose objects do not move, so it is only made on an explicit `--yes`.
-    if let Some(refusal) = recreate_refusal(&plan, opts.yes) {
+    build_move_variants(project_root, &build_dir, opts, &placed, &lock, &resources)?;
+    if let Some(refusal) = recreate {
         emsg!("bynk: error: {refusal}");
-        return Err(ExitCode::FAILURE);
+        return Err(ExitCode::FAILURE.into());
     }
 
     let AccountChecked {
@@ -434,17 +590,14 @@ fn deploy(
     // State-migrations S3 (#2248): a deletion is confirmed by name, apart
     // from — and before — the ordinary confirmation.
     if !confirm_destructive(&plan, opts, &lock) {
-        return Err(ExitCode::FAILURE);
+        return Err(ExitCode::FAILURE.into());
     }
     if !confirm(opts.yes) {
-        return Err(ExitCode::FAILURE);
+        return Err(ExitCode::FAILURE.into());
     }
 
-    let api = Wrangler::new(&probe.provenance, project_root);
-    let tools = Tools {
-        api: &api,
-        project_root,
-    };
+    let api = Account::new(Wrangler::new(&probe.provenance, project_root));
+    let tools = Tools::new(&api, project_root);
     // Slice 5, DECISION B: the account's live KV ids, read once per run.
     let live_kv = Kv::read_live(
         tools,
@@ -482,8 +635,12 @@ fn deploy(
         &secret_source,
     )?;
     sweep_and_report_stale_uploads();
+    let move_account = move_account(placed.is_some(), &api)?;
     let mut writer = LedgerWriter::new(&mut lock, &lock_path);
     let apply = PlanApply {
+        placed: placed.as_ref(),
+        move_account: move_account.as_ref().map(|a| a as _),
+        move_api: placed.as_ref().map(|_| &api),
         plan: &plan,
         order: &order,
         opts,
@@ -498,9 +655,268 @@ fn deploy(
         runner,
         lives,
     };
+    if let (Some(n), Some(placed)) = (cancelling, &placed) {
+        return crate::deploy::move_run::cancel_set(&apply, &mut writer, placed, n)
+            .map_err(Into::into);
+    }
     apply_plan(&apply, &mut writer)?;
     prune_plan(&apply, &mut writer)?;
     Ok(())
+}
+
+/// #3562 (G5), #3565: the agent moves of the run, refused before anything is pushed (`--dry-run`
+/// included), or checked and planned. The Workers that declare routes or custom domains have
+/// their move sets refused in v1 (D12).
+fn agent_gate(
+    project_root: &Path,
+    lock: &crate::deploy::ledger::DeployLock,
+    opts: &DeployOptions,
+    (resources, order, groups): (&BTreeMap<String, Resources>, &[String], &GroupNames),
+) -> Result<AgentGate, Stop> {
+    cancel_without_a_move(lock, opts)?;
+    let attached = attached_workers(project_root);
+    let agents = checked_agent_moves(lock, opts, resources, order, groups, &attached);
+    agents.eprint();
+    if !agents.may_go_on() {
+        // #3797: the refusals, with what the run knew, for a client that asked for JSON.
+        return Err(Stop {
+            refusals: agents.refusals,
+            warnings: agents.warnings,
+            ..Stop::from(ExitCode::FAILURE)
+        });
+    }
+    Ok(agents)
+}
+
+/// #3565 (Scratch run, item 4): `--cancel-move` with no move under way for the context it
+/// names is refused as unused before the moves are judged. Otherwise a `bynk.toml` that still
+/// puts the context on the cancelled receiver would be met first as a move without
+/// `--move-agent` (`agent_move_refused`), which says nothing about the cancel.
+fn cancel_without_a_move(
+    lock: &crate::deploy::ledger::DeployLock,
+    opts: &DeployOptions,
+) -> Result<(), Stop> {
+    let Some(name) = &opts.cancel_move else {
+        return Ok(());
+    };
+    let under_way = lock.open_moves(&opts.environment).iter().any(|record| {
+        record
+            .moves
+            .iter()
+            .any(|m| crate::deploy::agent_move::is_named(&m.context, std::slice::from_ref(name)))
+    });
+    if under_way {
+        return Ok(());
+    }
+    let entry = Entry::new(
+        crate::deploy::agent_move::CANCEL_MOVE_UNUSED,
+        format!(
+            "`--cancel-move {name}` names no context of an agent move under way in `{}`: `bynk.deploy.lock` records none, so there is nothing to cancel. If `bynk.toml` still puts `{name}` on another Worker, put its placement back as the live layout has it, or move it with `--move-agent {name}`.",
+            opts.environment
+        ),
+    )
+    .with("name", name.as_str());
+    emsg!("bynk: error: {}", entry.line());
+    Err(Stop::refused(entry))
+}
+
+/// #3565 (D8): the move set `--cancel-move` names, a move under way, which the run cancels instead
+/// of deploying anything else; `None` without the flag.
+fn cancelling_set(
+    opts: &DeployOptions,
+    placed: Option<&crate::deploy::agent_move::Placed>,
+) -> Result<Option<usize>, Stop> {
+    let Some(name) = &opts.cancel_move else {
+        return Ok(None);
+    };
+    let found = placed.and_then(|p| {
+        p.sets.iter().zip(&p.resumes).position(|(set, resumes)| {
+            resumes.is_some()
+                && set.moves.iter().any(|m| {
+                    crate::deploy::agent_move::is_named(&m.context, std::slice::from_ref(name))
+                })
+        })
+    });
+    if found.is_some() {
+        return Ok(found);
+    }
+    let entry = Entry::new(
+        crate::deploy::agent_move::CANCEL_MOVE_UNUSED,
+        format!(
+            "`--cancel-move {name}` names no context of an agent move under way in `{}`",
+            opts.environment
+        ),
+    )
+    .with("name", name.as_str());
+    emsg!("bynk: error: {}", entry.line());
+    Err(Stop::refused(entry))
+}
+
+/// #3565 (D8): what `--cancel-move` cancels, said before the confirmation: the run cancels that
+/// move and pushes nothing else of the plan above (a dry run, nothing at all).
+fn note_cancel(
+    cancelling: Option<usize>,
+    placed: Option<&crate::deploy::agent_move::Placed>,
+    dry_run: bool,
+) {
+    if let (Some(n), Some(placed)) = (cancelling, placed)
+        && let Some(r) = &placed.resumes[n]
+    {
+        let what = if dry_run {
+            "--dry-run pushes nothing"
+        } else {
+            "this run pushes nothing else of the plan above"
+        };
+        colour::eprint(&format!(
+            "bynk: --cancel-move would cancel the agent move `{}` (at step `{}`); {what}\n",
+            r.move_id, r.step
+        ));
+    }
+}
+
+/// #3565 (slice 4b): a run that moves agents builds their phase variants beside each Worker's own
+/// files, which stay byte-identical to the plan's build.
+fn build_move_variants(
+    project_root: &Path,
+    build_dir: &Path,
+    opts: &DeployOptions,
+    placed: &Option<crate::deploy::agent_move::Placed>,
+    lock: &crate::deploy::ledger::DeployLock,
+    resources: &BTreeMap<String, Resources>,
+) -> Result<(), Stop> {
+    let Some(placed) = placed else {
+        return Ok(());
+    };
+    let variants = crate::deploy::move_run::variants(
+        placed,
+        lock.open_moves(&opts.environment),
+        resources,
+        &opts.environment,
+    );
+    workers::compile_built(
+        project_root,
+        build_dir,
+        workers::Build::new(true, false)
+            .no_install(opts.no_install)
+            .environment(&opts.environment)
+            .sampled_traces()
+            // #4671: a cancel rebuilt from the record builds its variants with that manifest too.
+            .manifest(cancel_manifest::reconstruct(project_root, lock, opts).map(|r| r.text))
+            .moves(variants),
+        bynk_driver::progress::terminal_sink(),
+    )
+    .map(drop)
+    .ok_or_else(|| ExitCode::FAILURE.into())
+}
+
+/// #4681: a dry run checks the new move sets' Workers as the run's first push would, so a
+/// Worker live on a move this ledger does not know is refused before the plan.
+fn dry_run_move_check(
+    opts: &DeployOptions,
+    cancelling: Option<usize>,
+    placed: Option<&crate::deploy::agent_move::Placed>,
+    lock: &DeployLock,
+) -> Result<(), Stop> {
+    let Some(placed) = placed.filter(|_| opts.dry_run && cancelling.is_none()) else {
+        return Ok(());
+    };
+    let refusals = crate::deploy::move_run::dry_run_refusals(placed, lock, &opts.environment);
+    if refusals.is_empty() {
+        Ok(())
+    } else {
+        Err(Stop {
+            refusals,
+            ..Stop::from(ExitCode::FAILURE)
+        })
+    }
+}
+
+/// #3565 (D7): the account a run that moves agents reads the namespaces and deployments of;
+/// `None` for a run that moves none.
+fn move_account<'a>(
+    moving: bool,
+    api: &'a dyn crate::cloudflare::CloudflareApi,
+) -> Result<Option<crate::deploy::revert::LiveAccount<'a>>, Stop> {
+    if !moving {
+        return Ok(None);
+    }
+    crate::cloudflare::rest::for_purpose("agent move", crate::migrate::SWEEP_TOKEN_NEEDS)
+        .map(|rest| Some(crate::deploy::revert::LiveAccount { rest, api }))
+        .map_err(|e| {
+            emsg!("bynk: error: {e}");
+            ExitCode::FAILURE.into()
+        })
+}
+
+/// #4671: the manifest a cancel the manifest on disk no longer asks for is built with, from the
+/// move's record, and the note saying so.
+fn rebuilt_cancel(
+    project_root: &Path,
+    opts: &DeployOptions,
+) -> Option<cancel_manifest::Reconstructed> {
+    let lock = read_lock(&project_root.join(LOCK_FILE)).unwrap_or_default();
+    let rebuilt = cancel_manifest::reconstruct(project_root, &lock, opts)?;
+    colour::eprint(&rebuilt.note);
+    Some(rebuilt)
+}
+
+/// The build the deploy's plan is read from, with `manifest` as `bynk.toml` when a cancel is rebuilt
+/// from the move's record (#4671).
+fn compile_deploy_build(
+    project_root: &Path,
+    build_dir: &Path,
+    opts: &DeployOptions,
+    manifest: Option<&str>,
+) -> Option<bynk_emit::emit_model::WorkersBuild> {
+    workers::compile_built(
+        project_root,
+        build_dir,
+        workers::Build::new(true, opts.dry_run)
+            .no_install(opts.no_install)
+            .environment(&opts.environment)
+            .sampled_traces()
+            .manifest(manifest.map(str::to_string)),
+        bynk_driver::progress::terminal_sink(),
+    )
+}
+
+/// #4671: a cancel rebuilt from the record is refused when the context's agents have changed since.
+fn changed_agents_refusal(
+    rebuilt: Option<&cancel_manifest::Reconstructed>,
+    resources: &BTreeMap<String, Resources>,
+) -> Result<(), Stop> {
+    let Some(rebuilt) = rebuilt else {
+        return Ok(());
+    };
+    match cancel_manifest::mismatched(&rebuilt.moves, resources)
+        .into_iter()
+        .next()
+    {
+        Some(entry) => {
+            emsg!("bynk: error: {}", entry.line());
+            Err(Stop::refused(entry))
+        }
+        None => Ok(()),
+    }
+}
+
+/// #3565 (D12): each `[deploy.workers.<key>]` Worker that declares `routes` or `custom_domains`,
+/// with the first key it declares. A manifest that does not read has no groups here (the build
+/// has already reported it).
+fn attached_workers(project_root: &Path) -> std::collections::BTreeMap<String, &'static str> {
+    bynk_project::worker_groups::try_read_worker_groups(project_root)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(key, group)| {
+            if !group.routes.is_empty() {
+                Some((key, "routes"))
+            } else if !group.custom_domains.is_empty() {
+                Some((key, "custom_domains"))
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// #2055: a first deploy's secrets file that a SIGKILLed run left behind goes
@@ -521,30 +937,221 @@ fn select_workers(
     opts: &DeployOptions,
     project_root: &Path,
     available: &[String],
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, Entry> {
+    // #3797: the name a refusal is about, for the entries that have one.
+    let not_found = |message: String| {
+        Entry::new(code::CONTEXT_NOT_FOUND, message).with("requested", opts.context.clone())
+    };
     let Some(name) = opts.context.as_deref().filter(|_| opts.by_worker) else {
         let found = workers::select_contexts(available, opts.context.as_slice());
         return found.map_err(|e| match (e, &opts.context) {
             (workers::SelectError::NotFound { .. }, Some(context)) => {
                 match GroupNames::of(project_root).holding(context) {
-                    Some(worker) => format!(
+                    Some(worker) => not_found(format!(
                         "context `{context}` is in Worker `{worker}`, which deploys as a unit: use `--worker {worker}`"
+                    ))
+                    .with("worker", worker),
+                    None => not_found(
+                        workers::SelectError::NotFound {
+                            requested: context.clone(),
+                            available: available.to_vec(),
+                        }
+                        .to_string(),
                     ),
-                    None => workers::SelectError::NotFound {
-                        requested: context.clone(),
-                        available: available.to_vec(),
-                    }
-                    .to_string(),
                 }
             }
-            (e, _) => e.to_string(),
+            // An empty build is no `--context` problem: it has its own code.
+            (e @ workers::SelectError::NoneBuilt, _) => {
+                Entry::new(code::NO_WORKERS_BUILT, e.to_string())
+            }
+            (e, _) => not_found(e.to_string()),
         });
     };
     if available.iter().any(|worker| worker == name) {
         return Ok(vec![name.to_string()]);
     }
-    Err(format!(
+    Err(not_found(format!(
         "no Worker `{name}` was built (available: {})",
         available.join(", ")
-    ))
+    )))
+}
+
+/// #3941 decision H: each `env(…)` constant with its resolved value and where it
+/// came from, ahead of the plan, on stderr (the plan's own stdout, `--format
+/// json` included, is untouched by these lines). Empty when there are none.
+pub(crate) fn env_constant_lines(
+    facts: &[bynk_project::vars::ResolvedConst],
+    environment: &str,
+) -> Vec<String> {
+    if facts.is_empty() {
+        return Vec::new();
+    }
+    let environment = if environment.is_empty() {
+        bynk_project::vars::DEFAULT_ENVIRONMENT
+    } else {
+        environment
+    };
+    let mut lines = vec![format!("Environment constants for `{environment}`:")];
+    for f in facts {
+        lines.push(format!(
+            "  {} = {}   ({} from {})",
+            f.constant,
+            f.value,
+            f.variable,
+            f.source.label()
+        ));
+    }
+    lines
+}
+
+/// #3941, #3943: what a named environment takes from `default`: the `env(…)`
+/// constants it leaves to `[vars]` or their default, and the `Service @worker`
+/// and `Email @to` / `@allowedRecipients` values equal to `default`'s. Prints the
+/// constants' lines; the sharing itself goes into the plan (text and JSON). `Err`
+/// when `--strict-environments` refuses it, with the reason printed.
+fn shared_with_default(
+    project_root: &Path,
+    opts: &DeployOptions,
+    model: &bynk_emit::emit_model::WorkersBuild,
+    own_scripts: &BTreeSet<String>,
+) -> Result<Vec<SharedWithDefault>, Stop> {
+    use bynk_project::vars::DEFAULT_ENVIRONMENT;
+    let Ok(options) = bynk_driver::try_project_options(project_root) else {
+        return Ok(Vec::new());
+    };
+    let environment = if opts.environment.is_empty() {
+        DEFAULT_ENVIRONMENT
+    } else {
+        opts.environment.as_str()
+    };
+    let facts = bynk_driver::project::env_const_report(&options.clone().environment(environment));
+    for line in env_constant_lines(&facts, environment) {
+        emsg!("{line}");
+    }
+    let mut shared = shared_constants(&facts, environment);
+    // `default` is built only when there is something to compare it with.
+    if environment != DEFAULT_ENVIRONMENT
+        && has_comparable_bindings(model.bindings.by_context(), own_scripts)
+    {
+        // The same build for `default`, in memory: its bindings are what the
+        // environment's are compared with.
+        let default_build = options
+            .environment(DEFAULT_ENVIRONMENT)
+            .target(bynk_driver::project::BuildTarget::Workers)
+            .tests(false);
+        let built = bynk_driver::project::compile_project(&default_build)
+            .map_err(|failure| {
+                failure.errors.first().map_or_else(
+                    || "it has errors".to_string(),
+                    |e| format!("{}: {}", e.error.category, e.error.message),
+                )
+            })
+            .and_then(|out| {
+                out.workers
+                    .ok_or_else(|| "it builds no Workers".to_string())
+            });
+        match built {
+            Ok(default_model) => shared.extend(without_deliberate(
+                shared_bindings(
+                    model.bindings.by_context(),
+                    default_model.bindings.by_context(),
+                    own_scripts,
+                ),
+                &facts,
+                environment,
+            )),
+            Err(cause) => {
+                // Said, not skipped quietly: a strict run must not pass unchecked.
+                let (message, refuse) =
+                    comparison_skipped(environment, opts.strict_environments, &cause);
+                if refuse {
+                    emsg!("{message}");
+                    return Err(Stop::refused(refusals::strict_environments_unchecked(
+                        &message,
+                        environment,
+                    )));
+                }
+                emsg!("{message}");
+            }
+        }
+    }
+    if opts.strict_environments
+        && let Some(refusal) = strict_refusal(&shared, environment)
+    {
+        emsg!("{refusal}");
+        let mut names: Vec<String> = Vec::new();
+        for s in &shared {
+            if !names.contains(&s.name) {
+                names.push(s.name.clone());
+            }
+        }
+        return Err(Stop::refused(refusals::strict_environments_shared(
+            &refusal,
+            environment,
+            &names,
+        )));
+    }
+    Ok(shared)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #3565 (Scratch run, item 4): `--cancel-move` with no move under way is refused as unused,
+    /// before the moves are judged, whatever `bynk.toml` still says; a move under way that moves
+    /// the context lets it through to the cancel.
+    #[test]
+    fn a_cancel_with_no_move_under_way_is_refused_as_unused_first() {
+        let opts = DeployOptions {
+            environment: "default".into(),
+            cancel_move: Some("shop.orders".into()),
+            ..DeployOptions::default()
+        };
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        let stop = cancel_without_a_move(&lock, &opts).unwrap_err();
+        assert_eq!(stop.refusals.len(), 1);
+        assert_eq!(
+            stop.refusals[0].code,
+            crate::deploy::agent_move::CANCEL_MOVE_UNUSED
+        );
+        assert!(
+            stop.refusals[0].message.contains("put its placement back"),
+            "{}",
+            stop.refusals[0].message
+        );
+        assert!(
+            cancel_without_a_move(
+                &lock,
+                &DeployOptions {
+                    cancel_move: None,
+                    ..opts.clone()
+                }
+            )
+            .is_ok()
+        );
+
+        lock.open_move(
+            "default",
+            crate::deploy::ledger::AgentMoveRecord {
+                move_id: "3f9c2a71".into(),
+                step: crate::deploy::ledger::MoveStep::Receiving,
+                started: String::new(),
+                bynk: String::new(),
+                done: Vec::new(),
+                moves: vec![crate::deploy::ledger::AgentMoveEntry {
+                    context: "shop.orders".into(),
+                    classes: vec!["Counter".into()],
+                    from_worker: "shop-orders".into(),
+                    from_script: "shop-orders".into(),
+                    to_worker: "core".into(),
+                    to_script: "core".into(),
+                }],
+                deployments: BTreeMap::new(),
+                namespaces: BTreeMap::new(),
+                committed: Vec::new(),
+            },
+        );
+        assert!(cancel_without_a_move(&lock, &opts).is_ok());
+    }
 }

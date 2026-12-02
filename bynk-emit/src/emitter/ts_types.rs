@@ -19,7 +19,7 @@ pub(crate) fn unchecked_construct(
 ) -> bynk_ts::TsExpr {
     if is_opaque {
         bynk_ts::TsExpr::Call {
-            callee: Box::new(super::lower::member_node(name, "unsafe")),
+            callee: Box::new(super::lower::type_member_node(name, "unsafe")),
             args: vec![value],
         }
     } else {
@@ -50,7 +50,7 @@ pub(crate) fn unchecked_construct_test_node(
 ) -> bynk_ts::TsExpr {
     if is_opaque {
         bynk_ts::TsExpr::Call {
-            callee: Box::new(super::lower::member_node(name, "unsafe")),
+            callee: Box::new(super::lower::type_member_node(name, "unsafe")),
             args: vec![value],
         }
     } else {
@@ -167,8 +167,8 @@ pub(super) fn is_bare_named(ty: &TsType, target: &str) -> bool {
 /// Each declared asset is emitted as a constant of this shape (`emit_project`).
 /// #2341 (decision A): `RequestHeaders` as TypeScript — structural, so no
 /// module needs a new runtime import for it: `get`, `bearer` and `clientIp`,
-/// each answering an `Option<string>`. The runtime's `requestHeaders(request)`
-/// builds one.
+/// each answering an `Option<string>`, and `entries` (#3752), a map. The
+/// runtime's `requestHeaders(request)` builds one.
 pub(crate) fn request_headers_ts_type() -> TsType {
     // `Option<string>` spelled out: a composition root imports no `Option`,
     // and the bare name there is the DOM's `Option` constructor.
@@ -189,6 +189,42 @@ pub(crate) fn request_headers_ts_type() -> TsType {
         bynk_ts::TsTypeMember::method("get", vec![name], opt()),
         bynk_ts::TsTypeMember::method("bearer", vec![], opt()),
         bynk_ts::TsTypeMember::method("clientIp", vec![], opt()),
+        bynk_ts::TsTypeMember::method(
+            "entries",
+            vec![],
+            TsType::named("globalThis.ReadonlyMap<string, string>"),
+        ),
+    ])
+}
+
+/// #3752 (D11): `InboundRequest` as TypeScript, structural like `RequestHeaders`, so a
+/// module that names it imports nothing from the HTTP runtime: `method()`, `headers()`
+/// and `query()`. The runtime's `inboundRequest(request, headers)` builds one.
+pub(crate) fn inbound_request_ts_type() -> TsType {
+    TsType::Object(vec![
+        bynk_ts::TsTypeMember::method("method", vec![], TsType::named("string")),
+        bynk_ts::TsTypeMember::method("headers", vec![], request_headers_ts_type()),
+        bynk_ts::TsTypeMember::method("query", vec![], TsType::named("string")),
+    ])
+}
+
+/// #3752 (D8): `Forwarded` as TypeScript, structural: `status()` and
+/// `header(name)`. `Upstream.forward` builds one over the upstream's answer.
+pub(crate) fn forwarded_ts_type() -> TsType {
+    let name = bynk_ts::TsParam::new("name".to_string(), Some(TsType::named("string")));
+    let opt = TsType::union(vec![
+        TsType::Object(vec![
+            bynk_ts::TsTypeMember::readonly_prop("tag", TsType::named("\"Some\"")),
+            bynk_ts::TsTypeMember::readonly_prop("value", TsType::named("string")),
+        ]),
+        TsType::Object(vec![bynk_ts::TsTypeMember::readonly_prop(
+            "tag",
+            TsType::named("\"None\""),
+        )]),
+    ]);
+    TsType::Object(vec![
+        bynk_ts::TsTypeMember::method("status", vec![], TsType::named("number")),
+        bynk_ts::TsTypeMember::method("header", vec![name], opt),
     ])
 }
 
@@ -266,6 +302,13 @@ pub(crate) fn asset_ts_type() -> TsType {
     )])
 }
 
+/// #4352: a name a `uses` qualifier reads (`lib.y.Status`, `Y.Status`) as it is written in
+/// TypeScript after a module namespace (`handlers.`): the qualifier's binding and the name
+/// (`__use_lib_y.Status`, `Y.Status`), never the dotted key, which names no member.
+fn spelled_through_qualifier(name: &str) -> String {
+    bynk_check::emitted_names::use_qualified_name(name).unwrap_or_else(|| name.to_string())
+}
+
 pub(super) fn ts_type_ref_to_ts_type(r: &TypeRef, qualify: Option<QualifyFn<'_>>) -> TsType {
     match r {
         TypeRef::Base(b, _) => TsType::named(ts_base(*b)),
@@ -273,9 +316,10 @@ pub(super) fn ts_type_ref_to_ts_type(r: &TypeRef, qualify: Option<QualifyFn<'_>>
             let name = if let Some(f) = qualify
                 && let Some(ns) = f(&id.name)
             {
-                format!("{ns}.{}", id.name)
+                format!("{ns}.{}", spelled_through_qualifier(&id.name))
             } else {
-                id.name.clone()
+                bynk_check::emitted_names::use_qualified_name(&id.name)
+                    .unwrap_or_else(|| id.name.clone())
             };
             TsType::named(name)
         }
@@ -297,8 +341,13 @@ pub(super) fn ts_type_ref_to_ts_type(r: &TypeRef, qualify: Option<QualifyFn<'_>>
                 TsType::named_with_args("globalThis.Promise", vec![inner])
             }
         }
-        TypeRef::HttpResult(t, _) => {
-            TsType::named_with_args("HttpResult", vec![ts_type_ref_to_ts_type(t, qualify)])
+        // #4394: a declared streaming element is the second type argument.
+        TypeRef::HttpResult(t, e, _) => {
+            let mut args = vec![ts_type_ref_to_ts_type(t, qualify)];
+            if let Some(e) = e {
+                args.push(ts_type_ref_to_ts_type(e, qualify));
+            }
+            TsType::named_with_args("HttpResult", args)
         }
         // v0.20b: collections lower to immutable TS shapes.
         TypeRef::List(t, _) => TsType::readonly_array(ts_type_ref_to_ts_type(t, qualify)),
@@ -388,9 +437,10 @@ pub(super) fn ts_type_ref_to_ts_type(r: &TypeRef, qualify: Option<QualifyFn<'_>>
             let head = if let Some(f) = qualify
                 && let Some(ns) = f(&name.name)
             {
-                format!("{ns}.{}", name.name)
+                format!("{ns}.{}", spelled_through_qualifier(&name.name))
             } else {
-                name.name.clone()
+                bynk_check::emitted_names::use_qualified_name(&name.name)
+                    .unwrap_or_else(|| name.name.clone())
             };
             let rendered: Vec<TsType> = args
                 .iter()
@@ -493,7 +543,7 @@ mod ts_type_ref_tests {
 
     #[test]
     fn http_result_type() {
-        let r = TypeRef::HttpResult(Box::new(named("Order")), sp());
+        let r = TypeRef::HttpResult(Box::new(named("Order")), None, sp());
         assert_eq!(ts_type_ref(&r), "HttpResult<Order>");
     }
 
@@ -568,6 +618,25 @@ mod ts_type_ref_tests {
             span: sp(),
         };
         assert_eq!(ts_type_ref(&r), "MyGeneric<number, Order>");
+    }
+
+    /// #4397: a generic applied through a commons' full name (`lib.x.Box[Int]`) and a
+    /// plain named type through one (`lib.x.Status`) read through the namespace import
+    /// the unit binds that commons to, and an alias qualifier (`Y.Box`) is left alone.
+    #[test]
+    fn a_full_name_qualified_type_reads_through_its_namespace_import() {
+        let app = |name: &str| TypeRef::App {
+            name: Ident {
+                name: name.to_string(),
+                span: sp(),
+            },
+            args: vec![base(BaseType::Int)],
+            span: sp(),
+        };
+        assert_eq!(ts_type_ref(&app("lib.x.Box")), "__use_lib_x.Box<number>");
+        assert_eq!(ts_type_ref(&app("Y.Box")), "Y.Box<number>");
+        assert_eq!(ts_type_ref(&named("lib.x.Status")), "__use_lib_x.Status");
+        assert_eq!(ts_type_ref(&named("Y.Status")), "Y.Status");
     }
 
     #[test]
@@ -672,11 +741,13 @@ impl<'a> TyRender<'a> {
         self.tys
     }
 
-    /// How the unit spells the type `name`: its rename, if any.
+    /// How the unit spells the type `name`: its rename, if any, or the namespace
+    /// import it is read through when written by a commons' full name (#4397).
     pub(crate) fn spelling(&self, name: &str) -> String {
         self.spellings
             .get(name)
             .cloned()
+            .or_else(|| bynk_check::emitted_names::use_qualified_name(name))
             .unwrap_or_else(|| name.to_string())
     }
 }
@@ -753,7 +824,13 @@ pub(super) fn ts_ty_to_ts_type(t: TyId, tys: TyRender<'_>) -> TsType {
                 TsType::named_with_args("globalThis.Promise", vec![ts_ty_to_ts_type(*t, tys)])
             }
         }
-        Ty::HttpResult(t) => TsType::named_with_args("HttpResult", vec![ts_ty_to_ts_type(*t, tys)]),
+        Ty::HttpResult(t, element) => {
+            let mut args = vec![ts_ty_to_ts_type(*t, tys)];
+            if let Some(e) = element {
+                args.push(ts_ty_to_ts_type(*e, tys));
+            }
+            TsType::named_with_args("HttpResult", args)
+        }
         Ty::List(t) => TsType::readonly_array(ts_ty_to_ts_type(*t, tys)),
         Ty::Set(t) => TsType::named_with_args("ReadonlySet", vec![ts_ty_to_ts_type(*t, tys)]),
         // v0.91 (ADR 0119): a `Query[T]` lowers to a deferred producer of its
@@ -932,7 +1009,7 @@ mod ts_ty_tests {
             "globalThis.Promise<void>"
         );
 
-        let http_result = tys.intern(Ty::HttpResult(int));
+        let http_result = tys.intern(Ty::HttpResult(int, None));
         assert_eq!(
             ts_ty(http_result, TyRender::new(&tys, no_spellings())),
             "HttpResult<number>"

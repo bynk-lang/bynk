@@ -12,11 +12,14 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 export type OrderId = string & { readonly __brand: "shop.orders.OrderId" };
 
 export const OrderId = {
-  of(value: string): Result<OrderId, ValidationError> {
+  __bynkCheck(value: string): Result<OrderId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "OrderId", message: "must be non-empty", value });
+      return Err({ field: "OrderId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as OrderId);
+  },
+  of(value: string): Result<OrderId, ValidationError> {
+    return OrderId.__bynkCheck(value);
   },
 };
 
@@ -31,7 +34,7 @@ const __entryFieldsOfBook = [] as const;
 
 function __rehydrateBookState(s: BookState, stored: BookState): void {
   if (globalThis.Object.prototype.hasOwnProperty.call(stored, "count")) {
-    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "count", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "count", expected: "safe integer", actual: String(__v) } as __BoundaryError))((s.count as unknown as __JsonValue));
+    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "count", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "count", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))((s.count as unknown as __JsonValue));
     if (__r.tag === "Err") throw __rehydrationViolation("Book", __r.error);
     (s as { -readonly [K in keyof typeof s]: (typeof s)[K] }).count = __r.value as unknown as (typeof s)["count"];
   }

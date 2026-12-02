@@ -11,10 +11,23 @@ use bynk_ts::{TsBindingName, TsDecl, TsExpr, TsLit, TsObjectEntry, TsParam, TsSt
 
 /// The arguments a derived capability's test double is built with: P3 (#2342) a
 /// rate limiter's limit and window, #3479 a `Vectorize` index's dimensions,
-/// metric and `@indexed` entries, so the double enforces its declaration. None
+/// metric and `@indexed` entries, so the double enforces its declaration, #3752 an
+/// `Upstream` instance's config. None
 /// for any other kind (and for the bare capability, whose double takes
 /// defaults).
-fn double_args(derived: Option<&bynk_check::symbols::DerivedInstance>) -> Vec<TsExpr> {
+fn double_args(
+    derived: Option<&bynk_check::symbols::DerivedInstance>,
+    unit_tables: &HashMap<String, UnitTable>,
+) -> Vec<TsExpr> {
+    // #3752 (D20): an `Upstream` instance's config, as its provider takes it. A suite reads the
+    // client's address as a Worker does (`cf-connecting-ip`), so a case can give one.
+    if let Some(d) = derived
+        .filter(|d| d.base_unit == bynk_check::firstparty::BYNK_UNIT && d.base_cap == "Upstream")
+    {
+        // #4669: with the cookies the program sets itself, which an upstream's never replaces.
+        let own = crate::emit_model::owned_cookie_names(unit_tables);
+        return vec![crate::emit_model::upstream_config(d, true, &own)];
+    }
     if let Some((limit, period)) = derived.and_then(|d| d.rate_limit()) {
         return vec![num_lit(limit.to_string()), num_lit(period.to_string())];
     }
@@ -42,6 +55,16 @@ fn events_emit_loop() -> TsStmt {
             "emit",
             vec![member(ident("ev"), "payload")],
         ))),
+    )
+}
+
+/// Whether a target's deps are built from its capabilities. #3959: a commons
+/// suite's are the doubles of the first-party capabilities its commons selects
+/// (track §9), built as a context's flattened ones are.
+fn builds_target_deps(kind: UnitKind) -> bool {
+    matches!(
+        kind,
+        UnitKind::Context | UnitKind::Adapter | UnitKind::Commons
     )
 }
 
@@ -104,7 +127,7 @@ pub(super) fn emit_test_deps(
     let mut service_doubles: Vec<(String, String, TsExpr)> = Vec::new();
     // #1975: an adapter target's deps are its own capabilities, built from
     // its binding: the binding is the unit under test.
-    if matches!(target_kind, UnitKind::Context | UnitKind::Adapter)
+    if builds_target_deps(target_kind)
         && let Some(table) = unit_tables.get(target_name)
     {
         // Sorted so `__makeTestDeps` field order is deterministic across the
@@ -241,7 +264,7 @@ pub(super) fn emit_test_deps(
                 let derived = unit_tables.get(unit).and_then(|t| t.derived.get(cap));
                 let (owner, base) = derived.map_or((unit, cap), |d| (&d.base_unit, &d.base_cap));
                 doubles.push((owner.clone(), base.clone(), cap.clone()));
-                let args = double_args(derived);
+                let args = double_args(derived, unit_tables);
                 Some(call(ident(test_cap_factory(cap)), args))
             }
             TopDep::Placeholder => None,
@@ -261,7 +284,7 @@ pub(super) fn emit_test_deps(
     }
     let shared: BTreeSet<(String, String)> =
         built.iter().flat_map(|b| b.used.iter().cloned()).collect();
-    let mut body: Vec<TsStmt> = Vec::new();
+    let mut body = agent_stub_body(stubs, name, target_name);
     let mut declared: BTreeSet<(String, String)> = BTreeSet::new();
     // Dependencies first: no provider chain is cyclic (the checker rejects
     // one), so this terminates.
@@ -329,7 +352,7 @@ pub(super) fn emit_test_deps(
             },
         ));
     }
-    entries.extend(session_keys_entry(target_name, target_kind, unit_tables));
+    entries.extend(credential_keys(target_name, target_kind, unit_tables));
     let mut entries: Vec<TsObjectEntry> = entries
         .into_iter()
         .map(|(k, v)| TsObjectEntry::prop(k, v))
@@ -723,6 +746,8 @@ pub(super) fn used_commons_destructures<'a>(
 ) -> Vec<NsDestructure> {
     let (target_local, target_values) = target_names(target_name, unit_tables);
     let mut out = Vec::new();
+    let mut bound_here: HashSet<String> = HashSet::new();
+    let mut types_bound: HashSet<String> = HashSet::new();
     if let Some(used) = unit_uses.get(target_name) {
         for u in used {
             let ns = test_ns(u);
@@ -754,15 +779,103 @@ pub(super) fn used_commons_destructures<'a>(
                     .filter(|n| !target_values.contains(n))
                     .cloned()
                     .collect();
+                // #4403: a name two used commons both declare (`Status`) is bound once, from
+                // the first, as the checker's suite view files it; destructuring it from
+                // both redeclared it (TS2451). The qualified spellings are bound by
+                // [`use_qualifier_imports`], a renamed one by [`use_rename_destructures`].
+                names.retain(|n| bound_here.insert(n.clone()));
                 names.sort();
                 names.dedup();
                 let type_names = aliased_types(table, |n| {
                     !target_local.contains(n) && is_public_type(table, n)
                 });
+                let mut type_names = type_names;
+                type_names.retain(|(n, _)| types_bound.insert(n.clone()));
                 out.push((ns, names, type_names));
             }
         }
     }
+    out
+}
+
+/// #4403: the target's own view of used commons `used`, when its `uses` clauses select,
+/// rename or qualify that commons' names.
+fn target_view<'a>(
+    unit_tables: &'a HashMap<String, UnitTable>,
+    target_name: &str,
+    used: &str,
+) -> Option<&'a UnitTable> {
+    unit_tables.get(target_name)?.use_views.get(used)
+}
+
+/// #4403: the names a target's braced `uses` list renames (`{ Status as XStatus }`), bound in
+/// the case's scope under the new name: `const { Status: XStatus } = ns;` and the type alias.
+/// Returns the statements and the names they bind.
+pub(super) fn use_rename_destructures(
+    target_name: &str,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_uses: &HashMap<String, Vec<String>>,
+) -> (Vec<TsStmt>, Vec<String>) {
+    let mut stmts = Vec::new();
+    let mut bound = Vec::new();
+    for u in unit_uses.get(target_name).into_iter().flatten() {
+        let (Some(view), Some(table)) =
+            (target_view(unit_tables, target_name, u), unit_tables.get(u))
+        else {
+            continue;
+        };
+        let renames: HashMap<String, String> = view
+            .use_origin
+            .iter()
+            .filter(|(key, orig)| !key.contains('.') && key != orig)
+            .map(|(key, orig)| (orig.clone(), key.clone()))
+            .collect();
+        if renames.is_empty() {
+            continue;
+        }
+        let mut originals: Vec<String> = renames.keys().cloned().collect();
+        originals.sort();
+        let types = aliased_types(table, |n| renames.contains_key(n));
+        bound.extend(renames.values().cloned());
+        stmts.extend(emit_ns_destructure_renamed(
+            &test_ns(u),
+            &originals,
+            &types,
+            &renames,
+            &HashSet::new(),
+        ));
+    }
+    (stmts, bound)
+}
+
+/// #4403: the namespace imports a case's qualified names read through, each as the
+/// binding name and the commons it imports: the full-name qualifier a `uses lib.x`
+/// introduces (`__use_lib_x`) and the alias one a `uses lib.x as X` does (`X`), for each
+/// the target writes a name through.
+pub(super) fn use_qualifier_imports(
+    target_name: &str,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_uses: &HashMap<String, Vec<String>>,
+) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for u in unit_uses.get(target_name).into_iter().flatten() {
+        let Some(view) = target_view(unit_tables, target_name, u) else {
+            continue;
+        };
+        for key in view.use_origin.keys() {
+            let Some((qualifier, _)) = key.rsplit_once('.') else {
+                continue;
+            };
+            let binding = if qualifier.contains('.') {
+                bynk_check::emitted_names::use_qualifier_binding(qualifier)
+            } else {
+                qualifier.to_string()
+            };
+            out.push((binding, u.clone()));
+        }
+    }
+    out.sort();
+    out.dedup();
     out
 }
 
@@ -1018,6 +1131,57 @@ pub(super) fn base64(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+/// `deps.__session` and (#3939) `deps.__apiKey`: the keys a handler's `Actor.issue` and
+/// `Actor.mint` take, both fixed in a test run.
+fn credential_keys(
+    target_name: &str,
+    target_kind: UnitKind,
+    unit_tables: &HashMap<String, UnitTable>,
+) -> Vec<(String, TsExpr)> {
+    let mut out: Vec<(String, TsExpr)> = Vec::new();
+    out.extend(session_keys_entry(target_name, target_kind, unit_tables));
+    out.extend(api_key_peppers_entry(target_name, target_kind, unit_tables));
+    out
+}
+
+/// #3939: `deps.__apiKey`, for a handler's `Actor.mint`: every `ApiKey` actor of the target hashes
+/// under the fixed `TEST_API_KEY_PEPPER`. (The `system` tier sets the Worker's pepper variable to
+/// the session-key test value instead, with its other keyed secrets; each tier mints and verifies
+/// under its own pepper, so the two need not agree.)
+fn api_key_peppers_entry(
+    target_name: &str,
+    target_kind: UnitKind,
+    unit_tables: &HashMap<String, UnitTable>,
+) -> Option<(String, TsExpr)> {
+    if target_kind != UnitKind::Context {
+        return None;
+    }
+    let mut actors: Vec<String> = unit_tables
+        .get(target_name)?
+        .actors
+        .values()
+        .filter_map(|a| bynk_check::api_key::api_key_seam_of(a, None))
+        .map(|s| s.actor)
+        .collect();
+    if actors.is_empty() {
+        return None;
+    }
+    actors.sort();
+    let peppers = actors
+        .into_iter()
+        .map(|a| {
+            (
+                a,
+                TsExpr::object(vec![(
+                    "secret".to_string(),
+                    str_lit(crate::testgen::TEST_API_KEY_PEPPER),
+                )]),
+            )
+        })
+        .collect();
+    Some(("__apiKey".to_string(), TsExpr::object(peppers)))
 }
 
 /// `deps.__session`, for a handler's `Actor.issue(identity)`: every `SignedCookie` actor of the target

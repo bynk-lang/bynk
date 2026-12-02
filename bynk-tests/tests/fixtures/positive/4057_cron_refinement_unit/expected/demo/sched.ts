@@ -4,7 +4,7 @@
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
 import { __bynkIsCron } from "../__bynk_runtime/time.js";
 import type { ValidationError, DecodeError } from "../__bynk_runtime/errors.js";
-import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js";
+import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../__bynk_runtime/boundary.js";
 
 /**
  * #3873: the `Cron` predicate admits exactly Cloudflare's cron syntax, in a
@@ -14,11 +14,14 @@ import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js
 export type Schedule = string & { readonly __brand: "Schedule" };
 
 export const Schedule = {
-  of(value: string): Result<Schedule, ValidationError> {
+  __bynkCheck(value: string): Result<Schedule, ValidationError> {
     if (!(__bynkIsCron(value))) {
-      return Err({ field: "Schedule", message: "must be a valid cron schedule", value });
+      return Err({ field: "Schedule", message: "must be a valid cron schedule", rule: { tag: "Cron" }, value });
     }
     return Ok(value as Schedule);
+  },
+  of(value: string): Result<Schedule, ValidationError> {
+    return Schedule.__bynkCheck(value);
   },
 };
 
@@ -40,12 +43,12 @@ export function decodeSchedule(json: string): Result<Schedule, DecodeError> {
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
     } catch (__e) {
-      return Err({ kind: "Malformed", path: "$", message: String(__e) });
+      return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
     }
     const __r = __deserialise_Schedule(__j, "$");
     if (__r.tag === "Ok") return Ok(__r.value as Schedule);
     const __be = __r.error;
-    return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+    return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
   })(json);
 }
 
@@ -55,12 +58,12 @@ export function decodeJob(json: string): Result<Job, DecodeError> {
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
     } catch (__e) {
-      return Err({ kind: "Malformed", path: "$", message: String(__e) });
+      return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
     }
     const __r = __deserialise_Job(__j, "$");
     if (__r.tag === "Ok") return Ok(__r.value as Job);
     const __be = __r.error;
-    return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+    return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
   })(json);
 }
 
@@ -99,9 +102,7 @@ export function __deserialise_Schedule(json: __JsonValue, path: string = "$"): R
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Schedule as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Schedule as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Schedule) as Result<unknown, ValidationError>);
+  const validated = (Schedule as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

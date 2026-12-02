@@ -42,6 +42,8 @@
     - [Understand: invariants as contracts](concepts/agents-and-state/understand-invariants.md)
   - Events
     - [Understand events](concepts/events/understand-events.md)
+  - HTML
+    - [Understand HTML safety](concepts/html/understand-html-safety.md)
   - Localisation
     - [Understand localisation](concepts/localisation/understand-localisation.md)
   - Testing
@@ -75,6 +77,8 @@
     - [Generic code that crosses the boundary](guides/type-system/generic-code-that-crosses-the-boundary.md)
     - [Constructors for generic types](guides/type-system/constructors-for-generic-types.md)
     - [Recursive generic types](guides/type-system/recursive-generic-types.md)
+    - [Rename a field safely](guides/type-system/rename-a-field-safely.md)
+    - [Decode a third-party webhook into typed values](guides/type-system/decode-a-third-party-webhook.md)
   - Structuring code
     - [Consume another context's services](guides/program-structure/consume-services.md)
     - [Add an option without breaking callers](guides/program-structure/add-an-option.md)
@@ -87,8 +91,10 @@
     - [Accept an HTML form](guides/entry-points/accept-a-form.md)
     - [Accept a file upload](guides/entry-points/accept-a-file-upload.md)
     - [Stream a large upload](guides/entry-points/stream-a-large-upload.md)
+    - [Serve files whose keys contain /](guides/entry-points/serve-files-by-path.md)
     - [Call your API from a front end](guides/entry-points/call-from-a-front-end.md)
     - [Branch on the caller's country](guides/entry-points/branch-on-the-callers-country.md)
+    - [Map a domain error to a status once](guides/entry-points/map-a-domain-error-to-a-status.md)
     - [Serve a page from an HTML file](guides/entry-points/serve-a-page.md)
     - [Run a task on a schedule (cron)](guides/entry-points/cron.md)
     - [Process a queued message](guides/entry-points/queue.md)
@@ -98,13 +104,16 @@
     - [Serve public and authenticated routes](guides/actors/public-and-authenticated.md)
     - [Authenticate with OIDC / JWKS](guides/actors/authenticate-with-oidc.md)
     - [Authenticate a browser with a signed cookie](guides/actors/authenticate-with-a-signed-cookie.md)
+    - [Issue API keys to your customers](guides/actors/issue-api-keys-to-your-customers.md)
     - [Verify an inbound webhook](guides/actors/verify-webhooks.md)
     - [Serve several kinds of caller from one route](guides/actors/multiple-callers.md)
     - [Add an authorisation invariant](guides/actors/authorisation.md)
     - [Know which context called you](guides/actors/cross-context-callers.md)
     - [Sign and verify data](guides/effects-and-capabilities/sign-and-verify-data.md)
+    - [Store a password](guides/effects-and-capabilities/store-a-password.md)
   - Storing data
     - [Use more than one KV namespace](guides/effects-and-capabilities/use-several-kv-namespaces.md)
+    - [Write a library that uses a capability](guides/effects-and-capabilities/write-a-library-that-uses-a-capability.md)
     - [Store files in R2](guides/effects-and-capabilities/store-files-in-r2.md)
     - [Query rows into a record without repeating the columns](guides/effects-and-capabilities/query-rows-into-a-record.md)
     - [Connect an existing Postgres database](guides/effects-and-capabilities/connect-an-existing-postgres-database.md)
@@ -133,6 +142,7 @@
   - Agents and state
     - [Build a stateful agent](guides/agents-and-state/stateful-agent.md)
     - [Model an agent as a state machine](guides/agents-and-state/state-machine.md)
+    - [Delete a user's data](guides/agents-and-state/delete-a-users-data.md)
   - Localisation
     - [Declare a message bundle](guides/localisation/declare-a-message-bundle.md)
     - [Format with ICU](guides/localisation/format-with-icu.md)
@@ -153,8 +163,11 @@
     - [Run your project locally](guides/projects-build-and-deployment/run-locally.md)
     - [Deploy to Cloudflare](guides/projects-build-and-deployment/deploy-to-cloudflare.md)
     - [Deploy from CI](guides/projects-build-and-deployment/deploy-from-ci.md)
+    - [Keep a project's data in one jurisdiction](guides/projects-build-and-deployment/keep-data-in-a-jurisdiction.md)
     - [Roll back a deployment](guides/projects-build-and-deployment/roll-back-a-deployment.md)
     - [Contract skew across independently deployed contexts](guides/projects-build-and-deployment/contract-skew.md)
+    - [Follow a request across contexts](guides/projects-build-and-deployment/follow-a-request-across-contexts.md)
+    - [Redrive a dead-lettered event](guides/events/redrive-a-dead-lettered-event.md)
     - [Target Cloudflare Workers](guides/projects-build-and-deployment/cloudflare-workers.md)
     - [Adopt Bynk beside a TypeScript Worker](guides/projects-build-and-deployment/adopt-beside-a-typescript-worker.md)
   - By topic

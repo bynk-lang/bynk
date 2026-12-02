@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 7): a JSON data block's whole body is one placeholder, nothing else beside it (C9)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: String,
+}
+
+template shell: F = "embeds/page.html"

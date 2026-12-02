@@ -127,7 +127,7 @@ export function __deserialise_Detail(json: __JsonValue, path: string = "$"): Res
     return Err({ kind: "StructuralMismatch", path: `${path}.count`, expected: "number", actual: typeof obj["count"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["count"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.count`, expected: "safe integer", actual: String(obj["count"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.count`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["count"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __count = obj["count"];
   return Ok({ note: __note, count: __count } as Detail);
@@ -159,7 +159,7 @@ export function __deserialise_Event(json: __JsonValue, path: string = "$"): Resu
     case "Closed":
       return Ok({ tag: "Closed" } as Event);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -232,7 +232,7 @@ function __option_value_Int(raw: __JsonValue, at: string): Result<unknown, __Bou
     return Err({ kind: "StructuralMismatch", path: at, expected: "number", actual: typeof raw });
   }
   if (!globalThis.Number.isSafeInteger(raw)) {
-    return Err({ kind: "StructuralMismatch", path: at, expected: "safe integer", actual: String(raw) });
+    return Err({ kind: "StructuralMismatch", path: at, expected: "safe integer", actual: globalThis.Number.isInteger(raw) ? "integer outside the safe range" : "non-integer number" });
   }
   const __v = raw;
   return Ok(__v);
@@ -286,6 +286,13 @@ export function __deserialise_List_Option_String(json: __JsonValue, path: string
 }
 
 export function __serialise_Map_String_Option_Int(value: ReadonlyMap<string, Option<number>>): __JsonValue {
+  if ((globalThis as { __bynkPlainJson?: boolean }).__bynkPlainJson === true) {
+    const object: globalThis.Record<string, __JsonValue> = globalThis.Object.create(null);
+    for (const [k, v] of value) {
+      object[k as __JsonValue as string] = __serialise_Option_Int(v);
+    }
+    return object;
+  }
   const entries: __JsonValue[] = [];
   for (const [k, v] of value) {
     entries.push([k as __JsonValue, __serialise_Option_Int(v)]);
@@ -294,6 +301,9 @@ export function __serialise_Map_String_Option_Int(value: ReadonlyMap<string, Opt
 }
 
 export function __deserialise_Map_String_Option_Int(json: __JsonValue, path: string = "$"): Result<ReadonlyMap<string, Option<number>>, __BoundaryError> {
+  if (typeof json === "object" && json !== null && !globalThis.Array.isArray(json)) {
+    return __deserialise_Map_String_Option_Int(globalThis.Object.entries(json as { [k: string]: __JsonValue }) as __JsonValue, path);
+  }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
   }

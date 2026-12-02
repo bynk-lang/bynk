@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>computed csp</title>
+	<style>#styled { color: rgb(0, 128, 0) }</style>
+</head>
+<body>
+	<p id="styled">a hashed style applies</p>
+	<p id="attr" style="color: rgb(255, 0, 0)">a style attribute is blocked</p>
+	<button id="handler" onclick="document.documentElement.dataset.clicked = 'yes'">click</button>
+	<script>
+		document.documentElement.dataset.ran = "yes";
+	</script>
+</body>
+</html>

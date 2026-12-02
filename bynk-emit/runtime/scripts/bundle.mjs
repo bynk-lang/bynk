@@ -32,7 +32,9 @@ const SRC = join(pkgRoot, "src");
 // the re-export order in src/index.ts. `aliases` is the alias source of truth.
 const MODULES = [
   "result",
+  "traceparent",
   "bytes",
+  "secret",
   "decimal",
   "time",
   "settle",
@@ -41,6 +43,7 @@ const MODULES = [
   "keys",
   "compare",
   "text",
+  "html",
   "int",
   "errors",
   "storage",
@@ -49,21 +52,28 @@ const MODULES = [
   "entries",
   "lazy",
   "scan",
+  "traceparent",
   "boundary",
   "yaml",
   "codec",
   "httpresult",
   "http",
   "queue",
+  "queue_signing",
+  "queue_admit",
+  "event_send",
+  "outbox",
   "email",
   "postgres",
   "mysql",
   "testing/pglite",
+  "testing/websocket",
   "agent",
   "testing/bindings",
   "container",
   "auth",
   "session",
+  "apikey",
   "connection",
   "messages",
   "locale",
@@ -83,7 +93,7 @@ const MODULES = [
 const CLIENT_ROOT = join(pkgRoot, "..", "wire-client");
 const CLIENT_TARGET = join(CLIENT_ROOT, "index.ts");
 const CLIENT_SOURCES = [
-  ...["result", "bytes", "decimal", "errors", "keys", "text", "boundary"].map((name) => join(SRC, `${name}.ts`)),
+  ...["result", "bytes", "decimal", "errors", "keys", "text", "traceparent", "boundary"].map((name) => join(SRC, `${name}.ts`)),
   join(CLIENT_ROOT, "src", "surface.ts"),
 ];
 const CLIENT_HEADER = [
@@ -127,6 +137,7 @@ const TEST_MODULES = [
   "asset_get",
   "case_timing",
   "clock",
+  "eval_value",
   "expectation",
   "history",
   "hmac_signer",
@@ -136,6 +147,7 @@ const TEST_MODULES = [
   "observation",
   "oidc_issuer",
   "property",
+  "queue_signer",
   "remote",
   "run_id",
   "send",
@@ -145,12 +157,15 @@ const TEST_MODULES = [
   "stub_wire",
   "test_filter",
   "virtual_time",
+  "ws_client",
 ];
 // Module -> the names it keeps `export`ed in its splice form (the generated module's runner calls
 // `__bynkSnapshotReport` through the test module's own exports).
 const SPLICE_EXPORTS = { snapshot: ["__bynkSnapshotReport"] };
 const CLIENT_SOURCE = join(SRC, "client", "http_client.ts");
 const CLIENT_RUNTIME_TARGET = join(pkgRoot, "..", "src", "emitter", "http_client_runtime.ts");
+const CLIENT_WS_SOURCE = join(SRC, "client", "http_client_ws.ts");
+const CLIENT_WS_RUNTIME_TARGET = join(pkgRoot, "..", "src", "emitter", "http_client_ws_runtime.ts");
 
 const IMPORT_STATEMENT = /^import\s[^;]*?\sfrom\s+["']([^"']+)["'];\n/gms;
 const TOP_LEVEL_EXPORT = /^export (?=(?:declare |abstract |async )*(?:function\*?|class|const|let|interface|type|enum)\s+([A-Za-z_$][\w$]*))/gm;
@@ -238,6 +253,7 @@ async function buildTestRuntime() {
   ].join("\n");
   files.set(TEST_TABLE, table);
   files.set(CLIENT_RUNTIME_TARGET, spliceForm(await readFile(CLIENT_SOURCE, "utf8"), { stripExports: false }));
+  files.set(CLIENT_WS_RUNTIME_TARGET, spliceForm(await readFile(CLIENT_WS_SOURCE, "utf8"), { stripExports: false }));
   return files;
 }
 
@@ -275,7 +291,7 @@ const MODULE_TABLE = join(pkgRoot, "..", "src", "emitter", "runtime_modules.rs")
 function parseAliases(source) {
   const byModule = new Map();
   const origin = new Map(); // imported name -> module
-  for (const m of source.matchAll(/^import\s*\{([^}]*)\}\s*from\s*"\.\/([a-z/]+)\.ts";$/gm)) {
+  for (const m of source.matchAll(/^import\s*\{([^}]*)\}\s*from\s*"\.\/([a-z_/]+)\.ts";$/gm)) {
     for (const raw of m[1].split(",")) {
       const item = raw.trim();
       if (item) origin.set(item.replace(/^type\s+/, ""), { module: m[2], type: item.startsWith("type ") });
@@ -443,7 +459,7 @@ let stale = false;
     }
     if (drift) {
       console.error(
-        "the test runtime artifacts (src/testgen/test_runtime/, test_runtime_modules.rs, src/emitter/http_client_runtime.ts) are out of date.\n" +
+        "the test runtime artifacts (src/testgen/test_runtime/, test_runtime_modules.rs, src/emitter/http_client_runtime.ts, http_client_ws_runtime.ts) are out of date.\n" +
           "Run `npm run bundle` in bynk-emit/runtime and commit them. Edit runtime/src/testing/ and runtime/src/client/, never the artifacts.",
       );
       stale = true;

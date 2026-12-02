@@ -12,10 +12,12 @@ import { __serialise_Cents, __deserialise_Cents, __serialise_Delta, __deserialis
 
 export type Cents = __CommonsCents & { readonly __ctxBrand?: "t.pay" };
 export const Cents = {
+  __bynkCheck(value: number): Result<Cents, ValidationError> { return __CommonsCents.__bynkCheck(value); },
   of(value: number): Result<Cents, ValidationError> { return __CommonsCents.of(value); },
 };
 export type Delta = __CommonsDelta & { readonly __ctxBrand?: "t.pay" };
 export const Delta = {
+  __bynkCheck(value: number): Result<Delta, ValidationError> { return __CommonsDelta.__bynkCheck(value); },
   of(value: number): Result<Delta, ValidationError> { return __CommonsDelta.of(value); },
 };
 export type Order = __CommonsOrder & { readonly __ctxBrand?: "t.pay" };
@@ -174,6 +176,9 @@ export function __serialise_Map_String_Cents(value: ReadonlyMap<string, __Common
 }
 
 export function __deserialise_Map_String_Cents(json: __JsonValue, path: string = "$"): Result<ReadonlyMap<string, __CommonsCents>, __BoundaryError> {
+  if (typeof json === "object" && json !== null && !globalThis.Array.isArray(json)) {
+    return __deserialise_Map_String_Cents(globalThis.Object.entries(json as { [k: string]: __JsonValue }) as __JsonValue, path);
+  }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
   }
@@ -215,7 +220,7 @@ export function __deserialise_Result_Int_Cents(json: __JsonValue, path: string =
       return Err({ kind: "StructuralMismatch", path: `${path}.value`, expected: "number", actual: typeof obj["value"] });
     }
     if (!globalThis.Number.isSafeInteger(obj["value"])) {
-      return Err({ kind: "StructuralMismatch", path: `${path}.value`, expected: "safe integer", actual: String(obj["value"]) });
+      return Err({ kind: "StructuralMismatch", path: `${path}.value`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["value"]) ? "integer outside the safe range" : "non-integer number" });
     }
     const __v = obj["value"];
     return Ok(Ok(__v) as Result<number, __CommonsCents>);
@@ -225,7 +230,7 @@ export function __deserialise_Result_Int_Cents(json: __JsonValue, path: string =
     const __e = __r_e.value;
     return Ok(Err(__e) as Result<number, __CommonsCents>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }
 
 export function __serialise_Result_Cents_String(value: Result<__CommonsCents, string>): __JsonValue {
@@ -250,7 +255,7 @@ export function __deserialise_Result_Cents_String(json: __JsonValue, path: strin
     const __e = obj["error"];
     return Ok(Err(__e) as Result<__CommonsCents, string>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }
 
 export function __serialise_Option_Delta(value: Option<__CommonsDelta>): __JsonValue {

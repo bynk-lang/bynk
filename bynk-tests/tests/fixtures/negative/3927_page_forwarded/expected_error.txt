@@ -1,0 +1,2 @@
+# exact
+bynk.types.argument_mismatch `HttpResult.Page` expects an `Html` page, but got `Forwarded`

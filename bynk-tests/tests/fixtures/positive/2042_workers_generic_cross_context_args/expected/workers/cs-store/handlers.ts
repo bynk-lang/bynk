@@ -51,7 +51,7 @@ export function __deserialise_List_Int(json: __JsonValue, path: string = "$"): R
       return Err({ kind: "StructuralMismatch", path: `${path}[${i}]`, expected: "number", actual: typeof item });
     }
     if (!globalThis.Number.isSafeInteger(item)) {
-      return Err({ kind: "StructuralMismatch", path: `${path}[${i}]`, expected: "safe integer", actual: String(item) });
+      return Err({ kind: "StructuralMismatch", path: `${path}[${i}]`, expected: "safe integer", actual: globalThis.Number.isInteger(item) ? "integer outside the safe range" : "non-integer number" });
     }
     const __el = item;
     out.push(__el as number);
@@ -127,6 +127,9 @@ export function __serialise_Map_String_Line(value: ReadonlyMap<string, __Commons
 }
 
 export function __deserialise_Map_String_Line(json: __JsonValue, path: string = "$"): Result<ReadonlyMap<string, __CommonsLine>, __BoundaryError> {
+  if (typeof json === "object" && json !== null && !globalThis.Array.isArray(json)) {
+    return __deserialise_Map_String_Line(globalThis.Object.entries(json as { [k: string]: __JsonValue }) as __JsonValue, path);
+  }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
   }
@@ -162,6 +165,9 @@ export function __serialise_Map_String_List_Line(value: ReadonlyMap<string, read
 }
 
 export function __deserialise_Map_String_List_Line(json: __JsonValue, path: string = "$"): Result<ReadonlyMap<string, readonly __CommonsLine[]>, __BoundaryError> {
+  if (typeof json === "object" && json !== null && !globalThis.Array.isArray(json)) {
+    return __deserialise_Map_String_List_Line(globalThis.Object.entries(json as { [k: string]: __JsonValue }) as __JsonValue, path);
+  }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
   }

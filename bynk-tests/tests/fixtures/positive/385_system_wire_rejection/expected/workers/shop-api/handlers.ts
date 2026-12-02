@@ -15,25 +15,31 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __Age
 export type UserId = string & { readonly __brand: "shop.api.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "UserId", message: "must be non-empty", value });
+      return Err({ field: "UserId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
 };
 
 export type Sku = string & { readonly __brand: "shop.api.Sku" };
 
 export const Sku = {
-  of(value: string): Result<Sku, ValidationError> {
+  __bynkCheck(value: string): Result<Sku, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "Sku", message: "must be non-empty", value });
+      return Err({ field: "Sku", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     if (!(__bynkCodePointLength(value) <= 8)) {
-      return Err({ field: "Sku", message: "length must be at most 8", value });
+      return Err({ field: "Sku", message: "length must be at most 8", rule: { tag: "MaxLength", limit: 8 }, value });
     }
     return Ok(value as Sku);
+  },
+  of(value: string): Result<Sku, ValidationError> {
+    return Sku.__bynkCheck(value);
   },
 };
 
@@ -146,14 +152,14 @@ export function __makeCart(key: UserId, env?: { CART?: __DurableObjectNamespace 
 }
 
 export const api = {
-  async http_POST_cart(body: Item, deps: { env: { CART: __DurableObjectNamespace }; identity: UserId }): globalThis.Promise<HttpResult<Item>> {
+  async http_POST_cart(body: Item, deps: { env: { CART: __DurableObjectNamespace }; identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<Item>> {
     const saved = await __makeCart(deps.identity, deps.env).add(body, deps);
     return HttpResult.Created(saved);
   },
-  async http_POST_reject(body: Item, deps: { identity: UserId }): globalThis.Promise<HttpResult<Item>> {
+  async http_POST_reject(body: Item, deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<Item>> {
     return HttpResult.BadRequest("the handler ran and rejected it");
   },
-  async http_PUT_cart_Param_sku(sku: Sku, body: Item, deps: { identity: UserId }): globalThis.Promise<HttpResult<Item>> {
+  async http_PUT_cart_Param_sku(sku: Sku, body: Item, deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<Item>> {
     return HttpResult.Created(body);
   },
 };
@@ -187,9 +193,7 @@ export function __deserialise_Sku(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Sku as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Sku as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Sku) as Result<unknown, ValidationError>);
+  const validated = (Sku as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

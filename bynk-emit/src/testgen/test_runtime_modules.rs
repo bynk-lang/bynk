@@ -7,6 +7,7 @@ pub(crate) const TEST_RUNTIME_MODULES: &[(&str, &[&str], &[&str], &str)] = &[
     ("asset_get", &[], &["HttpResult"], include_str!("test_runtime/asset_get.ts")),
     ("case_timing", &[], &[], include_str!("test_runtime/case_timing.ts")),
     ("clock", &[], &[], include_str!("test_runtime/clock.ts")),
+    ("eval_value", &[], &[], include_str!("test_runtime/eval_value.ts")),
     ("expectation", &[], &[], include_str!("test_runtime/expectation.ts")),
     ("history", &["expectation", "property"], &[], include_str!("test_runtime/history.ts")),
     ("hmac_signer", &[], &[], include_str!("test_runtime/hmac_signer.ts")),
@@ -16,6 +17,7 @@ pub(crate) const TEST_RUNTIME_MODULES: &[(&str, &[&str], &[&str], &str)] = &[
     ("observation", &[], &[], include_str!("test_runtime/observation.ts")),
     ("oidc_issuer", &["jwt_signer"], &[], include_str!("test_runtime/oidc_issuer.ts")),
     ("property", &["expectation"], &[], include_str!("test_runtime/property.ts")),
+    ("queue_signer", &["jobs"], &["EDGE_FROM_PREFIX", "canonicalJson", "edgeKeyOf", "signQueueMessage"], include_str!("test_runtime/queue_signer.ts")),
     ("remote", &[], &["__ServiceBinding"], include_str!("test_runtime/remote.ts")),
     ("run_id", &[], &[], include_str!("test_runtime/run_id.ts")),
     ("send", &[], &[], include_str!("test_runtime/send.ts")),
@@ -25,4 +27,5 @@ pub(crate) const TEST_RUNTIME_MODULES: &[(&str, &[&str], &[&str], &str)] = &[
     ("stub_wire", &[], &[], include_str!("test_runtime/stub_wire.ts")),
     ("test_filter", &[], &[], include_str!("test_runtime/test_filter.ts")),
     ("virtual_time", &[], &[], include_str!("test_runtime/virtual_time.ts")),
+    ("ws_client", &[], &["TestConnection", "TestWebSocket", "installTestWebSocketRuntime", "takeWebSocketFaults", "webSocketQuiet"], include_str!("test_runtime/ws_client.ts")),
 ];

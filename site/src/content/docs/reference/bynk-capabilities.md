@@ -33,10 +33,10 @@ environment), so code that stays on this surface is portable.
 | **`Random`** | `uuid() -> Effect[Uuid]` · `int(lo: Int, hi: Int) -> Effect[Int]` (lo-inclusive, hi-exclusive) · `bytes(n: Int) -> Effect[Bytes]` — `n` random bytes. `int` is **not** for secrets; use `bytes`. |
 | **`Logger`** | `info(msg: String) -> Effect[()]` · `error(msg: String) -> Effect[()]` · `warn(msg: String) -> Effect[()]` · `debug(msg: String) -> Effect[()]` · `log(level: LogLevel, msg: String, fields: Map[String, String]) -> Effect[()]` — a structured record (experimental). See [Log levels and structured fields](#log-levels-and-structured-fields). |
 | **`Fetch`** | `send(req: Request) -> Effect[Result[Response, FetchError]]` — an outbound HTTP request · `sendWith(req: Request, options: FetchOptions) -> Effect[Result[Response, FetchError]]` — with a timeout and a redirect policy (experimental) · `receiveBytes(req: Request, options: FetchOptions) -> Effect[Result[BytesResponse, FetchError]]` · `sendBytes(req: Request, body: Bytes, options: FetchOptions) -> Effect[Result[BytesResponse, FetchError]]` — binary bodies (experimental) · `receiveStream(req: Request, options: FetchOptions) -> Effect[Result[StreamResponse, FetchError]]` · `sendStream(req: Request, body: Stream[Bytes], options: FetchOptions) -> Effect[Result[StreamResponse, FetchError]]` — streamed bodies (experimental). See [Timeouts and redirects](#timeouts-and-redirects), [Binary bodies](#binary-bodies) and [Streamed bodies](#streamed-bodies). |
-| **`Secrets`** | `get(name: String) -> Effect[Option[String]]` — read configuration/secrets; `None` if unset. |
+| **`Secrets`** | `get(name: String) -> Effect[Option[Secret]]` — read a secret from the platform's store; `None` if unset. A [`Secret`](#the-secret-type) has no text to print: read it with `reveal()` or compare it with `matches`. |
 | **`Locale`** | `current() -> Effect[LocaleTag]` — the locale to render messages in. On Cloudflare, negotiated from the request's `Accept-Language` against a context's message bundle; a fixed `"en"` on every other platform, and on Cloudflare without a detectable bundle. See [Understand localisation](/book/concepts/localisation/understand-localisation/). |
-| **`Idempotency`** | `dedup[T](key: String) -> Effect[Option[T]]` · `remember[T](key: String, value: T, expiresAfter: Duration) -> Effect[()]` · `claim(key: String, expiresAfter: Duration) -> Effect[Claim]` — mechanical dedup for at-least-once senders (a retried command, a resent webhook). See below. |
-| **`Events`** | `emit[E](event: E) -> Effect[()]` — emit an `event` declared by the calling context. Delivery is at most once, and on Workers the emitter waits for it to finish. See below. |
+| **`Idempotency`** | `dedup[T, K: Key](key: K) -> Effect[Option[T]]` · `remember[T, K: Key](key: K, value: T, expiresAfter: Duration) -> Effect[()]` · `claim[K: Key](key: K, expiresAfter: Duration) -> Effect[Claim]` — mechanical dedup for at-least-once senders (a retried command, a resent webhook). See below. |
+| **`Events`** | `emit[E](event: E) -> Effect[()]` — emit an `event` declared by the calling context. On Workers each event is sent to every subscriber's queue (at least once for a service emitter, still at most once for an agent), and the emitter does not wait for a subscriber. See below. |
 
 `Fetch` sends a request over the public internet. On Cloudflare that holds even
 when the URL is another Worker on the same account, such as a sibling Bynk
@@ -45,25 +45,141 @@ service's `workers.dev` address, because every emitted Worker carries the
 [`[workers]`](/reference/tooling/manifest/#workers)). Contexts in the same project don't
 need `Fetch` for each other: `consumes` reaches them through Service Bindings.
 
+### Naming `bynk`'s types in a commons
+
+A commons names the types `bynk` exports as `transparent` (`Uuid`, `CronSchedule`,
+`Method`, `Request`, `Response`, `FetchError`, `LogLevel`, `Claim`, and the other
+data types its surface lists) with no `consumes`, since a commons has none. A
+shared constant or function can then carry one:
+
+```bynk,ignore
+commons ops.schedules
+
+const Nightly: CronSchedule = "0 2 * * *"
+
+fn parseId(raw: String) -> Result[Uuid, ValidationError] {
+  Uuid.of(raw)
+}
+```
+
+The compiler reaches `bynk` for the commons by a type-only clause that selects the
+names the file writes, so the unit gains no capability and stays pure. Three rules
+bound it:
+
+- **Capabilities are not types.** `Clock`, `Logger`, `Fetch` and the others are
+  not nameable in a commons. Naming one is `bynk.resolve.unknown_type`, and the
+  error says it is a capability: a context uses one with `consumes bynk { Clock }`
+  and `given`.
+- **Only `bynk`'s transparent types.** An opaque type, or a type of another
+  first-party adapter (`bynk.cloudflare`, `bynk.crypto`), is not reached, so a
+  commons does not depend on a platform.
+- **A name the commons declares is its own.** A commons that declares `type File`,
+  or a sum with a variant `File`, or that `uses` a commons that does, keeps that
+  declaration and reaches no `bynk` type of the name.
+
+A context that `uses` the commons gets the constant and the functions, and still
+writes `consumes bynk { … }` for any `bynk` type it names itself.
+
+### The `Secret` type {#the-secret-type}
+
+`Secrets.get` and `StoredSecret.get` return a `Secret`, not a `String`. A `Secret` is
+a value read from the platform's secret store, built so it cannot leak by accident:
+
+- **It has no string form.** `"{token}"` is refused, and a `Secret` is not `Codable`, so
+  `Json.encode` refuses it, and it is not a `Key`, so it cannot key a `Map` or a `Set`.
+- **It cannot be stored, sent or returned.** A `Secret` is refused as a record, event or
+  `store` field and as a handler parameter or result
+  (`bynk.types.secret_at_boundary`). Keep it in a local binding and use it where it is read.
+  A capability operation may take or return one, which is how `Secrets.get` produces it.
+- **It cannot be compared with `==`.** Text comparison stops at the first differing
+  character, so how long it takes tells a caller how much of a guess was right.
+  `==` and `!=` on a `Secret`, or on a type that holds one, is
+  `bynk.types.secret_not_comparable`.
+- **It is never written in source.** `Secret.of("…")` is valid only inside a test case
+  body (`bynk.context.external_construction` in a context), where it stands in for a secret the
+  platform would supply. Its `of` returns the `Secret` directly: there is no predicate to fail.
+
+Four methods use one:
+
+| Method | Result |
+|---|---|
+| `reveal()` | the secret's text, as a `String`. The one deliberate exit: write it where the value has to leave. |
+| `matches(candidate: String)` | `true` if `candidate` is the secret. It takes the same time however the two differ, and never returns early on a length mismatch. |
+| `bearer()` | the `Authorization` `Bearer <secret>`, to set as a request's `authorization`. |
+| `basic(user: String)` | the `Authorization` `Basic <user:secret>` (RFC 7617), with this secret as the password. A `user` holding `:` or a control character is not a Basic user and faults. |
+
+An `Authorization` carries a secret into `Fetch` without ever being text. It has every
+restriction a `Secret` has (no string form, not `Eq`, a `Key` or `Codable`, never stored,
+sent or returned) and no reader at all: `Fetch.send` is the one place it is revealed.
+Set it as `authorization: Some(token.bearer())`:
+
+```bynk,fragment
+let res <- Fetch.send(Request {
+	method: Get,
+	url: "https://api.example.test/me",
+	authorization: Some(token.bearer()),
+})
+```
+
+A secret with a stray newline makes `Fetch.send` return `Err(InvalidHeader)` before anything is
+sent. Header values in `Request.headers` stay `String`, so a credential put there is written
+with a visible `reveal()`.
+
+At run time a `Secret` is a wrapper whose `toString`, `toJSON` and inspection all render
+as `<secret>`, so one that reaches a log line or a thrown error's message through a path
+the checker cannot see still shows no text. A failing test prints `<secret>` for one too.
+
+```bynk
+context gate
+
+consumes bynk { Secrets }
+
+service api from http {
+	on POST("/admin/:token") (
+		token: String
+	) -> Effect[HttpResult[String]] by Visitor given Secrets {
+		let expected <- Secrets.get("ADMIN_TOKEN")
+		match expected {
+			Some(secret) => if secret.matches(token) { Ok("welcome") } else { Ok("denied") },
+			None => Ok("denied"),
+		}
+	}
+}
+```
+
 ### The `Idempotency` capability
 
-`Idempotency` makes at-least-once delivery (a retried command, a resent webhook) safe. It is also the habit to carry into event subscribers: event delivery is at most once today, but claiming `env.eventId` will matter once delivery is durable ([#3898](https://github.com/bynk-lang/bynk/issues/3898)):
+`Idempotency` makes at-least-once delivery (a retried command, a resent webhook) safe. It is also the habit to carry into event subscribers: a Workers event subscriber already runs once per `eventId`, but claiming `env.eventId` is still the habit for the Bundle target and for a duplicate you cause yourself ([#3898](https://github.com/bynk-lang/bynk/issues/3898)):
 check `dedup` for a cached outcome, and on a miss, cache the value you compute with
 `remember` so a later call with the same key gets it back instead of recomputing:
 
 ```bynk,ignore
 on reserve(orderId: OrderId) -> ReserveOutcome given Idempotency {
-  let cached <- Idempotency.dedup[ReserveOutcome](Json.encode(orderId))
+  let cached <- Idempotency.dedup[ReserveOutcome](orderId)
   match cached {
     Some(outcome) => outcome,
     None => {
       let outcome = ... compute the real outcome ...
-      let _ <- Idempotency.remember[ReserveOutcome](Json.encode(orderId), outcome, 24.hours)
+      let _ <- Idempotency.remember[ReserveOutcome](orderId, outcome, 24.hours)
       outcome
     }
   }
 }
 ```
+
+The **key** may be any [`Key`](/reference/types/#keys) type: a `String`, a typed id such as
+`OrderId`, a record, a sum, an `Int`. A type that is not a key (a `Float`, a `Map`, a record
+holding one) is `bynk.types.not_keyable`, because two such keys could not be told apart. Two
+keys of one type share an entry exactly when they are `==`. A key that is text (a `String`, or
+a refined or opaque `String`) is stored as it is written, so entries made with
+`Json.encode(id)` or any other string still match; any other key is stored under the canonical
+encoding value collections use, with a `k:` prefix. Keys of *different* types are not kept
+apart: a `String` key spelled `k:…`, or two records of different types with the same fields,
+can land on one entry in the same handler. Do not build a text key from untrusted input if a
+typed key of the same handler could have the same encoding; give each key its own type and
+keep client-supplied text out of the `k:` prefix. Type `K` is inferred from the key, so you
+write only the type arguments no argument determines:
+`Idempotency.dedup[Quote](deliveryKey)`.
 
 Both operations are written with their type argument here (`dedup[ReserveOutcome]`,
 `remember[ReserveOutcome]`). `dedup` has no argument that mentions `T`, so it is always written;
@@ -186,7 +302,7 @@ emitting handler itself commits, so an aborted handler emits nothing. See
 model, the subscriber side (`from Events(E)`, `on event`), and how delivery
 differs between Cloudflare and Bundle targets.
 
-The `bynk` unit also exports the transparent types these operations use:
+The `bynk` unit also exports the types these operations use (`Authorization` is opaque):
 
 ```bynk
 type Uuid       = String where Matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -205,19 +321,22 @@ type ParOptions = {
   limit: Int,
 }
 
+type Authorization = opaque String  // made from a Secret: see "The Secret type"
+
 type Request = {
   method: Method,
   url: String,
-  contentType: Option[String],
-  authorization: Option[String],
-  headers: Map[String, String],
-  body: Option[String],
+  contentType: Option[String] = None,
+  authorization: Option[Authorization] = None,
+  headers: Map[String, String] = Map.empty(),
+  body: Option[String] = None,
 }
 
 type Response = {
   status: Int,
   headers: Map[String, String],
   body: String,
+  setCookies: List[String] = [],
 }
 
 type EventEnvelope = {
@@ -234,19 +353,20 @@ type EventEnvelope = {
 ### Request and response headers
 
 `contentType` and `authorization` are typed slots for the two common request
-headers. Any other header goes in `headers`; a record field has no default, so a
-request that sends none says so with `headers: Map.empty()`:
+headers. `authorization` takes an [`Authorization`](#the-secret-type), which is
+made from a `Secret` (`token.bearer()`, `password.basic("alice")`), so a
+credential never has to be text. Any other header goes in `headers`. All four
+optional fields of a `Request` (`contentType`, `authorization`, `headers` and
+`body`) default to `None` or an empty map, so a request that sends none of
+them is just `Request { method: Get, url: "…" }`:
 
 ```bynk,fragment
 let req = Request {
-  method:        Get,
-  url:           "https://api.github.com/repos/bynk-lang/bynk",
-  contentType:   None,
-  authorization: None,
-  headers:       Map.empty()
-                   .insert("user-agent", "bynk-examples/1.0")
-                   .insert("accept", "application/vnd.github+json"),
-  body:          None,
+  method:  Get,
+  url:     "https://api.github.com/repos/bynk-lang/bynk",
+  headers: Map.empty()
+             .insert("user-agent", "bynk-examples/1.0")
+             .insert("accept", "application/vnd.github+json"),
 }
 ```
 
@@ -272,11 +392,32 @@ sent: HTTP gives those methods no body. Retrying cannot fix that either.
 `Response.headers` carries the response's headers with lowercased keys, so
 `res.headers.get("etag")` or `res.headers.get("retry-after")` reads one
 whatever case the server sent; a header the server repeated arrives as one
-value, joined with `", "`. That includes `set-cookie`, and there the join is
-lossy: a cookie's `Expires` attribute contains a comma
-(`Expires=Wed, 09 Jun 2027 10:18:14 GMT`), so a joined `set-cookie` cannot be
-split back into its cookies reliably. A `stub Fetch.send(_) returns Ok(Response { … })` in a test
-gives it `headers: Map.empty()` (or the headers the case needs), and an
+value, joined with `", "`.
+
+`set-cookie` is the one header that cannot be joined. A cookie's `Expires`
+attribute contains a comma (`Expires=Wed, 09 Jun 2027 10:18:14 GMT`), so a
+joined `set-cookie` cannot be split back into its cookies. So every response
+type also carries `setCookies: List[String]`: each `set-cookie` value separately,
+exactly as received and in the order received, with `[]` when there was none.
+`headers.get("set-cookie")` keeps the joined value, for compatibility. A value
+is the header text, not parsed:
+
+```bynk,fragment
+let res <- Fetch.sendWith(login, FetchOptions { redirect: Manual })
+match res {
+	Ok(r) => r.setCookies.find((c) => c.startsWith("session=")),
+	Err(_) => None,
+}
+```
+
+A runtime too old to have `Headers.getSetCookie()` is read one value at a time
+where it yields them that way; one that already joined them cannot be split
+back, and `setCookies` then holds the joined text as its one element.
+
+A `stub Fetch.send(_) returns Ok(Response { … })` in a test
+gives it `headers: Map.empty()` (a `Response` has no default for `headers`, but
+`setCookies` defaults to `[]`, so a stub names it only when the case needs a
+cookie), and an
 `expect Fetch.send called once with req.headers.get("user-agent") == Some("…")`
 matches on what was sent.
 
@@ -321,9 +462,10 @@ byte the server sent:
 
 ```bynk
 type BytesResponse = {
-  status:  Int,
-  headers: Map[String, String],
-  body:    Bytes,
+  status:     Int,
+  headers:    Map[String, String],
+  body:       Bytes,
+  setCookies: List[String] = [],
 }
 ```
 
@@ -360,9 +502,10 @@ arrives, and its body arrives as it is read:
 
 ```bynk
 type StreamResponse = {
-  status:  Int,
-  headers: Map[String, String],
-  body:    Stream[Bytes],
+  status:     Int,
+  headers:    Map[String, String],
+  body:       Stream[Bytes],
+  setCookies: List[String] = [],
 }
 ```
 
@@ -414,6 +557,156 @@ gets a stream of its own:
 `stub Fetch.receiveStream(_, _) returns Ok(StreamResponse { status: 200, headers: Map.empty(), body: Stream.of([Bytes.fromUtf8("x")]) })`.
 In the browser playground they throw, as `send` does.
 
+### Forwarding to an upstream: `Upstream` {#upstream}
+
+`Upstream` is the capability a [pass-through route](/reference/http/#pass-through-routes)
+forwards with. Each instance names one upstream **origin**, declared, never computed:
+
+```bynk,ignore
+consumes bynk { Upstream, InboundRequest, PassThrough, UpstreamError }
+
+const BlogOrigin: String = env(BLOG_ORIGIN, "https://bynk-blog.pages.dev")
+
+capability Pages = Upstream @origin(BlogOrigin) @timeout(30.seconds)
+```
+
+- **`@origin`** (required) is a serialised origin, `scheme://host[:port]`: lower case, with
+  no path, query, fragment, user information or trailing slash. It is a string literal or a
+  `String` constant, an [`env(…)`](/reference/constants/#values-that-differ-per-environment)
+  one included, read the way `cors` origins are. The scheme is `https`, or `http` for a
+  loopback host only (`localhost`, `127.0.0.1`, `[::1]`). Anything else is
+  `bynk.capability.invalid_option`.
+- **`@timeout`** bounds the wait for the upstream's response head, a positive whole number
+  of seconds (default 30). The body streams after it.
+- **`@forwardHeaders([…])`** names the credential headers the instance forwards, from
+  `"authorization"` and `"cookie"`; both are stripped otherwise. Any other name is
+  `bynk.capability.invalid_option`: every other end-to-end header is forwarded already, and the
+  rest never may be. A header the route's actor consumes (`authorization` for a `Bearer`,
+  `Oidc` or `ApiKey` actor, alone or in an actor sum) is hidden from the handler, so it is never
+  forwarded; naming it on an instance such a route is given is
+  `bynk.http.forward_consumed_credential`. A `SignedCookie` route's session cookie stays
+  hidden even when `cookie` is forwarded.
+- **`@forwardedFor(false)`** stops `X-Forwarded-For`, the visitor's address, being sent: for
+  a third party, it is personal data leaving the service. It is on by default.
+- **`@propagateTrace(true)`** sends the current trace as a [`traceparent`](/reference/wire-format/) with a new span id, for an upstream the author runs. It is off by default.
+- **`@responseCookies(true)`** keeps the upstream's `Set-Cookie`, re-scoped to the proxy (see
+  [What comes back](#upstream-answers)), for an upstream whose sessions the proxy's visitors
+  use. It is off by default, and every `Set-Cookie` is stripped.
+
+`forward(request: InboundRequest, path: String) -> Effect[Result[Forwarded, UpstreamError]]`
+sends the route's request to the origin with `path` and the request's raw query. The URL is
+built textually, origin then path then query, and its origin is checked before anything is
+sent, so no `path` can change the host: `//other.example/x` is a path on the upstream. A
+`path` that doesn't start with `/`, holds `?`, `#` or a control character, or has a `.` or
+`..` segment (encoded or not, with `\` read as `/`, as a URL parser does) is
+`Err(InvalidPath)`, with nothing sent. So is a segment whose decoding holds `/` or `\` and
+has a `.` or `..` component (`..%2F..%2Fadmin`, `..%5Cadmin`), which an upstream that decodes
+and then normalises would climb out of the mount by. A segment is checked through three rounds
+of decoding, since a cache or framework in front of an upstream may decode a path again: a
+`.` or `..` component (`%252e%252e`) or a control character (`%0d%0a`, which would let a
+decoding upstream write a header or a log line) at any round is refused, and so is a segment
+still encoded after the third. An encoded slash with no dot component (`a%2Fb`, an R2 key)
+is sent as received.
+
+**What `forward` sends.** Every end-to-end header the handler sees (`accept*`, `if-*`,
+`range`, `content-type`, `user-agent`, `origin`, `referer`, `sec-fetch-*`, client hints,
+custom headers) passes as received, with these exceptions, compared case-insensitively:
+
+| Header | Policy |
+|---|---|
+| Hop-by-hop (`connection`, `keep-alive`, `proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade`) and every name `Connection` lists | Always stripped. |
+| `host`, `content-length`, `expect` | Never copied: the platform sets `Host` to the upstream's and frames the body. |
+| `proxy-authorization`, `cf-*` (`cf-access-*` among them) | Always stripped. |
+| `x-forwarded-*`, `forwarded`, `x-real-ip` | Always stripped, and replaced: a client's value never reaches the upstream. |
+| Other client-address headers an upstream may trust: `true-client-ip`, `x-client-ip`, `x-cluster-client-ip`, `client-ip`, `fastly-client-ip`, `x-originating-ip`, `x-remote-ip`, `x-remote-addr` | Always stripped: a visitor can set any of them. |
+| `traceparent`, `tracestate` | Always stripped: a client's trace is never believed. `@propagateTrace(true)` sends ours. |
+| `authorization`, `cookie` | Stripped unless the instance names them in `@forwardHeaders`. |
+| Added: `x-forwarded-for` | The client's address as the platform reports it (`CF-Connecting-IP` on Workers, which the edge sets). On a platform that reports none, and with `@forwardedFor(false)`, it is left out. |
+| Added: `x-forwarded-proto`, `x-forwarded-host` | The scheme and host the client used. |
+
+Cloudflare's edge and workerd both consume a client's `Connection` header before the Worker
+runs, so the names it lists can't be seen there and are forwarded as end-to-end headers. Don't
+rely on `Connection` to keep a header from the upstream.
+
+On Workers, two things are the platform's own, which the live checks confirmed:
+- a client's `cf-connecting-ip` is refused by Cloudflare's edge (a `403`, error 1000) before
+  the Worker runs, so `X-Forwarded-For` is always the address the edge saw;
+- `cf-ipcountry` and the other `cf-*` headers an upstream receives are set by the platform on
+  the subrequest, never a client's.
+
+The method passes, `GET` and `HEAD` without a body; any other method's body streams to the
+upstream unread. A redirect is returned, never followed. A response head that doesn't arrive
+within `@timeout` is `Err(Timeout)`, and an upstream that can't be reached is
+`Err(Unreachable)`. A request is forwarded at most once: a second `forward` of it faults.
+
+`UpstreamError` is `Timeout`, `Unreachable` or `InvalidPath`, and may gain variants, so a
+`match` on it needs a wildcard.
+
+`InboundRequest` and `Forwarded` live for the request they belong to. A record or sum may
+hold one, but no value holding one is stored, sent or returned across a boundary
+(`bynk.types.inbound_request_at_boundary`). A program gets a `Forwarded` only from `forward`,
+and `status()` and `header(name)` read it.
+
+`exchange(sent: UpstreamRequest) -> Effect[Result[Forwarded, UpstreamError]]` is the network
+step beneath `forward`: it sends what the policy built. It is a [test seam](/reference/testing/#pass-through),
+declared so a suite can stub what the upstream answers and observe what was sent, and it is
+refused anywhere but a suite (`bynk.test.upstream_exchange_outside_suite`), in a context, a
+commons or a dependency alike. The platform's `exchange` faults if it is reached all the same.
+`UpstreamRequest` is the record a suite reads: `method`, `url`, `headers` (a
+`Map[String, String]`, lower-case names) and `hasBody`. `Forwarded.of(status, headerLines,
+body)` builds an upstream's answer in a suite (`bynk.test.forwarded_outside_suite` anywhere
+else).
+
+All of it is experimental: it needs `bynk.Upstream`, `bynk.InboundRequest`,
+`bynk.Forwarded`, `bynk.PassThrough`, `bynk.UpstreamError` and `bynk.UpstreamRequest` in
+`[unstable] allow` (`bynk.http.ANY` and `bynk.http.rest` for the route).
+
+#### What comes back {#upstream-answers}
+
+The `Forwarded` that `forward` returns is what the route passes on:
+
+- It lacks the headers a pass-through answer never passes on: hop-by-hop ones and the names
+  `Connection` lists, `proxy-authenticate`, and the upstream's own `strict-transport-security`.
+- Its `set-cookie` is stripped, unless the instance has `@responseCookies(true)`.
+- **`Location`** is rewritten when it points into what the route forwarded. Take a route
+  mounted at `M` that sent the request as `B` + the rest: `/blog/*path` forwarding `path` has
+  `M` = `/blog` and `B` = `""`, and `/shop/*path` forwarding `"/v1".concat(path)` has `M` =
+  `/shop` and `B` = `/v1`. A `Location` on the upstream's origin whose path is `B`, or
+  starts with `B/`, comes back as `M` + the rest, its query and fragment kept: `/v1/y?a=1`
+  is `/shop/y?a=1`. The match is on a segment boundary, so `/v1beta/x` is not under `/v1`.
+  Any other `Location` on the upstream's origin is made absolute, since it names a page the
+  proxy doesn't serve. One on another origin passes unchanged. The redirect is never
+  followed. `M` is the path the visitor used, so a parameter in the mount (`/t/:tenant/*path`)
+  stays as they sent it, and a root mount's `M` is `""`. A rewritten value that wouldn't be
+  a path on the proxy (`//host`, `/\host`) is made absolute too, so a rewrite never makes an
+  open redirect.
+  A `Location` made absolute names the upstream's origin, so a visitor sees its host name: if
+  that host is meant to stay private, make the upstream answer with paths under what the route
+  forwards.
+- **`Set-Cookie`**, with `@responseCookies(true)`, loses its `Domain`, so the cookie belongs
+  to the proxy's host. Its `Path` (or the default path, the request path up to its last `/`)
+  is mapped onto the mount the way `Location` is. A cookie whose path isn't under `B` is
+  dropped, and a warning is logged without its value. So is a `__Host-` cookie (the prefix in any case, as browsers read it) whose mapped
+  path isn't `/`, which happens under any mount but the root.
+
+  A kept cookie lands on the proxy's own host, so it shares a namespace with the proxy's own
+  cookies. An upstream cookie is therefore dropped, and logged without its value, when it is
+  named like one the program owns:
+  - a `SignedCookie` session (the actor's `cookie`, `__Host-session` by default);
+  - a field of a handler's [`cookies` record](/reference/http/#typed-cookie-write), under its
+    wire name, which is what a typed cookie write sets and the router reads.
+
+  So an upstream can never replace a visitor's session or a cookie the program reads.
+
+  Names are compared exactly once a `__Host-` or `__Secure-` prefix (in any case) is set aside,
+  so `session`, `__Host-session` and `__SECURE-session` all collide with `__Host-session`. A
+  browser keeps those apart; the comparison errs towards dropping on purpose, for a server that
+  reads either name. A nameless cookie (`=session=evil`, or one with no `=`) is always dropped,
+  since a browser sends it back as its bare value, which the server reads as whatever name it
+  starts with. Every `SignedCookie` actor and `cookies` record in the program counts, since
+  Workers may share a host. A cookie written from a plain `Cookie { name, value }` literal, in
+  no record, isn't known to the compiler, so choose such names so an upstream won't use them.
+
 ### Log levels and structured fields
 
 `debug`, `info`, `warn` and `error` write the message as it is, through the
@@ -427,12 +720,17 @@ let _ <- Logger.log(Warn, "slow checkout", Map.empty().insert("orderId", id).ins
 The record is `{ message, level, fields }`, with `level` in lowercase:
 
 - **On Cloudflare** it is logged as one object, and Workers Logs indexes its
-  keys, so `fields.orderId` is queryable.
+  keys, so `fields.orderId` is queryable. Bynk turns Workers Logs on in every
+  generated `wrangler.toml`; [`[workers.observability]`](/reference/tooling/manifest/#workers-logs)
+  switches it off or samples it.
 - **Under Node** it is one JSON line.
 - **In the browser** it is the message, then the fields.
 
 Fields are nested under `fields`, so a field named `message` or `level` cannot
-overwrite the record's own. Values are text: format a number with `toString()`
+overwrite the record's own. Inside a request, `log` adds `trace`, the request's
+[trace id](/book/guides/projects-build-and-deployment/follow-a-request-across-contexts/),
+to `fields` (a field of your own named `trace` is replaced); `debug`, `info`, `warn` and
+`error` write the message as it is and carry none. Values are text: format a number with `toString()`
 and a structure with `Json.encode`. `log` is experimental: list
 `"bynk.Logger.log"` under `[unstable] allow`. In tests every level is a no-op
 that `expect Logger.log called once with …` can observe.
@@ -445,20 +743,20 @@ Consuming it **locks the deployment unit to Cloudflare** (it cannot then target
 
 | Capability | Operations |
 |---|---|
-| **`Kv`** | `get(key: String) -> Effect[Option[String]]` · `put(key: String, value: String) -> Effect[()]` · `putTtl(key: String, value: String, ttl: KvTtl) -> Effect[()]` · `delete(key: String) -> Effect[()]` · `list(prefix: Option[String]) -> Effect[List[String]]` · *(experimental)* `getWith(key, options: KvGet) -> Effect[Option[KvEntry]]` · `putWith(key, value: String, options: KvPut) -> Effect[()]` · `getBytes(key) -> Effect[Option[Bytes]]` · `putBytes(key, value: Bytes, options: KvPut) -> Effect[()]` · `listPage(options: KvList) -> Effect[KvListing]`; see [Metadata, expiry and binary values](#metadata-expiry-and-binary-values). |
+| **`Kv`** | `get(key: String) -> Effect[Option[String]]` · `put(key: String, value: String) -> Effect[()]` · `putTtl(key: String, value: String, ttl: KvTtl) -> Effect[()]` · `delete(key: String) -> Effect[()]` · `list(prefix: Option[String]) -> Effect[List[String]]` · *(experimental)* `getWith(key, options: KvGet) -> Effect[Option[KvEntry]]` · `putWith(key, value: String, options: KvPut) -> Effect[()]` · `getBytes(key) -> Effect[Option[Bytes]]` · `putBytes(key, value: Bytes, options: KvPut) -> Effect[()]` · `listPage(options: KvList) -> Effect[KvListing]` · `getValue[T: Codable](key) -> Effect[Option[T]]` · `putValue[T: Codable](key, value: T, options: KvPut) -> Effect[()]`; see [Metadata, expiry and binary values](#metadata-expiry-and-binary-values) and [Typed values](#typed-values). |
 | **`Service`** *(experimental)* | `send(req: Request) -> Effect[Result[Response, FetchError]]`. Used only through a named instance; see below. |
-| **`R2`** *(experimental)* | `get(key) -> Effect[Option[Bytes]]` · `head(key) -> Effect[Option[R2Object]]` · `put(key, body: Bytes) -> Effect[R2Object]` · `putWith(key, body, options: R2Put) -> Effect[Option[R2Object]]` · `delete(key) -> Effect[()]` · `list(prefix: Option[String], cursor: Option[String]) -> Effect[R2Listing]` · `getStream(key) -> Effect[Option[R2Body]]` · `putStream(key, body: Stream[Bytes], size: Int) -> Effect[R2Object]` · `putStreamWith(key, body, size, options: R2Put) -> Effect[Option[R2Object]]` · `createUpload(key, options: R2UploadOptions) -> Effect[R2Upload]` · `uploadPart(upload, partNumber: Int, body: Bytes) -> Effect[R2Part]` · `completeUpload(upload, parts: List[R2Part]) -> Effect[R2Object]` · `abortUpload(upload) -> Effect[()]`. Used only through a named instance; see below. |
+| **`R2`** *(experimental)* | `get(key) -> Effect[Option[Bytes]]` · `head(key) -> Effect[Option[R2Object]]` · `put(key, body: Bytes) -> Effect[R2Object]` · `putWith(key, body, options: R2Put) -> Effect[Option[R2Object]]` · `delete(key) -> Effect[()]` · `list(prefix: Option[String], cursor: Option[String]) -> Effect[R2Listing]` · `getStream(key) -> Effect[Option[R2Body]]` · `getRange(key, range: R2Range) -> Effect[Option[R2Partial]]` · `getStreamIf(key, onlyIf: R2GetIf) -> Effect[R2Read]` · `listWith(options: R2List) -> Effect[R2Listing]` · `putStream(key, body: Stream[Bytes], size: Int) -> Effect[R2Object]` · `putStreamWith(key, body, size, options: R2Put) -> Effect[Option[R2Object]]` · `createUpload(key, options: R2UploadOptions) -> Effect[R2Upload]` · `uploadPart(upload, partNumber: Int, body: Bytes) -> Effect[R2Part]` · `completeUpload(upload, parts: List[R2Part]) -> Effect[R2Object]` · `abortUpload(upload) -> Effect[()]`. Used only through a named instance; see below. |
 | **`RateLimit`** *(experimental)* | `allow(key: String) -> Effect[Bool]`. Used only through a named instance that sets its limit and window; see below. |
 | **`EdgeCache`** *(experimental)* | `purge(prefixes: List[String]) -> Effect[Bool]`. Used only through a named instance, at most one per context, which turns Cloudflare's edge cache on for the context's Worker; see below. |
 | **`Version`** *(experimental)* | `current() -> Effect[WorkerVersion]`. One per Worker, used bare; see [The running version](#the-running-version-version). |
-| **`Ai`** *(experimental)* | `run(model: String, input: String) -> Effect[Result[String, AiError]]` · `generate(model, request: GenerateRequest) -> Effect[Result[Generation, AiError]]` · `embed(model, texts: List[String]) -> Effect[Result[List[List[Float]], AiError]]` · `runStream(model, input: String) -> Effect[Result[Stream[String], AiError]]`. One per Worker, used bare; see [Workers AI](#workers-ai-ai). |
+| **`Ai`** *(experimental)* | `run(model: String, input: String) -> Effect[Result[String, AiError]]` · `generate(model, request: GenerateRequest) -> Effect[Result[Generation, AiError]]` · `embed(model, texts: List[String]) -> Effect[Result[List[List[Float]], AiError]]` · `runStream(model, input: String) -> Effect[Result[Stream[String], AiError]]` · `generateStream(model, request: GenerateRequest) -> Effect[Result[Stream[String], AiError]]` · `generateValue[T](model, request) -> Effect[Result[T, AiError]]`, typed output (compiler-lowered). One per Worker, used bare; see [Workers AI](#workers-ai-ai). |
 | **`Images`** *(experimental)* | `info(image: Bytes) -> Effect[Result[ImageInfo, ImagesError]]` · `transform(image: Bytes, options: TransformOptions, output: OutputOptions) -> Effect[Result[ImageResult, ImagesError]]` · `transformStream(image: Stream[Bytes], options, output) -> Effect[Result[ImageStream, ImagesError]]`. One per Worker, used bare; see [Images](#images-images). |
-| **`AnalyticsSql`** *(experimental)* | `query(sql: String, params: List[SqlValue]) -> Effect[Result[AnalyticsSqlResult, AnalyticsSqlError]]`. One per Worker, used bare; reads Analytics Engine datasets. See [Reading events](#reading-events-analyticssql). |
-| **`StoredSecret`** *(experimental)* | `get() -> Effect[String]`. Used only through a named instance that names its store and its secret; see [Account secrets](#account-secrets-storedsecret). |
+| **`AnalyticsSql`** *(experimental)* | `query(dataset: Analytics instance, sql: String, params: List[SqlValue]) -> Effect[Result[AnalyticsSqlResult, AnalyticsSqlError]]`. One per Worker, used bare; reads Analytics Engine datasets. The SQL is a literal or constant, with `{dataset}` for the named instance's table. See [Reading events](#reading-events-analyticssql). |
+| **`StoredSecret`** *(experimental)* | `get() -> Effect[Secret]`. Used only through a named instance that names its store and its secret; see [Account secrets](#account-secrets-storedsecret). |
 | **`Email`** *(experimental)* | `send(message: EmailMessage) -> Effect[Result[String, EmailError]]`. Used only through a named instance, which may restrict its senders and recipients; see [Outbound email](#outbound-email-email). |
 | **`Postgres`** *(experimental)* | `all(sql: String, params: List[PgValue]) -> Effect[Result[String, PgError]]` · `first(sql, params) -> Effect[Result[Option[String], PgError]]` · `run(sql, params) -> Effect[Result[PgRun, PgError]]` · `transaction(statements: List[PgStatement]) -> Effect[Result[List[PgRun], PgError]]`, and the compiler-lowered typed reads `select[T]` and `firstAs[T]`. Used only through a named instance; see [Postgres databases](#postgres-databases-postgres). |
 | **`MySql`** *(experimental)* | `all(sql: String, params: List[MySqlValue]) -> Effect[Result[String, MySqlError]]` · `first(sql, params) -> Effect[Result[Option[String], MySqlError]]` · `run(sql, params) -> Effect[Result[MySqlRun, MySqlError]]` · `transaction(statements: List[MySqlStatement]) -> Effect[Result[List[MySqlRun], MySqlError]]`, and the compiler-lowered typed reads `select[T]` and `firstAs[T]`. Takes an optional `@tls("…")`. Used only through a named instance; see [MySQL databases](#mysql-databases-mysql). |
-| **`Vectorize`** *(experimental)* | `upsert(vectors: List[Vector]) -> Effect[Result[Mutation, VectorError]]` · `insert(vectors) -> Effect[Result[Mutation, VectorError]]` · `upsertValue[M: Codable](vectors: List[VectorOf[M]]) -> Effect[Result[Mutation, VectorError]]` · `query(vector: List[Float], options: QueryOptions) -> Effect[Result[List[VectorMatch], VectorError]]` · `getByIds(ids: List[String]) -> Effect[Result[List[Vector], VectorError]]` · `deleteByIds(ids) -> Effect[Result[Mutation, VectorError]]` · `describe() -> Effect[Result[IndexInfo, VectorError]]`. Used only through a named instance that states its dimensions and metric; see [Vector indexes](#vector-indexes-vectorize). |
+| **`Vectorize`** *(experimental)* | `upsert(vectors: List[Vector]) -> Effect[Result[Mutation, VectorError]]` · `insert(vectors) -> Effect[Result[Mutation, VectorError]]` · `upsertValue[M: Codable](vectors: List[VectorOf[M]]) -> Effect[Result[Mutation, VectorError]]` · `queryValue[M: Codable](vector, options) -> Effect[Result[List[VectorMatchOf[M]], VectorError]]` · `getByIdsValue[M: Codable](ids) -> Effect[Result[List[VectorReadOf[M]], VectorError]]` (compiler-lowered over `query` and `getByIds`) · `query(vector: List[Float], options: QueryOptions) -> Effect[Result[List[VectorMatch], VectorError]]` · `getByIds(ids: List[String]) -> Effect[Result[List[Vector], VectorError]]` · `deleteByIds(ids) -> Effect[Result[Mutation, VectorError]]` · `describe() -> Effect[Result[IndexInfo, VectorError]]`. Used only through a named instance that states its dimensions and metric; see [Vector indexes](#vector-indexes-vectorize). |
 | **`Container`** *(experimental)* | `send(instance: String, req: Request) -> Effect[Result[Response, ContainerError]]` · `receiveBytes(instance, req) -> Effect[Result[BytesResponse, ContainerError]]` · `sendBytes(instance, req, body: Bytes) -> Effect[Result[BytesResponse, ContainerError]]`. Used only through a named instance that names its image and port; see [Containers](#containers-container). |
 | **`AiSearch`** *(experimental)* | `search(query: String, options: SearchOptions) -> Effect[Result[List[SearchHit], SearchError]]` · `answer(messages: List[ChatMessage], options: SearchOptions) -> Effect[Result[SearchAnswer, SearchError]]`. Used only through a named instance that names an existing AI Search instance; see [AI Search](#ai-search-aisearch). |
 | **`MtlsCertificate`** *(experimental)* | `send(req: Request) -> Effect[Result[Response, FetchError]]` · `receiveBytes(req) -> Effect[Result[BytesResponse, FetchError]]` · `sendBytes(req, body: Bytes) -> Effect[Result[BytesResponse, FetchError]]`. Used only through a named instance that names a client certificate in the account; see [Mutual TLS](#mutual-tls-mtlscertificate). |
@@ -490,7 +788,7 @@ when it does. See [Derived capabilities](/reference/capabilities/#derived-capabi
 
 ### Metadata, expiry and binary values
 
-Five more `Kv` operations reach what the platform has beyond text. They are
+Five more `Kv` operations reach what the platform has beyond text (`getValue` and `putValue`, [below](#typed-values), store values of your own types). They are
 experimental: list each one you use under `[unstable] allow`
 (`"bynk.cloudflare.Kv.putWith"` and so on). The existing operations are
 unchanged.
@@ -543,6 +841,40 @@ when it is too short; `30.seconds` is `bynk.refine.literal_violates`. A value ov
 error. In tests the namespace is in memory: it keeps metadata and expiry
 (expiry is not enforced), checks the same limits, and pages in key order.
 
+### Typed values {#typed-values}
+
+`putValue` and `getValue` store and read any `Codable` value without a hand-written
+`Json.encode` and `Json.decode` at every call site. They are experimental, listed as
+`"bynk.cloudflare.Kv.putValue"` and `"bynk.cloudflare.Kv.getValue"` under
+`[unstable] allow`.
+
+```bynk,fragment
+let _ <- Sessions.putValue(id, session, KvPut { expiration: After(30.minutes), metadata: Map.empty() })
+let s <- Sessions.getValue[Session](id)          // Option[Session]
+```
+
+Here `Session` is any `Codable` type, such as `{ user: UserId, created: Instant, roles: List[Role] }`.
+
+- `putValue(key, value, options)` stores `Json.encode(value)`, so `Json.decode` of a
+  `get` result reads it, and `getValue[T]` reads what `putValue` wrote exactly. `options`
+  is `putWith`'s `KvPut`, so expiry and metadata work the same; the 25 MiB limit applies
+  to the encoded text.
+- `getValue[T](key)` is `None` for a missing key.
+- **A stored value that does not decode as `T` faults**, naming the capability
+  instance, the operation, the type and the path, never the value:
+  `Kv.getValue returned a value that does not decode as Session: at $.created: expected
+  number, got string`. Text that is not JSON at all faults too, in the binding's own words
+  (`bynk.cloudflare.Kv: getValue returned a value that is not JSON`): only the call site
+  knows the instance, the type and the path, and it sees a reply that already parsed. There is no
+  miss-on-undecodable form; read with `get` and `Json.decode` to treat a bad value as
+  absent.
+- **Changing `T` while values are stored under the old shape** faults at the first read of
+  an old value. Keep the type additive (a new field takes a default or is an `Option`),
+  or version the key prefix (`v2:`), as for stored agent state.
+
+In tests the namespace stores the encoded text, so a case runs the round trip production
+does.
+
 ### Calling a Worker outside the project: `Service`
 
 `Service` calls a Worker that is not part of the Bynk project over a Service
@@ -578,9 +910,10 @@ capability Indexes = R2 @jurisdiction("eu")
 ```
 
 `Archives` binds as `env.R2_ARCHIVES`, an `[[r2_buckets]]` entry. The second
-`consumes` line names the types below. `@jurisdiction("eu")` (or `"fedramp"`)
+`consumes` line names the types below. `@jurisdiction("eu")` (or `"fedramp"` or `"us"`)
 pins the bucket's jurisdiction when `bynk deploy` creates it; any other value
-is `bynk.capability.invalid_option`.
+is `bynk.capability.invalid_option`. An agent takes the same annotation
+([data residency](/reference/agents/#jurisdiction)).
 
 `get`, `put` and `putWith` move objects whole, as `Bytes`, buffered in the
 Worker's memory, so keep each well under the 128 MB isolate limit. Larger
@@ -596,7 +929,7 @@ objects stream, or are uploaded in parts (below).
   storage needs) or `EtagMatches(etag)` (compare and swap: what rewriting an
   index needs). It returns `None`, writing nothing, when the condition fails.
   `R2Condition` is extensible, so a `match` over it needs a wildcard.
-- `list` returns one `R2Listing { keys, cursor }`: up to 1000 objects in key
+- `list` returns one `R2Listing { keys, cursor, prefixes }`: up to 1000 objects in key
   order, optionally under a prefix. Pass the previous page's `cursor` for the
   next; `None` on the last page. A page may be shorter than 1000 while more
   remain, so trust the cursor, not the length.
@@ -605,6 +938,36 @@ objects stream, or are uploaded in parts (below).
   `RawStreamed(o.body, contentType)`, or `collect` it. The body can be read
   once; a second read faults. `R2Body` carries a stream, so it can't be stored,
   sent or JSON-encoded.
+- `listWith(R2List { prefix, cursor, delimiter })` is `list` with a **delimiter**. A
+  key that holds the delimiter after the prefix is not listed: the key up to and
+  including the delimiter appears once in `prefixes` instead, so listing under
+  `photos/` with delimiter `/` gives the immediate children of that path (`keys` the
+  files, `prefixes` the folders) without listing everything beneath it. A page counts
+  keys and prefixes together; `prefixes` is empty unless a delimiter was given, and
+  `list(prefix, cursor)` stays as the short form.
+- `getRange(key, range)` reads part of an object as a stream, for video, audio, resumed
+  downloads and `Range` requests. `R2Range` is `Span(offset, length)` (`length` bytes
+  from `offset`, to the end when `length` is `None`) or `Suffix(length)` (the last
+  `length` bytes). It gives `None` for a missing key, else an
+  `R2Partial { object, offset, length, body }`: the whole object's metadata (`object.size`
+  is its full size), the `offset` and `length` of the bytes `body` holds (a length past
+  the end is clamped, and a suffix longer than the object gives the whole object), and
+  the body, read once as `getStream`'s is. An HTTP `Content-Range` is
+  `bytes <offset>-<offset + length - 1>/<object.size>`. A range that **starts at or past
+  the end** of the object is not clamped: R2 refuses it
+  (`get: The requested range is not satisfiable (10039)`) and the read faults; check
+  `head`'s `size` first to answer such a request with `416`. The body is still
+  streamed, never buffered.
+- `getStreamIf(key, onlyIf)` reads only when an etag condition holds. `R2GetIf` is
+  `Unconditional`, `IfEtagMatches(etag)` or `IfEtagDiffers(etag)` (the read-side
+  counterpart of `R2Condition`, with distinct names so that `EtagMatches(etag)` stays
+  `R2Condition`'s alone; `Absent` means nothing for a read), and is extensible.
+  The answer is an `R2Read`: `Present(body)` (an `R2Body`, as `getStream` gives),
+  `Missing` for a key that holds nothing, or `NotModified(object)` with the object's
+  metadata when the condition did not hold, so a cache revalidation (`IfEtagDiffers`
+  with the etag the client already has) does not transfer an unchanged object. A
+  failed `IfEtagDiffers` is a cache hit (HTTP `304`); a failed `IfEtagMatches` is
+  HTTP `412 Precondition Failed`, which the name `NotModified` fits less well.
 - `putStream(key, body, size)` writes a stream of exactly `size` bytes. R2 needs
   a stream's length up front (on Workers it goes through a
   `FixedLengthStream`), so a stream holding more or fewer bytes faults the
@@ -620,6 +983,24 @@ objects stream, or are uploaded in parts (below).
   a completion R2 refuses faults, and R2 aborts an upload left incomplete for
   7 days.
 
+A range read answers the bytes and says what they are:
+
+```bynk,fragment
+on GET("/videos/:key") (key: String, start: Int, count: Int) -> Effect[HttpResult[()]] by v: Visitor given Videos {
+  let found <- Videos.getRange(key, Span(start, Some(count)))
+  match found {
+    Some(p) => RawStreamed(p.body, p.object.contentType.getOrElse("application/octet-stream"))
+      .withHeader("Content-Range", "bytes \(p.offset)-\(p.offset + p.length - 1)/\(p.object.size)")
+      .withHeader("Accept-Ranges", "bytes")
+    None => NotFound
+  }
+}
+```
+
+`HttpResult` has no `206 Partial Content` variant yet, so the response above is a `200`
+carrying the `Content-Range` of the bytes it holds; a client that sent `Range` needs the
+`206`, which is a follow-up.
+
 A `@raw` handler whose `body` is a `Stream[Bytes]` can pass it to `putStream`, so a
 client's upload streams into R2 without being held: read the length from the request's
 `content-length` header for `size`. See
@@ -627,8 +1008,8 @@ client's upload streams into R2 without being held: read the length from the req
 upload has no length, so send a large object that way as a multipart upload, a part a
 request.
 
-Each instance has its own in-memory bucket in tests, honouring conditions,
-metadata, paging, declared sizes and part rules (all but the 5 MiB minimum, so
+Each instance has its own in-memory bucket in tests, honouring conditions, ranges,
+delimiters, metadata, paging, declared sizes and part rules (all but the 5 MiB minimum, so
 a test needn't build 5 MiB of bytes), so `stub Archives.get(_)` and `expect Archives.get called`
 work as for any capability. `R2` is experimental: list `"bynk.cloudflare.R2"`
 under `[unstable] allow`. `bynk deploy` creates and names the buckets; see
@@ -680,6 +1061,10 @@ especially from many locations at once. That suits abuse and cost control. For
 an exact quota (billing, a hard per-account cap), use an agent, one per key,
 as the [rate limiter example](/by-example/projects/rate-limiter/) does. Each
 instance counts on its own: two limiters never share counts.
+
+A limit keyed on the client's address needs no handler code: name the limiter on the route
+with `@rateLimit(PublishLimit, key: clientIp)` and the router refuses a client over its limit
+with a `429` before it reads the body (see [HTTP → Rate limiting](/reference/http/#rate-limiting)).
 
 In tests each instance is a counter per key over windows of its `@period`, on
 the [harness clock](/reference/testing/#time-in-tests), so a case can
@@ -807,6 +1192,59 @@ on POST("/signup/:plan") (plan: String) -> Effect[HttpResult[String]] by Visitor
   (`blob1`…`blob20`, in order).
 - `doubles` are numbers, at most 20, each finite (`double1`…`double20`).
 
+#### Typed points: `writeValue`
+
+A record type can be the data point's schema, so the order of the columns is
+written once, in the type, and not in every `DataPoint`:
+
+```bynk,fragment
+type Signup = {
+	@index plan: String,
+	channel: String,
+	country: String,
+	amount: Decimal,
+	seconds: Duration,
+}
+```
+
+```bynk,fragment
+on POST("/signup/:plan") (plan: String) -> Effect[HttpResult[String]] by Visitor given Signups {
+	let _ <- Signups.writeValue(Signup { plan: plan, channel: "web", country: "GB", amount: 9.99d, seconds: 2.seconds })
+	Created("counted")
+}
+```
+
+`writeValue` is lowered over the instance's `write`, so a point that is over a limit faults the
+same way and a test stubs and observes `Signups.write`. The type argument is the argument's record
+type unless you write it (`Signups.writeValue[Signup](…)`). The compiler computes the mapping from
+the record, in declaration order:
+
+| Field | Column |
+| --- | --- |
+| `String`, or a refined or opaque `String` | `blob1`, `blob2`, … |
+| a payload-less enum | a blob, the variant's name |
+| `Bool` | a blob, `"true"` or `"false"` |
+| `Int`, `Float` | `double1`, `double2`, … |
+| `Decimal` | a double, its float value (a double cannot hold every `Decimal` exactly) |
+| `Duration`, `Instant` | a double, in milliseconds (`Instant` since the epoch) |
+| one `@index` field, a `String` | `index1` |
+
+A record with over 20 blob or 20 double fields, a second `@index`, an `@index` that is not a
+`String`, or a field of any other type (a `List`, an `Option`, a nested record, `Bytes`) is
+`bynk.types.analytics_point_shape`, naming the field. Reordering the fields changes what each column
+holds, so keep a point's fields in the order its reports were written against; appending a field is
+safe. Use `write` for a point whose shape is not a record.
+
+The typed read, [`AnalyticsSql.select[T]`](#typed-reads-selectt), reads a record back by the same
+mapping.
+
+**The lock.** Points already written keep their column positions, so the mapping of each
+instance is recorded in `bynk.schema.lock` under `[analytics]`, and a build refuses a change to it
+(`bynk.analytics.mapping_changed`): a field moved, retyped (text to number, a `Bool` to a `String`)
+or removed, or a different `@index`. Appending a field, and renaming one in place, are allowed and
+the lock follows. If the change is intended, `bynk lock accept-analytics <Instance>` rewrites the
+entry; commit the lock with the change.
+
 A point over a limit faults the write; the platform's own cap of 250 writes per
 Worker invocation faults with the platform's error. The write is sent after the
 response, so it never delays one. Reading is [`AnalyticsSql`](#reading-events-analyticssql).
@@ -814,13 +1252,9 @@ The platform keeps data for three months, readable with any account
 analytics token, so keep secrets and personal data out of it.
 
 `dataset()` is the dataset's name as a table in a query: `events.analyticsEngine.shop_cart_signups`,
-and `events.analyticsEngine.shop_cart_signups_staging` under `--env staging`. A query built from
-it reads the environment it runs in without writing either name:
-
-```bynk,fragment
-let table <- Signups.dataset()
-let sql = "SELECT count() AS n FROM \(table) WHERE timestamp > NOW() - INTERVAL '1' DAY"
-```
+and `events.analyticsEngine.shop_cart_signups_staging` under `--env staging`. A query reads the
+environment it runs in without writing either name: [`AnalyticsSql.query`](#reading-events-analyticssql)
+takes the instance (`Signups`) and fills `{dataset}` in its SQL with this name.
 
 The name comes from one `[vars]` entry per dataset in the generated configuration,
 `BYNK_DATASET_ANALYTICS_SIGNUPS` for `Signups`, which `bynk deploy` qualifies for each environment
@@ -853,9 +1287,9 @@ type Row = { n: Int }
 
 service report from http {
 	on GET("/signups/:country") (country: String) -> Effect[HttpResult[Int]] by Visitor given AnalyticsSql, Signups {
-		let table <- Signups.dataset()
-		let sql = "SELECT count() AS n FROM \(table) WHERE blob1 = $1 AND timestamp > NOW() - INTERVAL '1' DAY"
-		let res <- AnalyticsSql.query(sql, [Text(country)])
+		let res <- AnalyticsSql.query(Signups,
+			"SELECT sum(_sample_interval) AS n FROM {dataset} WHERE blob1 = $1 AND timestamp > NOW() - INTERVAL '1' DAY",
+			[Text(country)])
 		match res {
 			Ok(r) => {
 				let rows = Json.decode[List[Row]](r.data)
@@ -870,6 +1304,24 @@ service report from http {
 	}
 }
 ```
+
+**Editor support.** In the first argument of `query` and `select` the editor offers the project's
+`Analytics` instances; hovering `{dataset}` in the SQL literal shows the table it stands for, and
+the placeholder has its own semantic token. Hovering a field of a record an instance is written
+with shows the column it goes to (`blob3`, `double1`, `index1`), a field-name position in a record
+read by `select[R]` offers the fields the instance is written with, `@index` is highlighted as an
+annotation, signature help shows the type argument of `writeValue[T]` and `select[T]`, and the
+lock's `bynk.analytics.mapping_changed` appears in the editor as it does on `bynk check`.
+
+`query(dataset, sql, params)` takes, first, the `Analytics` instance whose dataset it reads, which
+must be in the handler's `given` like any capability it uses. The SQL is **a string literal, a
+`"""` block or a `String` constant bound to one**, as for [`D1`](#sql-databases-d1), so no request
+data can reach the text, and a value that did could read another dataset on the account or drop the
+time bound. A `{dataset}` in the SQL is replaced, in the Worker, with the instance's table for the
+environment it runs in: `events.analyticsEngine.shop_cart_signups`, or the `_staging` one under
+`--env staging`. It may appear any number of times, or not at all. A query over several datasets is
+a later extension. SQL built at run time is `bynk.types.sql_not_literal`, which names the
+replacement; values go in `params`.
 
 The binding is `CF_ANALYTICS_SQL`, an `[analytics]` stanza that names no resource, so
 `bynk deploy` has nothing to create. A result is:
@@ -894,12 +1346,53 @@ type AnalyticsSqlError      = | SqlRetryable(message: String) | SqlRejected(mess
 The rules of the SQL API apply as the platform states them, and the query is checked
 only by the platform:
 
-- A dataset is read as `events.analyticsEngine.<DATASET>`; `Analytics.dataset()` gives the
-  name for one of yours, for the environment the Worker runs in.
+- A dataset is read as `events.analyticsEngine.<DATASET>`; `{dataset}` stands for the name of
+  one of yours, for the environment the Worker runs in. Any other dataset on the account is named directly in the SQL text.
 - Bound the query's time range from below (a lower `timestamp` bound), so it reads a
   window rather than the whole retention period.
 - Do not filter on `accountTag` or `zoneTag`, and do not add a `FORMAT` clause: the
   binding scopes the query to your account and returns JSON itself.
+
+#### Typed reads: `select[T]`
+
+A record read back is `select[T]`, the counterpart of the [typed point](#typed-points-writevalue)
+written with `writeValue`. The compiler writes the `SELECT` list from `T` and the record the
+instance is written with, so the columns are never counted by hand:
+
+```bynk,fragment
+type Signup  = { @index plan: String, country: String, seats: Int }
+type Seats   = { plan: String, seats: Int }
+type ByCountry = { country: String, n: Int }
+```
+
+```bynk,fragment
+let seats <- AnalyticsSql.select[Seats](Signups, "FROM {dataset} WHERE timestamp > NOW() - INTERVAL '1' DAY", [])
+// SELECT index1 AS "plan", double1 AS "seats" FROM {dataset} WHERE …
+
+let by_country <- AnalyticsSql.select[ByCountry](Signups,
+	", sum(_sample_interval) AS n FROM {dataset} WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY country", [])
+// SELECT blob1 AS "country", sum(_sample_interval) AS n FROM {dataset} WHERE … GROUP BY country
+```
+
+- The tail is a literal, as for `query`, and starts at `FROM`, or at a comma that continues the
+  select list with what the compiler cannot know, as `sum(_sample_interval) AS n`.
+- Each field of `T` is a field of the record `Signups` is written with (`Signups.writeValue`
+  anywhere in the context), read from its column, or an alias the tail defines with `AS`. An
+  alias the tail defines takes the place of the written column of that name, so a field can total
+  itself (`, sum(double1) AS seats FROM …`). Aliases are found at the top level of the select
+  list, in any case, bare or quoted; an `AS` inside a cast or a subquery is not one. A field
+  that is neither is `bynk.types.sql_row_shape`, naming it; so is a field read as the wrong kind
+  (text for a number column, or a number for a blob), and a `T` that is not a record.
+- A text field is a `String` (or a refined or opaque one) and reads a blob or the index; a number
+  field reads a double as the type it was written with, or as `Float` (a `Float` column read as
+  `Int`, or an `Instant` as a `Duration`, is refused, because the first fractional value would
+  fail); an `Option` of either is read too. An `Int` field also reads a 64-bit integer the platform
+  returns as text, as `count()` may be. A `Bool` or an enum is written as text, so it is read as a `String`.
+- `Signups` written with more than one record type is refused
+  (`bynk.types.argument_mismatch`): which columns a typed read means would be a guess.
+- The call gives `Result[List[T], AnalyticsReadError]`: `AnalyticsQuery(error)` is the query's
+  own failure, `AnalyticsDecode(error)` a row that did not fit `T`.
+- It runs over `query`, so a test stubs `AnalyticsSql.query(_, _, _)` and sees the written SQL.
 
 There is no local implementation, so under `bynk dev` a query runs on your Cloudflare
 account and reads your deployed datasets. The development copy of the Worker's
@@ -907,7 +1400,7 @@ configuration marks the binding `remote = true`, and `bynk dev` warns once, on t
 query, unless `analytics-sql = "allow"` is under `[dev]` in `bynk.toml`.
 
 A test never reads Analytics Engine: `query` **faults** until
-`stub AnalyticsSql.query(_, _) returns …` gives it a reply, so a test never reaches
+`stub AnalyticsSql.query(_, _, _) returns …` gives it a reply, so a test never reaches
 the account. `AnalyticsSql` is experimental: list `"bynk.cloudflare.AnalyticsSql"`
 under `[unstable] allow`.
 
@@ -1028,9 +1521,7 @@ service chat from http {
 
 Each element is one event of the model's own stream, as the JSON text of that
 event, so the client sees what Workers AI sends (the shape is the model's: a
-handler that wants text deltas maps the stream and decodes each event; for a
-chat model the events observed on a real account carry a `response` text delta,
-which Cloudflare does not document). The
+handler that wants text deltas uses `generateStream` below, which reads them). The
 binding asks the model to stream; the terminal `[DONE]` marker is consumed, not
 yielded. A refusal before the stream starts (an unknown model, a usage limit) is
 the `Err`, so the handler can answer with an ordinary response; a failure after
@@ -1040,6 +1531,38 @@ the model's stream, once the Worker next writes to it. A stream a handler never
 reads or serves is never cancelled, as with any `Stream`: read it or serve it. Like every `Stream`, the
 result is read once and cannot cross a service boundary: the handler that calls
 `runStream` is the one that serves it.
+
+`generateStream(model, request)` is `generate` streamed, and what a chat UI wants:
+the same `GenerateRequest`, and a `Stream[String]` of the **text** each event added,
+ready for `Streaming(…)`:
+
+```bynk,fragment
+service chat from http {
+	on POST("/chat") (body: String) -> Effect[HttpResult[String]] by Visitor given Ai {
+		let request = GenerateRequest {
+			messages: [ChatMessage { role: ChatRole.User, content: body }],
+		}
+		let started <- Ai.generateStream("@cf/meta/llama-3.2-1b-instruct", request)
+		match started {
+			Ok(deltas) => Streaming(deltas),
+			Err(Overloaded) => ServiceUnavailable("try again shortly"),
+			Err(_) => ServerError("model unavailable"),
+		}
+	}
+}
+```
+
+An event's text is its `response`, or `choices[0].delta.content` for a model that
+answers in that shape, as `generate` reads both. A known event that adds no text
+is skipped: a `usage` report (alone, or with the padding field `p`), a role-only
+or finishing `choices` delta, and an empty or `null` `response`. Any other event
+faults the stream, naming the event's top-level keys and never its values (they
+may echo what a user wrote), so a shape Cloudflare adds shows as a fault and not
+as silent empty text. A refusal before the first event is the `Err`, as for
+`runStream`, and a model that does not stream is `AiFailed`. Token usage is not in
+the stream. The stream is read once, like every `Stream`. In a test, stub it with
+the deltas: `stub Ai.generateStream(_, _) returns Ok(Stream.of(["Hel", "lo"]))`.
+`generateStream` is experimental, like `Ai`.
 
 An `AiError` is `ModelNotFound` (an id the platform does not know, or has
 retired), `InvalidInput(message)` (a request refused as malformed or too large),
@@ -1061,6 +1584,61 @@ caller can reach. In a test every `Ai` operation faults until it is stubbed
 (`stub Ai.run(_, _) returns …`), so a test never reaches Workers AI, and a
 `system` test's Workers behave the same. `Ai` is experimental: list
 `"bynk.cloudflare.Ai"` under `[unstable] allow`.
+
+#### Typed output: `Ai.generateValue[T]`
+
+`Ai.generateValue[T](model, request)` asks the model for structured data and gives it back as a
+`T`: it returns `Effect[Result[T, AiError]]`. The compiler writes `T`'s JSON Schema into the call,
+the binding asks Workers AI for schema-constrained JSON (`response_format`), and the reply is
+decoded and checked as `T` by the ordinary decoder, refinements included.
+
+```bynk,fragment
+type Severity = enum { Low, Medium, High }
+type Triage = { severity: Severity, summary: String where MaxLength(200), tags: List[String] }
+```
+
+```bynk,fragment
+let t <- Ai.generateValue[Triage]("@cf/meta/llama-3.3-70b-instruct-fp8-fast", GenerateRequest {
+	messages: [ChatMessage { role: ChatRole.System, content: "Classify the ticket." },
+	           ChatMessage { role: ChatRole.User, content: body }],
+})
+match t {
+	Ok(triage) => Ok(triage.summary),
+	Err(BadReply(why)) => ServerError(why),   // did not decode as Triage; `why` is the path, never the text
+	Err(_) => ServerError("the model is unavailable"),
+}
+```
+
+The schema is the shape a plain-JSON route writes: an `enum` is a string, an `Option` is the value
+or `null`, a `String`-keyed `Map` is an object, an `Instant` is RFC 3339 text and a sum with
+payloads is an object with `"kind"` beside the payload fields. `T` may be a record, an enum, a sum,
+a `List`, an `Option` or a refined base type. A model's JSON mode answers with an object, so a `T`
+that is not a record is asked for as the one field of one, `{"value": …}`, and the call unwraps it:
+the model is shown `{"value": "High"}` for a `Severity`, and the handler gets `High`. A type with no
+schema (one that contains itself, a generic type, a `Map` with a key that is not a `String`) is
+`bynk.types.ai_value_shape`, naming the field, and so is one whose schema is larger than 32 KiB
+(the schema is sent on every call). A named type the schema uses more than once is defined once,
+under `$defs`, and referred to with `$ref`; one it uses once is written where it is used, so a type
+that reuses its parts is not larger for the reuse. The schema is `bynk openapi`'s for the same type
+in the shape a model is asked for: no prose, every object closed with all its properties required,
+a `Duration` as a whole number of milliseconds, and a refinement stated only where the schema can
+bound it (a length, a range), since a pattern, a date and a cron schedule are checked when the
+reply is decoded.
+
+A reply that is not JSON, or that does not decode as `T`, is `Err(BadReply(message))`, never a
+fault: models do not always follow a schema. The message names the kind of failure and the path
+(`the reply is not a Triage (StructuralMismatch at $.severity)`) and never the model's text, which
+may echo what the user wrote. A model that does not take `response_format` is refused by the
+platform and that refusal is the `Err` as it comes, usually `InvalidInput` with the platform's
+message: Bynk does not fall back to asking in prose. Which models take a schema is Cloudflare's to
+say, and changes; see its [JSON mode](https://developers.cloudflare.com/workers-ai/features/json-mode/)
+page. The reply is still untrusted input: it is checked as `T`, not trusted because it matched.
+
+In a test, `generateValue` reads the text of a stubbed `generate`: `stub Ai.generate(_, _) returns
+Ok(Generation { text: "{…}", usage: None })` is the JSON the model answered, and the case runs the
+same decode production does. Unstubbed, it faults, like every `Ai` operation. `generateValue` is
+experimental, like `Ai`: `"bynk.cloudflare.Ai"` under `[unstable] allow` covers it. In the editor,
+hovering the call shows the schema it sends.
 
 ### Images: `Images`
 
@@ -1176,7 +1754,7 @@ type Charged = { ok: Bool }
 service billing from http {
 	on POST("/charge") () -> Effect[HttpResult[Charged]] by Visitor given StripeKey {
 		let key <- StripeKey.get()
-		Ok(Charged { ok: key.length() > 0 })
+		Ok(Charged { ok: key.reveal().length() > 0 })
 	}
 }
 ```
@@ -1186,10 +1764,11 @@ entry. `@store` and `@secret` are names, each 1 to 255 letters, digits, `-` or
 `_` (`bynk.capability.invalid_option`); the store is named, never given by id,
 so ids stay out of source.
 
-`get()` returns the value as a `String`, not an `Option`. The binding exists
-only if `bynk deploy` found the secret, so a missing value at run time is a
-platform fault, not something a handler can act on. Bynk never logs the value;
-nor should a handler.
+`get()` returns the value as a [`Secret`](#the-secret-type), not an `Option`. The
+binding exists only if `bynk deploy` found the secret, so a missing value at run
+time is a platform fault, not something a handler can act on. A `Secret` cannot
+be logged or interpolated by accident; `reveal()` is the one deliberate way to
+its text.
 
 `bynk deploy` **links** a stored secret and never creates one. It resolves the
 store by name through Cloudflare's API, checks the secret is in it, and records
@@ -1204,7 +1783,7 @@ Under `bynk dev` the secret is read from the local store, not the account's:
 create it with `wrangler secrets-store secret create <store> --name <secret>
 --scopes workers` (without `--remote`), where `<store>` is the name written in
 `@store`. A test never reads a store: `get()` **faults** until
-`stub StripeKey.get() returns "…"` gives it a value, and the value is not
+`stub StripeKey.get() returns` a `Secret` gives it a value, and the value is not
 printed by a passing or a failing test. `StoredSecret` is experimental: list
 `"bynk.cloudflare.StoredSecret"` under `[unstable] allow`.
 
@@ -1355,7 +1934,7 @@ answers a `PgError`.
 | `PgBytea(Bytes)` | `bytea` |
 | `PgBoolean(Bool)` | `boolean` |
 | `PgTimestamp(Instant)` | a `timestamptz` |
-| `PgJson(String)` · `PgNumeric(String)` | JSON text and a decimal as text, which the server types from the column or a cast (`$1::jsonb`, `$2::numeric`) |
+| `PgJson(String)` · `PgNumeric(Decimal)` | JSON text and a `Decimal` as its canonical text, which the server types from the column or a cast (`$1::jsonb`, `$2::numeric`) |
 
 The variants carry the `Pg` prefix because a bare `Null`, `Integer`, `Real`,
 `Text` or `Boolean` would resolve to `SqlValue`'s. `PgError` is likewise
@@ -1444,13 +2023,14 @@ statement's own failure and `PgDecode(DecodeError)` for a row that did not
 decode. The variants carry the `Pg` prefix because `Sql` and `Decode` are
 `SqlReadError`'s.
 
-A row field is an `Int`, `Float`, `String`, `Bool`, `Bytes`, `Decimal` or
-`Instant` (or a refined or opaque type over one, or an `Option` of either). Two
-of the rows' text forms are read for you, and only in a typed read:
+A row field is one of the [column types](#sql-column-types) (or a refined or
+opaque type over a scalar one, or an `Option` of either). Three of the rows' text
+forms are read for you, and only in a typed read:
 
 - An `Int` field reads an `int8` that arrives as text, when it is a whole number
   within ±2^53. A larger one fails the decode, naming the field, rather than
-  losing digits; read it as a `Decimal` or a `String` column instead.
+  losing digits; read it as a `Decimal` or a `String` column instead. A
+  `Duration` field reads a `bigint` of milliseconds the same way.
 - An `Instant` field reads a `timestamptz`'s ISO-8601 text and normalises it to
   UTC. The forms are the driver's (`2026-11-11T12:34:56.789Z`) and Postgres' own
   text (`2026-11-11 12:34:56.789+00`, `…+05:30`, `…-0800`, a fraction of up to six
@@ -1585,7 +2165,7 @@ statement does not survive Hyperdrive's transaction pooling and cannot bind
 | `MySqlText(String)` | text |
 | `MySqlBytes(Bytes)` | a `BLOB` |
 | `MySqlBoolean(Bool)` | `1` or `0`: a `TINYINT(1)`, MySQL's flag |
-| `MySqlDecimal(String)` · `MySqlJson(String)` | a `DECIMAL` as text and JSON text for a `JSON` column, so neither loses a digit |
+| `MySqlDecimal(Decimal)` · `MySqlJson(String)` | a `DECIMAL` as its canonical text and JSON text for a `JSON` column, so neither loses a digit |
 | `MySqlDateTime(String)` | the wall-clock text of a `DATETIME` (`2026-11-12 09:30:00`): no zone, not an instant |
 | `MySqlTimestamp(Instant)` | an `Instant` as UTC text (`2026-11-12 09:30:00.000`): right for a `DATETIME` that holds UTC by convention, and for a `TIMESTAMP` only when the session's zone is UTC |
 
@@ -1598,8 +2178,9 @@ are fixed: a `BIGINT` (signed or unsigned) and a `DECIMAL` arrive as **strings**
 a `TINYINT(1)` as `true` or `false` (any other `TINYINT` is a number, and `D1`'s
 `0` and `1` do not apply), a `BLOB` as base64, a `JSON` column nested, and
 `DATETIME`, `TIMESTAMP` and `DATE` as the server's text with no zone put on it
-(Bynk does not invent an instant: an `Instant` field refuses it and a `String`
-field reads it). `run` reports `MySqlRun { rowCount, insertId }`: the rows affected
+(a typed read's `Instant` field reads a `DATETIME` or `TIMESTAMP` as UTC, as
+`MySqlTimestamp` binds it, and refuses a `DATE`; a `String` field reads any of
+them as the text). `run` reports `MySqlRun { rowCount, insertId }`: the rows affected
 and the `AUTO_INCREMENT` id the statement inserted (`0` when none),
 since MySQL has no `RETURNING`. An id or a count past 2^53 is not an `Int`, so
 `run` answers `Err(MySqlFailed(0, …))` naming it instead of a `0` that would read
@@ -1631,9 +2212,10 @@ per Worker invocation, as for `Postgres`.
 **Typed reads and transactions.** `select[T]` and `firstAs[T]` and `transaction`
 behave as `Postgres`'s, with backtick-quoted columns (an embedded backtick
 doubled), a `MySqlStatement { sql, params }` per transaction statement, and
-`MySqlReadError` (`MySqlSql`, `MySqlDecode`). A row field is an `Int`, `Float`,
-`String`, `Bool`, `Bytes` or `Decimal` (or a refined or opaque type over one, or an
-`Option` of either); an `Int` reads a `BIGINT` that arrives as text.
+`MySqlReadError` (`MySqlSql`, `MySqlDecode`). A row field is one of the
+[column types](#sql-column-types) (or a refined or opaque type over a scalar one,
+or an `Option` of either); an `Int` or a `Duration` reads a `BIGINT` that arrives
+as text, and an `Instant` reads a `DATETIME` or `TIMESTAMP` as UTC.
 
 **Tests.** There is no in-memory MySQL: a test never reaches a database, so every
 operation of an instance **faults until the case stubs it**:
@@ -1711,7 +2293,19 @@ whose `metadata` is an `Option[M]`, encoded by `M`'s codec as `Queue.sendValue` 
 a message (`M` is inferred from the argument), so `Docs.upsertValue([VectorOf { id,
 values, metadata: Some(meta) }])` writes what `upsert` writes with `Json.encode(meta)`.
 Metadata is a JSON object on the platform, so an `M` that does not encode to an object
-(a bare `String`, say) faults. Only writes are typed; reads stay as text. An `Option` field of `M` is written as a tagged object, as `Json.encode` writes it, so keep the properties you filter on non-`Option`.
+(a bare `String`, say) faults. Writes are typed, and so are the reads `queryValue` and `getByIdsValue`; `query` and `getByIds` stay as text for metadata written outside Bynk. An `Option` field of `M` is written as a tagged object, as `Json.encode` writes it, so keep the properties you filter on non-`Option`.
+`queryValue[M](vector, options)` and `getByIdsValue[M](ids)` are `query` and `getByIds`
+with each vector's metadata read as `M` on its own, for what `upsertValue` writes: a
+`VectorMatchOf[M]` (a `VectorReadOf[M]` for `getByIdsValue`) has `metadata: Option[Result[M,
+DecodeError]]`, `None` when the vector has none or the query omitted it, `Some(Ok(m))` when it
+reads and `Some(Err(e))` when it does not (a vector stored by an older shape of `M`), so one stale
+vector is one `Err` and the rest still read. The error names the path, what was expected and the JSON kind found, never the stored value, so
+it is safe to log. Use `returnMetadata: All` with them: an `Indexed` read returns only the
+filterable properties, which decode as `M` only when `M` has just those fields. `query` and
+`getByIds` are unchanged, for metadata written outside Bynk. They are experimental with the rest of
+`Vectorize`, and compiler-lowered over `query` and `getByIds`, so `stub Docs.query(_, _) returns …`
+feeds `queryValue` too.
+
 `query(vector, options)` returns the nearest matches, best first, as `VectorMatch`es
 with a `score` whose meaning depends on the metric (a larger cosine score is nearer;
 a smaller euclidean distance is nearer). `QueryOptions` carries `topK` (5 by default),
@@ -1785,10 +2379,6 @@ service orders from http {
 		let req = Request {
 			method: Get,
 			url: "https://orders.acme.example/v1/orders",
-			contentType: None,
-			authorization: None,
-			headers: Map.empty(),
-			body: None,
 		}
 		let res <- Backend.send(req)
 		match res {
@@ -1932,19 +2522,18 @@ the port the server listens on:
 consumes bynk
 consumes bynk.cloudflare { Container, ContainerError }
 
+type TenantId = String where NonEmpty
+actor Member { auth = Bearer(secret = "AUTH_SECRET"), identity = TenantId }
+
 capability Renderer = Container @build("containers/renderer") @port(8080) @sleepAfter(5.minutes) @instanceType("standard-1")
 
 service render from http {
-	on GET("/render/:tenant") (tenant: String) -> Effect[HttpResult[String]] by Visitor given Renderer {
+	on GET("/render") () -> Effect[HttpResult[String]] by m: Member given Renderer {
 		let req = Request {
 			method: Get,
 			url: "http://renderer/render",
-			contentType: None,
-			authorization: None,
-			headers: Map.empty(),
-			body: None,
 		}
-		let res <- Renderer.send("tenant-\(tenant)", req)
+		let res <- Renderer.send("tenant-\(m.identity)", req)
 		match res {
 			Ok(r) => Ok(r.body),
 			Err(Unavailable) => ServiceUnavailable("no capacity"),
@@ -1971,7 +2560,8 @@ shortly after the instance goes inactive, and Bynk states no figure. `@instanceT
 starts. `@forward(["NAME", …])` names Worker secrets passed to the container's process
 as environment variables. Their values stay in the Worker's secrets: they are never
 written into source, config or the lock file, but every process and dependency in the
-image can read them and Bynk cannot scope them further. There is no `@maxInstances`:
+image can read them and Bynk cannot scope them further. `@instances(by: K)` types
+the instance's names (see below). There is no `@maxInstances`:
 the platform has no per-application ceiling for these containers, so only the account's
 own limits apply, and `@sleepAfter` and a small `@instanceType` are the levers an
 author has.
@@ -1982,7 +2572,8 @@ the request body (`req.body` must be `None`). `Request`, `Response` and `BytesRe
 are `bynk`'s, with the same header and body rules as `Fetch`, and the URL's host is not
 used for routing. `instance` names one container instance, one process: the same name
 reaches the same instance, and a new name starts a new one, so a handler can use one
-per tenant. A name is 1 to 256 bytes with no control character, otherwise the call
+per tenant, named from who is calling (the example above names it from the
+authenticated identity). A name is 1 to 256 bytes with no control character, otherwise the call
 faults before anything is sent; it is not a secret, because names appear in
 Cloudflare's dashboards and logs. The first call to an instance starts its container,
 which takes noticeable time, longer for a larger image, and a container's disk is
@@ -2004,6 +2595,57 @@ operation faults, naming the instance, until it is stubbed (`stub Renderer.send(
 returns …`), so a test never starts a container, and the system tier gives each Worker
 a binding that faults the same way.
 
+**Do not let a caller choose the name.** Every distinct name starts its own
+container, a running container costs money, and there is no ceiling to stop it. A
+name built from a request's own input (a path or query parameter, the body, a
+header or a cookie) on a route anyone can call lets any caller start as many
+containers as they have values to send, and `bynk check` warns
+(`bynk.container.unbounded_instances`), naming the input and the route. The check
+follows the handler's parameters, and the locals bound from them, into the first
+argument of `send`, `receiveBytes` and `sendBytes`. It does not warn when the name
+comes from a constant, from the authenticated identity, from a closed set (a
+`match` over an enum's names), or from a route served `by` an actor that
+authenticates; and it does not follow a name through a function, which is where
+an author bounds the set, so a name laundered through one is not warned about,
+rather than warned about wrongly. A refined type limits what a name looks like, not
+how many there are: bound the count with an authenticated actor, a `RateLimit`, or
+a closed set.
+
+**A typed key.** `@instances(by: K)` makes the instance's operations take a `K`
+where they take a `String`: `send`, `receiveBytes` and `sendBytes` then refuse a
+bare `String`, and the key's construction is where the author decides which names
+exist.
+
+```bynk,fragment
+type TenantId = String where Matches(r"[a-z0-9-]{3,32}")
+
+capability Renderer = Container @build("containers/renderer") @port(8080) @instances(by: TenantId)
+
+service render from http {
+	on GET("/render/:tenant") (tenant: TenantId) -> Effect[HttpResult[String]] by m: Member given Renderer {
+		let res <- Renderer.send(tenant, req)
+		Ok("done")
+	}
+}
+```
+
+`K` is a type declared in the context: a refined type with a refinement, or an
+opaque type, over `String`; any other is `bynk.capability.invalid_option`, as is
+writing the option without `by:`. The key's string form is the instance's name,
+so the limits on a name above (1 to 256 bytes, no control character) still apply
+to it. A refined type limits what a name looks like, not how many there are: a
+route anyone can call that takes a `TenantId` still lets a caller send any
+`TenantId`, so pair a key with an authenticated actor, a `RateLimit`, or a closed
+set (a `match` over an enum that builds the key). A key does not make a route
+anyone can call safe, so a keyed instance is checked like any other:
+`bynk.container.unbounded_instances` warns when its name comes from request input
+on a route whose `by` has an open member (`Visitor`, or a sum that includes one),
+and does not warn on a route served by an authenticated actor. A `RateLimit` reduces
+the rate but does not bound the number of instances (it is usually keyed per client,
+so it slows each caller without limiting how many distinct names arrive across many
+callers), so `bynk check` does not take it into account and it does not clear the
+warning.
+
 A running container costs money. See Cloudflare's
 [Containers pricing](https://developers.cloudflare.com/containers/pricing/) and
 [limits](https://developers.cloudflare.com/containers/platform/limits/) for what
@@ -2015,7 +2657,7 @@ class: deploy with `wrangler deploy`, with Docker running.
 ### SQL databases: `D1`
 
 `D1` queries a D1 database, Cloudflare's SQLite. Each database is a named
-instance that takes no options, and a bare `given D1` is refused
+instance that takes one optional option, `@jurisdiction`, and a bare `given D1` is refused
 (`bynk.capability.instance_only`):
 
 ```bynk,fragment
@@ -2028,14 +2670,22 @@ capability Orders = D1
 `Orders` binds as `env.D1_ORDERS`, a `[[d1_databases]]` entry. The database's
 name is derived, never written: the context's Worker and the capability in
 kebab case, so `shop.cart`'s `Orders` is `shop-cart-orders`, and
-`shop-cart-orders-staging` under `--env staging`. An option is
+`shop-cart-orders-staging` under `--env staging`. `@jurisdiction("eu")` (or
+`"fedramp"` or `"us"`, the values `R2` and agents take) pins the database to
+that [Cloudflare jurisdiction](/book/guides/projects-build-and-deployment/keep-data-in-a-jurisdiction/)
+when `bynk deploy` creates it; any other value is
+`bynk.capability.invalid_option`. Any other option is
 `bynk.capability.unknown_option`.
 
 Statements are SQL text with positional parameters, `?1`, `?2` and so on. Each
 parameter is a `SqlValue`, named by SQLite storage class: `Null`,
-`Integer(Int)`, `Real(Float)`, `Text(String)`, `Blob(Bytes)` or
-`Boolean(Bool)`, which binds as `1` or `0`. A value is always bound, never
-spliced into the text.
+`Integer(Int)`, `Real(Float)`, `Text(String)`, `Blob(Bytes)`,
+`Boolean(Bool)`, which binds as `1` or `0`, `Numeric(Decimal)`, which binds as
+its canonical text, or `Timestamp(Instant)`, which binds as integer
+milliseconds. (`Decimal` is a keyword, so the variant is `Numeric`, as
+`PgNumeric` is.) A `Duration` binds as `Integer(d.toMillis())`, and an enum as
+`Text` of its variant's name, a `match` over its variants. A value is always
+bound, never spliced into the text.
 
 The SQL must be a string literal, or a bare reference to a `String` `const`
 bound to one: the first argument of `all`, `first` and `run`, and the `sql` of
@@ -2104,14 +2754,41 @@ foreign-key violation, which a handler answers (a duplicate key is typically a
 `Conflict`), or `Failed(message)` for anything else, with the database's
 message. `SqlError` is extensible, so a `match` over it needs a wildcard.
 
-`Json.decodeSql[T]`'s `T` is a row: a record whose fields are `Int`, `Float`,
-`String`, `Bool`, `Bytes` or `Decimal`, a refined or opaque type over one, or an
-`Option` of either (`NULL` is `None`), or a `List` of such records. A `Decimal`
+`Json.decodeSql[T]`'s `T` is a row: a record whose fields are one of the
+[column types](#sql-column-types), a refined or opaque type over a scalar one, or
+an `Option` of either (`NULL` is `None`), or a `List` of such records. A `Decimal`
 field reads canonical decimal text, so declare its column `TEXT`: a `DECIMAL`,
 `NUMERIC` or `REAL` column has numeric affinity in SQLite, arrives as a JSON
 number and fails the decode, so the compiler warns where it can see the declared
 type (`bynk.d1.decimal_numeric_affinity`). Anything else is
-`bynk.types.sql_row_shape`. Only `0` and `1` become booleans: a `Bool` column
+`bynk.types.sql_row_shape`.
+
+#### Column types {#sql-column-types}
+
+`D1`, `Postgres` and `MySql` read the same row field types, in typed reads
+(`select[T]`, `firstAs[T]`) and in `Json.decodeSql`, by one storage convention
+each. A field that does not read its convention fails the decode, naming the
+field.
+
+| Field type | `D1` (SQLite) | `Postgres` | `MySql` |
+|---|---|---|---|
+| `Int` | `INTEGER` | `bigint` (text, within ±2^53) | `BIGINT` (text, within ±2^53) |
+| `Float` | `REAL` | `double precision` | `DOUBLE` |
+| `String` | `TEXT` | `text` | `VARCHAR`, `TEXT` |
+| `Bool` | `INTEGER` `0` / `1` | `boolean` | `TINYINT(1)` |
+| `Bytes` | `BLOB` | `bytea` | `BLOB` |
+| `Decimal` | canonical `TEXT` | `numeric` | `DECIMAL` |
+| `Instant` | `INTEGER` milliseconds | `timestamptz` | `DATETIME` or `TIMESTAMP`, read as UTC |
+| `Duration` | `INTEGER` milliseconds | `bigint` milliseconds | `BIGINT` milliseconds |
+| a payload-less enum | `TEXT`, the variant's name | `text` | `VARCHAR`, `TEXT` |
+
+`Instant` and `Duration` as milliseconds sort, and match the wire form; a `D1`
+`Decimal` as text compares exactly only when the scales agree, so sort it
+numerically with a `CAST`, or keep a separate column. A `D1` `Instant` field also
+reads an RFC 3339 text with an offset, as the wire codec does; any other text
+fails the decode. Where the compiler can see a `D1` column's declared type it
+warns when the field's convention disagrees (`bynk.d1.column_affinity`: an
+`Instant` or `Duration` over a `TEXT` column, an enum over an `INTEGER` one). Only `0` and `1` become booleans: a `Bool` column
 holding `2` still fails the decode. `Json.decode` itself is unchanged and
 still refuses `0`/`1` for a `Bool`, at every boundary.
 
@@ -2338,7 +3015,8 @@ experimental: list `"bynk.cloudflare.EdgeCache"` under `[unstable] allow`. See
 ## Cryptography — `bynk.crypto`
 
 `consumes bynk.crypto { Crypto }` brings in digests, HMAC, constant-time
-comparison, and signing and verification with imported keys. The unit is
+comparison, key derivation, password hashing, and signing and verification with
+imported keys. The unit is
 **experimental**: list `bynk.crypto` under [`[unstable] allow`](/reference/tooling/manifest/#unstable)
 to use it. It runs on all three platforms, over `crypto.subtle` and nothing else.
 No third-party crypto runs and nothing is polyfilled.
@@ -2350,16 +3028,25 @@ No third-party crypto runs and nothing is polyfilled.
 | `verifyHmac(algorithm: Digest, key: Bytes, data: Bytes, mac: Bytes)` | `Effect[Bool]`, compared in constant time. |
 | `equal(a: Bytes, b: Bytes)` | `Effect[Bool]`, compared in constant time for equal lengths. |
 | `importSigningKey(algorithm: Signature, pkcs8: Bytes)` | `Effect[Result[SigningKey, CryptoError]]`. |
+| `importSigningKeyFromSecret(algorithm: Signature, secret: Secret)` | `Effect[Result[SigningKey, CryptoError]]`. The key is the base64 PKCS#8 a [`Secret`](#the-secret-type) holds, so the text is never a `String` in the program. A secret that is not base64, or not a key for the algorithm, is `InvalidKey`, and the failure names none of its text. |
 | `importVerifyKey(algorithm: Signature, key: Bytes)` | `Effect[Result[VerifyKey, CryptoError]]` — SPKI, or the 32 raw bytes of an Ed25519 key. |
 | `importVerifyJwk(jwk: String)` | `Effect[Result[VerifyKey, CryptoError]]` — the algorithm comes from the key's `kty` and `crv`. |
+| `importCipherKey(key: Bytes)` | `Effect[Result[CipherKey, CryptoError]]` — exactly 32 bytes, for AES-256-GCM; any other length is `InvalidKey`. |
+| `importCipherKeyFromSecret(secret: Secret)` | `Effect[Result[CipherKey, CryptoError]]`. The key is the base64 of 32 bytes a [`Secret`](#the-secret-type) holds, so the text is never a `String` in the program. |
+| `seal(key: CipherKey, plaintext: Bytes, scope: Bytes)` | `Effect[Bytes]` — AES-256-GCM with a fresh random nonce each call. The format and failure rule are described below. |
+| `open(key: CipherKey, sealed: Bytes, scope: Bytes)` | `Effect[Result[Bytes, CryptoError]]`; `Err(OpenFailed)` for any failure. |
 | `sign(key: SigningKey, data: Bytes)` | `Effect[Bytes]`. |
 | `verify(key: VerifyKey, data: Bytes, signature: Bytes)` | `Effect[Bool]`; a malformed signature is `false`. |
+| `deriveKey(secret: Bytes, salt: Bytes, info: Bytes, length: Int)` | `Effect[Bytes]` — HKDF-SHA-256 ([RFC 5869](https://www.rfc-editor.org/rfc/rfc5869)). `length` is from 1 to 8160 bytes and `secret` must not be empty; either outside that is a fault. |
+| `hashPassword(password: String)` | `Effect[String]` — PBKDF2-HMAC-SHA-256 with a fresh random 16-byte salt, as the self-describing `pbkdf2-sha256$<iterations>$<salt>$<hash>` (the salt and hash in unpadded base64). The count is 600,000, except on Cloudflare Workers, where it is 100,000 — below that guidance; see [Passwords](#cryptography--bynkcrypto). |
+| `verifyPassword(password: String, stored: String)` | `Effect[Bool]`, read from the parameters in `stored` and compared in constant time. A `stored` that is not in that format is `false`, and so is one whose count the platform cannot run (a Workers cap of 100,000), with a logged warning. |
+| `needsRehash(stored: String)` | `Effect[Bool]` — `true` for a `stored` made at a lower iteration count than this platform uses, with a shorter salt or hash, or not in the format at all. |
 
 `Digest` is `Sha256 | Sha384 | Sha512`. `Signature` is `Ed25519 |
 EcdsaP256Sha256 | RsaPkcs1Sha256`: ECDSA over P-256 with SHA-256, signing the raw
 `r || s` form, and RSASSA-PKCS1-v1_5 with SHA-256. The set is what all three
-platforms support. `CryptoError` is `InvalidKey(reason)` or
-`UnsupportedAlgorithm(name)`, and carries no key material. All three are
+platforms support. `CryptoError` is `InvalidKey(reason)`,
+`UnsupportedAlgorithm(name)` or `OpenFailed`, and carries no key material. All three are
 [extensible](#extensible-enums), so a `match` over them needs a wildcard.
 
 **Effects, not pure functions.** `crypto.subtle` is asynchronous on every
@@ -2367,12 +3054,98 @@ platform, so every operation is an `Effect` and there is no hashing in pure
 functions, refinements or invariants. Encodings (`toHex`, `toBase64`,
 `toBase64Url` and their decoders) stay pure on `Bytes`.
 
-**Keys are handles.** `SigningKey` and `VerifyKey` are opaque: the platform holds
+**Keys are handles.** `SigningKey`, `VerifyKey` and `CipherKey` are opaque: the platform holds
 the key non-extractable, so its bytes can't be read back. Like a `Stream`, a key
 lives for the call that imported it. It can't be stored, serialised, logged or
 sent, so using one in a `store`, a record or event field, a handler parameter or
 result, or a wire type is `bynk.types.key_at_boundary`. Keep the key's bytes in
-[`Secrets`](#the-portable-surface--bynk) and import them where you sign or verify.
+[`Secrets`](#the-portable-surface--bynk) and import them where you sign or verify
+(`importSigningKeyFromSecret` and `importCipherKeyFromSecret` take the secret itself).
+
+**Encryption.** `seal` and `open` are AES-256-GCM, shaped so the usual mistakes
+cannot be written. There is no way to give a nonce: every `seal` draws a fresh
+random 96-bit one. `scope` is GCM's associated data and is required, so a value
+is bound to where it belongs (the record id, the field name) and cannot be moved
+to another row and still open; an empty `Bytes` is allowed but must be written.
+What `seal` returns is `version (1 byte) ‖ nonce (12) ‖ ciphertext ‖ tag (16)`,
+with version `1`, so a later algorithm can be added and every value already
+stored still opens; `open` refuses a version it does not know. `open` has one
+failure, `Err(OpenFailed)`, for a wrong key, a wrong `scope`, a changed or
+truncated value and an unknown version alike, so which one it was is not
+revealed.
+
+```bynk,fragment
+let imported <- Crypto.importCipherKey(rawKey)
+match imported {
+	Ok(key) => {
+		let sealed <- Crypto.seal(key, Bytes.fromUtf8(email), Bytes.fromUtf8(customerId))
+		Crypto.open(key, sealed, Bytes.fromUtf8(customerId))
+	},
+	Err(e) => Effect.pure(Err(e)),
+}
+```
+
+A random 96-bit nonce is safe for about 2^32 messages under one key. Rotate keys
+well before that, and give each purpose its own key with `deriveKey`. Key
+management is still yours: keep the key in [`Secrets`](#the-secret-type) and
+import it where it is used.
+
+**Key derivation.** One secret should not be reused for HMAC, for encryption and
+for each tenant's key. `deriveKey` takes the secret, a `salt` (which may be
+empty), an `info` that names what the key is for, and how many bytes to return,
+and gives a key that is unrelated to the keys of every other `info`:
+
+```bynk,fragment
+let macKey <- Crypto.deriveKey(master, appSalt, Bytes.fromUtf8("webhook-mac/v1"), 32)
+```
+
+**Passwords.** `hashPassword` and `verifyPassword` are the only password hashing
+here, and they take no parameters, because the ones people choose are the ones
+that go wrong: a missing salt, a low or fixed count, a comparison that stops at
+the first difference. The salt is random and internal. The password is
+normalised to Unicode NFC before hashing, so the same typed password always
+matches. The iteration count is Bynk's to set, differs by platform, and is
+written into every stored hash, so a later release can raise it and the hashes
+already stored still verify; `needsRehash` tells a login flow to hash again after
+a successful `verifyPassword`.
+
+| Platform | Count `hashPassword` uses |
+|---|---|
+| Node, browser | 600,000, [OWASP's guidance for PBKDF2-HMAC-SHA-256](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) |
+| Cloudflare Workers | 100,000 |
+
+**The Workers count is below that guidance.** 100,000 is about six times fewer
+rounds than OWASP's 600,000, and it does not meet it. It is the most deployed
+Workers will run: Web Crypto there refuses more with `NotSupportedError: Pbkdf2
+failed: iteration counts above 100000 are not supported (requested N).`
+([confirmed on a deployed Worker](https://github.com/bynk-lang/bynk/issues/4118#issuecomment-7198549618); a local `wrangler dev` accepts more, so
+the limit does not show up in a local run).
+Nothing in Bynk can raise it. If the Workers count is too low for what you
+protect, hash somewhere that can run the stronger count, or use an identity
+provider.
+
+The cross-platform consequence follows from the count being in the hash. A hash
+made off Workers at more than 100,000 cannot be checked on Workers:
+`verifyPassword` there returns `false`, and logs one warning naming the stored
+count and the platform's cap, so an operator can see why a login fails and does
+not mistake it for a wrong password. A hash made on Workers verifies everywhere.
+`needsRehash` compares with the count of the platform it runs on, so on Workers
+it reports `false` for any count of 100,000 or more, and a stronger hash is
+adopted only where it can be made; it is asked after a successful
+`verifyPassword`, which a count Workers cannot run never is.
+
+**Workers needs the Paid plan for this.** `hashPassword` and `verifyPassword`
+spend significant CPU, and it counts against a request's CPU limit. Measured on
+deployed Workers ([sandbox check](https://github.com/bynk-lang/bynk/issues/4118#issuecomment-7199935890)), PBKDF2-HMAC-SHA-256 at 100,000
+iterations costs about 30 ms of CPU per call (23 to 42 ms over five requests,
+median 33 ms), and 10,000 iterations costs 2 to 5 ms. The Workers Free plan's
+limit is 10 ms per request, so at the Workers count these operations need the
+**Paid** plan. Bynk does not offer a lower count: a cheaper password hash is
+not a password hash, and a Free-plan mode is not part of this unit. Where the
+Paid plan is not an option, an identity provider, or `Oidc`, is the better
+answer. Argon2 and scrypt are not available, since Web Crypto offers neither;
+the format names its algorithm, so one can be added without breaking a stored
+hash.
 
 **Timing.** `verifyHmac`, `verify` and `equal` don't return early on the first
 differing byte, so they are the way to compare a secret, a MAC, a signature or a
@@ -2394,9 +3167,10 @@ and signatures are deterministic for given inputs; `stub Crypto.digest(_, _)
 returns …` and `expect Crypto.digest called once` work as usual. `Random.bytes`
 is deterministic under test, like `Random.int`.
 
-Not in this unit: encryption and decryption, key generation and export, key
-derivation, JWT and JOSE helpers, and X.509. The runtime's Bearer and OIDC
-verifiers are unchanged. See [Sign and verify data](/book/guides/effects-and-capabilities/sign-and-verify-data/).
+Not in this unit: encryption and decryption, key generation and export, JWT and
+JOSE helpers, and X.509. The runtime's Bearer and OIDC
+verifiers are unchanged. See [Sign and verify data](/book/guides/effects-and-capabilities/sign-and-verify-data/) and
+[Store a password](/book/guides/effects-and-capabilities/store-a-password/).
 
 ## Consuming a first-party capability
 
@@ -2449,7 +3223,9 @@ capabilities may arrive experimental first, as `D1` did.
 ### Extensible enums
 
 `FetchError` and `Method`, and `bynk.crypto`'s `Digest`, `Signature` and
-`CryptoError`, are **extensible**: they may gain variants in a minor release. Listing every variant they have today is not enough, so a `match` that
+`CryptoError`, are **extensible**: they may gain variants in a minor release.
+So is the built-in [`HttpResult`](/reference/http/#httpresult-variants), whose
+status vocabulary grows in 1.x minor releases. Listing every variant they have today is not enough, so a `match` that
 covers one, at any depth, needs a wildcard:
 
 ```bynk,fail=bynk.types.extensible_match_needs_wildcard
@@ -2459,14 +3235,7 @@ consumes bynk { Fetch, Request }
 
 service probe {
 	on call(url: String) -> Effect[String] by Caller given Fetch {
-		let res <- Fetch.send(Request {
-			method: Get,
-			url: url,
-			contentType: None,
-			authorization: None,
-			headers: Map.empty(),
-			body: None,
-		})
+		let res <- Fetch.send(Request { method: Get, url: url })
 		match res {
 			Ok(r) => Effect.pure("ok"),
 			Err(Network) => Effect.pure("network"),
@@ -2487,14 +3256,7 @@ consumes bynk { Fetch, Request, Method, FetchError }
 
 service probe {
 	on call(url: String) -> Effect[String] by Caller given Fetch {
-		let res <- Fetch.send(Request {
-			method: Get,
-			url: url,
-			contentType: None,
-			authorization: None,
-			headers: Map.empty(),
-			body: None,
-		})
+		let res <- Fetch.send(Request { method: Get, url: url })
 		match res {
 			Ok(r) => Effect.pure("ok"),
 			Err(Timeout) => Effect.pure("retry later"),
@@ -2506,6 +3268,7 @@ service probe {
 
 An enum of your own with the same name is not extensible; the rule follows the
 first-party enum, not the name.
+(`HttpResult` is a reserved name, so no type of your own can take it.)
 
 ## Related first-party modules
 
@@ -2515,7 +3278,8 @@ in with `uses` (not `consumes`) — `bynk.list`, `bynk.map` and `bynk.set`
 fix to it; `bynk.set` has `union`,
 `intersect`, `difference`, `isSubsetOf`, `filterSet` and `mapSet`),
 `bynk.string` (deprecated: its one function, `join`, is now `xs.join(sep)` on a `List[String]`, and a call warns with a fix to it)
-and `bynk.url` (URLs and query strings, below).
+`bynk.url` (URLs and query strings, below), `bynk.html` (HTML escaping, below) and `bynk.range`
+(`If-Range`, below).
 These are ordinary functions with no effects; see the
 [type system reference](/reference/types/).
 
@@ -2590,11 +3354,156 @@ A `Fetch` caller usually needs only `formatQuery`:
 
 ```bynk,fragment
 let q = formatQuery([QueryParam { name: "q", value: term }])
-let res <- Fetch.send(Request { method: Get, url: "https://api.test/search?".concat(q), contentType: None, authorization: None, headers: Map.empty(), body: None })
+let res <- Fetch.send(Request { method: Get, url: "https://api.test/search?".concat(q) })
 ```
 
 `Url` is a record in a commons, not a built-in type, so a project's own `Url`
 type is untouched unless it also writes `uses bynk.url`.
+
+### HTML escaping: `bynk.html`
+
+`uses bynk.html` brings in two pure functions (#3924), written in Bynk over `String.replace`,
+available on every target with no capability. Escaping a value you substitute into markup is
+yours to do, since an embed hands you text and nothing more, and a missing or incomplete escape
+around request data is a cross-site scripting hole.
+
+- `escapeText(s)` is for **element text**: `&`, `<` and `>` become `&amp;`, `&lt;` and `&gt;`.
+  The `&` is replaced first, so an escape it writes is not escaped again.
+- `escapeAttr(s)` is for a **quoted attribute value**: everything `escapeText` escapes, and
+  `"`, `'` and a backtick as `&quot;`, `&#39;` and `&#96;`, so it is safe in either quote style
+  (and against old browsers that took a backtick as a quote).
+
+```bynk,fragment
+shell.replace("{{title}}", escapeText(title))
+     .replace("{{alt}}", escapeAttr(alt))
+```
+
+Neither is safe in an unquoted attribute, in a URL attribute such as `href` or `src` (where
+`javascript:` passes), or inside `<script>` or `<style>`; escaping cannot make an untrusted
+value a safe URL or script. A [`template`](/reference/embeds/#templates) calls them for you, in
+each placeholder's context, and refuses a placeholder where neither is enough.
+
+#### `Html` and templates (experimental)
+
+Behind `bynk.html.typed` in `[unstable] allow`, `bynk.html` also declares `Html` (#3927):
+markup a page includes as is. It is an opaque type, not a `String`, so text reaches markup only
+through the escape its context needs.
+
+| Operation | Type | |
+| --- | --- | --- |
+| `shell.fill(fields)` | `Html` | a [`template`](/reference/embeds/#templates) with fields, given the whole record |
+| `footer` | `Html` | a template with no fields |
+| `html"…"`, `html"""…"""` | `Html` | a checked [fragment](#html-fragments), each `\(hole)` escaped for where it sits |
+| `Html.text(s)` | `Html` | `s` as element text, escaped |
+| `Html.join(xs)` | `Html` | `xs: List[Html]`, one after the other |
+| `Html.empty()` | `Html` | no markup |
+| `Html.unsafe(markup, reason)` | `Html` | `markup` as is: [the one escape hatch](#htmlunsafe-the-escape-hatch) |
+| `h.toString()` | `String` | the markup, for a test or another kind of body |
+
+`Html.empty()` is a function, as `Href.root()` is: a commons cannot yet declare a constant of an
+opaque type that it builds itself.
+
+`Html` has no constructor but those: `Html.of` is `bynk.html.no_constructor`, because no string becomes markup
+unchecked. `Html` is not data: a type that holds one has no codec, and is refused as a request parameter
+and in an agent's `store` (`bynk.html.at_boundary`). Naming `Html`, or declaring a `template`,
+without the gate is `bynk.stability.experimental`. `escapeText` and `escapeAttr` keep their
+names and behaviour, and need no gate.
+
+`bynk.html` also declares `Href`, under the same gate: a URL a page may link to or load, the
+whole value of a template's `href`, `src` or other URL attribute. It is checked once, where it is
+made, so `javascript:` and every scheme but `http`, `https`, `mailto` and `tel` never reach a page.
+
+| Operation | Type | |
+| --- | --- | --- |
+| `Href.of(s)` | `Option[Href]` | `None` for any ASCII control character, space or backslash, another scheme, or a leading `//` |
+| `Href.asset(a)` | `Href` | the URL of an asset the service serves |
+| `Href.fromUrl(u)` | `Option[Href]` | a `bynk.url` `Url`, formatted and checked as `Href.of` checks it |
+| `Href.root()` | `Href` | `/` |
+| `h.toString()` | `String` | the URL, for a test, a log line or another kind of body |
+
+`Href.of` checks the string the browser will see, and neither decodes nor re-encodes it, so
+`javascript%3Aalert(1)` is a path on the page's own origin, as the browser reads it. Like `Html`,
+`Href` is not data (`bynk.html.at_boundary`): store the `String`, and call `Href.of` when it is
+read back.
+
+#### Html fragments
+
+An `html"…"` literal is markup written in code, checked as a template is. It is tokenised when
+the program compiles, as a browser would read it, and each `\(hole)` is an expression the
+compiler escapes for the place it sits: element text, the text of `<title>` and `<textarea>`, a
+quoted attribute value, a whole URL (an `Href`), a URL after a safe prefix such as `/orders/`
+(percent-encoded), the `src` of a script or stylesheet (an asset), or the whole body of a JSON data
+block (a value with a JSON codec, written as JSON). A hole in any other place
+is refused with the template's codes (`bynk.template.placeholder_in_script`,
+`bynk.template.unquoted_attribute` and the rest of
+[the list](/reference/spec/static-semantics/#templates)), and so is a secret in any of them
+(`bynk.template.secret_placeholder`). `html"""…"""` is the multi-line form, with the indentation
+of its closing delimiter removed as for any multi-line string. It is a prefix, not a language
+tag: `"""html` is still a plain `String` that an editor highlights as HTML. The markup is the
+text of the literal after its escapes are read, so `\"` is a quote and `\\(` is a backslash and a
+parenthesis.
+
+```bynk,fragment
+fn row(item: Item) -> Html {
+    html"<li><a href=\"\(item.link)\">\(item.name)</a></li>"
+}
+
+fn list(items: List[Item]) -> Html {
+    if items.isEmpty() {
+        html"<p>Nothing yet.</p>"
+    } else {
+        Html.join([html"<ul>", Html.join(items.map(row)), html"</ul>"])
+    }
+}
+```
+
+A fragment starts in element text and must end there: not inside a tag, an attribute value, a
+comment, or the text of `<script>`, `<style>` or `<title>`, and not after `<` (which the text
+after it could turn into a tag) or `<plaintext>` (which never ends). Otherwise an `Html` value
+could change how the page around it is read (`bynk.template.fragment_unclosed_state`). A fragment
+need not be balanced, so `html"<ul>"` is a fragment, but every `<svg>` or `<math>` it opens must
+close in it (`bynk.template.foreign_unbalanced`), and so must every `<noscript>`, since composition
+cannot see inside them. Wherever you put the value, the markup around it is read as you wrote it.
+
+#### `Html.unsafe`: the escape hatch
+
+`Html.unsafe(markup, reason)` makes `Html` from a `String` with no escape, for markup that is only
+known when the program runs: rendered Markdown, a field from a CMS. It is the one such door: there is no
+`Html` constructor, no implicit conversion, and `toString()` only goes the other way. The compiler stops
+checking at the call, and the markup is outside the guarantee: it is yours to have made safe.
+
+- **`reason` is a string literal**, and not empty, so that it is written at the call, in review
+  (`bynk.html.unsafe_reason_not_literal`). It is not a `const`, a name or an interpolated string.
+- **A literal `markup` is a hint**: write `html"…"`, which is checked (`bynk.html.unsafe_literal`;
+  the fix is machine-applicable when the literal is a valid fragment, and `bynk check --fix` applies it).
+- **It is allowed in a dependency**, and every use is listed: `bynk check --unsafe-html` prints each
+  call the build compiles, grouped by package with the project's own first, with its file, line and
+  reason. A dependency that uses it compiles only in a project that allows `bynk.html.typed`.
+  When a service has [`csp: computed`](/reference/http/#a-computed-policy), the listing has a second
+  section: what that service's pages hold that the computed policy blocks, `Html.unsafe` markup
+  included, since the compiler does not read it.
+
+```text
+2 `Html.unsafe` calls in this build
+
+this project
+  ./src/page.bynk:9:2: "a note the editor wrote, sanitised upstream"
+
+acme/markdown
+  ./deps/markdown/src/render.bynk:9:2: "markdown rendered by this package's own renderer"
+```
+
+`Html` and `Href` are not `Codable`, so a test asserts on a page through its text:
+`expect page.toString() == "…"`, or `expect page.toString() matches snapshot "home"`. Snapshotting
+the `Html` itself is `bynk.test.snapshot_not_codable`, which says so.
+
+### `If-Range`: `bynk.range`
+
+`uses bynk.range` brings in `ifRangeHolds(ifRange: Option[String], etag: String) -> Bool` (#4466), pure
+and available on every target. It says whether a `Range` request may be answered with the part: `true`
+with no `If-Range`, and when the `If-Range` entity tag is exactly `etag` and neither is weak. A date
+`If-Range` never holds, so the handler answers the whole body. See
+[the handler's validator, and `If-Range`](/reference/http/#the-handlers-validator-and-if-range).
 
 Two more serve the `Locale` capability above.
 **`bynk.locale.types`** is a dependency-free leaf declaring `LocaleTag`,

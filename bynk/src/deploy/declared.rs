@@ -16,6 +16,12 @@ pub(crate) struct DeclaredBindings {
     pub(crate) binds_to: Vec<String>,
     pub(crate) foreign_services: Vec<ForeignService>,
     pub(crate) producer_queues: Vec<String>,
+    /// #3899: the Workers of the signed consumers this Worker's queue producers send to: an edge
+    /// whose key signs the messages, though no Service Binding joins the two.
+    pub(crate) signs_queue_to: Vec<String>,
+    /// #3898 (4a): each event queue this Worker's producers send to, with the Worker of the
+    /// subscriber that consumes it, in queue order.
+    pub(crate) event_sends: Vec<EventSend>,
     pub(crate) needs_kv: bool,
     pub(crate) kv_instances: Vec<String>,
     pub(crate) r2_buckets: Vec<R2Decl>,
@@ -29,6 +35,23 @@ pub(crate) struct DeclaredBindings {
     pub(crate) ai_search: Vec<AiSearchDecl>,
     pub(crate) mtls_certificates: Vec<MtlsCertificateDecl>,
     pub(crate) email_senders: Vec<EmailSendersDecl>,
+    /// #3819: each agent class this Worker hosts, with its `@jurisdiction` (`None` when it has
+    /// none). Declares no binding resource: a class is in the config's `exports`, and a
+    /// jurisdiction is a property of the id, not of the config.
+    pub(crate) agent_jurisdictions: BTreeMap<String, Option<String>>,
+}
+
+/// #3898 (4a): one event queue a publisher's Worker sends to, and the Worker whose subscribing
+/// service consumes it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct EventSend {
+    pub(crate) subscriber: String,
+    /// The queue's `default` name (`bynk-ev-…`), as the producer binding names it.
+    pub(crate) queue: String,
+    /// #3898 (D6, slice 6): the subscriber's pattern and `via schema` guard this Worker was
+    /// compiled to evaluate before it sends (the JSON of its route's `guard`); `None` when the
+    /// subscription filters nothing.
+    pub(crate) guard: Option<String>,
 }
 
 /// What the Worker in directory `dir` declares, from its `bindings`
@@ -69,13 +92,35 @@ pub(crate) fn declared_bindings(
                 jurisdiction: jurisdiction.clone(),
             }),
             BindingSource::RateLimitInstance { .. } => out.ratelimits.push(name),
-            BindingSource::QueueProducer { queue, .. }
-            | BindingSource::QueueDeadLetter { queue } => out.producer_queues.push(queue.clone()),
+            BindingSource::QueueProducer {
+                queue, signs_to, ..
+            } => {
+                out.producer_queues.push(queue.clone());
+                out.signs_queue_to
+                    .extend(signs_to.iter().map(|context| layout.dir(context)));
+            }
+            BindingSource::QueueDeadLetter { queue } => out.producer_queues.push(queue.clone()),
+            // #3898 (4a): the event queue is created before the push, and the publisher holds an
+            // edge key with the subscriber's Worker, which signs the messages sent to it.
+            BindingSource::EventQueueProducer {
+                queue,
+                signs_to,
+                guard,
+                ..
+            } => {
+                out.producer_queues.push(queue.clone());
+                out.signs_queue_to.push(layout.dir(signs_to));
+                out.event_sends.push(EventSend {
+                    subscriber: layout.dir(signs_to),
+                    queue: queue.clone(),
+                    guard: guard.clone(),
+                });
+            }
             BindingSource::AnalyticsDataset { .. } => out.analytics_datasets.push(AnalyticsDecl {
                 name: names::analytics_dataset_name(dir, &name),
                 binding: name,
             }),
-            BindingSource::D1Database { .. } => {
+            BindingSource::D1Database { jurisdiction, .. } => {
                 let database = bynk_check::d1_migrations::d1_database_name(dir, &name);
                 let staged = workers_dir
                     .join(dir)
@@ -89,6 +134,7 @@ pub(crate) fn declared_bindings(
                     },
                     name: database,
                     binding: name,
+                    jurisdiction: jurisdiction.clone(),
                 });
             }
             BindingSource::StoredSecret { store, secret, .. } => {
@@ -155,12 +201,18 @@ pub(crate) fn declared_bindings(
                     certificate: certificate.clone(),
                 });
             }
-            // A Durable Object is declared by the config's `exports`, which the
-            // deploy reads as a setting, and a singleton is a plain table with
-            // nothing to create or link.
-            BindingSource::Singleton { .. }
-            | BindingSource::Agent { .. }
-            | BindingSource::EventsFanout { .. } => {}
+            // #3819: an agent's class is in the config's `exports`, but its `@jurisdiction` is not
+            // in the config at all, so the build's model hands it over here.
+            BindingSource::Agent {
+                class_name,
+                jurisdiction,
+            } => {
+                out.agent_jurisdictions
+                    .insert(class_name.clone(), jurisdiction.clone());
+            }
+            // The events fan-out is a Durable Object the config's `exports` declares, and a
+            // singleton is a plain table with nothing to create or link.
+            BindingSource::Singleton { .. } => {}
         }
     }
     // A Worker calling itself is no edge (ADR 0874 D7).
@@ -169,6 +221,10 @@ pub(crate) fn declared_bindings(
         .sort_by(|a, b| a.binding.cmp(&b.binding));
     out.producer_queues.sort();
     out.producer_queues.dedup();
+    out.signs_queue_to.sort();
+    out.signs_queue_to.dedup();
+    out.event_sends.sort();
+    out.event_sends.dedup();
     out.kv_instances.sort();
     out.r2_buckets.sort_by(|a, b| a.binding.cmp(&b.binding));
     out.vectorize_indexes
@@ -374,6 +430,7 @@ mod tests {
                 name,
                 BindingSource::D1Database {
                     capability: "Cap".into(),
+                    jurisdiction: None,
                 },
             )
         };
@@ -437,6 +494,7 @@ mod tests {
                     BindingSource::QueueProducer {
                         capability: cap(),
                         queue: "orders".into(),
+                        signs_to: None,
                     },
                 ),
                 binding(
@@ -444,6 +502,7 @@ mod tests {
                     BindingSource::QueueProducer {
                         capability: cap(),
                         queue: "orders".into(),
+                        signs_to: None,
                     },
                 ),
                 binding(
@@ -596,12 +655,7 @@ mod tests {
                     "AGENT_COUNTER",
                     BindingSource::Agent {
                         class_name: "Counter".into(),
-                    },
-                ),
-                binding(
-                    "EVENTS_FANOUT",
-                    BindingSource::EventsFanout {
-                        class_name: "Fanout".into(),
+                        jurisdiction: None,
                     },
                 ),
                 binding(
@@ -612,6 +666,64 @@ mod tests {
                 ),
             ],
         );
-        assert_eq!(got, DeclaredBindings::default());
+        // The agent's class is all a Worker records of it; nothing else is declared.
+        assert_eq!(
+            got,
+            DeclaredBindings {
+                agent_jurisdictions: BTreeMap::from([("Counter".to_string(), None)]),
+                ..DeclaredBindings::default()
+            }
+        );
+    }
+
+    /// #3819: an agent's `@jurisdiction` is handed to the deploy by class.
+    #[test]
+    fn an_agents_jurisdiction_is_declared_by_class() {
+        let got = declared(
+            "demo",
+            &[binding(
+                "AGENT_LEARNER",
+                BindingSource::Agent {
+                    class_name: "Learner".into(),
+                    jurisdiction: Some("eu".into()),
+                },
+            )],
+        );
+        assert_eq!(
+            got.agent_jurisdictions,
+            BTreeMap::from([("Learner".to_string(), Some("eu".to_string()))])
+        );
+    }
+
+    /// #3898 (4a): an event producer binding declares its queue, the edge key to the subscriber's
+    /// Worker and the queue it sends there; the fan-out is what marks a publisher as still on the
+    /// legacy path.
+    #[test]
+    fn an_event_producer_binding_declares_its_queue_edge_key_and_send() {
+        let producer = binding(
+            "__BYNK_EVQ_BYNK_EV_X",
+            BindingSource::EventQueueProducer {
+                queue: "bynk-ev-x".into(),
+                signs_to: "ledger".into(),
+                publisher: "shop".into(),
+                event: "Placed".into(),
+                guard: None,
+            },
+        );
+        let by_queue = declared("shop", std::slice::from_ref(&producer));
+        assert_eq!(by_queue.producer_queues, ["bynk-ev-x"]);
+        assert_eq!(by_queue.signs_queue_to, ["ledger"]);
+        assert!(
+            by_queue.binds_to.is_empty(),
+            "no Service Binding orders the deploy"
+        );
+        assert_eq!(
+            by_queue.event_sends,
+            [EventSend {
+                subscriber: "ledger".into(),
+                queue: "bynk-ev-x".into(),
+                guard: None,
+            }]
+        );
     }
 }

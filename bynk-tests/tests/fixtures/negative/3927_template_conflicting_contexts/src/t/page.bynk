@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 2): a field used as a whole URL and in another context is refused
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: Href,
+}
+
+template shell: F = "embeds/page.html"

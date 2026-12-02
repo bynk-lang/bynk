@@ -76,16 +76,21 @@ pub mod commons_barrel;
 pub(crate) mod compose;
 pub mod containers;
 pub mod contracts;
-pub(crate) mod events_fanout;
+pub(crate) mod event_queues;
 pub(crate) mod harness_names;
 pub mod http_client;
+mod observability;
 pub mod secrets;
 pub mod serialisation;
 pub mod toml_doc;
 pub(crate) mod workers;
+mod workers_api_key;
 pub mod workers_emit;
 pub(crate) mod workers_entry;
 pub mod workers_group;
+pub mod workers_moves;
+mod workers_sum;
+mod workers_ws_auth;
 pub mod wrangler;
 
 pub use bindings::WorkerBindings;
@@ -97,20 +102,21 @@ pub use compose::{
     EventSubscription, ExecNeeds,
 };
 pub use containers::{container_class_names, emit_containers_ts};
-pub use events_fanout::{emit_events_fanout_do, emit_group_events_fanout_do};
+pub use observability::{observability_block, tuning_blocks};
 pub use secrets::emit_secrets_manifest;
 pub use toml_doc::print_toml_document;
 pub use workers_entry::{
-    emit_worker_entry, field_spec_source, form_body_specs, renamed_specs_source,
+    emit_worker_entry, field_spec_source, form_body_specs, framing_sources, renamed_specs_source,
     table_has_plain_json,
 };
-pub use workers_group::{GroupEntry, GroupMember, emit_group_entry};
+pub use workers_group::{GroupEntry, GroupForward, GroupMember, emit_group_entry};
 pub use wrangler::{ClassTombstones, emit_wrangler_toml};
 
 mod boundary;
 mod claim_predicate;
 mod cmp;
 mod codec;
+pub mod computed_csp;
 mod consumed;
 pub mod ctx;
 mod default_value;
@@ -124,6 +130,7 @@ pub(crate) mod lower_stmt;
 pub(crate) mod runtime_header;
 pub(crate) mod runtime_use;
 mod tco;
+mod templates;
 pub mod ts_types;
 mod zero_value;
 pub use internal_fault::{InternalFault, MISSING_CHECKER_FACT};
@@ -183,7 +190,7 @@ use runtime_header::{header_single, write_header};
 /// object's shape at the receiving `/_bynk/event/` route, not this outer
 /// wire wrapper. Keep its field list in sync with the `envelope: { ... }`
 /// portion of this shape by hand; nothing generates either from the other.
-pub const EVENTS_WIRE_EVENT_TS_TYPE: &str = "{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number } }";
+pub const EVENTS_WIRE_EVENT_TS_TYPE: &str = "{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }";
 
 /// Emit the contents of `out/tsconfig.json`. The CLI uses `tsc -p` against
 /// this when running `bynk test`; users can also drive `tsc` against it
@@ -344,6 +351,7 @@ fn single_file_ctx() -> EmitProjectCtx {
         contracts: false,
         trace: None,
         inspect_agents: false,
+        typed_capability_calls: false,
         source_path: PathBuf::new(),
         identity_path: String::new(),
         commons_name: String::new(),
@@ -357,6 +365,7 @@ fn single_file_ctx() -> EmitProjectCtx {
         imported_from: HashMap::new(),
         imported_from_kind: HashMap::new(),
         imported_decl_paths: HashMap::new(),
+        split_consumed_contexts: HashSet::new(),
         consumed_type_aliases: HashMap::new(),
         unit_kind: UnitKind::Commons,
         owning_context: None,

@@ -32,6 +32,8 @@ bynk-model.workspace = true
 # schema-registry read/write) — this crate now depends on it rather than
 # owning it directly.
 bynk-project.workspace = true
+# #3927 (§12): the computed Content-Security-Policy hashes inline scripts and styles with SHA-256.
+sha2.workspace = true
 
 [dev-dependencies]
 # 1B.2d: the hand-written manifests of `workers_emit` are held to `serde_json`'s pretty layout.

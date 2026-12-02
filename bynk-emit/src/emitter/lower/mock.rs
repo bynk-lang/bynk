@@ -10,7 +10,9 @@ use bynk_syntax::ast::{
 use super::super::internal_fault::undefined_node;
 use super::super::lower_ctx::LowerCtx;
 use super::super::ts_types::unchecked_construct_test_node;
-use super::{Lowered, Pre, decimal_lit, lower_const_literal_node, member_node, one};
+use super::{
+    Lowered, Pre, decimal_lit, lower_const_literal_node, member_node, one, type_member_node,
+};
 use crate::ts_build::{num_lit, str_lit};
 
 /// A default base-type literal (as TypeScript source) that satisfies a refined
@@ -349,11 +351,11 @@ fn mock_value_of(
                     unchecked_construct_test_node(name, base_default_ts(*base), true)
                 }
                 TypeBody::Sum(s) => match s.variants.first()? {
-                    v if v.payload.is_empty() => member_node(name, &v.name.name),
+                    v if v.payload.is_empty() => type_member_node(name, &v.name.name),
                     v => {
                         let args = v.payload.iter().map(|f| field_value(&f.type_ref)).collect();
                         bynk_ts::TsExpr::Call {
-                            callee: Box::new(member_node(name, &v.name.name)),
+                            callee: Box::new(type_member_node(name, &v.name.name)),
                             args,
                         }
                     }
@@ -378,11 +380,21 @@ fn mock_value_of(
                 ),
             }
         }
+        // #4120: `Val`'s fixed choice for a collection or an option is the empty one.
+        Ty::List(..) => bynk_ts::TsExpr::array(vec![]),
+        Ty::Set(..) => bynk_ts::TsExpr::New {
+            callee: Box::new(member_node("globalThis", "Set")),
+            args: Vec::new(),
+        },
+        Ty::Map(..) => bynk_ts::TsExpr::New {
+            callee: Box::new(member_node("globalThis", "Map")),
+            args: Vec::new(),
+        },
+        Ty::Option(..) => bynk_ts::TsExpr::Ident("None".to_string()),
         Ty::Base(BaseType::Bytes | BaseType::Duration | BaseType::Instant)
         | Ty::Error
         | Ty::Never
         | Ty::Result(..)
-        | Ty::Option(..)
         | Ty::Effect(..)
         | Ty::HttpResult(..)
         | Ty::QueueResult
@@ -393,9 +405,6 @@ fn mock_value_of(
         | Ty::RequestQuery
         | Ty::RequestCookies
         | Ty::TokenClaims
-        | Ty::List(..)
-        | Ty::Map(..)
-        | Ty::Set(..)
         | Ty::Query(..)
         | Ty::Stream(..)
         | Ty::Connection(..)

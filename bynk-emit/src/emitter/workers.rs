@@ -11,12 +11,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::internal_fault::undefined_node;
 use super::workers_entry::wire_ident;
-use crate::emitter::RuntimeUse;
 use crate::emitter::bindings::agent_binding;
 use crate::emitter::http_handler_method_name_ir;
 use crate::ts_build::{
-    and_expr, as_expr, await_expr, binary, block, call, const_, expr_stmt, ident, if_, let_typed,
-    member, method_call, new, not_expr, null_lit, num_lit, or_expr, return_, str_lit, strict_eq,
+    as_expr, await_expr, binary, block, call, cond_expr, const_, expr_stmt, ident, if_, member,
+    method_call, new, not_expr, null_lit, num_lit, or_expr, return_, str_lit, strict_eq,
     strict_neq, typeof_expr,
 };
 use bynk_check::symbols::UnitTable;
@@ -319,11 +318,14 @@ pub(super) fn message_wrapper(
     if matches!(service.protocol, ServiceProtocol::WebSocket { .. }) {
         return None;
     }
+    let who =
+        bynk_check::actors::queue_admission_for(h, &service.protocol, actors).and_then(|a| a.sum);
     Some(emit_queue_wrapper(
         sname,
         queue_idx,
         h,
         email_actors(service, actors),
+        who.as_deref(),
     ))
 }
 
@@ -344,6 +346,7 @@ fn emit_queue_wrapper(
     queue_idx: usize,
     h: &Handler,
     email: Option<&HashMap<String, ActorDecl>>,
+    who: Option<&[bynk_check::actors::CallSumMember]>,
 ) -> TsObjectEntry {
     let method_key = crate::emitter::queue_handler_method_name(sname, queue_idx);
     // The queue handler takes its message parameter; forward it with deps. P7.2:
@@ -378,6 +381,18 @@ fn emit_queue_wrapper(
                 call_args.push(ident("deps"));
             }
         }
+        // #3899: a signed consumer's sum takes the resolved actor first, which the entry builds from
+        // the message's signer, and threads it into `deps` as `who`.
+        None if who.is_some() => {
+            params.insert(
+                0,
+                TsParam::new(
+                    "__who".to_string(),
+                    who.map(crate::emitter::emit::call_sum_ts_type),
+                ),
+            );
+            call_args.push(deps_spread_with("who", ident("__who")));
+        }
         None => call_args.push(ident("deps")),
     }
     TsObjectEntry::Method {
@@ -407,6 +422,7 @@ fn open_key_literal(e: &bynk_syntax::ast::Expr) -> TsExpr {
         | ExprKind::DecimalLit { .. }
         | ExprKind::DurationLit { .. }
         | ExprKind::InterpStr(_)
+        | ExprKind::HtmlLit(_)
         | ExprKind::Ident(_)
         | ExprKind::Call { .. }
         | ExprKind::Lambda(_)
@@ -440,11 +456,54 @@ fn open_key_literal(e: &bynk_syntax::ast::Expr) -> TsExpr {
     }
 }
 
+/// #3900: the statements reading a Bearer upgrade's offered subprotocols into `__offer`, refusing the
+/// old single-element form with `400`. With `require_token`, an offer with no token is `401` too, so
+/// `__offer` is a `Token` after them.
+pub(super) fn bearer_offer_stmts(require_token: bool, marker: &str) -> Vec<TsStmt> {
+    // #3904: an `Oidc` upgrade offers `["bynk.oidc", token]`; the default marker is left implicit.
+    let marker_args = |mut args: Vec<TsExpr>| {
+        if marker != "bynk.bearer" {
+            args.push(str_lit(marker));
+        }
+        args
+    };
+    let mut stmts = vec![
+        const_(
+            "__offer",
+            call(
+                ident("__webSocketBearerOffer"),
+                marker_args(vec![method_call(
+                    member(ident("request"), "headers"),
+                    "get",
+                    vec![str_lit("Sec-WebSocket-Protocol")],
+                )]),
+            ),
+        ),
+        if_(
+            strict_eq(member(ident("__offer"), "tag"), str_lit("Legacy")),
+            return_(Some(call(
+                ident("__webSocketBearerRefusal"),
+                marker_args(vec![]),
+            ))),
+        ),
+    ];
+    if require_token {
+        stmts.push(if_(
+            strict_neq(member(ident("__offer"), "tag"), str_lit("Token")),
+            return_(Some(new_response(vec![
+                str_lit("Unauthorized"),
+                status_object("401"),
+            ]))),
+        ));
+    }
+    stmts
+}
+
 /// v0.104 (real-time track slice 3b): emit the WebSocket upgrade route — the
 /// edge half of DECISION A. The upgrade authenticates the actor **in the Worker,
 /// before any request reaches the Durable Object** (the safety boundary): it
-/// reads the Bearer token from the first `Sec-WebSocket-Protocol` element
-/// (DECISION C), verifies it fail-closed with the same audited JWT verifier HTTP
+/// reads the Bearer token from the `Sec-WebSocket-Protocol` pair
+/// `["bynk.bearer", token]` (DECISION C, #3900), verifies it fail-closed with the same audited JWT verifier HTTP
 /// uses, and only on success forwards the upgrade request to the addressed DO —
 /// the agent the `on open` transfers the connection to (DECISION B), keyed by a
 /// request parameter. The verified identity rides in a trusted internal header
@@ -455,10 +514,11 @@ fn open_key_literal(e: &bynk_syntax::ast::Expr) -> TsExpr {
 pub(super) fn emit_websocket_upgrade(
     sname: &str,
     h: &Handler,
-    seam: Option<&bynk_check::actors::BearerSeam>,
+    credential: Option<&super::workers_ws_auth::WsCredential>,
     sum: Option<&[bynk_check::actors::SumMember]>,
     local_agents: &HashSet<String>,
     key_readers: &HashSet<String>,
+    jurisdictions: &HashMap<String, String>,
     consts: &HashMap<String, bynk_check::consts::VisibleConst<'_>>,
     const_imports: &mut BTreeMap<String, (String, String)>,
 ) -> TsObjectEntry {
@@ -504,9 +564,8 @@ pub(super) fn emit_websocket_upgrade(
         ]))),
     ));
 
-    // DECISION C: a Bearer token arrives as the first `Sec-WebSocket-Protocol`
-    // subprotocol element (a browser sets it via `new WebSocket(url, [token])`),
-    // verified fail-closed before the request is forwarded. The `on open` requires
+    // DECISION C (#3900): a Bearer token arrives as the `Sec-WebSocket-Protocol` subprotocol after
+    // `bynk.bearer` (a browser sets it via `new WebSocket(url, ["bynk.bearer", token])`), verified fail-closed before the request is forwarded. The `on open` requires
     // a `by` actor, but — exactly as an HTTP `by v: Visitor` route — that actor's
     // scheme may be `None` (an intentional anonymous channel): then `seam` is
     // `None` and no token is read. `Signature` is rejected at the WS boundary (a
@@ -519,39 +578,29 @@ pub(super) fn emit_websocket_upgrade(
     // HTTP path threads through `deps.who`, so the Durable Object rebuilds it.
     if let Some(members) = sum {
         use bynk_check::actors::SumMemberSeam;
-        stmts.push(const_(
-            "__proto",
-            method_call(
-                member(ident("request"), "headers"),
-                "get",
-                vec![str_lit("Sec-WebSocket-Protocol")],
-            ),
-        ));
         stmts.push(TsStmt::let_stmt(
             TsBindingName::Ident("__token".to_string()),
             Some(TsType::named("string | undefined")),
             Some(ident("undefined")),
             None,
         ));
-        stmts.push(if_(
-            strict_neq(ident("__proto"), null_lit()),
-            TsStmt::assign(
-                ident("__token"),
-                method_call(
-                    TsExpr::Index {
-                        object: Box::new(method_call(
-                            ident("__proto"),
-                            "split",
-                            vec![str_lit(",")],
-                        )),
-                        index: Box::new(num_lit("0")),
-                    },
-                    "trim",
-                    vec![],
-                ),
+        // #3900: the token is the subprotocol after `bynk.bearer`; the old `[token]` form is a `400`.
+        if members
+            .iter()
+            .any(|m| matches!(m.seam, SumMemberSeam::Bearer { .. }))
+        {
+            stmts.extend(bearer_offer_stmts(false, "bynk.bearer"));
+            stmts.push(TsStmt::let_stmt(
+                TsBindingName::Ident("__exp".to_string()),
+                Some(TsType::named("number | undefined")),
+                Some(ident("undefined")),
                 None,
-            ),
-        ));
+            ));
+            stmts.push(if_(
+                strict_eq(member(ident("__offer"), "tag"), str_lit("Token")),
+                TsStmt::assign(ident("__token"), member(ident("__offer"), "token"), None),
+            ));
+        }
         stmts.push(TsStmt::let_stmt(
             TsBindingName::Ident("__who".to_string()),
             Some(TsType::named(
@@ -571,66 +620,16 @@ pub(super) fn emit_websocket_upgrade(
                 SumMemberSeam::Bearer {
                     secret,
                     identity_type,
-                } => {
-                    let secret = crate::emitter::escape_ts_string(secret);
-                    vec![if_(
-                        strict_neq(ident("__token"), ident("undefined")),
-                        block(vec![
-                            const_("__secret", secret_probe_expr(&secret)),
-                            if_(
-                                strict_eq(typeof_expr(ident("__secret")), str_lit("string")),
-                                block(vec![
-                                    const_(
-                                        "__claims",
-                                        await_expr(call(
-                                            ident("__verifyBearerJwtHs256"),
-                                            vec![ident("__token"), ident("__secret")],
-                                        )),
-                                    ),
-                                    if_(
-                                        strict_eq(member(ident("__claims"), "tag"), str_lit("Ok")),
-                                        block(vec![
-                                            const_(
-                                                "__id",
-                                                method_call(
-                                                    member(
-                                                        ident("handlers"),
-                                                        identity_type.clone(),
-                                                    ),
-                                                    "of",
-                                                    vec![member(
-                                                        member(ident("__claims"), "value"),
-                                                        "sub",
-                                                    )],
-                                                ),
-                                            ),
-                                            if_(
-                                                strict_eq(
-                                                    member(ident("__id"), "tag"),
-                                                    str_lit("Ok"),
-                                                ),
-                                                TsStmt::assign(
-                                                    ident("__who"),
-                                                    TsExpr::object(vec![
-                                                        ("tag".to_string(), str_lit(tag)),
-                                                        (
-                                                            "identity".to_string(),
-                                                            member(ident("__id"), "value"),
-                                                        ),
-                                                    ]),
-                                                    None,
-                                                ),
-                                            ),
-                                        ]),
-                                    ),
-                                ]),
-                            ),
-                        ]),
-                    )]
-                }
+                    claims,
+                } => sum_bearer_member_stmts(&tag, secret, identity_type, claims),
                 // Rejected at the WebSocket boundary (no body to sign), so a
                 // checked program has none; resolve nothing, fail closed.
-                SumMemberSeam::Signature(_) => Vec::new(),
+                // `Signature`, `Oidc` and `SignedCookie` are not WebSocket schemes (the checker
+                // refuses them on `from websocket`), so no member of those resolves here.
+                SumMemberSeam::Signature(_)
+                | SumMemberSeam::Oidc(_)
+                | SumMemberSeam::SignedCookie(_)
+                | SumMemberSeam::ApiKey(_) => Vec::new(),
             };
             stmts.push(if_(
                 strict_eq(ident("__who"), ident("undefined")),
@@ -646,69 +645,12 @@ pub(super) fn emit_websocket_upgrade(
         ));
     }
 
-    if let Some(seam) = seam {
-        let secret = crate::emitter::escape_ts_string(&seam.secret);
-        stmts.push(const_(
-            "__proto",
-            method_call(
-                member(ident("request"), "headers"),
-                "get",
-                vec![str_lit("Sec-WebSocket-Protocol")],
-            ),
-        ));
-        stmts.push(if_(
-            strict_eq(ident("__proto"), null_lit()),
-            return_(Some(new_response(vec![
-                str_lit("Unauthorized"),
-                status_object("401"),
-            ]))),
-        ));
-        stmts.push(const_(
-            "__token",
-            method_call(
-                TsExpr::Index {
-                    object: Box::new(method_call(ident("__proto"), "split", vec![str_lit(",")])),
-                    index: Box::new(num_lit("0")),
-                },
-                "trim",
-                vec![],
-            ),
-        ));
-        // The hosting context's `Env` carries the DO binding (a non-empty object
-        // type), so the secret probe casts through `unknown` to index it.
-        stmts.push(const_("__secret", secret_probe_expr(&secret)));
-        stmts.push(if_(
-            strict_neq(typeof_expr(ident("__secret")), str_lit("string")),
-            return_(Some(new_response(vec![
-                str_lit("Unauthorized"),
-                status_object("401"),
-            ]))),
-        ));
-        stmts.push(const_(
-            "__claims",
-            await_expr(call(
-                ident("__verifyBearerJwtHs256"),
-                vec![ident("__token"), ident("__secret")],
-            )),
-        ));
-        stmts.push(if_(
-            strict_eq(member(ident("__claims"), "tag"), str_lit("Err")),
-            return_(Some(new_response(vec![
-                str_lit("Unauthorized"),
-                status_object("401"),
-            ]))),
-        ));
-        // A refinement actor's authorisation invariant: scheme verified (401
-        // above), a failed claim predicate is 403, checked against verified claims.
-        if let Some(pred) = &seam.authorization {
-            stmts.push(if_(
-                super::claim_predicate::claim_predicate_denied(pred),
-                return_(Some(new_response(vec![
-                    str_lit("Forbidden"),
-                    status_object("403"),
-                ]))),
-            ));
-        }
+    // A lone actor's credential (#3900 Bearer, #3904 Oidc and SignedCookie) is verified here, in the
+    // Worker, fail closed, and its identity minted, before the request is forwarded.
+    let mut verified = credential.map(super::workers_ws_auth::ws_credential_stmts);
+    let has_identity = verified.as_ref().is_some_and(|v| v.has_identity);
+    if let Some(v) = &mut verified {
+        stmts.append(&mut v.stmts);
     }
 
     // DECISION B: resolve the hosting Durable Object from the single connection
@@ -736,28 +678,6 @@ pub(super) fn emit_websocket_upgrade(
         return internal_error(stmts, params);
     }
     let binding = agent_binding(target.agent).name;
-    // The verified identity (when the actor binds one) is forwarded in the trusted
-    // internal header alongside the route arguments. A binder-less `by` verifies
-    // but mints no identity.
-    let has_identity = seam.is_some_and(|s| s.binder.is_some());
-    if has_identity {
-        let id_ty = &seam.unwrap().identity_type;
-        stmts.push(const_(
-            "__id",
-            method_call(
-                member(ident("handlers"), id_ty.clone()),
-                "of",
-                vec![member(member(ident("__claims"), "value"), "sub")],
-            ),
-        ));
-        stmts.push(if_(
-            strict_eq(member(ident("__id"), "tag"), str_lit("Err")),
-            return_(Some(new_response(vec![
-                str_lit("Unauthorized"),
-                status_object("401"),
-            ]))),
-        ));
-    }
     // The route params arrive attacker-controlled (the upgrade URL's query string).
     // Validate each refined / opaque param through its `.of` constructor fail-closed
     // — a `400` with a `RefinementViolation`, exactly as the HTTP path validates a
@@ -780,7 +700,7 @@ pub(super) fn emit_websocket_upgrade(
                     r_name.clone(),
                     method_call(
                         member(ident("handlers"), id.name.clone()),
-                        "of",
+                        "__bynkCheck",
                         vec![ident(jn)],
                     ),
                 ));
@@ -887,13 +807,23 @@ pub(super) fn emit_websocket_upgrade(
                 .unwrap_or_else(|| ident(wire_ident(&p.name.name)))
         })
         .collect();
+    // #3819: an agent pinned with `@jurisdiction` resolves its stub through the restricted
+    // namespace, as `makeAgent` does, so the id is the one every other caller mints.
+    let namespace = member_chain(ident("deps"), &["env", &binding]);
+    let namespace = match jurisdictions.get(target.agent) {
+        Some(j) => call(
+            ident("__agentNamespace"),
+            vec![namespace, str_lit(j.as_str())],
+        ),
+        None => namespace,
+    };
     stmts.push(const_(
         "__ns",
         // `member_chain`, not a single `Member { property: "env.{binding}" }`
         // node — the printed text is two chained accesses (`deps.env.<binding>`),
         // and a `format!`-built dotted-property slot would claim it is one
         // property literally named "env.<binding>" (review of #1322, finding 3).
-        member_chain(ident("deps"), &["env", &binding]),
+        namespace,
     ));
     stmts.push(const_(
         "__stub",
@@ -914,28 +844,14 @@ pub(super) fn emit_websocket_upgrade(
             vec![member(ident("request"), "headers")],
         ),
     ));
-    let mut fwd_entries = vec![("args".to_string(), TsExpr::array(args_json))];
-    if has_identity {
-        fwd_entries.push(("identity".to_string(), member(ident("__id"), "value")));
-    }
-    if sum.is_some() {
-        fwd_entries.push(("who".to_string(), ident("__who")));
-    }
-    // #1818: the hosting agent reads its key, so the upgrade carries it, encoded
-    // by the agent's key codec.
-    if key_readers.contains(target.agent) {
-        fwd_entries.push((
-            "key".to_string(),
-            method_call(
-                member(
-                    ident("handlers"),
-                    crate::emitter::emit::agent_key_codec_name(target.agent),
-                ),
-                "enc",
-                vec![key_ref.clone()],
-            ),
-        ));
-    }
+    let exp = ws_credential_exp(verified.as_ref().map(|v| v.exp.clone()), sum);
+    let key = key_readers.contains(target.agent).then(|| {
+        (
+            crate::emitter::emit::agent_key_codec_name(target.agent),
+            key_ref.clone(),
+        )
+    });
+    let fwd_entries = ws_forward_entries(args_json, has_identity, sum.is_some(), exp, key);
     stmts.push(expr_stmt(method_call(
         ident("__fwd"),
         "set",
@@ -964,6 +880,153 @@ pub(super) fn emit_websocket_upgrade(
     ))));
 
     TsObjectEntry::method(method_name, true, params, None, stmts)
+}
+
+/// What a verified actor leaves for the handler: the key a rate limit counts by (the
+/// verified `sub`), and the entries added to the handler's `deps` after `...deps`
+/// (the identity, the claims, the session). Empty `extras` means the handler gets
+/// plain `deps`.
+pub(super) struct SeamPrincipal {
+    pub(super) key: TsExpr,
+    pub(super) extras: Vec<TsObjectEntry>,
+}
+
+/// How a verification step reports a refusal: given the `HttpResult` to refuse with,
+/// the statement that leaves the step. A wrapper returns it; a `verify` step (#3926)
+/// returns it as the `Err` of its outcome.
+pub(super) type Failure<'a> = &'a dyn Fn(TsExpr) -> TsStmt;
+
+/// A `verify` step's refusal (#3926): `return { tag: "Err", error: <result> }`.
+pub(super) fn err_failure(result: TsExpr) -> TsStmt {
+    return_(Some(TsExpr::object(vec![
+        ("tag".to_string(), str_lit("Err")),
+        ("error".to_string(), result),
+    ])))
+}
+
+pub(super) fn refused(failure: Failure, status: &str) -> TsStmt {
+    let result = member(ident("HttpResult"), status);
+    failure(result)
+}
+
+/// The call of the handler a verified wrapper ends with: the route's params, then
+/// `deps`, extended by `extras` when the seam leaves a principal.
+pub(super) fn handler_return(
+    sname: &str,
+    method_key: &str,
+    mut param_args: Vec<TsExpr>,
+    extras: Vec<TsObjectEntry>,
+) -> TsStmt {
+    if extras.is_empty() {
+        param_args.push(ident("deps"));
+    } else {
+        let mut entries = vec![TsObjectEntry::Spread(ident("deps"))];
+        entries.extend(extras);
+        param_args.push(TsExpr::object_entries(entries));
+    }
+    return_(Some(call(
+        member_chain(ident("handlers"), &[sname, method_key]),
+        param_args,
+    )))
+}
+
+#[allow(clippy::vec_init_then_push)]
+/// A Bearer actor's verification: the header, the secret, the JWT, the claim predicate
+/// (a refinement actor's authorisation invariant, `403`) and the identity mint. Every
+/// refusal goes through `failure`, in the order they always ran.
+fn bearer_seam_stmts(
+    seam: &bynk_check::actors::BearerSeam,
+    failure: Failure,
+) -> (Vec<TsStmt>, SeamPrincipal) {
+    let secret = crate::emitter::escape_ts_string(&seam.secret);
+    let mut stmts: Vec<TsStmt> = Vec::new();
+    stmts.push(const_(
+        "__authz",
+        method_call(
+            member(ident("request"), "headers"),
+            "get",
+            vec![str_lit("Authorization")],
+        ),
+    ));
+    stmts.push(if_(
+        or_expr(
+            strict_eq(ident("__authz"), null_lit()),
+            not_expr(method_call(
+                ident("__authz"),
+                "startsWith",
+                vec![str_lit("Bearer ")],
+            )),
+        ),
+        refused(failure, "Unauthorized"),
+    ));
+    // Source the signing secret from the same env the `Secrets` capability
+    // reads (explicit env first, then a `process.env` probe).
+    stmts.push(const_("__secret", secret_probe_expr(&secret)));
+    stmts.push(if_(
+        strict_neq(typeof_expr(ident("__secret")), str_lit("string")),
+        refused(failure, "Unauthorized"),
+    ));
+    stmts.push(const_(
+        "__claims",
+        await_expr(call(
+            ident("__verifyBearerJwtHs256"),
+            bearer_verify_args(
+                method_call(ident("__authz"), "slice", vec![num_lit("7")]),
+                ident("__secret"),
+                &seam.claims,
+            ),
+        )),
+    ));
+    stmts.push(if_(
+        strict_eq(member(ident("__claims"), "tag"), str_lit("Err")),
+        refused(failure, "Unauthorized"),
+    ));
+    // v0.53: a refinement actor's authorisation invariant — the scheme
+    // verified (else 401 above), so a failed claim predicate is 403, not
+    // 401. Checked against the *verified* claims, before the identity mints
+    // or the body runs.
+    if let Some(pred) = &seam.authorization {
+        stmts.push(if_(
+            super::claim_predicate::claim_predicate_denied(pred),
+            refused(failure, "Forbidden"),
+        ));
+    }
+    let mut extras: Vec<TsObjectEntry> = Vec::new();
+    if seam.binder.is_some() {
+        // Capture the identity: construct the declared type from `sub`
+        // (fail-closed on a refinement violation) and thread it into deps.
+        stmts.push(const_(
+            "__id",
+            method_call(
+                member(ident("handlers"), seam.identity_type.clone()),
+                "__bynkCheck",
+                vec![member(member(ident("__claims"), "value"), "sub")],
+            ),
+        ));
+        stmts.push(if_(
+            strict_eq(member(ident("__id"), "tag"), str_lit("Err")),
+            refused(failure, "Unauthorized"),
+        ));
+        extras.push(TsObjectEntry::prop(
+            "identity".to_string(),
+            member(ident("__id"), "value"),
+        ));
+        // #3937: and the verified token's claims, which the binder's `.claims` reads.
+        extras.push(TsObjectEntry::prop(
+            "claims".to_string(),
+            call(
+                ident("__tokenClaims"),
+                vec![member(member(ident("__claims"), "value"), "claims")],
+            ),
+        ));
+    }
+    (
+        stmts,
+        SeamPrincipal {
+            key: member(member(ident("__claims"), "value"), "sub"),
+            extras,
+        },
+    )
 }
 
 // `stmts`/`secret_body` in the functions below are built incrementally —
@@ -1009,89 +1072,13 @@ pub(super) fn emit_http_wrapper(
                 Some(qualified_ts_type_ref(&p.type_ref)),
             )
         }));
-        let secret = crate::emitter::escape_ts_string(&seam.secret);
-        let mut stmts: Vec<TsStmt> = Vec::new();
-        stmts.push(const_(
-            "__authz",
-            method_call(
-                member(ident("request"), "headers"),
-                "get",
-                vec![str_lit("Authorization")],
-            ),
+        let (mut stmts, principal) = bearer_seam_stmts(seam, &|result| return_(Some(result)));
+        stmts.push(handler_return(
+            sname,
+            &method_key,
+            param_args,
+            principal.extras,
         ));
-        stmts.push(if_(
-            or_expr(
-                strict_eq(ident("__authz"), null_lit()),
-                not_expr(method_call(
-                    ident("__authz"),
-                    "startsWith",
-                    vec![str_lit("Bearer ")],
-                )),
-            ),
-            return_(Some(member(ident("HttpResult"), "Unauthorized"))),
-        ));
-        // Source the signing secret from the same env the `Secrets` capability
-        // reads (explicit env first, then a `process.env` probe).
-        stmts.push(const_("__secret", secret_probe_expr(&secret)));
-        stmts.push(if_(
-            strict_neq(typeof_expr(ident("__secret")), str_lit("string")),
-            return_(Some(member(ident("HttpResult"), "Unauthorized"))),
-        ));
-        stmts.push(const_(
-            "__claims",
-            await_expr(call(
-                ident("__verifyBearerJwtHs256"),
-                vec![
-                    method_call(ident("__authz"), "slice", vec![num_lit("7")]),
-                    ident("__secret"),
-                ],
-            )),
-        ));
-        stmts.push(if_(
-            strict_eq(member(ident("__claims"), "tag"), str_lit("Err")),
-            return_(Some(member(ident("HttpResult"), "Unauthorized"))),
-        ));
-        // v0.53: a refinement actor's authorisation invariant — the scheme
-        // verified (else 401 above), so a failed claim predicate is 403, not
-        // 401. Checked against the *verified* claims, before the identity mints
-        // or the body runs.
-        if let Some(pred) = &seam.authorization {
-            stmts.push(if_(
-                super::claim_predicate::claim_predicate_denied(pred),
-                return_(Some(member(ident("HttpResult"), "Forbidden"))),
-            ));
-        }
-        if seam.binder.is_some() {
-            // Capture the identity: construct the declared type from `sub`
-            // (fail-closed on a refinement violation) and thread it into deps.
-            stmts.push(const_(
-                "__id",
-                method_call(
-                    member(ident("handlers"), seam.identity_type.clone()),
-                    "of",
-                    vec![member(member(ident("__claims"), "value"), "sub")],
-                ),
-            ));
-            stmts.push(if_(
-                strict_eq(member(ident("__id"), "tag"), str_lit("Err")),
-                return_(Some(member(ident("HttpResult"), "Unauthorized"))),
-            ));
-            let mut call_args = param_args.clone();
-            call_args.push(deps_spread_with("identity", member(ident("__id"), "value")));
-            stmts.push(return_(Some(call(
-                member_chain(ident("handlers"), &[sname, &method_key]),
-                call_args,
-            ))));
-        } else {
-            // Binder-less: the token is verified (fail-closed above); the
-            // identity is not captured, so call the handler with plain deps.
-            let mut call_args = param_args.clone();
-            call_args.push(ident("deps"));
-            stmts.push(return_(Some(call(
-                member_chain(ident("handlers"), &[sname, &method_key]),
-                call_args,
-            ))));
-        }
         return TsObjectEntry::Method {
             name: method_key,
             is_async: true,
@@ -1134,6 +1121,436 @@ pub(super) fn emit_http_wrapper(
     }
 }
 
+/// One `Bearer` member of an actor sum at the WebSocket upgrade: verify the offered token against the
+/// member's secret and, when it verifies and mints the identity, resolve `__who` to this member. #3903:
+/// also records the token's `exp` in `__exp`, so the connection can be closed once the credential expires.
+pub(super) fn sum_bearer_member_stmts(
+    tag: &str,
+    secret: &str,
+    identity_type: &str,
+    claims: &bynk_check::actors::BearerClaims,
+) -> Vec<TsStmt> {
+    let secret = crate::emitter::escape_ts_string(secret);
+    vec![if_(
+        strict_neq(ident("__token"), ident("undefined")),
+        block(vec![
+            const_("__secret", secret_probe_expr(&secret)),
+            if_(
+                strict_eq(typeof_expr(ident("__secret")), str_lit("string")),
+                block(vec![
+                    const_(
+                        "__claims",
+                        await_expr(call(
+                            ident("__verifyBearerJwtHs256"),
+                            bearer_verify_args(ident("__token"), ident("__secret"), claims),
+                        )),
+                    ),
+                    if_(
+                        strict_eq(member(ident("__claims"), "tag"), str_lit("Ok")),
+                        block(vec![
+                            const_(
+                                "__id",
+                                method_call(
+                                    member(ident("handlers"), identity_type),
+                                    "__bynkCheck",
+                                    vec![member(member(ident("__claims"), "value"), "sub")],
+                                ),
+                            ),
+                            if_(
+                                strict_eq(member(ident("__id"), "tag"), str_lit("Ok")),
+                                block(vec![
+                                    TsStmt::assign(
+                                        ident("__who"),
+                                        TsExpr::object(vec![
+                                            ("tag".to_string(), str_lit(tag)),
+                                            (
+                                                "identity".to_string(),
+                                                member(ident("__id"), "value"),
+                                            ),
+                                        ]),
+                                        None,
+                                    ),
+                                    TsStmt::assign(
+                                        ident("__exp"),
+                                        cond_expr(
+                                            strict_eq(typeof_expr(claims_exp()), str_lit("number")),
+                                            claims_exp(),
+                                            ident("undefined"),
+                                        ),
+                                        None,
+                                    ),
+                                ]),
+                            ),
+                        ]),
+                    ),
+                ]),
+            ),
+        ]),
+    )]
+}
+
+/// #3821: the arguments of `__verifyBearerJwtHs256` for a token and secret: the third, the claims the
+/// token must carry, only when the actor declares any, so an actor that declares none emits what it always
+/// did. With `trustFrom` the expectation is read from the environment at run time (`__bearerTrust`, which
+/// refuses every token when the variable is set but unreadable).
+pub(super) fn bearer_verify_args(
+    token: TsExpr,
+    secret: TsExpr,
+    claims: &bynk_check::actors::BearerClaims,
+) -> Vec<TsExpr> {
+    let mut args = vec![token, secret];
+    if claims.is_unchecked() {
+        return args;
+    }
+    let lit = |v: &Option<String>| {
+        v.as_ref()
+            .map(|v| str_lit(crate::emitter::escape_ts_string(v)))
+    };
+    args.push(match &claims.trust_from {
+        Some(var) => call(
+            ident("__bearerTrust"),
+            vec![
+                secret_probe_expr(&crate::emitter::escape_ts_string(var)),
+                lit(&claims.issuer).unwrap_or_else(undefined_node),
+                lit(&claims.audience).unwrap_or_else(undefined_node),
+                str_lit(crate::emitter::escape_ts_string(var)),
+            ],
+        ),
+        None => TsExpr::object(
+            [("issuer", &claims.issuer), ("audience", &claims.audience)]
+                .into_iter()
+                .filter_map(|(k, v)| Some((k.to_string(), lit(v)?)))
+                .collect(),
+        ),
+    });
+    args
+}
+
+/// `__claims.value.claims.exp`: the verified token's expiry (#3903).
+pub(super) fn claims_exp() -> TsExpr {
+    member(member(member(ident("__claims"), "value"), "claims"), "exp")
+}
+
+/// #3903: the expiry of the credential the upgrade verified, forwarded so the Durable Object can close
+/// the connection once it has passed. A lone `Bearer` seam reads it off its verified claims; an actor
+/// sum with a `Bearer` member recorded it in `__exp` when that member verified (it stays `undefined`
+/// when a `None` member resolved, so such a connection never expires). A `None` upgrade has none.
+fn ws_credential_exp(
+    lone_exp: Option<TsExpr>,
+    sum: Option<&[bynk_check::actors::SumMember]>,
+) -> Option<TsExpr> {
+    use bynk_check::actors::SumMemberSeam;
+    if lone_exp.is_some() {
+        return lone_exp;
+    }
+    sum.filter(|members| {
+        members
+            .iter()
+            .any(|m| matches!(m.seam, SumMemberSeam::Bearer { .. }))
+    })
+    .map(|_| ident("__exp"))
+}
+
+/// The entries of the trusted `X-Bynk-Ws-Open` header: the route arguments, the verified identity (or
+/// the actor-sum member that verified), the credential's expiry, and, for a hosting agent that reads
+/// its own key, that key encoded by the agent's key codec (#1818).
+fn ws_forward_entries(
+    args: Vec<TsExpr>,
+    has_identity: bool,
+    is_sum: bool,
+    exp: Option<TsExpr>,
+    key: Option<(String, TsExpr)>,
+) -> Vec<(String, TsExpr)> {
+    let mut entries = vec![("args".to_string(), TsExpr::array(args))];
+    if has_identity {
+        entries.push(("identity".to_string(), member(ident("__id"), "value")));
+    }
+    if is_sum {
+        entries.push(("who".to_string(), ident("__who")));
+    }
+    if let Some(exp) = exp {
+        entries.push(("exp".to_string(), exp));
+    }
+    if let Some((codec, key_ref)) = key {
+        entries.push((
+            "key".to_string(),
+            method_call(member(ident("handlers"), codec), "enc", vec![key_ref]),
+        ));
+    }
+    entries
+}
+
+/// The scope of a verified identity's limiter key (#3926): `identity:<Actor>:` ahead of the
+/// `sub`. A limiter is shared by every route that names it, so the bare `sub` of one actor
+/// (or an issuer's) would otherwise spend another's budget, and an address a `clientIp`
+/// route counts could collide with a `sub`. `identity:` cannot begin an IP address.
+fn limiter_key_prefix(h: &Handler) -> String {
+    let actor = h
+        .by_clause
+        .as_ref()
+        .map(|b| b.primary().name.clone())
+        .unwrap_or_default();
+    format!("identity:{actor}:")
+}
+
+/// #3926: a route with `@rateLimit(Limiter, key: identity)` is served by two compose
+/// methods in place of the one wrapper, so the entry can verify the caller, ask the
+/// limiter about them, and only then read the body. `<route>__verify(request)` runs the
+/// seam's own statements, refusals included, and gives `{ tag: "Err", error }` (the
+/// `HttpResult` the wrapper would have returned) or `{ tag: "Ok", value: { key,
+/// principal } }`; `<route>(params…, principal)` runs the handler with the principal
+/// the verification left. Verification runs once: the entry never calls the wrapper's
+/// own seam again.
+pub(super) fn identity_split_wrapper(
+    sname: &str,
+    h: &Handler,
+    method: bynk_model::IrHttpMethod,
+    path: &str,
+    (mut stmts, principal): (Vec<TsStmt>, SeamPrincipal),
+) -> Vec<TsObjectEntry> {
+    let method_key = http_handler_method_name_ir(method, path);
+    let verify_return = TsType::named(
+        "globalThis.Promise<{ tag: \"Err\"; error: any } | { tag: \"Ok\"; value: { key: string; principal: any } }>",
+    );
+    stmts.push(return_(Some(TsExpr::object(vec![
+        ("tag".to_string(), str_lit("Ok")),
+        (
+            "value".to_string(),
+            TsExpr::object(vec![
+                (
+                    "key".to_string(),
+                    method_call(
+                        str_lit(limiter_key_prefix(h)),
+                        "concat",
+                        vec![call(ident("globalThis.String"), vec![principal.key])],
+                    ),
+                ),
+                (
+                    "principal".to_string(),
+                    TsExpr::object_entries(principal.extras),
+                ),
+            ]),
+        ),
+    ]))));
+    let verify = TsObjectEntry::Method {
+        name: format!("{method_key}__verify"),
+        is_async: true,
+        generics: Vec::new(),
+        params: vec![TsParam::new(
+            "request".to_string(),
+            Some(TsType::named("globalThis.Request")),
+        )],
+        return_type: Some(verify_return),
+        doc: None,
+        inline: false,
+        body: stmts,
+        span: None,
+    };
+    let mut params: Vec<TsParam> = h
+        .params
+        .iter()
+        .map(|p| {
+            TsParam::new(
+                wire_ident(&p.name.name),
+                Some(qualified_ts_type_ref(&p.type_ref)),
+            )
+        })
+        .collect();
+    params.push(TsParam::new(
+        "principal".to_string(),
+        Some(TsType::named("any")),
+    ));
+    let mut args: Vec<TsExpr> = h
+        .params
+        .iter()
+        .map(|p| ident(wire_ident(&p.name.name)))
+        .collect();
+    args.push(TsExpr::object_entries(vec![
+        TsObjectEntry::Spread(ident("deps")),
+        TsObjectEntry::Spread(ident("principal")),
+    ]));
+    let run = TsObjectEntry::Method {
+        name: method_key.clone(),
+        is_async: true,
+        generics: Vec::new(),
+        params,
+        return_type: None,
+        doc: None,
+        inline: false,
+        body: vec![return_(Some(call(
+            member_chain(ident("handlers"), &[sname, &method_key]),
+            args,
+        )))],
+        span: None,
+    };
+    vec![verify, run]
+}
+
+/// #3926: the verify/run pair of an identity-limited `Bearer` route.
+pub(super) fn bearer_identity_split(
+    sname: &str,
+    h: &Handler,
+    method: bynk_model::IrHttpMethod,
+    path: &str,
+    seam: &bynk_check::actors::BearerSeam,
+) -> Vec<TsObjectEntry> {
+    identity_split_wrapper(
+        sname,
+        h,
+        method,
+        path,
+        bearer_seam_stmts(seam, &err_failure),
+    )
+}
+
+/// #3926: the verify/run pair of an identity-limited `Oidc` route.
+pub(super) fn oidc_identity_split(
+    sname: &str,
+    h: &Handler,
+    method: bynk_model::IrHttpMethod,
+    path: &str,
+    seam: &bynk_check::actors::OidcSeam,
+) -> Vec<TsObjectEntry> {
+    identity_split_wrapper(sname, h, method, path, oidc_seam_stmts(seam, &err_failure))
+}
+
+/// #3926: the verify/run pair of an identity-limited `SignedCookie` route. The seam's own
+/// statements run in `verify`: the cross-site check for a state-changing request, the
+/// cookie, its signature and lifetime, and with `sessions = true` the session-live check.
+pub(super) fn signed_cookie_identity_split(
+    service: &ServiceDecl,
+    sname: &str,
+    h: &Handler,
+    method: bynk_model::IrHttpMethod,
+    path: &str,
+    seam: &bynk_check::actors::SignedCookieSeam,
+) -> Vec<TsObjectEntry> {
+    let stmts = signed_cookie_seam_stmts(method, seam, &csrf_origins(service), &err_failure);
+    identity_split_wrapper(sname, h, method, path, stmts)
+}
+
+/// An `Oidc` actor's verification: the header, the trust roots (`trustFrom` replaces the
+/// declared ones, fail closed), the JWT against the provider's JWKS and the identity mint.
+/// Every refusal goes through `failure`, in the order they always ran.
+fn oidc_seam_stmts(
+    seam: &bynk_check::actors::OidcSeam,
+    failure: Failure,
+) -> (Vec<TsStmt>, SeamPrincipal) {
+    let mut stmts: Vec<TsStmt> = Vec::new();
+    stmts.push(const_(
+        "__authz",
+        method_call(
+            member(ident("request"), "headers"),
+            "get",
+            vec![str_lit("Authorization")],
+        ),
+    ));
+    stmts.push(if_(
+        or_expr(
+            strict_eq(ident("__authz"), null_lit()),
+            not_expr(method_call(
+                ident("__authz"),
+                "startsWith",
+                vec![str_lit("Bearer ")],
+            )),
+        ),
+        refused(failure, "Unauthorized"),
+    ));
+    let token = method_call(ident("__authz"), "slice", vec![num_lit("7")]);
+    let (verify, principal) = oidc_verify_stmts(seam, token, failure);
+    stmts.extend(verify);
+    (stmts, principal)
+}
+
+/// An `Oidc` actor's verification of the token `token` (the bearer token of an HTTP request, or the
+/// subprotocol after `bynk.oidc` of a WebSocket upgrade, #3904): the trust roots, the JWT and the
+/// identity mint, every refusal going through `failure`.
+pub(super) fn oidc_verify_stmts(
+    seam: &bynk_check::actors::OidcSeam,
+    token: TsExpr,
+    failure: Failure,
+) -> (Vec<TsStmt>, SeamPrincipal) {
+    let issuer = crate::emitter::escape_ts_string(&seam.issuer);
+    let audience = crate::emitter::escape_ts_string(&seam.audience);
+    let jwks = crate::emitter::escape_ts_string(&seam.jwks);
+    let mut stmts: Vec<TsStmt> = Vec::new();
+    // #2380 (L5): `trustFrom`'s variable, when set, replaces the declared
+    // trust roots; set but malformed refuses the request (fail closed).
+    let (issuer, audience, jwks) = match &seam.trust_from {
+        Some(var) => {
+            stmts.push(const_(
+                "__trust",
+                call(
+                    ident("__oidcTrust"),
+                    vec![
+                        secret_probe_expr(&crate::emitter::escape_ts_string(var)),
+                        str_lit(issuer),
+                        str_lit(audience),
+                        str_lit(jwks),
+                    ],
+                ),
+            ));
+            stmts.push(if_(
+                strict_eq(ident("__trust"), null_lit()),
+                refused(failure, "Unauthorized"),
+            ));
+            (
+                member(ident("__trust"), "issuer"),
+                member(ident("__trust"), "audience"),
+                member(ident("__trust"), "jwks"),
+            )
+        }
+        None => (str_lit(issuer), str_lit(audience), str_lit(jwks)),
+    };
+    stmts.push(const_(
+        "__claims",
+        await_expr(call(
+            ident("__verifyOidcJwt"),
+            vec![token, issuer, audience, jwks],
+        )),
+    ));
+    stmts.push(if_(
+        strict_eq(member(ident("__claims"), "tag"), str_lit("Err")),
+        refused(failure, "Unauthorized"),
+    ));
+    let mut extras: Vec<TsObjectEntry> = Vec::new();
+    if seam.binder.is_some() {
+        // Capture the identity: construct the declared type from the verified
+        // `sub` (fail-closed on a refinement violation) and thread it into deps.
+        stmts.push(const_(
+            "__id",
+            method_call(
+                member(ident("handlers"), seam.identity_type.clone()),
+                "__bynkCheck",
+                vec![member(member(ident("__claims"), "value"), "sub")],
+            ),
+        ));
+        stmts.push(if_(
+            strict_eq(member(ident("__id"), "tag"), str_lit("Err")),
+            refused(failure, "Unauthorized"),
+        ));
+        // #2380 (L5): the binder's `.claims` read the verified token's claims.
+        extras.push(TsObjectEntry::prop(
+            "identity".to_string(),
+            member(ident("__id"), "value"),
+        ));
+        extras.push(TsObjectEntry::prop(
+            "claims".to_string(),
+            call(
+                ident("__tokenClaims"),
+                vec![member(member(ident("__claims"), "value"), "claims")],
+            ),
+        ));
+    }
+    (
+        stmts,
+        SeamPrincipal {
+            key: member(member(ident("__claims"), "value"), "sub"),
+            extras,
+        },
+    )
+}
+
 /// v0.151: the compose wrapper for a single-actor `Oidc` HTTP handler. It reads
 /// the `Authorization: Bearer <token>`, verifies the JWT against the provider's
 /// JWKS (RS256/ES256, `iss`/`aud`/`exp`/`nbf`) via `verifyOidcJwt`, mints the
@@ -1155,10 +1572,6 @@ pub(super) fn emit_http_oidc_wrapper(
         .iter()
         .map(|p| ident(wire_ident(&p.name.name)))
         .collect();
-    let issuer = crate::emitter::escape_ts_string(&seam.issuer);
-    let audience = crate::emitter::escape_ts_string(&seam.audience);
-    let jwks = crate::emitter::escape_ts_string(&seam.jwks);
-
     // P7.2: real declared types — same correction as `emit_http_wrapper`'s own.
     let mut params: Vec<TsParam> = vec![TsParam::new(
         "request".to_string(),
@@ -1170,110 +1583,13 @@ pub(super) fn emit_http_oidc_wrapper(
             Some(qualified_ts_type_ref(&p.type_ref)),
         )
     }));
-    let mut stmts: Vec<TsStmt> = Vec::new();
-    stmts.push(const_(
-        "__authz",
-        method_call(
-            member(ident("request"), "headers"),
-            "get",
-            vec![str_lit("Authorization")],
-        ),
+    let (mut stmts, principal) = oidc_seam_stmts(seam, &|result| return_(Some(result)));
+    stmts.push(handler_return(
+        sname,
+        &method_key,
+        param_args,
+        principal.extras,
     ));
-    stmts.push(if_(
-        or_expr(
-            strict_eq(ident("__authz"), null_lit()),
-            not_expr(method_call(
-                ident("__authz"),
-                "startsWith",
-                vec![str_lit("Bearer ")],
-            )),
-        ),
-        return_(Some(member(ident("HttpResult"), "Unauthorized"))),
-    ));
-    // #2380 (L5): `trustFrom`'s variable, when set, replaces the declared
-    // trust roots; set but malformed refuses the request (fail closed).
-    let (issuer, audience, jwks) = match &seam.trust_from {
-        Some(var) => {
-            stmts.push(const_(
-                "__trust",
-                call(
-                    ident("__oidcTrust"),
-                    vec![
-                        secret_probe_expr(&crate::emitter::escape_ts_string(var)),
-                        str_lit(issuer),
-                        str_lit(audience),
-                        str_lit(jwks),
-                    ],
-                ),
-            ));
-            stmts.push(if_(
-                strict_eq(ident("__trust"), null_lit()),
-                return_(Some(member(ident("HttpResult"), "Unauthorized"))),
-            ));
-            (
-                member(ident("__trust"), "issuer"),
-                member(ident("__trust"), "audience"),
-                member(ident("__trust"), "jwks"),
-            )
-        }
-        None => (str_lit(issuer), str_lit(audience), str_lit(jwks)),
-    };
-    stmts.push(const_(
-        "__claims",
-        await_expr(call(
-            ident("__verifyOidcJwt"),
-            vec![
-                method_call(ident("__authz"), "slice", vec![num_lit("7")]),
-                issuer,
-                audience,
-                jwks,
-            ],
-        )),
-    ));
-    stmts.push(if_(
-        strict_eq(member(ident("__claims"), "tag"), str_lit("Err")),
-        return_(Some(member(ident("HttpResult"), "Unauthorized"))),
-    ));
-    if seam.binder.is_some() {
-        // Capture the identity: construct the declared type from the verified
-        // `sub` (fail-closed on a refinement violation) and thread it into deps.
-        stmts.push(const_(
-            "__id",
-            method_call(
-                member(ident("handlers"), seam.identity_type.clone()),
-                "of",
-                vec![member(member(ident("__claims"), "value"), "sub")],
-            ),
-        ));
-        stmts.push(if_(
-            strict_eq(member(ident("__id"), "tag"), str_lit("Err")),
-            return_(Some(member(ident("HttpResult"), "Unauthorized"))),
-        ));
-        let mut call_args = param_args;
-        // #2380 (L5): the binder's `.claims` read the verified token's claims.
-        call_args.push(TsExpr::object_entries(vec![
-            TsObjectEntry::Spread(ident("deps")),
-            TsObjectEntry::prop("identity".to_string(), member(ident("__id"), "value")),
-            TsObjectEntry::prop(
-                "claims".to_string(),
-                call(
-                    ident("__tokenClaims"),
-                    vec![member(member(ident("__claims"), "value"), "claims")],
-                ),
-            ),
-        ]));
-        stmts.push(return_(Some(call(
-            member_chain(ident("handlers"), &[sname, &method_key]),
-            call_args,
-        ))));
-    } else {
-        let mut call_args = param_args;
-        call_args.push(ident("deps"));
-        stmts.push(return_(Some(call(
-            member_chain(ident("handlers"), &[sname, &method_key]),
-            call_args,
-        ))));
-    }
     TsObjectEntry::Method {
         name: method_key,
         is_async: true,
@@ -1330,13 +1646,135 @@ pub(super) fn signed_cookie_entry(
     path: &str,
     seam: &bynk_check::actors::SignedCookieSeam,
 ) -> TsObjectEntry {
-    let origins = service
+    emit_http_signed_cookie_wrapper(sname, h, method, path, seam, &csrf_origins(service))
+}
+
+/// The origins a `SignedCookie` arm's CSRF check trusts: the service's credentialed `cors`
+/// origins (never a wildcard).
+pub(super) fn csrf_origins(service: &ServiceDecl) -> Vec<String> {
+    service
         .cors
         .as_ref()
         .filter(|c| c.credentials() && !c.is_wildcard())
         .map(|c| c.origins())
-        .unwrap_or_default();
-    emit_http_signed_cookie_wrapper(sname, h, method, path, seam, &origins)
+        .unwrap_or_default()
+}
+
+/// A `SignedCookie` actor's verification: the cross-site check for a state-changing
+/// request, the cookie, its signature and lifetime, the identity mint and, for a
+/// `sessions = true` actor, the session-live check. Every refusal goes through
+/// `failure`, in the order they always ran, so nothing here is skipped when the step
+/// runs ahead of the body.
+pub(super) fn signed_cookie_seam_stmts(
+    method: bynk_model::IrHttpMethod,
+    seam: &bynk_check::actors::SignedCookieSeam,
+    csrf_origins: &[String],
+    failure: Failure,
+) -> (Vec<TsStmt>, SeamPrincipal) {
+    let mut stmts: Vec<TsStmt> = Vec::new();
+    if !matches!(method, bynk_model::IrHttpMethod::Get) {
+        let origins: Vec<TsExpr> = csrf_origins
+            .iter()
+            .map(|o| str_lit(crate::emitter::escape_ts_string(o)))
+            .collect();
+        stmts.push(if_(
+            not_expr(call(
+                ident("__csrfAllowed"),
+                vec![ident("request"), TsExpr::array(origins)],
+            )),
+            refused(failure, "Forbidden"),
+        ));
+    }
+    stmts.push(const_(
+        "__cookie",
+        call(
+            ident("__sessionCookieOf"),
+            vec![
+                ident("request"),
+                str_lit(crate::emitter::escape_ts_string(&seam.cookie)),
+            ],
+        ),
+    ));
+    stmts.push(if_(
+        strict_eq(ident("__cookie"), null_lit()),
+        refused(failure, "Unauthorized"),
+    ));
+    let previous = match &seam.previous {
+        Some(var) => secret_probe_expr(&crate::emitter::escape_ts_string(var)),
+        // A legitimate default: no previous secret is `undefined`.
+        None => undefined_node(),
+    };
+    stmts.push(const_(
+        "__session",
+        await_expr(call(
+            ident("__verifySignedCookie"),
+            vec![
+                ident("__cookie"),
+                TsExpr::object(vec![
+                    (
+                        "secret".to_string(),
+                        secret_probe_expr(&crate::emitter::escape_ts_string(&seam.secret)),
+                    ),
+                    ("previous".to_string(), previous),
+                ]),
+                str_lit(crate::emitter::escape_ts_string(&seam.actor)),
+                num_lit(seam.ttl_secs.to_string()),
+            ],
+        )),
+    ));
+    stmts.push(if_(
+        strict_eq(member(ident("__session"), "tag"), str_lit("Err")),
+        refused(failure, "Unauthorized"),
+    ));
+    let mut extras: Vec<TsObjectEntry> = Vec::new();
+    if seam.binder.is_some() || seam.sessions {
+        // Capture the identity: construct the declared type from the verified `sub`
+        // (fail-closed on a refinement violation) and thread it into deps. A `sessions = true`
+        // actor needs it even without a binder: it keys the session agent.
+        stmts.push(const_(
+            "__id",
+            method_call(
+                member(ident("handlers"), seam.identity_type.clone()),
+                "__bynkCheck",
+                vec![member(member(ident("__session"), "value"), "sub")],
+            ),
+        ));
+        stmts.push(if_(
+            strict_eq(member(ident("__id"), "tag"), str_lit("Err")),
+            refused(failure, "Unauthorized"),
+        ));
+        if seam.sessions {
+            push_session_check(&mut stmts, seam, failure);
+            // The verified session, for `Actor.expire()` to end. Spread from its own object so the
+            // handler's exact `deps` type does not flag it as an excess property.
+            extras.push(TsObjectEntry::Spread(TsExpr::object(vec![(
+                "__sessionOf".to_string(),
+                TsExpr::object(vec![
+                    (
+                        "sid".to_string(),
+                        member(member(ident("__session"), "value"), "sid"),
+                    ),
+                    (
+                        "sub".to_string(),
+                        member(member(ident("__session"), "value"), "sub"),
+                    ),
+                ]),
+            )])));
+        }
+        if seam.binder.is_some() {
+            extras.push(TsObjectEntry::prop(
+                "identity".to_string(),
+                member(ident("__id"), "value"),
+            ));
+        }
+    }
+    (
+        stmts,
+        SeamPrincipal {
+            key: member(member(ident("__session"), "value"), "sub"),
+            extras,
+        },
+    )
 }
 
 /// #3386: the compose wrapper for a single-actor `SignedCookie` HTTP handler. Before the body
@@ -1372,88 +1810,14 @@ fn emit_http_signed_cookie_wrapper(
             Some(qualified_ts_type_ref(&p.type_ref)),
         )
     }));
-    let mut stmts: Vec<TsStmt> = Vec::new();
-    if !matches!(method, bynk_model::IrHttpMethod::Get) {
-        let origins: Vec<TsExpr> = csrf_origins
-            .iter()
-            .map(|o| str_lit(crate::emitter::escape_ts_string(o)))
-            .collect();
-        stmts.push(if_(
-            not_expr(call(
-                ident("__csrfAllowed"),
-                vec![ident("request"), TsExpr::array(origins)],
-            )),
-            return_(Some(member(ident("HttpResult"), "Forbidden"))),
-        ));
-    }
-    stmts.push(const_(
-        "__cookie",
-        call(
-            ident("__sessionCookieOf"),
-            vec![
-                ident("request"),
-                str_lit(crate::emitter::escape_ts_string(&seam.cookie)),
-            ],
-        ),
+    let (mut stmts, principal) =
+        signed_cookie_seam_stmts(method, seam, csrf_origins, &|result| return_(Some(result)));
+    stmts.push(handler_return(
+        sname,
+        &method_key,
+        param_args,
+        principal.extras,
     ));
-    stmts.push(if_(
-        strict_eq(ident("__cookie"), null_lit()),
-        return_(Some(member(ident("HttpResult"), "Unauthorized"))),
-    ));
-    let previous = match &seam.previous {
-        Some(var) => secret_probe_expr(&crate::emitter::escape_ts_string(var)),
-        // A legitimate default: no previous secret is `undefined`.
-        None => undefined_node(),
-    };
-    stmts.push(const_(
-        "__session",
-        await_expr(call(
-            ident("__verifySignedCookie"),
-            vec![
-                ident("__cookie"),
-                TsExpr::object(vec![
-                    (
-                        "secret".to_string(),
-                        secret_probe_expr(&crate::emitter::escape_ts_string(&seam.secret)),
-                    ),
-                    ("previous".to_string(), previous),
-                ]),
-                str_lit(crate::emitter::escape_ts_string(&seam.actor)),
-                num_lit(seam.ttl_secs.to_string()),
-            ],
-        )),
-    ));
-    stmts.push(if_(
-        strict_eq(member(ident("__session"), "tag"), str_lit("Err")),
-        return_(Some(member(ident("HttpResult"), "Unauthorized"))),
-    ));
-    let mut call_args = param_args;
-    if seam.binder.is_some() {
-        // Capture the identity: construct the declared type from the verified `sub`
-        // (fail-closed on a refinement violation) and thread it into deps.
-        stmts.push(const_(
-            "__id",
-            method_call(
-                member(ident("handlers"), seam.identity_type.clone()),
-                "of",
-                vec![member(member(ident("__session"), "value"), "sub")],
-            ),
-        ));
-        stmts.push(if_(
-            strict_eq(member(ident("__id"), "tag"), str_lit("Err")),
-            return_(Some(member(ident("HttpResult"), "Unauthorized"))),
-        ));
-        call_args.push(TsExpr::object_entries(vec![
-            TsObjectEntry::Spread(ident("deps")),
-            TsObjectEntry::prop("identity".to_string(), member(ident("__id"), "value")),
-        ]));
-    } else {
-        call_args.push(ident("deps"));
-    }
-    stmts.push(return_(Some(call(
-        member_chain(ident("handlers"), &[sname, &method_key]),
-        call_args,
-    ))));
     TsObjectEntry::Method {
         name: method_key,
         is_async: true,
@@ -1467,346 +1831,50 @@ fn emit_http_signed_cookie_wrapper(
     }
 }
 
-/// Source a string secret from the same env the `Secrets` capability reads
-/// (explicit `env` first, then a `process.env` probe), binding it to `var`.
-fn emit_secret_lookup(var: &str, secret: &str) -> TsStmt {
-    let secret = crate::emitter::escape_ts_string(secret);
-    const_(var, secret_probe_expr(&secret))
+/// #3938: the seam's session check, after the signature, `kid`, audience and expiry have passed
+/// and the identity is minted: the cookie must carry a session id (a `sessions = true` actor refuses
+/// one that does not, so a cookie from before the option was set fails closed) and the identity's
+/// session agent must still hold it live. A forged cookie never reaches here, so costs no agent
+/// call. A revoked, expired or unknown session is `Unauthorized`; an agent that cannot answer
+/// faults the request, which also refuses it.
+fn push_session_check(
+    stmts: &mut Vec<TsStmt>,
+    seam: &bynk_check::actors::SignedCookieSeam,
+    failure: Failure,
+) {
+    let sid = member(member(ident("__session"), "value"), "sid");
+    stmts.push(if_(
+        strict_eq(sid.clone(), ident("undefined")),
+        refused(failure, "Unauthorized"),
+    ));
+    let agent = bynk_check::actors::sessions_agent_name(&seam.actor);
+    let factory = member(
+        ident("handlers"),
+        crate::emitter::agent_factory_name(&agent),
+    );
+    stmts.push(const_(
+        "__live",
+        await_expr(method_call(
+            call(factory, vec![member(ident("__id"), "value"), ident("env")]),
+            "isLive",
+            vec![
+                sid,
+                method_call(member(ident("globalThis"), "Date"), "now", vec![]),
+                ident("deps"),
+            ],
+        )),
+    ));
+    stmts.push(if_(
+        not_expr(ident("__live")),
+        refused(failure, "Unauthorized"),
+    ));
 }
 
-/// v0.52: the compose wrapper for a **multi-actor sum** handler (`by who: A |
-/// B`). Unlike the single-actor wrappers, this one owns the *whole* boundary:
-/// it reads the raw body once (when any member needs it or the handler takes a
-/// `body`), tries each member's scheme in declared order, binds the first that
-/// verifies into a tagged `__who`, and — fail-closed → 401 if none verifies —
-/// parses the body and dispatches with `who` threaded through `deps`. The body
-/// `match`es on `who`. The entry passes `request` (+ any path params); no body
-/// read happens in the entry for a sum route.
-#[allow(clippy::too_many_arguments, clippy::vec_init_then_push)]
-pub(super) fn emit_http_sum_wrapper(
-    sname: &str,
-    h: &Handler,
-    method: bynk_model::IrHttpMethod,
-    path: &str,
-    members: &[bynk_check::actors::SumMember],
-    service_cap: Option<i64>,
-    runtime_use: &RuntimeUse,
-) -> TsObjectEntry {
-    use bynk_check::actors::SumMemberSeam;
-    let method_key = http_handler_method_name_ir(method, path);
-    // The wrapper takes the request first (it reads the body / headers), then
-    // the path params (parsed in the entry and passed through); the `body`
-    // param is parsed here, not passed in.
-    // `ts_ident`-renamed so a reserved-word path param forwards as a valid binder
-    // (#723); the wrapper's decl and its forwarded arg both read from this list.
-    // P7.2: carries each param's own `TypeRef` alongside its name — real
-    // declared types, not `unknown`, matching the same correction
-    // `emit_http_wrapper`'s own path params needed (`workers_entry.rs`'s
-    // dispatch validates each one against its declared type before this
-    // wrapper ever sees it).
-    let path_params: Vec<(String, TypeRef)> = h
-        .params
-        .iter()
-        .filter(|p| p.name.name != "body")
-        .map(|p| (wire_ident(&p.name.name), p.type_ref.clone()))
-        .collect();
-    let mut params: Vec<TsParam> = vec![TsParam::new(
-        "request".to_string(),
-        Some(TsType::named("globalThis.Request")),
-    )];
-    params.extend(
-        path_params
-            .iter()
-            .map(|(n, ty)| TsParam::new(n.clone(), Some(qualified_ts_type_ref(ty)))),
-    );
-    let mut stmts: Vec<TsStmt> = Vec::new();
-
-    // Read the raw body once if a member verifies over it (Signature) or the
-    // handler takes a `body` param (parsed from the same bytes).
-    let has_body = h.params.iter().any(|p| p.name.name == "body");
-    let needs_raw = has_body || members.iter().any(|m| m.needs_body());
-    // A capped route reads through the counting reader (the entry's
-    // `Content-Length` fast-reject stays the cheap first check); a `@raw` route
-    // keeps the octets as received for the members to verify and the handler to
-    // take, and is always capped.
-    let cap = h.effective_max_body(service_cap).filter(|_| needs_raw);
-    let raw = has_body && h.raw_content_type().is_some();
-    let bad_body = || {
-        return_(Some(call(
-            member(ident("HttpResult"), "BadRequest"),
-            vec![str_lit("Invalid request body")],
-        )))
-    };
-    if let Some(cap) = cap {
-        stmts.push(let_typed(
-            "__bytes",
-            TsType::named("globalThis.Uint8Array | undefined"),
-        ));
-        stmts.push(TsStmt::try_catch(
-            block(vec![TsStmt::assign(
-                ident("__bytes"),
-                await_expr(call(
-                    ident("__readBodyCapped"),
-                    vec![ident("request"), num_lit(cap.to_string())],
-                )),
-                None,
-            )]),
-            None::<String>,
-            block(vec![bad_body()]),
-            None,
-        ));
-        stmts.push(if_(
-            strict_eq(ident("__bytes"), ident("undefined")),
-            return_(Some(call(
-                member(ident("HttpResult"), "PayloadTooLarge"),
-                vec![str_lit(format!(
-                    "request body exceeds {cap} bytes; `@limit(maxBody: …)` raises it"
-                ))],
-            ))),
-        ));
-        if !raw {
-            stmts.push(const_(
-                "__raw",
-                method_call(
-                    new(ident("globalThis.TextDecoder"), vec![]),
-                    "decode",
-                    vec![ident("__bytes")],
-                ),
-            ));
-        }
-    } else if needs_raw {
-        stmts.push(let_typed("__raw", TsType::named("string")));
-        stmts.push(TsStmt::try_catch(
-            block(vec![TsStmt::assign(
-                ident("__raw"),
-                await_expr(method_call(ident("request"), "text", vec![])),
-                None,
-            )]),
-            None::<String>,
-            block(vec![bad_body()]),
-            None,
-        ));
-    }
-    // What a `Signature` member's HMAC covers.
-    let signed = if raw { "__bytes" } else { "__raw" };
-
-    // First-wins resolution: try each member in order; the first to verify sets
-    // `__who`. A `None` (catch-all) member always succeeds.
-    //
-    // P7.2: deferred, not narrowed. `__who` is assigned one of two shapes across
-    // the loop below — `{ tag }` or `{ tag; identity: <member's own identity type> }`
-    // — and is later spread into `deps.who`, which `handlers.ts`'s own generated
-    // interface types precisely per member. A correct narrowing needs a real
-    // per-member discriminated union built from each `member.seam`'s
-    // `identity_type` and checked against what that generated interface actually
-    // expects — more than a same-line text change, and risks a `tsc --strict`
-    // mismatch if guessed. Left as `any`, named here rather than silently kept.
-    stmts.push(TsStmt::let_stmt(
-        TsBindingName::Ident("__who".to_string()),
-        Some(TsType::named("any")),
-        Some(ident("undefined")),
-        None,
-    ));
-    for member_seam in members {
-        let tag = crate::emitter::escape_ts_string(&member_seam.actor_name);
-        let mut inner: Vec<TsStmt> = Vec::new();
-        match &member_seam.seam {
-            SumMemberSeam::None => {
-                inner.push(TsStmt::assign(
-                    ident("__who"),
-                    TsExpr::object(vec![("tag".to_string(), str_lit(tag.clone()))]),
-                    None,
-                ));
-            }
-            SumMemberSeam::Bearer {
-                secret,
-                identity_type,
-            } => {
-                inner.push(const_(
-                    "__authz",
-                    method_call(
-                        member(ident("request"), "headers"),
-                        "get",
-                        vec![str_lit("Authorization")],
-                    ),
-                ));
-                let mut authz_body: Vec<TsStmt> = Vec::new();
-                authz_body.push(emit_secret_lookup("__secret", secret));
-                let mut secret_body: Vec<TsStmt> = Vec::new();
-                secret_body.push(const_(
-                    "__claims",
-                    await_expr(call(
-                        ident("__verifyBearerJwtHs256"),
-                        vec![
-                            method_call(ident("__authz"), "slice", vec![num_lit("7")]),
-                            ident("__secret"),
-                        ],
-                    )),
-                ));
-                secret_body.push(if_(
-                    strict_eq(member(ident("__claims"), "tag"), str_lit("Ok")),
-                    block(vec![
-                        const_(
-                            "__id",
-                            method_call(
-                                member(ident("handlers"), identity_type.clone()),
-                                "of",
-                                vec![member(member(ident("__claims"), "value"), "sub")],
-                            ),
-                        ),
-                        if_(
-                            strict_eq(member(ident("__id"), "tag"), str_lit("Ok")),
-                            TsStmt::assign(
-                                ident("__who"),
-                                TsExpr::object(vec![
-                                    ("tag".to_string(), str_lit(tag.clone())),
-                                    ("identity".to_string(), member(ident("__id"), "value")),
-                                ]),
-                                None,
-                            ),
-                        ),
-                    ]),
-                ));
-                authz_body.push(if_(
-                    strict_eq(typeof_expr(ident("__secret")), str_lit("string")),
-                    block(secret_body),
-                ));
-                inner.push(if_(
-                    and_expr(
-                        strict_neq(ident("__authz"), null_lit()),
-                        method_call(ident("__authz"), "startsWith", vec![str_lit("Bearer ")]),
-                    ),
-                    block(authz_body),
-                ));
-            }
-            SumMemberSeam::Signature(seam) => {
-                inner.push(emit_secret_lookup("__secret", &seam.secret));
-                let mut secret_body: Vec<TsStmt> = Vec::new();
-                let ts_expr = match &seam.timestamp_header {
-                    Some(th) => {
-                        let th = crate::emitter::escape_ts_string(th);
-                        secret_body.push(const_(
-                            "__ts",
-                            method_call(
-                                member(ident("request"), "headers"),
-                                "get",
-                                vec![str_lit(th)],
-                            ),
-                        ));
-                        ident("__ts")
-                    }
-                    None => null_lit(),
-                };
-                let tol = match seam.tolerance_secs {
-                    Some(n) => num_lit(n.to_string()),
-                    None => null_lit(),
-                };
-                let header = crate::emitter::escape_ts_string(&seam.header);
-                secret_body.push(const_(
-                    "__sig_ok",
-                    await_expr(call(
-                        ident("__verifySignatureHmacSha256"),
-                        vec![
-                            ident(signed),
-                            ident("__secret"),
-                            method_call(
-                                member(ident("request"), "headers"),
-                                "get",
-                                vec![str_lit(header)],
-                            ),
-                            ts_expr,
-                            tol,
-                        ],
-                    )),
-                ));
-                secret_body.push(if_(
-                    ident("__sig_ok"),
-                    TsStmt::assign(
-                        ident("__who"),
-                        TsExpr::object(vec![("tag".to_string(), str_lit(tag.clone()))]),
-                        None,
-                    ),
-                ));
-                inner.push(if_(
-                    strict_eq(typeof_expr(ident("__secret")), str_lit("string")),
-                    block(secret_body),
-                ));
-            }
-        }
-        stmts.push(if_(
-            strict_eq(ident("__who"), ident("undefined")),
-            block(inner),
-        ));
-    }
-    stmts.push(if_(
-        strict_eq(ident("__who"), ident("undefined")),
-        return_(Some(member(ident("HttpResult"), "Unauthorized"))),
-    ));
-
-    // Parse the body param from the raw bytes already read (fail-closed → 400).
-    if raw {
-        // The octets, untouched: no JSON, no base64.
-        stmts.push(const_("body", ident("__bytes")));
-    } else if let Some(body_param) = h.params.iter().find(|p| p.name.name == "body") {
-        stmts.push(let_typed("__body_json", TsType::named("__JsonValue")));
-        stmts.push(TsStmt::try_catch(
-            block(vec![TsStmt::assign(
-                ident("__body_json"),
-                as_expr(
-                    method_call(ident("globalThis.JSON"), "parse", vec![ident("__raw")]),
-                    TsType::named("__JsonValue"),
-                ),
-                None,
-            )]),
-            None::<String>,
-            block(vec![return_(Some(call(
-                member(ident("HttpResult"), "BadRequest"),
-                vec![str_lit("Invalid request body")],
-            )))]),
-            None,
-        ));
-        // #1321: `super::workers_entry::deserialise_call` delegates to
-        // `serialisation::deserialise_expr_via` (#1435, Arc E slice 1: a
-        // real `bynk_ts::TsExpr` now, not opaque text). Its result feeds the
-        // handler directly: since #1704 a `uses`-commons codec's unbranded
-        // result fits the context's optionally-branded parameter type.
-        let dser = super::workers_entry::deserialise_call(
-            &body_param.type_ref,
-            &ident("__body_json"),
-            "$",
-            runtime_use,
-        );
-        stmts.push(const_("__r_body", dser));
-        stmts.push(if_(
-            strict_eq(member(ident("__r_body"), "tag"), str_lit("Err")),
-            return_(Some(call(
-                member(ident("HttpResult"), "BadRequest"),
-                vec![str_lit("Invalid request body")],
-            ))),
-        ));
-        stmts.push(const_("body", member(ident("__r_body"), "value")));
-    }
-    // The handler's arguments in its declaration order: `body` (parsed above)
-    // wherever it sits, and every other parameter — the path params, and
-    // #2341's `headers` — as the entry passed it.
-    let mut call_args: Vec<TsExpr> = h
-        .params
-        .iter()
-        .map(|p| {
-            if p.name.name == "body" {
-                ident("body")
-            } else {
-                ident(wire_ident(&p.name.name))
-            }
-        })
-        .collect();
-    call_args.push(deps_spread_with("who", ident("__who")));
-    stmts.push(return_(Some(call(
-        member_chain(ident("handlers"), &[sname, &method_key]),
-        call_args,
-    ))));
-
-    TsObjectEntry::method(method_key, true, params, None, stmts)
+/// Source a string secret from the same env the `Secrets` capability reads
+/// (explicit `env` first, then a `process.env` probe), binding it to `var`.
+pub(super) fn emit_secret_lookup(var: &str, secret: &str) -> TsStmt {
+    let secret = crate::emitter::escape_ts_string(secret);
+    const_(var, secret_probe_expr(&secret))
 }
 
 /// v0.176 (#642): the user-named types appearing anywhere in a type-ref, including
@@ -1835,7 +1903,7 @@ pub(crate) fn named_types_in(r: &TypeRef) -> Vec<String> {
             | TypeRef::List(a, _)
             | TypeRef::Set(a, _)
             | TypeRef::Effect(a, _)
-            | TypeRef::HttpResult(a, _) => walk(a, out),
+            | TypeRef::HttpResult(a, _, _) => walk(a, out),
             TypeRef::Base(..)
             | TypeRef::QueueResult(_)
             | TypeRef::Asset(_)
@@ -1877,7 +1945,7 @@ pub(crate) fn named_types_in(r: &TypeRef) -> Vec<String> {
 /// (#1399) converted that last caller and deleted it — this function's own
 /// call site was never affected, since it always used the `TsType`-returning
 /// form.
-fn qualified_ts_type_ref(r: &TypeRef) -> TsType {
+pub(super) fn qualified_ts_type_ref(r: &TypeRef) -> TsType {
     let scope: HashSet<String> = named_types_in(r).into_iter().collect();
     crate::emitter::ts_types::ts_type_ref_qualified_ts_type(r, &scope, "handlers")
 }

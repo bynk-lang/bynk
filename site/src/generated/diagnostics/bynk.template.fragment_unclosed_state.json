@@ -1,0 +1,10 @@
+{
+  "blurb": "An `html\"…\"` fragment starts in element text and must end there. A fragment that ends inside a tag, an attribute value, a comment, or the text of `<script>`, `<style>` or `<title>` (or after `<plaintext>`, which never ends) would change how the markup it is placed in is read, and `Html` values are placed anywhere. Close the tag, the comment or the element in the same fragment. A fragment may leave an element open, such as `<ul>`, as that does not change how the text after it is read.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.template.fragment_unclosed_state",
+  "constructs": [],
+  "example": "// t/page.bynk\nfn open() -> Html {\n    html\"<a href=\\\"/x\\\"\"   // ✗ ends inside a tag\n}\n\nfn open() -> Html {\n    html\"<a href=\\\"/x\\\">\"   // ✓ ends in text\n}",
+  "severity": "error",
+  "summary": "An `html\"…\"` fragment ends inside a tag, an attribute, a comment, or raw or RCDATA text, or contains `<plaintext>` (#3927)."
+}

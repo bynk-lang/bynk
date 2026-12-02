@@ -4,6 +4,7 @@
 //! re-exports these via `use calls::*`.
 
 use super::codable::{check_op_codable_args, check_reply_codable, op_encoding};
+use super::pass_through_calls::{check_pass_through_call, static_or_seam};
 use super::*;
 
 /// v0.39 (ADR 0072): record a parameter-name inlay hint for one call argument,
@@ -37,7 +38,8 @@ pub(crate) fn check_fn(
 ) {
     check_fn_in(
         f,
-        false,
+        // #3984: a test-only commons may use what a suite helper may.
+        input.commons.test_only,
         None,
         input,
         expr_types,
@@ -97,6 +99,9 @@ pub fn check_context_fn(
 #[allow(clippy::too_many_arguments)]
 pub fn check_suite_fn(
     f: &FnDecl,
+    // #3983: the target's capabilities, which a helper's `given` names; `None` where there is no
+    // target to name them (the helper then cannot declare `given`).
+    caps: Option<&HashMap<String, CapabilityInfo>>,
     input: &ResolvedCommons,
     expr_types: &mut HashMap<ExprId, TypedExpr>,
     callees: &mut HashMap<ExprId, Callee>,
@@ -107,16 +112,53 @@ pub fn check_suite_fn(
     requirements: &mut RequirementSink,
     tys: &Types,
 ) {
-    // #2868: a suite helper is no context function, so it cannot declare
-    // `given`; its cases get the target's capabilities instead.
-    if !f.given.is_empty() {
-        errors.extend(given_fn_refusal(f, false));
-        return;
-    }
+    // #2868/#3983: a suite helper may declare `given`, naming the target's capabilities, which a
+    // case's own `deps` carry; a method, or one that returns no `Effect`, is refused as in a
+    // context.
+    let fn_caps = if f.given.is_empty() {
+        None
+    } else {
+        if let Some(why) = given_fn_refusal(f, true) {
+            errors.push(why);
+            return;
+        }
+        // #3983: with no capabilities to name (a `system` suite's), `given` has nothing to
+        // refer to.
+        let Some(declared) = caps.cloned() else {
+            errors.push(
+                CompileError::new(
+                    "bynk.test.helper_given_at_system",
+                    f.given[0].span.merge(f.given[f.given.len() - 1].span),
+                    format!(
+                        "the suite helper `{}` declares `given`, but a `system` case cannot name a capability",
+                        f.name.display()
+                    ),
+                )
+                .with_note("a `system` helper reaches its target through the addresses a system case uses, such as `shop.orders.place(…)`; or move the helper to a suite at `unit` or `integration`"),
+            );
+            return;
+        };
+        let mut capabilities: HashMap<String, CapabilityInfo> = HashMap::new();
+        for cap_ref in &f.given {
+            if let Some(info) = crate::symbols::resolve_given_cap_ref(
+                cap_ref,
+                &declared,
+                &input.cross_context,
+                errors,
+                refs,
+            ) {
+                capabilities.insert(cap_ref.key().to_string(), info);
+            }
+        }
+        Some(FnCaps {
+            capabilities,
+            declared_capabilities: declared,
+        })
+    };
     check_fn_in(
         f,
         true,
-        None,
+        fn_caps,
         input,
         expr_types,
         callees,
@@ -304,9 +346,12 @@ pub(crate) fn check_fn_in(
         fold_init_expected: None,
         caps: match fn_caps {
             Some(c) => {
+                // #3959: a parameter outside a commons was refused
+                // (`parameter_outside_commons`), so it is not reported unused too.
                 let given_entries: Vec<(String, Span)> = f
                     .given
                     .iter()
+                    .filter(|g| input.is_commons || !g.is_parameter())
                     .map(|g| (g.key().to_string(), g.span))
                     .collect();
                 CapabilityCtx {
@@ -331,7 +376,9 @@ pub(crate) fn check_fn_in(
             },
         },
         in_test_body: false,
-        oidc_binder: None,
+        lambda_depth: 0,
+        claims_binder: None,
+        claims_sum_arms: Vec::new(),
         test_services: HashMap::new(),
         test_actors: HashMap::new(),
         type_vars: vars.clone(),
@@ -340,6 +387,7 @@ pub(crate) fn check_fn_in(
         store_fields: HashMap::new(),
         in_agent_handler: false,
         in_service_handler: false,
+        http_non_get: false,
         in_fn_body: true,
         test_values,
     };
@@ -513,7 +561,9 @@ fn type_static_initialiser(
             fold_init_expected: None,
             caps: CapabilityCtx::default(),
             in_test_body: false,
-            oidc_binder: None,
+            lambda_depth: 0,
+            claims_binder: None,
+            claims_sum_arms: Vec::new(),
             test_services: HashMap::new(),
             test_actors: HashMap::new(),
             type_vars: HashSet::new(),
@@ -522,6 +572,7 @@ fn type_static_initialiser(
             store_fields: HashMap::new(),
             in_agent_handler: false,
             in_service_handler: false,
+            http_non_get: false,
             in_fn_body: false,
             test_values: false,
         };
@@ -815,21 +866,35 @@ fn warn_bynk_list_deprecation(name: &Ident, args: &[Expr], call_span: Span, ctx:
 /// `g`'s; a handler calls `f`, so it declares `f`'s. Recursion needs no special
 /// case. A test case supplies the capabilities its target's handlers would get.
 /// The capabilities the callee needs count as used by the caller.
-pub(crate) fn require_callee_given(name: &Ident, callee: &FnDecl, ctx: &mut Ctx) {
+pub(crate) fn require_callee_given(
+    name: &Ident,
+    callee: &FnDecl,
+    // #3959: the call's arguments and bindings; `None` for a reference to the
+    // function as a value.
+    site: Option<&super::cap_bindings::CallSite>,
+    ctx: &mut Ctx,
+) {
     // #2881: a refused declaration (`given_fn_refusal`) is reported once, at
-    // the declaration; its callers cannot act on a missing `given`. A function
-    // this unit does not declare came in through `uses`, which only brings in a
-    // commons, so a `given` on it is always refused there.
-    if callee.given.is_empty() {
+    // the declaration; its callers cannot act on a missing `given`.
+    if callee.given.is_empty() && site.is_none_or(|s| s.bindings.is_empty()) {
         return;
     }
-    if ctx.input.imported_fn_names.contains(&callee.name.display())
-        || given_fn_refusal(callee, ctx.input.is_context).is_some()
-    {
+    if given_fn_refusal(callee, true).is_some() {
         return;
+    }
+    // #3959: a commons function's capability parameters are bound at the call,
+    // so one cannot be named as a value (track Q8).
+    match site {
+        Some(site) => super::cap_bindings::check_call_bindings(name, callee, site, ctx),
+        None if callee.given.iter().any(|g| g.is_parameter()) => {
+            ctx.errors
+                .push(super::cap_bindings::parameterised_fn_value(name, callee));
+            return;
+        }
+        None => {}
     }
     let mut missing: Vec<String> = Vec::new();
-    for c in &callee.given {
+    for c in callee.given.iter().filter(|c| !c.is_parameter()) {
         let key = c.key().to_string();
         // `given_remaining` holds every declared key, including a consumed
         // context's (`given B.Cap`), which has no `capabilities` entry.
@@ -864,9 +929,8 @@ pub(crate) fn require_callee_given(name: &Ident, callee: &FnDecl, ctx: &mut Ctx)
                 .join(", ")
         ),
     )
-    .with_note(if ctx.test_values {
-        // A suite helper is not a context function, so it cannot declare
-        // `given` to pass the capabilities on.
+    .with_note(if ctx.test_values && ctx.caps.given_anchor.is_none() && ctx.caps.given_entries.is_empty() {
+        // A suite helper with no `given` of its own has no capabilities to pass on.
         "a suite helper has no capabilities of its own to pass on: call it from a `case`, which gets the target's capabilities as its handlers do, or take the operation as a function parameter".to_string()
     } else if ctx.caps.given_anchor.is_none() && ctx.caps.given_entries.is_empty() {
         // A method, a pure function or a lambda in one cannot declare `given`.
@@ -876,9 +940,8 @@ pub(crate) fn require_callee_given(name: &Ident, callee: &FnDecl, ctx: &mut Ctx)
             "a capability never appears in a body without appearing in the signature of every handler and function on the path to it: add `{list}` to the caller's `given` clause"
         )
     });
-    if !ctx.test_values
-        && let Some((span, insert)) =
-            given_insertion_edit(&ctx.caps.given_entries, ctx.caps.given_anchor, &list)
+    if let Some((span, insert)) =
+        given_insertion_edit(&ctx.caps.given_entries, ctx.caps.given_anchor, &list)
     {
         err = err.with_suggestion(
             format!("add `{list}` to the `given` clause"),
@@ -889,10 +952,96 @@ pub(crate) fn require_callee_given(name: &Ident, callee: &FnDecl, ctx: &mut Ctx)
     ctx.errors.push(err);
 }
 
+/// #911: `bynk.locale.render_shadows_bundle`. A bundle's `render` is not importable, so a unit that
+/// `uses bynk.locale` and also `uses` a unit that declares a bundle gets `bynk.locale`'s `render`
+/// for a bare `render`, which reads no bundle and returns the code. That is rarely what the author
+/// meant, so it warns, naming the unit(s). A qualified `Locale.render` is deliberate.
+fn warn_render_shadows_bundle(name: &Ident, callee: &FnDecl, ctx: &mut Ctx) {
+    let scope = &ctx.input.message_scope;
+    if name.name != "render" || scope.locale_render != Some(callee.span) {
+        return;
+    }
+    let (message, note) = match scope.bundle_units.as_slice() {
+        [] => return,
+        [unit] => (
+            format!(
+                "`render` here is `bynk.locale`'s, which reads no message bundle and returns the code; `{unit}` declares one"
+            ),
+            format!(
+                "to render `{unit}`'s messages, call a function it exports: its own `render` is not importable (`bynk.messages.cross_unit_render`)"
+            ),
+        ),
+        units => (
+            format!(
+                "`render` here is `bynk.locale`'s, which reads no message bundle and returns the code; {} declare bundles",
+                units
+                    .iter()
+                    .map(|u| format!("`{u}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            "to render a unit's messages, call a function it exports: a bundle's own `render` is not importable (`bynk.messages.cross_unit_render`)".to_string(),
+        ),
+    };
+    let err =
+        CompileError::new("bynk.locale.render_shadows_bundle", name.span, message).with_note(note);
+    ctx.errors.push(err);
+}
+
+/// #911: `bynk.messages.unknown_code`. In a unit that declares a message bundle (and in its
+/// suites), a literal `message("code")` names a code of the unit's own `@reference` block: a
+/// code resolves only against the bundles of the unit where `message(code)` is called. A code
+/// the program computes (`message(code)` with `code` a parameter) is not checked, and a unit
+/// with no bundle has nothing to check against: its `render` is `bynk.locale`'s code-echo.
+/// The callee is `bynk.locale`'s `message` by where it is declared, so `Locale.message` and
+/// `message as msg` are checked and a unit's own `message` function is not.
+fn check_message_literal(callee: &FnDecl, args: &[Expr], ctx: &mut Ctx) {
+    let Some(codes) = ctx.input.message_scope.codes.clone() else {
+        return;
+    };
+    if ctx.input.message_scope.locale_message != Some(callee.span) {
+        return;
+    }
+    let [arg] = args else {
+        return; // an arity error is reported by the call check itself
+    };
+    let ExprKind::StrLit(code) = &arg.kind else {
+        return;
+    };
+    if codes.contains(code) {
+        return;
+    }
+    let nearest = codes
+        .iter()
+        .map(|c| (crate::exports::strsim(code, c), c))
+        .filter(|(d, _)| *d <= 2)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, c)| c.clone());
+    let mut err = CompileError::new(
+        "bynk.messages.unknown_code",
+        arg.span,
+        format!("`{code}` is not a code of this unit's reference message bundle"),
+    )
+    .with_note(
+        "a message code resolves only against the bundles of the unit where `message(code)` is called; declare the code in this unit's `@reference` block, or call a function the unit that declares it exports",
+    );
+    if let Some(near) = nearest {
+        err = err.with_suggestion(
+            format!("use `{near}`"),
+            vec![(arg.span, format!("\"{near}\""))],
+            Applicability::MaybeIncorrect,
+        );
+    }
+    ctx.errors.push(err);
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn check_call(
     name: &Ident,
     type_args: &[TypeRef],
     args: &[Expr],
+    // #3959: the capability bindings after the arguments.
+    bindings: &[CapBinding],
     span: Span,
     // #593: the binding's expected type grounds a generic variant constructor
     // whose payload cannot determine every parameter (`let o: Opt[Int] = Nil`).
@@ -903,6 +1052,12 @@ pub(crate) fn check_call(
     ctx: &mut Ctx,
 ) -> Option<TyId> {
     let tys = ctx.tys;
+    if let Some(b) = bindings.first()
+        && !ctx.input.fns.contains_key(&name.name)
+    {
+        ctx.errors
+            .push(super::cap_bindings::binding_on_a_non_function(name, b));
+    }
     if let Some(fn_decl) = ctx.input.fns.get(&name.name) {
         ctx.refs.record(name.span, SymbolKind::Fn, &name.name);
         let fn_decl = Arc::clone(fn_decl);
@@ -910,7 +1065,14 @@ pub(crate) fn check_call(
             .insert(expr_id, Callee::Fn(Arc::clone(&fn_decl), Vec::new()));
         warn_bynk_list_deprecation(name, args, span, ctx);
         refuse_experimental_import(name, ctx);
-        require_callee_given(name, &fn_decl, ctx);
+        check_message_literal(&fn_decl, args, ctx);
+        warn_render_shadows_bundle(name, &fn_decl, ctx);
+        let site = super::cap_bindings::CallSite {
+            args,
+            bindings,
+            span,
+        };
+        require_callee_given(name, &fn_decl, Some(&site), ctx);
         let ret = check_call_against_fn(name, &fn_decl, type_args, args, expected, ctx);
         // Slice 1: the comparator witnesses the generic-call path resolved.
         if let Some(witnesses) = ctx.last_witness.take() {
@@ -978,9 +1140,9 @@ pub(crate) fn check_call(
                 "bynk.agent.construction_arity",
                 span,
                 format!(
-                    "agent `{}` is constructed with one key argument, but {} were given",
+                    "agent `{}` is constructed with one key argument, but {} given",
                     name.name,
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             );
             // #1925: the agent hides a `uses`-imported value of its name,
@@ -1063,7 +1225,9 @@ pub(crate) fn check_call(
     // a silent `None` here admitted any unknown call and emitted it verbatim.
     // Mirror the resolver's ladder. #1708: test bodies were exempt, for the
     // same since-repaired reason as `check_ident`'s twin gate; dropped with it.
-    for a in args {
+    // #3941: `env(NAME, …)` names its variable bare, which is no reference.
+    let env_call = name.name == "env" && owners.is_empty();
+    for a in args.iter().skip(usize::from(env_call)) {
         let _ = type_of(a, None, ctx);
     }
     if owners.len() > 1 {
@@ -1087,6 +1251,12 @@ pub(crate) fn check_call(
                 name.name, name.name, name.name
             ),
         ));
+        return None;
+    }
+    if env_call {
+        // #3941: `env(…)` is a constant's whole initialiser, wherever else it
+        // is written (handler and test bodies never reach the resolver's walk).
+        ctx.errors.push(crate::env_consts::not_initialiser(span));
         return None;
     }
     ctx.errors.push(
@@ -1160,9 +1330,9 @@ fn check_fault_call(
             "bynk.types.call_arity",
             span,
             format!(
-                "`{}` takes 1 argument (a message), but {} were given",
+                "`{}` takes 1 argument (a message), but {} given",
                 name.name,
-                args.len()
+                crate::arity_text::count_given(args.len())
             ),
         ));
         for a in args {
@@ -1231,10 +1401,10 @@ fn check_value_application(
             "bynk.types.call_arity",
             span,
             format!(
-                "`{}` takes {} argument(s), but {} were given",
+                "`{}` takes {} argument(s), but {} given",
                 name.name,
                 params.len(),
-                args.len()
+                crate::arity_text::count_given(args.len())
             ),
         ));
         for a in args {
@@ -1335,10 +1505,10 @@ fn check_generic_call(
                 "bynk.resolve.arity_mismatch",
                 name.span,
                 format!(
-                    "function `{}` expects {} argument(s), but {} were given",
+                    "function `{}` expects {} argument(s), but {} given",
                     name.name,
                     fn_decl.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_label(fn_decl.name.ident().span, "function declared here"),
@@ -1362,10 +1532,10 @@ fn check_generic_call(
                 "bynk.generics.type_arg_mismatch",
                 name.span,
                 format!(
-                    "`{}` takes {} type argument(s), but {} were given",
+                    "`{}` takes {} type argument(s), but {} given",
                     name.name,
                     fn_decl.type_params.len(),
-                    type_args.len()
+                    crate::arity_text::count_given(type_args.len())
                 ),
             ));
             return None;
@@ -1566,12 +1736,11 @@ fn check_generic_call(
     if !witnesses.is_empty() {
         ctx.last_witness = Some(witnesses);
     }
-    let ret = substitute(ret_pattern, &subst, tys);
     // v0.20b: the return is ground *up to the caller's rigid type
     // parameters* — a generic fn calling another generic fn (bynk.list's
     // `map` calling `reverse`) legitimately instantiates the callee at its
     // own rigid vars, which flow through `compatible` by name-equality.
-    Some(ret)
+    super::nested_effect::instantiated(ret_pattern, &subst, args, &var_params, name.span, ctx)
 }
 
 fn check_call_against_fn(
@@ -1612,10 +1781,10 @@ fn check_call_against_fn(
                 "bynk.resolve.arity_mismatch",
                 name.span,
                 format!(
-                    "function `{}` expects {} argument(s), but {} were given",
+                    "function `{}` expects {} argument(s), but {} given",
                     name.name,
                     fn_decl.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_label(fn_decl.name.ident().span, "function declared here"),
@@ -1668,19 +1837,24 @@ fn check_call_against_fn(
 /// argument is checked twice.
 fn infer_op_type_args(
     op: &CapabilityOpInfo,
+    // #4116: the leading type arguments the call writes; the arguments determine the rest.
+    explicit: HashMap<String, TyId>,
     args: &[Expr],
     ctx: &mut Ctx,
 ) -> (Option<HashMap<String, TyId>>, Vec<Option<TyId>>) {
     let tys = ctx.tys;
-    let mut subst: HashMap<String, TyId> = HashMap::new();
+    let mut subst: HashMap<String, TyId> = explicit;
     let mut typed = Vec::with_capacity(args.len());
     let mut ok = true;
     for (pattern, arg) in op.params.iter().zip(args) {
-        // Only an argument whose parameter mentions a type parameter takes part
-        // in inference; the others are checked against their own parameter type,
-        // so contextual typing (`None`, `[]`, a literal for a `Float`) still holds.
-        if !contains_var(*pattern, tys) {
-            typed.push(type_of(arg, Some(*pattern), ctx));
+        // Only an argument whose parameter still mentions an unbound type parameter takes
+        // part in inference; the others are checked against their own parameter type, so
+        // contextual typing (`None`, `[]`, a literal for a `Float`) still holds. A written
+        // type argument binds its parameter first (#4116), so `remember[List[Quote]](k, [], ttl)`
+        // types `[]` against `List[Quote]`.
+        let bound = substitute(*pattern, &subst, tys);
+        if !contains_var(bound, tys) {
+            typed.push(type_of(arg, Some(bound), ctx));
             continue;
         }
         let t = type_of(arg, None, ctx);
@@ -1716,7 +1890,7 @@ pub(crate) fn check_arg(arg: &Expr, expected: TyId, what: &str, ctx: &mut Ctx) {
 
 /// 1A.33 (Decision A): which first-party capability the local name `cap` is, seen from
 /// the unit being checked: declared here (this unit is `bynk`) or flattened in from it.
-fn local_first_party(cap: &str, ctx: &Ctx) -> Option<crate::firstparty::FirstPartyCap> {
+pub(crate) fn local_first_party(cap: &str, ctx: &Ctx) -> Option<crate::firstparty::FirstPartyCap> {
     crate::firstparty::resolve(
         cap,
         &ctx.input.commons.name.joined(),
@@ -1734,7 +1908,7 @@ fn cross_first_party(consumed: &str, cap: &str) -> Option<crate::firstparty::Fir
 /// names (`consumes U { Cap }`) to their providing unit (v0.25). A bare
 /// non-flattened name is the consuming unit's own declaration — qualified
 /// at assembly.
-fn record_capability_ref(span: Span, name: &str, ctx: &mut Ctx) {
+pub(super) fn record_capability_ref(span: Span, name: &str, ctx: &mut Ctx) {
     if let Some(unit) = ctx.input.cross_context.flattened_caps.get(name) {
         ctx.refs
             .record_in_unit(span, SymbolKind::Capability, name, unit);
@@ -1749,11 +1923,14 @@ fn record_capability_ref(span: Span, name: &str, ctx: &mut Ctx) {
 /// refined type is known — see `admit_refined_literal`, used by `type_of` — so
 /// `.of`'s type depends on the declaration, never on the form of its argument.
 fn of_result_ty(decl: &Arc<TypeDecl>, base: BaseType, tys: &Types) -> TyId {
-    if bynk_syntax::ast::of_is_total(
-        base,
-        type_decl_refinement(decl),
-        matches!(decl.body, TypeBody::Opaque { .. }),
-    ) {
+    // #4111: a `Secret` has no predicate to fail, so its `of` returns it directly.
+    if crate::context_checks::is_secret_decl(decl)
+        || bynk_syntax::ast::of_is_total(
+            base,
+            type_decl_refinement(decl),
+            matches!(decl.body, TypeBody::Opaque { .. }),
+        )
+    {
         return named_ty(decl, tys);
     }
     let named = named_ty(decl, tys);
@@ -1797,6 +1974,7 @@ pub(crate) fn check_static_call(
                 wire: None,
                 first_party: local_first_party(&type_name.name, ctx),
                 event: None,
+                type_args: Vec::new(),
             },
         );
         let mut err = CompileError::new(
@@ -1843,7 +2021,7 @@ pub(crate) fn check_static_call(
         return None;
     }
     if let Some(cap) = ctx.caps.capabilities.get(&type_name.name).cloned() {
-        record_capability_ref(type_name.span, &type_name.name, ctx);
+        super::pass_through_calls::record_capability_call(&cap, type_name, method, ctx);
         // S3 (#1963): a flattened capability's operation, by its owning unit.
         if let Some(unit) = ctx
             .input
@@ -1866,6 +2044,7 @@ pub(crate) fn check_static_call(
                 wire: None,
                 first_party: local_first_party(&type_name.name, ctx),
                 event: None,
+                type_args: Vec::new(),
             },
         );
         if !ctx.effectful {
@@ -1895,6 +2074,18 @@ pub(crate) fn check_static_call(
         );
         // #2865: `select[T]` / `firstAs[T]` on a derived `D1` are lowered by
         // the compiler over `all`/`first`, not declared operations.
+        // #4105, #4099: the typed Analytics and Ai operations, lowered over `query`, `write` and
+        // the binding's JSON-mode generation.
+        if let Some(typed) = super::analytics::check_typed(
+            &type_name.name,
+            cap.derived_from.as_ref(),
+            method,
+            (type_args, args),
+            (span, expr_id),
+            ctx,
+        ) {
+            return typed;
+        }
         if d1::is_typed_read(cap.derived_from.as_ref(), &method.name) {
             return d1::check_typed_read(
                 cap.derived_from.as_ref(),
@@ -1968,18 +2159,29 @@ pub(crate) fn check_static_call(
             args,
             ctx,
         );
+        // #4104: `AnalyticsSql.query` names its dataset by an `Analytics` instance and takes literal SQL.
+        let analytics_query = d1::is_analytics_sql_query(&type_name.name, &method.name, ctx)
+            && op.params.len() == args.len();
+        if analytics_query {
+            d1::check_analytics_sql_query("query", args, ctx);
+        }
         if op.params.len() != args.len() {
-            ctx.errors.push(CompileError::new(
+            let mut err = CompileError::new(
                 "bynk.capability.op_arity",
                 span,
                 format!(
-                    "capability operation `{}.{}` expects {} argument(s), but {} were given",
+                    "capability operation `{}.{}` expects {} argument(s), but {} given",
                     type_name.name,
                     method.name,
                     op.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
-            ));
+            );
+            // #4104: the old two-argument `query(sql, params)`, the change most programs meet.
+            if d1::is_analytics_sql_query(&type_name.name, &method.name, ctx) {
+                err = err.with_note(d1::ANALYTICS_QUERY_HELP);
+            }
+            ctx.errors.push(err);
             for a in args {
                 let _ = type_of(a, None, ctx);
             }
@@ -1993,17 +2195,24 @@ pub(crate) fn check_static_call(
         // Slice 3, widened by #4113: an operation with type parameters infers its type
         // arguments from the arguments, when they determine every one.
         let mut arg_tys: Option<Vec<Option<TyId>>> = None;
-        if type_args.is_empty()
+        // #4116: written type arguments bind the leading parameters, and the arguments determine
+        // the rest (`Idempotency.dedup[Quote](key)` names `T`; `K` is the key's type).
+        let partial = type_args.len() < op_clone.type_params.len();
+        if (type_args.is_empty() || partial)
             && (!op_clone.codable_params.is_empty() || !op_clone.type_params.is_empty())
         {
-            let (inferred, typed) = infer_op_type_args(&op_clone, args, ctx);
+            let mut explicit: HashMap<String, TyId> = HashMap::new();
+            for (tp, ta) in op_clone.type_params.iter().zip(type_args) {
+                explicit.insert(tp.clone(), resolve_expr_type_ref(ta, ctx)?);
+            }
+            let (inferred, typed) = infer_op_type_args(&op_clone, explicit, args, ctx);
             arg_tys = Some(typed);
             if let Some(found) = inferred {
                 subst = found;
             }
         }
         if !op_clone.type_params.is_empty() || !type_args.is_empty() {
-            if type_args.is_empty() && subst.len() < op_clone.type_params.len() {
+            if partial && subst.len() < op_clone.type_params.len() {
                 ctx.errors.push(
                     CompileError::new(
                         "bynk.generics.uninferable_type_arg",
@@ -2025,16 +2234,16 @@ pub(crate) fn check_static_call(
                 }
                 return None;
             }
-            if !type_args.is_empty() && type_args.len() != op_clone.type_params.len() {
+            if type_args.len() > op_clone.type_params.len() {
                 ctx.errors.push(CompileError::new(
                     "bynk.generics.type_arg_mismatch",
                     span,
                     format!(
-                        "capability operation `{}.{}` takes {} type argument(s), but {} were given",
+                        "capability operation `{}.{}` takes {} type argument(s), but {} given",
                         type_name.name,
                         method.name,
                         op_clone.type_params.len(),
-                        type_args.len()
+                        crate::arity_text::count_given(type_args.len())
                     ),
                 ));
                 for a in args {
@@ -2043,8 +2252,13 @@ pub(crate) fn check_static_call(
                 return None;
             }
             // #4113: an inferred type argument meets the same owner-only check as a written one.
-            if type_args.is_empty() {
-                for ty in op_clone.type_params.iter().filter_map(|tp| subst.get(tp)) {
+            if partial {
+                for ty in op_clone
+                    .type_params
+                    .iter()
+                    .skip(type_args.len())
+                    .filter_map(|tp| subst.get(tp))
+                {
                     super::events_emit::check_emit_owner(
                         local_first_party(&type_name.name, ctx),
                         &method.name,
@@ -2063,6 +2277,22 @@ pub(crate) fn check_static_call(
                 );
                 subst.insert(tp.clone(), ty);
             }
+        }
+        // #4116: each `Key` type parameter takes a key type, so a `Float` or a `Map` cannot
+        // key an `Idempotency` entry that two distinct keys would then share.
+        if !super::keying::check_declared_key_args(
+            &format!("{}.{}", type_name.name, method.name),
+            span,
+            &op_clone.key_params,
+            &subst,
+            ctx,
+        ) {
+            if arg_tys.is_none() {
+                for a in args {
+                    let _ = type_of(a, None, ctx);
+                }
+            }
+            return None;
         }
         // Slice 3: each `Codable` type parameter takes a codable type, and the
         // call records how it encodes the parameters that mention one.
@@ -2095,6 +2325,8 @@ pub(crate) fn check_static_call(
             let param_ty = substitute(*param_ty, &subst, tys);
             let arg_ty = match &arg_tys {
                 Some(cached) => cached[i],
+                // #4104: the instance was checked above and is no value to type.
+                None if analytics_query && i == 0 => Some(param_ty),
                 None => type_of(arg, Some(param_ty), ctx),
             };
             if let Some(actual) = arg_ty
@@ -2159,41 +2391,19 @@ pub(crate) fn check_static_call(
         return check_method_args(method_decl, args, ctx, type_name, method);
     }
 
+    // #4560: `E.fromWireName(s)` on an enum, after any static the type declares itself.
+    if method.name == super::enum_wire::FROM_WIRE_NAME
+        && let Some(r) =
+            super::enum_wire::check_from_wire_name(decl, type_name, args, span, expr_id, ctx)
+    {
+        return r;
+    }
+
     // 2) Built-in `of` constructor on refined or opaque types.
     if method.name == OF
         && let Some(base) = type_decl_base(decl)
     {
-        ctx.callees
-            .insert(expr_id, Callee::Refine(Arc::clone(decl)));
-        if args.len() != 1 {
-            ctx.errors.push(CompileError::new(
-                "bynk.types.constructor_arity",
-                span,
-                format!(
-                    "constructor `{}.of` expects 1 argument, but {} were given",
-                    type_name.name,
-                    args.len()
-                ),
-            ));
-            return None;
-        }
-        let arg = &args[0];
-        let expected = tys.intern(Ty::Base(base));
-        let arg_ty = type_of(arg, Some(expected), ctx)?;
-        if !compatible(arg_ty, expected, tys) {
-            ctx.errors.push(CompileError::new(
-                "bynk.types.constructor_base_mismatch",
-                arg.span,
-                format!(
-                    "constructor `{}.of` expects a `{}` argument, but got `{}`",
-                    type_name.name,
-                    base.name(),
-                    arg_ty.display(tys)
-                ),
-            ));
-            return None;
-        }
-        return Some(of_result_ty(decl, base, tys));
+        return check_of_constructor(decl, base, type_name, args, span, expr_id, ctx);
     }
 
     // 2b) Built-in `unsafe` constructor on opaque types — only available
@@ -2224,9 +2434,9 @@ pub(crate) fn check_static_call(
                 "bynk.types.constructor_arity",
                 span,
                 format!(
-                    "`{}.unsafe` expects 1 argument, but {} were given",
+                    "`{}.unsafe` expects 1 argument, but {} given",
                     type_name.name,
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             ));
             return None;
@@ -2278,6 +2488,51 @@ pub(crate) fn check_static_call(
     None
 }
 
+/// `T.of(value)` on a refined or opaque type (the checker half of [`Callee::Refine`]): one argument
+/// of the base type, answering the type or a `Result` of it.
+fn check_of_constructor(
+    decl: &Arc<TypeDecl>,
+    base: BaseType,
+    type_name: &Ident,
+    args: &[Expr],
+    span: Span,
+    expr_id: ExprId,
+    ctx: &mut Ctx,
+) -> Option<TyId> {
+    let tys = ctx.tys;
+    ctx.callees
+        .insert(expr_id, Callee::Refine(Arc::clone(decl)));
+    if args.len() != 1 {
+        ctx.errors.push(CompileError::new(
+            "bynk.types.constructor_arity",
+            span,
+            format!(
+                "constructor `{}.of` expects 1 argument, but {} given",
+                type_name.name,
+                crate::arity_text::count_given(args.len())
+            ),
+        ));
+        return None;
+    }
+    let arg = &args[0];
+    let expected = tys.intern(Ty::Base(base));
+    let arg_ty = type_of(arg, Some(expected), ctx)?;
+    if !compatible(arg_ty, expected, tys) {
+        ctx.errors.push(CompileError::new(
+            "bynk.types.constructor_base_mismatch",
+            arg.span,
+            format!(
+                "constructor `{}.of` expects a `{}` argument, but got `{}`",
+                type_name.name,
+                base.name(),
+                arg_ty.display(tys)
+            ),
+        ));
+        return None;
+    }
+    Some(of_result_ty(decl, base, tys))
+}
+
 fn check_method_args(
     method_decl: &FnDecl,
     args: &[Expr],
@@ -2292,11 +2547,11 @@ fn check_method_args(
                 "bynk.types.method_arity",
                 method.span,
                 format!(
-                    "static method `{}.{}` expects {} argument(s), but {} were given",
+                    "static method `{}.{}` expects {} argument(s), but {} given",
                     type_name.name,
                     method.name,
                     method_decl.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_label(method_decl.name.ident().span, "method declared here"),
@@ -2708,8 +2963,15 @@ pub(crate) fn check_store_log_op(
         }
         // The general query vocabulary over the entry values.
         name if is_query_op(name) => {
-            let r =
-                check_query_kernel_method(method, QueryOp::from_name(name), args, elem, span, ctx);
+            let r = check_query_kernel_method(
+                method,
+                QueryOp::from_name(name),
+                args,
+                elem,
+                None,
+                span,
+                ctx,
+            );
             par::reject_store_write_in_closure(method, args, ctx);
             r
         }
@@ -2938,7 +3200,7 @@ fn reject_method_type_args(method: &Ident, args: &[Expr], span: Span, ctx: &mut 
 /// have, which the kernel checker has then rejected (`method_not_found`), so no
 /// callee is recorded; an *accepted* call with no op is a gap between the
 /// checker's dispatch and [`crate::kernel_op`], a compiler bug.
-fn record_kernel(
+pub(super) fn record_kernel(
     ctx: &mut Ctx,
     expr_id: ExprId,
     recv: TyId,
@@ -3011,8 +3273,95 @@ fn receiver_names_capability(receiver: &Expr, ctx: &Ctx) -> bool {
         })
 }
 
+/// #4111: a method call on a `Secret` or an `Authorization`, or `None` when the receiver is
+/// neither.
+fn check_secret_call(
+    recv_ty: TyId,
+    method: &Ident,
+    args: &[Expr],
+    span: Span,
+    expr_id: ExprId,
+    ctx: &mut Ctx,
+) -> Option<Option<TyId>> {
+    let Ty::Named { name, .. } = &*ctx.tys.get(recv_ty) else {
+        return None;
+    };
+    let kind = ctx
+        .input
+        .types
+        .get(name)
+        .and_then(|decl| crate::context_checks::secret_kind(decl))?;
+    let kop = SecretOp::from_name(&method.name);
+    let r = check_secret_method(kind, method, kop, args, span, ctx);
+    Some(record_kernel(
+        ctx,
+        expr_id,
+        recv_ty,
+        kop.map(KernelOp::Secret),
+        method,
+        r,
+    ))
+}
+
+/// Every method call, kernel or user: refuses a result that nests an `Effect` (#4324), whichever
+/// kernel method (`Query.fold`, `List.foldEff`, …) built it from a caller-chosen type.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn check_method_call(
+    receiver: &Expr,
+    method: &Ident,
+    type_args: &[TypeRef],
+    args: &[Expr],
+    span: Span,
+    expected: Option<TyId>,
+    expr_id: ExprId,
+    ctx: &mut Ctx,
+) -> Option<TyId> {
+    // #3927: `shell.fill(fields)` on a template.
+    if let Some(r) =
+        super::template_calls::check_fill_call(receiver, method, args, span, expr_id, ctx)
+            .or_else(|| super::template_calls::refuse_html_of(receiver, method, args, ctx))
+            .or_else(|| {
+                super::fragments::check_html_unsafe(receiver, method, args, span, expr_id, ctx)
+            })
+            .or_else(|| unknown_builtin_static(receiver, method, args, ctx).then_some(None))
+    {
+        return r;
+    }
+    let r = check_method_call_inner(
+        receiver, method, type_args, args, span, expected, expr_id, ctx,
+    );
+    super::nested_effect::method_result(r, span, ctx)
+}
+
+/// #4712: a call `T.m(…)` on a built-in type `T` whose statics lack `m`. The resolver reports it in
+/// a `fn` body, but does not walk a handler's, so the checker reports it there: without a
+/// diagnostic the call types as an error and the code generator faults on it. Whether it was one
+/// (and so reported), its arguments checked.
+fn unknown_builtin_static(receiver: &Expr, method: &Ident, args: &[Expr], ctx: &mut Ctx) -> bool {
+    let ExprKind::Ident(id) = &receiver.kind else {
+        return false;
+    };
+    if ctx.lookup(id.name.as_str()).is_some() || ctx.input.types.contains_key(&id.name) {
+        return false;
+    }
+    let Some(allowed) = crate::resolver::builtin_static_methods(&id.name) else {
+        return false;
+    };
+    if allowed.contains(&method.name.as_str()) {
+        return false;
+    }
+    ctx.errors
+        .push(crate::resolver::unknown_builtin_static_error(
+            &id.name, method, allowed,
+        ));
+    for a in args {
+        let _ = type_of(a, None, ctx);
+    }
+    true
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_method_call_inner(
     receiver: &Expr,
     method: &Ident,
     type_args: &[TypeRef],
@@ -3060,7 +3409,9 @@ pub(crate) fn check_method_call(
     ) {
         return r;
     }
-    if let Some(r) = super::kernels::check_cookie_call(receiver, method, args, span, expr_id, ctx) {
+    if let Some(r) = super::kernels::check_cookie_call(receiver, method, args, span, expr_id, ctx)
+        .or_else(|| super::erase::check_erase_call(receiver, method, args, span, expr_id, ctx))
+    {
         return r;
     }
     // v0.25 / v0.178: a test body invokes the target's service as
@@ -3102,12 +3453,7 @@ pub(crate) fn check_method_call(
         if let Some(chain) = flatten_ident_chain(receiver)
             && let Some((consumed, cap)) = ctx.input.cross_context.resolve_cross_capability(&chain)
         {
-            // v0.25: the capability name-segment (`Cap` in `B.Cap` /
-            // `Alias.Cap`) is the outermost field of the receiver chain.
-            if let ExprKind::FieldAccess { field, .. } = &receiver.kind {
-                ctx.refs
-                    .record_in_unit(field.span, SymbolKind::Capability, &cap, &consumed);
-            }
+            record_cross_capability_sites(receiver, &cap, &consumed, ctx);
             return check_cross_context_capability_call(
                 receiver, &consumed, &cap, method, type_args, args, span, expr_id, ctx,
             );
@@ -3179,7 +3525,7 @@ pub(crate) fn check_method_call(
         && ctx.lookup(id.name.as_str()).is_none()
         && ctx.input.types.contains_key(&id.name)
     {
-        return check_static_call(id, method, type_args, args, span, expected, expr_id, ctx);
+        return static_or_seam(id, method, type_args, args, span, expected, expr_id, ctx);
     }
     // v0.20b: qualified statics on the built-in collection types —
     // `List.empty()` / `Map.empty()`. Like an empty `[]`, they need an
@@ -3350,7 +3696,7 @@ pub(crate) fn check_method_call(
         if let Some(op) = StaticOp::resolve(IntrinsicNs::Stream, &method.name) {
             ctx.callees.insert(expr_id, Callee::intrinsic(op));
         }
-        return check_stream_static(method, args, span, ctx);
+        return check_stream_static(method, args, span, expected, ctx);
     }
     // v0.20b: `insert`/`prepend` return their receiver's collection type —
     // propagate an expected collection type down the chain so
@@ -3378,18 +3724,11 @@ pub(crate) fn check_method_call(
         reject_method_type_args(method, args, span, ctx);
         return None;
     }
-    // #3955: the universal `compare` on every `Ord` receiver.
-    if method.name == "compare"
-        && let Some(r) = super::ordering::check_compare_method(recv_ty, method, args, span, ctx)
+    // #3955, #4560: the methods every `Ord` receiver (`compare`) and every enum (`wireName`) has.
+    if let Some((op, r)) =
+        super::enum_wire::check_universal_method(recv_ty, method, args, span, ctx)
     {
-        return record_kernel(
-            ctx,
-            expr_id,
-            recv_ty,
-            Some(KernelOp::Ord(crate::kernel_op::OrdOp::Compare)),
-            method,
-            r,
-        );
+        return record_kernel(ctx, expr_id, recv_ty, Some(op), method, r);
     }
     // v0.20b: built-in kernel methods on the collection types. These are
     // compiler-known special forms typed directly here — generic in their
@@ -3405,7 +3744,7 @@ pub(crate) fn check_method_call(
         // v0.91 (ADR 0115): a chained builder/terminal on a lazy `Query[T]`.
         Ty::Query(elem) => {
             let kop = QueryOp::from_name(&method.name);
-            let r = check_query_kernel_method(method, kop, args, *elem, span, ctx);
+            let r = check_query_kernel_method(method, kop, args, *elem, Some(receiver), span, ctx);
             par::reject_store_write_in_closure(method, args, ctx);
             return record_kernel(ctx, expr_id, recv_ty, kop.map(KernelOp::Query), method, r);
         }
@@ -3503,9 +3842,9 @@ pub(crate) fn check_method_call(
             );
         }
         // #3277: an `HttpResult[T]` — `withCookie`, `clearCookie`, `cookies`.
-        Ty::HttpResult(_) => {
+        Ty::HttpResult(_, _) => {
             let kop = HttpResultOp::from_name(&method.name);
-            let r = check_http_result_method(method, kop, recv_ty, args, span, ctx);
+            let r = check_http_result_method(method, kop, receiver, recv_ty, args, span, ctx);
             return record_kernel(
                 ctx,
                 expr_id,
@@ -3606,6 +3945,14 @@ pub(crate) fn check_method_call(
         }
         _ => {}
     }
+    // #4111: a `Secret` has only the built-ins `reveal` and `matches`.
+    if let Some(r) = check_secret_call(recv_ty, method, args, span, expr_id, ctx) {
+        return r;
+    }
+    // #3752: an `InboundRequest`'s and a `Forwarded`'s reads.
+    if let Some(r) = check_pass_through_call(recv_ty, method, args, span, expr_id, ctx) {
+        return r;
+    }
     // Find a named type for the receiver, then look up its instance methods.
     let type_name = match &*tys.get(recv_ty) {
         Ty::Named { name, .. } => name.clone(),
@@ -3669,11 +4016,11 @@ pub(crate) fn check_method_call(
                 "bynk.agent.handler_arity",
                 method.span,
                 format!(
-                    "agent handler `{}.{}` expects {} argument(s), but {} were given",
+                    "agent handler `{}.{}` expects {} argument(s), but {} given",
                     type_name,
                     method.name,
                     handler.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             ));
             for a in args {
@@ -3770,14 +4117,8 @@ pub(crate) fn check_method_call(
                 return record_kernel(ctx, expr_id, recv_ty, op, method, r);
             }
         }
-        ctx.errors.push(CompileError::new(
-            "bynk.types.method_not_found",
-            method.span,
-            format!(
-                "type `{}` has no instance method named `{}`",
-                type_name, method.name
-            ),
-        ));
+        ctx.errors
+            .push(expressions::method_not_found_error(&type_name, method, ctx));
         return None;
     };
     // v0.36 (ADR 0069): the method is a first-class index symbol, keyed by the
@@ -3832,11 +4173,11 @@ pub(crate) fn check_method_call(
                 "bynk.types.method_arity",
                 method.span,
                 format!(
-                    "method `{}.{}` expects {} argument(s), but {} were given",
+                    "method `{}.{}` expects {} argument(s), but {} given",
                     type_name,
                     method.name,
                     method_decl.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_label(method_decl.name.ident().span, "method declared here"),
@@ -3920,11 +4261,11 @@ fn check_generic_method_call(
                 "bynk.types.method_arity",
                 method.span,
                 format!(
-                    "{what} `{}.{}` expects {} argument(s), but {} were given",
+                    "{what} `{}.{}` expects {} argument(s), but {} given",
                     type_name,
                     method.name,
                     method_decl.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_label(method_decl.name.ident().span, "method declared here"),
@@ -3969,11 +4310,11 @@ fn check_generic_method_call(
                 "bynk.generics.type_arg_mismatch",
                 method.span,
                 format!(
-                    "`{}.{}` takes {} type argument(s), but {} were given",
+                    "`{}.{}` takes {} type argument(s), but {} given",
                     type_name,
                     method.name,
                     all_params.len(),
-                    type_args.len()
+                    crate::arity_text::count_given(type_args.len())
                 ),
             ));
             for a in args {
@@ -4215,7 +4556,7 @@ fn check_generic_method_call(
                 .record(method.span, format!("[{}]", parts.join(", ")));
         }
     }
-    Some(substitute(ret_pattern, &subst, tys))
+    super::nested_effect::instantiated(ret_pattern, &subst, args, &var_params, method.span, ctx)
 }
 
 /// v0.178 (#662) / v0.182 (#664): resolve a test-body service invocation against
@@ -4286,6 +4627,12 @@ fn check_test_service_address(
         return check_ws_address(sig, id, method, args, expr_id, ctx);
     }
 
+    // #3752 (D20): `svc.<METHOD>("/pattern", …)` on a pass-through route.
+    if let Some(outcome) =
+        super::pass_through_address::check_any_address(sig, id, method, args, expr_id, ctx)
+    {
+        return outcome;
+    }
     // `svc.<VERB>("/path", …)` — an http route. The first argument is the route
     // *pattern* (a compile-time-resolved name), the rest are positional path
     // params then the body, matched against the handler's declared params.
@@ -4365,7 +4712,7 @@ fn check_test_service_address(
             );
             // `Raw(body, contentType)` or `NotFound`: no handler's `T` is involved.
             let unit = ctx.tys.intern(Ty::Unit);
-            return Some(effect_of(ctx.tys.intern(Ty::HttpResult(unit)), ctx));
+            return Some(effect_of(ctx.tys.intern(Ty::HttpResult(unit, None)), ctx));
         }
         let Some(EK::StrLit(path)) = args.first().map(|a| &a.kind) else {
             ctx.errors.push(
@@ -4421,11 +4768,11 @@ fn check_test_service_address(
                             "bynk.test.service_call_arity",
                             method.span,
                             format!(
-                                "`{}.{}(\"{}\")` is a wrong-method `405` test and takes only the route path, but {} argument(s) were given",
+                                "`{}.{}(\"{}\")` is a wrong-method `405` test and takes only the route path, but {} given",
                                 id.name,
                                 method.name,
                                 path,
-                                args.len() - 1
+                                crate::arity_text::args_given(args.len() - 1)
                             ),
                         )
                         .with_note("a wrong-method call reaches no handler, so it passes no body or params"),
@@ -4457,6 +4804,9 @@ fn check_test_service_address(
         // Type the route-pattern string as an ordinary string; check the rest.
         let _ = type_of(&args[0], None, ctx);
         let mut positional = &args[1..];
+        // #3752: a literal rest is one the router could bind, so it means the
+        // same at every tier.
+        crate::http_rest::check_rest_arguments(path, &params, positional, ctx.errors);
         // #2910: a route that declares no `headers:` parameter may still be
         // sent request headers: a trailing `RequestHeaders` argument. A route
         // that declares one fills it with the argument already, so a further
@@ -4504,11 +4854,11 @@ fn check_test_service_address(
                     "bynk.test.service_call_arity",
                     method.span,
                     format!(
-                        "`{}.{}` expects {} argument(s), but {} were given",
+                        "`{}.{}` expects {} argument(s), but {} given",
                         id.name,
                         method.name,
                         params.len(),
-                        positional.len()
+                        crate::arity_text::count_given(positional.len())
                     ),
                 );
                 err = if is_headers {
@@ -4685,7 +5035,10 @@ fn check_ws_address(
             address: HandlerAddress::Ws(match which {
                 "open" => WsAddress::Open,
                 "message" => WsAddress::Message { frame: None },
-                _ => WsAddress::Close { params: None },
+                _ => WsAddress::Close {
+                    params: None,
+                    info: false,
+                },
             }),
             extra_headers: false,
         },
@@ -4752,8 +5105,8 @@ fn check_ws_address(
                         "bynk.test.service_call_arity",
                         method.span,
                         format!(
-                            "`{service}.message` takes the connection and one inbound frame, but {} argument(s) were given",
-                            args.len()
+                            "`{service}.message` takes the connection and one inbound frame, but {} given",
+                            crate::arity_text::args_given(args.len())
                         ),
                     )
                     .with_note("the route values were given at `open`; the connection remembers them"),
@@ -4770,37 +5123,76 @@ fn check_ws_address(
                 );
             }
         }
-        _ => {
-            ctx.callees.insert(
-                expr_id,
-                Callee::TestService {
-                    service: service.clone(),
-                    address: HandlerAddress::ws_close(handler.params.len()),
-                    extra_headers: false,
-                },
-            );
-            if !rest.is_empty() {
-                ctx.errors.push(CompileError::new(
-                    "bynk.test.service_call_arity",
-                    method.span,
-                    format!(
-                        "`{service}.close` takes only the connection, but {} argument(s) were given",
-                        args.len()
-                    ),
-                ));
-                for a in rest {
-                    let _ = type_of(a, None, ctx);
-                }
-            }
-        }
+        _ => check_ws_close_call(&handler, &service, method, args, expr_id, ctx),
     }
     handler_outcome(&handler, ctx)
+}
+
+/// #3902: `svc.close(tc)` and `svc.close(tc, info)`. The connection's route values were given at `open`;
+/// `info` is the `CloseInfo` the handler's trailing `close: CloseInfo` parameter receives. A bare
+/// `svc.close(tc)` runs it with a normal, clean closure: `CloseInfo { code: 1000, reason: "", clean: true }`.
+fn check_ws_close_call(
+    handler: &TestHandler,
+    service: &str,
+    method: &Ident,
+    args: &[Expr],
+    expr_id: ExprId,
+    ctx: &mut Ctx,
+) {
+    let info_param = handler
+        .params
+        .last()
+        .filter(|p| crate::context_checks::is_close_info_param(p, &ctx.input.types));
+    ctx.callees.insert(
+        expr_id,
+        Callee::TestService {
+            service: service.to_string(),
+            address: HandlerAddress::ws_close(handler.params.len(), info_param.is_some()),
+            extra_headers: false,
+        },
+    );
+    let rest = &args[1..];
+    if rest.len() > 1 {
+        ctx.errors.push(CompileError::new(
+            "bynk.test.service_call_arity",
+            method.span,
+            format!(
+                "`{service}.close` takes the connection and optionally the `CloseInfo`, but {} given",
+                crate::arity_text::args_given(args.len())
+            ),
+        ));
+    }
+    let Some(info) = rest.first() else {
+        return;
+    };
+    match info_param.and_then(|p| resolve_type_ref(&p.type_ref, &ctx.input.types, ctx.tys)) {
+        Some(ty) => check_arg(
+            info,
+            ty,
+            &format!("the `CloseInfo` of `{service}.close`"),
+            ctx,
+        ),
+        None => {
+            ctx.errors.push(
+                CompileError::new(
+                    "bynk.test.service_call_arity",
+                    info.span,
+                    format!("`{service}`'s `on close` takes no `CloseInfo`, so `{service}.close` takes only the connection"),
+                )
+                .with_note("declare `close: CloseInfo` as the handler's last parameter to read the code and reason"),
+            );
+            let _ = type_of(info, None, ctx);
+        }
+    }
+    for extra in rest.iter().skip(1) {
+        let _ = type_of(extra, None, ctx);
+    }
 }
 
 /// #1934: what a case's call to `handler` yields — its declared return type,
 /// an `Effect[_]` (`bynk.service.return_not_effect`). `None` if the type does
 /// not resolve in the case, which a checked target's handler always does.
-fn handler_outcome(handler: &TestHandler, ctx: &mut Ctx) -> Option<TyId> {
+pub(super) fn handler_outcome(handler: &TestHandler, ctx: &mut Ctx) -> Option<TyId> {
     resolve_type_ref(&handler.return_type, &ctx.input.types, ctx.tys)
 }
 
@@ -4818,7 +5210,7 @@ fn wire_outcome(outcome: TyId, ctx: &Ctx) -> TyId {
         _ => outcome,
     };
     let t = match &*tys.get(inner) {
-        Ty::HttpResult(t) => *t,
+        Ty::HttpResult(t, _) => *t,
         _ => return outcome,
     };
     tys.intern(Ty::Effect(tys.intern(Ty::HttpOutcome(t))))
@@ -4830,15 +5222,52 @@ fn wire_outcome(outcome: TyId, ctx: &Ctx) -> TyId {
 /// becomes `Effect[HttpOutcome[T]]`; anything else is unchanged.
 /// #2155: on an actor sum with an open member (`Visitor`), say why the seam
 /// never answers `401`.
+pub(super) const OPEN_SUM_NOTE: &str = "this actor sum admits an open member (`Visitor`): a request with a missing or bad credential resolves as it, so the seam never answers `401`";
+
+/// #3939: `by Malformed` and `by Unknown` are an `ApiKey` seam's own refusals, refused on any
+/// other route; and an `ApiKey` key expires only under the actor's `ttl`, so `by Expired` is
+/// refused on an `ApiKey` route whose actor has no `ttl`. `by Revoked` is admitted on one (slice 2):
+/// the driver mints a key, revokes it and presents it; `by Expired` on one with a `ttl` (slice 3).
+/// Whether `bad` is one of these (each reported here).
+fn check_api_key_principal(
+    bad: BadCredential,
+    by: Option<&bynk_syntax::ast::ByClause>,
+    name: &str,
+    span: Span,
+    handler: &TestHandler,
+    ctx: &mut Ctx,
+) -> bool {
+    let api_key = by.is_some_and(|by| crate::api_key::by_clause_is_api_key(by, &ctx.test_actors));
+    match bad {
+        BadCredential::Malformed | BadCredential::Unknown => {
+            if !api_key {
+                let err = crate::api_key::key_principal_needs_api_key_route(name, span);
+                ctx.errors.push(with_open_sum_note(err, handler, ctx));
+            }
+            true
+        }
+        BadCredential::Expired if api_key => {
+            // #3939 (slice 3): an actor with a `ttl` has expiring keys; one without has none.
+            let expiring = by.is_some_and(|by| {
+                crate::api_key::by_clause_is_expiring_api_key(by, &ctx.test_actors)
+            });
+            if !expiring {
+                ctx.errors.push(crate::api_key::expired_needs_ttl(span));
+            }
+            true
+        }
+        BadCredential::Revoked => api_key,
+        _ => false,
+    }
+}
+
 fn with_open_sum_note(err: CompileError, handler: &TestHandler, ctx: &Ctx) -> CompileError {
     let open = handler
         .by_clause
         .as_ref()
         .is_some_and(|by| by.is_sum() && crate::actors::sum_has_open_member(by, &ctx.test_actors));
     if open {
-        err.with_note(
-            "this actor sum admits an open member (`Visitor`): a request with a missing or bad credential resolves as it, so the seam never answers `401`",
-        )
+        err.with_note(OPEN_SUM_NOTE)
     } else {
         err
     }
@@ -4849,6 +5278,7 @@ fn http_address(method: &Ident, path: Option<&str>) -> HandlerAddress {
     HandlerAddress::Http {
         verb: bynk_syntax::ast::HttpMethod::from_ident(&method.name).expect("the branch's guard"),
         path: path.map(str::to_string),
+        request: None,
     }
 }
 
@@ -4862,6 +5292,17 @@ pub(crate) fn record_principal(
     let kind = CallSitePrincipal::of(&p.actor.name);
     ctx.callees.insert(p.id, Callee::Principal(kind.clone()));
     kind
+}
+
+/// #3821: whether the route's lone `Bearer` actor declares the claim a `by WrongIssuer` or `by
+/// WrongAudience` token gets wrong, so its seam checks it.
+fn declares(by: Option<&ByClause>, bad: BadCredential, ctx: &Ctx) -> bool {
+    by.and_then(|by| crate::actors::bearer_claims_of_route(by, &ctx.test_actors))
+        .is_some_and(|c| match bad {
+            BadCredential::WrongIssuer => c.issuer.is_some(),
+            BadCredential::WrongAudience => c.audience.is_some(),
+            _ => false,
+        })
 }
 
 /// #3052, #3225: what an `Oidc`-only failure principal is, for the diagnostic
@@ -4882,12 +5323,12 @@ fn oidc_only_principal(bad: BadCredential) -> Option<OidcOnlyPrincipal> {
         BadCredential::WrongIssuer => (
             "bynk.test.wrong_issuer_needs_oidc_route",
             "a token for another issuer",
-            "; a `Bearer` token has no issuer to check",
+            "; a `Bearer` route takes it when its actor declares an `issuer`",
         ),
         BadCredential::WrongAudience => (
             "bynk.test.wrong_audience_needs_oidc_route",
             "a token for another audience",
-            "; a `Bearer` token has no audience to check",
+            "; a `Bearer` route takes it when its actor declares an `audience`",
         ),
         BadCredential::WrongAlgorithm => (
             "bynk.test.wrong_algorithm_needs_oidc_route",
@@ -4899,7 +5340,12 @@ fn oidc_only_principal(bad: BadCredential) -> Option<OidcOnlyPrincipal> {
             "tokens with an empty and with a missing `sub`",
             "; only an `Oidc` seam is driven with these tokens",
         ),
-        BadCredential::Forged | BadCredential::Stale | BadCredential::Expired => return None,
+        BadCredential::Forged
+        | BadCredential::Stale
+        | BadCredential::Expired
+        | BadCredential::Revoked
+        | BadCredential::Malformed
+        | BadCredential::Unknown => return None,
     };
     Some(OidcOnlyPrincipal {
         code,
@@ -4908,29 +5354,36 @@ fn oidc_only_principal(bad: BadCredential) -> Option<OidcOnlyPrincipal> {
     })
 }
 
-/// #2380 (L5): a call-site principal's claims (`by W("id", claims)`) are a `TokenClaims`, and
-/// only an `Oidc` actor's handler reads them.
+/// #2380 (L5), #3937: a call-site principal's claims (`by W("id", claims)`) are a `TokenClaims`, and
+/// only an `Oidc` or `Bearer` actor's handler reads them (a refinement reads its base's).
 fn check_principal_claims(p: &bynk_syntax::ast::CallSiteActor, ctx: &mut Ctx) {
     let tys = ctx.tys;
     if let Some(claims) = &p.claims {
         let want = tys.intern(Ty::TokenClaims);
         check_arg(claims, want, "the principal's claims", ctx);
-        let oidc = ctx.test_actors.get(&p.actor.name).is_some_and(|decl| {
-            decl.auth
-                .as_ref()
-                .is_some_and(|a| a.name.as_str() == "Oidc")
-        });
-        if !oidc {
+        let reads_claims = |name: &str| {
+            ctx.test_actors.get(name).is_some_and(|decl| {
+                decl.auth
+                    .as_ref()
+                    .is_some_and(|a| matches!(a.name.as_str(), "Oidc" | "Bearer"))
+            })
+        };
+        let base = ctx
+            .test_actors
+            .get(&p.actor.name)
+            .and_then(|d| d.refinement.as_ref())
+            .map(|r| r.base.name.clone());
+        if !reads_claims(&p.actor.name) && !base.as_deref().is_some_and(reads_claims) {
             ctx.errors.push(
                 CompileError::new(
                     "bynk.test.principal_claims_not_oidc",
                     claims.span,
                     format!(
-                        "`{}` isn't an `Oidc` actor, so its handlers read no token claims",
+                        "`{}` isn't an `Oidc` or `Bearer` actor, so its handlers read no token claims",
                         p.actor.name
                     ),
                 )
-                .with_note("claims are passed as `by Workload(\"id\", TokenClaims.of([\"name: value\"]))` for an `Oidc` actor"),
+                .with_note("claims are passed as `by Workload(\"id\", TokenClaims.of([\"name: value\"]))` for an `Oidc` or `Bearer` actor"),
             );
         }
     }
@@ -5195,6 +5648,13 @@ fn resolve_test_address<'a>(
     None
 }
 
+/// A principal whose address resolves to no test handler is still checked on its own.
+fn report_unresolved_principal(principal: Option<&bynk_syntax::ast::CallSiteActor>, ctx: &mut Ctx) {
+    if let Some(p) = principal {
+        report_principal_actor(p, ctx);
+    }
+}
+
 /// v0.182 (#664): validate the call-site principal of a test `effect_let`
 /// against the ADDRESSED HANDLER. This is where per-case identity isolation is
 /// enforced: an identity-carrying handler driven with a unit principal (`by
@@ -5219,21 +5679,15 @@ pub(crate) fn check_effect_let_principal(
         ..
     } = &value.kind
     else {
-        if let Some(p) = principal {
-            report_principal_actor(p, ctx);
-        }
+        report_unresolved_principal(principal, ctx);
         return;
     };
     let ExprKind::Ident(id) = &receiver.kind else {
-        if let Some(p) = principal {
-            report_principal_actor(p, ctx);
-        }
+        report_unresolved_principal(principal, ctx);
         return;
     };
     let Some(sig) = ctx.test_services.get(&id.name).cloned() else {
-        if let Some(p) = principal {
-            report_principal_actor(p, ctx);
-        }
+        report_unresolved_principal(principal, ctx);
         return;
     };
     // #3051: a connection's principal is established once, at `open`
@@ -5287,7 +5741,9 @@ pub(crate) fn check_effect_let_principal(
             // now-allowed wrong-method call would otherwise drop the `by`.)
             let wrong_method = bynk_syntax::ast::HttpMethod::from_ident(&method.name).is_some()
                 && matches!(args.first().map(|a| &a.kind), Some(bynk_syntax::ast::ExprKind::StrLit(path))
-                    if sig.handlers.iter().any(|h| matches!(&h.kind, bynk_syntax::ast::HandlerKind::Http { path: p, .. } if p == path)));
+                    if sig.handlers.iter().any(|h| matches!(&h.kind, bynk_syntax::ast::HandlerKind::Http { method: m, path: p }
+                        // #3752: a pass-through route's own refusal says why.
+                        if p == path && *m != bynk_syntax::ast::HttpMethod::Any)));
             if wrong_method {
                 ctx.errors.push(
                     CompileError::new(
@@ -5366,13 +5822,18 @@ pub(crate) fn check_effect_let_principal(
     {
         let name = p.actor.name.as_str();
         let by = handler.by_clause.as_ref();
+        if by.is_some_and(|by| by.is_sum() && super::sum_bad_principal::check(p, bad, by, ctx)) {
+            return;
+        }
         let sig_seam =
             by.and_then(|by| crate::actors::signature_seam_of_route(by, &ctx.test_actors));
         let bearer =
             by.is_some_and(|by| crate::actors::route_refuses_bad_token(by, &ctx.test_actors));
         // #3052: an `Oidc` route's seam refuses a bad token too.
         let oidc = by.is_some_and(|by| crate::actors::by_clause_is_oidc(by, &ctx.test_actors));
+        let key = check_api_key_principal(bad, by, name, p.span, &handler, ctx);
         match (bad, sig_seam) {
+            _ if key => {}
             (BadCredential::Expired, _) if !bearer && !oidc => {
                 let err = CompileError::new(
                     "bynk.test.expired_needs_bearer_route",
@@ -5385,7 +5846,17 @@ pub(crate) fn check_effect_let_principal(
                 ctx.errors.push(with_open_sum_note(err, &handler, ctx));
             }
             (BadCredential::Expired, _) => {}
-            (n, _) if !oidc && oidc_only_principal(n).is_some() => {
+            (BadCredential::Revoked, _)
+                if !by.is_some_and(|by| {
+                    crate::actors::by_clause_has_sessions(by, &ctx.test_actors)
+                }) =>
+            {
+                let err = super::session_calls::revoked_needs_sessions(p.span);
+                ctx.errors.push(with_open_sum_note(err, &handler, ctx));
+            }
+            (BadCredential::Revoked, _) => {}
+            // #3821: a `Bearer` route that declares the claim is driven by `WrongIssuer`/`WrongAudience` too.
+            (n, _) if !oidc && oidc_only_principal(n).is_some() && !declares(by, n, ctx) => {
                 let kind = oidc_only_principal(n).expect("matched above");
                 ctx.errors.push(
                     CompileError::new(
@@ -5736,7 +6207,16 @@ fn report_principal_actor(p: &bynk_syntax::ast::CallSiteActor, ctx: &mut Ctx) {
             let CallSitePrincipal::BadCredential(bad) = kind else {
                 unreachable!("matched above")
             };
-            let err = if bad == BadCredential::Expired {
+            let err = if matches!(bad, BadCredential::Malformed | BadCredential::Unknown) {
+                crate::api_key::key_principal_needs_api_key_route(name, p.span)
+            } else if bad == BadCredential::Revoked {
+                CompileError::new(
+                    "bynk.test.revoked_needs_sessions_route",
+                    p.span,
+                    "`by Revoked` sends a revoked session's cookie or a revoked API key, but this address reaches no http route guarded by a `SignedCookie` actor with `sessions = true` or by an `ApiKey` actor",
+                )
+                .with_note("use `by Revoked` on an http route guarded by a `SignedCookie` actor declared with `sessions = true`, or by an `ApiKey` actor")
+            } else if bad == BadCredential::Expired {
                 CompileError::new(
                     "bynk.test.expired_needs_bearer_route",
                     p.span,
@@ -5907,7 +6387,7 @@ fn reject_wire_args(svc: &str, addr: &str, args: &[Expr], ctx: &mut Ctx) {
 /// Shared arity + argument-type check for a resolved test-body service address.
 /// `positional` are the arguments that map to the handler's declared params (for
 /// http/cron the leading pattern string has already been split off).
-fn check_address_args(
+pub(super) fn check_address_args(
     svc: &str,
     addr: &str,
     params: &[bynk_syntax::ast::Param],
@@ -5925,9 +6405,9 @@ fn check_address_args(
                 "bynk.test.service_call_arity",
                 err_span,
                 format!(
-                    "`{svc}.{addr}` expects {} argument(s), but {} were given",
+                    "`{svc}.{addr}` expects {} argument(s), but {} given",
                     params.len(),
-                    positional.len()
+                    crate::arity_text::count_given(positional.len())
                 ),
             )
             // Finding #46: `handler_span` is the target unit's handler — a
@@ -5998,8 +6478,8 @@ fn check_event_address(
                 "bynk.test.service_call_arity",
                 err_span,
                 format!(
-                    "`{svc}.event` takes the event and, optionally, an `EventEnvelope`, but {} argument(s) were given",
-                    args.len()
+                    "`{svc}.event` takes the event and, optionally, an `EventEnvelope`, but {} given",
+                    crate::arity_text::args_given(args.len())
                 ),
             )
             .with_note("deliver an event with `svc.event(e)`, or `svc.event(e, env)` to choose its envelope"),
@@ -6148,6 +6628,32 @@ pub(super) fn cross_context_prefix(receiver: &Expr, ctx: &Ctx) -> Option<String>
     info.resolve_prefix(candidate.as_str())
 }
 
+/// The sites of a qualified cross-context capability receiver (`B.Cap` / `Alias.Cap` /
+/// `ops.billing.Cap`): v0.25, the capability name-segment is the outermost field of the
+/// receiver chain; #4183, what precedes it is the consumed context's name.
+fn record_cross_capability_sites(receiver: &Expr, cap: &str, consumed: &str, ctx: &mut Ctx) {
+    if let ExprKind::FieldAccess {
+        receiver: prefix,
+        field,
+    } = &receiver.kind
+    {
+        ctx.refs
+            .record_in_unit(field.span, SymbolKind::Capability, cap, consumed);
+        record_unit_prefix(prefix, consumed, ctx);
+    }
+}
+
+/// #4183: a cross-context call whose prefix is the consumed context's full dotted name
+/// (`ops.billing.refunds(…)`) is a reference to that unit, so renaming the unit rewrites it.
+/// A prefix written as an alias (`consumes ops.billing as B`, `B.refunds(…)`) is the unit's own
+/// spelling for it, not the name, and is left alone.
+fn record_unit_prefix(prefix: &Expr, consumed: &str, ctx: &mut Ctx) {
+    if flatten_ident_chain(prefix).as_deref() == Some(consumed) {
+        ctx.refs
+            .record_in_unit(prefix.span, SymbolKind::Unit, consumed, consumed);
+    }
+}
+
 /// Flatten an `Ident`/`FieldAccess` chain into its dotted name, or None if
 /// any segment isn't a bare identifier.
 fn flatten_ident_chain(expr: &Expr) -> Option<String> {
@@ -6159,6 +6665,81 @@ fn flatten_ident_chain(expr: &Expr) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// A qualified capability call's type arguments, and the `(argument index, type)` pairs typed
+/// while inferring them.
+type CrossTypeArgs = (HashMap<String, TyId>, Vec<(usize, TyId)>);
+
+/// A qualified capability call's type arguments: the written ones bind the operation's leading
+/// type parameters; a left-out one is the type of the argument whose parameter is exactly that
+/// parameter (`key: K`), typed here once (#4116). `None` after reporting a mismatch, or a
+/// parameter no argument determines. The second result is the `(argument index, type)` pairs
+/// already typed, which the argument check skips.
+fn cross_context_type_args(
+    op: &crate::resolver::CrossContextCapabilityOp,
+    (consumed, cap, method): (&str, &str, &Ident),
+    type_args: &[TypeRef],
+    args: &[Expr],
+    ctx: &mut Ctx,
+) -> Option<CrossTypeArgs> {
+    let mut subst: HashMap<String, TyId> = HashMap::new();
+    let mut inferred_args: Vec<(usize, TyId)> = Vec::new();
+    if !op.type_params.is_empty() || !type_args.is_empty() {
+        if type_args.len() > op.type_params.len() {
+            ctx.errors.push(CompileError::new(
+                "bynk.generics.type_arg_mismatch",
+                method.span,
+                format!(
+                    "capability operation `{consumed}.{cap}.{}` takes {} type argument(s), but {} given",
+                    method.name,
+                    op.type_params.len(),
+                    crate::arity_text::count_given(type_args.len())
+                ),
+            ));
+            for a in args {
+                let _ = type_of(a, None, ctx);
+            }
+            return None;
+        }
+        for (tp, ta) in op.type_params.iter().zip(type_args) {
+            let ty = resolve_expr_type_ref(ta, ctx)?;
+            subst.insert(tp.clone(), ty);
+        }
+        // #4116: a type parameter the call leaves out is the type of the argument whose parameter
+        // is exactly that parameter (`key: K`); one no argument names is not inferable here.
+        for tp in op.type_params.iter().skip(type_args.len()) {
+            let named_by = op
+                .params
+                .iter()
+                .position(|(_, tr)| matches!(tr, TypeRef::Named(id) if id.name == *tp));
+            let Some(arg) = named_by.and_then(|i| args.get(i)) else {
+                ctx.errors.push(
+                    CompileError::new(
+                        "bynk.generics.uninferable_type_arg",
+                        method.span,
+                        format!(
+                            "capability operation `{consumed}.{cap}.{}` takes a type parameter, but none of its arguments determine it",
+                            method.name
+                        ),
+                    )
+                    .with_note(format!(
+                        "give it explicitly: `{consumed}.{cap}.{}[T](…)`",
+                        method.name
+                    )),
+                );
+                for a in args {
+                    let _ = type_of(a, None, ctx);
+                }
+                return None;
+            };
+            let arg_ty = type_of(arg, None, ctx)?;
+            subst.insert(tp.clone(), arg_ty);
+            // Typed once: its parameter is now exactly this type, so it is not checked again.
+            inferred_args.push((named_by.unwrap_or_default(), arg_ty));
+        }
+    }
+    Some((subst, inferred_args))
 }
 
 /// Type-check a cross-context service call (v0.6 §4.2). `receiver` carries
@@ -6277,10 +6858,10 @@ fn check_cross_context_capability_call(
             "bynk.capability.op_arity",
             method.span,
             format!(
-                "capability operation `{consumed}.{cap}.{}` expects {} argument(s), but {} were given",
+                "capability operation `{consumed}.{cap}.{}` expects {} argument(s), but {} given",
                 method.name,
                 op.params.len(),
-                args.len()
+                crate::arity_text::count_given(args.len())
             ),
         ));
         for a in args {
@@ -6302,48 +6883,20 @@ fn check_cross_context_capability_call(
     // params/return vs. call-site type args in the local-capability path,
     // `check_static_call`). Explicit only, never inferred.
     let vars: HashSet<String> = op.type_params.iter().cloned().collect();
-    let mut subst: HashMap<String, TyId> = HashMap::new();
-    if !op.type_params.is_empty() || !type_args.is_empty() {
-        if type_args.is_empty() {
-            ctx.errors.push(
-                CompileError::new(
-                    "bynk.generics.uninferable_type_arg",
-                    method.span,
-                    format!(
-                        "capability operation `{consumed}.{cap}.{}` takes a type parameter, but none of its arguments determine it",
-                        method.name
-                    ),
-                )
-                .with_note(format!(
-                    "a qualified cross-context call takes its type arguments explicitly: `{consumed}.{cap}.{}[T](…)`",
-                    method.name
-                )),
-            );
-            for a in args {
-                let _ = type_of(a, None, ctx);
-            }
-            return None;
+    let (subst, inferred_args) =
+        cross_context_type_args(&op, (consumed, cap, method), type_args, args, ctx)?;
+    // #4116: each `Key` type parameter takes a key type (see the local path).
+    if !super::keying::check_declared_key_args(
+        &format!("{consumed}.{cap}.{}", method.name),
+        method.span,
+        &op.key_params,
+        &subst,
+        ctx,
+    ) {
+        for a in args {
+            let _ = type_of(a, None, ctx);
         }
-        if type_args.len() != op.type_params.len() {
-            ctx.errors.push(CompileError::new(
-                "bynk.generics.type_arg_mismatch",
-                method.span,
-                format!(
-                    "capability operation `{consumed}.{cap}.{}` takes {} type argument(s), but {} were given",
-                    method.name,
-                    op.type_params.len(),
-                    type_args.len()
-                ),
-            ));
-            for a in args {
-                let _ = type_of(a, None, ctx);
-            }
-            return None;
-        }
-        for (tp, ta) in op.type_params.iter().zip(type_args) {
-            let ty = resolve_expr_type_ref(ta, ctx)?;
-            subst.insert(tp.clone(), ty);
-        }
+        return None;
     }
     // Slice 3: each `Codable` type parameter takes a codable type, and the call
     // records how it encodes the parameters that mention one.
@@ -6412,8 +6965,12 @@ fn check_cross_context_capability_call(
             .unwrap_or(tys.intern(Ty::Unit));
         let param_ty = substitute(param_ty, &subst, tys);
         // #2025: against the parameter's type; see `type_cross_context_arg`.
-        let (arg_ty, crosses) =
-            type_cross_context_arg(arg, param_ty, &caller_types, &consumed_types, consumed, ctx);
+        let (arg_ty, crosses) = match inferred_args.iter().find(|(at, _)| *at == i) {
+            Some(&(_, ty)) => (Some(ty), true),
+            None => {
+                type_cross_context_arg(arg, param_ty, &caller_types, &consumed_types, consumed, ctx)
+            }
+        };
         let Some(arg_ty) = arg_ty else {
             all_ok = false;
             continue;
@@ -6804,6 +7361,7 @@ pub(super) fn check_cross_context_call(
             service: method.name.clone(),
         },
     );
+    record_unit_prefix(receiver, consumed, ctx);
     // The consuming context must be effectful at this call site (services
     // and agent handlers are; pure free fns are not).
     if !ctx.effectful {
@@ -6875,10 +7433,10 @@ pub(super) fn check_cross_context_call(
                 "bynk.consumes.service_arity",
                 method.span,
                 format!(
-                    "cross-context service `{consumed}.{}` expects {} argument(s), but {} were given",
+                    "cross-context service `{consumed}.{}` expects {} argument(s), but {} given",
                     method.name,
                     service.params.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             // Finding #46: `service` belongs to the *consumed*
@@ -7042,6 +7600,17 @@ fn record_capability_wire(
     untyped: Option<&[Expr]>,
     ctx: &mut Ctx,
 ) -> bool {
+    // #4382: written and inferred alike, in declaration order, whether or not the operation
+    // has a `Codable` parameter: a test build keys a `stub` and an observation on the leading
+    // ones.
+    let resolved: Vec<TyId> = op
+        .type_params
+        .iter()
+        .filter_map(|tp| subst.get(tp).copied())
+        .collect();
+    if let Some(Callee::Capability { type_args, .. }) = ctx.callees.get_mut(&expr_id) {
+        type_args.clone_from(&resolved);
+    }
     let Some(wire) = op_encoding(
         &op.type_params,
         &op.codable_params,
@@ -7071,6 +7640,7 @@ fn record_capability_wire(
             wire: Some(wire),
             first_party: local_first_party(cap, ctx),
             event: None,
+            type_args: resolved,
         },
     );
     true
@@ -7369,6 +7939,20 @@ mod tests {
              fn misuse() -> Int { let y = first_of(5)\n 0 }\n",
         );
         a.assert_reports("bynk.generics.uninferable_type_arg");
+    }
+
+    /// #3941: `env(…)` in a handler body (which the resolver's walk never
+    /// reaches) is the same refusal as in a function body, reported once, with
+    /// no unknown-function or unknown-name echo.
+    #[test]
+    fn env_in_a_handler_body_is_not_an_initialiser() {
+        let a = context(
+            "service api from http {\n\ton GET(\"/x\") () -> Effect[HttpResult[String]] by Visitor {\n\t\tOk(env(APP_ORIGIN, \"x\"))\n\t}\n}\n",
+        );
+        a.assert_reports("bynk.env.not_initialiser");
+        let cats = a.categories();
+        assert!(!cats.contains(&"bynk.resolve.unknown_function"), "{cats:?}");
+        assert!(!cats.contains(&"bynk.resolve.unknown_name"), "{cats:?}");
     }
 
     #[test]

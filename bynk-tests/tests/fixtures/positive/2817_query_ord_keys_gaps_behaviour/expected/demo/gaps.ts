@@ -31,11 +31,14 @@ export const Item = {
 export type Tag = number & { readonly __brand: "demo.gaps.Tag" };
 
 export const Tag = {
-  of(value: number): Result<Tag, ValidationError> {
+  __bynkCheck(value: number): Result<Tag, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Tag", message: "must be a safe integer", value });
+      return Err({ field: "Tag", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     return Ok(value as Tag);
+  },
+  of(value: number): Result<Tag, ValidationError> {
+    return Tag.__bynkCheck(value);
   },
   unsafe(value: number): Tag {
     return value as Tag;
@@ -217,14 +220,14 @@ export function __deserialise_Item(json: __JsonValue, path: string = "$"): Resul
     return Err({ kind: "StructuralMismatch", path: `${path}.score`, expected: "number", actual: typeof obj["score"] });
   }
   if (!globalThis.Number.isFinite(obj["score"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.score`, expected: "finite number", actual: String(obj["score"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.score`, expected: "finite number", actual: "non-finite number" });
   }
   const __score = obj["score"];
   if (typeof obj["div"] !== "number") {
     return Err({ kind: "StructuralMismatch", path: `${path}.div`, expected: "number", actual: typeof obj["div"] });
   }
   if (!globalThis.Number.isFinite(obj["div"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.div`, expected: "finite number", actual: String(obj["div"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.div`, expected: "finite number", actual: "non-finite number" });
   }
   const __div = obj["div"];
   const __r_tag = __deserialise_Tag(obj["tag"], `${path}.tag`);
@@ -241,9 +244,7 @@ export function __deserialise_Tag(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Tag as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Tag as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Tag) as Result<unknown, ValidationError>);
+  const validated = (Tag as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -261,7 +262,7 @@ function __option_value_Int(raw: __JsonValue, at: string): Result<unknown, __Bou
     return Err({ kind: "StructuralMismatch", path: at, expected: "number", actual: typeof raw });
   }
   if (!globalThis.Number.isSafeInteger(raw)) {
-    return Err({ kind: "StructuralMismatch", path: at, expected: "safe integer", actual: String(raw) });
+    return Err({ kind: "StructuralMismatch", path: at, expected: "safe integer", actual: globalThis.Number.isInteger(raw) ? "integer outside the safe range" : "non-integer number" });
   }
   const __v = raw;
   return Ok(__v);

@@ -10,14 +10,17 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type UserId = string & { readonly __brand: "shop.api.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "UserId", message: "must be non-empty", value });
+      return Err({ field: "UserId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     if (!(__bynkCodePointLength(value) <= 64)) {
-      return Err({ field: "UserId", message: "length must be at most 64", value });
+      return Err({ field: "UserId", message: "length must be at most 64", rule: { tag: "MaxLength", limit: 64 }, value });
     }
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
 };
 
@@ -35,7 +38,7 @@ export const api = {
   async http_GET_theme(cookies: Prefs, deps: { identity: UserId }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(((__o: Option<string>, __d: string) => __o.tag === "Some" ? __o.value : __d)(cookies.theme, "light"));
   },
-  async http_GET_cookie_header(headers: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } }, deps: { identity: UserId }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_cookie_header(headers: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> }, deps: { identity: UserId }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(((__o: Option<string>, __d: string) => __o.tag === "Some" ? __o.value : __d)(headers.get("cookie"), "none"));
   },
   async http_POST_rename(deps: { identity: UserId }): globalThis.Promise<HttpResult<void>> {

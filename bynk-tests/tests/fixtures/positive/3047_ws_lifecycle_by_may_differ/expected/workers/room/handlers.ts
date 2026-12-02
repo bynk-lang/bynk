@@ -9,27 +9,33 @@ import { __StoreMap, __fillHeld, __wireEntries, __wireHeld, __wireHeldOrder } fr
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult, __AGENT_WIRE_PASS } from "../../__bynk_runtime/agent.js";
-import { type Connection, __resolveConnection, __connIdOf, __acceptHibernatableConnection, __newWebSocketPair, __webSocketUpgradeResponse, __WorkersConnection } from "../../__bynk_runtime/connection.js";
+import { type Connection, __resolveConnection, __connIdOf, __acceptHibernatableConnection, __newWebSocketPair, __webSocketUpgradeResponse, __WorkersConnection, __registerFrameEncoder, __webSocketAdmit, __webSocketAuthExpired, __webSocketBearerProtocol, __webSocketClosing, __webSocketErrored } from "../../__bynk_runtime/connection.js";
 
 export type UserId = string & { readonly __brand: "room.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "UserId", message: "must be non-empty", value });
+      return Err({ field: "UserId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
 };
 
 export type RoomKey = string & { readonly __brand: "room.RoomKey" };
 
 export const RoomKey = {
-  of(value: string): Result<RoomKey, ValidationError> {
+  __bynkCheck(value: string): Result<RoomKey, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "^[a-z]+$" + ")$", "u").test(value))) {
-      return Err({ field: "RoomKey", message: "must match /^[a-z]+$/", value });
+      return Err({ field: "RoomKey", message: "must match /^[a-z]+$/", rule: { tag: "Matches", pattern: "^[a-z]+$" }, value });
     }
     return Ok(value as RoomKey);
+  },
+  of(value: string): Result<RoomKey, ValidationError> {
+    return RoomKey.__bynkCheck(value);
   },
 };
 
@@ -146,11 +152,11 @@ export class Room {
     const url = new globalThis.URL(request.url);
     if (url.pathname === "/_bynk/ws/open/chat") {
       const __pair = __newWebSocketPair();
-      const __payload = globalThis.JSON.parse(request.headers.get("X-Bynk-Ws-Open") ?? "{}") as { args: unknown[]; identity: string };
-      const connection = __acceptHibernatableConnection<Frame>(this.state, __pair.server, { identity: __payload.identity, args: __payload.args });
+      const __payload = globalThis.JSON.parse(request.headers.get("X-Bynk-Ws-Open") ?? "{}") as { args: unknown[]; identity: string; exp?: number };
+      const connection = __acceptHibernatableConnection<Frame>(this.state, __pair.server, { identity: __payload.identity, args: __payload.args, max: 1048576, svc: "chat", exp: __payload.exp });
       const env = this.__env as unknown as globalThis.Record<string, unknown>;
       await this.__wsOpen_chat(connection, __payload.args[0] as RoomKey, { identity: __payload.identity as UserId, ...{ env: env as never } });
-      return __webSocketUpgradeResponse(__pair.client);
+      return __webSocketUpgradeResponse(__pair.client, __webSocketBearerProtocol(request.headers.get("Sec-WebSocket-Protocol")));
     }
     if (url.pathname.startsWith("/_bynk/agent/")) {
       const methodName = url.pathname.slice("/_bynk/agent/".length);
@@ -161,11 +167,18 @@ export class Room {
     return new globalThis.Response("Not Found", { status: 404 });
   }
 
-  async webSocketMessage(ws: { deserializeAttachment(): unknown; send(data: string): void; close(code?: number, reason?: string): void }, message: string | globalThis.ArrayBuffer): globalThis.Promise<void> {
+  async webSocketMessage(ws: { deserializeAttachment(): unknown; serializeAttachment(value: unknown): void; send(data: string): void; close(code?: number, reason?: string): void }, message: string | globalThis.ArrayBuffer): globalThis.Promise<void> {
+    if (!__webSocketAdmit(ws, message, 1048576, false)) return;
     const __att = ws.deserializeAttachment() as { connId: string; identity: string; args: unknown[] } | null;
     if (__att === null) { ws.close(1011, "no session"); return; }
     const connection = new __WorkersConnection<Frame>(ws, __att.connId);
     const env = this.__env as unknown as globalThis.Record<string, unknown>;
+    if (__webSocketAuthExpired(__att)) {
+      await __webSocketClosing(ws, __att, { code: 1008, reason: "authentication expired", clean: false }, async (__info) => {
+        await this.__wsClose_chat(connection, __att.args[0] as RoomKey, { identity: __att.identity as UserId, ...{ env: env as never } });
+      });
+      return;
+    }
     let __raw: string;
     try {
       __raw = typeof message === "string" ? message : new globalThis.TextDecoder().decode(message);
@@ -183,17 +196,28 @@ export class Room {
     await this.__wsMessage_chat(connection, __att.args[0] as RoomKey, __dec.value, { identity: __att.identity as UserId, ...{ env: env as never } });
   }
 
-  async webSocketClose(ws: { deserializeAttachment(): unknown; send(data: string): void; close(code?: number, reason?: string): void }, code: number, reason: string, wasClean: boolean): globalThis.Promise<void> {
-    void code;
-    void reason;
-    void wasClean;
+  async webSocketClose(ws: { deserializeAttachment(): unknown; serializeAttachment(value: unknown): void; send(data: string): void; close(code?: number, reason?: string): void }, code: number, reason: string, wasClean: boolean): globalThis.Promise<void> {
     const __att = ws.deserializeAttachment() as { connId: string; identity: string; args: unknown[] } | null;
     if (__att === null) { ws.close(1011, "no session"); return; }
     const connection = new __WorkersConnection<Frame>(ws, __att.connId);
     const env = this.__env as unknown as globalThis.Record<string, unknown>;
-    await this.__wsClose_chat(connection, __att.args[0] as RoomKey, { identity: __att.identity as UserId, ...{ env: env as never } });
+    await __webSocketClosing(ws, __att, { code: code, reason: reason, clean: wasClean }, async (__info) => {
+      await this.__wsClose_chat(connection, __att.args[0] as RoomKey, { identity: __att.identity as UserId, ...{ env: env as never } });
+    });
+  }
+
+  async webSocketError(ws: { deserializeAttachment(): unknown; serializeAttachment(value: unknown): void; send(data: string): void; close(code?: number, reason?: string): void }, error: unknown): globalThis.Promise<void> {
+    const __att = ws.deserializeAttachment() as { connId: string; identity: string; args: unknown[] } | null;
+    if (__att === null) { ws.close(1011, "no session"); return; }
+    const connection = new __WorkersConnection<Frame>(ws, __att.connId);
+    const env = this.__env as unknown as globalThis.Record<string, unknown>;
+    await __webSocketErrored(ws, __att, error, async (__info) => {
+      await this.__wsClose_chat(connection, __att.args[0] as RoomKey, { identity: __att.identity as UserId, ...{ env: env as never } });
+    });
   }
 }
+
+__registerFrameEncoder("chat", (frame: Frame) => __serialise_Frame(frame));
 
 const __RoomWire: __AgentWire = {
   join: { args: [{ enc: (__v: string) => __v as __JsonValue, dec: (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j) }, __AGENT_WIRE_PASS], result: { enc: (__v: void) => null, dec: (__j: __JsonValue) => Ok(undefined) as Result<void, __BoundaryError> } },
@@ -234,9 +258,7 @@ export function __deserialise_RoomKey(json: __JsonValue, path: string = "$"): Re
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (RoomKey as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (RoomKey as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as RoomKey) as Result<unknown, ValidationError>);
+  const validated = (RoomKey as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

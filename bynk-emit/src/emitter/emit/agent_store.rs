@@ -367,7 +367,7 @@ fn held_frame_ty(ty: TyId, tys: &Types) -> Option<TyId> {
         | Ty::Base(_)
         | Ty::Named { .. }
         | Ty::Result(..)
-        | Ty::HttpResult(_)
+        | Ty::HttpResult(_, _)
         | Ty::QueueResult
         | Ty::HttpOutcome(_)
         | Ty::BoundaryRejection
@@ -475,6 +475,109 @@ pub(super) fn store_field_key_type<'a>(a: &'a AgentDecl, field: &str) -> Option<
         .iter()
         .find(|f| f.name.name == field && f.kind.args.len() == 2)
         .map(|f| &f.kind.args[0])
+}
+
+/// #4037: the `Map`, `Set` and `Cache` fields of `a` whose key is not a scalar (`String`, `Int` or
+/// a refined or opaque type over one), and the `@indexed(by:)` fields (as `(map, field)`) of the same
+/// kind. Their entries and postings are keyed by the canonical encoding, not `String(k)`.
+pub(super) fn composite_store_keys(
+    a: &AgentDecl,
+    types: &HashMap<String, Arc<TypeDecl>>,
+) -> (HashSet<String>, HashSet<(String, String)>) {
+    let scalar = |t: &TypeRef| bynk_check::context_checks::type_ref_is_scalar_store_key(t, types);
+    let mut keys = HashSet::new();
+    let mut indexes = HashSet::new();
+    for f in &a.store_fields {
+        let head = f.kind.head.name.as_str();
+        let Some(key) = f
+            .kind
+            .args
+            .first()
+            .filter(|_| matches!(head, "Map" | "Set" | "Cache"))
+        else {
+            continue;
+        };
+        if !scalar(key) {
+            keys.insert(f.name.name.clone());
+        }
+        let record = match f.kind.args.get(1) {
+            Some(TypeRef::Named(v)) if head == "Map" => match types.get(&v.name).map(|d| &d.body) {
+                Some(TypeBody::Record(r)) => Some(r),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(record) = record else { continue };
+        for arg in f
+            .annotations
+            .iter()
+            .filter(|an| matches!(an.name.name.as_str(), "indexed" | "unique"))
+            .flat_map(|an| &an.args)
+        {
+            if let ExprKind::Ident(by) = &arg.value.kind
+                && let Some(rf) = record.fields.iter().find(|rf| rf.name.name == by.name)
+                && !scalar(&rf.type_ref)
+            {
+                indexes.insert((f.name.name.clone(), by.name.clone()));
+            }
+        }
+    }
+    (keys, indexes)
+}
+
+/// #4038: one `@unique(by: field)` of the `Map` `map`: the index is enforced at commit.
+#[derive(Debug, Clone)]
+pub(crate) struct UniqueIndex {
+    pub(crate) map: String,
+    pub(crate) field: String,
+    /// `Some(inner_composite)` when the field is an `Option`: a `None` is not indexed, and the
+    /// posting is keyed by the `Some` payload (its canonical encoding when `inner_composite`).
+    pub(crate) optional: Option<bool>,
+    /// The annotation's `by:` argument, for the violation's location.
+    pub(crate) span: bynk_syntax::span::Span,
+}
+
+/// #4038: the `@unique(by:)` indexes of `a`, in declaration order.
+pub(super) fn unique_store_indexes(
+    a: &AgentDecl,
+    types: &HashMap<String, Arc<TypeDecl>>,
+) -> Vec<UniqueIndex> {
+    let scalar = |t: &TypeRef| bynk_check::context_checks::type_ref_is_scalar_store_key(t, types);
+    let mut out = Vec::new();
+    for f in a.store_fields.iter().filter(|f| f.kind.head.name == "Map") {
+        let record = if let Some(TypeRef::Named(v)) = f.kind.args.get(1)
+            && let Some(TypeBody::Record(r)) = types.get(&v.name).map(|d| &d.body)
+        {
+            r
+        } else {
+            continue;
+        };
+        for arg in f
+            .annotations
+            .iter()
+            .filter(|an| an.name.name == "unique")
+            .flat_map(|an| &an.args)
+        {
+            let ExprKind::Ident(by) = &arg.value.kind else {
+                continue;
+            };
+            let Some(rf) = record.fields.iter().find(|rf| rf.name.name == by.name) else {
+                continue;
+            };
+            let optional = if let TypeRef::Option(inner, _) = &rf.type_ref {
+                Some(!scalar(inner))
+            } else {
+                None
+            };
+            out.push(UniqueIndex {
+                map: f.name.name.clone(),
+                field: by.name.clone(),
+                optional,
+                span: arg.value.span,
+            });
+        }
+    }
+    out
 }
 
 /// True when a type's base is `String` — directly, or through a named refined /
@@ -740,6 +843,12 @@ pub(crate) struct AgentStoreLayout<'a> {
     pub(crate) store_log_fields: Vec<(&'a Ident, &'a TypeRef, Option<i64>)>,
     pub(crate) log_retains: HashMap<String, Option<i64>>,
     pub(crate) log_value_ts: HashMap<String, bynk_ts::TsType>,
+    /// #4037: the fields whose key is not a scalar, and the `(map, field)` indexes over a non-scalar
+    /// field (see [`composite_store_keys`]).
+    pub(crate) composite_keys: HashSet<String>,
+    pub(crate) composite_indexes: HashSet<(String, String)>,
+    /// #4038: the `@unique(by:)` indexes, enforced at commit.
+    pub(crate) unique_indexes: Vec<UniqueIndex>,
 }
 
 /// Classify an agent's `store` fields (see [`AgentStoreLayout`]).
@@ -757,7 +866,6 @@ pub(super) fn classify_agent_store<'a>(
     // this lookup at every one of its four sites.
     let store_field_ty: HashMap<&str, &StoreKindIr> =
         state.iter().map(|f| (f.field.as_str(), &f.kind)).collect();
-    let is_store_agent = true;
     // v0.81 (storage track, ADR 0109): an agent's `Cell` fields ARE its state
     // record, so the whole state machinery (interface, zero factory, load/commit,
     // invariant gate) derives the record fields from the cells. Each `Cell[T]`
@@ -782,6 +890,7 @@ pub(super) fn classify_agent_store<'a>(
         })
         .map(|f| RecordField {
             annotations: Vec::new(),
+            replaces: None,
             documentation: None,
             trivia: Default::default(),
             name: f.name.clone(),
@@ -860,21 +969,18 @@ pub(super) fn classify_agent_store<'a>(
         .collect();
     // P6.53 (design/tracks/the-ir.md §6b): typed membership, same reasoning
     // as `effective_fields` above.
-    let store_map_fields: Vec<(&Ident, &TypeRef)> = if is_store_agent {
-        a.store_fields
-            .iter()
-            .filter(|f| {
-                matches!(
-                    store_field_ty.get(f.name.name.as_str()),
-                    Some(StoreKindIr::Map(..))
-                )
-            })
-            .filter(|f| !held_map_names.contains(&f.name.name))
-            .map(|f| (&f.name, &f.kind.args[1]))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let store_map_fields: Vec<(&Ident, &TypeRef)> = a
+        .store_fields
+        .iter()
+        .filter(|f| {
+            matches!(
+                store_field_ty.get(f.name.name.as_str()),
+                Some(StoreKindIr::Map(..))
+            )
+        })
+        .filter(|f| !held_map_names.contains(&f.name.name))
+        .map(|f| (&f.name, &f.kind.args[1]))
+        .collect();
     let map_names: HashSet<String> = store_map_fields
         .iter()
         .map(|(n, _)| n.name.clone())
@@ -910,15 +1016,11 @@ pub(super) fn classify_agent_store<'a>(
     // downstream Workers-mode concern, applied separately to `store_map_fields`
     // above), so a held map's own indexes are still emitted here exactly as
     // before.
-    let store_map_indexes: HashMap<String, Vec<String>> = if is_store_agent {
-        state
-            .iter()
-            .filter(|f| matches!(f.kind, StoreKindIr::Map(..)) && !f.indexed.is_empty())
-            .map(|f| (f.field.clone(), f.indexed.clone()))
-            .collect()
-    } else {
-        HashMap::new()
-    };
+    let store_map_indexes: HashMap<String, Vec<String>> = state
+        .iter()
+        .filter(|f| matches!(f.kind, StoreKindIr::Map(..)) && !f.indexed.is_empty())
+        .map(|f| (f.field.clone(), f.indexed.clone()))
+        .collect();
     // v0.83 (ADR 0110): `store Set[T]` fields are state-record fields too,
     // persisted as a JSON-serialisable `Record<string, boolean>` (a JS `Set`
     // does not serialise). `(name, T)`; the element type is unused in the TS
@@ -928,20 +1030,17 @@ pub(super) fn classify_agent_store<'a>(
     // slice's scope).
     // P6.53 (design/tracks/the-ir.md §6b): typed membership, same reasoning
     // as `effective_fields` above.
-    let store_set_fields: Vec<(&Ident, &TypeRef)> = if is_store_agent {
-        a.store_fields
-            .iter()
-            .filter(|f| {
-                matches!(
-                    store_field_ty.get(f.name.name.as_str()),
-                    Some(StoreKindIr::Set(_))
-                )
-            })
-            .map(|f| (&f.name, &f.kind.args[0]))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let store_set_fields: Vec<(&Ident, &TypeRef)> = a
+        .store_fields
+        .iter()
+        .filter(|f| {
+            matches!(
+                store_field_ty.get(f.name.name.as_str()),
+                Some(StoreKindIr::Set(_))
+            )
+        })
+        .map(|f| (&f.name, &f.kind.args[0]))
+        .collect();
     // #1187's Agent state-field slice 2b: which fields are Sets, IR-sourced
     // (declaration order preserved — `state` is built from `a.store_fields`
     // in order) — every consumer below except the rehydration check, which
@@ -965,20 +1064,16 @@ pub(super) fn classify_agent_store<'a>(
     // defensive drop (an internal-consistency signal, not a real-world
     // case: every `Cache`-kind field in `a.store_fields` has a matching
     // `StoreKindIr::Cache` entry by construction).
-    let store_cache_fields: Vec<(&Ident, &TypeRef, i64)> = if is_store_agent {
-        a.store_fields
-            .iter()
-            .filter_map(|f| {
-                let StoreKindIr::Cache(_, _, ttl) = store_field_ty.get(f.name.name.as_str())?
-                else {
-                    return None;
-                };
-                Some((&f.name, &f.kind.args[1], *ttl))
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let store_cache_fields: Vec<(&Ident, &TypeRef, i64)> = a
+        .store_fields
+        .iter()
+        .filter_map(|f| {
+            let StoreKindIr::Cache(_, _, ttl) = store_field_ty.get(f.name.name.as_str())? else {
+                return None;
+            };
+            Some((&f.name, &f.kind.args[1], *ttl))
+        })
+        .collect();
     let cache_ttls: HashMap<String, i64> = store_cache_fields
         .iter()
         .map(|(n, _, ttl)| (n.name.clone(), *ttl))
@@ -993,19 +1088,16 @@ pub(super) fn classify_agent_store<'a>(
     // construction; `.and_then` (not `?`) preserves the original's own
     // per-field presence (every filtered field stays, `retain` is simply
     // `None` when the field has no `@retain`).
-    let store_log_fields: Vec<(&Ident, &TypeRef, Option<i64>)> = if is_store_agent {
-        a.store_fields
-            .iter()
-            .filter_map(|f| {
-                let StoreKindIr::Log(_, retain) = store_field_ty.get(f.name.name.as_str())? else {
-                    return None;
-                };
-                Some((&f.name, &f.kind.args[0], *retain))
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let store_log_fields: Vec<(&Ident, &TypeRef, Option<i64>)> = a
+        .store_fields
+        .iter()
+        .filter_map(|f| {
+            let StoreKindIr::Log(_, retain) = store_field_ty.get(f.name.name.as_str())? else {
+                return None;
+            };
+            Some((&f.name, &f.kind.args[0], *retain))
+        })
+        .collect();
     let log_retains: HashMap<String, Option<i64>> = store_log_fields
         .iter()
         .map(|(n, _, r)| (n.name.clone(), *r))
@@ -1023,6 +1115,8 @@ pub(super) fn classify_agent_store<'a>(
             (n.name.clone(), ts)
         })
         .collect();
+    let (composite_keys, composite_indexes) = composite_store_keys(a, &commons.types);
+    let unique_indexes = unique_store_indexes(a, &commons.types);
     AgentStoreLayout {
         state,
         all_held_maps,
@@ -1043,5 +1137,8 @@ pub(super) fn classify_agent_store<'a>(
         store_log_fields,
         log_retains,
         log_value_ts,
+        composite_keys,
+        composite_indexes,
+        unique_indexes,
     }
 }

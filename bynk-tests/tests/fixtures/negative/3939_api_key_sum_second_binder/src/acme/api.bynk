@@ -1,0 +1,17 @@
+context acme.api
+
+type AccountId = String where NonEmpty
+
+actor Partner { auth = Bearer(secret = "PARTNER_KEY"), identity = AccountId }
+actor Client { auth = ApiKey(secret = "CLIENT_KEY_PEPPER", prefix = "acme"), identity = AccountId }
+
+// #3939 (slice 4, track §16 Q8): an `ApiKey` arm binds its identity only; a key carries no claims
+// (ADR 1029 B).
+service api from http {
+	on GET("/whoami") () -> Effect[HttpResult[String]] by who: Partner | Client {
+		match who {
+			Partner(p, claims) => Ok("partner \(p)")
+			Client(c, claims) => Ok("client \(c)")
+		}
+	}
+}

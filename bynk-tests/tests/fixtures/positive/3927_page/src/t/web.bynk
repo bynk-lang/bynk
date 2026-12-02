@@ -1,0 +1,20 @@
+// #3927 (typed HTML, slice 4): `Page(html)` answers a page, and `PageError(status, html)` an error
+// page, both `text/html; charset=utf-8`, the body an `Html` and nothing else.
+context t.web
+
+uses bynk.html
+uses t.page
+
+service site from http {
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Page(home("world"))
+	}
+
+	on GET("/hello/:name") (name: String) -> Effect[HttpResult[()]] by Visitor {
+		Page(home(name))
+	}
+
+	on GET("/missing/:path") (path: String) -> Effect[HttpResult[()]] by Visitor {
+		PageError(NotFound, missing(path))
+	}
+}

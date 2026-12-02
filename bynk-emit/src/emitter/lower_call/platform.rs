@@ -10,13 +10,14 @@ use bynk_ts::{TsExpr, TsLit, TsStmt, TsType};
 
 use super::super::emit::flatten_emit_ident_chain;
 use super::super::lower::Pre;
+use super::super::lower::member_node;
 use super::super::lower_ctx::LowerCtx;
 use super::super::ts_types::ts_type_ref_to_ts_type;
 use super::super::{Expr, ExprKind, Ident, TypeBody, TypeRef, test_scaffold_ns};
 use super::codec_statics::{DecodeSource, json_decoder_fn};
 use crate::ts_build::{
-    arrow_with, binary, block_arrow, call, const_typed, expr_stmt, ident, member, num_lit, paren,
-    ret, str_lit,
+    arrow_with, binary, block, block_arrow, call, const_typed, expr_stmt, ident, member,
+    method_call, num_lit, paren, ret, str_lit,
 };
 use bynk_ts::TsParam;
 
@@ -78,6 +79,75 @@ fn capability_call_type_args_node(
         .into_iter()
         .map(|t| ts_type_ref_to_ts_type(t, None))
         .collect()
+}
+
+/// #3945: the identity of a generic capability operation call's type arguments (their resolved types: `[Outcome]`), as the trailing
+/// argument `...([{ __bynkTypeKey: "ReserveOutcome" }] as unknown as [])` of a test build: a stub
+/// or an observation that names the type arguments (`Cap.op[T]`) tells the calls apart by it. The
+/// real binding ignores a trailing argument, and the spread of an empty tuple keeps `tsc` quiet.
+/// `None` outside a test build, and for a call with no type arguments.
+fn type_key_arg(e: &Expr, type_args: &[TypeRef], cx: &LowerCtx) -> Option<TsExpr> {
+    if !cx.typed_capability_calls() {
+        return None;
+    }
+    let resolved: Vec<bynk_check::checker::TyId> = match cx.commons().callee(e.id) {
+        Some(Callee::Capability { type_args, .. }) => type_args.clone(),
+        _ => Vec::new(),
+    };
+    if type_args.is_empty() && resolved.is_empty() {
+        return None;
+    }
+    // #4382: the call's resolved list, written arguments first as a `stub` spells them and the
+    // inferred rest after, so a clause naming the leading ones matches a call that inferred them.
+    let mut shown: Vec<String> = type_args
+        .iter()
+        .map(|t| strip_key_brackets(&type_key_of(std::slice::from_ref(t), cx)))
+        .collect();
+    let types = cx.ty_render().types();
+    shown.extend(resolved.iter().skip(shown.len()).map(|t| types.display(*t)));
+    Some(type_key_expr(
+        &["[", shown.join(", ").as_str(), "]"].concat(),
+    ))
+}
+
+fn strip_key_brackets(key: &str) -> String {
+    key.strip_prefix('[')
+        .and_then(|k| k.strip_suffix(']'))
+        .unwrap_or(key)
+        .to_string()
+}
+
+/// The key of `type_args` as a call site spells them: a consumed type this module renames
+/// (`consumes c { T as U }`) is keyed by the name its owner declares, as a `stub` names it.
+pub(in crate::emitter) fn type_key_of(type_args: &[TypeRef], cx: &LowerCtx) -> String {
+    let declared: Vec<TypeRef> = type_args
+        .iter()
+        .map(|t| {
+            let renamed = if let TypeRef::Named(id) = t {
+                cx.consumed_declared_name(&id.name).map(|original| {
+                    TypeRef::Named(bynk_syntax::ast::Ident {
+                        name: original.to_string(),
+                        span: id.span,
+                    })
+                })
+            } else {
+                None
+            };
+            renamed.unwrap_or_else(|| t.clone())
+        })
+        .collect();
+    bynk_check::checker::capability_type_key(&declared, &cx.commons().types, cx.ty_render().types())
+}
+
+fn type_key_expr(key: &str) -> TsExpr {
+    let entry = object(vec![("__bynkTypeKey", str_lit(key))]);
+    TsExpr::Spread(Box::new(TsExpr::As {
+        expr: Box::new(TsExpr::As {
+            expr: Box::new(TsExpr::array(vec![entry])),
+            ty: TsType::named("unknown"),
+        }),
+        ty: TsType::named("[]"),
+    }))
 }
 
 /// Constrained generics slice 3: how the capability call `e` encodes its
@@ -152,6 +222,27 @@ pub(in crate::emitter) fn decode_capability_reply(
     )
 }
 
+/// #4116: whether an `Idempotency` key argument is statically text: a `String`, or a refined or
+/// opaque `String`. A type variable is not, and goes through `__bynkIdempotencyKey`, which stores
+/// a run-time string as it is.
+fn key_is_text(key: &Expr, cx: &LowerCtx) -> bool {
+    use bynk_check::checker::{NamedKind, Ty};
+    use bynk_syntax::ast::BaseType;
+    // An unrecorded type is not known to be text: the run-time helper decides.
+    let Some(te) = cx.commons().expr_types.get(&key.id) else {
+        return false;
+    };
+    let ty = te.ty.get(cx.ty_render().types());
+    matches!(
+        &*ty,
+        Ty::Base(BaseType::String)
+            | Ty::Named {
+                kind: NamedKind::Refined(BaseType::String) | NamedKind::Opaque(BaseType::String),
+                ..
+            }
+    )
+}
+
 /// #934 (call-site key scoping): `Idempotency.dedup[T](key)` and
 /// `Idempotency.remember[T](key, value, expiresAfter)` and
 /// `Idempotency.claim(key, expiresAfter)` all take the
@@ -177,6 +268,7 @@ pub(in crate::emitter) fn scope_idempotency_key(
     is_first_party: bool,
     method: &str,
     args_lowered: &mut Vec<bynk_ts::TsExpr>,
+    key_arg: Option<&Expr>,
     cx: &LowerCtx,
 ) {
     if !is_first_party || !matches!(method, "dedup" | "remember" | "claim") {
@@ -185,7 +277,13 @@ pub(in crate::emitter) fn scope_idempotency_key(
     let scope = cx
         .handler_scope()
         .unwrap_or_else(|| panic!("Idempotency.{method} lowered with no handler_scope set"));
-    let key = args_lowered.remove(0);
+    let mut key = args_lowered.remove(0);
+    // #4116: a key that is not text is stored under its canonical encoding. A `String`, a
+    // refined `String` and an opaque `String` are stored as they were, so existing entries match.
+    if key_arg.is_some_and(|k| !key_is_text(k, cx)) {
+        cx.runtime_use().note_cmp("__bynkIdempotencyKey");
+        key = call(ident("__bynkIdempotencyKey"), vec![key]);
+    }
     // `TemplateLit` parts print verbatim, so the scope prints as it is spelled.
     let scoped = TsExpr::template_lit(vec![format!("{scope}::"), String::new()], vec![key]);
     args_lowered.insert(0, scoped);
@@ -304,8 +402,10 @@ pub(in crate::emitter) fn lower_d1_select_call(
     // Hyperdrive H5 (#3322): a `MySql` read decodes the same text forms for
     // `Int` (a `BIGINT` arrives as text) and fails as a `MySqlReadError`
     // (`MySqlSql`, `MySqlDecode`).
-    let source = if pg || mysql {
+    let source = if pg {
         DecodeSource::Pg
+    } else if mysql {
+        DecodeSource::MySql
     } else {
         DecodeSource::Sql
     };
@@ -387,6 +487,228 @@ pub(in crate::emitter) fn lower_d1_select_call(
     })
 }
 
+/// #4105: lower `AnalyticsSql.select[T](Instance, tail, params)`, or `None` when the call is not
+/// one. The checker wrote the SQL (`SELECT` and the columns of the instance's written record, then
+/// the literal tail); this runs it through `query` with the instance's dataset and decodes the
+/// reply's JSON rows into `List[T]`, so no runtime operation is involved.
+pub(in crate::emitter) fn lower_analytics_select_call(
+    e: &Expr,
+    args: &[Expr],
+    cx: &mut LowerCtx,
+    pre: &mut Pre,
+) -> Option<bynk_ts::TsExpr> {
+    let Some(Callee::AnalyticsSelect { cap, row, sql, .. }) =
+        cx.commons().callees.get(&e.id).cloned()
+    else {
+        return None;
+    };
+    // The checker writes every accepted select's SQL; one without it was refused, so this is a
+    // missing fact, never a call to a `select` the binding does not have.
+    let Some(sql) = sql else {
+        return Some(cx.missing_fact(e.span, "the SQL of a typed Analytics read"));
+    };
+    let params = args.get(2)?;
+    let target = cx.ty_render().intern(Ty::List(row));
+    // The reply's rows are JSON; the platform quotes a 64-bit integer (`count()`) as text, as
+    // `int8` is quoted for Postgres, so an `Int` field reads either form (`DecodeSource::Pg`).
+    let decoder = json_decoder_fn(target, DecodeSource::Pg, cx)
+        .unwrap_or_else(|| cx.missing_fact(e.span, "JSON decoder for a `select` row type"));
+    let params = pre.lower_node(params, cx);
+    let deps_node = deps_receiver(cx.in_test_case(), cx);
+    let r = || ident("__r");
+    let d = || ident("__d");
+    let tag_is = |obj: TsExpr, tag: &str| {
+        binary(
+            bynk_ts::TsBinaryOp::StrictEq,
+            member(obj, "tag"),
+            str_lit(tag),
+        )
+    };
+    let err = |tag: &str, error: TsExpr| {
+        call(
+            ident("Err"),
+            vec![object(vec![("tag", tag_const(tag)), ("error", error)])],
+        )
+    };
+    let table = TsExpr::Await(Box::new(call(
+        chain(deps_node.clone(), &[cap.as_str(), "dataset"]),
+        Vec::new(),
+    )));
+    let body = vec![
+        const_typed("__decode", None, decoder),
+        const_typed(
+            "__r",
+            None,
+            TsExpr::Await(Box::new(call(
+                chain(deps_node, &["AnalyticsSql", "query"]),
+                vec![table, str_lit(&sql), params],
+            ))),
+        ),
+        TsStmt::if_stmt(
+            tag_is(r(), "Err"),
+            ret(err("AnalyticsQuery", member(r(), "error"))),
+            None,
+        ),
+        const_typed(
+            "__d",
+            None,
+            call(ident("__decode"), vec![chain(r(), &["value", "data"])]),
+        ),
+        ret(TsExpr::Conditional {
+            test: Box::new(tag_is(d(), "Ok")),
+            consequent: Box::new(call(ident("Ok"), vec![member(d(), "value")])),
+            alternate: Box::new(err("AnalyticsDecode", member(d(), "error"))),
+        }),
+    ];
+    Some(call(paren(block_arrow(vec![], true, body)), vec![]))
+}
+
+/// #4099: lower `Ai.generateValue[T](model, request)`, or `None` when the call is not one. The
+/// checker wrote `T`'s JSON Schema; this asks the binding's JSON-mode generation for JSON that
+/// matches it and decodes the reply as `T`. A platform refusal is the `Err` as it comes; a reply
+/// that is not JSON, or does not decode as `T`, is `BadReply` naming the kind of failure and the
+/// path, never the model's text (it may echo what the user wrote).
+pub(in crate::emitter) fn lower_ai_generate_value_call(
+    e: &Expr,
+    args: &[Expr],
+    cx: &mut LowerCtx,
+    pre: &mut Pre,
+) -> Option<bynk_ts::TsExpr> {
+    let Some(Callee::AiGenerateValue {
+        value,
+        schema,
+        wrapped,
+        ..
+    }) = cx.commons().callees.get(&e.id).cloned()
+    else {
+        return None;
+    };
+    let (model, request) = (args.first()?, args.get(1)?);
+    let shown = cx.ty_render().display(value);
+    let decoder = json_decoder_fn(value, DecodeSource::Json, cx)
+        .unwrap_or_else(|| cx.missing_fact(e.span, "JSON decoder for a `generateValue` type"));
+    let model = pre.lower_node(model, cx);
+    let request = pre.lower_node(request, cx);
+    let deps_node = deps_receiver(cx.in_test_case(), cx);
+    let r = || ident("__r");
+    let d = || ident("__d");
+    let tag_is = |obj: TsExpr, tag: &str| {
+        binary(
+            bynk_ts::TsBinaryOp::StrictEq,
+            member(obj, "tag"),
+            str_lit(tag),
+        )
+    };
+    // `Ai.generateJson` is the binding's own, not an operation of the `Ai` interface.
+    let ai = TsExpr::As {
+        expr: Box::new(TsExpr::As {
+            expr: Box::new(chain(deps_node, &["Ai"])),
+            ty: TsType::named("unknown"),
+        }),
+        ty: TsType::named(
+            "{ generateJson(model: unknown, request: unknown, schema: string): globalThis.Promise<Result<string, unknown>> }",
+        ),
+    };
+    let bad_reply = TsExpr::TemplateLit {
+        parts: vec![
+            format!("the reply is not a {shown} ("),
+            " at ".to_string(),
+            ")".to_string(),
+        ],
+        exprs: vec![
+            chain(d(), &["error", "kind", "tag"]),
+            chain(d(), &["error", "path"]),
+        ],
+    };
+    let mut body = vec![
+        const_typed("__decode", None, decoder),
+        const_typed(
+            "__r",
+            None,
+            TsExpr::Await(Box::new(call(
+                member(paren(ai), "generateJson"),
+                vec![model, request, str_lit(&schema)],
+            ))),
+        ),
+        TsStmt::if_stmt(
+            tag_is(r(), "Err"),
+            ret(call(
+                ident("Err"),
+                vec![TsExpr::As {
+                    expr: Box::new(member(r(), "error")),
+                    ty: TsType::named("never"),
+                }],
+            )),
+            None,
+        ),
+    ];
+    // A type that is not a record was asked for as `{"value": …}`: read the answer from there, and
+    // leave anything else for the decoder to refuse at the path it names.
+    if wrapped {
+        let json = || member_node("globalThis", "JSON");
+        body.push(TsStmt::let_stmt(
+            bynk_ts::TsBindingName::Ident("__t".to_string()),
+            Some(TsType::named("string")),
+            Some(member(r(), "value")),
+            None,
+        ));
+        let parsed = TsExpr::As {
+            expr: Box::new(call(member(json(), "parse"), vec![member(r(), "value")])),
+            ty: TsType::named("{ value?: unknown } | null"),
+        };
+        let unwrap = vec![
+            const_typed("__w", None, parsed),
+            const_typed(
+                "__v",
+                None,
+                TsExpr::OptionalMember {
+                    object: Box::new(ident("__w")),
+                    property: "value".to_string(),
+                },
+            ),
+            TsStmt::if_stmt(
+                binary(
+                    bynk_ts::TsBinaryOp::StrictNotEq,
+                    ident("__v"),
+                    ident("undefined"),
+                ),
+                TsStmt::assign(
+                    ident("__t"),
+                    call(member(json(), "stringify"), vec![ident("__v")]),
+                    None,
+                ),
+                None,
+            ),
+        ];
+        body.push(TsStmt::try_catch(
+            block(unwrap),
+            Some("__e"),
+            block(Vec::new()),
+            None,
+        ));
+    }
+    let text = if wrapped {
+        ident("__t")
+    } else {
+        member(r(), "value")
+    };
+    body.extend(vec![
+        const_typed("__d", None, call(ident("__decode"), vec![text])),
+        ret(TsExpr::Conditional {
+            test: Box::new(tag_is(d(), "Ok")),
+            consequent: Box::new(call(ident("Ok"), vec![member(d(), "value")])),
+            alternate: Box::new(call(
+                ident("Err"),
+                vec![object(vec![
+                    ("tag", tag_const("BadReply")),
+                    ("message", bad_reply),
+                ])],
+            )),
+        }),
+    ]);
+    Some(call(paren(block_arrow(vec![], true, body)), vec![]))
+}
+
 /// #3386: lower `Actor.issue(identity)` and `Actor.expire()` on a local `SignedCookie` actor, or
 /// `None` when the call is not one. `issue` is an effect: it signs the identity into a session
 /// cookie with the actor's keys (from `deps.__session`, supplied by the Worker's compose from the
@@ -397,6 +719,18 @@ pub(in crate::emitter) fn lower_signed_cookie_call(
     cx: &mut LowerCtx,
     pre: &mut Pre,
 ) -> Option<bynk_ts::TsExpr> {
+    if let Some(Callee::SessionRevokeAll { actor }) = cx.commons().callees.get(&e.id).cloned() {
+        return lower_session_revoke_all(&actor, args.first()?, cx, pre);
+    }
+    if let Some(Callee::ApiKeyEqual) = cx.commons().callees.get(&e.id) {
+        return super::api_key::lower_api_key_equal(args, cx, pre);
+    }
+    if let Some(Callee::ApiKeyMint { actor }) = cx.commons().callees.get(&e.id).cloned() {
+        return super::api_key::lower_api_key_mint(e, &actor, args, cx, pre);
+    }
+    if let Some(Callee::ApiKeyMember { actor, member }) = cx.commons().callees.get(&e.id).cloned() {
+        return super::api_key::lower_api_key_member(e, (&actor, &member), args, cx, pre);
+    }
     let Some(Callee::SignedCookie { actor, issue }) = cx.commons().callees.get(&e.id).cloned()
     else {
         return None;
@@ -407,10 +741,14 @@ pub(in crate::emitter) fn lower_signed_cookie_call(
             .and_then(|a| bynk_check::actors::signed_cookie_seam_of(a, None))
     })?;
     if !issue {
-        return Some(call(
+        let expire = call(
             ident("__expireSessionCookie"),
             vec![str_lit(&seam.cookie), str_lit(&seam.same_site)],
-        ));
+        );
+        if !seam.sessions {
+            return Some(expire);
+        }
+        return Some(lower_session_expire(&seam, expire, cx));
     }
     let key = pre.lower_node(args.first()?, cx);
     let deps_node = deps_receiver(cx.in_test_case(), cx);
@@ -421,18 +759,52 @@ pub(in crate::emitter) fn lower_signed_cookie_call(
             chain(deps_node.clone(), &["Clock", "now"]),
             vec![],
         )));
-        let issue = call(
-            ident("__issueSessionCookie"),
-            vec![
-                call(ident("__sessionKeysOf"), vec![deps_node, str_lit(&actor)]),
-                str_lit(&actor),
-                str_lit(&seam.cookie),
-                str_lit(&seam.same_site),
-                key,
-                num_lit(seam.ttl_secs),
-                now,
-            ],
-        );
+        let mut issue_args = vec![
+            call(
+                ident("__sessionKeysOf"),
+                vec![deps_node.clone(), str_lit(&actor)],
+            ),
+            str_lit(&actor),
+            str_lit(&seam.cookie),
+            str_lit(&seam.same_site),
+            key.clone(),
+            num_lit(seam.ttl_secs),
+            now,
+        ];
+        if seam.sessions {
+            // #3938: record the new session in the identity's session agent before the cookie is
+            // signed, so a cookie never exists for a session the agent does not hold.
+            let agent = bynk_check::actors::sessions_agent_name(&actor);
+            cx.record_agent_call(&agent, "add");
+            let instance = cx.agent_construct_node(&agent, ident("__sub"));
+            issue_args[4] = ident("__sub");
+            issue_args.push(arrow_with(
+                vec![
+                    TsParam::new("__sid".to_string(), Some(TsType::named("string"))),
+                    TsParam::new("__exp".to_string(), Some(TsType::named("number"))),
+                    TsParam::new("__now".to_string(), Some(TsType::named("number"))),
+                ],
+                true,
+                method_call(
+                    instance,
+                    "add",
+                    vec![ident("__sid"), ident("__exp"), ident("__now"), deps_node],
+                ),
+            ));
+            let issue = call(ident("__issueSessionCookie"), issue_args);
+            return Some(call(
+                paren(arrow_with(
+                    vec![TsParam::new(
+                        "__sub".to_string(),
+                        Some(TsType::named(seam.identity_type.clone())),
+                    )],
+                    true,
+                    issue,
+                )),
+                vec![key],
+            ));
+        }
+        let issue = call(ident("__issueSessionCookie"), issue_args);
         call(paren(arrow_with(vec![], true, issue)), vec![])
     })
 }
@@ -494,12 +866,14 @@ pub(in crate::emitter) fn lower_cookie_field_call(
         } else {
             value
         };
-        typed_cookie_node(
-            &name,
-            call(ident("__cookieValue"), vec![str_lit(kind), value]),
-            none(),
-            none(),
-        )
+        let mut args = vec![str_lit(kind), value];
+        // #3975: an enum with wire-named variants is written under those names.
+        if kind == "enum"
+            && let Some(names) = crate::emitter::workers_entry::enum_wire_names(leaf, types)
+        {
+            args.push(names);
+        }
+        typed_cookie_node(&name, call(ident("__cookieValue"), args), none(), none())
     })
 }
 
@@ -567,6 +941,19 @@ pub(in crate::emitter) fn lower_events_emit_call(
             }
         };
         let payload = pre.lower_node(&args[0], cx);
+        // #4632: on `workers` the batch crosses a Durable Object's `fetch` as JSON, so the payload goes
+        // out in the wire form the subscriber's `__deserialise_<E>` reads: a `Map`, a `Set`, `Bytes`, an
+        // `Option` and a `Decimal` have no other JSON form. The bundle dispatches in-process, with the
+        // value as it is.
+        let payload = if matches!(cx.target(), super::super::BuildTarget::Workers) {
+            let event_ty = TypeRef::Named(Ident {
+                name: event_name.clone(),
+                span: e.span,
+            });
+            super::super::serialisation::serialise_expr(&event_ty, &payload, cx.runtime_use())
+        } else {
+            payload
+        };
         // Events track, slice 2 (spine #936): the envelope is minted here,
         // once, before fan-out duplicates this single `__events` entry to
         // every subscriber — so one emission always carries one `eventId`/
@@ -602,13 +989,19 @@ pub(in crate::emitter) fn lower_events_emit_call(
                 ("publisherId", str_lit(&owner)),
                 ("emittedAt", call(member(global("Date"), "now"), vec![])),
                 ("schemaVersion", num_lit(schema_version)),
+                // #3895: the trace this emission happened in; `undefined` outside
+                // one, which `JSON.stringify` leaves off the wire.
+                ("trace", call(ident("__currentTraceId"), vec![])),
             ]);
             let entry = object(vec![
                 ("type", str_lit(&event_name)),
                 ("payload", payload),
                 ("envelope", envelope),
             ]);
-            let push = expr_stmt(call(member(ident("__events"), "push"), vec![entry]));
+            // Durable event delivery §8.1 (#3898): the size the event's queue message will have
+            // is measured as it is buffered, on every target, and warned of near the budget.
+            let measured = call(ident("__bynkMeasureEvent"), vec![entry]);
+            let push = expr_stmt(call(member(ident("__events"), "push"), vec![measured]));
             call(paren(block_arrow(vec![], true, vec![push])), vec![])
         });
     }
@@ -626,6 +1019,15 @@ pub(in crate::emitter) fn lower_capability_call(
     cx: &mut LowerCtx,
     pre: &mut Pre,
 ) -> Option<bynk_ts::TsExpr> {
+    // #4105: `Cap.writeValue[T](value)` is lowered over the instance's `write`.
+    if let Some(Callee::AnalyticsWrite { cap, mapping, .. }) = cx.commons().callee(e.id).cloned() {
+        let value = pre.lower_node(args.first()?, cx);
+        let point = analytics_point(value, &mapping, cx);
+        let deps = deps_receiver(cx.in_test_case(), cx);
+        let call = capability_op_call(deps, &cap, "write", Vec::new(), vec![point]);
+        let target = format!("{cap}.writeValue");
+        return Some(cx.trace_step_node("capability", &target, e.span.start, call));
+    }
     // #1975: a capability call in a test `case` body (`Greeter.hello("ann")`)
     // reaches the case's own `deps`, built by `__makeTestDeps`: the checker
     // puts the target's capabilities in scope there, so it records the call
@@ -638,9 +1040,11 @@ pub(in crate::emitter) fn lower_capability_call(
             Some(Callee::Capability { cap, .. }) if *cap == recv.name
         )
     {
-        let args_lowered = lower_args(args, cx, pre);
+        let mut args_lowered = lower_args(args, cx, pre);
+        name_analytics_dataset(&recv.name, &method.name, args, &mut args_lowered, cx);
         let wire = capability_wire(e, cx);
-        let args_lowered = encode_capability_args(wire.as_deref(), args_lowered, cx);
+        let mut args_lowered = encode_capability_args(wire.as_deref(), args_lowered, cx);
+        args_lowered.extend(type_key_arg(e, type_args, cx));
         let call = capability_op_call(
             ident("deps"),
             &recv.name,
@@ -682,6 +1086,7 @@ pub(in crate::emitter) fn lower_capability_call(
         && cx.has_capability(&recv.name)
     {
         let mut args_lowered = lower_args(args, cx, pre);
+        name_analytics_dataset(&recv.name, &method.name, args, &mut args_lowered, cx);
         // #934: a flattened `consumes bynk { Idempotency }` local name is first-party only if
         // it's actually `bynk`'s own capability. The checker resolved that for this call
         // (`firstparty::resolve`), so a same-named capability from any other adapter or context
@@ -694,13 +1099,20 @@ pub(in crate::emitter) fn lower_capability_call(
                 ..
             })
         );
-        scope_idempotency_key(is_first_party, &method.name, &mut args_lowered, cx);
+        scope_idempotency_key(
+            is_first_party,
+            &method.name,
+            &mut args_lowered,
+            args.first(),
+            cx,
+        );
         if is_first_party && method.name == "claim" && cx.tracks_claims() {
             let cap_node = member(cx.cap_deps_node(), &recv.name);
             return Some(tracked_claim_call(cap_node, args_lowered, cx));
         }
         let wire = capability_wire(e, cx);
-        let args_lowered = encode_capability_args(wire.as_deref(), args_lowered, cx);
+        let mut args_lowered = encode_capability_args(wire.as_deref(), args_lowered, cx);
+        args_lowered.extend(type_key_arg(e, type_args, cx));
         let call = capability_op_call(
             cx.cap_deps_node(),
             &recv.name,
@@ -739,13 +1151,20 @@ pub(in crate::emitter) fn lower_cross_capability_call(
             ..
         })
     );
-    scope_idempotency_key(first_party, &method.name, &mut args_lowered, cx);
+    scope_idempotency_key(
+        first_party,
+        &method.name,
+        &mut args_lowered,
+        args.first(),
+        cx,
+    );
     if first_party && method.name == "claim" && cx.tracks_claims() {
         let cap_node = member(cx.cap_deps_node(), &cap);
         return Some(tracked_claim_call(cap_node, args_lowered, cx));
     }
     let wire = capability_wire(e, cx);
-    let args_lowered = encode_capability_args(wire.as_deref(), args_lowered, cx);
+    let mut args_lowered = encode_capability_args(wire.as_deref(), args_lowered, cx);
+    args_lowered.extend(type_key_arg(e, type_args, cx));
     let call = capability_op_call(
         cx.cap_deps_node(),
         &cap,
@@ -764,6 +1183,90 @@ pub(in crate::emitter) fn lower_cross_capability_call(
 
 /// `<deps>.<cap>.<op><T>(args)`: a node when every argument is one, else the text. `deps` is the
 /// receiver as a node and as text; the type arguments are empty when there is nothing to name.
+/// #4104: `AnalyticsSql.query(Signups, sql, params)` passes the instance's table, not the instance:
+/// its first argument, which the checker required to name an `Analytics` instance, is lowered to
+/// `await deps.Signups.dataset()`, the environment's qualified table, which the binding puts where
+/// the SQL says `{dataset}`.
+fn name_analytics_dataset(
+    cap: &str,
+    op: &str,
+    args: &[Expr],
+    lowered: &mut [bynk_ts::TsExpr],
+    cx: &mut LowerCtx<'_>,
+) {
+    if cap != "AnalyticsSql" || op != "query" || lowered.len() != 3 {
+        return;
+    }
+    // The checker decided this argument is an `Analytics` instance, and recorded it.
+    if let Some(first) = args.first()
+        && let ExprKind::Ident(instance) = &first.kind
+        && matches!(
+            cx.commons().callee(first.id),
+            Some(Callee::Capability { cap, op, .. }) if *cap == instance.name && op == "dataset"
+        )
+    {
+        let table = call(
+            chain(cx.cap_deps_node(), &[instance.name.as_str(), "dataset"]),
+            Vec::new(),
+        );
+        lowered[0] = TsExpr::Await(Box::new(table));
+    }
+}
+
+/// #4105: the `DataPoint` a record is, from the mapping the checker computed: `((__v) => ({ index,
+/// blobs, doubles }))(value)`, so the value is evaluated once however many columns read it.
+fn analytics_point(
+    value: TsExpr,
+    mapping: &bynk_check::checker::analytics::AnalyticsMapping,
+    cx: &mut LowerCtx,
+) -> TsExpr {
+    use bynk_check::checker::analytics::ColumnKind;
+    let v = || ident("__v");
+    let column = |f: &bynk_check::checker::analytics::ColumnField, cx: &mut LowerCtx| {
+        let field = member(v(), &f.field);
+        match f.kind {
+            ColumnKind::Text | ColumnKind::Number => field,
+            ColumnKind::Variant => member(field, "tag"),
+            ColumnKind::Flag => call(ident("String"), vec![field]),
+            ColumnKind::Decimal => {
+                cx.note_decimal("__bynkDecimalToFloat");
+                call(ident("__bynkDecimalToFloat"), vec![field])
+            }
+        }
+    };
+    let index = match &mapping.index {
+        Some(f) => call(ident("Some"), vec![member(v(), f)]),
+        None => ident("None"),
+    };
+    let blobs = mapping.blobs.iter().map(|f| column(f, cx)).collect();
+    let doubles = mapping.doubles.iter().map(|f| column(f, cx)).collect();
+    let point = object(vec![
+        ("index", index),
+        (
+            "blobs",
+            TsExpr::Array {
+                items: blobs,
+                multiline: false,
+            },
+        ),
+        (
+            "doubles",
+            TsExpr::Array {
+                items: doubles,
+                multiline: false,
+            },
+        ),
+    ]);
+    call(
+        paren(arrow_with(
+            vec![TsParam::new("__v", None)],
+            false,
+            paren(point),
+        )),
+        vec![value],
+    )
+}
+
 fn capability_op_call(
     deps: TsExpr,
     cap: &str,
@@ -782,6 +1285,162 @@ fn capability_op_call(
         }
     };
     call(callee, nodes)
+}
+
+/// #3938: `Actor.expire()` on a `sessions = true` actor: end the verified session in the identity's
+/// session agent (when the handler is guarded by the actor, so the seam threaded one), then return
+/// the deleting cookie. A handler the actor does not guard has no session to end, so only the
+/// cookie is returned.
+fn lower_session_expire(
+    seam: &bynk_check::actors::SignedCookieSeam,
+    expire: bynk_ts::TsExpr,
+    cx: &mut LowerCtx,
+) -> bynk_ts::TsExpr {
+    use crate::ts_build::{as_expr, await_expr, if_, strict_neq};
+    let agent = bynk_check::actors::sessions_agent_name(&seam.actor);
+    cx.record_agent_call(&agent, "remove");
+    let deps_node = deps_receiver(cx.in_test_case(), cx);
+    let current = ident("__current");
+    let identity = as_expr(
+        member(current.clone(), "sub"),
+        TsType::named(seam.identity_type.clone()),
+    );
+    let instance = cx.agent_construct_node(&agent, identity);
+    let body = vec![
+        crate::ts_build::const_(
+            "__current",
+            call(ident("__currentSession"), vec![deps_node.clone()]),
+        ),
+        if_(
+            strict_neq(current.clone(), crate::ts_build::null_lit()),
+            expr_stmt(await_expr(method_call(
+                instance,
+                "remove",
+                vec![member(current, "sid"), deps_node],
+            ))),
+        ),
+        ret(expire),
+    ];
+    call(paren(block_arrow(vec![], true, body)), vec![])
+}
+
+/// #3938: `Actor.revokeAll(identity)`: end every session of `identity` in its session agent. An
+/// effect, like `issue`: an async arrow applied to the identity, whose agent call is awaited.
+fn lower_session_revoke_all(
+    actor: &str,
+    identity: &Expr,
+    cx: &mut LowerCtx,
+    pre: &mut Pre,
+) -> Option<bynk_ts::TsExpr> {
+    let seam = cx.commons().commons.items.iter().find_map(|i| {
+        i.as_actor()
+            .filter(|a| a.name.name == actor)
+            .and_then(|a| bynk_check::actors::signed_cookie_seam_of(a, None))
+    })?;
+    let key = pre.lower_node(identity, cx);
+    let deps_node = deps_receiver(cx.in_test_case(), cx);
+    let agent = bynk_check::actors::sessions_agent_name(actor);
+    cx.record_agent_call(&agent, "revokeAll");
+    let instance = cx.agent_construct_node(&agent, ident("__sub"));
+    let revoke = crate::ts_build::await_expr(method_call(instance, "revokeAll", vec![deps_node]));
+    Some(call(
+        paren(block_arrow(
+            vec![TsParam::new(
+                "__sub".to_string(),
+                Some(TsType::named(seam.identity_type)),
+            )],
+            true,
+            vec![expr_stmt(revoke)],
+        )),
+        vec![key],
+    ))
+}
+
+/// #4101: lower `Cap.queryValue[M](vector, options)` / `Cap.getByIdsValue[M](ids)` on a derived
+/// `Vectorize` instance, or `None` when the call is not one. The text operation runs as written
+/// (`query` or `getByIds`), then each match's metadata text is read as `M` on its own: `None` when
+/// there is none, `Some(Ok(m))` when it reads as `M` and `Some(Err(e))` when it does not, so one stale
+/// vector is an `Err` for that match and the rest are unaffected.
+pub(in crate::emitter) fn lower_vector_value_read_call(
+    e: &Expr,
+    args: &[Expr],
+    cx: &mut LowerCtx,
+    pre: &mut Pre,
+) -> Option<bynk_ts::TsExpr> {
+    let Some(Callee::VectorValueRead { cap, meta, by_ids }) =
+        cx.commons().callees.get(&e.id).cloned()
+    else {
+        return None;
+    };
+    let decoder = json_decoder_fn(meta, DecodeSource::Json, cx)
+        .unwrap_or_else(|| cx.missing_fact(e.span, "JSON decoder for a typed Vectorize read"));
+    let lowered: Vec<TsExpr> = args.iter().map(|a| pre.lower_node(a, cx)).collect();
+    let deps_node = deps_receiver(cx.in_test_case(), cx);
+    let r = || ident("__r");
+    let m = || ident("__m");
+    let op = if by_ids { "getByIds" } else { "query" };
+    // `metadata`: `None` when there is none, else `Some(<decoded>)`.
+    let metadata = TsExpr::Conditional {
+        test: Box::new(binary(
+            bynk_ts::TsBinaryOp::StrictEq,
+            chain(m(), &["metadata", "tag"]),
+            str_lit("Some"),
+        )),
+        consequent: Box::new(call(
+            ident("Some"),
+            vec![call(
+                ident("__decode"),
+                vec![chain(m(), &["metadata", "value"])],
+            )],
+        )),
+        alternate: Box::new(ident("None")),
+    };
+    let fields: Vec<(&str, TsExpr)> = if by_ids {
+        vec![
+            ("id", member(m(), "id")),
+            ("values", member(m(), "values")),
+            ("metadata", metadata),
+            ("namespace", member(m(), "namespace")),
+        ]
+    } else {
+        vec![
+            ("id", member(m(), "id")),
+            ("score", member(m(), "score")),
+            ("values", member(m(), "values")),
+            ("metadata", metadata),
+            ("namespace", member(m(), "namespace")),
+        ]
+    };
+    let each = arrow_with(
+        vec![TsParam::new("__m", None)],
+        false,
+        paren(object(fields)),
+    );
+    let body = vec![
+        const_typed("__decode", None, decoder),
+        const_typed(
+            "__r",
+            None,
+            TsExpr::Await(Box::new(call(
+                chain(deps_node, &[cap.as_str(), op]),
+                lowered,
+            ))),
+        ),
+        TsStmt::if_stmt(
+            binary(
+                bynk_ts::TsBinaryOp::StrictEq,
+                member(r(), "tag"),
+                str_lit("Err"),
+            ),
+            ret(r()),
+            None,
+        ),
+        ret(call(
+            ident("Ok"),
+            vec![method_call(chain(r(), &["value"]), "map", vec![each])],
+        )),
+    ];
+    Some(call(paren(block_arrow(vec![], true, body)), vec![]))
 }
 
 #[cfg(test)]

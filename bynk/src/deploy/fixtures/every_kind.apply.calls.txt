@@ -20,17 +20,21 @@
  19 queues info intake
  20 queues info outbound
  21 queues create outbound
- 22 d1 migrations apply D1_ORDERS --remote
- 23 secret put API_TOKEN
- 24 deploy
- 25 kv namespace delete --namespace-id kv-gone-default --skip-confirmation
- 26 kv namespace delete --namespace-id kv-gone-cache-default --skip-confirmation
- 27 kv namespace delete --namespace-id kv-shop-old-default --skip-confirmation
- 28 vectorize list --json
- 29 vectorize list --json
- 30 hyperdrive delete hd-gone
- 31 hyperdrive delete hd-shop-main-was
- 32 queues delete old-jobs
+ 22 queues info outbound
+ 23 d1 migrations apply D1_ORDERS --remote
+ 24 queues consumer detach old-jobs shop
+ 25 queues consumer detach outbound shop
+ 26 queues consumer detach shared-feed shop
+ 27 secret put API_TOKEN
+ 28 deploy
+ 29 kv namespace delete --namespace-id kv-gone-default --skip-confirmation
+ 30 kv namespace delete --namespace-id kv-gone-cache-default --skip-confirmation
+ 31 kv namespace delete --namespace-id kv-shop-old-default --skip-confirmation
+ 32 vectorize list --json
+ 33 vectorize list --json
+ 34 hyperdrive delete hd-gone
+ 35 hyperdrive delete hd-shop-main-was
+ 36 queues delete old-jobs
 == staging ==
   1 kv namespace create shop-cart-sessions-staging
   2 queues info shared-feed-staging
@@ -55,7 +59,11 @@
  21 queues info intake-staging
  22 queues info outbound-staging
  23 queues create outbound-staging
- 24 d1 migrations apply D1_ORDERS --remote --env staging
- 25 secret put API_TOKEN --env staging
- 26 deploy --env staging
- 27 queues delete old-jobs-staging
+ 24 queues info outbound-staging
+ 25 d1 migrations apply D1_ORDERS --remote --env staging
+ 26 queues consumer detach old-jobs-staging shop-staging
+ 27 queues consumer detach outbound-staging shop-staging
+ 28 queues consumer detach shared-feed-staging shop-staging
+ 29 secret put API_TOKEN --env staging
+ 30 deploy --env staging
+ 31 queues delete old-jobs-staging

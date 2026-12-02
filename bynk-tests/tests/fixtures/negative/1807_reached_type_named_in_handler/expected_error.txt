@@ -1,3 +1,4 @@
 # exact
+bynk.resolve.unknown_static_member
 bynk.resolve.unknown_type
 bynk.resolve.unknown_type

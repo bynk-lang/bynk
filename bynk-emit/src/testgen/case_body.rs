@@ -73,8 +73,12 @@ pub fn lower_test_case_stmts(
 ) -> (Vec<bynk_ts::TsStmt>, Option<bynk_syntax::span::Span>) {
     let mut sink = StatementSink::new();
     {
+        // #3945: a case's own call of a generic capability operation carries its type key, so
+        // a stub that names the type arguments answers it.
+        let mut module = ModuleCtx::new(typed, cross_context, runtime_use, UnitFacts::detached());
+        module.typed_capability_calls = true;
         let mut cx = LowerCtx::new(
-            ModuleCtx::new(typed, cross_context, runtime_use, UnitFacts::detached()),
+            module,
             BodyMode::TestCase {
                 test: TestShared {
                     test_scaffold: true,
@@ -95,6 +99,8 @@ pub fn lower_test_case_stmts(
         cx.local_agents = test_agents;
         cx.harness_bound = harness_bound;
         cx.expect_is_bindings = expect_is_bindings;
+        // #3776: a `bynk eval` snippet reports every `expect`'s outcome.
+        cx.soft_expect = report_value;
         for stmt in &block.statements {
             sink.statement(stmt, &mut cx);
         }
@@ -149,6 +155,9 @@ pub fn lower_integration_case_body(
     // #2138 (track §3.6): a remote build wraps each replayable segment in a
     // `__bynkSettle` retry ([`settle_segments`]).
     settle: bool,
+    // #3798: a `bynk eval --tier system` snippet's case: its tail's value is reported and each
+    // `expect` records its outcome, as in a unit-tier eval.
+    eval: bool,
 ) -> LoweredCaseBody {
     let kinds: Vec<SettleKind> = block
         .statements
@@ -163,6 +172,7 @@ pub fn lower_integration_case_body(
     let (tail_stmts, tail_span) = {
         let mut module = ModuleCtx::new(typed, cross_context, runtime_use, UnitFacts::detached());
         module.target = BuildTarget::Workers;
+        module.typed_capability_calls = true;
         let mut cx = LowerCtx::new(
             module,
             BodyMode::IntegrationCase {
@@ -178,10 +188,11 @@ pub fn lower_integration_case_body(
                 system_http_route_body,
                 system_http_type_ns,
                 system_http_claims: Box::new(system_http_claims),
-                system_jobs,
+                system_jobs: Box::new(system_jobs),
             },
         );
         cx.harness_bound = harness_bound;
+        cx.soft_expect = eval;
         for stmt in &block.statements {
             let mut sink = StatementSink::new();
             sink.statement(stmt, &mut cx);
@@ -227,8 +238,14 @@ pub fn lower_integration_case_body(
         let mut sink = StatementSink::new();
         sink.mark(block.tail.span);
         let mut pre = Pre::new();
-        let tail = pre.lower_node(&block.tail, &mut cx);
-        sink.nodes(discarded_tail(&pre, tail));
+        if eval && let Some(line) = eval_value_line(&mut pre, &block.tail, &mut cx) {
+            let mut stmts = pre.ts_stmts();
+            stmts.push(line);
+            sink.nodes(stmts);
+        } else {
+            let tail = pre.lower_node(&block.tail, &mut cx);
+            sink.nodes(discarded_tail(&pre, tail));
+        }
         sink.finish()
     };
     let mut stmts = if settle {

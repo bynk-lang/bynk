@@ -18,11 +18,14 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __Age
 export type CounterId = string & { readonly __brand: "demo.counter.CounterId" };
 
 export const CounterId = {
-  of(value: string): Result<CounterId, ValidationError> {
+  __bynkCheck(value: string): Result<CounterId, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[a-z0-9]{1,16}" + ")$", "u").test(value))) {
-      return Err({ field: "CounterId", message: "must match /[a-z0-9]{1,16}/", value });
+      return Err({ field: "CounterId", message: "must match /[a-z0-9]{1,16}/", rule: { tag: "Matches", pattern: "[a-z0-9]{1,16}" }, value });
     }
     return Ok(value as CounterId);
+  },
+  of(value: string): Result<CounterId, ValidationError> {
+    return CounterId.__bynkCheck(value);
   },
 };
 
@@ -44,7 +47,7 @@ const __entryFieldsOfCounter = [] as const;
 
 function __rehydrateCounterState(s: CounterState, stored: CounterState): void {
   if (globalThis.Object.prototype.hasOwnProperty.call(stored, "count")) {
-    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "count", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "count", expected: "safe integer", actual: String(__v) } as __BoundaryError))((s.count as unknown as __JsonValue));
+    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "count", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "count", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))((s.count as unknown as __JsonValue));
     if (__r.tag === "Err") throw __rehydrationViolation("Counter", __r.error);
     (s as { -readonly [K in keyof typeof s]: (typeof s)[K] }).count = __r.value as unknown as (typeof s)["count"];
   }
@@ -141,6 +144,14 @@ export function __serialise_CounterError(value: CounterError): __JsonValue {
 }
 
 export function __deserialise_CounterError(json: __JsonValue, path: string = "$"): Result<CounterError, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Overflow":
+        return Ok({ tag: "Overflow" } as CounterError);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -150,7 +161,7 @@ export function __deserialise_CounterError(json: __JsonValue, path: string = "$"
     case "Overflow":
       return Ok({ tag: "Overflow" } as CounterError);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -162,9 +173,7 @@ export function __deserialise_CounterId(json: __JsonValue, path: string = "$"): 
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (CounterId as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (CounterId as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as CounterId) as Result<unknown, ValidationError>);
+  const validated = (CounterId as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -187,7 +196,7 @@ export function __deserialise_Result_Int_CounterError(json: __JsonValue, path: s
       return Err({ kind: "StructuralMismatch", path: `${path}.value`, expected: "number", actual: typeof obj["value"] });
     }
     if (!globalThis.Number.isSafeInteger(obj["value"])) {
-      return Err({ kind: "StructuralMismatch", path: `${path}.value`, expected: "safe integer", actual: String(obj["value"]) });
+      return Err({ kind: "StructuralMismatch", path: `${path}.value`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["value"]) ? "integer outside the safe range" : "non-integer number" });
     }
     const __v = obj["value"];
     return Ok(Ok(__v) as Result<number, CounterError>);
@@ -197,5 +206,5 @@ export function __deserialise_Result_Int_CounterError(json: __JsonValue, path: s
     const __e = __r_e.value;
     return Ok(Err(__e) as Result<number, CounterError>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }

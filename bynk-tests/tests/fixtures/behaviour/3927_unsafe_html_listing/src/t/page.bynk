@@ -1,0 +1,14 @@
+// #3927 (typed HTML, slice 3): `bynk check --unsafe-html` lists this project's own `Html.unsafe`
+// calls, then each dependency's, each with its file, line and reason.
+commons t.page
+
+uses bynk.html
+uses md.render
+
+fn note(s: String) -> Html {
+	Html.unsafe(s, "a note the editor wrote, sanitised upstream")
+}
+
+fn body(markdown: String) -> Html {
+	page(markdown)
+}

@@ -98,12 +98,38 @@ pub enum BindingSource {
     /// sending to `queue` as written (`bynk deploy` environment-qualifies it).
     /// Never seen by handlers: they reach it through the instance's
     /// `WorkersQueue`.
-    QueueProducer { capability: String, queue: String },
+    QueueProducer {
+        capability: String,
+        queue: String,
+        /// #3899: the context of the signed consumer this producer's messages go to, when the
+        /// consumer admits Bynk producers: the producer signs under the edge key to that context,
+        /// which `bynk deploy` sets, so the Worker pair holds a key.
+        signs_to: Option<String>,
+    },
     /// #3878: the `[[queues.producers]]` binding through which a queue consumer sends a message
     /// it cannot decode to its dead-letter queue `queue`, as written (`bynk deploy`
     /// environment-qualifies it). The consumer's own, named after its queue, and never seen by
     /// handlers: only the generated `queue` entry reads it.
     QueueDeadLetter { queue: String },
+    /// #3898 (slice 4a): the `[[queues.producers]]` binding through which a publisher's Worker
+    /// sends to the event queue `queue` of one subscribing service, as written (`bynk deploy`
+    /// environment-qualifies it). `signs_to` is the subscriber's context: the publisher signs its
+    /// messages under the edge key to that context, which `bynk deploy` sets, so the Worker pair
+    /// holds a key though no Service Binding joins them. Never seen by handlers: the generated
+    /// event send reads it.
+    EventQueueProducer {
+        queue: String,
+        signs_to: String,
+        /// The publishing context (qualified), whose events the send routes: a Worker group holds
+        /// several publishers, and two may declare an event of one name.
+        publisher: String,
+        /// The event (by name) the subscribing service takes from this queue.
+        event: String,
+        /// #3898 (D6, slice 6): the subscriber's pattern and `via schema` guard, as the JSON
+        /// the publisher's routing table carries; `None` when the subscription filters nothing.
+        /// The publisher sends only the events it accepts; the handler-side guard stays.
+        guard: Option<String>,
+    },
     /// Standard-library P3b (#2582): the `[[analytics_engine_datasets]]`
     /// binding of an `Analytics` instance (`capability Signups = Analytics`),
     /// one dataset per instance under a derived name. Never seen by handlers:
@@ -113,7 +139,11 @@ pub enum BindingSource {
     /// instance (`capability Orders = D1`), one database per instance under a
     /// derived name, its id minted by `bynk deploy`. Never seen by handlers:
     /// they reach it through the instance's `WorkersD1`.
-    D1Database { capability: String },
+    D1Database {
+        capability: String,
+        /// #3820: the jurisdiction the database is pinned to at creation, if any.
+        jurisdiction: Option<String>,
+    },
     /// #3301: the `[[secrets_store_secrets]]` binding of a `StoredSecret`
     /// instance (`capability StripeKey = StoredSecret @store("payments")
     /// @secret("stripe-live")`), reading `secret` of the Secrets Store named
@@ -211,11 +241,12 @@ pub enum BindingSource {
     Singleton { capability: String },
     /// A `[[durable_objects.bindings]]` entry for one of the context's agents.
     /// A handler that constructs an agent sees every local agent's binding.
-    Agent { class_name: String },
-    /// The `[[durable_objects.bindings]]` entry for the events fan-out class
-    /// of a context whose handlers emit. Never seen by handlers: they reach it
-    /// through `deps.__eventsDispatch`.
-    EventsFanout { class_name: String },
+    /// `jurisdiction` is the agent's `@jurisdiction` (#3819): not in the wrangler config, since
+    /// it is a property of the id, but what `deploy` records per class and compares.
+    Agent {
+        class_name: String,
+        jurisdiction: Option<String>,
+    },
 }
 
 /// W30 (#2840): the `capability` of the `D1Database` source of a Worker's
@@ -232,6 +263,7 @@ pub fn idempotency_binding() -> WorkerBinding {
         name: crate::d1_migrations::IDEMPOTENCY_BINDING.to_string(),
         source: BindingSource::D1Database {
             capability: IMPLICIT_IDEMPOTENCY_CAPABILITY.to_string(),
+            jurisdiction: None,
         },
     }
 }
@@ -257,20 +289,27 @@ impl BindingSource {
             Self::RateLimitInstance { capability, .. } => {
                 format!("the rate limiting binding of derived capability `{capability}`")
             }
-            Self::QueueProducer { capability, queue } => format!(
+            Self::QueueProducer {
+                capability, queue, ..
+            } => format!(
                 "the queue producer binding of derived capability `{capability}` (to queue `{queue}`)"
             ),
             Self::QueueDeadLetter { queue } => {
                 format!("the dead-letter producer binding of a queue consumer (to queue `{queue}`)")
             }
+            Self::EventQueueProducer { queue, .. } => {
+                format!("the event producer binding of a publisher (to event queue `{queue}`)")
+            }
             Self::AnalyticsDataset { capability } => {
                 format!("the Analytics Engine binding of derived capability `{capability}`")
             }
-            Self::D1Database { capability } if capability == IMPLICIT_IDEMPOTENCY_CAPABILITY => {
+            Self::D1Database { capability, .. }
+                if capability == IMPLICIT_IDEMPOTENCY_CAPABILITY =>
+            {
                 "the implicit idempotency database of a Worker that calls `Idempotency.claim`"
                     .to_string()
             }
-            Self::D1Database { capability } => {
+            Self::D1Database { capability, .. } => {
                 format!("the D1 database binding of derived capability `{capability}`")
             }
             Self::StoredSecret {
@@ -308,11 +347,8 @@ impl BindingSource {
                 "the `{capability}` binding of `{}`",
                 firstparty::CLOUDFLARE_UNIT
             ),
-            Self::Agent { class_name } => {
+            Self::Agent { class_name, .. } => {
                 format!("the Durable Object binding of agent `{class_name}`")
-            }
-            Self::EventsFanout { .. } => {
-                "the Durable Object binding of the events fan-out".to_string()
             }
         }
     }
@@ -781,7 +817,7 @@ fn declared_at(
                 .map(|d| d.span)
         };
         let span = match &binding.source {
-            BindingSource::Agent { class_name } => c.items.iter().find_map(|item| {
+            BindingSource::Agent { class_name, .. } => c.items.iter().find_map(|item| {
                 let CommonsItem::Agent(a) = item else {
                     return None;
                 };
@@ -805,13 +841,15 @@ fn declared_at(
             | BindingSource::ContainerInstance { capability, .. }
             | BindingSource::AiSearchInstance { capability, .. }
             | BindingSource::MtlsCertificate { capability, .. }
-            | BindingSource::D1Database { capability } => c.items.iter().find_map(|item| {
+            | BindingSource::D1Database { capability, .. } => c.items.iter().find_map(|item| {
                 let CommonsItem::Capability(d) = item else {
                     return None;
                 };
                 (d.name.name == *capability && d.derived.is_some()).then_some(d.span)
             }),
-            BindingSource::EventsFanout { .. } | BindingSource::QueueDeadLetter { .. } => None,
+            BindingSource::QueueDeadLetter { .. } | BindingSource::EventQueueProducer { .. } => {
+                None
+            }
         }?;
         Some((parsed[i].identity_path(), span))
     })
@@ -976,6 +1014,7 @@ mod tests {
             name: format!("AGENT_{}", name.to_uppercase()),
             source: BindingSource::Agent {
                 class_name: name.to_string(),
+                jurisdiction: None,
             },
         }
     }

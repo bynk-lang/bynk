@@ -1,0 +1,18 @@
+context ev.emitter
+
+consumes bynk { Events }
+
+exports transparent { Pinged }
+
+event Pinged = {
+  n: Int,
+}
+
+service api from http {
+  on POST("/ping/:n") (n: String) -> Effect[HttpResult[String]] by Visitor given Events {
+    let emit = (i: Int) => Events.emit[Pinged](Pinged { n: i })
+    let _ <- emit(1)
+    let _ <- emit(2)
+    Created("sent")
+  }
+}

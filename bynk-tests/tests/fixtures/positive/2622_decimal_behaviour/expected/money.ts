@@ -6,49 +6,61 @@ import { __bynkDecimalAdd, __bynkDecimalDiv, __bynkDecimalFromInt, __bynkDecimal
 import { __bynkDistinct } from "./__bynk_runtime/keys.js";
 import { __bynkCmpDecimal } from "./__bynk_runtime/compare.js";
 import type { ValidationError, DecodeError } from "./__bynk_runtime/errors.js";
-import type { __JsonValue, __BoundaryError } from "./__bynk_runtime/boundary.js";
+import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "./__bynk_runtime/boundary.js";
 
 export type Price = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "Price" };
 
 export const Price = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
     if (!((value).coefficient > 0n)) {
-      return Err({ field: "Price", message: "must be positive", value: __bynkDecimalToString(value) });
+      return Err({ field: "Price", message: "must be positive", rule: { tag: "Positive" }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Price);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+    return Price.__bynkCheck(value);
   },
 };
 
 export type Rate = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "Rate" };
 
 export const Rate = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Rate, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Rate, ValidationError> {
     if (!((((value).coefficient * 10n ** globalThis.BigInt(2) >= (0n) * 10n ** globalThis.BigInt((value).scale)) && ((value).coefficient * 10n ** globalThis.BigInt(2) <= (100n) * 10n ** globalThis.BigInt((value).scale))))) {
-      return Err({ field: "Rate", message: "must be in range [0.00, 1.00]", value: __bynkDecimalToString(value) });
+      return Err({ field: "Rate", message: "must be in range [0.00, 1.00]", rule: { tag: "InRange", lo: { tag: "DecimalBound", value: { coefficient: 0n, scale: 2 } }, hi: { tag: "DecimalBound", value: { coefficient: 100n, scale: 2 } } }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Rate);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Rate, ValidationError> {
+    return Rate.__bynkCheck(value);
   },
 };
 
 export type Debt = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "Debt" };
 
 export const Debt = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Debt, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Debt, ValidationError> {
     if (!((((value).coefficient * 10n ** globalThis.BigInt(2) >= (-500n) * 10n ** globalThis.BigInt((value).scale)) && ((value).coefficient * 10n ** globalThis.BigInt(2) <= (-100n) * 10n ** globalThis.BigInt((value).scale))))) {
-      return Err({ field: "Debt", message: "must be in range [-5.00, -1.00]", value: __bynkDecimalToString(value) });
+      return Err({ field: "Debt", message: "must be in range [-5.00, -1.00]", rule: { tag: "InRange", lo: { tag: "DecimalBound", value: { coefficient: -500n, scale: 2 } }, hi: { tag: "DecimalBound", value: { coefficient: -100n, scale: 2 } } }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Debt);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Debt, ValidationError> {
+    return Debt.__bynkCheck(value);
   },
 };
 
 export type Wide = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "Wide" };
 
 export const Wide = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Wide, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Wide, ValidationError> {
     if (!((((value).coefficient * 10n ** globalThis.BigInt(0) >= (1n) * 10n ** globalThis.BigInt((value).scale)) && ((value).coefficient * 10n ** globalThis.BigInt(40) <= (20000000000000000000000000000000000000000n) * 10n ** globalThis.BigInt((value).scale))))) {
-      return Err({ field: "Wide", message: "must be in range [1, 2.0000000000000000000000000000000000000000]", value: __bynkDecimalToString(value) });
+      return Err({ field: "Wide", message: "must be in range [1, 2.0000000000000000000000000000000000000000]", rule: { tag: "InRange", lo: { tag: "DecimalBound", value: { coefficient: 1n, scale: 0 } }, hi: { tag: "DecimalBound", value: { coefficient: 20000000000000000000000000000000000000000n, scale: 40 } } }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Wide);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Wide, ValidationError> {
+    return Wide.__bynkCheck(value);
   },
 };
 
@@ -105,12 +117,12 @@ export function decodeReceipt(s: string): Option<Receipt> {
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
     } catch (__e) {
-      return Err({ kind: "Malformed", path: "$", message: String(__e) });
+      return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
     }
     const __r = __deserialise_Receipt(__j, "$");
     if (__r.tag === "Ok") return Ok(__r.value as Receipt);
     const __be = __r.error;
-    return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+    return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
   })(s);
   switch (__r0.tag) {
     case "Ok": {
@@ -155,12 +167,12 @@ export function decodeCharge(json: string): Option<Charge> {
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
     } catch (__e) {
-      return Err({ kind: "Malformed", path: "$", message: String(__e) });
+      return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
     }
     const __r = __deserialise_Charge(__j, "$");
     if (__r.tag === "Ok") return Ok(__r.value as Charge);
     const __be = __r.error;
-    return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+    return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
   })(json);
   switch (__r0.tag) {
     case "Ok": {
@@ -220,12 +232,12 @@ export function decodeLine(json: string): Option<Line> {
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
     } catch (__e) {
-      return Err({ kind: "Malformed", path: "$", message: String(__e) });
+      return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
     }
     const __r = __deserialise_Line(__j, "$");
     if (__r.tag === "Ok") return Ok(__r.value as Line);
     const __be = __r.error;
-    return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+    return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
   })(json);
   switch (__r0.tag) {
     case "Ok": {
@@ -286,12 +298,12 @@ export function lineError(json: string): string {
     try {
       __j = globalThis.JSON.parse(__s) as __JsonValue;
     } catch (__e) {
-      return Err({ kind: "Malformed", path: "$", message: String(__e) });
+      return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
     }
     const __r = __deserialise_Line(__j, "$");
     if (__r.tag === "Ok") return Ok(__r.value as Line);
     const __be = __r.error;
-    return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+    return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
   })(json);
   switch (__r0.tag) {
     case "Ok": {
@@ -299,7 +311,7 @@ export function lineError(json: string): string {
     }
     case "Err": {
       const e = __r0.error;
-      return `${String(e.kind)} ${String(e.path)}`;
+      return `${String(e.kind.tag)} ${String(e.path)}`;
     }
   }
   throw new globalThis.Error("non-exhaustive match");
@@ -368,7 +380,7 @@ export function __deserialise_Charge(json: __JsonValue, path: string = "$"): Res
   }
   const __tip = __b_tip.value;
   if (!((__tip).coefficient >= 0n)) {
-    return Err({ kind: "RefinementViolation", path: `${path}.tip`, violation: { field: "tip", message: "must be non-negative", value: __bynkDecimalToString(__tip) } });
+    return Err({ kind: "RefinementViolation", path: `${path}.tip`, violation: { field: "tip", message: "must be non-negative", rule: { tag: "NonNegative" }, value: __bynkDecimalToString(__tip) } });
   }
   return Ok({ sku: __sku, fee: __fee, tip: __tip } as Charge);
 }
@@ -397,7 +409,7 @@ export function __deserialise_Line(json: __JsonValue, path: string = "$"): Resul
     return Err({ kind: "StructuralMismatch", path: `${path}.qty`, expected: "number", actual: typeof obj["qty"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["qty"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.qty`, expected: "safe integer", actual: String(obj["qty"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.qty`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["qty"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __qty = obj["qty"];
   return Ok({ sku: __sku, unit: __unit, qty: __qty } as Line);
@@ -415,9 +427,7 @@ export function __deserialise_Price(json: __JsonValue, path: string = "$"): Resu
   if (__d.tag === "None") {
     return Err({ kind: "StructuralMismatch", path, expected: "decimal string", actual: "invalid decimal" });
   }
-  const validated = (typeof (Price as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Price as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(__d.value)
-    : (Ok(__d.value as unknown as Price) as Result<unknown, ValidationError>);
+  const validated = (Price as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(__d.value);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -460,7 +470,7 @@ export function __deserialise_Receipt(json: __JsonValue, path: string = "$"): Re
       return Ok({ tag: "Waived", note: __note } as Receipt);
     }
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 

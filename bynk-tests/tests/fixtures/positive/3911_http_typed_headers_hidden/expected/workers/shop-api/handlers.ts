@@ -10,11 +10,14 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type ReaderId = string & { readonly __brand: "shop.api.ReaderId" };
 
 export const ReaderId = {
-  of(value: string): Result<ReaderId, ValidationError> {
+  __bynkCheck(value: string): Result<ReaderId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "ReaderId", message: "must be non-empty", value });
+      return Err({ field: "ReaderId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as ReaderId);
+  },
+  of(value: string): Result<ReaderId, ValidationError> {
+    return ReaderId.__bynkCheck(value);
   },
 };
 
@@ -27,7 +30,7 @@ export const Probe = {
 };
 
 export const api = {
-  async http_GET_probe(headers: Probe, deps: { identity: ReaderId }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_probe(headers: Probe, deps: { identity: ReaderId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     const auth = ((__d) => {
       switch (__d.tag) {
         case "Some": {
@@ -58,7 +61,7 @@ export const api = {
 export function __serialise_Probe(value: Probe): __JsonValue {
   return {
     authorization: __serialise_Option_String(value.authorization),
-    trace: __serialise_Option_String(value.trace),
+    "x-trace": __serialise_Option_String(value.trace),
   };
 }
 
@@ -70,7 +73,7 @@ export function __deserialise_Probe(json: __JsonValue, path: string = "$"): Resu
   const __r_authorization = __deserialise_Option_String(obj["authorization"], `${path}.authorization`);
   if (__r_authorization.tag === "Err") return __r_authorization;
   const __authorization = __r_authorization.value;
-  const __r_trace = __deserialise_Option_String(obj["trace"], `${path}.trace`);
+  const __r_trace = __deserialise_Option_String(obj["x-trace"], `${path}.x-trace`);
   if (__r_trace.tag === "Err") return __r_trace;
   const __trace = __r_trace.value;
   return Ok({ authorization: __authorization, trace: __trace } as Probe);

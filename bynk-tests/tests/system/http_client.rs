@@ -33,7 +33,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const REQUIRE_ENV: &str = "BYNK_REQUIRE_TSC";
 
@@ -174,6 +174,7 @@ fn every_generated_client_passes_tsc_strict() {
         ("raw", fixture("raw")),
         ("shapes", shapes_project()),
         ("plain", plain_project()),
+        ("ws", fixture("ws")),
     ] {
         let dir = scratch(&format!("tsc-{name}"));
         let proj = dir.join("project");
@@ -431,7 +432,7 @@ fn check_rich(out: &str, base: &str) {
     // refused as a value, and nothing is sent.
     assert_eq!(
         line(out, "dots"),
-        r#"[{"kind":"Invalid","error":{"kind":"StructuralMismatch","path":"path.id","expected":"a path segment","actual":".."}},{"kind":"Invalid","error":{"kind":"StructuralMismatch","path":"path.id","expected":"a path segment","actual":"."}}]"#
+        r#"[{"kind":"Invalid","error":{"kind":"StructuralMismatch","path":"path.id","expected":"a path segment","actual":"an invalid path segment"}},{"kind":"Invalid","error":{"kind":"StructuralMismatch","path":"path.id","expected":"a path segment","actual":"an invalid path segment"}}]"#
     );
     // The boundary's own `400`, which the client did not foresee, is typed.
     let server_400 = line(out, "server-400");
@@ -562,6 +563,149 @@ fn a_plain_json_route_and_a_tagged_one_decode_to_the_same_null() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// #3916: on a route that answers its errors as problem details, a handler's `BadRequest` and the
+/// router's `400` share a status and a `Problem` shape, and the client tells them apart: the variant's
+/// problem has no `kind` and the rejection's has one.
+const PROBLEM_DRIVER: &str = r#"
+import worker from "./out/workers/api/index.js";
+import { createClient } from "./dist/api.js";
+// A call whose body the client would refuse to send is sent as written here, so the router rejects it.
+const send = (body) => (url, init) => worker.fetch(new Request(url, body === undefined ? init : { ...init, body }), {});
+const show = (label, v) => console.log(label, JSON.stringify(v));
+const ok = createClient({ baseUrl: "http://api.test", fetch: send(undefined) });
+const bad = createClient({ baseUrl: "http://api.test", fetch: send('{"qty":"many"}') });
+show("variant", await ok.api.postWidgets({ qty: 1 }));
+show("rejection", await bad.api.postWidgets({ qty: 2 }));
+"#;
+
+#[test]
+fn a_problem_variant_and_a_problem_rejection_at_one_status_are_told_apart() {
+    if skip_without_tools() {
+        return;
+    }
+    let dir = scratch("problem");
+    let proj = dir.join("project");
+    fs::create_dir_all(proj.join("src")).unwrap();
+    fs::write(
+        proj.join("bynk.toml"),
+        "[project]\nname = \"problems\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    fs::write(
+        proj.join("src/api.bynk"),
+        "context api\n\ntype Widget = { qty: Int }\n\n\
+         service api from http {\n  errors { format: problem }\n\n  \
+           on POST(\"/widgets\") (body: Widget) -> Effect[HttpResult[String]] by v: Visitor {\n    \
+             if body.qty == 1 { BadRequest(\"no such widget\") } else { Created(\"ok\") }\n  }\n}\n",
+    )
+    .unwrap();
+    generate(&proj, &dir, &[]);
+    compile_worker(&proj, &dir);
+    tsc(&dir, "the problem-details client");
+    let out = run_driver(&dir, PROBLEM_DRIVER, &[]);
+    let variant: serde_json::Value = serde_json::from_str(line(&out, "variant")).unwrap();
+    assert_eq!(variant["kind"], "BadRequest", "{out}");
+    assert_eq!(variant["problem"]["type"], "about:blank", "{out}");
+    assert_eq!(variant["problem"]["detail"], "no such widget", "{out}");
+    let rejection: serde_json::Value = serde_json::from_str(line(&out, "rejection")).unwrap();
+    assert_eq!(rejection["kind"], "StructuralMismatch", "{out}");
+    assert_eq!(
+        rejection["problem"]["type"], "https://bynk-lang.org/problems/structural-mismatch",
+        "{out}"
+    );
+    assert_eq!(rejection["problem"]["kind"], "StructuralMismatch", "{out}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// #4434: a `@rateLimit` route's router `429` (`RateLimited`) and a handler's own `TooManyRequests`
+/// share a status, and the client tells them apart in both modes: by the `error` a handler's variant
+/// carries and the `kind` the router's refusal does, and in problem mode by the same `kind`.
+const RATE_LIMIT_DRIVER: &str = r#"
+import worker from "./out/workers/api/index.js";
+import { createClient } from "./dist/api.js";
+// A limiter that answers the same to every key: `allow` is whether it lets the request through.
+const limiter = (allow) => ({ limit: async () => ({ success: allow }) });
+const via = (allow) => (url, init) => worker.fetch(new Request(url, init), { RATELIMIT_SIGNUP_LIMIT: limiter(allow) });
+const show = (label, v) => console.log(label, JSON.stringify(v));
+const refused = createClient({ baseUrl: "http://api.test", fetch: via(false) });
+const allowed = createClient({ baseUrl: "http://api.test", fetch: via(true) });
+show("router", await refused.api.postMixed("slow"));
+show("handler", await allowed.api.postMixed("slow"));
+show("fine", await allowed.api.postMixed("fine"));
+"#;
+
+fn rate_limit_project(dir: &Path, problem: bool) -> PathBuf {
+    let proj = dir.join("project");
+    fs::create_dir_all(proj.join("src")).unwrap();
+    fs::write(
+        proj.join("bynk.toml"),
+        "[project]\nname = \"limits\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.cloudflare.RateLimit\"]\n",
+    )
+    .unwrap();
+    let errors = if problem {
+        "  errors { format: problem }\n\n"
+    } else {
+        ""
+    };
+    fs::write(
+        proj.join("src/api.bynk"),
+        format!(
+            "context api\n\nconsumes bynk.cloudflare {{ RateLimit }}\n\n\
+             capability SignupLimit = RateLimit @limit(1) @period(60.seconds)\n\n\
+             service api from http {{\n{errors}  \
+               @rateLimit(SignupLimit, key: clientIp)\n  \
+               on POST(\"/mixed\") (body: String) -> Effect[HttpResult[String]] by v: Visitor {{\n    \
+                 if body == \"slow\" {{ TooManyRequests(\"slow down\") }} else {{ Created(\"ok\") }}\n  }}\n}}\n"
+        ),
+    )
+    .unwrap();
+    proj
+}
+
+#[test]
+fn a_router_429_and_a_handler_429_are_told_apart() {
+    if skip_without_tools() {
+        return;
+    }
+    for problem in [false, true] {
+        let dir = scratch(if problem {
+            "rate-limit-problem"
+        } else {
+            "rate-limit"
+        });
+        let proj = rate_limit_project(&dir, problem);
+        generate(&proj, &dir, &[]);
+        compile_worker(&proj, &dir);
+        tsc(&dir, "the rate-limited client");
+        let out = run_driver(&dir, RATE_LIMIT_DRIVER, &[]);
+        let router: serde_json::Value = serde_json::from_str(line(&out, "router")).unwrap();
+        let handler: serde_json::Value = serde_json::from_str(line(&out, "handler")).unwrap();
+        let fine: serde_json::Value = serde_json::from_str(line(&out, "fine")).unwrap();
+        assert_eq!(router["status"], 429, "{out}");
+        assert_eq!(router["kind"], "RateLimited", "problem={problem}: {out}");
+        assert_eq!(handler["status"], 429, "{out}");
+        assert_eq!(
+            handler["kind"], "TooManyRequests",
+            "problem={problem}: {out}"
+        );
+        assert_eq!(fine["kind"], "Created", "{out}");
+        if problem {
+            assert_eq!(router["problem"]["kind"], "RateLimited", "{out}");
+            assert_eq!(
+                router["problem"]["type"], "https://bynk-lang.org/problems/rate-limited",
+                "{out}"
+            );
+            assert_eq!(handler["problem"]["type"], "about:blank", "{out}");
+            assert_eq!(handler["problem"]["detail"], "slow down", "{out}");
+        } else {
+            assert_eq!(router["error"]["kind"], "RateLimited", "{out}");
+            assert!(router["error"]["details"].is_string(), "{out}");
+            assert_eq!(handler["error"], "slow down", "{out}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
 /// #3910: a typed path parameter is written as its text: an `Int` its digits, an enum its
 /// variant's name, and the router decodes it back.
 const PATH_DRIVER: &str = r#"
@@ -679,9 +823,7 @@ fn skip_workerd(reason: &str) -> bool {
 /// `probe` answers `200`: the process and its port, or `None` (and a skip) where
 /// workerd cannot be had.
 fn boot_workerd(dir: &Path, worker: &str, probe: &str) -> Option<(Vec<wrangler::Wrangler>, u16)> {
-    // Its own band, clear of the other smokes'.
-    let pid = std::process::id();
-    let port = 61_000 + 2 * (pid % 2_000) as u16;
+    let [port, inspector] = wrangler::ports::free_ports();
     let log = dir.join("wrangler.log");
     let out_log = fs::File::create(&log).unwrap();
     let err_log = out_log.try_clone().unwrap();
@@ -692,7 +834,7 @@ fn boot_workerd(dir: &Path, worker: &str, probe: &str) -> Option<(Vec<wrangler::
                 "--port",
                 &port.to_string(),
                 "--inspector-port",
-                &(port + 1).to_string(),
+                &inspector.to_string(),
             ])
             .current_dir(dir.join("out/workers").join(worker))
             .stdout(Stdio::from(out_log))
@@ -704,22 +846,18 @@ fn boot_workerd(dir: &Path, worker: &str, probe: &str) -> Option<(Vec<wrangler::
         return None;
     };
     let mut wranglers = vec![wrangler];
-    let deadline = Instant::now() + Duration::from_secs(180);
-    loop {
-        if get(port, probe).is_ok_and(|r| r.contains("200 OK")) {
-            return Some((wranglers, port));
-        }
-        if Instant::now() > deadline {
-            let log = fs::read_to_string(&log).unwrap_or_default();
-            wrangler::stop_all(&mut wranglers);
-            skip_workerd(&format!(
-                "the Worker did not answer within the boot window (likely no network to provision {})\n{log}",
-                wrangler::SPEC
-            ));
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(500));
+    if let Err(why) = wrangler::wait_until_ready(&log, port, &|| {
+        get(port, probe).is_ok_and(|r| r.contains("200 OK"))
+    }) {
+        let log = fs::read_to_string(&log).unwrap_or_default();
+        wrangler::stop_all(&mut wranglers);
+        skip_workerd(&format!(
+            "{why} (likely no network to provision {})\n{log}",
+            wrangler::SPEC
+        ));
+        return None;
     }
+    Some((wranglers, port))
 }
 
 #[test]
@@ -760,7 +898,7 @@ const viaWorker = async (url, init) => {
   return call(url, init);
 };
 const show = (label, v) => console.log(label, JSON.stringify(v));
-const c = createClient({ baseUrl: "http://api.test", fetch: viaWorker });
+const c = createClient({ baseUrl: "http://localhost", fetch: viaWorker });
 
 show("note", await c.api.postNotes({ title: "Hi there", body: null, tags: ["a", "b"], pinned: true, rank: 3 }));
 show("note-some", await c.api.postNotes({ title: "T", body: "x y&z", tags: [], pinned: false, rank: null }));
@@ -778,7 +916,7 @@ show("prefs-inject", await c.api.getPrefs({ theme: "dark; __Host-sid=attacker" }
 // A `Cookie` the caller configured is joined, not replaced; a JSON `content-type`
 // configured for the whole client does not spoil a form or a multipart body.
 const configured = createClient({
-  baseUrl: "http://api.test",
+  baseUrl: "http://localhost",
   headers: { cookie: "sid=abc", "content-type": "application/json" },
   fetch: async (url, init) => {
     sent.push(`CONFIGURED ${new Headers(init.headers).get("cookie") ?? "-"} ${new Headers(init.headers).get("content-type") ?? "-"}`);
@@ -794,7 +932,7 @@ show("prefs-browser", await c.api.getPrefs({ theme: "dark" }));
 show("origin-in-browser", await c.api.getOrigin());
 delete globalThis.document;
 show("origin-none", await c.api.getOrigin());
-const withOrigin = createClient({ baseUrl: "http://api.test", fetch: viaWorker, origin: "https://app.test" });
+const withOrigin = createClient({ baseUrl: "http://localhost", fetch: viaWorker, origin: "https://app.test" });
 show("origin", await withOrigin.api.getOrigin());
 console.log("requests", JSON.stringify(sent));
 "#;
@@ -905,9 +1043,9 @@ fn forms_multipart_and_cookies_round_trip_against_a_real_worker() {
     );
     let requests = line(&out, "requests");
     for expected in [
-        r#"POST http://api.test/notes application/x-www-form-urlencoded title=Hi+there&tags=a&tags=b&pinned=true&rank=3 cookie=-"#,
-        "POST http://api.test/upload - FormData",
-        "GET http://api.test/prefs - - cookie=theme=dark; lang-pref=fr",
+        r#"POST http://localhost/notes application/x-www-form-urlencoded title=Hi+there&tags=a&tags=b&pinned=true&rank=3 cookie=-"#,
+        "POST http://localhost/upload - FormData",
+        "GET http://localhost/prefs - - cookie=theme=dark; lang-pref=fr",
     ] {
         assert!(requests.contains(expected), "{expected} not in {requests}");
     }
@@ -954,10 +1092,8 @@ fn a_worker_hosted_server_can_set_origin_through_the_client() {
     )
     .unwrap();
 
-    let pid = std::process::id();
-    let base = 56_000 + 4 * (pid % 900) as u16;
-    let (bynk_port, web_port) = (base, base + 1);
-    let spawn = |cwd: &Path, port: u16, log: &str| {
+    let [bynk_port, web_port, bynk_inspector, web_inspector] = wrangler::ports::free_ports();
+    let spawn = |cwd: &Path, port: u16, inspector: u16, log: &str| {
         let out_log = fs::File::create(dir.join(log)).unwrap();
         let err_log = out_log.try_clone().unwrap();
         wrangler::Wrangler::spawn(
@@ -967,7 +1103,7 @@ fn a_worker_hosted_server_can_set_origin_through_the_client() {
                     "--port",
                     &port.to_string(),
                     "--inspector-port",
-                    &(port + 2).to_string(),
+                    &inspector.to_string(),
                 ])
                 .current_dir(cwd)
                 .stdout(Stdio::from(out_log))
@@ -976,8 +1112,13 @@ fn a_worker_hosted_server_can_set_origin_through_the_client() {
         )
     };
     let (a, b) = (
-        spawn(&dir.join("out/workers/forms"), bynk_port, "bynk.log"),
-        spawn(&web, web_port, "web.log"),
+        spawn(
+            &dir.join("out/workers/forms"),
+            bynk_port,
+            bynk_inspector,
+            "bynk.log",
+        ),
+        spawn(&web, web_port, web_inspector, "web.log"),
     );
     let (Ok(a), Ok(b)) = (a, b) else {
         skip_workerd("could not launch npx");
@@ -985,28 +1126,31 @@ fn a_worker_hosted_server_can_set_origin_through_the_client() {
     };
     let mut wranglers = vec![a, b];
     let path = format!("/?base=http://127.0.0.1:{bynk_port}");
-    let deadline = Instant::now() + Duration::from_secs(180);
-    let answer = loop {
-        if let Ok(r) = get(web_port, &path)
-            && r.contains("\"status\":200")
-        {
-            break r;
-        }
-        if Instant::now() > deadline {
-            let logs = format!(
-                "{}\n{}",
-                fs::read_to_string(dir.join("bynk.log")).unwrap_or_default(),
-                fs::read_to_string(dir.join("web.log")).unwrap_or_default()
-            );
-            wrangler::stop_all(&mut wranglers);
-            skip_workerd(&format!(
-                "the Workers did not answer within the boot window (likely no network to provision {})\n{logs}",
-                wrangler::SPEC
-            ));
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(500));
-    };
+    let answered = std::cell::RefCell::new(None);
+    if let Err(why) = wrangler::wait_until_all_ready(
+        &[(&dir.join("bynk.log"), bynk_port)],
+        (&dir.join("web.log"), web_port),
+        &|| match get(web_port, &path) {
+            Ok(r) if r.contains("\"status\":200") => {
+                *answered.borrow_mut() = Some(r);
+                true
+            }
+            _ => false,
+        },
+    ) {
+        let logs = format!(
+            "{}\n{}",
+            fs::read_to_string(dir.join("bynk.log")).unwrap_or_default(),
+            fs::read_to_string(dir.join("web.log")).unwrap_or_default()
+        );
+        wrangler::stop_all(&mut wranglers);
+        skip_workerd(&format!(
+            "{why} (likely no network to provision {})\n{logs}",
+            wrangler::SPEC
+        ));
+        return;
+    }
+    let answer = answered.into_inner().expect("the probe answered");
     wrangler::stop_all(&mut wranglers);
     assert!(
         answer.contains(r#""body":"https://app.example""#),
@@ -1064,6 +1208,24 @@ const seen = [];
 for await (const e of live.events) { seen.push(e); break; }
 show("feed-break", seen);
 show("feed-404", await c.api.getFeedByMode("off"));
+
+// #3918: the same routes through the browser's own `EventSource`.
+const opened = [];
+globalThis.EventSource = class { constructor(url, init) { opened.push([url, init.withCredentials]); } };
+const viaEs = createClient({ baseUrl: "http://x", credentials: "include" }).api;
+viaEs.getTicksEventSource();
+viaEs.getFeedByModeEventSource("a b");
+c.api.getTicksEventSource();
+show("es-opened", opened);
+show("es-dot", viaEs.getFeedByModeEventSource(".."));
+// #3918: a header or a cookie cannot reach the wire through an `EventSource`, so one that is set is
+// refused, not dropped; an absent optional header is fine.
+opened.length = 0;
+show("es-header-absent", [viaEs.getResumeEventSource({}) instanceof globalThis.EventSource, opened.length]);
+show("es-header-set", viaEs.getResumeEventSource({ lastId: "x" }));
+show("es-cookie-set", viaEs.getWatchEventSource({ watcher: "w" }));
+delete globalThis.EventSource;
+show("es-none", Object.keys(viaEs.getTicksEventSource()));
 
 // The parser, over frames cut at awkward places and written by other servers.
 const framed = (parts, type = "text/event-stream") => async () =>
@@ -1167,6 +1329,31 @@ fn check_raw(out: &str) {
     );
     assert_eq!(v("feed-break"), r#"["a"]"#);
     assert_eq!(v("feed-404"), r#"{"status":404,"kind":"NotFound"}"#);
+    // An `EventSource` opens the URL a call would fetch, with credentials only when asked.
+    let opened = v("es-opened");
+    assert!(
+        opened.contains(r#"["http://x/ticks",true]"#)
+            && opened.contains(r#"["http://x/feed/a%20b",true]"#),
+        "{opened}"
+    );
+    assert!(opened.ends_with(r#",false]]"#), "{opened}");
+    assert!(
+        v("es-dot").contains(r#""kind":"Invalid""#),
+        "{}",
+        v("es-dot")
+    );
+    assert_eq!(v("es-header-absent"), "[true,1]");
+    let header = v("es-header-set");
+    assert!(
+        header.contains(r#""kind":"Invalid""#) && header.contains("headers.last-event-id"),
+        "{header}"
+    );
+    let cookie = v("es-cookie-set");
+    assert!(
+        cookie.contains(r#""kind":"Invalid""#) && cookie.contains(r#""path":"cookies""#),
+        "{cookie}"
+    );
+    assert_eq!(v("es-none"), r#"["kind","cause"]"#);
     // The server splits an element on `\n` only, so a `\r` in one ends a line for a reader.
     assert_eq!(v("cr"), r#"["a"]"#);
     // The parser follows the specification.
@@ -1354,10 +1541,8 @@ fn the_client_calls_a_bynk_worker_through_a_service_binding() {
     )
     .unwrap();
 
-    let pid = std::process::id();
-    let base = 60_000 + 4 * (pid % 900) as u16;
-    let (api_port, web_port) = (base, base + 1);
-    let spawn = |cwd: &Path, port: u16, log: &str| {
+    let [api_port, web_port, api_inspector, web_inspector] = wrangler::ports::free_ports();
+    let spawn = |cwd: &Path, port: u16, inspector: u16, log: &str| {
         let out_log = fs::File::create(dir.join(log)).unwrap();
         let err_log = out_log.try_clone().unwrap();
         wrangler::Wrangler::spawn(
@@ -1367,7 +1552,7 @@ fn the_client_calls_a_bynk_worker_through_a_service_binding() {
                     "--port",
                     &port.to_string(),
                     "--inspector-port",
-                    &(port + 2).to_string(),
+                    &inspector.to_string(),
                 ])
                 .current_dir(cwd)
                 .stdout(Stdio::from(out_log))
@@ -1376,45 +1561,45 @@ fn the_client_calls_a_bynk_worker_through_a_service_binding() {
         )
     };
     // The API first, so the binding finds it in the dev registry.
-    let Ok(a) = spawn(&api_dir, api_port, "api.log") else {
+    let Ok(a) = spawn(&api_dir, api_port, api_inspector, "api.log") else {
         skip_workerd("could not launch npx");
         return;
     };
     let mut wranglers = vec![a];
-    let deadline = Instant::now() + Duration::from_secs(180);
-    while !get(api_port, "/logo").is_ok_and(|r| r.contains("200 OK")) {
-        if Instant::now() > deadline {
-            let log = fs::read_to_string(dir.join("api.log")).unwrap_or_default();
-            wrangler::stop_all(&mut wranglers);
-            skip_workerd(&format!("the API Worker did not answer in time\n{log}"));
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(500));
+    if let Err(why) = wrangler::wait_until_ready(&dir.join("api.log"), api_port, &|| {
+        get(api_port, "/logo").is_ok_and(|r| r.contains("200 OK"))
+    }) {
+        let log = fs::read_to_string(dir.join("api.log")).unwrap_or_default();
+        wrangler::stop_all(&mut wranglers);
+        skip_workerd(&format!("the API Worker: {why}\n{log}"));
+        return;
     }
-    let Ok(b) = spawn(&web, web_port, "web.log") else {
+    let Ok(b) = spawn(&web, web_port, web_inspector, "web.log") else {
         wrangler::stop_all(&mut wranglers);
         skip_workerd("could not launch npx");
         return;
     };
     wranglers.push(b);
-    let answer = loop {
-        if let Ok(r) = get(web_port, "/")
-            && r.contains("\"put\"")
-        {
-            break r;
+    let answered = std::cell::RefCell::new(None);
+    if let Err(why) = wrangler::wait_until_ready(&dir.join("web.log"), web_port, &|| match get(
+        web_port, "/",
+    ) {
+        Ok(r) if r.contains("\"put\"") => {
+            *answered.borrow_mut() = Some(r);
+            true
         }
-        if Instant::now() > deadline {
-            let logs = format!(
-                "{}\n{}",
-                fs::read_to_string(dir.join("api.log")).unwrap_or_default(),
-                fs::read_to_string(dir.join("web.log")).unwrap_or_default()
-            );
-            wrangler::stop_all(&mut wranglers);
-            skip_workerd(&format!("the front end did not answer in time\n{logs}"));
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(500));
-    };
+        _ => false,
+    }) {
+        let logs = format!(
+            "{}\n{}",
+            fs::read_to_string(dir.join("api.log")).unwrap_or_default(),
+            fs::read_to_string(dir.join("web.log")).unwrap_or_default()
+        );
+        wrangler::stop_all(&mut wranglers);
+        skip_workerd(&format!("the front end: {why}\n{logs}"));
+        return;
+    }
+    let answer = answered.into_inner().expect("the probe answered");
     wrangler::stop_all(&mut wranglers);
     let json = answer.split("\r\n\r\n").nth(1).unwrap_or(&answer);
     let v: serde_json::Value =
@@ -1434,5 +1619,418 @@ fn the_client_calls_a_bynk_worker_through_a_service_binding() {
         v["detached"], "Transport",
         "a detached `fetch` fails as a Transport failure: {answer}"
     );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// #3906: the connection of a `from websocket` service, against the real Worker under `wrangler dev`.
+/// Node 22's own `WebSocket` is the platform one the client defaults to.
+const WS_DRIVER: &str = r#"
+import { createHmac } from "node:crypto";
+import { createClient } from "./dist/api.js";
+
+const BASE = process.env.BASE;
+const SECRET = "ws-test-secret";
+const assert = (cond, msg) => { if (!cond) throw new Error(`assertion failed: ${msg}`); };
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const token = (sub, expIn = 3600, secret = SECRET) => {
+  const head = b64({ alg: "HS256", typ: "JWT" });
+  const body = b64({ sub, exp: Math.floor(Date.now() / 1000) + expIn });
+  return `${head}.${body}.${createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url")}`;
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const next = (conn) => conn.frames[Symbol.asyncIterator]().next();
+
+const api = createClient({ baseUrl: BASE });
+
+// The HTTP route of the same client still works beside the connection.
+const health = await api.health.getHealth();
+assert(health.kind === "Ok" && health.body === "up", "the HTTP route answers");
+
+// A route parameter the server would refuse is refused before any connection is made.
+const badRoom = api.gateway.connect("Not A Room", { bearer: token("ada") });
+assert(badRoom.kind === "Invalid", "an invalid route parameter is a CallFailure");
+
+// A good connection: the welcome frame, typed frames both ways, an Option as `T | null`.
+const conn = api.gateway.connect("lobby", { bearer: token("ada") });
+assert(conn.state !== undefined, "connect returns a connection");
+const frames = conn.frames[Symbol.asyncIterator]();
+await conn.opened;
+const welcome = await frames.next();
+assert(welcome.value.text === "welcome" && welcome.value.note === null, "the welcome frame is decoded, None as null");
+assert(conn.send({ text: "hi", reply: "r" }) === null, "a valid frame is sent");
+const echo = await frames.next();
+assert(echo.value.text === "hi" && echo.value.note === "r", "the echo is decoded, Some as a value");
+assert(conn.send({ text: "again", reply: null }) === null, "a null Option is sent");
+const echo2 = await frames.next();
+assert(echo2.value.note === null, "None comes back as null");
+
+// A frame the server would refuse is refused locally, and never reaches it.
+assert(conn.send({ text: "", reply: null }).kind === "Invalid", "an empty text is refused locally");
+assert(conn.send({ text: "x".repeat(21), reply: null }).kind === "Invalid", "an over-long text is refused locally");
+assert(conn.send({ text: "after", reply: null }) === null, "the connection is still good");
+const after = await frames.next();
+assert(after.value.text === "after", "only the valid frames reached the server");
+conn.close(1000, "bye");
+const closed = await new Promise((resolve) => conn.onClose(resolve));
+assert(closed.code === 1000 && closed.willReconnect === false, "a close the client made does not reconnect");
+assert(conn.state === "closed", "the connection is closed");
+
+// A token that is a function is read at connect; a forged one is refused at the edge.
+const viaFunction = api.gateway.connect("lobby", { bearer: async () => token("grace") });
+await viaFunction.opened;
+viaFunction.close();
+const forged = api.gateway.connect("lobby", { bearer: token("ada", 3600, "another-secret") });
+let refused = false;
+await forged.opened.catch(() => { refused = true; });
+assert(refused && forged.state === "closed", "a forged token never opens");
+
+// An expired token: the server closes with 1008 at the next frame, and the client reconnects with a fresh one.
+let issued = 0;
+const short = api.gateway.connect("lobby", { bearer: token("ada", 2) }, {
+  reconnect: { credentials: async () => ({ bearer: token("ada", 3600) }), backoff: () => 50 },
+});
+const shortFrames = short.frames[Symbol.asyncIterator]();
+await short.opened;
+await shortFrames.next();
+const reconnected = new Promise((resolve) => short.onReconnect(resolve));
+const closes = [];
+short.onClose((c) => closes.push(c));
+await wait(3000);
+short.send({ text: "late", reply: null });
+assert((await reconnected) === 1, "the client reconnected once");
+assert(closes.length === 1 && closes[0].code === 1008 && closes[0].reason === "authentication expired" && closes[0].willReconnect === true, "it was the expiry close");
+assert(short.state === "open", "and is open again");
+const welcome2 = await shortFrames.next();
+assert(welcome2.value.text === "welcome", "the new connection's welcome frame reaches the same iterator");
+short.send({ text: "fresh", reply: null });
+assert((await shortFrames.next()).value.text === "fresh", "frames flow after the reconnect");
+short.close();
+
+// A cookie service offers no credential of its own: the upgrade carries no subprotocol, and with no session
+// the Worker refuses it.
+const lounge = api.lounge.connect("main");
+let noSession = false;
+await lounge.opened.catch(() => { noSession = true; });
+assert(noSession, "a cookie upgrade with no session or origin is refused");
+
+console.log("ALL OK");
+"#;
+
+#[test]
+fn a_websocket_connection_is_typed_both_ways_against_a_real_worker() {
+    if skip_without_tools() {
+        return;
+    }
+    if !tools::tool_exists("npx") && skip_workerd("`npx` is not on PATH") {
+        return;
+    }
+    let dir = scratch("ws");
+    let proj = dir.join("project");
+    copy_project(&fixture("ws"), &proj);
+    generate(&proj, &dir, &[]);
+    compile_worker(&proj, &dir);
+    tsc(&dir, "the `ws` client");
+    fs::write(
+        dir.join("out/workers/chat/.dev.vars"),
+        "CHAT_SECRET=ws-test-secret\n",
+    )
+    .unwrap();
+
+    let Some((mut wranglers, port)) = boot_workerd(&dir, "chat", "/health") else {
+        return;
+    };
+    let base = format!("http://127.0.0.1:{port}");
+    let out = run_driver(&dir, WS_DRIVER, &[("BASE", base.as_str())]);
+    wrangler::stop_all(&mut wranglers);
+    assert!(out.contains("ALL OK"), "{out}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// #3906: a real browser connects to a `SignedCookie` service. Only Chromium can show that the browser
+/// itself sends the session cookie and the `Origin` on the upgrade, which the injected constructor of a Node
+/// test cannot prove: a page that signed in over HTTP opens the socket with no credential, and a page at an
+/// origin the service does not list is refused.
+const BROWSER_DRIVER: &str = r#"
+import http from "node:http";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const [pagePort, base] = [process.env.PAGE_PORT, process.env.BASE];
+const WAIT_MS = 60000;
+
+const server = http.createServer((req, res) => {
+  if (req.url === "/api.js") {
+    res.writeHead(200, { "content-type": "text/javascript" }).end(fs.readFileSync("dist/api.js"));
+  } else {
+    res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><meta charset=utf-8><title>ws</title>");
+  }
+});
+await new Promise((resolve) => server.listen(Number(pagePort), "127.0.0.1", resolve));
+
+const browser = await chromium.launch({ timeout: WAIT_MS });
+try {
+  const context = await browser.newContext();
+  const run = (origin, signIn) => async () => {
+    const tab = await context.newPage();
+    await tab.goto(`${origin}/`, { timeout: WAIT_MS });
+    const seen = await tab.evaluate(async ({ base, signIn, waitMs }) => {
+      const within = (what, p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(`timed out waiting for ${what}`)), waitMs))]);
+      const { createClient } = await import("/api.js");
+      const api = createClient({ baseUrl: base, credentials: "include" });
+      const out = {};
+      if (signIn) out.login = (await within("the sign-in", api.sign.postLogin({ name: "ada" }))).kind;
+      const conn = api.lounge.connect("main");
+      if ("kind" in conn) return { ...out, failure: conn.kind };
+      let opened = true;
+      await within("the upgrade", conn.opened.catch(() => { opened = false; }));
+      out.opened = opened;
+      if (opened) {
+        const first = await within("the welcome frame", conn.frames[Symbol.asyncIterator]().next());
+        out.welcome = first.value.text;
+        conn.close();
+      }
+      return out;
+    }, { base, signIn, waitMs: WAIT_MS });
+    await tab.close();
+    return seen;
+  };
+  const listed = await run(`http://127.0.0.1:${pagePort}`, true)();
+  // The same browser, the session it now holds, from a page at an origin the service does not list.
+  const unlisted = await run(`http://localhost:${pagePort}`, false)();
+  console.log("RESULT " + JSON.stringify({ listed, unlisted }));
+} finally {
+  await browser.close();
+  server.close();
+}
+process.exit(0);
+"#;
+
+#[test]
+fn a_browser_connects_a_cookie_service_with_the_session_it_signed_in_with() {
+    if skip_without_tools() {
+        return;
+    }
+    let has_playwright = Command::new("node")
+        .args(["-e", "require('playwright').chromium"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !has_playwright {
+        eprintln!("\n!!! WS BROWSER VERIFICATION SKIPPED !!!\nPlaywright is not installed\n");
+        if std::env::var("BYNK_REQUIRE_BROWSER").is_ok() {
+            panic!("BYNK_REQUIRE_BROWSER is set but Playwright is not installed");
+        }
+        return;
+    }
+    if !tools::tool_exists("npx") && skip_workerd("`npx` is not on PATH") {
+        return;
+    }
+    // The page's origin, which the service lists exactly: a port chosen now.
+    // #4578: the page's port is bound by the browser driver, seconds later, so it comes from the
+    // allocator's band below the ephemeral range, not from `bind(":0")` and a dropped listener (the
+    // OS hands that port back, and a wrangler's workerd or a polling connection can take it first).
+    let page_port = wrangler::ports::free_port();
+    let dir = scratch("ws-browser");
+    let proj = dir.join("project");
+    copy_project(&fixture("ws"), &proj);
+    let lobby = proj.join("src/lobby.bynk");
+    let text = fs::read_to_string(&lobby).unwrap().replace(
+        "https://app.example.com",
+        &format!("http://127.0.0.1:{page_port}"),
+    );
+    fs::write(&lobby, text).unwrap();
+    generate(&proj, &dir, &[]);
+    compile_worker(&proj, &dir);
+    tsc(&dir, "the `ws` client");
+    // 32 bytes, base64url: the key the session cookie is signed with.
+    fs::write(
+        dir.join("out/workers/lobby/.dev.vars"),
+        "SESSION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n",
+    )
+    .unwrap();
+    let Some((mut wranglers, port)) = boot_workerd(&dir, "lobby", "/health") else {
+        return;
+    };
+    fs::write(dir.join("dist/package.json"), "{\"type\":\"module\"}\n").unwrap();
+    fs::write(dir.join("browser.mjs"), BROWSER_DRIVER).unwrap();
+    let run = Command::new("node")
+        .arg("browser.mjs")
+        .current_dir(&dir)
+        .env("PAGE_PORT", page_port.to_string())
+        .env("BASE", format!("http://127.0.0.1:{port}"))
+        .output()
+        .expect("run node");
+    wrangler::stop_all(&mut wranglers);
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(run.status.success(), "the browser driver failed:\n{log}");
+    let line = log
+        .lines()
+        .find_map(|l| l.strip_prefix("RESULT "))
+        .unwrap_or_else(|| panic!("the driver printed no result:\n{log}"));
+    let seen: serde_json::Value = serde_json::from_str(line).unwrap();
+    assert_eq!(
+        seen["listed"],
+        serde_json::json!({ "login": "Created", "opened": true, "welcome": "welcome" }),
+        "a page at the listed origin that signed in opens the socket with no credential of its own\n{log}"
+    );
+    assert_eq!(
+        seen["unlisted"],
+        serde_json::json!({ "opened": false }),
+        "a page at an origin the service does not list is refused, session or not\n{log}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// #3900, #3901: a real browser connects to a `Bearer` service with `["bynk.bearer", token]`. Only a browser
+/// enforces the standard's rule that a response must select one of the subprotocols the page offered, so only a
+/// browser can show that the Worker's `101` selects `bynk.bearer`, and only that: the credential is never echoed
+/// back in a response header, where proxies and logs may record it. It also shows what a browser does with the
+/// refusals: the old single-element `[token]` form, a forged token and no credential at all never open.
+const BEARER_BROWSER_DRIVER: &str = r#"
+import http from "node:http";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const [pagePort, base] = [process.env.PAGE_PORT, process.env.BASE];
+const [token, forged] = [process.env.TOKEN, process.env.FORGED];
+const WAIT_MS = 60000;
+
+const server = http.createServer((req, res) => {
+  res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><meta charset=utf-8><title>ws</title>");
+});
+await new Promise((resolve) => server.listen(Number(pagePort), "127.0.0.1", resolve));
+
+const browser = await chromium.launch({ timeout: WAIT_MS });
+try {
+  const tab = await browser.newPage();
+  await tab.goto(`http://127.0.0.1:${pagePort}/`, { timeout: WAIT_MS });
+  const seen = await tab.evaluate(async ({ base, token, forged, waitMs }) => {
+    const url = `${base.replace("http", "ws")}/?room=lobby`;
+    const attempt = (protocols) => new Promise((resolve) => {
+      const ws = protocols === undefined ? new WebSocket(url) : new WebSocket(url, protocols);
+      const done = (r) => { try { ws.close(); } catch { /* already closed */ } resolve(r); };
+      ws.onopen = () => done({ opened: true, protocol: ws.protocol });
+      ws.onerror = () => done({ opened: false });
+      setTimeout(() => done({ timedOut: true }), waitMs);
+    });
+    return {
+      valid: await attempt(["bynk.bearer", token]),
+      legacy: await attempt([token]),
+      forged: await attempt(["bynk.bearer", forged]),
+      none: await attempt(undefined),
+    };
+  }, { base, token, forged, waitMs: WAIT_MS });
+  console.log("RESULT " + JSON.stringify(seen));
+} finally {
+  await browser.close();
+  server.close();
+}
+process.exit(0);
+"#;
+
+#[test]
+fn a_browser_connects_a_bearer_service_and_the_response_selects_only_the_marker() {
+    if skip_without_tools() {
+        return;
+    }
+    let has_playwright = Command::new("node")
+        .args(["-e", "require('playwright').chromium"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !has_playwright {
+        eprintln!("\n!!! WS BROWSER VERIFICATION SKIPPED !!!\nPlaywright is not installed\n");
+        if std::env::var("BYNK_REQUIRE_BROWSER").is_ok() {
+            panic!("BYNK_REQUIRE_BROWSER is set but Playwright is not installed");
+        }
+        return;
+    }
+    if !tools::tool_exists("npx") && skip_workerd("`npx` is not on PATH") {
+        return;
+    }
+    // #4578: the page's port is bound by the browser driver, seconds later, so it comes from the
+    // allocator's band below the ephemeral range, not from `bind(":0")` and a dropped listener (the
+    // OS hands that port back, and a wrangler's workerd or a polling connection can take it first).
+    let page_port = wrangler::ports::free_port();
+    let dir = scratch("ws-bearer-browser");
+    let proj = dir.join("project");
+    copy_project(&fixture("ws"), &proj);
+    generate(&proj, &dir, &[]);
+    compile_worker(&proj, &dir);
+    tsc(&dir, "the `ws` client");
+    fs::write(
+        dir.join("out/workers/chat/.dev.vars"),
+        "CHAT_SECRET=ws-test-secret\n",
+    )
+    .unwrap();
+    let Some((mut wranglers, port)) = boot_workerd(&dir, "chat", "/health") else {
+        return;
+    };
+    // The tokens are minted here, with Node's own HMAC: the page only offers them.
+    fs::write(
+        dir.join("mint.mjs"),
+        r#"
+import { createHmac } from "node:crypto";
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const token = (secret) => {
+  const head = b64({ alg: "HS256", typ: "JWT" });
+  const body = b64({ sub: "ada", exp: Math.floor(Date.now() / 1000) + 3600 });
+  return `${head}.${body}.${createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url")}`;
+};
+console.log(JSON.stringify({ token: token("ws-test-secret"), forged: token("another-secret") }));
+"#,
+    )
+    .unwrap();
+    let minted = Command::new("node")
+        .arg("mint.mjs")
+        .current_dir(&dir)
+        .output()
+        .expect("mint the tokens");
+    let tokens: serde_json::Value =
+        serde_json::from_slice(&minted.stdout).expect("the minted tokens");
+    let token = tokens["token"].as_str().unwrap().to_string();
+    fs::write(dir.join("browser.mjs"), BEARER_BROWSER_DRIVER).unwrap();
+    let run = Command::new("node")
+        .arg("browser.mjs")
+        .current_dir(&dir)
+        .env("PAGE_PORT", page_port.to_string())
+        .env("BASE", format!("http://127.0.0.1:{port}"))
+        .env("TOKEN", &token)
+        .env("FORGED", tokens["forged"].as_str().unwrap())
+        .output()
+        .expect("run node");
+    wrangler::stop_all(&mut wranglers);
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(run.status.success(), "the browser driver failed:\n{log}");
+    let line = log
+        .lines()
+        .find_map(|l| l.strip_prefix("RESULT "))
+        .unwrap_or_else(|| panic!("the driver printed no result:\n{log}"));
+    let seen: serde_json::Value = serde_json::from_str(line).unwrap();
+    assert_eq!(
+        seen["valid"],
+        serde_json::json!({ "opened": true, "protocol": "bynk.bearer" }),
+        "the 101 selects the marker, so the browser accepts it, and selects nothing else\n{log}"
+    );
+    assert!(
+        !line.contains(&token),
+        "the credential is never echoed back in the response\n{log}"
+    );
+    for refused in ["legacy", "forged", "none"] {
+        assert_eq!(
+            seen[refused],
+            serde_json::json!({ "opened": false }),
+            "the `{refused}` upgrade is refused and never opens in a browser\n{log}"
+        );
+    }
     let _ = fs::remove_dir_all(&dir);
 }

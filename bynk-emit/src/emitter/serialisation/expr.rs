@@ -10,6 +10,7 @@ use crate::ts_build::{as_expr, call, ident, member, ret, str_lit};
 
 use super::field::{emit_field_deserialise, serialise_field_expr, serialise_field_expr_via};
 use super::inner_ts_name;
+use super::support::number_failure_class;
 
 /// v0.22b: an expression-form serialise for a codec target — the same
 /// dispatch as a record field's serialisation.
@@ -33,7 +34,10 @@ pub fn serialise_expr_via(t: &TypeRef, value: &TsExpr, ns: &str, ru: &RuntimeUse
 /// identity the caller path used to fall back to.
 pub fn deserialise_ref_via(t: &TypeRef, ns: &str, ru: &RuntimeUse) -> TsExpr {
     match strip_effect(t) {
-        TypeRef::Named(id) => ident(format!("{ns}__deserialise_{}", id.name)),
+        TypeRef::Named(id) => ident(format!(
+            "{ns}__deserialise_{}",
+            bynk_check::emitted_names::codec_key(&id.name)
+        )),
         t @ (TypeRef::Result(..)
         | TypeRef::Option(..)
         | TypeRef::List(..)
@@ -84,7 +88,10 @@ pub fn deserialise_ref_via(t: &TypeRef, ns: &str, ru: &RuntimeUse) -> TsExpr {
 /// `Bytes` base64 encoding that `serialise_field_expr_via` already carries.
 pub(crate) fn serialise_ref_via(t: &TypeRef, ns: &str, ru: &RuntimeUse) -> TsExpr {
     match strip_effect(t) {
-        TypeRef::Named(id) => ident(format!("{ns}__serialise_{}", id.name)),
+        TypeRef::Named(id) => ident(format!(
+            "{ns}__serialise_{}",
+            bynk_check::emitted_names::codec_key(&id.name)
+        )),
         t @ (TypeRef::Result(..)
         | TypeRef::Option(..)
         | TypeRef::List(..)
@@ -207,7 +214,7 @@ pub(crate) fn agent_wire_passes_through(t: &TypeRef) -> bool {
         | TypeRef::Option(inner, _)
         | TypeRef::List(inner, _)
         | TypeRef::Set(inner, _)
-        | TypeRef::HttpResult(inner, _) => agent_wire_passes_through(inner),
+        | TypeRef::HttpResult(inner, _, _) => agent_wire_passes_through(inner),
         TypeRef::Result(a, b, _) | TypeRef::Map(a, b, _) => {
             agent_wire_passes_through(a) || agent_wire_passes_through(b)
         }
@@ -278,6 +285,16 @@ fn http_result_ty(inner: &TypeRef) -> TsType {
     )
 }
 
+/// #3974: an `Instant` also reads as an RFC 3339 string; the helper passes anything else through
+/// for the `typeof` guard that follows.
+fn instant_wire_json(b: BaseType, json: &TsExpr, ru: &RuntimeUse) -> TsExpr {
+    if b != BaseType::Instant {
+        return json.clone();
+    }
+    ru.note_time("__bynkInstantFromWire");
+    call(ident("__bynkInstantFromWire"), vec![json.clone()])
+}
+
 /// v0.22b: an expression-form deserialise call for a codec target. Named
 /// types and generic instantiations go through their (module-local)
 /// helpers; bases inline the structural check.
@@ -338,7 +355,7 @@ pub(crate) fn deserialise_expr_via(
     };
     match t {
         TypeRef::Named(id) => call(
-            ident(format!("{ns}__deserialise_{}", id.name)),
+            ident(format!("{ns}__deserialise_{}", bynk_check::emitted_names::codec_key(&id.name))),
             vec![json.clone(), str_lit(path)],
         ),
         TypeRef::Result(..)
@@ -398,7 +415,7 @@ pub(crate) fn deserialise_expr_via(
         // `HttpResult<T>` through `http_result_ty` — the same type node every
         // other `HttpResult<...>` position in this file already uses —
         // instead of dropping the payload.
-        TypeRef::HttpResult(inner, _) => ok_unknown_cast(http_result_ty(inner)),
+        TypeRef::HttpResult(inner, _, _) => ok_unknown_cast(http_result_ty(inner)),
         TypeRef::QueueResult(_) => ok_unknown_cast(TsType::named("QueueResult")),
         // #1883, slice 1a: unreachable in a checked program
         // (`bynk.types.asset_at_boundary`).
@@ -467,6 +484,7 @@ pub(crate) fn deserialise_expr_via(
             )
         }
         TypeRef::Base(b, _) => {
+            let json = &instant_wire_json(*b, json, ru);
             let typeof_str = match b {
                 BaseType::Int => "number",
                 BaseType::String => "string",
@@ -506,6 +524,7 @@ pub(crate) fn deserialise_expr_via(
                     typeof_str
                 }
             };
+            let is_integral = matches!(b, BaseType::Int | BaseType::Duration | BaseType::Instant);
             let typeof_v = || TsExpr::Unary {
                 op: TsUnaryOp::Typeof,
                 expr: Box::new(ident("__v")),
@@ -530,23 +549,12 @@ pub(crate) fn deserialise_expr_via(
                     vec![json.clone()],
                 );
             };
-            // The two failure modes are **not** the same error, and collapsing
-            // them is what made both predecessors imprecise in opposite
-            // directions. The `Json` path reported `typeof` for both, losing the
-            // predicate failure's detail; the workers path reported
-            // `String(value)` for both, which echoes an arbitrary caller-supplied
-            // value into a 400 response body (an `Int` sent `"hunter2"` reported
-            // `actual: "hunter2"`) and violates the ADR 0107 discipline of never
-            // reporting the offending value.
-            //
-            // Split them and both problems go away. A wrong `typeof` reports the
-            // `typeof` — the value could be anything, so it is never echoed. A
-            // *failed predicate* means the `typeof` already matched, so the value
-            // is provably a **number**: `String(__v)` is `"3.5"` for a
-            // non-integer `Int`, and provably one of `"NaN"` / `"Infinity"` /
-            // `"-Infinity"` for a non-finite `Float` — a closed set. That is
-            // strictly more precise than either predecessor, with strictly less
-            // exposure.
+            // The two failure modes are **not** the same error. A wrong `typeof` reports the
+            // `typeof`: the value could be anything, so it is never echoed. A *failed predicate*
+            // means the `typeof` already matched, so the value is a number, and what is reported
+            // is the class of failure from a closed set (`non-integer number`, `integer outside
+            // the safe range`, `non-finite number`), never the number (#4604: it can be personal
+            // data, and a `DecodeError` is logged; ADR 0107 never reports the offending value).
             call(
                 TsExpr::Arrow {
                     params: vec![TsParam::new("__v".to_string(), None)],
@@ -565,7 +573,7 @@ pub(crate) fn deserialise_expr_via(
                             consequent: Box::new(call(ident("Ok"), vec![ident("__v")])),
                             alternate: Box::new(structural_mismatch(
                                 expected,
-                                call(ident("String"), vec![ident("__v")]),
+                                number_failure_class(is_integral, &ident("__v")),
                             )),
                         }),
                     }))),
@@ -629,7 +637,7 @@ mod deserialise_expr_via_error_type_tests {
     #[test]
     fn http_result_names_its_real_element_type_and_casts_through_unknown() {
         let ru = RuntimeUse::default();
-        let t = TypeRef::HttpResult(Box::new(TypeRef::Base(BaseType::Int, sp())), sp());
+        let t = TypeRef::HttpResult(Box::new(TypeRef::Base(BaseType::Int, sp())), None, sp());
         assert_eq!(
             bynk_ts::print_expr(&deserialise_expr(&t, &ident("json"), "path", &ru)),
             "Ok(json as unknown as HttpResult<number>) as Result<HttpResult<number>, __BoundaryError>"
@@ -737,7 +745,7 @@ mod serialiser_corpus_tests {
             ("Map", TypeRef::Map(b(s.clone()), b(e.clone()), sp())),
             ("Result", TypeRef::Result(b(e.clone()), b(s), sp())),
             ("Effect", TypeRef::Effect(b(e.clone()), sp())),
-            ("HttpResult", TypeRef::HttpResult(b(e.clone()), sp())),
+            ("HttpResult", TypeRef::HttpResult(b(e.clone()), None, sp())),
             (
                 "Option<List>",
                 TypeRef::Option(b(TypeRef::List(b(e.clone()), sp())), sp()),

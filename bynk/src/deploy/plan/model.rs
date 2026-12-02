@@ -1,6 +1,8 @@
 use super::run::DeployFormat;
 use super::run::DeployOptions;
+use crate::cloudflare::CloudflareError;
 use crate::deploy::agent_move::agent_state_note;
+use crate::deploy::config::DurableObject;
 use crate::deploy::config::Resources;
 use crate::deploy::config::analytics_dataset_name;
 use crate::deploy::config::deployed_worker_name;
@@ -11,6 +13,7 @@ use crate::deploy::kind::PlanAiSearch;
 use crate::deploy::kind::PlanContainer;
 use crate::deploy::kind::PlanCx;
 use crate::deploy::kind::PlanD1;
+use crate::deploy::kind::PlanEventQueue;
 use crate::deploy::kind::PlanHyperdrive;
 use crate::deploy::kind::PlanKv;
 use crate::deploy::kind::PlanMtlsCertificate;
@@ -31,14 +34,15 @@ use crate::deploy::kind::short_kind_lines;
 use crate::deploy::kind::short_kind_orphans;
 use crate::deploy::ledger::DeployLock;
 use crate::deploy::ledger::Orphans;
+use crate::deploy::ledger::UNRESTRICTED_AGENT;
 use crate::deploy::ledger::confirm_deletion_prompt;
 use crate::deploy::ledger::find_orphans;
 use crate::deploy::secrets::Origin;
 use crate::deploy::secrets::SecretSource;
 use crate::deploy::secrets::WantedSecret;
-use crate::deploy::secrets::edge_keys_of;
 use crate::deploy::secrets::project_edges;
 use crate::deploy::secrets::wanted_secrets;
+use crate::deploy::secrets::{Edge, edge_keys_of};
 use bynk_driver::emsg;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -53,6 +57,12 @@ use std::path::Path;
 #[derive(Debug, Serialize)]
 pub(crate) struct Plan<'a> {
     environment: &'a str,
+    /// #3797: why the run cannot go ahead, as entries a client reads without matching stderr. A
+    /// plan that is printed with entries here exits non-zero. Always present, so a client reads
+    /// one shape.
+    refusals: Vec<super::Entry>,
+    /// #3797: what the run says about itself but goes ahead with.
+    warnings: Vec<super::Entry>,
     /// Slice 5: every ledger entry this environment no longer declares, by
     /// its ledger key, which is what `--prune` deletes by. Not serialised:
     /// the plan shows [`Plan::shown_orphans`].
@@ -72,6 +82,41 @@ pub(crate) struct Plan<'a> {
     /// after it.
     #[serde(skip)]
     account_notes: Vec<String>,
+    /// #3943: what a named environment takes from `default` (its `env(…)`
+    /// constants left to `[vars]` or a default, and `Service @worker` and `Email`
+    /// values equal to `default`'s). Advisory; present in the JSON only when
+    /// there is any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    shared_with_default: Vec<super::shared::SharedWithDefault>,
+    /// #3565: each agent move set `--move-agent` names, as a `--dry-run` plans it: its moves and
+    /// the Workers each phase pushes. Present only when there is one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    moves: Vec<crate::deploy::move_sets::PlannedSet>,
+    /// #3790: the fraction of requests the environment's deployed Workers record a request trace
+    /// for (`[deploy.environments.<env>] trace_sample`). Present only when it is above zero, so a
+    /// plan for an environment that traces nothing is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace_sample: Option<f64>,
+}
+
+/// #3786: a Worker's triggers. The crons, the `workers_dev` setting and the queue consumers are
+/// what the emitted `wrangler.toml` declares; the routes and custom domains are the group's own
+/// `[deploy.workers.<key>]` entry, which the push attaches after the upload. All lists are
+/// present, empty when there is none, so a client reads one shape.
+#[derive(Debug, Default, Serialize)]
+pub(crate) struct PlanTriggers {
+    /// Cron schedules (`[triggers] crons`), sorted.
+    pub(crate) crons: Vec<String>,
+    /// Route patterns the Worker is attached to (`pay.example.com/*`).
+    pub(crate) routes: Vec<String>,
+    /// Custom domains the Worker is attached to.
+    pub(crate) custom_domains: Vec<String>,
+    /// `workers_dev`, when the config sets it; left out when it does not, which leaves it to
+    /// Wrangler's default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) workers_dev: Option<bool>,
+    /// The queues the Worker consumes, as their account names (environment-qualified), sorted.
+    pub(crate) queue_consumers: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -79,6 +124,18 @@ pub(crate) struct ContextPlan<'a> {
     /// The Worker this context deploys as: its [`deployed_worker_name`] in
     /// this environment, the name the push hands Wrangler (#2028).
     pub(crate) worker: String,
+    /// #3786: the contexts this Worker holds: a `[deploy.workers.<key>]` group's members in the
+    /// manifest's order, or the one context of a Worker that is its own.
+    pub(crate) contexts: Vec<String>,
+    /// #3786: what makes the Worker run, as the push will configure it.
+    pub(crate) triggers: PlanTriggers,
+    /// #3786: this Worker is a `[deploy.workers.<key>]` group (even of one context), so its name
+    /// does not say which contexts it holds. Not serialised: `contexts` says.
+    #[serde(skip)]
+    grouped: bool,
+    /// Size of the bundle Wrangler would upload for this Worker.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) size: Option<crate::bundle_size::BundleSize>,
     /// One line per KV namespace the Worker binds: the bare `KV` first, then
     /// each derived instance in binding order (S4b, #1967). Empty for a
     /// context with no KV. Filled by [`Kv`](crate::deploy::kind::Kv) (1D.1a, #3929).
@@ -107,6 +164,10 @@ pub(crate) struct ContextPlan<'a> {
     /// One line per queue this context consumes or (P2, #2578) sends to, in
     /// name order.
     pub(crate) queues: Vec<PlanQueue>,
+    /// #3898 (3c): one line per event queue and event dead-letter queue of this context's
+    /// subscribing services, in name order: event delivery's, not the project's queues.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) event_queues: Vec<PlanEventQueue>,
     /// P3b (#2582): one line per Analytics Engine dataset the Worker writes
     /// to, in binding order. No action: the platform creates a dataset on its
     /// first write, and Bynk never deletes one.
@@ -155,6 +216,14 @@ pub(crate) struct ContextPlan<'a> {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub(super) deleted_durable_objects: Vec<PlanDeletion>,
+    /// #3819: each agent class whose `@jurisdiction` differs from the one it was last pushed
+    /// under. Its Durable Object ids change, so every existing instance is orphaned:
+    /// destructive, and refused unless `--confirm-jurisdiction` names it.
+    #[serde(
+        rename = "durable_objects_jurisdiction_changed",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub(super) jurisdiction_changes: Vec<PlanJurisdictionChange>,
     /// One line per secret this run will set on this context, in name order.
     secrets: Vec<PlanSecret>,
     /// False when this context reads at least one secret the compiler cannot
@@ -166,6 +235,12 @@ pub(crate) struct ContextPlan<'a> {
     /// the field that stops a CI job trusting a short list — the failure the
     /// whole increment exists to prevent is a reader taking silence for absence.
     secrets_complete: bool,
+    /// #4683: each queue this Worker stops consuming with this push, detached before it, since
+    /// Cloudflare refuses a version without a queue handler while the queue lists the Worker.
+    /// From the ledger only; a Worker with no record of what it consumed is checked against the
+    /// account by the push, which says what it detached.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) consumer_detaches: Vec<crate::deploy::kind::PlanConsumerDetach>,
     /// `deploy` first time, `redeploy` when the ledger has pushed it before —
     /// the honest word, since a re-run re-pushes rather than skipping.
     pub(super) action: &'static str,
@@ -185,6 +260,16 @@ pub(crate) struct ContextPlan<'a> {
     /// refused unless `--prune` confirms it ([`confirm_address_removals`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     removed_email_addresses: Vec<String>,
+    /// #3883: the named environment this Worker has `from email` addresses in the source for
+    /// but claims none in, because `[deploy.email]` maps it none. Its push leaves
+    /// `addresses` out, which Wrangler reads as "change no Email Routing rule".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    email_unclaimed: Option<&'a str>,
+    /// #3883: the addresses the last push of an environment that now claims none carried.
+    /// Their Email Routing rules are still live (an omitted `addresses` changes no rule) and
+    /// still point at this Worker, which no longer accepts mail to them. Kept in the ledger.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    email_left_in_place: Vec<String>,
     /// 1D.2b (#4001): what the apply executes for this context. Never printed.
     #[serde(skip)]
     pub(crate) steps: WorkerSteps<'a>,
@@ -235,8 +320,120 @@ struct PlanSecret {
     /// context needs none (ADR 0195 D2).
     origin: Origin,
     /// `set`, or `overwrite` under `--force`. A `set` line may still report a
-    /// skip at wire time — see the type's note.
+    /// skip at wire time — see the type's note. #3939: `keep` for an `ApiKey`
+    /// actor's pepper on a redeploy, which nothing sets.
     action: &'static str,
+    /// #3939: what the run does if a `keep` line's secret turns out to be missing (`mint`), shown
+    /// beside the origin as `minted only if missing`; absent on every other line. The plan states
+    /// the rule, not presence, which it cannot observe offline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    on_missing: Option<&'static str>,
+    /// #3939 (slice 3): a managed pepper whose actor declares `previous`: the variable named, which
+    /// a pepper `deploy` minted can never fill, since nobody holds its value. Rotation needs a
+    /// supplied pepper.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rotation_needs_supplied_pepper: Option<String>,
+}
+
+/// One context's secret lines: the wanted secrets as the run will attempt them (presence is not
+/// knowable here, since the plan runs before auth so `--dry-run` stays offline), then each
+/// `SignedCookie` actor's signing key and each `ApiKey` actor's pepper (#3386, #3939), which
+/// `deploy` mints when unset. A key the operator supplied is listed once, as `supplied`.
+///
+/// A pepper is never overwritten by `deploy`, `--force` included (the maintainer's ruling on
+/// #4595), so on a Worker the lock records as deployed (its first deploy minted the pepper) its
+/// line is `keep … (managed; minted only if missing)`, with or without `--force`. On a first deploy
+/// it is `set`. The line states the rule rather than presence, which the plan cannot observe: if
+/// the pepper is gone, the run mints it, as `decide_pepper` does for any absent pepper.
+/// #4700: what the plan says of each edge-key secret of `worker`. The plan is drawn before the
+/// account is read, so it cannot know whether each end already holds its key. A key is only
+/// `set` where the run certainly puts it: a Worker not yet deployed, an end the ledger says was
+/// keyed against another Worker (a move changed it), or `--force`. Otherwise `deploy` keeps what
+/// both ends hold, so the line says the set is conditional rather than promising a write the
+/// apply may skip.
+fn edge_key_lines(
+    mut secrets: Vec<PlanSecret>,
+    (worker, edges, order): (&str, &[Edge], &[String]),
+    (lock, environment, force): (&DeployLock, &str, bool),
+) -> Vec<PlanSecret> {
+    if force {
+        return secrets;
+    }
+    for secret in secrets.iter_mut().filter(|s| s.origin == Origin::Managed) {
+        let Some(edge) = edges.iter().find(|e| {
+            e.ends().is_ok_and(|ends| {
+                ends.iter()
+                    .any(|(w, key)| *w == worker && *key == secret.name)
+            })
+        }) else {
+            continue;
+        };
+        let new = !lock.is_deployed(environment, &edge.caller)
+            || !lock.is_deployed(environment, &edge.callee)
+            // A run that deploys only one end cannot re-key the edge (it keeps what is held).
+            || (order.contains(&edge.caller)
+                && order.contains(&edge.callee)
+                && crate::deploy::edge_keyed::rekey_wanted(lock, environment, edge));
+        if !new {
+            secret.action = "set if absent or re-keyed";
+        }
+    }
+    secrets
+}
+
+/// #4700: a warning for each edge the ledger says was last keyed between other Workers (a move
+/// changed one end) that this run cannot re-key because it does not deploy both ends. A silent
+/// keep there is the bug itself: the edge answers 401 until a whole-project deploy.
+fn unrepaired_edge_notes(
+    edges: &[Edge],
+    order: &[String],
+    lock: &DeployLock,
+    environment: &str,
+) -> Vec<String> {
+    let in_run = |w: &String| order.contains(w);
+    edges
+        .iter()
+        .filter(|e| in_run(&e.caller) != in_run(&e.callee))
+        .filter(|e| crate::deploy::edge_keyed::rekey_wanted(lock, environment, e))
+        .map(|e| crate::deploy::edge_keyed::unrepaired_warning(environment, e))
+        .collect()
+}
+
+fn plan_secrets(
+    wanted: Vec<WantedSecret>,
+    session_keys: &[crate::deploy::config::SessionKey],
+    (force, deployed): (bool, bool),
+) -> Vec<PlanSecret> {
+    let attempt = if force { "overwrite" } else { "set" };
+    let mut out: Vec<PlanSecret> = wanted
+        .into_iter()
+        .map(|want| PlanSecret {
+            name: want.name,
+            origin: want.origin,
+            action: attempt,
+            on_missing: None,
+            rotation_needs_supplied_pepper: None,
+        })
+        .collect();
+    for key in session_keys {
+        if out.iter().any(|s| s.name == key.binding) {
+            continue;
+        }
+        let pepper = key.kind == crate::deploy::config::SessionKeyKind::Pepper;
+        let (action, on_missing) = match (pepper, deployed) {
+            (true, true) => ("keep", Some("mint")),
+            (true, false) => ("set", None),
+            (false, _) => (attempt, None),
+        };
+        out.push(PlanSecret {
+            name: key.binding.clone(),
+            origin: Origin::Managed,
+            action,
+            on_missing,
+            rotation_needs_supplied_pepper: key.previous.clone().filter(|_| pepper),
+        });
+    }
+    out
 }
 
 /// One Durable Object class the push declares (#1796). It replaces the
@@ -248,6 +445,11 @@ pub(super) struct PlanDurableObject<'a> {
     /// The backend the config declares (`sqlite`), read from the file rather
     /// than assumed, so the plan and the upload can't disagree.
     pub(super) storage: &'a str,
+    /// #3819: the `@jurisdiction` the agent's ids are minted under, when it has one. Not in the
+    /// config the push reads: the Worker reaches the namespace through
+    /// `namespace.jurisdiction(…)`, and `deploy` records it per class.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) jurisdiction: Option<&'a str>,
     /// Always `Cloudflare`, and that is the point: the field names an owner
     /// other than `bynk`, which is the whole content of the advisory (ADR 0194
     /// D1's principle). A consumer reading the plan learns that this line is
@@ -277,6 +479,25 @@ pub(super) struct PlanDeletion {
     pub(super) already_applied: bool,
 }
 
+impl PlanDeletion {
+    /// #3898 (4b): the retired events fan-out class, which stored nothing.
+    fn is_stateless_fanout(&self) -> bool {
+        // The plan names a class by its context and its own name (`shop.__EventsFanout`).
+        self.class.rsplit('.').next()
+            == Some(bynk_emit::emitter::wrangler::EVENTS_FANOUT_CLASS_NAME)
+    }
+}
+
+/// #3819: one agent class whose `@jurisdiction` changed since its last push: its name as
+/// `--confirm-jurisdiction` takes it (`<context>.<Class>`), and the jurisdiction before and
+/// after (`none` for the unrestricted namespace).
+#[derive(Debug, Serialize)]
+pub(super) struct PlanJurisdictionChange {
+    pub(super) class: String,
+    pub(super) from: String,
+    pub(super) to: String,
+}
+
 /// State-migrations S3 (#2248): a class's name as `--confirm-delete` takes it,
 /// `<context>.<Class>`. A Worker's directory name is its context's qualified
 /// name with `.` replaced by `-` (`worker_dir_name`), and an identifier holds
@@ -294,6 +515,7 @@ pub(super) fn confirm_destructive(
     lock: &DeployLock,
 ) -> bool {
     confirm_deletions(plan, &opts.confirm_delete, lock)
+        && confirm_jurisdiction_changes(plan, &opts.confirm_jurisdiction, lock)
         && confirm_address_removals(plan, opts.prune, opts.yes)
 }
 
@@ -343,10 +565,11 @@ pub(super) fn confirm_deletions(plan: &Plan<'_>, confirmed: &[String], lock: &De
         .iter()
         .flat_map(|c| c.deleted_durable_objects.iter())
         .collect();
-    // Only a pending deletion destroys anything, so only it is confirmed.
+    // Only a pending deletion destroys anything, so only it is confirmed. The events fan-out
+    // class stored nothing (#3898), so retiring it destroys nothing and is not confirmed.
     let deletions: Vec<&String> = all
         .iter()
-        .filter(|d| !d.already_applied)
+        .filter(|d| !d.already_applied && !d.is_stateless_fanout())
         .map(|d| &d.class)
         .collect();
     for name in confirmed {
@@ -397,6 +620,112 @@ pub(super) fn confirm_deletions(plan: &Plan<'_>, confirmed: &[String], lock: &De
     true
 }
 
+/// #3819: each agent class of `worker` whose declared `@jurisdiction` differs from the one it was
+/// last pushed under. The ledger's record is what the last push hosted. A Worker that has been
+/// deployed but whose ledger holds no record of its classes at all (one from before `@jurisdiction`)
+/// was pushed unrestricted, since every agent was. Once the Worker has a record, a class missing
+/// from it is new, and so is a Worker never pushed: neither has instances to orphan. A class that
+/// is the target of a rename (`agent New replaces Old`) keeps its namespace and its instances, so
+/// it is compared with the old class's record, unless it has been pushed under its new name since.
+fn jurisdiction_changes(
+    lock: &DeployLock,
+    environment: &str,
+    worker: &str,
+    objects: &[DurableObject],
+    renames: &[(String, String)],
+) -> Vec<PlanJurisdictionChange> {
+    let deployed = lock.is_deployed(environment, worker);
+    let recorded_any = lock.has_agent_jurisdictions(environment, worker);
+    objects
+        .iter()
+        .filter_map(|object| {
+            let now = object.jurisdiction.as_deref().unwrap_or(UNRESTRICTED_AGENT);
+            let before = match lock.recorded_agent_jurisdiction(environment, worker, &object.class)
+            {
+                Some(recorded) => recorded,
+                None => match renames.iter().find(|(_, to)| *to == object.class) {
+                    // The rename's old class was deployed, so it was recorded, or, in a ledger
+                    // from before `@jurisdiction`, was unrestricted.
+                    Some((from, _)) => lock
+                        .recorded_agent_jurisdiction(environment, worker, from)
+                        .or(deployed.then_some(UNRESTRICTED_AGENT))?,
+                    None if deployed && !recorded_any => UNRESTRICTED_AGENT,
+                    None => return None,
+                },
+            };
+            (before != now).then(|| PlanJurisdictionChange {
+                class: qualified_class(worker, &object.class),
+                from: before.to_string(),
+                to: now.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// #3819: a changed `@jurisdiction` orphans every instance of the class, so it must be confirmed
+/// by name — by `--confirm-jurisdiction`, or by typing it at an interactive prompt. `--yes` never
+/// stands in. A confirmation for a class this plan does not change is refused, so a stale CI flag
+/// cannot approve a different change, unless the ledger already records the class under this Worker:
+/// the change was applied by an earlier deploy (or a deploy that stopped part-way), which is harmless,
+/// as `--confirm-delete` treats a deletion already applied.
+pub(super) fn confirm_jurisdiction_changes(
+    plan: &Plan<'_>,
+    confirmed: &[String],
+    lock: &DeployLock,
+) -> bool {
+    let changes: Vec<&PlanJurisdictionChange> = plan
+        .contexts
+        .iter()
+        .flat_map(|c| c.jurisdiction_changes.iter())
+        .collect();
+    for name in confirmed {
+        let applied = name.rsplit_once('.').is_some_and(|(context, class)| {
+            lock.recorded_agent_jurisdiction(plan.environment, &context.replace('.', "-"), class)
+                .is_some()
+        });
+        if !changes.iter().any(|c| &c.class == name) && !applied {
+            emsg!(
+                "bynk: error: --confirm-jurisdiction {name} names no class whose jurisdiction this plan changes; refusing"
+            );
+            return false;
+        }
+    }
+    let unconfirmed: Vec<&&PlanJurisdictionChange> = changes
+        .iter()
+        .filter(|c| !confirmed.iter().any(|name| name == &c.class))
+        .collect();
+    if unconfirmed.is_empty() {
+        return true;
+    }
+    if !io::stdin().is_terminal() {
+        emsg!(
+            "bynk: error: this deploy changes the jurisdiction of a stored agent, which mints different Durable Object ids and orphans every existing instance; confirm each class with {}",
+            unconfirmed
+                .iter()
+                .map(|c| format!("--confirm-jurisdiction {}", c.class))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        return false;
+    }
+    for change in unconfirmed {
+        eprint!(
+            "Changing `{}` from {} to {} orphans all of its existing instances, irreversibly. Type `{}` to confirm: ",
+            change.class, change.from, change.to, change.class
+        );
+        let _ = io::stderr().flush();
+        let mut answer = String::new();
+        if io::stdin().read_line(&mut answer).is_err() || answer.trim() != change.class {
+            emsg!(
+                "bynk: error: `{}` not confirmed; nothing was deployed",
+                change.class
+            );
+            return false;
+        }
+    }
+    true
+}
+
 /// The project's Worker groups (#3562): which Worker directory a context is in,
 /// and which contexts a Worker holds. What `deploy` keys the ledger by, so a
 /// dependency's contract is looked up under the Worker that provides it.
@@ -406,11 +735,17 @@ pub(crate) struct GroupNames {
 
 impl GroupNames {
     pub(crate) fn of(project_root: &Path) -> Self {
+        Self::of_manifest(project_root, None)
+    }
+
+    /// [`GroupNames::of`], reading `manifest` as `bynk.toml` when given (#4671).
+    pub(crate) fn of_manifest(project_root: &Path, manifest: Option<&str>) -> Self {
+        let overlay: std::collections::HashMap<_, _> = manifest
+            .map(|text| (project_root.join("bynk.toml"), text.to_string()))
+            .into_iter()
+            .collect();
         Self {
-            layout: bynk_project::worker_layout::WorkerLayout::for_project(
-                project_root,
-                &std::collections::HashMap::new(),
-            ),
+            layout: bynk_project::worker_layout::WorkerLayout::for_project(project_root, &overlay),
         }
     }
 
@@ -509,6 +844,16 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
                                 "email address {address} (Email Routing rule; advisory — wrangler reconciles it)\n"
                             ));
                         }
+                        if let Some(environment) = context.email_unclaimed {
+                            out.push_str(&format!(
+                                "email: none (no mapping for `{environment}` in [deploy.email]; the Worker claims no address, so production's Email Routing rules are left alone)\n"
+                            ));
+                        }
+                        for address in &context.email_left_in_place {
+                            out.push_str(&format!(
+                                "email address {address} no longer accepted (its Email Routing rule is left in place and still points at this Worker; remove it in the dashboard)\n"
+                            ));
+                        }
                         for address in &context.removed_email_addresses {
                             out.push_str(&format!(
                                 "email address {address} removed (its Email Routing rule is deleted by the push; needs --prune)\n"
@@ -521,8 +866,13 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
                         // claim that the namespace does or doesn't exist yet (#1796,
                         // ADR 0194 D1's principle).
                         for object in &context.durable_objects {
+                            // #3819: a pinned agent says where its ids are minted.
+                            let pinned = object
+                                .jurisdiction
+                                .map(|j| format!(", jurisdiction {j}"))
+                                .unwrap_or_default();
                             out.push_str(&format!(
-                                "durable object {} ({}; advisory — {} reconciles it)\n",
+                                "durable object {} ({}{pinned}; advisory — {} reconciles it)\n",
                                 object.class, object.storage, object.reconciled_by
                             ));
                         }
@@ -545,8 +895,20 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
                         )
                     });
                 }
+                // #3819: a changed `@jurisdiction` mints different ids, so it strands the instances.
+                for change in &context.jurisdiction_changes {
+                    out.push_str(&format!(
+                        "change jurisdiction of durable object {} ({} → {}; its existing instances are orphaned, irreversibly; needs --confirm-jurisdiction {})\n",
+                        change.class, change.from, change.to, change.class
+                    ));
+                }
                 for deletion in &context.deleted_durable_objects {
-                    out.push_str(&if deletion.already_applied {
+                    out.push_str(&if deletion.is_stateless_fanout() && !deletion.already_applied {
+                        format!(
+                            "retire durable object {} (the retired events fan-out; it stores nothing, so no data is deleted)\n",
+                            deletion.class
+                        )
+                    } else if deletion.already_applied {
                         format!(
                             "delete durable object {} (already deleted by an earlier deploy; the tombstone stays until Cloudflare reports it stale)\n",
                             deletion.class
@@ -558,6 +920,7 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
                         )
                     });
                 }
+                short_triggers(context, &mut out);
                 // Before the lines it qualifies, not after: a reader who takes
                 // the list for the whole story is the failure this increment
                 // exists to prevent (ADR 0196 D2).
@@ -572,10 +935,26 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
                 // required, `read` is advisory, `supplied` is the user's word.
                 for secret in &context.secrets {
                     out.push_str(&format!(
-                        "secret {} {} ({})\n",
+                        "secret {} {} ({}{})\n",
                         secret.action,
                         secret.name,
-                        secret.origin.label()
+                        secret.origin.label(),
+                        secret
+                            .on_missing
+                            .map(|_| "; minted only if missing")
+                            .unwrap_or_default()
+                    ));
+                    if let Some(previous) = &secret.rotation_needs_supplied_pepper {
+                        out.push_str(&format!(
+                            "note {}: rotation needs a supplied pepper; `previous` names `{previous}`, but nobody holds the value of a pepper `bynk deploy` minted, so it cannot be moved there. Supply the pepper yourself (`{}` in the environment or `--secrets-file`) from the first deploy; supplying one later replaces a minted pepper and ends every key issued under it\n",
+                            secret.name, secret.name
+                        ));
+                    }
+                }
+                for detach in &context.consumer_detaches {
+                    out.push_str(&format!(
+                        "consumer detach {} from {}\n",
+                        detach.queue, detach.worker
                     ));
                 }
                 out.push_str(&format!("{} {}\n", context.action, context.worker));
@@ -586,6 +965,25 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
             if plan.order.len() > 1 {
                 out.push_str(&format!("order {}\n", plan.order.join(" → ")));
             }
+            // #3565: each agent move set, with its phases, after the order it is placed in.
+            for (n, set) in plan.moves.iter().enumerate() {
+                for line in set.lines(n + 1) {
+                    out.push_str(&line);
+                    out.push('\n');
+                }
+            }
+            // #3790: what the deployed Workers record, and where it is read.
+            if let Some(rate) = plan.trace_sample {
+                out.push_str(&format!(
+                    "request traces sampled at {} of requests (`trace_sample`); read them with `bynk tail --format json`\n",
+                    percent(rate)
+                ));
+            }
+            // #3943: advisory, after the plan it qualifies.
+            for shared in &plan.shared_with_default {
+                out.push_str(&shared.line(plan.environment));
+                out.push('\n');
+            }
             out
         }
         DeployFormat::Json => {
@@ -594,6 +992,44 @@ pub(crate) fn plan_report(plan: &Plan<'_>, format: DeployFormat) -> String {
                 serde_json::to_string_pretty(plan).expect("plan serialises")
             )
         }
+    }
+}
+
+/// A rate in `0..=1` as a percentage without trailing zeros (`0.01` is `1%`, `0.0005` `0.05%`).
+fn percent(rate: f64) -> String {
+    let text = format!("{:.4}", rate * 100.0);
+    format!("{}%", text.trim_end_matches('0').trim_end_matches('.'))
+}
+
+/// #3786: what a Worker holds and what makes it run, as advisory lines before its push line: its
+/// contexts when it is a group, then each cron, route, custom domain, `workers_dev` setting and
+/// queue consumer.
+fn short_triggers(context: &ContextPlan<'_>, out: &mut String) {
+    if context.grouped {
+        out.push_str(&format!(
+            "contexts {} ({})\n",
+            context.contexts.join(", "),
+            context.worker
+        ));
+    }
+    let triggers = &context.triggers;
+    for cron in &triggers.crons {
+        out.push_str(&format!("trigger cron {cron}\n"));
+    }
+    for route in &triggers.routes {
+        out.push_str(&format!("trigger route {route}\n"));
+    }
+    for domain in &triggers.custom_domains {
+        out.push_str(&format!("trigger custom domain {domain}\n"));
+    }
+    if let Some(on) = triggers.workers_dev {
+        out.push_str(&format!(
+            "trigger workers.dev {}\n",
+            if on { "on" } else { "off" }
+        ));
+    }
+    for queue in &triggers.queue_consumers {
+        out.push_str(&format!("trigger queue consumer {queue}\n"));
     }
 }
 
@@ -650,7 +1086,90 @@ pub(super) fn account_name_problem(
     .or_else(|| analytics_dataset_problem(resources, lock, environment))
 }
 
+/// #4683: the queues `worker` stops consuming with this push, as the plan shows their detach:
+/// the queue's account name and the Worker's script as the queue lists it.
+fn consumer_detaches(
+    lock: &DeployLock,
+    environment: &str,
+    worker: &str,
+    declared: &Resources,
+) -> Vec<crate::deploy::kind::PlanConsumerDetach> {
+    let env = lock.environments.get(environment);
+    let script = env
+        .and_then(|env| env.worker_script(environment, worker))
+        .unwrap_or_else(|| deployed_worker_name(environment, worker));
+    crate::deploy::kind::dropped_consumers(env, worker, declared)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|queue| crate::deploy::kind::PlanConsumerDetach {
+            queue: bynk_project::environment::env_qualify(environment, &queue),
+            worker: script.clone(),
+        })
+        .collect()
+}
+
 impl<'a> Plan<'a> {
+    /// What the plan says about each Worker beyond its resources: the routes and custom domains
+    /// it is attached to (#3786) and, for a JSON dry run, its bundle size.
+    pub(crate) fn with_worker_facts(
+        self,
+        tb: &dyn crate::probe::Toolbox,
+        opts: &DeployOptions,
+        project_root: &std::path::Path,
+        workers_dir: &std::path::Path,
+        workers: &[String],
+    ) -> Self {
+        self.with_attachments(project_root, workers)
+            .with_worker_sizes(tb, opts, project_root, workers_dir, workers)
+    }
+
+    /// #3786: the routes and custom domains a `[deploy.workers.<key>]` group attaches its Worker
+    /// to, from the manifest (the push applies them after the upload; they are not in the
+    /// emitted config). `workers` is the upload order's Worker names, which the plan's contexts
+    /// follow one for one.
+    pub(crate) fn with_attachments(
+        mut self,
+        project_root: &std::path::Path,
+        workers: &[String],
+    ) -> Self {
+        let groups =
+            bynk_project::worker_groups::try_read_worker_groups(project_root).unwrap_or_default();
+        for (context, worker) in self.contexts.iter_mut().zip(workers) {
+            if let Some(group) = groups.get(worker) {
+                context.triggers.routes = group.routes.clone();
+                context.triggers.custom_domains = group.custom_domains.clone();
+            }
+        }
+        self
+    }
+
+    /// Attach the bundle Wrangler would upload for each Worker in the plan.
+    pub(crate) fn with_worker_sizes(
+        mut self,
+        tb: &dyn crate::probe::Toolbox,
+        opts: &DeployOptions,
+        project_root: &std::path::Path,
+        workers_dir: &std::path::Path,
+        workers: &[String],
+    ) -> Self {
+        // The sizes are only in the JSON plan, so only a JSON dry run pays for bundling.
+        if !(opts.dry_run && opts.format == DeployFormat::Json) {
+            return self;
+        }
+        for context in &mut self.contexts {
+            if let Some(worker) = workers.iter().find(|name| {
+                crate::deploy::deployed_worker_name(self.environment, name) == context.worker
+            }) {
+                context.size = crate::bundle_size::measure_or_warn(
+                    tb,
+                    project_root,
+                    worker,
+                    &workers_dir.join(worker),
+                );
+            }
+        }
+        self
+    }
     /// #3494: the listings the account is asked for: one per kind (and R2
     /// jurisdiction) of which this plan would create something.
     pub(crate) fn account_listings(&self) -> BTreeSet<super::on_account::Listing> {
@@ -677,32 +1196,140 @@ impl<'a> Plan<'a> {
 
     /// #3494: [`Plan::checked_against`] the account, when
     /// `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` say which and allow
-    /// it to be read; a plan with nothing to create asks nothing. Without them
-    /// the plan is the ledger's, and a note says so.
+    /// it to be read; a plan with nothing to create, and no recorded event queue to confirm,
+    /// asks nothing. Without them the plan is the ledger's, and a note says so. #3898 (3c): what the account's plan allows
+    /// for event delivery is noted here too ([`Plan::noting_free_plan_event_delivery`]).
     pub(crate) fn checked_against_account(self) -> Self {
-        let wanted = self.account_listings();
+        self.checked_against_listings(
+            super::on_account::RestListings::from_env()
+                .as_ref()
+                .map(|l| l as &dyn super::on_account::Listings),
+        )
+    }
+
+    /// [`Plan::checked_against_account`] over `listings`, or the reason there are none (a test's
+    /// stand-in). #4751: a recorded event queue is listed too, so one deleted out of band reads
+    /// `create`; the unchecked note therefore names `reuse` as well as `create`.
+    pub(crate) fn checked_against_listings(
+        self,
+        listings: Result<&dyn super::on_account::Listings, &CloudflareError>,
+    ) -> Self {
+        let this = self.noting_free_plan_event_delivery();
+        let wanted = this.account_listings();
         if wanted.is_empty() {
-            return self;
+            return this;
         }
-        match super::on_account::RestListings::from_env() {
+        match listings {
             Ok(listings) => {
-                let on = super::on_account::OnAccount::read(&wanted, &listings);
-                self.checked_against(&on)
+                let on = super::on_account::OnAccount::read(&wanted, listings);
+                this.checked_against(&on)
             }
             Err(why) => {
-                let mut plan = self;
+                let mut plan = this;
                 plan.account_notes.push(format!(
-                    "bynk: note: `create` is what `bynk.deploy.lock` records, not checked against \
-                     the account; {why}"
+                    "bynk: note: the plan's `create` and `reuse` lines are what \
+                     `bynk.deploy.lock` records, not checked against the account; {why}"
                 ));
                 plan
             }
         }
     }
 
+    /// #3898 (3c, D9, D13): a project with event subscribers is told, once, what event delivery
+    /// costs on Workers Free. The plan cannot tell the account's plan yet (a follow-up), so the
+    /// note is stated for any such project, worded for Workers Free.
+    pub(crate) fn noting_free_plan_event_delivery(mut self) -> Self {
+        if self.contexts.iter().any(|c| !c.event_queues.is_empty()) {
+            self.account_notes.push(free_plan_event_note());
+        }
+        self
+    }
+
+    /// #4056 Decision E: before a recorded KV namespace is reused, the deploy reads the account's
+    /// live namespace ids (slice 5's drift read, over REST since 1D.4a) and creates one that has
+    /// gone. Without `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` the read is skipped and
+    /// the ledger trusted, as a failed read always was; a note says so, so the lost check is
+    /// stated, not silent. `applies` is false for a `--dry-run`, which reads nothing.
+    pub(crate) fn noting_unchecked_kv(self, applies: bool) -> Self {
+        self.noting_unchecked_kv_with(applies, || {
+            crate::cloudflare::rest::for_kind(crate::cloudflare::rest::Purpose::Kv).map(drop)
+        })
+    }
+
+    /// [`Plan::noting_unchecked_kv`] over `credentials`, the run's KV client check (a test's
+    /// stand-in).
+    pub(crate) fn noting_unchecked_kv_with(
+        self,
+        applies: bool,
+        credentials: impl FnOnce() -> Result<(), crate::cloudflare::CloudflareError>,
+    ) -> Self {
+        let reuses = self
+            .contexts
+            .iter()
+            .any(|c| c.kv.iter().any(|kv| kv.action == "reuse"));
+        if !applies || !reuses {
+            return self;
+        }
+        let Err(why) = credentials() else {
+            return self;
+        };
+        let mut plan = self;
+        plan.account_notes.push(kv_unchecked_note(&why));
+        plan
+    }
+
     /// #3494: what checking the plan against the account found to say.
     pub(crate) fn account_notes(&self) -> &[String] {
         &self.account_notes
+    }
+
+    /// #3797: the refusals and warnings the run found so far, which the JSON plan lists.
+    pub(crate) fn with_report(
+        mut self,
+        refusals: Vec<super::Entry>,
+        warnings: Vec<super::Entry>,
+    ) -> Self {
+        self.refusals = refusals;
+        self.warnings = warnings;
+        self
+    }
+
+    /// #3797: more warnings for the plan's `warnings`, found while the plan is derived and printed.
+    pub(crate) fn with_warnings(mut self, warnings: Vec<super::Entry>) -> Self {
+        self.warnings.extend(warnings);
+        self
+    }
+
+    /// #3797: one more refusal for the plan's `refusals`, for a refusal made once the plan is
+    /// derived: the plan is still printed, with it in the document.
+    pub(crate) fn with_refusal(mut self, refusal: super::Entry) -> Self {
+        self.refusals.push(refusal);
+        self
+    }
+
+    /// #3565: the agent move sets the run plans, listed in the plan; #3790: and the sample rate
+    /// (parts per million) the environment's Workers record requests at, `None` for none.
+    pub(crate) fn with_moves(
+        mut self,
+        moves: Vec<crate::deploy::move_sets::PlannedSet>,
+        trace_sample: Option<u32>,
+    ) -> Self {
+        self.moves = moves;
+        self.with_trace_sample(trace_sample)
+    }
+
+    /// #3790: the sample rate (parts per million) the environment's Workers record requests at,
+    /// reported in the plan; `None` for an environment that records none.
+    pub(crate) fn with_trace_sample(mut self, ppm: Option<u32>) -> Self {
+        self.trace_sample =
+            ppm.map(|p| f64::from(p) / f64::from(bynk_project::trace_sample::ALWAYS));
+        self
+    }
+
+    /// #3943: what the environment takes from `default`, listed after the plan.
+    pub(crate) fn with_shared(mut self, shared: Vec<super::shared::SharedWithDefault>) -> Self {
+        self.shared_with_default = shared;
+        self
     }
 
     /// Each converted kind's lines again, with what the run has read in `lives`: for
@@ -751,7 +1378,12 @@ pub(crate) fn derive_plan<'a>(
     let orphans = find_orphans(lock, environment, resources);
     Plan {
         environment,
-        account_notes: Vec::new(),
+        refusals: Vec::new(),
+        warnings: Vec::new(),
+        account_notes: unrepaired_edge_notes(&edges, order, lock, environment),
+        shared_with_default: Vec::new(),
+        moves: Vec::new(),
+        trace_sample: None,
         shown_orphans: orphans.as_named_in(environment),
         orphans,
         order: order
@@ -764,6 +1396,34 @@ pub(crate) fn derive_plan<'a>(
                 let declared = &resources[worker];
                 let mut context = ContextPlan {
                     worker: deployed_worker_name(environment, worker),
+                    contexts: if declared.members.is_empty() {
+                        vec![bynk_project::paths::context_of_worker_dir(worker)]
+                    } else {
+                        declared.members.clone()
+                    },
+                    grouped: !declared.members.is_empty(),
+                    triggers: PlanTriggers {
+                        crons: declared.crons.clone(),
+                        routes: Vec::new(),
+                        custom_domains: Vec::new(),
+                        workers_dev: declared.workers_dev,
+                        queue_consumers: declared
+                            .queues
+                            .iter()
+                            .chain(&declared.consumed_event_queues)
+                            .map(|queue| {
+                                // As the push and the plan's `event_queues` name it: an event
+                                // queue keeps its hash and cuts its slug to fit.
+                                bynk_project::environment::qualify_event_queue(environment, queue)
+                                    .unwrap_or_else(|| {
+                                        crate::deploy::config::env_qualify(environment, queue)
+                                    })
+                            })
+                            .collect::<BTreeSet<_>>()
+                            .into_iter()
+                            .collect(),
+                    },
+                    size: None,
                     kv: Vec::new(),
                     r2: Vec::new(),
                     vectorize: Vec::new(),
@@ -771,6 +1431,7 @@ pub(crate) fn derive_plan<'a>(
                     hyperdrive: Vec::new(),
                     ratelimits: Vec::new(),
                     queues: Vec::new(),
+                    event_queues: Vec::new(),
                     datasets: declared
                         .analytics_datasets
                         .iter()
@@ -788,6 +1449,7 @@ pub(crate) fn derive_plan<'a>(
                         .map(|object| PlanDurableObject {
                             class: &object.class,
                             storage: &object.storage,
+                            jurisdiction: object.jurisdiction.as_deref(),
                             reconciled_by: "Cloudflare",
                         })
                         .collect(),
@@ -801,6 +1463,13 @@ pub(crate) fn derive_plan<'a>(
                             already_applied: lock.has_renamed_class(environment, worker, from, to),
                         })
                         .collect(),
+                    jurisdiction_changes: jurisdiction_changes(
+                        lock,
+                        environment,
+                        worker,
+                        &declared.durable_objects,
+                        &declared.renamed_durable_objects,
+                    ),
                     deleted_durable_objects: declared
                         .deleted_durable_objects
                         .iter()
@@ -809,45 +1478,38 @@ pub(crate) fn derive_plan<'a>(
                             already_applied: lock.has_deleted_class(environment, worker, class),
                         })
                         .collect(),
-                    secrets: wanted_secrets(
-                        &declared.declared_secrets,
-                        &declared.read_secrets,
-                        secrets,
-                    )
-                    .into_iter()
-                    // I3 (#1971): a foreign caller's secret is never spread.
-                    .filter(|w| !foreign_secrets.contains(&w.name))
-                    // I2 (#1971): the key for each edge this Worker is on.
-                    .chain(
-                        edge_keys_of(worker, &edges)
+                    secrets: edge_key_lines(
+                        plan_secrets(
+                            wanted_secrets(
+                                &declared.declared_secrets,
+                                &declared.read_secrets,
+                                secrets,
+                            )
                             .into_iter()
-                            .map(|name| WantedSecret {
-                                name,
+                            // I3 (#1971): a foreign caller's secret is never spread.
+                            .filter(|w| !foreign_secrets.contains(&w.name))
+                            // I2 (#1971): the key for each edge this Worker is on.
+                            .chain(edge_keys_of(worker, &edges).into_iter().map(|name| {
+                                WantedSecret {
+                                    name,
+                                    origin: Origin::Managed,
+                                }
+                            }))
+                            // I3 (#1971): and the secret of each foreign caller it
+                            // admits, which `deploy` mints and hands off.
+                            .chain(declared.foreign_callers.iter().map(|f| WantedSecret {
+                                name: f.binding.clone(),
                                 origin: Origin::Managed,
-                            }),
-                    )
-                    // I3 (#1971): and the secret of each foreign caller it
-                    // admits, which `deploy` mints and hands off.
-                    .chain(declared.foreign_callers.iter().map(|f| WantedSecret {
-                        name: f.binding.clone(),
-                        origin: Origin::Managed,
-                    }))
-                    // #3386: and each `SignedCookie` actor's signing key, which `deploy`
-                    // mints when it is unset.
-                    .chain(declared.session_keys.iter().map(|k| WantedSecret {
-                        name: k.binding.clone(),
-                        origin: Origin::Managed,
-                    }))
-                    .map(|want| PlanSecret {
-                        name: want.name,
-                        origin: want.origin,
-                        // Presence is not knowable here — the plan runs
-                        // before auth so `--dry-run` stays offline — so the
-                        // action is what the run will attempt.
-                        action: if force { "overwrite" } else { "set" },
-                    })
-                    .collect(),
+                            }))
+                            .collect(),
+                            &declared.session_keys,
+                            (force, lock.is_deployed(environment, worker)),
+                        ),
+                        (worker, &edges, order),
+                        (lock, environment, force),
+                    ),
                     secrets_complete: declared.reads_complete,
+                    consumer_detaches: consumer_detaches(lock, environment, worker, declared),
                     action: if lock.is_deployed(environment, worker) {
                         "redeploy"
                     } else {
@@ -871,11 +1533,19 @@ pub(crate) fn derive_plan<'a>(
                         .iter()
                         .map(String::as_str)
                         .collect(),
-                    removed_email_addresses: lock.removed_email_addresses(
-                        environment,
-                        worker,
-                        &declared.email_addresses,
-                    ),
+                    email_unclaimed: declared.email_unclaimed(environment).then_some(environment),
+                    email_left_in_place: if declared.email_unclaimed(environment) {
+                        lock.removed_email_addresses(environment, worker, &[])
+                    } else {
+                        Vec::new()
+                    },
+                    // #3883: an environment that claims none leaves `addresses` out, and
+                    // Wrangler changes no rule for an omitted key, so there is nothing to prune.
+                    removed_email_addresses: if declared.email_unclaimed(environment) {
+                        Vec::new()
+                    } else {
+                        lock.removed_email_addresses(environment, worker, &declared.email_addresses)
+                    },
                     steps: WorkerSteps {
                         worker: Some((worker, declared)),
                         ..WorkerSteps::default()
@@ -972,4 +1642,36 @@ pub(super) fn confirm(yes: bool) -> bool {
     let mut answer = String::new();
     io::stdin().read_line(&mut answer).is_ok()
         && matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+/// The note [`Plan::noting_unchecked_kv`] adds, for `why` the account cannot be listed: the
+/// missing variables, said as such, or another failure's own text. It speaks of the listing it
+/// skips, never of a create or delete, which a reuse does not make.
+pub(crate) fn kv_unchecked_note(why: &crate::cloudflare::CloudflareError) -> String {
+    let skipped = "each `reuse` of a KV namespace is what `bynk.deploy.lock` records, not checked \
+                   against the account's list of namespaces, so one deleted by hand is not \
+                   created again";
+    match why {
+        crate::cloudflare::CloudflareError::Credentials(_) => format!(
+            "bynk: note: the KV drift check was skipped because CLOUDFLARE_API_TOKEN and \
+             CLOUDFLARE_ACCOUNT_ID are not both set: {skipped}; set both, the token with \"{}\", \
+             to check it",
+            crate::cloudflare::rest::Purpose::Kv.permission()
+        ),
+        other => format!("bynk: note: the KV drift check was skipped: {skipped}; {other}"),
+    }
+}
+
+/// #3898 (D9, D13): what the deploy plan and `bynk doctor` both say of event delivery's limits on
+/// Workers Free. #4679 (live check L6.1): Free keeps a queued message for 1 day at most, so an
+/// event that waits longer is lost; the loss warning stays until live check L11 settles it.
+pub(crate) const FREE_PLAN_EVENT_LIMIT: &str = "on Workers Free, event delivery is capped by the Queues allowance (10,000 operations a day) at about 3,300 deliveries a day; past it, sends fail and deliveries wait for 00:00 UTC, and Free keeps undelivered events for 1 day at most (14 days on paid plans), so a wait may drop events";
+
+/// #3898: the deploy plan's note, [`FREE_PLAN_EVENT_LIMIT`] and what the deploy does there: it
+/// asks for 14 days, and (#4679, live check L6.1) makes the queue with the 1 day Free allows when
+/// Free refuses 14.
+pub(crate) fn free_plan_event_note() -> String {
+    format!(
+        "bynk: note: {FREE_PLAN_EVENT_LIMIT}, so production event workloads need Workers Paid; the deploy creates every event queue with a 14-day message retention, or 1 day where Workers Free refuses 14"
+    )
 }

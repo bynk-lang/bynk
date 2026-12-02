@@ -16,11 +16,14 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 export type UserId = string & { readonly __brand: "shop.orders.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "UserId", message: "must be non-empty", value });
+      return Err({ field: "UserId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
 };
 
@@ -124,11 +127,11 @@ export function __makeCart(key: UserId, env?: { CART?: __DurableObjectNamespace 
 }
 
 export const api = {
-  async http_POST_cart_Param_sku(sku: string, deps: { identity: UserId }): globalThis.Promise<HttpResult<Item>> {
+  async http_POST_cart_Param_sku(sku: string, deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<Item>> {
     const item = await __makeCart(deps.identity).add(sku, deps);
     return HttpResult.Created(item);
   },
-  async http_GET_cart_size(deps: { identity: UserId }): globalThis.Promise<HttpResult<number>> {
+  async http_GET_cart_size(deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<number>> {
     const n = await __makeCart(deps.identity).size(deps);
     return HttpResult.Ok(n);
   },

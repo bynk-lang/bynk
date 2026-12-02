@@ -26,8 +26,8 @@ use crate::index::{RefSink, SymbolKind};
 use crate::kernel_op::{
     BytesOp, ConnectionOp, DecimalOp, DurationOp, EffectOp, EffectResultOp, FloatOp, HttpResultOp,
     InstantOp, IntOp, KernelOp, ListOp, MapOp, OptionOp, QueryOp, RequestCookiesOp,
-    RequestHeadersOp, RequestQueryOp, ResultOp, SetOp, StreamOp, StringOp, TestConnectionOp,
-    TokenClaimsOp,
+    RequestHeadersOp, RequestQueryOp, ResultOp, SecretOp, SetOp, StreamOp, StringOp,
+    TestConnectionOp, TokenClaimsOp,
 };
 use crate::kernel_op::{
     CellStoreOp, IntrinsicNs, LogStoreOp, LogWindowOp, MapStoreOp, SetStoreOp, StaticOp,
@@ -49,32 +49,55 @@ use bynk_syntax::span::Span;
 /// public-dependency-already-exists shape as `Ty`/`TyId` below.
 pub use bynk_syntax::ast::ExprId;
 
+pub mod ai;
+pub mod analytics;
+pub(crate) mod applied_bounds;
 mod call_outcome;
 mod calls;
+mod cap_bindings;
 pub mod codable;
 mod collections;
 mod cookie_lints;
 mod d1;
 mod events_emit;
+mod let_shadow;
 pub mod peek;
-pub use d1::{BatchPosition, D1DecodeSite, D1SqlSite, RowLink};
+pub use d1::{BatchPosition, Conventions, D1DecodeSite, D1SqlSite, RowLink};
 pub(crate) mod equality;
 pub mod keying;
 pub mod ordering;
 use equality::EqScope;
+mod api_key_calls;
 mod effect_more;
+pub mod enum_wire;
+mod erase;
 mod expressions;
+mod fragments;
+pub use fragments::{fragment_analysis, fragment_inline_code};
 mod kernels;
 mod linearity;
 mod list_basics;
 mod list_more;
 mod list_par;
 mod list_par_with;
+pub(crate) mod nested_effect;
+pub(crate) mod nested_wrapper;
+mod page;
 mod par;
+mod partial_content;
+mod pass_through_address;
+mod pass_through_calls;
+mod pattern_as;
+mod pattern_literals;
+mod query_more;
 mod query_par;
 mod refined_range;
 mod refinements;
 mod result_more;
+mod session_calls;
+mod sql_decimal_param;
+mod sum_bad_principal;
+mod template_calls;
 pub(crate) use expressions::empty_range_error;
 pub use refinements::refinement_example;
 pub use refinements::split_regex_flags;
@@ -92,12 +115,17 @@ pub fn string_refinement_violation<'a>(
     let refinement = refinements::type_decl_refinement(decl)?;
     refinements::first_failed_predicate(refinement, &ConstLit::Str(value.to_string()))
 }
+mod decode_kind;
 mod regex_ambiguity;
+mod response_headers;
 mod string_more;
 mod usefulness;
+mod validation_rule;
+pub mod vector;
 
 use calls::*;
 use expressions::*;
+pub(crate) use kernels::std_type_decls;
 use kernels::*;
 use refinements::*;
 
@@ -363,7 +391,7 @@ pub enum Ty {
     /// `Effect[T]` (v0.5).
     Effect(TyId),
     /// `HttpResult[T]` (v0.9).
-    HttpResult(TyId),
+    HttpResult(TyId, Option<TyId>),
     /// `QueueResult` — the built-in queue verdict sum (v0.44). Non-generic.
     QueueResult,
     /// `HttpOutcome[T]` — what a `system`-tier case observes when it drives an
@@ -504,7 +532,10 @@ impl Ty {
             }
             Ty::Option(t) => format!("Option[{}]", types.display(*t)),
             Ty::Effect(t) => format!("Effect[{}]", types.display(*t)),
-            Ty::HttpResult(t) => format!("HttpResult[{}]", types.display(*t)),
+            Ty::HttpResult(t, None) => format!("HttpResult[{}]", types.display(*t)),
+            Ty::HttpResult(t, Some(e)) => {
+                format!("HttpResult[{}, {}]", types.display(*t), types.display(*e))
+            }
             Ty::QueueResult => "QueueResult".to_string(),
             Ty::HttpOutcome(t) => format!("HttpOutcome[{}]", types.display(*t)),
             Ty::BoundaryRejection => "BoundaryRejection".to_string(),
@@ -819,6 +850,8 @@ pub enum Callee {
     Ctor { sum: Arc<TypeDecl>, tag: String },
     /// `T.of(value)` — the refined/opaque runtime constructor.
     Refine(Arc<TypeDecl>),
+    /// #4560: `E.fromWireName(text)` on an enum `E`: the variant whose wire name is `text`, or `None`.
+    EnumFromWireName(Arc<TypeDecl>),
     /// `T.unsafe(value)` — the opaque constructor, defining-unit only.
     Unsafe(Arc<TypeDecl>),
     /// A user-declared static method (`Type.method(...)`). The `Vec<TyId>` is
@@ -839,6 +872,26 @@ pub enum Callee {
     /// actor: the session cookie the actor mints, or its matching deletion.
     /// `issue` reads the `Clock` and is an `Effect`; `expire` is pure.
     SignedCookie { actor: String, issue: bool },
+    /// #3938: `Actor.revokeAll(identity)` on a `SignedCookie` actor with `sessions = true`: end
+    /// every session of the identity in its session agent. An `Effect[()]`.
+    SessionRevokeAll { actor: String },
+    /// #3939: `Actor.mint(identity, label)` on a local `ApiKey` actor: make, store and answer a key
+    /// once. An `Effect[Result[ApiKeySecret, TooManyKeys]]`.
+    ApiKeyMint { actor: String },
+    /// #3939 (slice 2): `list`, `revoke` or `revokeAll` on a local `ApiKey` actor, which call its
+    /// generated `<Actor>KeyOwner`. `member` is the member's name.
+    ApiKeyMember { actor: String, member: String },
+    /// #3939: `ApiKey.equal(a, b)`, the generated key store's constant-time digest comparison,
+    /// reachable only from the agents generated for an `ApiKey` actor. An `Effect[Bool]`.
+    ApiKeyEqual,
+    /// Typed HTML (#3927, slice 1): `shell.fill(fields)` on the template
+    /// `template`: its emitted function, applied to the fields record.
+    TemplateFill { template: String },
+    /// #3927: an `html"…"` fragment, with the treatment each hole gets, in order.
+    HtmlLit(Vec<crate::templates::Treatment>),
+    /// #3927: `Html.unsafe(markup, reason)`, the one raw door to `Html`, listed by
+    /// `bynk check --unsafe-html`.
+    HtmlUnsafe(crate::templates::UnsafeSite),
     /// #3446: `Record.field.cookie(value)` / `Record.field.expire()` on a cookie record: the
     /// `Cookie` the field's decoder reads back (named by its wire name, valued by the decoder's
     /// leaf rules), or its matching deletion.
@@ -876,6 +929,10 @@ pub enum Callee {
         /// written or inferred from the argument, once the owner check has accepted it. The one
         /// place the emitter and the architecture model read the emitted event from.
         event: Option<String>,
+        /// #4382: for a generic operation, the type arguments the call resolved to, in the
+        /// operation's declaration order (written, then inferred, #4116). Empty otherwise. A
+        /// test build keys a `stub` and an observation on the leading ones.
+        type_args: Vec<TyId>,
     },
     /// #2865: `Cap.select[T](tail, params)` / `Cap.firstAs[T](tail, params)` on
     /// a derived `D1` instance. Not a declared operation: the compiler writes
@@ -893,6 +950,50 @@ pub enum Callee {
         /// quotes columns with backticks, decodes MySQL's text forms (the
         /// Postgres pass over `Int` fields) and fails as a `MySqlReadError`.
         mysql: bool,
+    },
+    /// #4105: `Cap.writeValue[T](value)` on a derived `Analytics` instance. Not a declared
+    /// operation: the emitter lowers it over `write(DataPoint)` from `mapping`, which the checker
+    /// computed from the record `T`.
+    AnalyticsWrite {
+        cap: String,
+        /// The record written, which `AnalyticsSql.select[T]` reads back from.
+        record: String,
+        mapping: analytics::AnalyticsMapping,
+        /// The record's declaration (else the call), where the schema lock reports a mapping that changed.
+        span: Span,
+    },
+    /// #4105: `AnalyticsSql.select[T](Instance, tail, params)`. The compiler writes the `SELECT`
+    /// list from `row` and the instance's written record, so `sql` is filled once the unit has
+    /// been checked (`analytics::resolve_selects`); `None` before that, and when it is refused.
+    AnalyticsSelect {
+        /// The `Analytics` instance whose dataset is read.
+        cap: String,
+        row: TyId,
+        /// The literal after the select list (it starts at `FROM`, or at a comma that continues
+        /// the list).
+        tail: String,
+        /// Names the tail defines with `AS`, which a read field may take instead of a column.
+        aliases: Vec<String>,
+        sql: Option<String>,
+        span: Span,
+    },
+    /// #4099: `Ai.generateValue[T](model, request)`. The compiler writes `T`'s JSON Schema
+    /// (`schema`, compact JSON) into the call, and the reply is decoded as `value`.
+    AiGenerateValue {
+        value: TyId,
+        schema: String,
+        /// `schema` is `T`'s inside `{"value": …}` (`T` is not a record), which the call unwraps.
+        wrapped: bool,
+        /// The type argument, which names `T` where the editor shows the schema.
+        span: Span,
+    },
+    /// #4101: `Cap.queryValue[M](vector, options)` or `Cap.getByIdsValue[M](ids)` on a derived
+    /// `Vectorize` instance: the text operation, then each match's metadata read as `meta` on its own.
+    VectorValueRead {
+        cap: String,
+        meta: TyId,
+        /// `getByIdsValue` (over `getByIds`), not `queryValue` (over `query`).
+        by_ids: bool,
     },
     /// #3070: a literal SQL statement of a derived `D1` instance, recorded under
     /// the *SQL argument's* id (not the call's, which keeps its own entry), so
@@ -931,6 +1032,9 @@ pub enum Callee {
     AgentInit(String),
     /// `agent.handler(args)` — agent handler dispatch.
     Agent { agent: String, handler: String },
+    /// #3931: `self.erase()` in an agent handler — the instance's stored state is deleted when the
+    /// handler commits, instead of the handler's other writes.
+    AgentErase,
     /// A test-body service address (`svc.call`/`svc.<VERB>("/path", …)`/
     /// `svc.schedule(...)`/`svc.message(...)`). `check_test_service_address`
     /// always returns `None` by design (the runner recovers the outcome
@@ -1029,9 +1133,13 @@ pub enum HandlerAddress {
     /// `svc.call(…)`: the `on call` handler.
     Call,
     /// `svc.<VERB>(path, …)`: an `on http` handler, matched by its route once `path` is known.
+    /// #3752 (D20): `request` is, for an `ANY` route, where its `InboundRequest` goes,
+    /// which the address builds from the method sent and the inbound headers (not from an
+    /// argument).
     Http {
         verb: bynk_syntax::ast::HttpMethod,
         path: Option<String>,
+        request: Option<PassThroughRequest>,
     },
     /// `svc.schedule(expr, …)`: a cron handler, matched by its schedule once `expr` is known.
     /// #3874: `param` is the position among the handler's parameters of its
@@ -1087,20 +1195,35 @@ impl HandlerAddress {
     }
 
     /// A `ws close` address once its handler is matched.
-    pub fn ws_close(params: usize) -> HandlerAddress {
+    pub fn ws_close(params: usize, info: bool) -> HandlerAddress {
         HandlerAddress::Ws(WsAddress::Close {
             params: Some(params),
+            info,
         })
     }
 
     /// The address as the diagnostics write it (`POST /orders`, `call`, `ws open`).
+    /// #3752 (D20): whether this addresses a pass-through (`ANY`) route.
+    pub fn is_pass_through(&self) -> bool {
+        matches!(
+            self,
+            HandlerAddress::Http {
+                verb: bynk_syntax::ast::HttpMethod::Any,
+                ..
+            }
+        )
+    }
+
     pub fn describe(&self) -> String {
         match self {
             HandlerAddress::Call => "call".to_string(),
-            HandlerAddress::Http { verb, path: None } => verb.as_str().to_string(),
+            HandlerAddress::Http {
+                verb, path: None, ..
+            } => verb.as_str().to_string(),
             HandlerAddress::Http {
                 verb,
                 path: Some(path),
+                ..
             } => format!("{} {path}", verb.as_str()),
             HandlerAddress::Schedule { expr: None, .. } => "schedule".to_string(),
             HandlerAddress::Schedule {
@@ -1115,14 +1238,30 @@ impl HandlerAddress {
     }
 }
 
+/// #3752 (D20, D16): an `ANY` route's address: `at`, the position among the handler's
+/// parameters of its `request`, and `params`, the names of the others in order (a path parameter
+/// or rest of the route's pattern each), so the address builds the request's path from the pattern.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassThroughRequest {
+    pub at: usize,
+    pub params: Vec<String>,
+}
+
 /// The WebSocket lifecycle step of a [`HandlerAddress::Ws`]. `Message` and `Close`
 /// carry what the emitter needs once the handler is matched: the index of the
 /// inbound-frame parameter and the parameter count, and the count for `close`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WsAddress {
     Open,
-    Message { frame: Option<WsMessageShape> },
-    Close { params: Option<usize> },
+    Message {
+        frame: Option<WsMessageShape>,
+    },
+    /// `params` counts every parameter of the handler; `info` is whether the last is the trailing
+    /// `close: CloseInfo` (#3902), which the driver fills rather than recovering from the connection.
+    Close {
+        params: Option<usize>,
+        info: bool,
+    },
 }
 
 /// The shape of a `ws message` handler: which parameter takes the inbound frame
@@ -1276,9 +1415,20 @@ pub struct TypedCommons {
     /// carry it. Empty until the unit's files are all checked and
     /// [`ExecPlan::extend`](crate::exec_plan::ExecPlan::extend) has run.
     pub exec_plan: Arc<crate::exec_plan::ExecPlan>,
+    /// #4626: where an imported record's defaults are read, when this unit shadows a type they
+    /// name ([`ResolvedCommons::default_scope`]).
+    pub default_scopes: HashMap<String, Arc<HashMap<String, Arc<TypeDecl>>>>,
 }
 
 impl TypedCommons {
+    /// #4626: the types the defaults of record `type_name` are read in: the declaring unit's where
+    /// this unit shadows a type they name, else this unit's own.
+    pub fn default_scope(&self, type_name: &str) -> &HashMap<String, Arc<TypeDecl>> {
+        self.default_scopes
+            .get(type_name)
+            .map_or(&self.types, |scope| &**scope)
+    }
+
     /// A `TypedCommons` with no declarations — a pure-data test fixture, so a
     /// consuming crate's own test exercising only the `TypedCommons`-shaped
     /// part of some function doesn't need to hand-construct a
@@ -1288,12 +1438,14 @@ impl TypedCommons {
     pub fn empty() -> Self {
         TypedCommons {
             commons: Arc::new(Commons {
+                test_only: false,
                 name: QualifiedName {
                     parts: Vec::new(),
                     span: Default::default(),
                 },
                 items: Vec::new(),
                 uses: Vec::new(),
+                consumes: Vec::new(),
                 documentation: None,
                 form: CommonsForm::Fragment,
                 span: Default::default(),
@@ -1316,6 +1468,7 @@ impl TypedCommons {
             unselected_types: HashSet::new(),
             stability: Default::default(),
             exec_plan: Default::default(),
+            default_scopes: HashMap::new(),
         }
     }
 
@@ -1645,6 +1798,20 @@ pub fn check_record_in(
 
     // 1b. #2617: check each constant declared in this file — its name, its
     // initialiser's static-ness and type — and the cycles through it.
+    // #3975: the wire names (`@name`, `@discriminator`) this unit's own types declare.
+    crate::wire_names::validate_wire_names(
+        input.commons.items.iter().filter_map(|i| match i {
+            CommonsItem::Type(t) => Some(t),
+            _ => None,
+        }),
+        &input.consts,
+        &mut errors,
+    );
+    for item in &input.commons.items {
+        if let CommonsItem::Event(e) = item {
+            crate::wire_names::validate_record(&e.name.name, &e.body, &input.consts, &mut errors);
+        }
+    }
     let local_consts: Vec<&ConstDecl> = input
         .commons
         .items
@@ -1681,11 +1848,12 @@ pub fn check_record_in(
     // 2. Type-check each function and method body.
     for item in &input.commons.items {
         if let CommonsItem::Fn(f) = item {
+            errors.extend(enum_wire::shadow_warning(f, &input.types));
             // #2868: `given` on a function. A refused declaration is reported
             // and its body is not checked; a context function's is checked with
             // the context's declarations (`check_given_fns`).
             if !f.given.is_empty() {
-                if let Some(err) = given_fn_refusal(f, input.is_context) {
+                if let Some(err) = given_fn_refusal(f, input.is_context || input.is_commons) {
                     errors.push(err);
                 }
                 continue;
@@ -1755,6 +1923,7 @@ pub fn check_record_in(
                 unselected_types: input.unselected_types,
                 stability: input.stability,
                 exec_plan: Default::default(),
+                default_scopes: input.default_scopes,
             }),
             ty_intern,
             typed_despite_errors: None,
@@ -1784,6 +1953,7 @@ pub fn check_record_in(
                 unselected_types: input.unselected_types,
                 stability: input.stability,
                 exec_plan: Default::default(),
+                default_scopes: input.default_scopes,
             }),
             ty_intern,
         }
@@ -1845,31 +2015,33 @@ pub fn check_suite_decls(
 }
 
 /// #2868: why a `given` clause on this function is refused, if it is. Only a
-/// free, effectful function in a context may declare `given`: a context knows
-/// which capabilities it consumes, where a commons is shared by contexts that
-/// may consume different ones (so its functions keep the function-value style,
-/// `(m) => Logger.error(m)` passed in), and a method call has no place to carry
-/// the capabilities.
-pub(crate) fn given_fn_refusal(f: &FnDecl, is_context: bool) -> Option<CompileError> {
+/// free, effectful function may declare `given`, and only in a context (which
+/// knows which capabilities it consumes) or (#3959) a commons, whose functions
+/// take capability parameters and shared capabilities. An adapter's helpers
+/// stay pure, and a method call has no place to carry the capabilities.
+pub(crate) fn given_fn_refusal(f: &FnDecl, may_declare: bool) -> Option<CompileError> {
     let span = f.given.first().map(|g| g.span)?;
     let span = span.merge(f.given.last().map_or(span, |g| g.span));
-    if !is_context {
+    if !may_declare {
         return Some(
             CompileError::new(
-                "bynk.given.fn_outside_context",
+                "bynk.given.fn_unsupported",
                 span,
                 format!(
-                    "function `{}` cannot declare `given`: only a function in a context can",
+                    "function `{}` cannot declare `given`: only a function in a context or a commons can",
                     f.name.display()
                 ),
             )
             .with_note(
-                "a commons is shared by every context that uses it, and those contexts may consume different capabilities, so a commons function reaches a capability only through a function value its caller passes in",
-            )
-            .with_note(
-                "take the operation as a parameter instead, `log: (String) -> Effect[()]`, and pass `(m) => Logger.error(m)` from the handler; or move the function into the context that consumes the capability",
+                "an adapter's helpers are pure: take the operation as a parameter, `log: (String) -> Effect[()]`, or move the function into a commons or a context",
             ),
         );
+    }
+    // #3959: a method's `given` cannot take a capability parameter anywhere.
+    if matches!(f.name, FnName::Method { .. })
+        && let Some(p) = f.given.iter().find(|g| g.is_parameter())
+    {
+        return Some(crate::cap_params::parameter_outside_commons(p));
     }
     if matches!(f.name, FnName::Method { .. }) {
         return Some(
@@ -1881,7 +2053,7 @@ pub(crate) fn given_fn_refusal(f: &FnDecl, is_context: bool) -> Option<CompileEr
                     f.name.display()
                 ),
             )
-            .with_note("only a free function in a context can declare `given`; take the operation as a function-value parameter, or make this a free function"),
+            .with_note("only a free function in a context or a commons can declare `given`; take the operation as a function-value parameter, or make this a free function"),
         );
     }
     if !matches!(f.return_type, TypeRef::Effect(..)) {
@@ -2024,10 +2196,19 @@ pub struct HandlerBodyCheck<'a> {
     /// connection is owned).
     pub borrowed_held: HashSet<String>,
     /// #2380 (L5): the binder name when the `by` actor is an `Oidc` one.
-    pub oidc_binder: Option<String>,
+    pub claims_binder: Option<String>,
+    /// #4344: the `Bearer` arms of an HTTP handler's actor sum, whose pattern also binds the verified
+    /// claims (`User(u, c)`).
+    pub claims_sum_arms: Vec<String>,
     /// #2683: the body is a service handler's, whose `deps` carry the
     /// execution context `e.within(d)` needs.
     pub service_handler: bool,
+    /// #4389: the body is an `on http` handler of a method other than `GET`, where
+    /// `PartialContent` and `NotModified` are refused.
+    pub http_non_get: bool,
+    /// #3752 (D20): the body is a suite's stub value (`stub … returns <value>`), where a
+    /// suite-only form (`Forwarded.of`, `Val[T]`) is in place.
+    pub test_values: bool,
 }
 
 impl<'a> HandlerBodyCheck<'a> {
@@ -2053,8 +2234,11 @@ impl<'a> HandlerBodyCheck<'a> {
             actor_binding: None,
             store_fields: HashMap::new(),
             borrowed_held: HashSet::new(),
-            oidc_binder: None,
+            claims_binder: None,
+            claims_sum_arms: Vec::new(),
             service_handler: false,
+            http_non_get: false,
+            test_values: false,
         }
     }
 }
@@ -2079,8 +2263,11 @@ pub fn check_handler_body(
         actor_binding,
         store_fields,
         borrowed_held,
-        oidc_binder,
+        claims_binder,
+        claims_sum_arms,
         service_handler: in_service_handler,
+        http_non_get,
+        test_values,
     } = check;
     let CheckSinks {
         tys,
@@ -2132,8 +2319,10 @@ pub fn check_handler_body(
         param_scope.extend(self_scope);
     }
     let effectful = return_ty.is_effect(tys);
+    // #3959: a capability parameter on a handler was refused, not unused.
     let given_entries: Vec<(String, Span)> = given
         .iter()
+        .filter(|c| !c.is_parameter())
         .map(|c| (c.key().to_string(), c.span))
         .collect();
     let given_remaining: HashSet<String> = given_entries.iter().map(|(k, _)| k.clone()).collect();
@@ -2172,7 +2361,9 @@ pub fn check_handler_body(
             ..Default::default()
         },
         in_test_body: false,
-        oidc_binder,
+        lambda_depth: 0,
+        claims_binder,
+        claims_sum_arms,
         test_services: HashMap::new(),
         test_actors: HashMap::new(),
         type_vars: HashSet::new(),
@@ -2181,13 +2372,16 @@ pub fn check_handler_body(
         store_fields,
         in_agent_handler: agent_state_ty.is_some(),
         in_service_handler,
+        http_non_get,
         in_fn_body: false,
-        test_values: false,
+        test_values,
     };
     // Check the body and validate it matches the return type.
     let Some(body_ty) = type_of_block(body, Some(return_ty), &mut ctx) else {
         return;
     };
+    // #3931: a `:=` after `self.erase()` is dropped by the commit.
+    erase::warn_writes_after_erase(body, false, &mut ctx);
     // v0.102 (§3 step 11): the held-resource linearity pass, now that
     // `expr_types` is fully populated by the body walk above.
     linearity::check(
@@ -2346,7 +2540,9 @@ pub fn check_body(
         fold_init_expected: None,
         caps,
         in_test_body: true,
-        oidc_binder: None,
+        lambda_depth: 0,
+        claims_binder: None,
+        claims_sum_arms: Vec::new(),
         test_services,
         test_actors,
         type_vars: HashSet::new(),
@@ -2355,12 +2551,18 @@ pub fn check_body(
         store_fields: HashMap::new(),
         in_agent_handler: false,
         in_service_handler: false,
+        http_non_get: false,
         in_fn_body: false,
         test_values: false,
     };
     if let Some(w) = where_pred {
         let bool_ty = tys.intern(Ty::Base(BaseType::Bool));
-        if let Some(actual) = type_of(w, Some(bool_ty), &mut ctx)
+        // #3982: the filter is a plain predicate, lowered as one, not the body that fails the
+        // case on a `?`: counting it as a lambda keeps `?` there under its ordinary rules.
+        ctx.lambda_depth += 1;
+        let filter_ty = type_of(w, Some(bool_ty), &mut ctx);
+        ctx.lambda_depth -= 1;
+        if let Some(actual) = filter_ty
             && actual.base(tys) != Some(BaseType::Bool)
         {
             ctx.errors.push(CompileError::new(
@@ -2720,7 +2922,9 @@ pub fn check_invariants(
                 ..Default::default()
             },
             in_test_body: false,
-            oidc_binder: None,
+            lambda_depth: 0,
+            claims_binder: None,
+            claims_sum_arms: Vec::new(),
             test_services: HashMap::new(),
             test_actors: HashMap::new(),
             type_vars: HashSet::new(),
@@ -2729,6 +2933,7 @@ pub fn check_invariants(
             store_fields: collections.sized.clone(),
             in_agent_handler: false,
             in_service_handler: false,
+            http_non_get: false,
             in_fn_body: false,
             test_values: false,
         };
@@ -2878,7 +3083,9 @@ pub(crate) fn check_contracts(
                 ..Default::default()
             },
             in_test_body: false,
-            oidc_binder: None,
+            lambda_depth: 0,
+            claims_binder: None,
+            claims_sum_arms: Vec::new(),
             test_services: HashMap::new(),
             test_actors: HashMap::new(),
             type_vars: type_vars.clone(),
@@ -2887,6 +3094,7 @@ pub(crate) fn check_contracts(
             store_fields: HashMap::new(),
             in_agent_handler: false,
             in_service_handler: false,
+            http_non_get: false,
             in_fn_body: false,
             test_values: false,
         };
@@ -3121,7 +3329,9 @@ pub fn check_transitions(
                 ..Default::default()
             },
             in_test_body: false,
-            oidc_binder: None,
+            lambda_depth: 0,
+            claims_binder: None,
+            claims_sum_arms: Vec::new(),
             test_services: HashMap::new(),
             test_actors: HashMap::new(),
             type_vars: HashSet::new(),
@@ -3130,6 +3340,7 @@ pub fn check_transitions(
             store_fields: collections.sized.clone(),
             in_agent_handler: false,
             in_service_handler: false,
+            http_non_get: false,
             in_fn_body: false,
             test_values: false,
         };
@@ -3316,7 +3527,9 @@ pub fn check_migrations(
                 ..Default::default()
             },
             in_test_body: false,
-            oidc_binder: None,
+            lambda_depth: 0,
+            claims_binder: None,
+            claims_sum_arms: Vec::new(),
             test_services: HashMap::new(),
             test_actors: HashMap::new(),
             type_vars: HashSet::new(),
@@ -3325,6 +3538,7 @@ pub fn check_migrations(
             store_fields: HashMap::new(),
             in_agent_handler: false,
             in_service_handler: false,
+            http_non_get: false,
             in_fn_body: false,
             test_values: false,
         };
@@ -3769,9 +3983,16 @@ pub(crate) struct Ctx<'a> {
     /// True when the body being checked is a test case body. Permits
     /// `expect` statements (v0.7; renamed from `assert` in v0.112).
     pub in_test_body: bool,
+    /// #3982: how many lambdas deep the expression being typed is, inside the body of the
+    /// function or test case being checked. A `?` in a test body fails the case only at depth
+    /// 0: inside a lambda it returns from the lambda, by the lambda's own return type.
+    pub lambda_depth: u32,
     /// #2380 (L5): the binder of an `Oidc` actor (`by who: Workload`), whose
     /// `.claims` reads the verified token's claims. `None` elsewhere.
-    pub oidc_binder: Option<String>,
+    pub claims_binder: Option<String>,
+    /// #4344: the `Bearer` arms of an HTTP handler's actor sum, whose pattern also binds the verified
+    /// claims (`User(u, c)`). Empty elsewhere.
+    pub claims_sum_arms: Vec<String>,
     /// The target unit's services, populated for test case bodies (v0.25).
     /// `svc.call(args)` in a test invokes the target's service; the checker
     /// resolves the service's `on call` handler here to check the call's
@@ -3816,6 +4037,8 @@ pub(crate) struct Ctx<'a> {
     /// abandoned effect to the execution context, which only a service
     /// handler's `deps` carry.
     pub in_service_handler: bool,
+    /// #4389: see [`HandlerBodyCheck::http_non_get`].
+    pub http_non_get: bool,
     /// #2719: true while checking the body of a `fn` or a method, lambdas
     /// included. A function takes the execution context as a hidden trailing
     /// parameter when its body (or a function it calls) hands work to it, so
@@ -3856,6 +4079,8 @@ pub struct CapabilityOpInfo {
     pub return_ty: TyId,
     /// Slice 3: the op's type parameters declared `Codable`.
     pub codable_params: Vec<String>,
+    /// #4116: the op's type parameters declared `Key`.
+    pub key_params: Vec<String>,
     /// #3458: what an undecodable reply means for a typed read, as declared.
     pub reply_policy: codable::ReplyPolicy,
     /// #2634: for a flattened cross-unit operation, `(unit, type name, in a
@@ -4011,7 +4236,7 @@ fn interpolation_non_scalar_note(ty: TyId, tys: &Types) -> &'static str {
             "a `ValidationError` has no string form; interpolate its fields, e.g. `\"\\(e.field): \\(e.message)\"`"
         }
         _ => {
-            "interpolation holes accept the base scalar types (String, Int, Float, Bool, Decimal) or a refinement of one; map other values to a String first — `Bytes` via `toHex()`/`toBase64()`, `Duration` via `toString()`, `Instant` via `toIso()`/`toString()`"
+            "interpolation holes accept the base scalar types (String, Int, Float, Bool, Decimal, Duration, Instant) or a refinement of one; map other values to a String first — `Bytes` via `toHex()`/`toBase64()`"
         }
     }
 }
@@ -4089,7 +4314,13 @@ pub fn resolve_type_ref_in(
         ),
         TypeRef::Option(t, _) => Ty::Option(resolve_type_ref_in(t, types, vars, tys)?),
         TypeRef::Effect(t, _) => Ty::Effect(resolve_type_ref_in(t, types, vars, tys)?),
-        TypeRef::HttpResult(t, _) => Ty::HttpResult(resolve_type_ref_in(t, types, vars, tys)?),
+        TypeRef::HttpResult(t, e, _) => Ty::HttpResult(
+            resolve_type_ref_in(t, types, vars, tys)?,
+            match e {
+                Some(e) => Some(resolve_type_ref_in(e, types, vars, tys)?),
+                None => None,
+            },
+        ),
         TypeRef::List(t, _) => Ty::List(resolve_type_ref_in(t, types, vars, tys)?),
         TypeRef::Set(t, _) => Ty::Set(resolve_type_ref_in(t, types, vars, tys)?),
         TypeRef::Query(t, _) => Ty::Query(resolve_type_ref_in(t, types, vars, tys)?),
@@ -4136,7 +4367,10 @@ pub(crate) fn substitute(t: TyId, subst: &HashMap<String, TyId>, tys: &Types) ->
         Ty::Result(a, b) => Ty::Result(substitute(*a, subst, tys), substitute(*b, subst, tys)),
         Ty::Option(a) => Ty::Option(substitute(*a, subst, tys)),
         Ty::Effect(a) => Ty::Effect(substitute(*a, subst, tys)),
-        Ty::HttpResult(a) => Ty::HttpResult(substitute(*a, subst, tys)),
+        Ty::HttpResult(a, e) => Ty::HttpResult(
+            substitute(*a, subst, tys),
+            e.map(|e| substitute(e, subst, tys)),
+        ),
         Ty::HttpOutcome(a) => Ty::HttpOutcome(substitute(*a, subst, tys)),
         Ty::List(a) => Ty::List(substitute(*a, subst, tys)),
         Ty::Set(a) => Ty::Set(substitute(*a, subst, tys)),
@@ -4191,7 +4425,7 @@ pub(crate) fn contains_var(t: TyId, tys: &Types) -> bool {
         Ty::Result(a, b) | Ty::Map(a, b) => contains_var(*a, tys) || contains_var(*b, tys),
         Ty::Option(a)
         | Ty::Effect(a)
-        | Ty::HttpResult(a)
+        | Ty::HttpResult(a, _)
         | Ty::HttpOutcome(a)
         | Ty::List(a)
         | Ty::Set(a)
@@ -4220,6 +4454,26 @@ pub(crate) fn contains_var(t: TyId, tys: &Types) -> bool {
     }
 }
 
+/// #4394: the streaming element two `HttpResult` types carry agree. An `HttpResult[T]` that names none
+/// leaves a `Streaming` body as lenient as it has always been, so it is compatible with any element;
+/// two that name one must name the same.
+pub(crate) fn stream_elements_compatible(a: Option<TyId>, b: Option<TyId>) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => x == y,
+        _ => true,
+    }
+}
+
+/// #4394: the element of the merge of two `HttpResult` types: the one that names it, `None` for neither,
+/// and no merge when both name different ones.
+fn merge_stream_elements(a: Option<TyId>, b: Option<TyId>) -> Option<Option<TyId>> {
+    match (a, b) {
+        (None, None) => Some(None),
+        (Some(x), None) | (None, Some(x)) => Some(Some(x)),
+        (Some(x), Some(y)) => (x == y).then_some(Some(x)),
+    }
+}
+
 /// Merge two list element types that may still mention flexible variables of
 /// an enclosing generic call (`Result[Int, E]` and `Result[Int, String]` give
 /// `Result[Int, String]`). `None` when their concrete parts disagree.
@@ -4239,7 +4493,10 @@ fn merge_open(a: TyId, b: TyId, rigid: &HashSet<String>, tys: &Types) -> Option<
         (Ty::Option(x), Ty::Option(y)) => Ty::Option(merge_open(x, y, rigid, tys)?),
         (Ty::List(x), Ty::List(y)) => Ty::List(merge_open(x, y, rigid, tys)?),
         (Ty::Set(x), Ty::Set(y)) => Ty::Set(merge_open(x, y, rigid, tys)?),
-        (Ty::HttpResult(x), Ty::HttpResult(y)) => Ty::HttpResult(merge_open(x, y, rigid, tys)?),
+        (Ty::HttpResult(x, ex), Ty::HttpResult(y, ey)) => {
+            let element = merge_stream_elements(ex, ey)?;
+            Ty::HttpResult(merge_open(x, y, rigid, tys)?, element)
+        }
         (Ty::Effect(x), Ty::Effect(y)) => Ty::Effect(merge_open(x, y, rigid, tys)?),
         (Ty::Stream(x), Ty::Stream(y)) => Ty::Stream(merge_open(x, y, rigid, tys)?),
         (Ty::Query(x), Ty::Query(y)) => Ty::Query(merge_open(x, y, rigid, tys)?),
@@ -4312,7 +4569,7 @@ fn contains_flexible_var(t: TyId, rigid: &HashSet<String>, tys: &Types) -> bool 
         }
         Ty::Option(a)
         | Ty::Effect(a)
-        | Ty::HttpResult(a)
+        | Ty::HttpResult(a, _)
         | Ty::HttpOutcome(a)
         | Ty::List(a)
         | Ty::Set(a)
@@ -4378,7 +4635,7 @@ pub(crate) fn unify(
         }
         (Ty::Option(a1), Ty::Option(a2))
         | (Ty::Effect(a1), Ty::Effect(a2))
-        | (Ty::HttpResult(a1), Ty::HttpResult(a2))
+        | (Ty::HttpResult(a1, _), Ty::HttpResult(a2, _))
         | (Ty::HttpOutcome(a1), Ty::HttpOutcome(a2))
         | (Ty::List(a1), Ty::List(a2))
         | (Ty::Set(a1), Ty::Set(a2))
@@ -4425,7 +4682,7 @@ pub(crate) fn unify(
             | Ty::Result(..)
             | Ty::Option(_)
             | Ty::Effect(_)
-            | Ty::HttpResult(_)
+            | Ty::HttpResult(_, _)
             | Ty::HttpOutcome(_)
             | Ty::QueueResult
             | Ty::BoundaryRejection
@@ -4488,13 +4745,18 @@ pub fn record_type_refs(
         }
         TypeRef::Option(t, _)
         | TypeRef::Effect(t, _)
-        | TypeRef::HttpResult(t, _)
         | TypeRef::Query(t, _)
         | TypeRef::Stream(t, _)
         | TypeRef::Connection(t, _)
         | TypeRef::History(t, _)
         | TypeRef::List(t, _)
         | TypeRef::Set(t, _) => record_type_refs(t, types, skip, refs),
+        TypeRef::HttpResult(t, e, _) => {
+            record_type_refs(t, types, skip, refs);
+            if let Some(e) = e {
+                record_type_refs(e, types, skip, refs);
+            }
+        }
         // v0.157 (ADR 0183): a `Name[Arg, …]` application records the generic
         // type's name plus every argument.
         TypeRef::App { name, args, .. } => {
@@ -4556,16 +4818,7 @@ fn unresolved_type_ref_error(
     vars: &HashSet<String>,
 ) -> CompileError {
     match first_unresolved_type_name(r, types, vars) {
-        Some(id) => CompileError::new(
-            "bynk.resolve.unknown_type",
-            id.span,
-            format!("unknown type `{}`", id.name),
-        )
-        .with_note(
-            "in scope are the base types (`Int`, `Float`, `String`, `Bool`, `Duration`, \
-             `Instant`, `Bytes`), the built-in generics (`List`, `Map`, `Option`, `Result`, …), \
-             `ValidationError`, and the types this unit declares or imports",
-        ),
+        Some(id) => crate::resolver::unknown_type_error(id),
         None => CompileError::new(
             "bynk.resolve.unknown_type",
             r.span(),
@@ -4600,13 +4853,16 @@ fn first_unresolved_type_name<'a>(
         }
         TypeRef::Option(t, _)
         | TypeRef::Effect(t, _)
-        | TypeRef::HttpResult(t, _)
         | TypeRef::List(t, _)
         | TypeRef::Set(t, _)
         | TypeRef::Query(t, _)
         | TypeRef::Stream(t, _)
         | TypeRef::Connection(t, _)
         | TypeRef::History(t, _) => first_unresolved_type_name(t, types, vars),
+        TypeRef::HttpResult(t, e, _) => first_unresolved_type_name(t, types, vars).or_else(|| {
+            e.as_ref()
+                .and_then(|e| first_unresolved_type_name(e, types, vars))
+        }),
         TypeRef::Fn(params, ret, _) => params
             .iter()
             .find_map(|p| first_unresolved_type_name(p, types, vars))
@@ -4657,6 +4913,25 @@ pub fn embedding_for(
     None
 }
 
+/// #3945: the identity of a generic capability operation's explicit type arguments, which a call
+/// site and a `stub` or observation naming them must agree on: each resolved type's display, so
+/// `Outcome`, `orders.Outcome` and an alias of it are one key. A type that does not resolve (a
+/// suite's own type, which no call site can name) falls back to the arguments as written.
+pub fn capability_type_key(
+    type_args: &[TypeRef],
+    types: &HashMap<String, Arc<TypeDecl>>,
+    tys: &Types,
+) -> String {
+    let resolved: Option<Vec<String>> = type_args
+        .iter()
+        .map(|t| resolve_type_ref(t, types, tys).map(|id| tys.display(id)))
+        .collect();
+    match resolved {
+        Some(shown) => ["[", shown.join(", ").as_str(), "]"].concat(),
+        None => bynk_syntax::print::type_args_src(type_args),
+    }
+}
+
 pub fn resolve_type_ref(
     r: &TypeRef,
     types: &HashMap<String, Arc<TypeDecl>>,
@@ -4683,7 +4958,13 @@ pub fn resolve_type_ref(
         ),
         TypeRef::Option(t, _) => Ty::Option(resolve_type_ref(t, types, tys)?),
         TypeRef::Effect(t, _) => Ty::Effect(resolve_type_ref(t, types, tys)?),
-        TypeRef::HttpResult(t, _) => Ty::HttpResult(resolve_type_ref(t, types, tys)?),
+        TypeRef::HttpResult(t, e, _) => Ty::HttpResult(
+            resolve_type_ref(t, types, tys)?,
+            match e {
+                Some(e) => Some(resolve_type_ref(e, types, tys)?),
+                None => None,
+            },
+        ),
         TypeRef::List(t, _) => Ty::List(resolve_type_ref(t, types, tys)?),
         TypeRef::Set(t, _) => Ty::Set(resolve_type_ref(t, types, tys)?),
         TypeRef::Query(t, _) => Ty::Query(resolve_type_ref(t, types, tys)?),
@@ -4778,9 +5059,10 @@ pub fn compatible(t: TyId, u: TyId, tys: &Types) -> bool {
         }
         (Ty::Option(a), Ty::Option(b)) => compatible(*a, *b, tys),
         (Ty::Effect(a), Ty::Effect(b)) => compatible(*a, *b, tys),
-        (Ty::HttpResult(a), Ty::HttpResult(b)) | (Ty::HttpOutcome(a), Ty::HttpOutcome(b)) => {
-            compatible(*a, *b, tys)
+        (Ty::HttpResult(a, ea), Ty::HttpResult(b, eb)) => {
+            compatible(*a, *b, tys) && stream_elements_compatible(*ea, *eb)
         }
+        (Ty::HttpOutcome(a), Ty::HttpOutcome(b)) => compatible(*a, *b, tys),
         // v0.20b: collections are covariant in their element/value types;
         // Map keys must match exactly — key-position widening would split a
         // map's keys across refined/base identities at lookup time.
@@ -4835,7 +5117,7 @@ pub fn compatible(t: TyId, u: TyId, tys: &Types) -> bool {
             | Ty::Result(..)
             | Ty::Option(_)
             | Ty::Effect(_)
-            | Ty::HttpResult(_)
+            | Ty::HttpResult(_, _)
             | Ty::HttpOutcome(_)
             | Ty::QueueResult
             | Ty::BoundaryRejection
@@ -4964,7 +5246,7 @@ pub(crate) fn contains_never(t: TyId, tys: &Types) -> bool {
         Ty::Result(a, b) | Ty::Map(a, b) => contains_never(*a, tys) || contains_never(*b, tys),
         Ty::Option(a)
         | Ty::Effect(a)
-        | Ty::HttpResult(a)
+        | Ty::HttpResult(a, _)
         | Ty::HttpOutcome(a)
         | Ty::List(a)
         | Ty::Set(a)
@@ -5148,6 +5430,9 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
             ctx.let_else_removals
                 .insert(l.name.name.clone(), le.remove_else.clone());
         }
+        if let Statement::Let(l) | Statement::EffectLet(l) = stmt {
+            let_shadow::check(l, ctx);
+        }
         match stmt {
             Statement::Let(l) => {
                 if l.type_annot.is_none()
@@ -5302,6 +5587,12 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                         if let Some(n) = codable::key_note(actual, &ctx.input.types, tys) {
                             err = err.with_note(n);
                         }
+                        err = crate::templates::with_html_snapshot_note(
+                            err,
+                            actual,
+                            &ctx.input.types,
+                            tys,
+                        );
                         ctx.errors.push(err);
                     }
                     continue;
@@ -5445,16 +5736,23 @@ fn maybe_auto_lift(ty: Option<TyId>, expected: Option<TyId>, tys: &Types) -> Opt
 }
 
 /// Whether a value of type `ty` may fill an interpolation hole (v0.43, ADR
-/// 0075): a scalar base — `String`/`Int`/`Float`/`Bool`, or `Decimal` (ADR
-/// 0698: its canonical text) — or a refinement of one (which widens to its base
-/// for display). `Bytes`, `Duration` and `Instant` have no implicit string form
-/// — each has an explicit rendering method — and opaque types are excluded,
-/// their base being hidden (`.raw` it first).
+/// 0075): a scalar base — `String`/`Int`/`Float`/`Bool`, `Decimal` (ADR
+/// 0698: its canonical text), or (#3977) `Instant` (RFC 3339 UTC) and `Duration`
+/// (`1h30m`), the text their `toString()` gives — or a refinement of one (which
+/// widens to its base for display). `Bytes` has no implicit string form (hex or
+/// base64 is a real choice), and opaque types are excluded, their base being
+/// hidden (`.raw` it first).
 fn interpolable(ty: TyId, tys: &Types) -> bool {
     let scalar = |b: BaseType| {
         matches!(
             b,
-            BaseType::String | BaseType::Int | BaseType::Float | BaseType::Bool | BaseType::Decimal
+            BaseType::String
+                | BaseType::Int
+                | BaseType::Float
+                | BaseType::Bool
+                | BaseType::Decimal
+                | BaseType::Duration
+                | BaseType::Instant
         )
     };
     match &*tys.get(ty) {
@@ -5465,6 +5763,33 @@ fn interpolable(ty: TyId, tys: &Types) -> bool {
         } => scalar(*b),
         _ => false,
     }
+}
+
+/// An interpolated string's holes (v0.43, ADR 0075): each must be a base scalar or a refinement of
+/// one, and the value is a `String`. Split out of [`type_of`].
+fn check_interp_str(parts: &[InterpPart], ctx: &mut Ctx) -> Option<TyId> {
+    let tys = ctx.tys;
+    for part in parts {
+        let InterpPart::Hole(hole) = part else {
+            continue;
+        };
+        match type_of(hole, None, ctx) {
+            Some(ty) if interpolable(ty, tys) => {}
+            // #3976: a `DecodeErrorKind` interpolates as its variant's name.
+            Some(ty) if decode_kind::decode_error_kind_ty(ctx) == Some(ty) => {}
+            Some(other) => ctx.errors.push(
+                CompileError::new(
+                    "bynk.types.interpolation_non_scalar",
+                    hole.span,
+                    format!("type `{}` has no string form here", other.display(tys)),
+                )
+                .with_note(interpolation_non_scalar_note(other, tys)),
+            ),
+            // The hole already produced its own error — don't pile on.
+            None => {}
+        }
+    }
+    Some(tys.intern(Ty::Base(BaseType::String)))
 }
 
 pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Option<TyId> {
@@ -5505,27 +5830,9 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
         // sums, opaque types (whose base is deliberately hidden — `.raw` it
         // first), and other types are rejected, foreclosing JS's
         // `[object Object]` footgun. The result is always a `String`.
-        ExprKind::InterpStr(parts) => {
-            for part in parts {
-                let InterpPart::Hole(hole) = part else {
-                    continue;
-                };
-                match type_of(hole, None, ctx) {
-                    Some(ty) if interpolable(ty, tys) => {}
-                    Some(other) => ctx.errors.push(
-                        CompileError::new(
-                            "bynk.types.interpolation_non_scalar",
-                            hole.span,
-                            format!("type `{}` has no string form here", other.display(tys)),
-                        )
-                        .with_note(interpolation_non_scalar_note(other, tys)),
-                    ),
-                    // The hole already produced its own error — don't pile on.
-                    None => {}
-                }
-            }
-            Some(tys.intern(Ty::Base(BaseType::String)))
-        }
+        ExprKind::InterpStr(parts) => check_interp_str(parts, ctx),
+        // Typed HTML (#3927, slice 3): each hole is judged by the context the markup puts it in.
+        ExprKind::HtmlLit(parts) => fragments::check_html_literal(expr, parts, ctx),
         ExprKind::BoolLit(_) => Some(tys.intern(Ty::Base(BaseType::Bool))),
         // v0.20b: a list literal. Elements check against the expected
         // element type when one is supplied (so refined literals admit,
@@ -5666,8 +5973,10 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
             name,
             type_args,
             args,
+            bindings,
             ..
         } => {
+            let bindings = bindings.as_deref().unwrap_or_default();
             // v0.9: HttpResult variant call. Prefer HttpResult when the
             // surrounding type implies it; otherwise defer to fn/user-variant
             // resolution and only fall back to HttpResult when nothing else
@@ -5692,7 +6001,9 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
                     // `queue_variant` else-if below) relies on the http and
                     // queue variant keyword sets being disjoint, so an http
                     // name could never have taken the queue branch anyway.
-                    check_call(name, type_args, args, expr.span, expected, expr.id, ctx)
+                    check_call(
+                        name, type_args, args, bindings, expr.span, expected, expr.id, ctx,
+                    )
                 }
             } else if let Some(qv) = queue_variant(&name.name)
                 && (expected.is_some_and(|t| peel_to_queue_result(t, tys))
@@ -5703,7 +6014,9 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
                     .insert(expr.id, Callee::intrinsic(StaticOp::QueueResult(qv)));
                 check_queue_variant(expr.span, qv, args, ctx)
             } else {
-                check_call(name, type_args, args, expr.span, expected, expr.id, ctx)
+                check_call(
+                    name, type_args, args, bindings, expr.span, expected, expr.id, ctx,
+                )
             }
         }
         ExprKind::UnaryOp(op, inner) => check_unary(*op, inner, expr.span, ctx),
@@ -5872,6 +6185,7 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
                                 QueryOp::from_name(&method.name),
                                 args,
                                 v,
+                                Some(receiver),
                                 expr.span,
                                 ctx,
                             );
@@ -6039,7 +6353,7 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
                 _ => None,
             };
             let inner_ty = type_of(inner, expected_inner, ctx)?;
-            Some(tys.intern(Ty::Effect(inner_ty)))
+            nested_effect::pure(inner_ty, inner.span, ctx)
         }
         ExprKind::RecordSpread {
             type_name,
@@ -6215,8 +6529,17 @@ fn check_unbound_effects(e: &Expr, allowed: bool, ctx: &mut Ctx) {
 /// Peel one optional `Effect[_]` wrapper to expose an underlying `HttpResult[T]`.
 pub(crate) fn peel_to_http_result(ty: TyId, tys: &Types) -> Option<TyId> {
     match &*tys.get(ty) {
-        Ty::HttpResult(inner) => Some(*inner),
+        Ty::HttpResult(inner, _) => Some(*inner),
         Ty::Effect(inner) => peel_to_http_result(*inner, tys),
+        _ => None,
+    }
+}
+
+/// #4394: the streaming element an `HttpResult[T, E]` (under an optional `Effect[_]`) names, if it names one.
+pub(crate) fn peel_to_http_result_element(ty: TyId, tys: &Types) -> Option<TyId> {
+    match &*tys.get(ty) {
+        Ty::HttpResult(_, element) => *element,
+        Ty::Effect(inner) => peel_to_http_result_element(*inner, tys),
         _ => None,
     }
 }
@@ -6284,6 +6607,15 @@ fn peel_to_set(ty: TyId, tys: &Types) -> Option<TyId> {
     }
 }
 
+/// #4637: companion to `peel_to_list` for `Stream[T]`.
+fn peel_to_stream(ty: TyId, tys: &Types) -> Option<TyId> {
+    match &*tys.get(ty) {
+        Ty::Stream(t) => Some(*t),
+        Ty::Effect(inner) => peel_to_stream(*inner, tys),
+        _ => None,
+    }
+}
+
 /// Companion to `peel_to_list` for `Map[K, V]` (v0.20b).
 fn peel_to_map(ty: TyId, tys: &Types) -> Option<(TyId, TyId)> {
     match &*tys.get(ty) {
@@ -6343,7 +6675,10 @@ pub(crate) fn rebrand_return_type(
         )),
         Ty::Option(t) => tys.intern(Ty::Option(rebrand_return_type(*t, caller_types, tys))),
         Ty::Effect(t) => tys.intern(Ty::Effect(rebrand_return_type(*t, caller_types, tys))),
-        Ty::HttpResult(t) => tys.intern(Ty::HttpResult(rebrand_return_type(*t, caller_types, tys))),
+        Ty::HttpResult(t, e) => tys.intern(Ty::HttpResult(
+            rebrand_return_type(*t, caller_types, tys),
+            e.map(|e| rebrand_return_type(e, caller_types, tys)),
+        )),
         Ty::HttpOutcome(t) => {
             tys.intern(Ty::HttpOutcome(rebrand_return_type(*t, caller_types, tys)))
         }
@@ -6445,7 +6780,7 @@ pub(crate) fn rebrand_conflict(
                 .then(|| name.clone())
         }
         Ty::Result(a, b) | Ty::Map(a, b) => walk(*a).or_else(|| walk(*b)),
-        Ty::Option(a) | Ty::Effect(a) | Ty::HttpResult(a) | Ty::List(a) | Ty::Set(a) => walk(*a),
+        Ty::Option(a) | Ty::Effect(a) | Ty::HttpResult(a, _) | Ty::List(a) | Ty::Set(a) => walk(*a),
         // `Query`, `Stream` and `Connection` are non-boundary, so a
         // cross-context return never carries one.
         _ => None,
@@ -6577,7 +6912,7 @@ pub(crate) fn ambiguous_projection_note(
         }
         Ty::Result(a, b) | Ty::Map(a, b) => ambiguous_projection_note(*a, ambiguous, tys)
             .or_else(|| ambiguous_projection_note(*b, ambiguous, tys)),
-        Ty::Option(a) | Ty::Effect(a) | Ty::HttpResult(a) | Ty::List(a) | Ty::Set(a) => {
+        Ty::Option(a) | Ty::Effect(a) | Ty::HttpResult(a, _) | Ty::List(a) | Ty::Set(a) => {
             ambiguous_projection_note(*a, ambiguous, tys)
         }
         _ => None,
@@ -6613,7 +6948,11 @@ fn structurally_compatible_inner(
         (Ty::Effect(a), Ty::Effect(b)) => {
             structurally_compatible_inner(*a, *b, arg_types, param_types, tys, visited)
         }
-        (Ty::HttpResult(a), Ty::HttpResult(b)) | (Ty::HttpOutcome(a), Ty::HttpOutcome(b)) => {
+        (Ty::HttpResult(a, ea), Ty::HttpResult(b, eb)) => {
+            stream_elements_compatible(*ea, *eb)
+                && structurally_compatible_inner(*a, *b, arg_types, param_types, tys, visited)
+        }
+        (Ty::HttpOutcome(a), Ty::HttpOutcome(b)) => {
             structurally_compatible_inner(*a, *b, arg_types, param_types, tys, visited)
         }
         // The boundary-crossing collections walk their element types like
@@ -6685,7 +7024,7 @@ fn structurally_compatible_inner(
             | Ty::Result(..)
             | Ty::Option(_)
             | Ty::Effect(_)
-            | Ty::HttpResult(_)
+            | Ty::HttpResult(_, _)
             | Ty::HttpOutcome(_)
             | Ty::QueueResult
             | Ty::BoundaryRejection
@@ -6910,6 +7249,19 @@ fn refinements_match(base: BaseType, a: Option<&Refinement>, b: Option<&Refineme
 /// #3878: the pattern-only `QueueResult` variant a `system` case sees for a body that did not decode.
 pub const QUEUE_UNDECODABLE: &str = "Undecodable";
 
+/// #4279: the warning for an `Undecodable` pattern that can never match.
+pub const UNDECODABLE_UNREACHABLE: &str = "bynk.queue.undecodable_unreachable";
+
+/// The type of a page's markup in a pattern (`Page(h)`): `bynk.html`'s `Html`, which is in scope
+/// wherever a page can be built; `String` where it is not (the markup then binds as plain text).
+fn html_payload(types: &HashMap<String, Arc<TypeDecl>>, tys: &Types) -> TyId {
+    types
+        .values()
+        .find(|d| crate::templates::is_html_decl(d))
+        .map(|d| named_ty(d, tys))
+        .unwrap_or_else(|| tys.intern(Ty::Base(BaseType::String)))
+}
+
 /// `pub` since P6.4 (#1157, Decision A) — see [`VariantInfo`]'s own doc
 /// comment for why `bynk-emit` needs this exact function rather than a
 /// re-derived copy (R5.11, for the IR side).
@@ -6992,7 +7344,7 @@ pub fn variants_of(
                 })
                 .collect(),
         ),
-        Ty::HttpResult(t) => Some(
+        Ty::HttpResult(t, element) => Some(
             HTTP_VARIANTS
                 .iter()
                 .map(|v| VariantInfo {
@@ -7012,8 +7364,11 @@ pub fn variants_of(
                                 tys.intern(Ty::Base(BaseType::String)),
                             )]
                         }
+                        // #4394: the element the route declares (`HttpResult[T, E]`), `String`
+                        // when it names none.
                         HttpVariantPayload::Streamed => {
-                            let elem = tys.intern(Ty::Base(BaseType::String));
+                            let elem =
+                                element.unwrap_or_else(|| tys.intern(Ty::Base(BaseType::String)));
                             vec![("stream".to_string(), tys.intern(Ty::Stream(elem)))]
                         }
                         // v0.111: the first two-field payload. Field names are
@@ -7047,6 +7402,21 @@ pub fn variants_of(
                                 ),
                             ]
                         }
+                        // #4389: a test drains the bound body.
+                        HttpVariantPayload::Partial => {
+                            let bytes = tys.intern(Ty::Base(BaseType::Bytes));
+                            vec![
+                                ("body".to_string(), tys.intern(Ty::Stream(bytes))),
+                                (
+                                    "contentType".to_string(),
+                                    tys.intern(Ty::Base(BaseType::String)),
+                                ),
+                                (
+                                    "range".to_string(),
+                                    partial_content::content_range_for_binding(tys),
+                                ),
+                            ]
+                        }
                         // #2341 (L4): the status matches as its number
                         // (`RawError(403, _, _)`); `ErrorStatus` names are a
                         // construction-site vocabulary, not a type.
@@ -7057,6 +7427,15 @@ pub fn variants_of(
                                 "contentType".to_string(),
                                 tys.intern(Ty::Base(BaseType::String)),
                             ),
+                        ],
+                        // #3927: a page's markup, as the `Html` it was built from, so a test
+                        // reads `h.toString()`; `PageError`'s status matches as its number.
+                        HttpVariantPayload::Page => {
+                            vec![("html".to_string(), html_payload(types, tys))]
+                        }
+                        HttpVariantPayload::PageError => vec![
+                            ("status".to_string(), tys.intern(Ty::Base(BaseType::Int))),
+                            ("html".to_string(), html_payload(types, tys)),
                         ],
                     },
                 })
@@ -7103,7 +7482,7 @@ pub fn variants_of(
             },
             VariantInfo {
                 name: "Handled".to_string(),
-                payload: vec![("value".to_string(), tys.intern(Ty::HttpResult(*t)))],
+                payload: vec![("value".to_string(), tys.intern(Ty::HttpResult(*t, None)))],
             },
         ]),
         Ty::BoundaryRejection => Some(
@@ -7144,6 +7523,9 @@ pub const BOUNDARY_REJECTIONS: &[(&str, bool)] = &[
     ("MalformedForm", true),
     // #3908: the router's `400` to a path whose percent-encoding does not decode.
     ("MalformedPath", true),
+    // #3926: the router's `429` to a client over a `@rateLimit` route's limit. A
+    // breaking addition to a closed sum, as ADR 0586's was.
+    ("RateLimited", true),
 ];
 
 // ── v0.9.2: agent state-field zeroability ──────────────────────────────────
@@ -7522,6 +7904,7 @@ mod pure_helper_pins {
     }
     fn refined_decl(name: &str, base: BaseType, refinement: Option<Refinement>) -> TypeDecl {
         TypeDecl {
+            annotations: Vec::new(),
             derives: Vec::new(),
             derives_kw: None,
             name: ident(name),
@@ -7539,6 +7922,7 @@ mod pure_helper_pins {
     }
     fn record_decl(name: &str) -> TypeDecl {
         TypeDecl {
+            annotations: Vec::new(),
             derives: Vec::new(),
             derives_kw: None,
             name: ident(name),
@@ -7714,7 +8098,7 @@ mod pure_helper_pins {
     fn peel_to_http_result_matches_and_misses() {
         let tys = &Types::new();
         assert_eq!(
-            peel_to_http_result(tys.intern(Ty::HttpResult(int(tys))), tys),
+            peel_to_http_result(tys.intern(Ty::HttpResult(int(tys), None)), tys),
             Some(int(tys)),
         );
         assert_eq!(peel_to_http_result(int(tys), tys), None);

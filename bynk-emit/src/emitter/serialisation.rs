@@ -29,8 +29,8 @@ pub(crate) use factory::{
     codec_factory_ground_roots, codec_factory_ident, codec_factory_name, codec_factory_root,
     emit_codec_factory,
 };
-pub(crate) use generics::emit_generic_helpers;
 pub use generics::emit_generic_helpers_qualified;
+pub(crate) use generics::{emit_generic_helpers, is_string_key_ref};
 
 use std::sync::Arc;
 
@@ -283,6 +283,11 @@ pub fn emit_helpers_for_owner_qualified(
         // K-streams (#2623): a type carrying a `Stream` has no codec. The
         // checker keeps it off every boundary, so nothing calls one.
         if bynk_syntax::ast::type_carries_stream(name, types) {
+            continue;
+        }
+        // #3752 (D11): nor does one holding an `InboundRequest` or a `Forwarded`
+        // (`bynk`'s `PassThrough` among them), which never cross a boundary.
+        if bynk_check::http_pass_through::held_in(name, types).is_some() {
             continue;
         }
         decls.extend(emit_one(name, decl, types, qual, &codecs, ru));

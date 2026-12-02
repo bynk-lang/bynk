@@ -1,1 +1,1 @@
-<<bynk-shared: std/bynk/cloudflare.binding.ts#http+result+storage+vectorize>>
+<<bynk-shared: std/bynk/cloudflare.binding.ts#boundary+decimal+http+queue_signing+result+storage+vectorize>>

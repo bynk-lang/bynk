@@ -11,10 +11,12 @@ import { __serialise_B, __deserialise_B } from "../../beta.js";
 
 export type A = __CommonsA & { readonly __ctxBrand?: "api" };
 export const A = {
+  __bynkCheck(value: number): Result<A, ValidationError> { return __CommonsA.__bynkCheck(value); },
   of(value: number): Result<A, ValidationError> { return __CommonsA.of(value); },
 };
 export type B = __CommonsB & { readonly __ctxBrand?: "api" };
 export const B = {
+  __bynkCheck(value: number): Result<B, ValidationError> { return __CommonsB.__bynkCheck(value); },
   of(value: number): Result<B, ValidationError> { return __CommonsB.of(value); },
 };
 

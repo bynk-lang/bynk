@@ -1,0 +1,11 @@
+// #3927 (typed HTML, slice 2): a URL attribute with an `Href` and another placeholder is refused (C5)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: Href,
+	q: String,
+}
+
+template shell: F = "embeds/page.html"

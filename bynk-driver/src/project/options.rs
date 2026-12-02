@@ -49,14 +49,27 @@ pub struct CompileOptions {
     pub contracts: bool,
     /// #3580 (the dev request-traces track): emit the per-request trace recording
     /// (`__bynk_runtime/trace`) into a Workers build, for `bynk dev
-    /// --trace-events`. `false` for every other build, so a deploy build's
-    /// output is byte-identical. Dev-only by construction: only `bynk dev` sets it.
+    /// --trace-events`, and (#3790) for a `bynk deploy` of an environment whose `trace_sample`
+    /// is above zero. `false` for every other build, so a deploy build that asks for no traces
+    /// is byte-identical.
     pub trace_requests: bool,
+    /// #3790: a traced build records the sample of requests the environment's
+    /// `[deploy.environments.<env>] trace_sample` names (a deployed Worker), not every request
+    /// (`bynk dev --trace-events`). Only `bynk deploy` sets it.
+    pub sample_traces: bool,
     /// #3581 (the dev agent-inspection track): emit the dev-only agent registry,
     /// the `/_bynk/inspect` routes and the instance recording into a Workers
     /// build, for `bynk dev`. `false` for every other build, so a deploy build's
     /// output is byte-identical. Dev-only by construction: only `bynk dev` sets it.
     pub inspect_agents: bool,
+    /// #3565: the agent-move phase variants to write beside the Workers' own files
+    /// (`bynk_project::worker_moves`), which only `bynk deploy` sets, mid-move. Empty for
+    /// every other build, whose output is then unchanged.
+    pub moves: bynk_project::worker_moves::MoveVariants,
+    /// #3945: `true` (`bynk test`) makes a call to a generic capability operation carry its
+    /// type arguments' identity as a trailing argument, so a test's `stub Cap.op[T]` can tell
+    /// the calls apart. Never set by a build for deploy, whose output is unchanged.
+    pub typed_capability_calls: bool,
     /// #1821 (ADR 0147 D3): whether `suite`s are type-checked and emitted (the
     /// `tests/` modules and `tests/main.ts`). On by default; `bynk compile`
     /// and the driver's dev/deploy build turn it off, so a suite never reaches
@@ -119,6 +132,16 @@ pub struct CompileOptions {
     /// `bynk.toml`'s `[workers] workers_dev`: written into every
     /// `wrangler.toml` when set, left out when `None`.
     pub workers_dev: Option<bool>,
+    /// `bynk.toml`'s `[workers.observability]` (#4127): the project's Workers
+    /// Logs settings, which a worker group may override.
+    pub observability: bynk_project::observability::Observability,
+    /// `bynk.toml`'s `[workers]` `cpu_ms` and `placement` (#4128), which a
+    /// worker group may override.
+    pub tuning: bynk_project::worker_tuning::WorkerTuning,
+    /// #3941: the environment whose `[env.<name>.vars]` the build resolves
+    /// `env(…)` constants from, then `[vars]`, then each constant's default.
+    /// `default` for every build that does not name one.
+    pub environment: String,
     /// #1883, slice 1b: the project's `assets/` folder — its files, keyed by
     /// normalised project-relative path (`assets/board.css`), listed by the
     /// caller, and a reader for their bytes
@@ -186,13 +209,19 @@ impl CompileOptions {
             import_ext: ImportExt::default(),
             contracts: false,
             trace_requests: false,
+            sample_traces: false,
             inspect_agents: false,
+            moves: Default::default(),
+            typed_capability_calls: false,
             tests: true,
             sources: None,
             schema_registry: SchemaLock::Off,
             contracts_lock: None,
             compatibility_flags: Vec::new(),
             workers_dev: None,
+            observability: Default::default(),
+            tuning: Default::default(),
+            environment: bynk_project::vars::DEFAULT_ENVIRONMENT.to_string(),
             asset_files: None,
             embed_files: None,
             fixture_files: None,
@@ -218,13 +247,19 @@ impl CompileOptions {
             import_ext: ImportExt::default(),
             contracts: false,
             trace_requests: false,
+            sample_traces: false,
             inspect_agents: false,
+            moves: Default::default(),
+            typed_capability_calls: false,
             tests: true,
             sources: None,
             schema_registry: SchemaLock::Off,
             contracts_lock: None,
             compatibility_flags: Vec::new(),
             workers_dev: None,
+            observability: Default::default(),
+            tuning: Default::default(),
+            environment: bynk_project::vars::DEFAULT_ENVIRONMENT.to_string(),
             asset_files: None,
             embed_files: None,
             fixture_files: None,
@@ -283,10 +318,29 @@ impl CompileOptions {
         self
     }
 
+    /// #3790: with [`Self::trace_requests`], record the environment's `trace_sample` of requests
+    /// rather than every request. Set by `bynk deploy`.
+    pub fn sample_traces(mut self, on: bool) -> Self {
+        self.sample_traces = on;
+        self
+    }
+
     /// #3581: emit the dev-only agent inspection into a Workers build (`bynk
     /// dev`). Off by default, and never set by `bynk compile` or `bynk deploy`.
+    /// #3945: see [`Self::typed_capability_calls`].
+    pub fn typed_capability_calls(mut self, on: bool) -> Self {
+        self.typed_capability_calls = on;
+        self
+    }
+
     pub fn inspect_agents(mut self, on: bool) -> Self {
         self.inspect_agents = on;
+        self
+    }
+
+    /// #3565: see [`Self::moves`].
+    pub fn moves(mut self, moves: bynk_project::worker_moves::MoveVariants) -> Self {
+        self.moves = moves;
         self
     }
 
@@ -333,6 +387,27 @@ impl CompileOptions {
     /// `bynk.toml`'s `[workers]` table. See the field's own doc.
     pub fn compatibility_flags(mut self, flags: Vec<String>) -> Self {
         self.compatibility_flags = flags;
+        self
+    }
+
+    /// #4127: the project's `[workers.observability]`. See the field's own doc.
+    pub fn observability(
+        mut self,
+        observability: bynk_project::observability::Observability,
+    ) -> Self {
+        self.observability = observability;
+        self
+    }
+
+    /// Build for the named environment's `env(…)` values (#3941).
+    pub fn environment(mut self, name: impl Into<String>) -> Self {
+        self.environment = name.into();
+        self
+    }
+
+    /// #4128: the project's CPU limit and placement. See the field's own doc.
+    pub fn tuning(mut self, tuning: bynk_project::worker_tuning::WorkerTuning) -> Self {
+        self.tuning = tuning;
         self
     }
 

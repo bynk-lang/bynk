@@ -19,10 +19,12 @@ use crate::emitter::compose::{ComposePlan, empty_deps};
 
 use crate::emit_model::{ImportExt, LocaleNegotiationArgs};
 use crate::emitter::RuntimeUse;
-use crate::emitter::bindings::{BindingSource, WorkerBinding, events_fanout_binding};
+use crate::emitter::bindings::{BindingSource, WorkerBinding};
 use crate::emitter::workers::*;
+use crate::emitter::workers_sum::emit_http_sum_wrapper;
+use crate::emitter::workers_ws_auth::WsCredential;
 use crate::emitter::wrangler::binding_ts_type;
-use crate::ts_build::{as_expr, call, const_, ident, member, method_call, return_, str_lit};
+use crate::ts_build::{call, const_, ident, member, return_};
 use bynk_check::symbols::MessageBundleInfo;
 use bynk_check::symbols::UnitTable;
 use bynk_ts::{
@@ -38,44 +40,13 @@ use bynk_ts::{
 /// the other per-Worker modules assume.
 const COMPOSE_RUNTIME_SPECIFIER: &str = "../../runtime.js";
 
-/// The events a publishing handler hands its fan-out. A group's one fan-out
-/// serves every publishing member, so a member names itself on each event
-/// (`publisher`), as two members may declare an event of one name (#3562, G3-1).
-/// A context on a Worker of its own sends them as they are.
-fn fanout_events(context: &str, layout: &bynk_project::worker_layout::WorkerLayout) -> TsExpr {
-    if !layout.is_member(context) {
-        return ident("events");
-    }
-    let tagged = TsExpr::Arrow {
-        params: vec![TsParam::new("e".to_string(), None)],
-        is_async: false,
-        generics: Vec::new(),
-        return_type: None,
-        // Parenthesised, or the braces read as the arrow's body.
-        body: Box::new(TsArrowBody::Expr(Box::new(TsExpr::Paren(Box::new(
-            as_expr(
-                TsExpr::object_entries(vec![
-                    TsObjectEntry::Spread(ident("e")),
-                    TsObjectEntry::prop("publisher".to_string(), str_lit(context.to_string())),
-                ]),
-                TsType::named(crate::emitter::EVENTS_WIRE_EVENT_TS_TYPE),
-            ),
-        ))))),
-    };
-    method_call(ident("events"), "map", vec![tagged])
-}
-
-/// Events track, slice 0 (spine #936, ADR 0284): a publishing handler's
-/// release-at-commit event batch is handed to this context's own fan-out DO
-/// (`env.<bind>` is typed by the `Env` interface, one instance per publishing
-/// context), as `deps.__eventsDispatch`.
-/// Divergence 7 of #3928, delivery: through the fan-out Durable Object (the
-/// Bundle dispatches in-process).
-fn events_dispatch_entry(
-    context: &str,
-    layout: &bynk_project::worker_layout::WorkerLayout,
-) -> TsObjectEntry {
-    let bind = events_fanout_binding().name;
+/// A publishing handler's release-at-commit event batch is sent to each subscriber's event queue
+/// (durable event delivery, #3898 slice 4b), as `deps.__eventsDispatch`: signed, one message per
+/// subscriber, through the Worker's own producer bindings and routing table (`env`). A service's
+/// send retries briefly and then faults the handler; an agent's runs after its commit (it rebuilds
+/// this callback in its Durable Object, `emit::websocket::events_deps_const_stmt`).
+/// Divergence 7 of #3928, delivery: through the queues (the Bundle dispatches in-process).
+fn events_dispatch_entry() -> TsObjectEntry {
     let arrow = TsExpr::Arrow {
         params: vec![TsParam::new(
             "events".to_string(),
@@ -88,8 +59,8 @@ fn events_dispatch_entry(
         generics: Vec::new(),
         return_type: None,
         body: Box::new(TsArrowBody::Expr(Box::new(call(
-            ident("__dispatchToEventsFanout"),
-            vec![member(ident("env"), bind), fanout_events(context, layout)],
+            ident("__bynkSendEvents"),
+            vec![ident("env"), ident("events")],
         )))),
     };
     TsObjectEntry::prop("__eventsDispatch".to_string(), arrow)
@@ -101,6 +72,157 @@ fn events_dispatch_entry(
 fn deps_caps_in_order(mut caps: Vec<String>) -> Vec<String> {
     caps.sort();
     caps
+}
+
+/// The compose methods of one `on http` handler: its wrapper, which runs the actor's verification
+/// seam (or none) and calls the handler, or, for a route counted by `key: identity` (#3926), a
+/// verify step and a run step.
+fn http_route_wrappers(
+    service: &bynk_syntax::ast::ServiceDecl,
+    sname: &str,
+    h: &bynk_syntax::ast::Handler,
+    (method, path): (bynk_model::IrHttpMethod, &str),
+    table: &UnitTable,
+    runtime_use: &RuntimeUse,
+) -> Vec<TsObjectEntry> {
+    let mut return_entries: Vec<TsObjectEntry> = Vec::new();
+    // v0.151: a single-actor `Oidc` handler gets the JWKS
+    // verification wrapper. v0.52: a multi-actor sum handler gets
+    // the first-wins resolution wrapper; otherwise the
+    // single-actor Bearer/plain path. Review of #1209: this site
+    // used to check `oidc` ahead of `sum`; `lower_actor_seam_ir`
+    // checks `sum` ahead of `oidc` (matching `ActorSeamIr`'s own
+    // canonical order). That swap is licensed by
+    // `oidc_seam_for`'s own `by.is_sum()` early return
+    // (`bynk-check/src/actors.rs`) — Oidc and a sum can never
+    // both resolve for one handler, so which is tried first is a
+    // no-op, unlike the sum-vs-Bearer order `ActorSeamIr`'s own
+    // doc comment is about (Bearer was already checked last at
+    // this site, so that pair's order didn't change here).
+    // `Caller` never arises here — `caller_binder_for` only ever
+    // resolves for `HandlerKind::Call` — so it shares the plain
+    // path with `None`, exactly like the old fallthrough
+    // (`bearer_seam_for` also misses on a `Caller` handler, since
+    // `Caller` is a prelude actor, not a key of `table.actors`).
+    // #3926: a route counted by `identity` is served by a verify step and a
+    // run step, so the entry can ask the limiter between them.
+    let identity_limited = bynk_check::http_rate_limit::route_rate_limits(h, table)
+        .identity
+        .is_some();
+    match bynk_model::lower_actor_seam_ir(h, &table.actors) {
+        bynk_model::ActorSeamIr::Oidc(oidc) if identity_limited => {
+            return_entries.extend(oidc_identity_split(sname, h, method, path, &oidc));
+        }
+        bynk_model::ActorSeamIr::Oidc(oidc) => {
+            return_entries.push(emit_http_oidc_wrapper(sname, h, method, path, &oidc));
+        }
+        bynk_model::ActorSeamIr::SignedCookie(seam) if identity_limited => {
+            return_entries.extend(signed_cookie_identity_split(
+                service, sname, h, method, path, &seam,
+            ));
+        }
+        bynk_model::ActorSeamIr::SignedCookie(seam) => {
+            return_entries.push(signed_cookie_entry(service, sname, h, method, path, &seam))
+        }
+        // #3939 (slice 2, track §12): `key: identity` admits `ApiKey`.
+        bynk_model::ActorSeamIr::ApiKey(seam) if identity_limited => {
+            return_entries.extend(crate::emitter::workers_api_key::api_key_identity_split(
+                sname, h, method, path, &seam,
+            ));
+        }
+        bynk_model::ActorSeamIr::ApiKey(seam) => {
+            return_entries.push(crate::emitter::workers_api_key::emit_http_api_key_wrapper(
+                sname, h, method, path, &seam,
+            ));
+        }
+        bynk_model::ActorSeamIr::Sum(members) => {
+            return_entries.push(emit_http_sum_wrapper(
+                sname,
+                h,
+                method,
+                path,
+                &members,
+                service.limits.as_ref().and_then(|p| p.max_body()),
+                &csrf_origins(service),
+                runtime_use,
+            ));
+        }
+        bynk_model::ActorSeamIr::Bearer(seam) if identity_limited => {
+            return_entries.extend(bearer_identity_split(sname, h, method, path, &seam));
+        }
+        bynk_model::ActorSeamIr::Bearer(seam) => {
+            return_entries.push(emit_http_wrapper(sname, h, method, path, Some(&seam)));
+        }
+        bynk_model::ActorSeamIr::Caller(_)
+        | bynk_model::ActorSeamIr::Sender(_)
+        | bynk_model::ActorSeamIr::CallSum(_)
+        | bynk_model::ActorSeamIr::None => {
+            return_entries.push(emit_http_wrapper(sname, h, method, path, None));
+        }
+    }
+    // #3825: a route that issues a session is checked for login CSRF before anything else, by the rule a
+    // guarded route is; the entry passes it the request.
+    if bynk_check::actors::route_checks_issue_csrf(
+        h,
+        matches!(method, bynk_model::IrHttpMethod::Get),
+        &table.actors,
+    ) {
+        add_issue_csrf_check(&mut return_entries, &csrf_origins(service));
+    }
+    return_entries
+}
+
+/// #3825: `if (!__csrfAllowed(request, <origins>)) return HttpResult.Forbidden;` ahead of a route's
+/// wrapper. A wrapper that verifies first (`<route>__verify`, #3926) refuses as its outcome's `Err`.
+fn add_issue_csrf_check(entries: &mut [TsObjectEntry], origins: &[String]) {
+    use crate::ts_build::{call, ident, if_, member, not_expr, return_, str_lit};
+    // An identity-limited route (#3926) is a pair: `<route>__verify(request)`, which verifies the caller, and
+    // the run step, which takes the verified principal. The check belongs to the first, before the limiter and
+    // the body; the second takes no request and is left alone.
+    let verifies_first = entries
+        .iter()
+        .any(|e| matches!(e, TsObjectEntry::Method { name, .. } if name.ends_with("__verify")));
+    for entry in entries {
+        let TsObjectEntry::Method {
+            name, body, params, ..
+        } = entry
+        else {
+            continue;
+        };
+        if verifies_first && !name.ends_with("__verify") {
+            continue;
+        }
+        // A plain wrapper takes no request; this one does now, first, as a seam's wrapper takes it.
+        if params.first().is_none_or(|p| p.name != "request") {
+            params.insert(
+                0,
+                TsParam::new(
+                    "request".to_string(),
+                    Some(TsType::named("globalThis.Request")),
+                ),
+            );
+        }
+        let forbidden = member(ident("HttpResult"), "Forbidden");
+        let refuse = if name.ends_with("__verify") {
+            err_failure(forbidden)
+        } else {
+            return_(Some(forbidden))
+        };
+        let listed = origins
+            .iter()
+            .map(|o| str_lit(crate::emitter::escape_ts_string(o)))
+            .collect();
+        body.insert(
+            0,
+            if_(
+                not_expr(call(
+                    ident("__csrfAllowed"),
+                    vec![ident("request"), TsExpr::array(listed)],
+                )),
+                refuse,
+            ),
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -319,6 +441,7 @@ pub fn emit_worker_compose(
     }
     // Divergence 6 of #3928: the session entry is the Workers' alone.
     deps_entries.extend(session_deps_entry(table));
+    deps_entries.extend(crate::emitter::workers_api_key::api_key_deps_entry(table));
     // v0.79: the execution context rides in `deps.__exec` for `detach` sends.
     // Divergence 4 of #3928, the `__exec` gate and value: any handler that
     // needs it, and the request's own `exec` (the Bundle: `call` handlers only,
@@ -328,7 +451,7 @@ pub fn emit_worker_compose(
         deps_entries.push(TsObjectEntry::prop("__exec".to_string(), ident("exec")));
     }
     if unit.publishes {
-        deps_entries.push(events_dispatch_entry(context, layout));
+        deps_entries.push(events_dispatch_entry());
     }
     // `{  }` for no entries: see `compose::empty_deps`.
     let deps_init = if deps_entries.is_empty() {
@@ -362,58 +485,14 @@ pub fn emit_worker_compose(
                     return_entries.push(emit_call_wrapper(sname, h, &table.actors));
                 }
                 bynk_model::IrHandlerKind::Http { method, path } => {
-                    // v0.151: a single-actor `Oidc` handler gets the JWKS
-                    // verification wrapper. v0.52: a multi-actor sum handler gets
-                    // the first-wins resolution wrapper; otherwise the
-                    // single-actor Bearer/plain path. Review of #1209: this site
-                    // used to check `oidc` ahead of `sum`; `lower_actor_seam_ir`
-                    // checks `sum` ahead of `oidc` (matching `ActorSeamIr`'s own
-                    // canonical order). That swap is licensed by
-                    // `oidc_seam_for`'s own `by.is_sum()` early return
-                    // (`bynk-check/src/actors.rs`) — Oidc and a sum can never
-                    // both resolve for one handler, so which is tried first is a
-                    // no-op, unlike the sum-vs-Bearer order `ActorSeamIr`'s own
-                    // doc comment is about (Bearer was already checked last at
-                    // this site, so that pair's order didn't change here).
-                    // `Caller` never arises here — `caller_binder_for` only ever
-                    // resolves for `HandlerKind::Call` — so it shares the plain
-                    // path with `None`, exactly like the old fallthrough
-                    // (`bearer_seam_for` also misses on a `Caller` handler, since
-                    // `Caller` is a prelude actor, not a key of `table.actors`).
-                    match bynk_model::lower_actor_seam_ir(h, &table.actors) {
-                        bynk_model::ActorSeamIr::Oidc(oidc) => {
-                            return_entries
-                                .push(emit_http_oidc_wrapper(sname, h, method, &path, &oidc));
-                        }
-                        bynk_model::ActorSeamIr::SignedCookie(seam) => return_entries
-                            .push(signed_cookie_entry(service, sname, h, method, &path, &seam)),
-                        bynk_model::ActorSeamIr::Sum(members) => {
-                            return_entries.push(emit_http_sum_wrapper(
-                                sname,
-                                h,
-                                method,
-                                &path,
-                                &members,
-                                service.limits.as_ref().and_then(|p| p.max_body()),
-                                &runtime_use,
-                            ));
-                        }
-                        bynk_model::ActorSeamIr::Bearer(seam) => {
-                            return_entries.push(emit_http_wrapper(
-                                sname,
-                                h,
-                                method,
-                                &path,
-                                Some(&seam),
-                            ));
-                        }
-                        bynk_model::ActorSeamIr::Caller(_)
-                        | bynk_model::ActorSeamIr::Sender(_)
-                        | bynk_model::ActorSeamIr::CallSum(_)
-                        | bynk_model::ActorSeamIr::None => {
-                            return_entries.push(emit_http_wrapper(sname, h, method, &path, None));
-                        }
-                    }
+                    return_entries.extend(http_route_wrappers(
+                        service,
+                        sname,
+                        h,
+                        (method, &path),
+                        table,
+                        &runtime_use,
+                    ));
                 }
                 bynk_model::IrHandlerKind::Cron { .. } => {
                     return_entries.push(emit_cron_wrapper(sname, cron_idx, h));
@@ -431,10 +510,10 @@ pub fn emit_worker_compose(
                     // An actor sum (`by who: A | B`) resolves member by member at the
                     // edge; `bearer_seam_for` would see only its first member.
                     let sum = bynk_check::actors::sum_members_for(h, &table.actors);
-                    let seam = if sum.is_some() {
+                    let credential = if sum.is_some() {
                         None
                     } else {
-                        bynk_check::actors::bearer_seam_for(h, &table.actors)
+                        WsCredential::for_handler(h, service, &table.actors)
                     };
                     let local_agents: HashSet<String> = table.agents.keys().cloned().collect();
                     // #1818: hosting agents that read their key are forwarded it.
@@ -444,13 +523,22 @@ pub fn emit_worker_compose(
                         .filter(|(_, a)| crate::emitter::emit::agent_reads_key(a))
                         .map(|(n, _)| n.clone())
                         .collect();
+                    let jurisdictions: HashMap<String, String> = table
+                        .agents
+                        .iter()
+                        .filter_map(|(n, a)| {
+                            bynk_check::agent_jurisdiction::jurisdiction_of(a)
+                                .map(|j| (n.clone(), j.to_string()))
+                        })
+                        .collect();
                     return_entries.push(emit_websocket_upgrade(
                         sname,
                         h,
-                        seam.as_ref(),
+                        credential.as_ref(),
                         sum.as_deref(),
                         &local_agents,
                         &key_readers,
+                        &jurisdictions,
                         &visible_consts,
                         &mut const_imports,
                     ));
@@ -624,9 +712,7 @@ pub fn emit_worker_compose(
     if binds(|s| {
         matches!(
             s,
-            BindingSource::Agent { .. }
-                | BindingSource::EventsFanout { .. }
-                | BindingSource::ContainerInstance { .. }
+            BindingSource::Agent { .. } | BindingSource::ContainerInstance { .. }
         )
     }) {
         // P7.2: deferred, not narrowed — this settling attempt broke real

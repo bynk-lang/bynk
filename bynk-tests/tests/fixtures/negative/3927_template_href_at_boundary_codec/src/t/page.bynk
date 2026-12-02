@@ -1,0 +1,12 @@
+// #3927 (typed HTML, slice 2): `Href` has no codec: `Json.decode` of a record that holds one is refused
+commons t.page
+
+uses bynk.html
+
+type Box = {
+	link: Href,
+}
+
+fn parse(s: String) -> Result[Box, DecodeError] {
+	Json.decode[Box](s)
+}

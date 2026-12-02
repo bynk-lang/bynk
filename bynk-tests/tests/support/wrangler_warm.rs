@@ -40,7 +40,12 @@ use std::process::{Command, Stdio};
 use std::sync::Once;
 use std::time::Duration;
 
-/// The wrangler package spec the tests provision through `npx`.
+/// The wrangler package spec the tests provision through `npx`: the toolchain's own exact pin
+/// (`bynk_driver::tools::pins::WRANGLER_SPEC`, #4578), so the CLI, the harness and CI's pre-warm
+/// steps run one Wrangler, and a release that is broken or half-published cannot reach any of them
+/// on its own. It is the version in `wrangler/package.json`, which Dependabot tracks;
+/// `system/wrangler_prewarm.rs` fails until `pins.rs`, the workflows' pre-warm steps and the
+/// goldens that print it say the same (`BYNK_BLESS=1` copies it).
 pub const SPEC: &str = bynk_driver::tools::pins::WRANGLER_SPEC;
 
 /// How long a marker vouches for the cache. Long enough for a day's runs,
@@ -91,12 +96,13 @@ pub fn warm_unless_installed() {
         // Through `cmd /C` on Windows, so an installed `wrangler.cmd` resolves.
         let installed = shell("wrangler")
             .arg("--version")
+            .env(TELEMETRY_OFF.0, TELEMETRY_OFF.1)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
             .is_ok_and(|s| s.success());
         if !installed {
-            warm();
+            warm_in(&std::env::temp_dir(), SPEC, || provision(SPEC));
         }
     });
 }
@@ -193,12 +199,25 @@ fn shell(program: &str) -> Command {
     }
 }
 
+/// #4456: the variable that turns off Wrangler's usage telemetry, and its value. The test
+/// suite never sends any, so every Wrangler it starts, however it starts one, carries this.
+#[allow(dead_code)]
+pub const TELEMETRY_OFF: (&str, &str) = ("WRANGLER_SEND_METRICS", "false");
+
+/// The `npx -y <spec> --version` command [`provision`] runs.
+#[allow(dead_code)]
+pub fn provision_command(spec: &str) -> Command {
+    let mut c = shell("npx");
+    c.args(["-y", spec, "--version"])
+        .env(TELEMETRY_OFF.0, TELEMETRY_OFF.1);
+    c
+}
+
 /// `npx -y <spec> --version`, which installs `spec` into the npx cache when it
 /// is not there, given at most [`INSTALL_TIMEOUT`]: one past it is killed and
 /// counts as a failure.
 fn provision(spec: &str) -> bool {
-    let Ok(mut child) = shell("npx")
-        .args(["-y", spec, "--version"])
+    let Ok(mut child) = provision_command(spec)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

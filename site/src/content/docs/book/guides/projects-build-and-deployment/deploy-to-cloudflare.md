@@ -11,8 +11,25 @@ bynk deploy
 
 The first deploy checks Node and Wrangler, compiles the project, shows what it
 will create, checks your Wrangler authentication, asks for confirmation, then
-provisions each context's resources and deploys its Worker. Authenticate first
-with `wrangler login` or `CLOUDFLARE_API_TOKEN`.
+provisions each context's resources and deploys its Worker.
+
+Authenticate first. There are two halves:
+
+- **The push** runs through Wrangler, so `wrangler login` (or
+  `CLOUDFLARE_API_TOKEN`) is enough for it.
+- **The account's resources** are created, checked and deleted through
+  Cloudflare's API, which needs both `CLOUDFLARE_API_TOKEN` and
+  `CLOUDFLARE_ACCOUNT_ID`. A `wrangler login` session is not enough, and the
+  token needs the permission of each kind it touches; the sections below name
+  them. Today that is KV, R2, D1, Vectorize and queues, along with Hyperdrive
+  and the linked kinds.
+
+  A deploy that needs them and lacks one stops before the confirmation, with
+  nothing created, and names the missing variable and the permission. A
+  redeploy whose namespaces, buckets and databases are all recorded needs
+  neither, unless the project has a Vectorize index or a queue, which are
+  checked on every deploy. `bynk doctor`
+  shows a `cloudflare api` row for a project that declares account resources.
 
 Use `--yes` in an automated, non-interactive invocation:
 
@@ -21,6 +38,31 @@ bynk deploy --yes
 ```
 
 To deploy from GitHub Actions, see [Deploy from CI](/book/guides/projects-build-and-deployment/deploy-from-ci/).
+
+## Per-environment values
+
+A constant can take its value from `bynk.toml` at build time, so the same
+source builds with different settings per environment:
+
+```bynk,fragment
+const Origin: String = env(APP_ORIGIN)
+const MaxLines: Int = env(MAX_LINES, 100)
+```
+
+Set the values under `[vars]` in `bynk.toml` (and `[env.<name>.vars]` for one
+environment); the build resolves each constant to a literal, falling back to the
+default given to `env`. A required variable with no value, a value of the wrong
+kind, and a `bynk.toml` variable no constant reads are all build errors. Keep
+secrets out of `[vars]`: `bynk.toml` is committed, so use `Secrets` instead.
+
+`bynk deploy --env staging` builds with `[env.staging.vars]`, and the plan lists
+each constant with its value and where it came from. A named environment that
+takes `default`'s value is called out as `shared with default: …` (also in
+`--format json`, as `shared_with_default`): an `env(…)` constant left to `[vars]`
+or its default, and a `Service @worker` or `Email @to` / `@allowedRecipients`
+equal to `default`'s, so you see a staging Worker about to use production's value
+before anything is pushed. Add `--strict-environments` to refuse that. See
+[Constants](/reference/constants/) for the full rules.
 
 ## Review a plan
 
@@ -99,6 +141,12 @@ each deploy, `bynk deploy` asks Cloudflare whether the queue is there and create
 it only if it isn't. So a queue you deleted outside Bynk comes back on the next
 deploy, and a `reuse` line never means "and if it's gone, too bad".
 
+Since that check runs on every deploy, a project with a queue needs
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` on every deploy, the token with
+"Queues: Edit", even when nothing is created; without them it stops before the
+confirmation. If a create is refused because another deploy made the queue in
+between, the deploy finds it in the account's queue list and carries on.
+
 Queues are created *before* the Worker is pushed, and this step is doing real
 work: `wrangler deploy` does **not** create a queue for you — it checks, and
 fails with `Queue "n" does not exist. To create it, run: wrangler queues create n`.
@@ -120,11 +168,120 @@ the deploy will do. In a named environment the
 producer's queue is qualified as a consumer's is (`n-staging`), so staging
 never sends into the default environment's queue.
 
+Right after a create, Cloudflare can take a few seconds to show it. A queue
+`bynk deploy` has just created may be missing from the account's queue list,
+and on a first deploy a new Worker's lookup can answer that it doesn't exist
+yet. So the deploy waits, for up to 30 seconds, until the new queue or Worker
+shows up, and then carries on: the push finds the queue, and a new Worker's
+triggers (workers.dev, routes, crons) are applied in the same run. If it still
+hasn't appeared, the deploy stops and says the platform is lagging; run
+`bynk deploy` again to finish. What was created is already recorded, so nothing
+is created twice.
+
+When the deploy did have to wait, it says for how long, so a slow platform is
+visible in the output:
+
+```text
+bynk: note: Cloudflare showed the queue `jobs` after 3 s
+```
+
+A queue or Worker that was there at once prints nothing.
+
+A Worker is built once for every environment, so under `--env` the deploy also
+tells each Worker that consumes a queue which environment it is in. Its queue
+entry then takes a batch only for the queue deployed under that batch's exact
+name: in `staging`, `jobs-staging` reaches the `jobs` consumer and
+`jobs-high-staging` reaches the `jobs-high` consumer. A batch from a queue the
+Worker doesn't consume there is never acknowledged unhandled: it is logged as
+`queue <name> unrouted`, reported as a fault and retried. After its retries it
+goes to the queue's dead-letter queue if the queue has one; otherwise
+Cloudflare deletes it.
+
+When a Worker you keep stops consuming a queue (you delete its `from queue("n")`
+service), the deploy detaches the Worker from the queue before it pushes the new
+version. Cloudflare refuses a version without the queue's handler while the queue
+still lists the Worker as its consumer (`Queue handler is missing`, `11001`). The
+plan says so, with or without `--prune`:
+
+```text
+consumer detach jobs from shop
+redeploy shop
+```
+
+Only this Worker's own consumer is detached. Another Worker reading the same queue,
+or an HTTP pull consumer, is left as it is. The queue itself stays, unless
+`--prune` deletes it as an orphan. If a later step fails, the next deploy detaches
+nothing more and carries on.
+
+`bynk.deploy.lock` records which queues each Worker consumed at its last push. A
+Worker last pushed by an older `bynk` has no such record, so its next deploy asks
+Cloudflare instead, about each queue the lock records that the Worker no longer
+consumes, and says what it detached:
+
+```text
+bynk: note: detached the Worker `shop` as a consumer of the queue `jobs`, which it no longer consumes, before pushing it (the ledger had no record of what it consumed, so the account was asked)
+```
+
+A Worker that consumes both `jobs` and `jobs-staging` can't be deployed with
+`--env staging`. There, `jobs` is deployed as `jobs-staging`, which is the other
+queue's name, so the plan refuses the environment rather than let one
+consumer's messages reach the other. Rename one of the queues, or deploy to
+another environment.
+
+#### Event queues
+
+Each service that subscribes to an event (`from Events(E)`) has its own queue,
+and a dead-letter queue beside it. `bynk deploy` creates both before the push,
+with a 14-day message retention (1 day on Workers Free, which allows no more),
+and the plan shows them as event delivery's:
+
+```text
+event queue create bynk-dl-shop-ledger-onplaced-e91037e4 (event dead letters)
+event queue create bynk-ev-shop-ledger-onplaced-e91037e4 (event delivery)
+```
+
+You never name these queues: their names are reserved, so one already on the
+account is Bynk's and is adopted. Each environment has its own pair. An
+orphaned event queue is deleted only by `bynk deploy --prune --force`, because
+it may still hold events that haven't been delivered: deleting drops any
+queued events, and Cloudflare doesn't refuse it.
+
+Cloudflare deletes a queue's messages without warning, so before `--prune`
+deletes any orphaned queue, an event queue or one you declared, Bynk reads that
+queue's backlog for the last 30 minutes from Cloudflare's analytics. The figure
+is an approximate per-minute average that lags behind the queue, so treat it as
+a guard and not a count. A queue with any backlog is kept and the deploy fails,
+naming the size; so is a queue whose backlog can't be read, which needs the API
+token to carry "Account Analytics: Read". Wait for the queue to drain and
+deploy again, or add `--prune-backlog` to delete it and lose what it holds.
+
+`--dry-run` can't show a backlog: it makes no calls to Cloudflare's analytics,
+and a queue's backlog is only worth reading at the moment `--prune` is about to
+delete it, so the figure appears in the prune output and not in the plan.
+
+On Workers Free, Cloudflare's Queues allowance of 10,000 operations a day caps
+event delivery at about 3,300 deliveries a day. Past it, sends fail and
+deliveries wait for 00:00 UTC. Free also keeps undelivered events for 1 day at
+most (14 days on paid plans), so an event that waits longer is lost.
+Production event workloads need Workers Paid. The plan and `bynk doctor` say
+so for every project with subscribers, since Bynk doesn't read your account's
+plan. When Workers Free refuses the 14-day retention, the deploy creates the
+event queue with 1 day instead and says so:
+
+```text
+bynk: note: Workers Free keeps undelivered events for 1 day at most (14 days on paid plans)
+```
+
+A queue's retention is fixed when the queue is made: Bynk never changes it
+afterwards. So a queue made on Workers Free keeps its 1 day after the account
+moves to Workers Paid, and each later deploy says so. To get 14 days, let the
+queue drain, delete it on Cloudflare, and deploy again: the deploy makes it
+anew, with 14 days.
+
 ### Durable Objects
 
-Each agent compiles to a Durable Object class, and so does the events fan-out
-of a context whose handlers `emit`. The generated `wrangler.toml` declares every
-one of them in Cloudflare's `exports` map:
+Each agent compiles to a Durable Object class. The generated `wrangler.toml` declares
+every one of them in Cloudflare's `exports` map:
 
 ```toml
 [exports.JobLedger]
@@ -136,8 +293,10 @@ There's no `[[migrations]]` block and no migration tag. On every deploy,
 Cloudflare compares the classes your config declares with the Durable Object
 namespaces the Worker already has, and creates whichever are missing. So adding
 an agent to a context you've already deployed just works: the next
-`bynk deploy` registers it. The same goes for the first `emit` in a context that
-already has agents.
+`bynk deploy` registers it. (Events no longer use a Durable Object: a publisher sends
+to each subscriber's queue. A Worker deployed by an earlier release that hosted the old
+events fan-out pushes a tombstone for its class, and the plan says it is retiring a
+stateless class.)
 
 The plan's Durable Object lines are **advisory**, and worth understanding:
 
@@ -178,6 +337,14 @@ Bynk never deletes or moves an agent's data unless you declare it:
     it is not refused.
 - **A rename, once applied,** reads `already applied by an earlier deploy` in later
   plans, the same way: `bynk.deploy.lock` records the push that carried it.
+- **Changing an agent's `@jurisdiction`** mints different Durable Object ids, which orphans
+  every existing instance. The plan shows
+  `change jurisdiction of durable object shop.Learner (none → eu; …; needs --confirm-jurisdiction shop.Learner)`,
+  and the deploy won't push it until you confirm it by name, at the prompt or with
+  `--confirm-jurisdiction shop.Learner` (repeatable). `--yes` alone never confirms it. Bynk
+  records only the jurisdiction each class was last pushed under (`agent_jurisdictions` in
+  `bynk.deploy.lock`), never a claim that a namespace exists: a stale entry at worst asks for a
+  confirmation it did not need. See [data residency](/reference/agents/#jurisdiction).
 
 Keep each declaration until a deploy prints Cloudflare's `stale_tombstone` notice
 for it ("has no effect"), then delete it from your source. A renamed class gets a
@@ -413,14 +580,42 @@ an edge must hold the same key, and Cloudflare won't give one back, so:
   fresh key and sets it on **both** ends. Calls along that edge can fail for the
   moment between one end taking the new key and the other.
 - A redeploy where both ends hold the key leaves it alone. `--force` rotates the
-  key of every edge the run deploys both ends of.
+  key of every edge the run deploys both ends of, and so does redeploying a
+  Worker after it was deleted. So does an edge whose Workers changed under an
+  [agent move](#moving-a-context-that-hosts-agents): `bynk.deploy.lock` records
+  the Worker each end's key was set against, and a plain `bynk deploy` re-keys
+  an edge whose recorded pair is not the one it now plans. A run that does not
+  deploy both ends (`--context`) cannot, and its plan warns instead.
+- **A rotation keeps the key it replaces working for 15 days.** The consumer holds
+  an edge's key in one of two slots (`BYNK_CALL_FROM_<CALLER>` and
+  `BYNK_CALL_FROM2_<CALLER>`). A rotation puts the new key in the slot the live
+  one is not in, then marks the old slot with the instant it stops verifying
+  (`BYNK_CALL_UNTIL_<CALLER>` or `BYNK_CALL_UNTIL2_<CALLER>`, whole seconds since
+  the Unix epoch). The consumer is deployed before its producer, so no message is
+  signed under a key the consumer cannot verify. A signed message waits in a queue
+  for up to 14 days and is verified when it is delivered, so a message signed
+  under the old key before the rotation is still admitted, and a `Producer`
+  refinement does not lose it. The consumer checks the instant itself, so the old
+  key stops working on schedule even if no later deploy runs; the next deploy
+  past it deletes the old slot and its marker, and the plan says so. Cloudflare
+  never returns a key's value, so the old key is never copied: it stays where it
+  is. A second rotation inside the window is not planned: the edge is left as it is, and a warning says so, because replacing either key could overwrite the one a producer still signs with. Rotate again after the window ends, or revoke.
+- **If the old key leaked, do not wait it out.** `bynk deploy --revoke-previous-edge-key
+  <context>` (repeatable) re-keys every edge key on that context at once and
+  deletes the old key, so it stops verifying immediately. A message still in a
+  queue that was signed under it is then refused, not handled. It needs both
+  Workers of each edge in the run, and a revoke that cannot be applied stops the
+  deploy rather than leaving the key working.
 - `--context NAME` can't mint a key for an edge whose other end it doesn't
   deploy. If such an edge lacks its key, the deploy stops before pushing
   anything and asks for a whole-project deploy.
 
 If a deploy that is rotating keys stops partway, the two ends of an edge can
 hold different keys, and a plain rerun keeps both. The deploy names those edges
-when it stops. Rerun `bynk deploy --force` to set one key on both ends.
+when it stops. Rerun `bynk deploy --force` to set one key on both ends. Until you
+do, calls along the edge keep working while the consumer still accepts the
+previous key, which is 15 days after a rotation, and are refused at once after a
+revoke.
 
 You can't supply an edge key: one in `--secrets-file` is ignored, since spread
 to every context it would break the edges it doesn't belong to. `bynk dev` and
@@ -518,6 +713,13 @@ titled `<worker>-<capability>`. Both get an environment suffix under `--env`
 recorded in `bynk.deploy.lock` under its Worker and its binding, and only ever
 written into the generated `wrangler.toml` immediately before the push.
 
+Creating and deleting a namespace goes through Cloudflare's API, so it needs
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, the token with "Workers KV
+Storage: Edit". Before each redeploy reuses a recorded namespace, the deploy
+lists the account's namespaces and creates again any that were deleted by hand.
+Without the variables that check is skipped, the ledger is trusted, and the
+plan says so in a note.
+
 Titles are account-wide, so two of a project's namespaces must not share one:
 Worker `shop` with `capability CartSessions` and Worker `shop-cart` with
 `capability Sessions` would both be `shop-cart-sessions`. `bynk deploy` refuses
@@ -537,8 +739,13 @@ deploy shop-cart
 ```
 
 A bucket is named `<worker>-<capability>`, with an environment suffix under
-`--env` (`shop-cart-archives-staging`), and created with
-`wrangler r2 bucket create`, in its `@jurisdiction` when it has one. R2 allows
+`--env` (`shop-cart-archives-staging`), and created through Cloudflare's API,
+in its `@jurisdiction` when it has one. That needs `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID`, the token with "Workers R2 Storage: Edit", when a bucket
+is created; a recorded bucket is reused without a call. If the create is refused
+because the name is taken, the deploy asks the account for the bucket by name:
+one this account holds is adopted, and one another account owns stays a
+failure. R2 allows
 3 to 63 lowercase letters, digits and hyphens, not starting or ending with a
 hyphen. A derived name outside that is refused at plan time, naming the
 instance, as is a name two instances would share. R2 bucket names are treated
@@ -570,11 +777,16 @@ vectorize create shop-cart-docs (VECTORIZE_DOCS, 768, cosine; metadata indexes c
 ```
 
 An index is named `<worker>-<capability>`, with an environment suffix under
-`--env`, and made with `wrangler vectorize create` in the dimensions and metric the
+`--env`, and made through Cloudflare's API in the dimensions and metric the
 declaration states. Cloudflare takes 1 to 64 bytes of lowercase letters, digits,
 hyphens and underscores, starting with a letter; a name the environment suffix
 would push past that, or two instances would share, is an error naming the
 instance.
+
+Every deploy of a project with a `Vectorize` reads its indexes through Cloudflare's API, so
+every such deploy needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, the token with
+"Vectorize: Edit", even when nothing is created; without them it stops before the
+confirmation.
 
 An index's dimensions and metric cannot change once it exists, and recreating it
 would delete every vector in it, so **the deploy never recreates one**. Every
@@ -755,12 +967,24 @@ d1 create shop-cart-orders (D1_ORDERS)
 deploy shop-cart
 ```
 
-The first deploy runs `wrangler d1 create`, records the name and the
-`database_id` Cloudflare minted, in `d1_instances`, before the push (an
-interrupted run never makes a second one), and writes both into the generated
-`[[d1_databases]]` entry. If a database of that name is already on the account,
-deploy adopts it, looking its id up with `wrangler d1 list`. Under `--env` the
-environment gets its own database and id.
+The first deploy creates the database through Cloudflare's API, records the
+name and the `database_id` Cloudflare minted, in `d1_instances`, before the push
+(an interrupted run never makes a second one), and writes both into the
+generated `[[d1_databases]]` entry. Creating one needs `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID`, the token with "D1: Edit"; a recorded database is reused
+without a call. If the create is refused and a database of exactly that name is
+already on the account, deploy adopts it, looking its id up by name. Under
+`--env` the environment gets its own database and id. Migrations still run
+through wrangler, so a `wrangler login` session covers them on a redeploy.
+
+A `D1` with `@jurisdiction("eu")` is planned as
+`d1 create shop-cart-orders (D1_ORDERS) in jurisdiction eu` and created with
+that jurisdiction; the ledger records the jurisdiction beside the id. It is fixed at creation, so a
+source that later adds or changes it for a database already in the ledger is refused with an
+explanation, never recreated. A database already on the account but not in the ledger would be adopted,
+and Bynk cannot read back the jurisdiction it was made with, so with `@jurisdiction` the plan notes
+that it cannot be confirmed and the deploy refuses to adopt it; without the annotation it is adopted as
+before.
 
 Removing or renaming the capability leaves an orphan, reported as
 `orphan d1 shop-cart D1_ORDERS (shop-cart-orders; not deleted)`. `--prune`
@@ -1077,6 +1301,37 @@ removes every recorded address the same way.
 
 Email Routing must be turned on for the domain; deploy does not check that.
 
+#### Environments
+
+Wrangler applies `addresses` at the top level only. `bynk deploy --env staging` would
+therefore hand it production's list, which names rules production already holds:
+interactively Wrangler asks before taking such a rule over, and non-interactively it
+refuses after the Worker is already live. So a named environment claims **no address**
+unless `bynk.toml` gives it its own:
+
+```toml
+[deploy.email."support@shop.example"]
+address = { staging = "support@staging.shop.example" }
+```
+
+`bynk deploy --env staging` then writes `addresses = ["support@staging.shop.example"]`
+and the staging Worker accepts mail to that address, delivering it to the same service.
+An environment with no entry has its `addresses` left out, which Wrangler documents as
+changing no Email Routing rule (an empty list would delete the Worker's rules); the plan
+says `email: none (no mapping for `staging` in [deploy.email]; …)` rather than listing
+production's addresses, and nothing is pruned. If the environment had a mapped
+address and has lost it, that address's rule is still live (an omitted `addresses`
+changes no rule) and still points at the Worker, which no longer accepts mail to it:
+the plan names it (`email address … no longer accepted`) so you can remove the rule
+in the dashboard, and `bynk.deploy.lock` keeps the record until you do. `default` is
+unchanged, and cannot be mapped.
+
+A key that names no `from email` address, an address Email Routing cannot match, or an
+address two environments (or the source) would both claim, fails the deploy before
+anything is pushed. A mapped address on another domain needs Email Routing turned on
+there too. This follows Wrangler's documentation; it has not yet been observed against a live
+account.
+
 #### Forward destinations
 
 A `Forward(to)` destination must be a **verified destination address** in the
@@ -1208,6 +1463,154 @@ back instead, see [Roll back a deployment](/book/guides/projects-build-and-deplo
 A half-deployed project is a real state, not a corrupt one, and the next plan
 describes it honestly — contexts already live read `redeploy` rather than
 `deploy`.
+
+### Moving a context that hosts agents
+
+An agent's state belongs to the Worker script that runs it. When `bynk.toml` puts a context
+that hosts agents on a different script, by moving it into or out of a
+[`[deploy.workers.<key>]`](/reference/tooling/manifest/#worker-groups) group or between
+groups, `bynk deploy` refuses until you say what happens to that state
+(`bynk.deploy.agent_move_refused`). There are two answers:
+
+- `--move-agent <context>` moves the context **with** its state. The new script takes over the
+  agents' Durable Object namespaces, ids and data included.
+- `--accept-fresh-agent <context>` starts the context with fresh state on the new script and
+  leaves the old data in the old one. Use it only when you mean to.
+
+Change `bynk.toml` first, then read the plan before anything is pushed:
+
+```sh
+bynk deploy --move-agent shop.orders --dry-run
+```
+
+```
+bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of about 10–15 seconds under load (measured).
+orphan worker shop-orders (contexts shop.orders)
+durable object Counter (sqlite; advisory — Cloudflare reconciles it)
+deploy core
+move set 1: `shop.orders` (Counter) from `shop-orders` to `core`
+  1 receive: core (forwarding the moving contexts)
+  2 commit: shop-orders
+  3 go live: core
+```
+
+The plan groups the contexts that move together into a **move set**: every context that leaves
+or joins the same scripts in this run. Check that the set holds what you expect, then run it
+without `--dry-run`. `--move-agent` is never a blanket: name each context, and a name that
+matches no move is refused (`bynk.deploy.move_agent_unused`). With `--format json` the plan
+carries each set in a `moves` array (`moves`, `receive`, `rebind`, `commit`, `go_live`) and the
+window as a `bynk.deploy.agent_move_window` entry of `warnings`.
+
+**The phases.** A move set is pushed in three phases, each as one or more
+`wrangler deploy` pushes:
+
+1. **Receive.** Each receiving script is pushed expecting the classes. It does not run the
+   moving contexts yet: it forwards their calls to the old script, which still serves them
+   with their data. Then the callers of the moving contexts are rebound to the receiver.
+2. **Commit.** Each source is pushed giving the classes up. Cloudflare reassigns their
+   namespaces to the receiver, with the same ids and the data in them. `bynk deploy` then
+   reads the account's namespace listing and goes on only once it shows each class on its
+   receiver with the id it had before the move.
+3. **Go live.** Each receiver is pushed with the moving contexts as members, serving their
+   agents from the moved data.
+
+The record of the move is kept in `bynk.deploy.lock` while it is under way (the file is
+`version = 2` until the move finishes), so a run that stops part-way can finish it.
+
+#### The error window
+
+From the first commit push to the last go-live push, calls to the moving contexts fail. The
+window is about 10–15 seconds under load (the latest six moves on a live account ran 10.6 to 14.1 seconds, and an earlier run read 17, so it can run longer: do not treat 15 as a limit), and the
+same whatever the size of the set, because every push of a phase runs at once. It spans the
+rest of the commit's `wrangler deploy` after its version goes live, the check on the account
+that the commit landed, the go-live `wrangler deploy` (its build and upload as well as its
+activation), and the time a new version takes to reach every location. A run that has just
+checked the move's Workers, pushed the commit and confirmed it goes live without reading the
+namespace listing and the Workers again, which trades a little safety for a shorter window: a
+receiver someone else deploys during the commit push is not noticed at go-live. Any run that did not
+push the commit itself (a resume) reads them first, as the gate before anything goes live. A call in the window gets the answer of the code
+it reaches, an error from the forwarding or a missing binding, not Cloudflare's `1101`. In the
+window, too, a cron of a moving context can miss a tick, its queue messages wait (they are
+delivered once the receiver consumes them, not lost), and mail to its addresses is refused.
+
+- **Retry.** Make the clients of a moving context retry with backoff on `5xx` responses and
+  connection errors, and make the calls they retry idempotent.
+- **Read the plan first.** Run `--dry-run` and read the move set before you move.
+- **One window per set.** Two move sets in one deploy are two windows, one after the other.
+  Keep sets small, and do not batch unrelated moves into one run to save a deploy.
+- **Pick a quiet time.** Bynk does not drain or queue calls during the window.
+
+#### What to do when a move stops
+
+A move that stops part-way is safe to finish: run `bynk deploy` again. It resumes from the step
+the record reached, without `--move-agent`, and **repeats** any push not recorded as landed,
+never skips one. While a move is under way, never push or roll back one of its Workers by hand
+(`wrangler deploy`, `wrangler rollback`). The one exception is the recovery from
+`bynk.deploy.move_interleaved` below, a rollback to the exact deployment the error names as
+recorded. Keep `bynk.toml` asking for the move until it finishes (a cancel does not need it to). The record lives in `bynk.deploy.lock`, so commit it, and pull it
+before you run from another checkout.
+
+| What the run printed | Where the move is | What to do |
+|---|---|---|
+| *bynk: the move … stopped at step …; run `bynk deploy` to resume it*, with exit status `130` after a Ctrl-C, or another non-zero status | Recorded at that step | Run `bynk deploy`. The line offers `--cancel-move` only while no commit can have landed. |
+| `bynk.deploy.move_commit_unconfirmed` | The commit is pushed, but the namespace listing does not show it on the receiver yet | Run `bynk deploy` again: it pushes the commit again and goes live once the listing shows it. The receiver is never pushed live before that. |
+| `bynk.deploy.move_transfer_lost` | The receiver no longer expects the class, so the commit was refused; the data is still on the source | Run `bynk deploy` again: it pushes the receiver's receive phase for the lost classes, then their commit. |
+| `bynk.deploy.move_interleaved` | Something else deployed a Worker of the move since it recorded it | Make the deployment the error names as recorded live on that Worker again, with `wrangler rollback` to that deployment, then run `bynk deploy`. This rollback is safe: the record moves forward as each push of the move lands, so it never names a source's version from before its commit. Or deploy from the checkout whose `bynk.deploy.lock` holds the move. Before any commit can have landed you can cancel instead. |
+| `bynk.deploy.move_open` | A move is under way and this run cannot finish it (the manifest changed, or a new move shares a script with it) | Put `bynk.toml` back as it was for the move, and run `bynk deploy` to finish it first. |
+| A failed push (`bynk: error: …`) | The pushes recorded as landed stay landed | Fix the cause, then run `bynk deploy`. |
+
+**Cancelling.** Until a commit can have landed, `bynk deploy --cancel-move <context>` cancels
+the move set that moves the context: each receiver is pushed forwarding as before, with nothing
+expected, and the record is closed. Once a commit can have landed, the only way out is forward:
+finish the move. A cancel does not need `bynk.toml` to still ask for the move: if it no longer
+puts the context on the receiver (you reverted it while the move was open), the cancel is built
+from the record in `bynk.deploy.lock`, as if the manifest still did, and says so; `bynk.toml`
+itself is not changed. It is refused when the context's agents have changed since the move was
+recorded, since a cancel variant must match the move it cancels: put the manifest back, or
+restore the agents. With no move under way
+for the context, `--cancel-move` is refused as `bynk.deploy.cancel_move_unused` whatever
+`bynk.toml` says: put the context's placement back as the live layout has it. Each receiver's
+cancel push is a new version of it. A cancel pushes the receivers alone, so it leaves every edge
+key as it is: a caller that was not yet rebound to a receiver keeps calling the source, and no key
+is rotated or set for the receiver on its account. If you make the move later, that deploy keys the
+edge then.
+
+**Call keys after a move.** A move changes which Worker serves a context, so it changes the
+Worker at one end of every edge into or out of the moved context. Those edges are re-keyed by
+the move itself (the callers are rebound with the receiver's new key), and again by a move back:
+`bynk.deploy.lock` records the Worker each edge key was set against, so the run sees that a
+Worker's old key is stale even though the Worker still holds a key of that name. After any move,
+forward, back, resumed or cancelled, every edge into the moved contexts authenticates with no
+`--force`. When a move's re-key lands on a callee still inside a rotation's 15-day window (two
+round trips within 15 days), the previous key is dropped at once, as `--revoke-previous-edge-key`
+does, because neither slot holds the caller's key. A project whose ledger was written before this
+record, and whose edge already answers 401 after an earlier move back, needs one
+`bynk deploy --force` to repair it; one that moved a context forward on an older bynk should run a
+plain `bynk deploy` once on this version before moving it back, so the ledger records the pair. The lock keeps those
+entries on purpose, even for a Worker a move has dissolved: bynk never deletes an edge secret, so
+the dissolved Worker still holds its key, and the entry is what shows a later move that brings both
+ends back that the keys no longer match. A stale entry costs at most one extra re-key.
+
+**Undoing a move** is a move back, `--move-agent` the other way, which takes the data with it.
+A finished move's source stays live on its commit version until its next push, and
+`bynk.deploy.lock` remembers the last 32 moves each environment finished or cancelled, so a
+later move over that Worker goes ahead. A Worker live on a receive or commit version of a move
+the ledger neither has under way nor remembers is refused as `bynk.deploy.move_interleaved`,
+by `--dry-run` too: finish that move in the checkout whose `bynk.deploy.lock` holds it, or, if
+it closed long ago, push the Worker once without the new move, then move again.
+Never undo one with a rollback: see
+[Roll back a deployment](/book/guides/projects-build-and-deployment/roll-back-a-deployment/).
+
+**What is refused.** A named move is refused, with its `reason`, when Bynk cannot move it safely
+(`bynk explain bynk.deploy.agent_move_refused`). The reasons are:
+
+- from the plan: `chained`, `partial_selection`, `order`, `routes`, `tombstones`,
+  `renamed_in_place`, `named_environment_stub` and `both`;
+- once the account is read: `receiver_has_class`, `no_namespace`, `repeated_class` and
+  `secrets_file`.
+
+`bynk revert` refuses across a move, and a Worker that sets a secret during a move is refused
+until the move is done (`bynk.deploy.move_open`).
 
 ## Environments
 
@@ -1404,6 +1807,35 @@ An orphaned Worker is reported but never deleted — `wrangler delete` also
 removes routes, custom domains, and cron triggers, a larger blast radius than
 a namespace or a queue. Clean one up by hand with `wrangler delete` if you're
 sure it's unused.
+
+A queue still consumed by a Worker can't be deleted: Cloudflare refuses with
+`11005`. So before it asks, `--prune` reads each orphaned queue's consumers:
+
+- A queue that only this project's own Workers consume (Workers the ledger records
+  in this environment) is pruned. The confirmation names them, and they are
+  detached first. A detached Worker stays deployed; it just stops consuming that
+  queue:
+
+  ```
+  bynk: will delete queue `old-jobs` (detaching `shop-jobs`)
+  ```
+- A queue that any other consumer reads, whether a Worker outside the project or an
+  HTTP pull consumer, is **not pruned**. Nothing is deleted for it, and it stays
+  reported. Bynk names each foreign consumer with the command that detaches it:
+
+  ```
+  bynk: error: not pruned: the queue `old-jobs` is consumed by the Worker `billing` (not one of this project's Workers), so nothing was deleted for it: detach it by hand (`wrangler queues consumer remove old-jobs billing`) or keep the queue
+  ```
+
+  Detach it, or keep the queue. The other orphans in the run are still pruned, and
+  the run then fails, so a script notices.
+
+Tearing a project down by hand works the same way, in that order. Cloudflare
+refuses to delete a Worker that still consumes a queue (`10064`) and refuses to
+delete the queue while the Worker consumes it (`11005`). Remove the consumer first
+(`wrangler queues consumer remove <queue> <worker>`, or
+`DELETE /accounts/{account}/queues/{queue_id}/consumers/{consumer_id}`), then
+delete the Worker and the queue.
 
 Orphans are project-wide, not scoped to `--context`: `bynk deploy --context
 orders --prune` can delete a queue orphaned by a *different*, unrelated

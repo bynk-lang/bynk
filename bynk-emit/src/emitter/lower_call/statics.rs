@@ -6,16 +6,16 @@
 
 use bynk_check::checker::{Callee, Ty};
 use bynk_check::kernel_op::{
-    BytesStatic, DecimalStatic, DurationStatic, FloatStatic, InstantStatic, IntStatic, IntrinsicNs,
-    ListStatic, MapStatic, RequestCookiesStatic, RequestHeadersStatic, RequestQueryStatic,
-    SetStatic, StaticOp, StreamStatic, TokenClaimsStatic,
+    BytesStatic, DecimalStatic, DurationStatic, FloatStatic, ForwardedStatic, InstantStatic,
+    IntStatic, IntrinsicNs, ListStatic, MapStatic, RequestCookiesStatic, RequestHeadersStatic,
+    RequestQueryStatic, SetStatic, StaticOp, StreamStatic, TokenClaimsStatic,
 };
 use bynk_ts::{
     TsArrowBody, TsBinaryOp, TsBindingName, TsExpr, TsLit, TsParam, TsStmt, TsType, TsUnaryOp,
 };
 
 use super::super::lower::{
-    Pre, lower_http_variant_args, member_node, runtime_ctor_call, settle_built,
+    Pre, lower_http_variant_args, member_node, runtime_ctor_call, settle_built, type_member_node,
 };
 use super::super::lower_ctx::LowerCtx;
 use super::super::lower_list::{key_is_plain, take};
@@ -51,6 +51,12 @@ pub(in crate::emitter) fn lower_type_static_call(
     cx: &mut LowerCtx,
     pre: &mut Pre,
 ) -> Option<bynk_ts::TsExpr> {
+    // #4560: `E.fromWireName(s)` on an enum.
+    if matches!(cx.commons().callee(e.id), Some(Callee::EnumFromWireName(_)))
+        && let Some(built) = super::enum_wire::lower_from_wire_name(e, args, cx, pre)
+    {
+        return Some(built);
+    }
     // Static call: receiver is a bare ident naming a declared type — unless
     // the checker resolved it as a test-service address, which a target's
     // service named like a `uses`-imported type it hides is (#1927).
@@ -100,7 +106,7 @@ pub(in crate::emitter) fn lower_type_static_call(
         }
         // Slice 4 (DECISION B): explicit type arguments (`Box.empty[Int]()`) are
         // kept, so a call with no argument of type `T` still types as written.
-        let mut callee = member_node(&id.name, &method.name);
+        let mut callee = type_member_node(&id.name, &method.name);
         if !type_args.is_empty() {
             callee = type_app(callee, explicit_type_args(type_args));
         }
@@ -558,6 +564,11 @@ pub(in crate::emitter) fn lower_runtime_value_static_call(
         }
         (StaticOp::RequestCookies(RequestCookiesStatic::Empty), 0) => {
             Some(call(ident("__requestCookies"), vec![TsExpr::array(vec![])]))
+        }
+        // #3752 (D20): `Forwarded.of(status, headerLines, body)`, a suite's upstream answer.
+        (StaticOp::Forwarded(ForwardedStatic::Of), 3) => {
+            let lowered: Vec<TsExpr> = args.iter().map(|a| pre.lower_node(a, cx)).collect();
+            Some(call(ident("__forwardedOf"), lowered))
         }
         // v0.100: `Stream.of(xs)` — the deterministic in-memory source. A `Stream`
         // lowers to a host async iterable; `of` wraps a list as an async generator.

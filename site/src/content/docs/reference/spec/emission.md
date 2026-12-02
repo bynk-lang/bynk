@@ -208,7 +208,7 @@ A module that declares no constant emits exactly as before.
 | `Int / Int` | `Math.trunc(a / b)` — truncating, unchanged |
 | `Float / Float` | `a / b` — true division (v0.21, operand-typed) |
 | numeric kernel | `i.toFloat()` → the receiver (erased identity); `f.round()`/`floor`/`ceil`/`truncate` → `Math.round(f)` / `Math.floor(f)` / `Math.ceil(f)` / `Math.trunc(f)`; `x.toString()` → `String(x)` (host number→string, ADR 0074) |
-| `?` | a check-and-early-return: on a `Result`, `if (r.tag === "Err") return r;` (or, when a declared embedding converts the error (v0.154), `return Err(F.V(r.error));`); on an `Option` in an HttpResult handler (v0.153), `if (o.tag === "None") return HttpResult.NotFound;` — then the expression is the `Ok`/`Some` payload |
+| `?` | a check-and-early-return: on a `Result`, `if (r.tag === "Err") return r;` (or, when a declared embedding converts the error (v0.154), `return Err(F.V(r.error));`); on an `Option` in an HttpResult handler (v0.153), `if (o.tag === "None") return HttpResult.NotFound;`, and in a body returning an `Option` (#3966), `if (o.tag === "None") return o;` — then the expression is the `Ok`/`Some` payload |
 | `unreachable(m)` / `todo(m)` (#2620) | a call of the runtime's `never`-returning `__fault("Unreachable" \| "Todo", m, "path:line:col")` ([§7.4](/reference/spec/runtime-library/)): it throws, so it is an expression of any type, and inside an async body it rejects the effect |
 | `<-` | `await` |
 | `e.detach()` | `__bynkDetach(<e>, deps.__exec, "path:line:col"[, "<ErrType>"])` — hands the running effect to `waitUntil` and reports a failure (§7.4.17); the type name is passed only when `e` is an `Effect[Result[_, E]]` |
@@ -417,6 +417,19 @@ if (__prior !== undefined) {
 }
 ```
 
+**Erasure (#3931).** A handler that calls `self.erase()` declares `const __erasure = __newErasure()`
+after its state is loaded, and the call lowers to `__markErased(__erasure)`, an effect that sets the mark.
+Where the handler would call `commitState(__state)` it calls `this.eraseState()` instead when the mark is
+set. `eraseState` is a private method, written only for a class with such a handler, and it calls
+`__eraseStored(this, this.state.storage)`: `storage.deleteAll()` on a Worker and in the bundle's in-memory
+double alike, then the instance's remembered reads are dropped. An agent with an outbox (#3898) passes the
+handler's emissions (`this.eraseState(__bynkOutboxStage(this.__env, __events))`, an empty stage from a handler
+that emits nothing) and the erase has two phases: with no outbox row stored and none emitted it is the plain
+`deleteAll()`; otherwise, in one transaction, every key that is not an outbox row is deleted (in batches of at
+most 128), the handler's emissions are written as rows with the alarm, and the marker `e` is put. The flush that
+finds the outbox empty removes the marker and the alarm in the transaction that sees it empty. The events flush
+that follows is the one of any other handler.
+
 ### §7.3.4 HTTP services
 
 On the `workers` target, each context with HTTP handlers emits
@@ -538,8 +551,12 @@ as text; it then tries each member's scheme in declared order — a `Bearer` pee
 against the `Authorization` header, a `Signature` peer against those held bytes, a
 `None` peer accepting unconditionally — and binds the first success into a tagged
 `{ tag: "<Actor>", identity?: … }` value threaded through `deps.who`, which the
-body `match`es. If no member verifies, the wrapper returns
-`HttpResult.Unauthorized` (401) fail-closed, before the body; otherwise it parses
+body `match`es. An `Oidc` member verifies `Authorization: Bearer` against the issuer's JWKS
+(awaited, as in the single-actor wrapper, with `trustFrom` replacing the declared roots); a
+`SignedCookie` member reads its cookie and, on a state-changing method, applies the cross-site check
+before verifying, recording a refusal in `__csrfRefused` instead of resolving. If no member verifies,
+the wrapper returns `HttpResult.Unauthorized` (401) fail-closed, before the body, or
+`HttpResult.Forbidden` (403) when a cookie arm's cross-site check refused the request; otherwise it parses
 the `body` param from the same bytes and dispatches. No member re-reads the
 request — composing a header member with a body member never re-reads or
 re-serialises.
@@ -683,10 +700,11 @@ request, so every internal request is **signed**, under a key one sender
 shares with one receiver: an **edge**.
 
 An edge is a Service Binding between two of a project's Workers: a caller to a
-context it calls, or a publisher to a subscriber its events fan out to. The
+context it calls. A publisher and a subscriber whose event queue it sends to share a key in
+the same way, without a Service Binding (the key signs the queue message, `queueAdmit`). The
 receiver holds the edge's key as `BYNK_CALL_FROM_<SENDER>` and the sender as
 `BYNK_CALL_TO_<RECEIVER>`, the qualified context name upper-cased with each dot
-written `__`. `callService` and the events fan-out's `deliverEvent` sign each
+written `__`. `callService` signs each
 request with HMAC-SHA256 over the fields the
 [wire format reference](/reference/wire-format/#authentication) lists (the
 sender, the receiver, the method, the path, the contract and wire headers, a
@@ -1145,9 +1163,27 @@ frame, `close` ends the socket. The `from websocket` protocol lowers per target:
   under Node with no Durable Object.
 - **Workers** — the Worker authenticates the upgrade at the edge (the same JWT
   verifier the HTTP seam uses, reading the Bearer token from the
-  `Sec-WebSocket-Protocol` subprotocol) and forwards it to the addressed Durable
+  `Sec-WebSocket-Protocol` subprotocols, the pair `["bynk.bearer", token]`: the
+  offering of the token alone is `400`, a missing or bad token `401`, and the `101`
+  selects `bynk.bearer`; an `Oidc` actor's token is the pair `["bynk.oidc", token]`, verified against its
+  JWKS as HTTP does; a `SignedCookie` actor's upgrade is `403` unless its `Origin` is exactly one of the service's
+  `cors` origins, with a missing `Origin` refused and the cookie not read, and then the HTTP cookie check) and forwards it to the addressed Durable
   Object, which accepts the socket via the **hibernatable-WebSocket** API
-  (`acceptWebSocket`/`serializeAttachment`/`getWebSockets`). A held
+  (`acceptWebSocket`/`serializeAttachment`/`getWebSockets`). The upgrade forwards the verified
+  credential's `exp`, which the attachment keeps, and `webSocketMessage` closes the connection with `1008
+  authentication expired`, running `on close` once, when a frame arrives after it (`exp < now`),
+  before decoding the frame. Before anything else `webSocketMessage` admits the frame: one over the service's
+  `maxFrame` (the UTF-8 length of a text frame) closes the socket with `1009`, a text frame to an `in: Bytes`
+  service and a binary frame to any other service with `1003`, all before the frame is decoded; a `Bytes`
+  frame is passed to `on message` as received, and `Connection.send` writes a `Bytes` frame as a binary
+  message and faults a frame over the `maxFrame` the upgrade recorded in the socket's attachment. The Durable Object's
+  `webSocketClose` completes the close handshake first, replying with the client's code and reason when
+  that code can be sent (`1000`–`4999` except `1004`, `1005`, `1006`, `1015`) and with a bare
+  `close()` otherwise, and then runs the service's `on close` with the client's `CloseInfo` (the close
+  goes first because the release `on close` performs closes a held connection with no code);
+  `webSocketError` logs the error's class name, closes with `1011` and runs `on close` with
+  `CloseInfo { code: 1011, reason: "error", clean: false }`,
+  once per socket. A held
   `Map[K, Connection]` cannot be JSON-persisted (a live socket), so it lives in an
   in-memory side-table split out of the durable record. `parForEach` over the map
   lowers to `await Promise.all(xs.map(f))`. Only modules that use streams or

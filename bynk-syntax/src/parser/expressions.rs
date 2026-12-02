@@ -8,6 +8,10 @@
 use super::*;
 use crate::error::Applicability;
 
+/// #3959: a call's arguments, its capability bindings, and the comments
+/// between the arguments.
+type CallArgs = (Vec<Expr>, Vec<CapBinding>, Option<Box<ListTrivia>>);
+
 /// #3110: a record literal's `...base` (if any), its fields, and its comments.
 type RecordItems = (Option<Expr>, Vec<FieldInit>, Option<Box<ListTrivia>>);
 
@@ -111,8 +115,7 @@ impl<'a> Parser<'a> {
         if self.peek_kind() == Some(TokenKind::Ident)
             && self.nth_kind(1) == Some(TokenKind::Dot)
             && self.nth_kind(2) == Some(TokenKind::Ident)
-            && self.nth_kind(3) == Some(TokenKind::Ident)
-            && matches!(self.nth_text(3), "called" | "never" | "before")
+            && self.observation_matcher_ahead(3)
         {
             return self.parse_observation();
         }
@@ -133,6 +136,22 @@ impl<'a> Parser<'a> {
                 kind: ExprKind::Faults(Box::new(FaultsExpr {
                     call: subject,
                     principal,
+                    violates: None,
+                })),
+                span,
+            });
+        }
+        // #4035: `expect <call> violates <name>`, `violates` contextual as `faults` is.
+        if self.peek_kind() == Some(TokenKind::Ident) && self.nth_text(0) == "violates" {
+            self.bump(); // `violates`
+            let violates = self.parse_violates_name()?;
+            let span = subject.span.merge(self.prev_span());
+            return Ok(Expr {
+                id: self.alloc_expr_id(),
+                kind: ExprKind::Faults(Box::new(FaultsExpr {
+                    call: subject,
+                    principal,
+                    violates: Some(violates),
                 })),
                 span,
             });
@@ -143,16 +162,55 @@ impl<'a> Parser<'a> {
                 Some(t) => CompileError::new(
                     "bynk.parse.expected_token",
                     t.span,
-                    format!("expected `faults` {ctx}, found {}", t.kind.describe()),
+                    format!(
+                        "expected `faults` or `violates` {ctx}, found {}",
+                        t.kind.describe()
+                    ),
                 ),
                 None => CompileError::new(
                     "bynk.parse.unexpected_eof",
                     self.eof_span(),
-                    format!("expected `faults` {ctx}, found end of file"),
+                    format!("expected `faults` or `violates` {ctx}, found end of file"),
                 ),
             });
         }
         Ok(subject)
+    }
+
+    /// #4035: the dotted name after `violates`: `name`, `Agent.name` or `field.index`.
+    fn parse_violates_name(&mut self) -> Result<Vec<Ident>, CompileError> {
+        let mut path = vec![self.expect_ident("after `violates`")?];
+        while self.peek_kind() == Some(TokenKind::Dot) {
+            self.bump();
+            path.push(self.expect_ident("after `violates`")?);
+        }
+        Ok(path)
+    }
+
+    /// #3945: whether an observation matcher word (`called` / `never` / `before`) is at `at`,
+    /// after the optional bracketed type arguments of the operation (`Cap.op[T] called`).
+    fn observation_matcher_ahead(&self, at: usize) -> bool {
+        let mut i = at;
+        if self.nth_kind(i) == Some(TokenKind::LBracket) {
+            let mut depth = 0usize;
+            loop {
+                match self.nth_kind(i) {
+                    Some(TokenKind::LBracket) => depth += 1,
+                    Some(TokenKind::RBracket) => {
+                        depth -= 1;
+                        if depth == 0 {
+                            i += 1;
+                            break;
+                        }
+                    }
+                    Some(_) => {}
+                    None => return false,
+                }
+                i += 1;
+            }
+        }
+        self.nth_kind(i) == Some(TokenKind::Ident)
+            && matches!(self.nth_text(i), "called" | "never" | "before")
     }
 
     /// Parse an observation clause (v0.117): `Cap.op` followed by a matcher —
@@ -165,6 +223,8 @@ impl<'a> Parser<'a> {
             "after the capability name in an observation",
         )?;
         let op = self.expect_ident("as the observed operation name")?;
+        // #3945: explicit type arguments of a generic operation.
+        let type_args = self.parse_stub_type_args()?;
         let start = cap.span;
         let word = self.nth_text(0);
         let matcher = match word {
@@ -240,7 +300,12 @@ impl<'a> Parser<'a> {
         let end = self.prev_span();
         Ok(Expr {
             id: self.alloc_expr_id(),
-            kind: ExprKind::Observation(Box::new(ObservationExpr { cap, op, matcher })),
+            kind: ExprKind::Observation(Box::new(ObservationExpr {
+                cap,
+                op,
+                type_args,
+                matcher,
+            })),
             span: start.merge(end),
         })
     }
@@ -872,15 +937,7 @@ impl<'a> Parser<'a> {
             // already delimited the token and balanced its holes; here we
             // split the chunks from the holes and parse each hole as a full
             // expression (against the original source, so spans stay absolute).
-            TokenKind::InterpStr => {
-                self.bump();
-                let parts = self.parse_interp_parts(t.span)?;
-                Ok(Expr {
-                    id: self.alloc_expr_id(),
-                    kind: ExprKind::InterpStr(parts),
-                    span: t.span,
-                })
-            }
+            TokenKind::InterpStr | TokenKind::HtmlStr => self.parse_interp_literal(t),
             TokenKind::True => {
                 self.bump();
                 Ok(Expr {
@@ -994,11 +1051,7 @@ impl<'a> Parser<'a> {
             | TokenKind::Messages
             | TokenKind::On
             | TokenKind::Suite => {
-                self.bump();
-                let ident = Ident {
-                    name: self.slice(t.span).to_string(),
-                    span: t.span,
-                };
+                let ident = self.bump_ident_maybe_qualified(t);
                 // v0.9.4: `Val[T]` / `Val[T](args)` — test-context construction.
                 if ident.name == "Val" && self.peek_kind() == Some(TokenKind::LBracket) {
                     return self.parse_val_expr(ident.span);
@@ -1058,7 +1111,7 @@ impl<'a> Parser<'a> {
                         .with_note("a bare `name[T]` value form is reserved"));
                     }
                     self.bump();
-                    let (args, trivia) = self.parse_arg_list_body()?;
+                    let (args, bindings, trivia) = self.parse_call_arg_list_body()?;
                     let close_paren =
                         self.expect(TokenKind::RParen, "to close the argument list")?;
                     return Ok(Expr {
@@ -1067,6 +1120,7 @@ impl<'a> Parser<'a> {
                             name: ident.clone(),
                             type_args,
                             args,
+                            bindings: Self::boxed_bindings(bindings),
                             trivia,
                         },
                         span: ident.span.merge(close_paren.span),
@@ -1083,7 +1137,7 @@ impl<'a> Parser<'a> {
                     && !self.next_token_on_new_line(ident.span)
                 {
                     self.bump();
-                    let (args, trivia) = self.parse_arg_list_body()?;
+                    let (args, bindings, trivia) = self.parse_call_arg_list_body()?;
                     let close = self.expect(TokenKind::RParen, "to close the argument list")?;
                     Ok(Expr {
                         id: self.alloc_expr_id(),
@@ -1091,6 +1145,7 @@ impl<'a> Parser<'a> {
                             name: ident.clone(),
                             type_args: Vec::new(),
                             args,
+                            bindings: Self::boxed_bindings(bindings),
                             trivia,
                         },
                         span: ident.span.merge(close.span),
@@ -1278,10 +1333,41 @@ impl<'a> Parser<'a> {
     fn parse_arg_list_body(
         &mut self,
     ) -> Result<(Vec<Expr>, Option<Box<ListTrivia>>), CompileError> {
+        let (args, bindings, trivia) = self.parse_call_arg_list_body()?;
+        if let Some(b) = bindings.first() {
+            return Err(Self::binding_not_on_a_function(b.span));
+        }
+        Ok((args, trivia))
+    }
+
+    /// #3959: bindings follow only a call to a function by name; a method, a
+    /// constructor or `Val[T](…)` has no capability parameters.
+    fn binding_not_on_a_function(span: Span) -> CompileError {
+        CompileError::new(
+            "bynk.given.binding_unknown",
+            span,
+            "only a call to a function can bind capability parameters",
+        )
+        .with_note("a method or a constructor declares no capability parameters, so there is nothing to bind: remove `given …` from the arguments")
+    }
+
+    /// The arguments of a call by name, then (#3959) its capability bindings:
+    /// see [`CallArgs`].
+    ///
+    /// `"(" ( args | (args ",")? "given" binding ("," binding)* )? ")"`, with
+    /// `binding = Name "=" CapRef`. `given` cannot start an expression, so it
+    /// ends the ordinary arguments; no trailing comma follows the last binding,
+    /// as none follows an argument.
+    pub(crate) fn parse_call_arg_list_body(&mut self) -> Result<CallArgs, CompileError> {
         let mut args = Vec::new();
         let mut items = Vec::new();
+        let mut bindings = Vec::new();
         if self.peek_kind() != Some(TokenKind::RParen) {
             loop {
+                if self.peek_kind() == Some(TokenKind::Given) {
+                    bindings = self.parse_cap_bindings()?;
+                    break;
+                }
                 let leading = self.take_leading_trivia();
                 args.push(self.parse_expr()?);
                 let comma = self.eat(TokenKind::Comma);
@@ -1295,7 +1381,32 @@ impl<'a> Parser<'a> {
             }
         }
         let closing = self.take_leading_trivia();
-        Ok((args, Self::list_trivia(items, closing)))
+        Ok((args, bindings, Self::list_trivia(items, closing)))
+    }
+
+    /// #3959: a call's bindings as the AST holds them, boxed, `None` for none.
+    fn boxed_bindings(bindings: Vec<CapBinding>) -> Option<Box<[CapBinding]>> {
+        (!bindings.is_empty()).then(|| bindings.into_boxed_slice())
+    }
+
+    /// #3959: `given Name = CapRef ("," Name = CapRef)*`, at the `given`.
+    fn parse_cap_bindings(&mut self) -> Result<Vec<CapBinding>, CompileError> {
+        self.bump();
+        let mut bindings = Vec::new();
+        loop {
+            let param = self.expect_ident("as the capability parameter a binding names")?;
+            self.expect(
+                TokenKind::Eq,
+                "after the capability parameter, as in `given Store = Sessions`",
+            )?;
+            let value = self.parse_cap_ref()?;
+            let span = param.span.merge(value.span);
+            bindings.push(CapBinding { param, value, span });
+            if self.eat(TokenKind::Comma).is_none() {
+                break;
+            }
+        }
+        Ok(bindings)
     }
 
     /// `None` when no item and no closing slot holds a comment.
@@ -1615,7 +1726,25 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// One `|` alternative: an atomic pattern with an optional `as name`
+    /// suffix (#3971). `as` binds tighter than `|`, so `A | B as x` is
+    /// `A | (B as x)`; `(A | B) as x` binds either alternative.
     fn parse_pattern_base(&mut self) -> Result<Pattern, CompileError> {
+        let inner = self.parse_pattern_atom()?;
+        if self.peek_kind() != Some(TokenKind::As) {
+            return Ok(inner);
+        }
+        self.bump();
+        let name = self.expect_ident("after `as` in a pattern")?;
+        let span = inner.span().merge(name.span);
+        Ok(Pattern::As {
+            inner: Box::new(inner),
+            name,
+            span,
+        })
+    }
+
+    fn parse_pattern_atom(&mut self) -> Result<Pattern, CompileError> {
         if let Some(t) = self.peek() {
             // #474 §2.3.6: parens around a pattern are transparent grouping —
             // `is (Held(...) | Confirmed(...))` — recommended for readability
@@ -1652,11 +1781,19 @@ impl<'a> Parser<'a> {
                 return Ok(Pattern::Range(self.parse_int_range()?));
             }
             match t.kind {
-                TokenKind::IntLit | TokenKind::StrLit | TokenKind::True | TokenKind::False => {
+                TokenKind::IntLit
+                | TokenKind::StrLit
+                | TokenKind::True
+                | TokenKind::False
+                | TokenKind::DecimalLit
+                | TokenKind::FloatLit => {
                     return self.parse_literal_pattern();
                 }
                 TokenKind::Minus
-                    if self.tokens.get(self.pos + 1).map(|t| t.kind) == Some(TokenKind::IntLit) =>
+                    if matches!(
+                        self.tokens.get(self.pos + 1).map(|t| t.kind),
+                        Some(TokenKind::IntLit | TokenKind::DecimalLit | TokenKind::FloatLit)
+                    ) =>
                 {
                     return self.parse_literal_pattern();
                 }
@@ -2156,6 +2293,24 @@ impl<'a> Parser<'a> {
             }
             TokenKind::True => (LiteralValue::Bool(true), t.span),
             TokenKind::False => (LiteralValue::Bool(false), t.span),
+            // #3973: a `Decimal` literal matches by value; a `Float` literal is admitted so the
+            // checker can say why it cannot be matched.
+            TokenKind::DecimalLit => {
+                let slice = self.slice(t.span);
+                let body = crate::lexer::strip_digit_separators(&slice[..slice.len() - 1]);
+                let scale = body.split_once('.').map_or(0, |(_, f)| f.len() as u32);
+                text = Some(format!("{}{slice}", if neg.is_some() { "-" } else { "" }));
+                (
+                    LiteralValue::decimal(neg.is_some(), &body.replace('.', ""), scale),
+                    t.span,
+                )
+            }
+            TokenKind::FloatLit => {
+                let slice = self.slice(t.span);
+                let written = format!("{}{slice}", if neg.is_some() { "-" } else { "" });
+                text = Some(written.clone());
+                (LiteralValue::Float(written), t.span)
+            }
             _ => unreachable!("parse_literal_value called on a non-literal token"),
         };
         let span = neg.map(|m| m.span).unwrap_or(t.span).merge(end_span);
@@ -2323,6 +2478,24 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// An interpolated string, or (#3927, typed HTML) an `html"…"` fragment, whose chunks and
+    /// holes are a string's: an [`ExprKind::InterpStr`] of `String`, or an [`ExprKind::HtmlLit`]
+    /// whose value is `Html`, checked by context. The token is at the cursor.
+    fn parse_interp_literal(&mut self, t: Token) -> Result<Expr, CompileError> {
+        self.bump();
+        let parts = self.parse_interp_parts(t.string_span())?;
+        let kind = if t.kind == TokenKind::HtmlStr {
+            ExprKind::HtmlLit(parts)
+        } else {
+            ExprKind::InterpStr(parts)
+        };
+        Ok(Expr {
+            id: self.alloc_expr_id(),
+            kind,
+            span: t.span,
+        })
+    }
+
     /// Split an `InterpStr` token (covering the whole `"…"`) into its
     /// alternating chunks and holes, parsing each hole as a full expression.
     /// (v0.43.)
@@ -2374,8 +2547,12 @@ impl<'a> Parser<'a> {
         // ids the outer parser allocates *after* this hole don't re-collide
         // with ones the sub-parse just handed out.
         sub.next_expr_id = self.next_expr_id;
+        // #4045: the hole reads the qualifiers the unit's `uses` clauses made, and
+        // the names it qualifies are the unit's to hand back.
+        sub.use_prefixes = self.use_prefixes.clone();
         let expr = sub.parse_expr()?;
         self.next_expr_id = sub.next_expr_id;
+        self.qualified_refs.append(&mut sub.qualified_refs);
         if let Some(extra) = sub.peek() {
             return Err(CompileError::new(
                 "bynk.parse.extra_tokens",

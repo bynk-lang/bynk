@@ -34,7 +34,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
 use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[path = "../require/mod.rs"]
 mod require;
@@ -213,7 +213,20 @@ fn request(
         let read = reader.read_to_end(&mut all).err().map(|e| e.to_string());
         (all, read)
     });
-    let mut write_all = |bytes: &[u8]| stream.write_all(bytes).is_ok();
+    // #4578: what was sent, and why sending stopped, so a reply that never arrives says whether the
+    // platform closed the connection while the upload was still going, and after how much of it.
+    let mut sent = 0usize;
+    let mut write_error: Option<String> = None;
+    let mut write_all = |bytes: &[u8]| match stream.write_all(bytes) {
+        Ok(()) => {
+            sent += bytes.len();
+            true
+        }
+        Err(e) => {
+            write_error = Some(e.to_string());
+            false
+        }
+    };
     if write_all(head.as_bytes())
         && let Some((chunks, delay)) = chunks
     {
@@ -239,9 +252,16 @@ fn request(
         .map_err(|_| "reader panicked".to_string())?;
     // A connection the platform reset before a response was read shows here as the read
     // error, not only as a response that will not parse.
-    parse_reply(&raw).map_err(|e| match read_error {
-        Some(read) => format!("{e} (reading the response failed: {read})"),
-        None => e,
+    parse_reply(&raw).map_err(|e| {
+        let mut why = format!("{e} (the client sent {sent} bytes");
+        if let Some(write) = &write_error {
+            why.push_str(&format!(", then writing failed: {write}"));
+        }
+        if let Some(read) = &read_error {
+            why.push_str(&format!("; reading the response failed: {read}"));
+        }
+        why.push(')');
+        why
     })
 }
 
@@ -292,7 +312,7 @@ fn a_streamed_raw_body_is_counted_left_unread_and_sent_to_r2_on_workerd() {
     // Ports the OS hands out, not a band of our own: every fixed band in this binary is
     // derived from the same process id, and they already overlap each other (a fixed
     // band here would have collided with `workers_runtime_smoke`'s 10 000 to 25 000
-    // spans, or `agent_serialise_workerd`'s 6 000 to 9 996). One port for the Worker and
+    // spans). One port for the Worker and
     // one for its V8 inspector.
     let [port, inspector_port] = wrangler::ports::free_ports();
     let log_path = tmp.join("wrangler.log");
@@ -323,24 +343,18 @@ fn a_streamed_raw_body_is_counted_left_unread_and_sent_to_r2_on_workerd() {
     };
     let wrangler = Wranglers(vec![child]);
 
-    let deadline = Instant::now() + Duration::from_secs(180);
-    loop {
-        if request(port, "GET", "/ready", None).is_ok_and(|r| r.status == 200) {
-            break;
+    if let Err(why) = wrangler::wait_until_ready(&log_path, port, &|| {
+        request(port, "GET", "/ready", None).is_ok_and(|r| r.status == 200)
+    }) {
+        let log = read_log(&log_path);
+        drop(wrangler);
+        let _ = fs::remove_dir_all(&tmp);
+        if skip(&format!(
+            "{why} (likely no network to provision {WRANGLER})\n{log}"
+        )) {
+            return;
         }
-        if Instant::now() > deadline {
-            let log = read_log(&log_path);
-            drop(wrangler);
-            let _ = fs::remove_dir_all(&tmp);
-            if skip(&format!(
-                "wrangler dev did not serve within the boot window (likely no network to \
-                 provision {WRANGLER})\n{log}"
-            )) {
-                return;
-            }
-            unreachable!()
-        }
-        std::thread::sleep(Duration::from_millis(500));
+        unreachable!()
     }
     let log = || {
         std::thread::sleep(Duration::from_millis(1000)); // let wrangler flush the Worker's console

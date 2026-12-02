@@ -10,6 +10,7 @@ use crate::emit_model::{Document, ImportExt, StagedFile};
 use crate::emit_model::{
     called_cross_context_services, worker_assets_dir, worker_reaches_wasm_module,
 };
+use crate::emitter::workers_moves;
 use bynk_check::checker::ExprId;
 use bynk_check::firstparty;
 use bynk_check::project_model::AdapterBinding;
@@ -57,6 +58,8 @@ pub struct WorkersEmit<'a> {
     pub kinds: &'a BTreeMap<String, UnitKind>,
     pub layout: &'a WorkerLayout,
     pub parsed: &'a [ParsedFile],
+    /// #3927 (§12): each unit's own inline scripts and styles, from its templates and fragments.
+    pub inline_code: &'a HashMap<String, bynk_check::html_template::InlineCode>,
     pub trace_requests: bool,
     pub unit_callees: &'a HashMap<String, HashMap<ExprId, bynk_check::checker::Callee>>,
     pub unit_consumed_context_types: &'a HashMap<String, HashSet<String>>,
@@ -65,7 +68,18 @@ pub struct WorkersEmit<'a> {
     pub unit_flattened: &'a HashMap<String, HashMap<String, String>>,
     pub unit_tables: &'a HashMap<String, UnitTable>,
     pub unit_uses: &'a HashMap<String, Vec<String>>,
+    pub workers: WorkersSettings,
+}
+
+/// The project-wide `[workers]` settings every Worker's `wrangler.toml` gets.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct WorkersSettings {
+    /// `[workers] workers_dev`; `None` leaves the key out.
     pub workers_dev: Option<bool>,
+    /// #4127: `[workers.observability]`, before a group's override.
+    pub observability: bynk_project::observability::Observability,
+    /// #4128: `[workers]`'s `cpu_ms` and `placement`, before a group's override.
+    pub tuning: bynk_project::worker_tuning::WorkerTuning,
 }
 
 impl WorkersEmit<'_> {
@@ -95,6 +109,7 @@ impl WorkersEmit<'_> {
             kinds,
             layout,
             parsed,
+            inline_code,
             trace_requests,
             unit_callees,
             unit_consumed_context_types,
@@ -167,9 +182,6 @@ impl WorkersEmit<'_> {
             Bundle::One(info) if is_cloudflare_binding => Some(info),
             Bundle::One(_) | Bundle::None | Bundle::Many(_) => None,
         };
-        // #1187's slice 6 plumbing: computed once, reused by every
-        // Workers-target emitter below that needs it.
-        let ctx_uses_emit = planned_unit(compose_plan, ctx_name).publishes;
         // #1944: every binding this Worker declares, once — its `Env`
         // interface and its `wrangler.toml` are both built from it, and the
         // duplicate check reads the same list (1C.1b).
@@ -237,7 +249,6 @@ impl WorkersEmit<'_> {
             &own_contracts,
             &accepted.hashes,
             needs_locale_request,
-            ctx_uses_emit,
             system_driven,
             consumed_types,
             &migratable,
@@ -248,8 +259,12 @@ impl WorkersEmit<'_> {
                 unit_uses,
                 (unit_consumes, consumed_types),
             ),
-            trace_requests,
+            (
+                (trace_requests, layout.trace_sample()),
+                &compose_plan.events.owners_of(ctx_name),
+            ),
             (&inspect_classes, inspect_lists),
+            &super::computed_csp::closure_inline_code(ctx_name, unit_uses, inline_code),
         );
         // P6.x cutover slice 2 (#1191): collected here, not inside
         // `emit_wrangler_toml` itself, so that function's own file
@@ -258,8 +273,14 @@ impl WorkersEmit<'_> {
         // — a pure function of `table`, `project.rs`'s own remaining
         // AST contact here was incidental to where the loop happened
         // to be written, not structural.
-        let (crons, queues) = bynk_check::symbols::cron_and_queue_triggers(table);
-        let queue_deliveries = bynk_check::symbols::queue_deliveries(table);
+        let (crons, mut queues) = bynk_check::symbols::cron_and_queue_triggers(table);
+        let mut queue_deliveries = bynk_check::symbols::queue_deliveries(table);
+        // #3898 (3b): each subscribing service consumes its event queue, dead-lettering to its own.
+        let event_queues = emitter::event_queues::event_queues(ctx_name, table);
+        queues.extend(event_queues.iter().map(|q| q.queue.clone()));
+        queues.sort();
+        queue_deliveries.extend(emitter::event_queues::event_queue_deliveries(&event_queues));
+        queue_deliveries.sort_by(|a, b| a.queue.cmp(&b.queue));
         // Arc C slice 4 (#1323): `emit_worker_entry` returns a real
         // `TsProgram` directly — the construction site's own
         // `Verbatim`/`NotYetConverted` wrap is gone, matching the
@@ -274,28 +295,6 @@ impl WorkersEmit<'_> {
         });
         let mut classes: Vec<String> = table.agents.keys().cloned().collect();
         classes.sort();
-        // Events track, slice 0: this context's fan-out Durable
-        // Object — emitted only when it actually publishes (mirrors
-        // `emit_worker_compose`'s own `unit_table_uses_emit` gate on
-        // `deps.__eventsDispatch`, so the two never disagree about
-        // whether `env.EVENTS_FANOUT` is real).
-        // #3562 (G3-1): a group's members share one fan-out, which the group
-        // emits from every publishing member's routes (`group_entry`).
-        let in_group = layout.is_member(ctx_name);
-        if ctx_uses_emit && !in_group {
-            // Arc C's own first real conversion slice (#1317):
-            // `emit_events_fanout_do` returns a real `TsProgram`
-            // directly — the first `bynk-emit` construction site
-            // that reaches `Document::Ts` with no `Verbatim` wrap.
-            let fanout_program = emitter::emit_events_fanout_do(ctx_name, &compose_plan.events);
-            compiled.push(StagedFile {
-                output_path: layout.member_file(ctx_name, "events_fanout.ts"),
-                document: Document::Ts(fanout_program),
-                source_map: None,
-                debug_metadata: None,
-            });
-            classes.push(emitter::wrangler::EVENTS_FANOUT_CLASS_NAME.to_string());
-        }
         // A `bynk dev` build's registry class is exported once for the Worker, by
         // the member that answers the listing.
         if inspect_lists {
@@ -327,7 +326,6 @@ impl WorkersEmit<'_> {
             classes,
             contracts,
             secrets,
-            publishes: ctx_uses_emit && in_group,
         }
     }
 
@@ -401,6 +399,26 @@ impl WorkersEmit<'_> {
                 .collect();
             self.finish_worker(&worker, compiled, staged_assets);
         }
+        // #3565: a dissolved source of an agent move, as the stub its commit phase pushes.
+        for (dir, (script, outgoing)) in &layout.moves().stubs {
+            let file = |name: &str| PathBuf::from(format!("workers/{dir}/{name}"));
+            compiled.push(StagedFile {
+                output_path: file(workers_moves::COMMIT_CONFIG),
+                document: Document::Toml(workers_moves::stub_config(
+                    script,
+                    self.compatibility_flags,
+                    outgoing,
+                )),
+                source_map: None,
+                debug_metadata: None,
+            });
+            compiled.push(StagedFile {
+                output_path: file(workers_moves::STUB_ENTRY),
+                document: Document::Ts(workers_moves::stub_entry(script)),
+                source_map: None,
+                debug_metadata: None,
+            });
+        }
     }
 
     /// One Worker's whole-Worker files, from its members' parts: `wrangler.toml`
@@ -416,51 +434,16 @@ impl WorkersEmit<'_> {
         staged_assets: &mut BTreeMap<PathBuf, Vec<u8>>,
     ) {
         let WorkersEmit {
-            compatibility_flags,
             d1_migrations,
             layout,
-            workers_dev,
             ..
         } = *self;
         let first = members[0].0.context.as_str();
         let bindings = self.bindings.of_worker(&layout.dir(first));
-        let union = |of: fn(&MemberParts) -> &Vec<String>| -> Vec<String> {
-            let mut all: Vec<String> = members.iter().flat_map(|(p, _)| of(p).clone()).collect();
-            all.sort();
-            all.dedup();
-            all
-        };
-        let mut tombstones = emitter::ClassTombstones::default();
-        for (_, table) in members {
-            let one = emitter::ClassTombstones::of(table);
-            tombstones.renamed.extend(one.renamed);
-            tombstones.deleted.extend(one.deleted);
-        }
-        tombstones.renamed.sort();
-        tombstones.deleted.sort();
-        tombstones.deleted.dedup();
-        let mut wrangler_doc = emitter::emit_wrangler_toml(
-            first,
-            layout,
-            bindings,
-            &union(|p| &p.crons),
-            &union(|p| &p.queues),
-            &members
-                .iter()
-                .flat_map(|(p, _)| p.queue_deliveries.iter().cloned())
-                .collect::<Vec<_>>(),
-            &union(|p| &p.addresses),
-            compatibility_flags,
-            workers_dev,
-            &tombstones,
-            d1_migrations,
-        );
+        let wrangler_doc = self.worker_config(members, &[], staged_assets);
         stage_binding_files(bindings, layout, first, d1_migrations, compiled);
-        let tables: Vec<(&str, &UnitTable)> = members
-            .iter()
-            .map(|(parts, table)| (parts.context.as_str(), *table))
-            .collect();
-        self.stage_worker_extras(&tables, &mut wrangler_doc, staged_assets);
+        // #3565: an agent move's phase variants of this Worker, beside its own files.
+        self.stage_move_variants(members, compiled, staged_assets, &wrangler_doc);
         // #3477: the Durable Object classes of this Worker's containers.
         if let Some(program) = emitter::emit_containers_ts(bindings) {
             compiled.push(StagedFile {
@@ -486,25 +469,6 @@ impl WorkersEmit<'_> {
                 });
             }
             self.stage_group_manifests(first, members, compiled);
-            // #3562 (G3-1): the group's one events fan-out, for every member that
-            // publishes, in declaration order.
-            let publishers: Vec<&str> = members
-                .iter()
-                .filter(|(parts, _)| parts.publishes)
-                .map(|(parts, _)| parts.context.as_str())
-                .collect();
-            if !publishers.is_empty() {
-                compiled.push(StagedFile {
-                    output_path: layout.worker_file(first, "events_fanout.ts"),
-                    document: Document::Ts(emitter::emit_group_events_fanout_do(
-                        &layout.dir(first),
-                        &publishers,
-                        &self.compose_plan.events,
-                    )),
-                    source_map: None,
-                    debug_metadata: None,
-                });
-            }
             if let Some(text) = group_inspect_manifest(members) {
                 compiled.push(StagedFile {
                     output_path: layout.worker_file(first, crate::INSPECT_MEMBERS_FILE),
@@ -513,13 +477,136 @@ impl WorkersEmit<'_> {
                     debug_metadata: None,
                 });
             }
-            let entry = self.group_entry(first, members, bindings);
+            let entry = self.group_entry(first, members, bindings, &[]);
             compiled.push(StagedFile {
                 output_path: layout.worker_file(first, "index.ts"),
                 document: Document::Ts(entry),
                 source_map: None,
                 debug_metadata: None,
             });
+        }
+    }
+
+    /// A Worker's `wrangler.toml`, from its members' parts (their bindings, crons, queues and
+    /// addresses merged, an identical capability one binding), with the Worker's Workers Logs,
+    /// tuning and extras. #3565: the crons, queues, addresses and class tombstones of the
+    /// members in `without` are left out, as an agent move's receive phase leaves them on the
+    /// source.
+    fn worker_config(
+        &self,
+        members: &[(&MemberParts, &UnitTable)],
+        without: &[&str],
+        staged_assets: &mut BTreeMap<PathBuf, Vec<u8>>,
+    ) -> crate::emitter::toml_doc::TomlDocument {
+        let WorkersEmit {
+            compatibility_flags,
+            d1_migrations,
+            layout,
+            workers,
+            ..
+        } = *self;
+        let first = members[0].0.context.as_str();
+        let bindings = self.bindings.of_worker(&layout.dir(first));
+        let kept = || {
+            members
+                .iter()
+                .filter(|(p, _)| !without.contains(&p.context.as_str()))
+        };
+        let union = |of: fn(&MemberParts) -> &Vec<String>| -> Vec<String> {
+            let mut all: Vec<String> = kept().flat_map(|(p, _)| of(p).clone()).collect();
+            all.sort();
+            all.dedup();
+            all
+        };
+        // #3565: an incoming context's `replaces` and `removed agent` tombstones describe
+        // namespaces still on the source, so the receive phase leaves them out too.
+        let mut tombstones = emitter::ClassTombstones::default();
+        for (_, table) in kept() {
+            let one = emitter::ClassTombstones::of(table);
+            tombstones.renamed.extend(one.renamed);
+            tombstones.deleted.extend(one.deleted);
+        }
+        tombstones.renamed.sort();
+        tombstones.deleted.sort();
+        tombstones.deleted.dedup();
+        let mut wrangler_doc = emitter::emit_wrangler_toml(
+            first,
+            layout,
+            bindings,
+            &union(|p| &p.crons),
+            &union(|p| &p.queues),
+            &kept()
+                .flat_map(|(p, _)| p.queue_deliveries.iter().cloned())
+                .collect::<Vec<_>>(),
+            &union(|p| &p.addresses),
+            compatibility_flags,
+            workers.workers_dev,
+            &tombstones,
+            d1_migrations,
+        );
+        let tables: Vec<(&str, &UnitTable)> = members
+            .iter()
+            .map(|(parts, table)| (parts.context.as_str(), *table))
+            .collect();
+        // #4127: Workers Logs, with this Worker's group override laid over the project's.
+        wrangler_doc.push_block(emitter::observability_block(
+            layout.observability(first, workers.observability),
+        ));
+        // #4128: the CPU limit and placement, the same way.
+        for block in emitter::tuning_blocks(layout.tuning(first, workers.tuning)) {
+            wrangler_doc.push_block(block);
+        }
+        self.stage_worker_extras(&tables, &mut wrangler_doc, staged_assets);
+        wrangler_doc
+    }
+
+    /// #3565: the phase variants of an agent move this Worker takes part in
+    /// (`workers_moves`): the receive config and entry of a receiver, the commit config of a
+    /// source. Nothing for a Worker no move names.
+    fn stage_move_variants(
+        &self,
+        members: &[(&MemberParts, &UnitTable)],
+        compiled: &mut Vec<StagedFile>,
+        staged_assets: &mut BTreeMap<PathBuf, Vec<u8>>,
+        own: &crate::emitter::toml_doc::TomlDocument,
+    ) {
+        let layout = self.layout;
+        let first = members[0].0.context.as_str();
+        let dir = layout.dir(first);
+        let staged = |path: &str, document: Document| StagedFile {
+            output_path: layout.worker_file(first, path),
+            document,
+            source_map: None,
+            debug_metadata: None,
+        };
+        if let Some(incoming) = layout.moves().receive.get(&dir) {
+            let without: Vec<&str> = incoming.iter().map(|i| i.context.as_str()).collect();
+            let mut config = self.worker_config(members, &without, staged_assets);
+            let mut cancel = config.clone();
+            workers_moves::receive_config(&mut config, incoming);
+            compiled.push(staged(
+                workers_moves::RECEIVE_CONFIG,
+                Document::Toml(config),
+            ));
+            workers_moves::cancel_config(&mut cancel, incoming);
+            compiled.push(staged(workers_moves::CANCEL_CONFIG, Document::Toml(cancel)));
+            let entry = if layout.is_member(first) {
+                let bindings = self.bindings.of_worker(&dir);
+                self.group_entry(first, members, bindings, incoming)
+            } else {
+                // A Worker of its own receives only its own context.
+                debug_assert!(
+                    incoming.len() == 1 && incoming[0].context == first,
+                    "a standalone receiver takes only its own context: {incoming:?}"
+                );
+                workers_moves::standalone_receive_entry(&incoming[0])
+            };
+            compiled.push(staged(workers_moves::RECEIVE_ENTRY, Document::Ts(entry)));
+        }
+        if let Some(outgoing) = layout.moves().commit.get(&dir) {
+            let mut config = own.clone();
+            workers_moves::commit_config(&mut config, outgoing);
+            compiled.push(staged(workers_moves::COMMIT_CONFIG, Document::Toml(config)));
         }
     }
 
@@ -559,10 +646,23 @@ impl WorkersEmit<'_> {
         first: &str,
         members: &[(&MemberParts, &UnitTable)],
         bindings: &[emitter::bindings::WorkerBinding],
+        // #3565: the members an agent move's receive phase forwards to their old script.
+        forwarded: &[workers_moves::Incoming],
     ) -> bynk_ts::TsProgram {
         let layout = self.layout;
+        let is_forwarded = |context: &str| forwarded.iter().any(|i| i.context == context);
+        let forwards: Vec<emitter::GroupForward> = forwarded
+            .iter()
+            .map(|i| emitter::GroupForward {
+                context: i.context.clone(),
+                specifier: layout.own_module_specifier(&i.context, "index.ts"),
+                classes: i.classes.clone(),
+                binding: workers_moves::forward_binding(&i.context),
+            })
+            .collect();
         let facts: Vec<emitter::GroupMember> = members
             .iter()
+            .filter(|(parts, _)| !is_forwarded(&parts.context))
             .map(|(parts, _)| emitter::GroupMember {
                 context: parts.context.clone(),
                 specifier: layout.own_module_specifier(&parts.context, "index.ts"),
@@ -575,8 +675,8 @@ impl WorkersEmit<'_> {
         emitter::emit_group_entry(&emitter::GroupEntry {
             key: &layout.dir(first),
             members: &facts,
+            forwards: &forwards,
             container_classes: &emitter::container_class_names(bindings),
-            has_fanout: members.iter().any(|(parts, _)| parts.publishes),
             has_events: members.iter().any(|(parts, _)| parts.has_events),
             has_migrate: members.iter().any(|(parts, _)| parts.has_migrate),
             has_inspect: members.iter().any(|(parts, _)| parts.has_inspect),
@@ -819,9 +919,6 @@ pub(crate) struct MemberParts {
     /// in a group (#3562).
     contracts: emitter::contracts::ContractParts,
     secrets: emitter::secrets::SecretsParts,
-    /// Whether a group member publishes, so the group's one fan-out routes its
-    /// events (#3562).
-    publishes: bool,
 }
 
 /// #3562 (G6): which member owns which agent class in a `bynk dev` group, for
@@ -863,32 +960,60 @@ fn render_inspect_members(members: &[(&str, &[String])]) -> String {
 /// another script must not be redeployed over empty state unannounced. Only a group has one
 /// (a Worker that is one context owns its own classes). `None` when no member hosts an agent.
 ///
+/// #3565: `tombstones` names, for each hosting context that carries any, the old classes of its
+/// `replaces` and `removed agent` tombstones (a supported move of such a context is refused in
+/// v1). Left out when no context carries one, so a manifest without is as before.
+///
 /// Written as `serde_json::to_string_pretty` would (sorted keys, two-space indent).
 fn agents_manifest(members: &[(&MemberParts, &UnitTable)]) -> Option<String> {
-    let agents: BTreeMap<&str, Vec<String>> = members
-        .iter()
-        .filter_map(|(parts, table)| {
-            let mut classes: Vec<String> = table.agents.keys().cloned().collect();
-            classes.sort();
-            (!classes.is_empty()).then_some((parts.context.as_str(), classes))
-        })
-        .collect();
-    (!agents.is_empty()).then(|| render_agents(&agents))
+    let mut agents: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut tombstones: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (parts, table) in members {
+        let mut classes: Vec<String> = table.agents.keys().cloned().collect();
+        classes.sort();
+        if classes.is_empty() {
+            continue;
+        }
+        agents.insert(parts.context.as_str(), classes);
+        let carried = emitter::ClassTombstones::of(table);
+        let mut old: Vec<String> = carried.renamed.into_iter().map(|(o, _)| o).collect();
+        old.extend(carried.deleted);
+        old.sort();
+        old.dedup();
+        if !old.is_empty() {
+            tombstones.insert(parts.context.as_str(), old);
+        }
+    }
+    (!agents.is_empty()).then(|| render_agents(&agents, &tombstones))
 }
 
-/// The manifest of [`agents_manifest`], from each hosting context's classes.
-fn render_agents(agents: &BTreeMap<&str, Vec<String>>) -> String {
-    let entries: Vec<String> = agents
+/// The manifest of [`agents_manifest`]: each hosting context's classes, and the old classes of
+/// the tombstones any of them carries.
+fn render_agents(
+    agents: &BTreeMap<&str, Vec<String>>,
+    tombstones: &BTreeMap<&str, Vec<String>>,
+) -> String {
+    let section = |map: &BTreeMap<&str, Vec<String>>| -> String {
+        map.iter()
+            .map(|(context, classes)| {
+                format!(
+                    "    {}: {}",
+                    bynk_project::json_string(context),
+                    json_string_array(classes, 4)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",\n")
+    };
+    let mut keys = vec![("agents", section(agents))];
+    if !tombstones.is_empty() {
+        keys.push(("tombstones", section(tombstones)));
+    }
+    let body: Vec<String> = keys
         .iter()
-        .map(|(context, classes)| {
-            format!(
-                "    {}: {}",
-                bynk_project::json_string(context),
-                json_string_array(classes, 4)
-            )
-        })
+        .map(|(key, entries)| ["  \"", key, "\": {\n", entries, "\n  }"].concat())
         .collect();
-    format!("{{\n  \"agents\": {{\n{}\n  }}\n}}\n", entries.join(",\n"))
+    ["{\n", &body.join(",\n"), "\n}\n"].concat()
 }
 
 /// A JSON array of strings, one item per line at `indent` + 2 spaces, as
@@ -1082,6 +1207,14 @@ mod tests {
         } }))
         .unwrap()
             + "\n";
-        assert_eq!(render_agents(&agents), theirs);
+        assert_eq!(render_agents(&agents, &BTreeMap::new()), theirs);
+        let tombstones = BTreeMap::from([("shop.pay", classes(&["Old"]))]);
+        let theirs = serde_json::to_string_pretty(&json!({
+            "agents": { "shop.pay": ["Counter", "Ledger"], odd_context.as_str(): AWKWARD, "\u{e9}clair": ["A"] },
+            "tombstones": { "shop.pay": ["Old"] },
+        }))
+        .unwrap()
+            + "\n";
+        assert_eq!(render_agents(&agents, &tombstones), theirs);
     }
 }

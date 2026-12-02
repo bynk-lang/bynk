@@ -242,8 +242,12 @@ mod tests {
         let project = BTreeMap::new();
         let site = Site {
             tools: Tools {
-                api: &Wrangler::new(&provenance, Path::new("/nonexistent")),
+                api: &crate::cloudflare::Account::new(Wrangler::new(
+                    &provenance,
+                    Path::new("/nonexistent"),
+                )),
                 project_root: Path::new("/nonexistent"),
+                visibility: crate::deploy::visible::VISIBILITY_PACING,
             },
             environment,
             worker: "shop-render",

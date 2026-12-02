@@ -1,0 +1,10 @@
+context api
+
+// #4719 (b): `self` outside a method. A service handler gives the same diagnostic as a `fn`
+// (it used to be `bynk.resolve.unknown_name`).
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by v: Visitor {
+    let s = self
+    Ok("hi")
+  }
+}

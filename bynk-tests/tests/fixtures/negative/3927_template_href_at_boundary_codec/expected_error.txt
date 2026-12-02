@@ -1,0 +1,2 @@
+bynk.html.at_boundary `Box` is or holds `Html` or `Href`, which no codec encodes or decodes
+# exact

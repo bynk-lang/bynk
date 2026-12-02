@@ -1,0 +1,4 @@
+commons other
+
+--- #4670: a type named like the `cookies` record that isn't one, in a unit that sorts first.
+type Prefs = enum { Plain, Fancy }

@@ -1,0 +1,16 @@
+// #4659: a `system` suite consumes, aliased, a `bynk` type the context under test does not, and builds a
+// record of it with a static call (`Instant.fromEpochMillis`) among its fields, inline or bound.
+suite shop.ledger as system {
+  consumes bynk { EventEnvelope as Env }
+
+  case "an inline instant in the envelope literal" {
+    let env = Env { eventId: "e1", publisherId: "shop.order", emittedAt: Instant.fromEpochMillis(0), schemaVersion: 1 }
+    expect env.eventId == "e1"
+  }
+
+  case "a bound instant in the envelope literal" {
+    let at = Instant.fromEpochMillis(5)
+    let env = Env { eventId: "e2", publisherId: "shop.order", emittedAt: at, schemaVersion: 1 }
+    expect env.schemaVersion == 1
+  }
+}

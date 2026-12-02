@@ -10,11 +10,14 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type ReaderId = string & { readonly __brand: "qrepro.ReaderId" };
 
 export const ReaderId = {
-  of(value: string): Result<ReaderId, ValidationError> {
+  __bynkCheck(value: string): Result<ReaderId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "ReaderId", message: "must be non-empty", value });
+      return Err({ field: "ReaderId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as ReaderId);
+  },
+  of(value: string): Result<ReaderId, ValidationError> {
+    return ReaderId.__bynkCheck(value);
   },
 };
 
@@ -26,7 +29,7 @@ export const Window = {
 };
 
 export const api = {
-  async http_GET_report(query: Window, deps: { identity: ReaderId }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_report(query: Window, deps: { identity: ReaderId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(`${String(query.days)} days for ${String(deps.identity)}`);
   },
 };
@@ -46,7 +49,7 @@ export function __deserialise_Window(json: __JsonValue, path: string = "$"): Res
     return Err({ kind: "StructuralMismatch", path: `${path}.days`, expected: "number", actual: typeof obj["days"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["days"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.days`, expected: "safe integer", actual: String(obj["days"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.days`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["days"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __days = obj["days"];
   return Ok({ days: __days } as Window);

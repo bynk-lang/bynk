@@ -937,6 +937,7 @@ pub(crate) fn check_query_kernel_method(
     op: Option<QueryOp>,
     args: &[Expr],
     elem: TyId,
+    receiver: Option<&Expr>,
     span: Span,
     ctx: &mut Ctx,
 ) -> Option<TyId> {
@@ -1065,6 +1066,12 @@ pub(crate) fn check_query_kernel_method(
             }
             check_arg(&args[0], elem, "the `Query.firstOrElse` fallback", ctx);
             Some(eff(elem))
+        }
+        Some(o @ (QueryOp::FilterMap | QueryOp::TakeWhile | QueryOp::SkipWhile)) => {
+            super::query_more::check_query_more(method, o, args, elem, receiver, span, ctx)
+        }
+        Some(o @ QueryOp::Count) if !args.is_empty() => {
+            super::query_more::check_query_more(method, o, args, elem, receiver, span, ctx)
         }
         Some(QueryOp::Count) => {
             if !arity(0, ctx) {
@@ -1325,6 +1332,7 @@ pub(crate) fn check_stream_static(
     method: &Ident,
     args: &[Expr],
     span: Span,
+    expected: Option<TyId>,
     ctx: &mut Ctx,
 ) -> Option<TyId> {
     let tys = ctx.tys;
@@ -1346,7 +1354,18 @@ pub(crate) fn check_stream_static(
         }
         return None;
     }
-    let arg_ty = type_of(&args[0], None, ctx)?;
+    // #4637: an empty `[]` has no element type of its own, so the expected `Stream[T]` gives it
+    // one, as the expected `Set`/`Map` do for `Set.of`/`Map.of`. Only an empty literal takes it: a
+    // non-empty list keeps inferring from its elements, because `Streaming(Stream.of([...]))`
+    // is checked against `Stream[String]` and also admits `SseEvent` elements. An element still
+    // holding a type variable (a generic parameter) is no expectation yet.
+    let expected_list = matches!(&args[0].kind, ExprKind::ListLit(items, ..) if items.is_empty())
+        .then_some(expected)
+        .flatten()
+        .and_then(|t| super::peel_to_stream(t, tys))
+        .filter(|t| !super::contains_var(*t, tys))
+        .map(|t| tys.intern(Ty::List(t)));
+    let arg_ty = type_of(&args[0], expected_list, ctx)?;
     match &*tys.get(arg_ty) {
         Ty::List(elem) => Some(tys.intern(Ty::Stream(*elem))),
         _ => {
@@ -1398,18 +1417,7 @@ pub(crate) fn check_connection_method(
             Some(tys.intern(eff_unit()))
         }
         Some(ConnectionOp::Close) => {
-            if !args.is_empty() {
-                ctx.errors.push(CompileError::new(
-                    "bynk.types.method_arity",
-                    span,
-                    format!("`Connection.close` takes no arguments, got {}", args.len()),
-                ));
-                for a in args {
-                    let _ = type_of(a, None, ctx);
-                }
-                return None;
-            }
-            Some(tys.intern(eff_unit()))
+            check_close_arguments(args, span, ctx).then(|| tys.intern(eff_unit()))
         }
         None => {
             ctx.errors.push(CompileError::new(
@@ -1429,6 +1437,66 @@ pub(crate) fn check_connection_method(
     }
 }
 
+/// #3902: `connection.close(code?, reason?)`. An application may send `1000` or `3000`-`4999`
+/// (RFC 6455 reserves the rest, and `1004`, `1005`, `1006` and `1015` are never sent), and a reason
+/// is at most 123 bytes of UTF-8. A literal outside either is a compile error; a computed one is
+/// held to the same at run time (a code faults, a reason is cut on a character boundary).
+fn check_close_arguments(args: &[Expr], span: Span, ctx: &mut Ctx) -> bool {
+    let tys = ctx.tys;
+    if args.len() > 2 {
+        ctx.errors.push(CompileError::new(
+            "bynk.types.method_arity",
+            span,
+            format!(
+                "`Connection.close` takes at most 2 arguments (`close(code?, reason?)`), got {}",
+                args.len()
+            ),
+        ));
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return false;
+    }
+    if let Some(code) = args.first() {
+        let int = tys.intern(Ty::Base(BaseType::Int));
+        check_arg(code, int, "the `Connection.close` code", ctx);
+        if let ExprKind::IntLit { value, .. } = &code.kind
+            && !(*value == 1000 || (3000..=4999).contains(value))
+        {
+            ctx.errors.push(
+                CompileError::new(
+                    "bynk.ws.bad_close_code",
+                    code.span,
+                    format!("`{value}` is not a close code an application may send"),
+                )
+                .with_note(
+                    "close with `1000` (normal) or a code from `3000` to `4999` for the application's own reasons; `1001` to `2999` are the protocol's, and `1004`, `1005`, `1006` and `1015` are never sent",
+                ),
+            );
+        }
+    }
+    if let Some(reason) = args.get(1) {
+        let string = tys.intern(Ty::Base(BaseType::String));
+        check_arg(reason, string, "the `Connection.close` reason", ctx);
+        if let ExprKind::StrLit(text) = &reason.kind
+            && text.len() > 123
+        {
+            ctx.errors.push(
+                CompileError::new(
+                    "bynk.ws.bad_close_reason",
+                    reason.span,
+                    format!(
+                        "the close reason is {} bytes of UTF-8, but the protocol allows at most 123",
+                        text.len()
+                    ),
+                )
+                .with_note("shorten the reason; a computed reason is cut to 123 bytes on a character boundary"),
+            );
+        }
+    }
+    true
+}
+
 /// #3051: the operations on a case's `TestConnection[F]`. `sent()` is the frames
 /// the server wrote, `closed()` whether the server closed it, `connection()` the
 /// owned `Connection[F]` an agent receives (once per handle).
@@ -1444,6 +1512,20 @@ pub(crate) fn check_test_connection_method(
     let ret = match op {
         Some(TestConnectionOp::Sent) => Some(tys.intern(Ty::List(frame))),
         Some(TestConnectionOp::Closed) => Some(tys.intern(Ty::Base(BaseType::Bool))),
+        // #3902: the code and reason the server closed with, when it gave them.
+        Some(TestConnectionOp::CloseCode) => {
+            let int = tys.intern(Ty::Base(BaseType::Int));
+            Some(tys.intern(Ty::Option(int)))
+        }
+        Some(TestConnectionOp::CloseReason) => {
+            let string = tys.intern(Ty::Base(BaseType::String));
+            Some(tys.intern(Ty::Option(string)))
+        }
+        // #3901: the status a `system` case's upgrade was refused with (`401`, `403`, `400`), when it was.
+        Some(TestConnectionOp::RefusedWith) => {
+            let int = tys.intern(Ty::Base(BaseType::Int));
+            Some(tys.intern(Ty::Option(int)))
+        }
         Some(TestConnectionOp::Connection) => Some(tys.intern(Ty::Connection(frame))),
         None => None,
     };
@@ -1452,7 +1534,7 @@ pub(crate) fn check_test_connection_method(
             "bynk.types.method_not_found",
             method.span,
             format!(
-                "`TestConnection[{}]` has no method `{}` — it has `sent()`, `closed()` and `connection()`",
+                "`TestConnection[{}]` has no method `{}` — it has `sent()`, `closed()`, `closeCode()`, `closeReason()`, `refusedWith()` and `connection()`",
                 frame.display(tys),
                 method.name
             ),
@@ -1626,7 +1708,9 @@ pub(crate) fn check_duration_kernel_method(
             | DurationOp::ToHours
             | DurationOp::ToDays,
         ) => Some((vec![], Ty::Base(BaseType::Int))),
-        Some(DurationOp::ToString) => Some((vec![], Ty::Base(BaseType::String))),
+        Some(DurationOp::ToString | DurationOp::ToIso) => {
+            Some((vec![], Ty::Base(BaseType::String)))
+        }
         None => None,
     };
     let Some((params, ret)) = sig else {
@@ -1634,7 +1718,7 @@ pub(crate) fn check_duration_kernel_method(
             "bynk.types.method_not_found",
             method.span,
             format!(
-                "the built-in `Duration` type has no method `{}` — the kernel is `toMillis`, `toSeconds`, `toMinutes`, `toHours`, `toDays`, `toString`",
+                "the built-in `Duration` type has no method `{}` — the kernel is `toMillis`, `toSeconds`, `toMinutes`, `toHours`, `toDays`, `toString`, `toIso`",
                 method.name
             ),
         ));
@@ -1900,11 +1984,24 @@ fn lint_cookie_literal(arg: &Expr, ctx: &mut Ctx) {
 /// embedded source. A system suite sees only the types of the context it
 /// tests, so this is how `HttpResult.cookies()` still names `Cookie` there.
 fn std_cookie_decl() -> Option<std::sync::Arc<bynk_syntax::ast::TypeDecl>> {
+    std_decl("Cookie")
+}
+
+/// A type of the `bynk` adapter by name, from its embedded source (parsed once).
+pub(crate) fn std_decl(name: &str) -> Option<std::sync::Arc<bynk_syntax::ast::TypeDecl>> {
+    std_type_decls()
+        .iter()
+        .find(|t| t.name.name == name)
+        .cloned()
+}
+
+/// Every type the `bynk` adapter declares, from its embedded source (parsed once).
+pub(crate) fn std_type_decls() -> &'static [std::sync::Arc<bynk_syntax::ast::TypeDecl>] {
     use bynk_syntax::ast::{CommonsItem, SourceUnit};
-    static COOKIE: std::sync::OnceLock<Option<std::sync::Arc<bynk_syntax::ast::TypeDecl>>> =
-        std::sync::OnceLock::new();
-    COOKIE
-        .get_or_init(|| {
+    type Decls = Vec<std::sync::Arc<bynk_syntax::ast::TypeDecl>>;
+    static TYPES: std::sync::OnceLock<Decls> = std::sync::OnceLock::new();
+    TYPES.get_or_init(|| {
+        let parsed_types = || -> Option<Decls> {
             let unit = crate::firstparty::unit(bynk_std::BYNK_UNIT)?;
             let file = crate::project_model::firstparty_file_id(unit);
             let tokens = bynk_syntax::lexer::tokenize_in(unit.source, file).ok()?;
@@ -1919,14 +2016,18 @@ fn std_cookie_decl() -> Option<std::sync::Arc<bynk_syntax::ast::TypeDecl>> {
             let SourceUnit::Adapter(a) = &parsed else {
                 return None;
             };
-            a.items.iter().find_map(|i| match i {
-                CommonsItem::Type(t) if t.name.name == "Cookie" => {
-                    Some(std::sync::Arc::new(t.clone()))
-                }
-                _ => None,
-            })
-        })
-        .clone()
+            Some(
+                a.items
+                    .iter()
+                    .filter_map(|i| match i {
+                        CommonsItem::Type(t) => Some(std::sync::Arc::new(t.clone())),
+                        _ => None,
+                    })
+                    .collect(),
+            )
+        };
+        parsed_types().unwrap_or_default()
+    })
 }
 
 /// #3386: the `SignedCookie` actor `name` declared in this context, if it is one.
@@ -1981,13 +2082,16 @@ pub(crate) fn check_signed_cookie_call(
     let decl = signed_cookie_actor(&actor.name, ctx)?;
     let tys = ctx.tys;
     ctx.refs.record(actor.span, SymbolKind::Actor, &actor.name);
+    if method.name == "revokeAll" {
+        return super::session_calls::check_revoke_all(decl, actor, args, span, expr_id, ctx);
+    }
     let issue = method.name == "issue";
     if !issue && method.name != "expire" {
         ctx.errors.push(CompileError::new(
             "bynk.types.method_not_found",
             method.span,
             format!(
-                "a `SignedCookie` actor has no member `{}`: it has `issue(identity)` and `expire()`",
+                "a `SignedCookie` actor has no member `{}`: it has `issue(identity)`, `expire()` and, with `sessions = true`, `revokeAll(identity)`",
                 method.name
             ),
         ));
@@ -2023,7 +2127,33 @@ pub(crate) fn check_signed_cookie_call(
         },
     );
     if !issue {
-        return Some(Some(cookie));
+        // #3938: with `sessions = true`, `expire()` also ends the current session server-side, so
+        // it is an effect that runs in a handler (the session agent is reached from there).
+        let sessions = crate::actors::signed_cookie_seam_of(decl, None).is_some_and(|s| s.sessions);
+        if !sessions {
+            return Some(Some(cookie));
+        }
+        if !ctx.effectful {
+            ctx.errors.push(CompileError::new(
+                "bynk.effect.capability_in_pure_context",
+                span,
+                format!(
+                    "`{}.expire` ends the session in its session agent, so it can only be called inside an effectful body (one returning `Effect[T]`)",
+                    actor.name
+                ),
+            ));
+        }
+        if !ctx.in_service_handler && !ctx.in_test_body {
+            ctx.errors.push(CompileError::new(
+                "bynk.actor.signed_cookie_issue_outside_handler",
+                span,
+                format!(
+                    "`{}.expire` can only be called in a service handler",
+                    actor.name
+                ),
+            ));
+        }
+        return Some(Some(tys.intern(Ty::Effect(cookie))));
     }
     // The identity the cookie will carry is the actor's own type, so a handler can only issue a
     // session for a value that is already a valid, sealed identity.
@@ -2092,6 +2222,9 @@ pub(crate) fn check_cookie_call(
     ctx: &mut Ctx,
 ) -> Option<Option<TyId>> {
     check_signed_cookie_call(receiver, method, args, span, expr_id, ctx)
+        .or_else(|| {
+            super::api_key_calls::check_api_key_call(receiver, method, args, span, expr_id, ctx)
+        })
         .or_else(|| check_cookie_field_call(receiver, method, args, span, expr_id, ctx))
 }
 
@@ -2256,18 +2389,25 @@ pub(crate) fn check_cookie_field_call(
 pub(crate) fn check_http_result_method(
     method: &Ident,
     op: Option<HttpResultOp>,
+    receiver: &Expr,
     recv_ty: TyId,
     args: &[Expr],
     span: Span,
     ctx: &mut Ctx,
 ) -> Option<TyId> {
     let tys = ctx.tys;
+    // #3915: the response-header methods have their own rules.
+    if let Some(op) = op.filter(|op| super::response_headers::is_response_header_op(*op)) {
+        return super::response_headers::check_response_header_method(
+            op, method, receiver, recv_ty, args, span, ctx,
+        );
+    }
     let Some(op) = op else {
         ctx.errors.push(CompileError::new(
             "bynk.types.method_not_found",
             method.span,
             format!(
-                "`HttpResult` has no method `{}` — it has `withCookie(c)`, `clearCookie(c)` and `cookies()`",
+                "`HttpResult` has no method `{}` — it has `withCookie(c)`, `clearCookie(c)`, `cookies()`, `withHeader(name, value)`, `retryAfter(d)`, `at(url)`, `download(filename)` and `headers()`",
                 method.name
             ),
         ));
@@ -2323,8 +2463,9 @@ pub(crate) fn check_http_result_method(
         lint_cookie_literal(a, ctx);
     }
     Some(match op {
-        HttpResultOp::WithCookie | HttpResultOp::ClearCookie => recv_ty,
         HttpResultOp::Cookies => tys.intern(Ty::List(cookie)),
+        // The response-header methods returned above.
+        _ => recv_ty,
     })
 }
 
@@ -2332,7 +2473,8 @@ pub(crate) fn check_http_result_method(
 /// (`RequestHeaders`). `get(name)` reads a header case-insensitively, joining
 /// repeated ones with `", "`; `bearer()` is the token of an
 /// `Authorization: Bearer …` header; `clientIp()` is the client's address. Each
-/// is `Option[String]`.
+/// is `Option[String]`. `entries()` (#3752, experimental) is every header, as a
+/// `Map[String, String]` of lower-case names.
 pub(crate) fn check_request_headers_method(
     method: &Ident,
     op: Option<RequestHeadersOp>,
@@ -2344,13 +2486,15 @@ pub(crate) fn check_request_headers_method(
     let string = tys.intern(Ty::Base(BaseType::String));
     let params: Vec<TyId> = match op {
         Some(RequestHeadersOp::Get) => vec![string],
-        Some(RequestHeadersOp::Bearer | RequestHeadersOp::ClientIp) => vec![],
+        Some(RequestHeadersOp::Bearer | RequestHeadersOp::ClientIp | RequestHeadersOp::Entries) => {
+            vec![]
+        }
         None => {
             ctx.errors.push(CompileError::new(
                 "bynk.types.method_not_found",
                 method.span,
                 format!(
-                    "`RequestHeaders` has no method `{}` — it has `get(name)`, `bearer()` and `clientIp()`",
+                    "`RequestHeaders` has no method `{}` — it has `get(name)`, `bearer()`, `clientIp()` and `entries()`",
                     method.name
                 ),
             ));
@@ -2384,6 +2528,10 @@ pub(crate) fn check_request_headers_method(
             &format!("the `RequestHeaders.{}` argument", method.name),
             ctx,
         );
+    }
+    if op == Some(RequestHeadersOp::Entries) {
+        super::calls::refuse_experimental("bynk.RequestHeaders.entries", method.span, ctx);
+        return Some(tys.intern(Ty::Map(string, string)));
     }
     Some(tys.intern(Ty::Option(string)))
 }
@@ -2560,6 +2708,91 @@ pub(crate) fn check_token_claims_method(
         ctx,
     );
     Some(tys.intern(ret))
+}
+
+/// #4111: type a method on a `Secret`. `reveal()` hands the text back as a `String`, the one
+/// deliberate exit; `matches(candidate)` compares in constant time and answers a `Bool`;
+/// `bearer()` and `basic(user)` make the `Authorization` a request carries. An `Authorization`
+/// has no methods of its own: `Fetch` is where it is revealed.
+pub(crate) fn check_secret_method(
+    kind: crate::context_checks::SecretKind,
+    method: &Ident,
+    op: Option<SecretOp>,
+    args: &[Expr],
+    span: Span,
+    ctx: &mut Ctx,
+) -> Option<TyId> {
+    use crate::context_checks::SecretKind;
+    let tys = ctx.tys;
+    let string = tys.intern(Ty::Base(BaseType::String));
+    let Some(op) = op.filter(|_| kind == SecretKind::Secret) else {
+        let (name, has) = match kind {
+            SecretKind::Secret => (
+                "Secret",
+                " — it has `reveal()`, `matches(candidate)`, `bearer()` and `basic(user)`",
+            ),
+            SecretKind::Authorization => (
+                "Authorization",
+                " — it has none: it is set as a request's `authorization` and revealed only by `Fetch`",
+            ),
+            SecretKind::ApiKeyValue => (
+                "ApiKeyValue",
+                " — it has none: a handler returns the `ApiKeySecret` that `mint` answered, which shows the key once",
+            ),
+        };
+        ctx.errors.push(CompileError::new(
+            "bynk.types.method_not_found",
+            method.span,
+            format!("`{name}` has no method `{}`{has}", method.name),
+        ));
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return None;
+    };
+    let expected_args = match op {
+        SecretOp::Reveal | SecretOp::Bearer => 0,
+        SecretOp::Matches | SecretOp::Basic => 1,
+    };
+    if args.len() != expected_args {
+        ctx.errors.push(CompileError::new(
+            "bynk.types.method_arity",
+            span,
+            format!(
+                "`Secret.{}` takes {expected_args} argument{}, got {}",
+                method.name,
+                if expected_args == 1 { "" } else { "s" },
+                args.len()
+            ),
+        ));
+        for a in args {
+            let _ = type_of(a, None, ctx);
+        }
+        return None;
+    }
+    if let Some(a) = args.first() {
+        let what = match op {
+            SecretOp::Matches => "the `Secret.matches` candidate",
+            _ => "the `Secret.basic` user",
+        };
+        check_arg(a, string, what, ctx);
+    }
+    Some(match op {
+        SecretOp::Reveal => string,
+        SecretOp::Matches => tys.intern(Ty::Base(BaseType::Bool)),
+        SecretOp::Bearer | SecretOp::Basic => {
+            // The `Authorization` the `bynk` adapter exports: the caller's own entry for it, or its
+            // embedded declaration when the caller consumes no `Authorization` by name.
+            let decl = ctx
+                .input
+                .types
+                .values()
+                .find(|d| crate::context_checks::secret_kind(d) == Some(SecretKind::Authorization))
+                .cloned()
+                .or_else(|| std_decl("Authorization"))?;
+            crate::checker::named_ty(&decl, tys)
+        }
+    })
 }
 
 /// v0.22a: type a built-in `String` kernel method (ADR 0046). `String` is
@@ -3648,7 +3881,7 @@ pub(crate) fn first_recursive_generic(
         | Ty::List(a)
         | Ty::Set(a)
         | Ty::Effect(a)
-        | Ty::HttpResult(a)
+        | Ty::HttpResult(a, _)
         | Ty::HttpOutcome(a)
         | Ty::Query(a)
         | Ty::Stream(a)
@@ -3787,6 +4020,12 @@ pub(crate) fn check_json_static(
                     "a `Json` codec target",
                     &statement,
                 ));
+                return None;
+            }
+            if let Some(err) =
+                crate::templates::html_codec_error(t, &ctx.input.types, tys, args[0].span)
+            {
+                ctx.errors.push(err);
                 return None;
             }
             if !super::codable::json_codable(t, &ctx.input.types, tys, &ctx.type_vars) {
@@ -3932,6 +4171,10 @@ pub(crate) fn check_json_static(
             }
             if op == "decodeSql" {
                 super::d1::record_decode(&args[0], span, t, ctx);
+            }
+            if let Some(err) = crate::templates::html_codec_error(t, &ctx.input.types, tys, span) {
+                ctx.errors.push(err);
+                return None;
             }
             if !super::codable::json_codable(t, &ctx.input.types, tys, &ctx.type_vars)
                 || t == tys.intern(Ty::Unit)
@@ -4636,7 +4879,7 @@ fn check_sort_with(args: &[Expr], elem: TyId, span: Span, ctx: &mut Ctx) -> Opti
                 "`List.sortWith` needs the `Ordering` of `bynk.ordering`, which is not in scope here",
             )
             .with_note(
-                "a single-file program cannot reach `bynk.ordering`; put the code in a project. A type of your own named `Ordering` also hides it",
+                "a type of your own named `Ordering` hides it; rename yours to use the `Ordering` of `bynk.ordering`",
             ),
         );
         let _ = type_of(&args[0], None, ctx);

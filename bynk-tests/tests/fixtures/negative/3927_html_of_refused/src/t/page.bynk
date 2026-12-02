@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 3): `Html.of` is not a constructor of markup
+commons t.page
+
+uses bynk.html
+
+fn show(s: String) -> Html {
+	Html.of(s)
+}

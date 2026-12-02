@@ -34,6 +34,8 @@ pub(super) enum TestRuntimeModule {
     CaseTiming,
     /// #2137: the harness clock (`__bynkClockNow`, `__bynkAdvanceClock`) and the `Clock` that reads it.
     Clock,
+    /// #3700: `__bynkEvalResult`, how `bynk eval` reports a handler's `HttpResult` or `QueueResult`.
+    EvalValue,
     /// `ExpectationError` and the `expect` helpers every test module carries.
     Expectation,
     /// v0.119: the history-property runtime (`for all run: History[Agent]`).
@@ -52,6 +54,8 @@ pub(super) enum TestRuntimeModule {
     OidcIssuer,
     /// The value-property runtime (seeded generation and shrinking).
     Property,
+    /// #3899: the test-only producer of a signed queue message (`__bynkSysQueueBody`).
+    QueueSigner,
     /// A remote build's Service Bindings (`--against`).
     Remote,
     /// #2138: `__bynkRunId`, the value `run.id` reads in a remote build.
@@ -70,14 +74,17 @@ pub(super) enum TestRuntimeModule {
     TestFilter,
     /// #2683: the harness clock on virtual time.
     VirtualTime,
+    /// #3901: the client side of a `system` case's WebSocket address (`__bynkWsOpen`).
+    WsClient,
 }
 
 impl TestRuntimeModule {
     /// Every module, in the table's order.
-    pub(super) const ALL: [TestRuntimeModule; 21] = [
+    pub(super) const ALL: [TestRuntimeModule; 24] = [
         TestRuntimeModule::AssetGet,
         TestRuntimeModule::CaseTiming,
         TestRuntimeModule::Clock,
+        TestRuntimeModule::EvalValue,
         TestRuntimeModule::Expectation,
         TestRuntimeModule::History,
         TestRuntimeModule::HmacSigner,
@@ -87,6 +94,7 @@ impl TestRuntimeModule {
         TestRuntimeModule::Observation,
         TestRuntimeModule::OidcIssuer,
         TestRuntimeModule::Property,
+        TestRuntimeModule::QueueSigner,
         TestRuntimeModule::Remote,
         TestRuntimeModule::RunId,
         TestRuntimeModule::Send,
@@ -96,6 +104,7 @@ impl TestRuntimeModule {
         TestRuntimeModule::StubWire,
         TestRuntimeModule::TestFilter,
         TestRuntimeModule::VirtualTime,
+        TestRuntimeModule::WsClient,
     ];
 
     /// The module's name: its file under `runtime/src/testing/`, without the extension.
@@ -104,6 +113,7 @@ impl TestRuntimeModule {
             TestRuntimeModule::AssetGet => "asset_get",
             TestRuntimeModule::CaseTiming => "case_timing",
             TestRuntimeModule::Clock => "clock",
+            TestRuntimeModule::EvalValue => "eval_value",
             TestRuntimeModule::Expectation => "expectation",
             TestRuntimeModule::History => "history",
             TestRuntimeModule::HmacSigner => "hmac_signer",
@@ -113,6 +123,7 @@ impl TestRuntimeModule {
             TestRuntimeModule::Observation => "observation",
             TestRuntimeModule::OidcIssuer => "oidc_issuer",
             TestRuntimeModule::Property => "property",
+            TestRuntimeModule::QueueSigner => "queue_signer",
             TestRuntimeModule::Remote => "remote",
             TestRuntimeModule::RunId => "run_id",
             TestRuntimeModule::Send => "send",
@@ -122,6 +133,7 @@ impl TestRuntimeModule {
             TestRuntimeModule::StubWire => "stub_wire",
             TestRuntimeModule::TestFilter => "test_filter",
             TestRuntimeModule::VirtualTime => "virtual_time",
+            TestRuntimeModule::WsClient => "ws_client",
         }
     }
 
@@ -160,6 +172,16 @@ impl TestRuntimeModule {
             })
             .collect()
     }
+}
+
+/// The expectation helpers every test module carries, and (#3700) beside them the one a `bynk eval`
+/// snippet's case reports a handler's answer with.
+pub(super) fn expectation_runtime(has_eval_case: bool) -> Vec<TsStmt> {
+    let mut stmts = vec![TestRuntimeModule::Expectation.splice()];
+    if has_eval_case {
+        stmts.push(TestRuntimeModule::EvalValue.splice());
+    }
+    stmts
 }
 
 /// Debug check (Decision C): every fragment spliced into `stmts` comes after each fragment it

@@ -4,7 +4,7 @@
 # Installs `bynk` and `bynk-lsp` from ONE GitHub Release of
 # bynk-lang/bynk, so the compiler and language server never skew,
 # verifying the archive against that release's SHA256SUMS before anything is
-# unpacked. Then, optionally, `wrangler@4` and `typescript@7` with npm.
+# unpacked. Then, optionally, `wrangler@4.169.1` and `typescript@7` with npm.
 #
 # Node is not installed here: the feature declares `installsAfter` the official
 # Node feature (DECISION B), and `bynk doctor` is what checks the result.
@@ -19,10 +19,12 @@ WRANGLER="${WRANGLER:-true}"
 TYPESCRIPT="${TYPESCRIPT:-true}"
 BIN_DIR="/usr/local/bin"
 
-# The npm versions bynk is verified against, pinned exactly (bump deliberately):
-# wrangler 4 (bynk_emit::WRANGLER_MIN) and TypeScript 7
-# (bynk_emit::TYPESCRIPT_MAJOR_TESTED).
-WRANGLER_SPEC="wrangler@4.162.0"
+# The npm versions bynk is verified against, pinned exactly. WRANGLER_SPEC is
+# the pin in bynk-tests/tests/wrangler/package.json, copied here by
+# `BYNK_BLESS=1 cargo test -p bynk-tests --test it the_wrangler_pin` (#4578),
+# which also bumps devcontainer-feature.json's version: don't edit it by hand.
+# TypeScript 7 is bynk_emit::TYPESCRIPT_MAJOR_TESTED, bumped deliberately.
+WRANGLER_SPEC="wrangler@4.169.1"
 TYPESCRIPT_SPEC="typescript@7.0.2"
 
 die() {

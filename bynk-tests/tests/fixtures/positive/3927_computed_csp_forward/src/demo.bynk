@@ -1,0 +1,27 @@
+context demo
+
+// #3927 (typed HTML, slice 8): a service with `csp: computed` that also proxies. The computed policy
+// lists the hashes of this service's own pages, so `Respond(Page(h))` gets it; a page the upstream
+// sends with no policy is given the framing policy alone, since the upstream's scripts are not in
+// the set and a policy that blocked them would break a site this service does not own.
+uses bynk.html
+
+consumes bynk { Upstream, InboundRequest, PassThrough, UpstreamError }
+
+capability Pages = Upstream @origin("https://upstream.example")
+
+service proxy from http {
+  security { csp: computed }
+
+  on ANY("/blog/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Pages {
+    let got <- Pages.forward(request, path)
+    match got {
+      Ok(response) => Forward(response)
+      Err(_) => Respond(PageError(BadGateway, html"<p>Unreachable.</p><script>down();</script>"))
+    }
+  }
+
+  on ANY("/closed/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor {
+    Respond(Page(html"<p>Closed for now.</p><script>closed();</script>"))
+  }
+}

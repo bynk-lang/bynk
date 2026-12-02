@@ -49,8 +49,10 @@ pub fn canonical_report(analysis: &ProjectAnalysis) -> String {
         sequence_info,
         architecture_facts,
         boundary_info,
+        analytics,
         doc_scope,
         contract_diff,
+        type_info: _,
     } = analysis;
     let ProjectIndex {
         symbols,
@@ -58,6 +60,8 @@ pub fn canonical_report(analysis: &ProjectAnalysis) -> String {
         calls,
         impls,
         refinements,
+        template_scopes: _,
+        hole_notes: _,
     } = index;
 
     section(&mut out, "snapshots", {
@@ -113,6 +117,11 @@ pub fn canonical_report(analysis: &ProjectAnalysis) -> String {
     section(&mut out, "doc_scope", sorted_map(doc_scope));
     section(
         &mut out,
+        "analytics",
+        analytics.iter().map(|e| format!("{e:?}")).collect(),
+    );
+    section(
+        &mut out,
         "contract_diff",
         vec![format!("{contract_diff:?}")],
     );
@@ -123,6 +132,7 @@ pub fn canonical_report(analysis: &ProjectAnalysis) -> String {
             let ContextSequenceInfo {
                 cross_context: cc,
                 agents,
+                ..
             } = info;
             format!(
                 "{name:?} => cross_context[{}] agents[{}]",

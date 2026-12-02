@@ -9,11 +9,14 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 export type Sku = string & { readonly __brand: "inventory.Sku" };
 
 export const Sku = {
-  of(value: string): Result<Sku, ValidationError> {
+  __bynkCheck(value: string): Result<Sku, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[A-Z]{3}-[0-9]{4}" + ")$", "u").test(value))) {
-      return Err({ field: "Sku", message: "must match /[A-Z]{3}-[0-9]{4}/", value });
+      return Err({ field: "Sku", message: "must match /[A-Z]{3}-[0-9]{4}/", rule: { tag: "Matches", pattern: "[A-Z]{3}-[0-9]{4}" }, value });
     }
     return Ok(value as Sku);
+  },
+  of(value: string): Result<Sku, ValidationError> {
+    return Sku.__bynkCheck(value);
   },
 };
 
@@ -48,9 +51,7 @@ export function __deserialise_Sku(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Sku as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Sku as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Sku) as Result<unknown, ValidationError>);
+  const validated = (Sku as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -67,6 +68,16 @@ export function __serialise_StockError(value: StockError): __JsonValue {
 }
 
 export function __deserialise_StockError(json: __JsonValue, path: string = "$"): Result<StockError, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "NotFound":
+        return Ok({ tag: "NotFound" } as StockError);
+      case "OutOfStock":
+        return Ok({ tag: "OutOfStock" } as StockError);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -78,7 +89,7 @@ export function __deserialise_StockError(json: __JsonValue, path: string = "$"):
     case "OutOfStock":
       return Ok({ tag: "OutOfStock" } as StockError);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -101,11 +112,11 @@ export function __deserialise_StockItem(json: __JsonValue, path: string = "$"): 
     return Err({ kind: "StructuralMismatch", path: `${path}.quantity`, expected: "number", actual: typeof obj["quantity"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["quantity"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.quantity`, expected: "safe integer", actual: String(obj["quantity"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.quantity`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["quantity"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __quantity = obj["quantity"];
   if (!(__quantity >= 0)) {
-    return Err({ kind: "RefinementViolation", path: `${path}.quantity`, violation: { field: "quantity", message: "must be non-negative", value: __quantity } });
+    return Err({ kind: "RefinementViolation", path: `${path}.quantity`, violation: { field: "quantity", message: "must be non-negative", rule: { tag: "NonNegative" }, value: __quantity } });
   }
   return Ok({ sku: __sku, quantity: __quantity } as StockItem);
 }
@@ -132,5 +143,5 @@ export function __deserialise_Result_StockItem_StockError(json: __JsonValue, pat
     const __e = __r_e.value;
     return Ok(Err(__e) as Result<StockItem, StockError>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }

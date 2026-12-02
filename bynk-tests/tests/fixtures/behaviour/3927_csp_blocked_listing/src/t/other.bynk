@@ -1,0 +1,8 @@
+// A commons no computed service uses: its `style` attribute is not listed.
+commons t.other
+
+uses bynk.html
+
+fn unused() -> Html {
+	html"<i style=\"x:y\">not listed</i>"
+}

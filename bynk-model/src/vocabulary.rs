@@ -227,10 +227,38 @@ pub enum SchemaVersionIr {
 /// re-walking this unit's raw `UnitTable`. Pure syntax, zero `TyId`
 /// dependency. Produced by `bynk_model::lower_event_subscriber_shapes_ir`, sized
 /// like #1187's own `unit_callees` (#1202) accumulator.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EventSubscriberShape {
     pub two_param_handler: bool,
     pub schema_dispatch: bool,
+    /// #3898 (D6, slice 6): the subscriber's pattern and `via schema` guard as data, for the
+    /// publisher to evaluate before it sends. `None` when the subscription filters nothing.
+    pub route_guard: Option<EventRouteGuard>,
+}
+
+/// One field test of an [`EventRouteGuard`]: the value the payload's field must equal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EventRouteGuardValue {
+    Int(i64),
+    Str(String),
+    Bool(bool),
+    /// A sum field's variant, in its wire form: the key the sum's discriminator travels under
+    /// (`kind`, or its `@discriminator`) and the value it takes (the variant's `@name`, or its
+    /// own name).
+    Tag {
+        discriminant: String,
+        variant: String,
+    },
+}
+
+/// #3898 (D6): what a publisher needs to decide whether a subscriber's handler would accept an
+/// event: the pattern's field tests, all of which must hold, and the `via schema` versions. It is
+/// the same predicate the subscriber's handler-side guard tests, which stays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventRouteGuard {
+    /// `(the field's wire key, its test)`: the publisher tests the serialised payload.
+    pub fields: Vec<(String, EventRouteGuardValue)>,
+    pub schema: Option<SchemaVersionIr>,
 }
 
 impl EventSubscriberShape {
@@ -258,6 +286,7 @@ mod event_subscriber_shape_tests {
         EventSubscriberShape {
             two_param_handler,
             schema_dispatch,
+            route_guard: None,
         }
     }
 
@@ -517,6 +546,9 @@ pub enum ActorSeamIr {
     /// #3386: a single `SignedCookie` actor: the session cookie is read, verified
     /// and its `sub` minted into the identity at the edge.
     SignedCookie(bynk_check::actors::SignedCookieSeam),
+    /// #3939: a single `ApiKey` actor: the key is read, parsed, digested under the pepper and
+    /// looked up in the generated key store at the edge, which answers the identity.
+    ApiKey(bynk_check::api_key::ApiKeySeam),
     /// A cross-context `on call … by c: Caller` handler's own binder name —
     /// `caller_binder_for`'s return type is already the bare `Option<String>`
     /// the other four resolvers reduce a whole struct down to one field for.
@@ -528,18 +560,33 @@ pub enum ActorSeamIr {
 }
 
 impl ActorSeamIr {
+    /// The binder a single-actor seam threads its identity into (`deps.identity`): the `by`
+    /// clause's binder, if any. A sum threads `deps.who` instead, so it has none here.
+    pub fn deps_identity_binder(&self) -> Option<String> {
+        match self {
+            ActorSeamIr::Caller(binder) | ActorSeamIr::Sender(binder) => Some(binder.clone()),
+            ActorSeamIr::Bearer(s) => s.binder.clone(),
+            ActorSeamIr::Oidc(s) => s.binder.clone(),
+            ActorSeamIr::SignedCookie(s) => s.binder.clone(),
+            ActorSeamIr::ApiKey(s) => s.binder.clone(),
+            ActorSeamIr::Sum(_) | ActorSeamIr::CallSum(_) | ActorSeamIr::None => None,
+        }
+    }
+
     /// The identity type a Bearer or `SignedCookie` seam mints from the verified `sub`
     /// and threads into `deps.identity`, when the handler's `by` clause binds it.
     pub fn captured_identity_type(&self) -> Option<&str> {
         match self {
             ActorSeamIr::Bearer(s) if s.binder.is_some() => Some(&s.identity_type),
             ActorSeamIr::SignedCookie(s) if s.binder.is_some() => Some(&s.identity_type),
+            ActorSeamIr::ApiKey(s) if s.binder.is_some() => Some(&s.identity_type),
             ActorSeamIr::None
             | ActorSeamIr::Sum(_)
             | ActorSeamIr::CallSum(_)
             | ActorSeamIr::Bearer(_)
             | ActorSeamIr::Oidc(_)
             | ActorSeamIr::SignedCookie(_)
+            | ActorSeamIr::ApiKey(_)
             | ActorSeamIr::Caller(_)
             | ActorSeamIr::Sender(_) => None,
         }
@@ -588,6 +635,8 @@ pub enum IrHttpMethod {
     Put,
     Patch,
     Delete,
+    /// #3752 (D7): a pass-through route's `ANY`.
+    Any,
 }
 
 impl IrHttpMethod {
@@ -600,6 +649,7 @@ impl IrHttpMethod {
             IrHttpMethod::Put => "PUT",
             IrHttpMethod::Patch => "PATCH",
             IrHttpMethod::Delete => "DELETE",
+            IrHttpMethod::Any => "ANY",
         }
     }
 
@@ -612,6 +662,7 @@ impl IrHttpMethod {
             "PUT" => Some(IrHttpMethod::Put),
             "PATCH" => Some(IrHttpMethod::Patch),
             "DELETE" => Some(IrHttpMethod::Delete),
+            "ANY" => Some(IrHttpMethod::Any),
             _ => None,
         }
     }
@@ -627,6 +678,7 @@ impl From<bynk_syntax::ast::HttpMethod> for IrHttpMethod {
             HttpMethod::Put => IrHttpMethod::Put,
             HttpMethod::Patch => IrHttpMethod::Patch,
             HttpMethod::Delete => IrHttpMethod::Delete,
+            HttpMethod::Any => IrHttpMethod::Any,
         }
     }
 }
@@ -680,9 +732,26 @@ pub fn block_uses_emit(b: &Block, callees: &HashMap<ExprId, bynk_check::checker:
     found
 }
 
+/// #3931: whether a handler body calls `self.erase()`, so its commit deletes the instance's stored
+/// state instead of writing.
+pub fn block_uses_erase(b: &Block, callees: &HashMap<ExprId, bynk_check::checker::Callee>) -> bool {
+    let mut found = false;
+    walk_block_exprs(b, &mut |e| {
+        if matches!(
+            callees.get(&e.id),
+            Some(bynk_check::checker::Callee::AgentErase)
+        ) {
+            found = true;
+        }
+    });
+    found
+}
+
 /// #1960: whether a body reaches the Worker `env` on the Workers target: it
 /// calls a consumed context's service (through its Service Binding) or
 /// constructs a local agent (through its Durable Object namespace).
+/// #3939: an `ApiKey` actor's `list`, `revoke` or `revokeAll` reaches its key
+/// store's agents, so it does too.
 pub fn block_reaches_worker_env(
     b: &Block,
     callees: &HashMap<ExprId, bynk_check::checker::Callee>,
@@ -695,6 +764,7 @@ pub fn block_reaches_worker_env(
                 Some(
                     bynk_check::checker::Callee::Cross { .. }
                         | bynk_check::checker::Callee::AgentInit(_)
+                        | bynk_check::checker::Callee::ApiKeyMember { .. }
                 )
             )
         {
@@ -782,6 +852,12 @@ fn pattern_has_nested_test(pat: &Pattern) -> bool {
         Pattern::Or(alts, _) => alts
             .iter()
             .any(|p| !p.bound_names().is_empty() || pattern_has_nested_test(p)),
-        Pattern::Wildcard(_) | Pattern::Binding(_) | Pattern::Literal { .. } => false,
+        // #3971: `as` binds the whole value, which a `case` label cannot.
+        Pattern::As { .. } => true,
+        // #3973: a `Decimal` is tested by value (`__bynkDecimalEqual`), which no `case` label is.
+        Pattern::Literal { value, .. } => {
+            matches!(value, bynk_syntax::ast::LiteralValue::Decimal { .. })
+        }
+        Pattern::Wildcard(_) | Pattern::Binding(_) => false,
     }
 }

@@ -20,17 +20,19 @@ class __Stub_Crypto {
   }
 
   async digest(algorithm: __ns_bynk_crypto.Digest, data: globalThis.Uint8Array): globalThis.Promise<globalThis.Uint8Array> {
-    const { CryptoError, Digest: CryptoDigest, Digest, Signature, SigningKey, VerifyKey } = __ns_bynk_crypto;
+    const { CipherKey, CryptoError, Digest: CryptoDigest, Digest, Signature, SigningKey, VerifyKey } = __ns_bynk_crypto;
+    type CipherKey = __ns_bynk_crypto.CipherKey;
     type CryptoError = __ns_bynk_crypto.CryptoError;
     type CryptoDigest = __ns_bynk_crypto.Digest;
     type Digest = __ns_bynk_crypto.Digest;
     type Signature = __ns_bynk_crypto.Signature;
     type SigningKey = __ns_bynk_crypto.SigningKey;
     type VerifyKey = __ns_bynk_crypto.VerifyKey;
+    const __arg_0 = algorithm;
     const __pv_0_0 = await (async () => {
       return Digest.Sha256;
     })();
-    if (this.__case === "a case names the adapter type by its declared name" && __bynkEq(algorithm, __pv_0_0)) {
+    if (this.__case === "a case names the adapter type by its declared name" && __bynkEq(__arg_0, __pv_0_0)) {
       return new globalThis.TextEncoder().encode("sha");
     }
     throw new globalThis.Error("bynk: no stub clause matched for Crypto.digest");
@@ -56,7 +58,8 @@ async function test_a_case_names_the_context_type_by_its_declared_name() {
     type LibCode = __ns_lib.Code;
     type Code = __ns_lib.Code;
     const lib = (deps as any).surface?.lib;
-    const { CryptoError, Digest: CryptoDigest, Digest, Signature, SigningKey, VerifyKey } = __ns_bynk_crypto;
+    const { CipherKey, CryptoError, Digest: CryptoDigest, Digest, Signature, SigningKey, VerifyKey } = __ns_bynk_crypto;
+    type CipherKey = __ns_bynk_crypto.CipherKey;
     type CryptoError = __ns_bynk_crypto.CryptoError;
     type CryptoDigest = __ns_bynk_crypto.Digest;
     type Digest = __ns_bynk_crypto.Digest;
@@ -83,7 +86,8 @@ async function test_a_case_names_the_adapter_type_by_its_declared_name() {
     type LibCode = __ns_lib.Code;
     type Code = __ns_lib.Code;
     const lib = (deps as any).surface?.lib;
-    const { CryptoError, Digest: CryptoDigest, Digest, Signature, SigningKey, VerifyKey } = __ns_bynk_crypto;
+    const { CipherKey, CryptoError, Digest: CryptoDigest, Digest, Signature, SigningKey, VerifyKey } = __ns_bynk_crypto;
+    type CipherKey = __ns_bynk_crypto.CipherKey;
     type CryptoError = __ns_bynk_crypto.CryptoError;
     type CryptoDigest = __ns_bynk_crypto.Digest;
     type Digest = __ns_bynk_crypto.Digest;

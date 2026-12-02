@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 2): the prefix is read as the browser reads it: `/&#92;` is `/\`, which chooses the host (C6)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: String,
+}
+
+template shell: F = "embeds/page.html"

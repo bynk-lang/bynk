@@ -2,6 +2,8 @@
 //!
 //! Crate-hygiene D1 (#2982, PR 2): split out of `tests_emit.rs`.
 
+use super::api_key_driver::{ApiKeyDriver, KeyRoute, push_api_key_drivers};
+use super::session_driver::{SessionAgentRef, SessionDriver};
 use super::*;
 use crate::emitter::RuntimeUse;
 // #1759: every namespace a test module imports, from one definition.
@@ -43,6 +45,7 @@ pub(super) type RouteBodyMap =
 /// carried as one [`bynk_ts::TsStmtKind::Raw`] statement, the same carrier
 /// this track's earlier still-`String`-typed-sibling conversions already
 /// used.
+#[derive(Default)]
 pub(super) struct SystemHttpSupport {
     pub(super) code: Vec<TsStmt>,
     pub(super) http_services: std::collections::HashSet<String>,
@@ -56,6 +59,8 @@ pub(super) struct SystemHttpSupport {
     /// #2019: the refinement-guarded routes and each refinement actor's
     /// witness claims, so a call acting as a refinement signs its claims.
     pub(super) claims: emitter::ctx::SystemHttpClaims,
+    /// #3901: the WebSocket services driven through a real upgrade, and the drivers each has.
+    pub(super) ws: HashMap<String, emitter::ctx::SystemWsService>,
 }
 
 /// #2135: what a `Signature`-secured route's drivers sign with — the actor's
@@ -146,84 +151,6 @@ pub(super) fn signing_stmts(
     }
 }
 
-/// #2155: an actor-sum route's per-call credential. The driver takes the
-/// actor the call acts as (`__as`) and builds the matching credential: a
-/// Bearer member's token, a `Signature` member's signature, or nothing for a
-/// member with no scheme.
-pub(super) struct SumAuth {
-    /// Each member with a credential, in declaration order.
-    pub(super) members: Vec<(String, SumCredential)>,
-}
-
-pub(super) enum SumCredential {
-    /// A Bearer member: how the driver reads its secret.
-    Bearer(TsExpr),
-    /// A `Signature` member.
-    Signature(SigDriver),
-}
-
-impl SumAuth {
-    /// The statements building `__auth`, the credential headers for the actor
-    /// the call acts as, signing `body` where a member signs.
-    pub(super) fn stmts(&self, body: &TsExpr) -> Vec<TsStmt> {
-        let auth = |key: &str| index(ident("__auth"), str_lit(key));
-        let mut out = vec![const_typed(
-            "__auth",
-            TsType::named_with_args(
-                "globalThis.Record",
-                vec![TsType::named("string"), TsType::named("string")],
-            ),
-            TsExpr::object(Vec::new()),
-        )];
-        for (name, cred) in &self.members {
-            let set: Vec<TsStmt> = match cred {
-                SumCredential::Bearer(secret_read) => vec![assign(
-                    auth("authorization"),
-                    bearer_token(
-                        object_of(vec![
-                            ("sub", ident("__sub")),
-                            ("exp", binary(TsBinaryOp::Add, now_secs(), num_lit("3600"))),
-                        ]),
-                        secret_read.clone(),
-                    ),
-                )],
-                SumCredential::Signature(z) => {
-                    let mut set = vec![
-                        z.sign(body, SigVariant::Signed),
-                        assign(auth(&z.seam.header), member(ident("__sig"), "signature")),
-                    ];
-                    if let Some(ts) = &z.seam.timestamp_header {
-                        set.push(assign(auth(ts), member(ident("__sig"), "timestamp")));
-                    }
-                    set
-                }
-            };
-            out.push(if_(
-                strict_eq(ident("__as"), str_lit(name.as_str())),
-                block(set),
-            ));
-        }
-        out
-    }
-
-    /// #2864: the first Bearer member's secret read: what `by Forged` and
-    /// `by Expired` sign a token with on a sum with no `Signature` member.
-    pub(super) fn bearer(&self) -> Option<&TsExpr> {
-        self.members.iter().find_map(|(_, c)| match c {
-            SumCredential::Bearer(secret_read) => Some(secret_read),
-            SumCredential::Signature(_) => None,
-        })
-    }
-
-    /// The first `Signature` member: what `by Forged`/`by Stale` sign as.
-    pub(super) fn signature(&self) -> Option<&SigDriver> {
-        self.members.iter().find_map(|(_, c)| match c {
-            SumCredential::Signature(z) => Some(z),
-            SumCredential::Bearer(_) => None,
-        })
-    }
-}
-
 pub(super) fn emit_system_http_support(
     target: &str,
     unit_tables: &HashMap<String, UnitTable>,
@@ -243,14 +170,7 @@ pub(super) fn emit_system_http_support(
     let mut declared: DeclaredRoutes = std::collections::HashSet::new();
     let mut route_body: RouteBodyMap = HashMap::new();
     let Some(table) = unit_tables.get(target) else {
-        return SystemHttpSupport {
-            code: Vec::new(),
-            http_services,
-            declared_routes: declared,
-            route_body,
-            type_ns: String::new(),
-            claims: emitter::ctx::SystemHttpClaims::default(),
-        };
+        return SystemHttpSupport::default();
     };
     let ns = test_ns(target);
     let binding = crate::emitter::bindings::service_binding(target).name;
@@ -271,6 +191,7 @@ pub(super) fn emit_system_http_support(
         routes: std::collections::HashSet::new(),
         sum_routes: HashMap::new(),
         oidc_routes: std::collections::HashSet::new(),
+        bearer_claim_routes: std::collections::HashSet::new(),
         actors: table
             .actors
             .iter()
@@ -286,6 +207,13 @@ pub(super) fn emit_system_http_support(
     // How a driver reads an actor's secret: the case's `env` entry (#2134),
     // else the fixed test secret in `process.env`.
     let secret_read_of = |secret: &str| secret_read(secret, with_env, remote);
+    // #3901: the WebSocket services are driven through a real upgrade, by the drivers of `system_ws`.
+    let ws = emit_ws_drivers(
+        (target, table),
+        runtime_use,
+        &secret_read_of,
+        (&mut secrets, &mut routes),
+    );
     let mut svc_names: Vec<&String> = table.services.keys().collect();
     svc_names.sort();
     for sname in svc_names {
@@ -308,6 +236,7 @@ pub(super) fn emit_system_http_support(
             let path_params: Vec<&str> = path
                 .split('/')
                 .filter_map(|seg| seg.strip_prefix(':'))
+                .chain(bynk_check::http_rest::rest_name(&path))
                 .collect();
             // #2341 (L4), #3911: a `headers` param (the raw view or a typed record) is
             // neither: the drivers send it as the request's headers.
@@ -454,20 +383,22 @@ pub(super) fn emit_system_http_support(
             // #2019: a refinement-guarded route's signing drivers take the
             // claims the acting actor presents, signed next to `sub`.
             let mut signs_claims = false;
-            let mut lone_bearer_read: Option<TsExpr> = None;
+            let mut lone_bearer_read: Option<(TsExpr, system_request::BearerMint)> = None;
             // #3052: the expression for an `Oidc` route's trust roots.
             let mut oidc_trust: Option<TsExpr> = None;
+            // #3939: an `ApiKey` route's drivers present a key minted into the in-process store.
+            let api_key =
+                ApiKeyDriver::of(h, &table.actors, &ns, &secret_read_of, &mut session_secrets);
             let auth_header: Entries = match bynk_check::actors::bearer_seam_for(h, &table.actors) {
                 Some(seam) => {
                     secrets.insert(seam.secret.clone());
-                    signs_claims = seam.authorization.is_some();
+                    signs_claims = claims.register_bearer(
+                        (sname.clone(), method.as_str().to_string(), path.clone()),
+                        seam.authorization.is_some(),
+                        bynk_check::actors::claims_binder_for(h, &table.actors).is_some(),
+                    );
                     let mut claim_entries = Vec::new();
                     if signs_claims {
-                        claims.routes.insert((
-                            sname.clone(),
-                            method.as_str().to_string(),
-                            path.clone(),
-                        ));
                         claim_entries.push(TsObjectEntry::Spread(ident("__claims")));
                     }
                     claim_entries.push(TsObjectEntry::prop("sub", ident("__sub")));
@@ -475,6 +406,9 @@ pub(super) fn emit_system_http_support(
                         "exp",
                         binary(TsBinaryOp::Add, now_secs(), num_lit("3600")),
                     ));
+                    // #3821: the actor's declared `iss`/`aud`, so a valid principal passes its seam.
+                    let mint = system_request::BearerMint::of(seam.claims.clone(), &secret_read_of);
+                    claim_entries.extend(system_request::bearer_claim_entries(&mint));
                     // P7.2: `Record<string, string>`, not `emitter/workers.rs`'s own
                     // `Record<string, unknown>` marker — this expression feeds
                     // `__bynkSignHs256` directly with no `typeof` narrowing step in
@@ -485,7 +419,7 @@ pub(super) fn emit_system_http_support(
                     // fixed test secret, as it does at the seam, which reads
                     // the participant's `env` first.
                     let secret_read = secret_read_of(&seam.secret);
-                    lone_bearer_read = Some(secret_read.clone());
+                    lone_bearer_read = Some((secret_read.clone(), mint));
                     vec![header(
                         "authorization",
                         bearer_token(TsExpr::object_entries(claim_entries), secret_read),
@@ -528,34 +462,48 @@ pub(super) fn emit_system_http_support(
                             ),
                         )]
                     }
-                    None => Vec::new(),
+                    None => api_key
+                        .iter()
+                        .map(|d| d.principal_header(ident("__sub")))
+                        .collect(),
                 },
             };
             // #2155: an actor-sum route's credential depends on the member a
             // call acts as, so its drivers take that actor (`__as`) and build
             // the credential per call, rather than the primary member's.
             let route_key = (sname.clone(), method.as_str().to_string(), path.clone());
-            let sum = sum_auth_for(h, &table.actors, &mut secrets, &secret_read_of);
+            let sum = sum_auth_for(
+                (h, &ns),
+                &table.actors,
+                &mut secrets,
+                &secret_read_of,
+                (&mut session_secrets, &mut has_oidc),
+            );
             let is_sum = h.by_clause.as_ref().is_some_and(|by| by.is_sum());
             let (auth_header, signs_claims) = if is_sum {
-                (Vec::new(), false)
+                (Vec::new(), sum_signs_claims(&sum, &route_key, &mut claims))
             } else {
                 (auth_header, signs_claims)
             };
             // #3386: a `SignedCookie` route's drivers send a session cookie, and by default the
             // `Sec-Fetch-Site: same-origin` a browser's own page would (a case's headers win).
             let (session, typed_cookie, raw_cookie, csrf_default) = session_route(
-                h,
+                (&ns, h),
                 &table.actors,
                 &secret_read_of,
                 &mut session_secrets,
                 (&typed_cookie, &raw_cookie),
             );
+            // #3936, #3825: a sum's cookie arm, and a route that issues a session, send the same default
+            // `Sec-Fetch-Site`; a case's own header (a cross-site request, say) wins, as on a lone cookie route.
+            let csrf_default = system_request::default_csrf(csrf_default, &sum, (h, &table.actors));
             // #2864: the secret a `by Forged` / `by Expired` Bearer token is
             // signed against — the lone Bearer actor's, or a sum's first
             // Bearer member's.
-            let bearer_read: Option<TsExpr> = if is_sum {
-                sum.as_ref().and_then(SumAuth::bearer).cloned()
+            let bearer_read: Option<(TsExpr, system_request::BearerMint)> = if is_sum {
+                sum.as_ref()
+                    .and_then(SumAuth::bearer)
+                    .map(|(read, claims)| (read.clone(), claims.clone()))
             } else {
                 lone_bearer_read
             };
@@ -621,64 +569,13 @@ pub(super) fn emit_system_http_support(
                     runtime_use,
                 )
             };
-            let (body_stmts, body_init): (Vec<TsStmt>, Entries) = match body_arg {
-                Some(p) if is_multipart => {
-                    let specs: Vec<TsExpr> = crate::emitter::form_body_specs(h, &table.types)
-                        .unwrap_or_default()
-                        .iter()
-                        .map(crate::emitter::field_spec_source)
-                        .map(raw_lit)
-                        .collect();
-                    (
-                        vec![const_(
-                            "__body",
-                            call(
-                                ident("__multipartForm"),
-                                vec![
-                                    serialised(p),
-                                    TsExpr::AsConst(Box::new(TsExpr::array(specs))),
-                                ],
-                            ),
-                        )],
-                        vec![body_entry(ident("__body"))],
-                    )
-                }
-                Some(p) if is_form => (
-                    vec![const_(
-                        "__body",
-                        method_call(
-                            call(
-                                ident("__queryString"),
-                                query_string_args(&p.type_ref, serialised(p), &table.types),
-                            ),
-                            "slice",
-                            vec![num_lit("1")],
-                        ),
-                    )],
-                    vec![body_entry(ident("__body"))],
-                ),
-                Some(p) if raw_type.is_some() && is_stream(&p.type_ref) => {
-                    streamed_typed_body(body_ident(p))
-                }
-                Some(p) if raw_type.is_some() => (
-                    vec![const_("__body", body_ident(p))],
-                    vec![body_entry(TsExpr::As {
-                        expr: Box::new(ident("__body")),
-                        ty: TsType::named("BufferSource"),
-                    })],
-                ),
-                Some(p) => (
-                    vec![const_(
-                        "__body",
-                        call(
-                            member(ident("globalThis.JSON"), "stringify"),
-                            vec![serialised(p)],
-                        ),
-                    )],
-                    vec![body_entry(ident("__body"))],
-                ),
-                None => (Vec::new(), Vec::new()),
-            };
+            let (body_stmts, body_init) = driver_body(
+                h,
+                &table.types,
+                body_arg.copied(),
+                (is_form, is_multipart, raw_type.is_some()),
+                &serialised,
+            );
             // The response payload deserialiser: the `T` of `Effect[HttpResult[T]]`.
             let payload_deser: TsExpr = match strip_effect_httpresult(&h.return_type) {
                 Some(inner) => {
@@ -780,7 +677,7 @@ pub(super) fn emit_system_http_support(
                 driver_params.clone(),
                 body_stmts.clone(),
                 url.clone(),
-                typed_options,
+                typed_options.clone(),
                 &binding,
                 "__responseToHttpResult",
                 typed_payload,
@@ -798,6 +695,7 @@ pub(super) fn emit_system_http_support(
             // path-param-less route (e.g. `GET /cart/size`) can carry no `Wire`
             // argument, so its raw driver would be dead code.
             let raw_body_init = wire_body_init(body_ps.first().copied(), raw_type.is_some());
+            let mut raw_sum_options = None;
             if !h.params.is_empty() {
                 // The `Wire` text is text, so a raw route is sent it as `text/plain`:
                 // a route declaring another media type answers `415`, which is how a
@@ -827,6 +725,7 @@ pub(super) fn emit_system_http_support(
                     ]),
                     raw_body_init.clone(),
                 );
+                raw_sum_options = Some(raw_options.clone());
                 routes.push(sysdrive_driver(
                     SysdriveKind::raw(""),
                     sname,
@@ -988,7 +887,7 @@ pub(super) fn emit_system_http_support(
                 .map(|p| vec![body_entry(body_ident(p))])
                 .unwrap_or_default();
             let token_header = vec![header("authorization", ident("__token"))];
-            if let Some(secret_read) = bearer_read.as_ref() {
+            if let Some((secret_read, bearer_claims)) = bearer_read.as_ref() {
                 let bearer_options = request_init(
                     verb,
                     cat(vec![
@@ -1007,36 +906,21 @@ pub(super) fn emit_system_http_support(
                     ]),
                     raw_token_body.clone(),
                 );
-                let mut variants = vec![(
-                    "expired",
-                    TsExpr::Paren(Box::new(secret_read.clone())),
-                    TsBinaryOp::Sub,
-                )];
-                if sig.is_none() {
-                    variants.push((
-                        "forged",
-                        TsExpr::Paren(Box::new(binary(
-                            TsBinaryOp::Add,
-                            secret_read.clone(),
-                            str_lit("!"),
-                        ))),
-                        TsBinaryOp::Add,
-                    ));
-                }
+                let variants = system_request::bearer_variants(
+                    secret_read,
+                    &bearer_claims.claims,
+                    sig.is_none(),
+                );
                 for (name, secret, sign) in variants {
                     // A valid `sub`, so only the signature (`Forged`) or the
                     // `exp` (`Expired`) is wrong. The `sub` is fixed rather
                     // than the call's identity: `by Forged` names none.
-                    let sign_stmt = const_(
-                        "__token",
-                        bearer_token(
-                            object_of(vec![
-                                ("sub", str_lit("bynk-test")),
-                                ("exp", binary(sign, now_secs(), num_lit("3600"))),
-                            ]),
-                            secret,
-                        ),
+                    let claims = system_request::bearer_variant_claims(
+                        name,
+                        binary(sign, now_secs(), num_lit("3600")),
+                        bearer_claims,
                     );
+                    let sign_stmt = const_("__token", bearer_token(claims, secret));
                     routes.push(sysdrive_driver(
                         SysdriveKind::typed(name),
                         sname,
@@ -1071,27 +955,30 @@ pub(super) fn emit_system_http_support(
                     }
                 }
             }
-            // #3386: on a `SignedCookie` route, `by Forged` (signed with a key the seam does
-            // not hold) and `by Expired` (issued before the cookie's `ttl`), each decoding a
-            // `401` to `Rejected(Unauthorized)`.
-            if let Some(s) = &session {
-                let parts = (sname.as_str(), key.as_str(), binding.as_str(), &payload);
-                let req = SessionRequest::new(verb, &content_type, &headers_spread, h);
-                let (typed, raw) = (
-                    (driver_params.as_slice(), &url),
-                    (raw_params.as_slice(), &raw_url),
-                );
-                push_session_refusal_drivers(
+            // #3386, #4385: the bad-credential drivers of a `SignedCookie` route, and of an actor
+            // sum's members.
+            push_credential_drivers(
+                &mut routes,
+                (session.as_ref(), sum.as_ref()),
+                (sname.as_str(), key.as_str(), binding.as_str(), &payload),
+                (
+                    (&driver_params, &url, typed_options, &body_stmts, typed_body),
+                    raw_sum_options.map(|o| (&raw_params, &raw_url, o, raw_body)),
+                ),
+                ((h, verb, &content_type, &headers_spread), &body_init),
+                body_ps.first().map(|p| p.name.name.as_str()),
+            );
+            if let Some(driver) = &api_key {
+                let route = KeyRoute {
+                    typed: (&driver_params, &url, &body_stmts, &body_init),
+                    raw: (!h.params.is_empty()).then_some((&raw_params, &raw_url, &raw_body_init)),
+                    request: (verb, &content_type, &headers_spread),
+                };
+                push_api_key_drivers(
                     &mut routes,
-                    s,
-                    parts,
-                    (typed, raw),
-                    (
-                        &req,
-                        &body_stmts,
-                        &body_init,
-                        body_ps.first().map(|p| p.name.name.as_str()),
-                    ),
+                    driver,
+                    (sname, &key, &binding, &payload),
+                    &route,
                 );
             }
             // #3052: on an `Oidc` route, `by Forged` (signed by a key the
@@ -1183,15 +1070,8 @@ pub(super) fn emit_system_http_support(
         routes.push(wrong_method_driver(sname, &binding));
     }
 
-    if http_services.is_empty() {
-        return SystemHttpSupport {
-            code: Vec::new(),
-            http_services,
-            declared_routes: declared,
-            route_body,
-            type_ns: String::new(),
-            claims: emitter::ctx::SystemHttpClaims::default(),
-        };
+    if http_services.is_empty() && ws.is_empty() {
+        return SystemHttpSupport::default();
     }
 
     // #1485: the HS256 signer block — a monotonic clock the signer's `exp`
@@ -1201,6 +1081,7 @@ pub(super) fn emit_system_http_support(
     // treatment `expectation_runtime_helpers`/`stub_runtime_helpers` already
     // get, rather than an unexplained raw string literal with `\`-continuations.
     let mut code = vec![TestRuntimeModule::JwtSigner.splice()];
+    code.extend(ws_client_splice(&ws));
     // #3052: the test issuer an `Oidc` route's drivers mint tokens with.
     if has_oidc {
         // The remote flag is the first line of the issuer's text, so the two print as one block.
@@ -1281,6 +1162,7 @@ pub(super) fn emit_system_http_support(
         route_body,
         type_ns,
         claims,
+        ws,
     }
 }
 
@@ -1416,7 +1298,7 @@ pub(super) fn strip_effect_httpresult(
     } else {
         t
     };
-    if let TypeRef::HttpResult(payload, _) = inner {
+    if let TypeRef::HttpResult(payload, _, _) = inner {
         Some(payload.as_ref())
     } else {
         None
@@ -1654,6 +1536,79 @@ fn register_param_route(
     route_body.insert(key, (idx, param.type_ref.clone()));
 }
 
+/// The typed driver's body: the statements that serialise the body parameter and the request's
+/// body entry: a `@multipart` route's `FormData`, a `@form` route's urlencoded text, a `@raw`
+/// route's octets (or stream), or the JSON of any other.
+fn driver_body(
+    h: &bynk_syntax::ast::Handler,
+    types: &HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
+    body_arg: Option<&bynk_syntax::ast::Param>,
+    (is_form, is_multipart, is_raw): (bool, bool, bool),
+    serialised: &dyn Fn(&bynk_syntax::ast::Param) -> TsExpr,
+) -> (Vec<TsStmt>, Entries) {
+    match body_arg {
+        Some(p) if is_multipart => {
+            let specs: Vec<TsExpr> = crate::emitter::form_body_specs(h, types)
+                .unwrap_or_default()
+                .iter()
+                .map(crate::emitter::field_spec_source)
+                .map(raw_lit)
+                .collect();
+            (
+                vec![const_(
+                    "__body",
+                    call(
+                        ident("__multipartForm"),
+                        vec![
+                            serialised(p),
+                            TsExpr::AsConst(Box::new(TsExpr::array(specs))),
+                        ],
+                    ),
+                )],
+                vec![body_entry(ident("__body"))],
+            )
+        }
+        Some(p) if is_form => (
+            vec![const_(
+                "__body",
+                method_call(
+                    call(
+                        ident("__queryString"),
+                        query_string_args(&p.type_ref, serialised(p), types),
+                    ),
+                    "slice",
+                    vec![num_lit("1")],
+                ),
+            )],
+            vec![body_entry(ident("__body"))],
+        ),
+        Some(p) if is_raw && is_stream(&p.type_ref) => {
+            streamed_typed_body(ident(crate::emitter::ts_ident(&p.name.name)))
+        }
+        Some(p) if is_raw => (
+            vec![const_(
+                "__body",
+                ident(crate::emitter::ts_ident(&p.name.name)),
+            )],
+            vec![body_entry(TsExpr::As {
+                expr: Box::new(ident("__body")),
+                ty: TsType::named("BufferSource"),
+            })],
+        ),
+        Some(p) => (
+            vec![const_(
+                "__body",
+                call(
+                    member(ident("globalThis.JSON"), "stringify"),
+                    vec![serialised(p)],
+                ),
+            )],
+            vec![body_entry(ident("__body"))],
+        ),
+        None => (Vec::new(), Vec::new()),
+    }
+}
+
 /// #3343: the arguments of `__queryString` for a typed record's wire form `ser`: the
 /// record's field table too when a field is renamed by `@name`.
 fn query_string_args(
@@ -1666,34 +1621,6 @@ fn query_string_args(
         args.push(crate::ts_build::raw_lit(table));
     }
     args
-}
-
-/// #2155: the credentials an actor-sum route's members present, each read against its own secret.
-fn sum_auth_for(
-    h: &bynk_syntax::ast::Handler,
-    actors: &HashMap<String, bynk_syntax::ast::ActorDecl>,
-    secrets: &mut std::collections::BTreeSet<String>,
-    secret_read_of: &dyn Fn(&str) -> TsExpr,
-) -> Option<SumAuth> {
-    let members: Vec<(String, SumCredential)> = bynk_check::actors::sum_members_for(h, actors)?
-        .into_iter()
-        .filter_map(|m| {
-            let cred = match m.seam {
-                bynk_check::actors::SumMemberSeam::None => return None,
-                bynk_check::actors::SumMemberSeam::Bearer { secret, .. } => {
-                    secrets.insert(secret.clone());
-                    SumCredential::Bearer(secret_read_of(&secret))
-                }
-                bynk_check::actors::SumMemberSeam::Signature(seam) => {
-                    secrets.insert(seam.secret.clone());
-                    let secret_read = secret_read_of(&seam.secret);
-                    SumCredential::Signature(SigDriver { seam, secret_read })
-                }
-            };
-            Some((m.actor_name, cred))
-        })
-        .collect();
-    (!members.is_empty()).then_some(SumAuth { members })
 }
 
 /// #3225: the two-token principals of an `Oidc` route. The driver presents each token in order
@@ -1740,51 +1667,26 @@ fn push_two_token_principals(routes: &mut Vec<TsStmt>, sname: &str, key: &str, h
     }
 }
 
-/// #3386: what a `system` driver needs to mint a `SignedCookie` actor's session cookie.
-struct SessionDriver {
-    /// The `{ secret: … }` keys expression the cookie is signed with.
-    keys: TsExpr,
-    /// The declaring actor's name: the cookie's `aud`.
-    actor: String,
-    /// The cookie's name.
-    cookie: String,
-    /// How long an issued cookie is valid, in seconds.
-    ttl_secs: i64,
-}
-
-impl SessionDriver {
-    /// The `name=value` template literal for `sub` signed with `keys` and issued `issued_secs`
-    /// (an expression, in seconds) after the epoch.
-    fn pair(&self, keys: &TsExpr, sub: TsExpr, issued_secs: TsExpr) -> TsExpr {
-        use crate::ts_build::{await_expr, binary, call, num_lit, paren, str_lit};
-        let signed = await_expr(call(
-            ident("__signSessionCookie"),
-            vec![
-                keys.clone(),
-                str_lit(self.actor.clone()),
-                sub,
-                num_lit(self.ttl_secs),
-                binary(TsBinaryOp::Mul, paren(issued_secs), num_lit(1000)),
-            ],
-        ));
-        TsExpr::template_lit(
-            vec![format!("{}=", self.cookie), String::new()],
-            vec![signed],
-        )
-    }
-}
-
 /// #3386: a route's session driver, if its `by` is a `SignedCookie` actor, and the `Cookie`
 /// header texts its typed and raw drivers send (the session cookie joined to any `cookies`
 /// param's), and the default `Sec-Fetch-Site` header.
 fn session_route(
-    h: &bynk_syntax::ast::Handler,
+    (ns, h): (&str, &bynk_syntax::ast::Handler),
     actors: &HashMap<String, bynk_syntax::ast::ActorDecl>,
     secret_read_of: &dyn Fn(&str) -> TsExpr,
     session_secrets: &mut std::collections::BTreeSet<String>,
     (typed_cookie, raw_cookie): (&CookieHeader, &CookieHeader),
 ) -> (Option<SessionDriver>, Entries, Entries, Entries) {
     let Some(seam) = bynk_check::actors::signed_cookie_seam_for(h, actors) else {
+        // #3825: a route that issues a session signs with the actor's key, though it does not read one.
+        for name in bynk_check::actors::issued_cookie_actors(h, actors) {
+            if let Some(seam) = actors
+                .get(&name)
+                .and_then(|a| bynk_check::actors::signed_cookie_seam_of(a, None))
+            {
+                session_secrets.insert(seam.secret);
+            }
+        }
         return (
             None,
             typed_cookie.render(None),
@@ -1795,11 +1697,12 @@ fn session_route(
     session_secrets.insert(seam.secret.clone());
     let session = SessionDriver {
         keys: TsExpr::object(vec![("secret".to_string(), secret_read_of(&seam.secret))]),
-        actor: seam.actor,
-        cookie: seam.cookie,
+        actor: seam.actor.clone(),
+        cookie: seam.cookie.clone(),
         ttl_secs: seam.ttl_secs,
+        sessions: SessionAgentRef::of(&seam, ns),
     };
-    let pair = session.pair(&session.keys, ident("__sub"), now_secs());
+    let pair = session.principal_pair(ident("__sub"), now_secs());
     (
         Some(session),
         typed_cookie.render(Some(&pair)),
@@ -1809,15 +1712,15 @@ fn session_route(
 }
 
 /// `__bynkNow()`: the harness clock, in seconds.
-fn now_secs() -> TsExpr {
+pub(super) fn now_secs() -> TsExpr {
     crate::ts_build::call(ident("__bynkNow"), Vec::new())
 }
 
 /// A driver's parameters and the URL it requests.
-type DriverShape<'a> = (&'a [TsParam], &'a TsExpr);
+pub(super) type DriverShape<'a> = (&'a [TsParam], &'a TsExpr);
 
 /// The request a route's session-refusal drivers build, bar the credential.
-struct SessionRequest<'a> {
+pub(super) struct SessionRequest<'a> {
     method: &'a str,
     content_type: &'a Entries,
     headers_spread: &'a TsObjectEntry,
@@ -1825,7 +1728,7 @@ struct SessionRequest<'a> {
 }
 
 impl<'a> SessionRequest<'a> {
-    fn new(
+    pub(super) fn new(
         method: &'a str,
         content_type: &'a Entries,
         headers_spread: &'a TsObjectEntry,
@@ -1845,7 +1748,7 @@ impl<'a> SessionRequest<'a> {
 /// and a correctly signed one issued before its `ttl`. Each decodes a `401` to
 /// `Rejected(Unauthorized)`. Both carry `Sec-Fetch-Site: same-origin`, so the refusal is the
 /// cookie's and not the CSRF check's.
-fn push_session_refusal_drivers(
+pub(super) fn push_session_refusal_drivers(
     routes: &mut Vec<TsStmt>,
     session: &SessionDriver,
     (sname, key, binding, payload): (&str, &str, &str, &Vec<TsExpr>),
@@ -1882,7 +1785,7 @@ fn push_session_refusal_drivers(
         ),
         crate::ts_build::num_lit(3600),
     );
-    let variants = [
+    let mut variants = vec![
         (
             "forged",
             session.pair(
@@ -1900,8 +1803,17 @@ fn push_session_refusal_drivers(
             ),
         ),
     ];
+    // #3938: `by Revoked`, a session issued and then revoked in its agent.
+    if let Some(agent) = &session.sessions {
+        let valid = agent.pair(&session.keys, str_lit("bynk-test"), now_secs());
+        variants.push(("revoked", valid));
+    }
     for (name, pair) in variants {
-        let sign_stmt = const_("__cookie", pair);
+        let mut sign_stmts = vec![const_("__cookie", pair)];
+        if let (Some(agent), "revoked") = (&session.sessions, name) {
+            sign_stmts.extend(agent.revoke(str_lit("bynk-test")));
+        }
+        let sign_stmt = sign_stmts;
         routes.push(sysdrive_driver(
             SysdriveKind::typed(name),
             sname,
@@ -1914,7 +1826,7 @@ fn push_session_refusal_drivers(
             "__responseToUnauthOutcome",
             payload.clone(),
             false,
-            vec![sign_stmt.clone()],
+            sign_stmt.clone(),
             false,
         ));
         if req.has_params {
@@ -1930,7 +1842,7 @@ fn push_session_refusal_drivers(
                 "__responseToUnauthOutcome",
                 payload.clone(),
                 false,
-                vec![sign_stmt],
+                sign_stmt,
                 false,
             ));
         }
@@ -1970,14 +1882,20 @@ fn typed_url(
     let types = &types;
     request_url_with(path, query.clone(), |name| {
         let id = ident(crate::emitter::ts_ident(name));
-        let kind = h
-            .params
-            .iter()
-            .find(|p| p.name.name == name)
+        let param = h.params.iter().find(|p| p.name.name == name);
+        let kind = param
             .map(|p| crate::emitter::workers_entry::query_leaf_kind(&p.type_ref, types, false));
         match kind {
-            // An enum is in memory a `{ tag }`: its segment is the variant's name.
-            Some("enum") => call(ident("__cookieValue"), vec![str_lit("enum"), id]),
+            // An enum is in memory a `{ tag }`: its segment is the variant's wire name (#3975).
+            Some("enum") => {
+                let mut args = vec![str_lit("enum"), id];
+                if let Some(names) = param.and_then(|p| {
+                    crate::emitter::workers_entry::enum_wire_names(&p.type_ref, types)
+                }) {
+                    args.push(names);
+                }
+                call(ident("__cookieValue"), args)
+            }
             // A `Decimal` is in memory a `{ coefficient, scale }`: its segment is its text form.
             Some("decimal") => {
                 runtime_use.note_decimal("__bynkDecimalToString");
@@ -1986,6 +1904,25 @@ fn typed_url(
             _ => id,
         }
     })
+}
+
+/// #4344: whether an actor-sum route's drivers take the principal's claims (`__claims`): when it has a
+/// `Bearer` or an `Oidc` arm, whose token they are signed into, as a lone route's are. Records the
+/// route so a call passes them.
+fn sum_signs_claims(
+    sum: &Option<SumAuth>,
+    route: &(String, String, String),
+    claims: &mut emitter::ctx::SystemHttpClaims,
+) -> bool {
+    let bearer_arm = sum.as_ref().is_some_and(|s| {
+        s.members
+            .iter()
+            .any(|(_, c)| matches!(c, SumCredential::Bearer(..) | SumCredential::Oidc(_)))
+    });
+    if bearer_arm {
+        claims.bearer_claim_routes.insert(route.clone());
+    }
+    bearer_arm
 }
 
 #[cfg(test)]
@@ -1998,6 +1935,7 @@ mod tests {
             actor: "User".to_string(),
             cookie: "__Host-session".to_string(),
             ttl_secs: 43200,
+            sessions: None,
         }
     }
 

@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 2): `<base>` takes no placeholder: it changes every relative URL after it (C12)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: Href,
+}
+
+template shell: F = "embeds/page.html"

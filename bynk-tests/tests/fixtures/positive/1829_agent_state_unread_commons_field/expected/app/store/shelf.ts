@@ -132,9 +132,7 @@ export function __deserialise_Size(json: __JsonValue, path: string = "$"): Resul
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Size as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Size as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Size) as Result<unknown, ValidationError>);
+  const validated = (Size as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

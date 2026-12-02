@@ -19,7 +19,7 @@ For the track's remaining scope (replay), see
 
 ```mermaid
 flowchart LR
-  A["commerce.order<br/>event PaymentConfirmed"] -->|"Events.emit[E]"| B["fan-out"]
+  A["commerce.order<br/>event PaymentConfirmed"] -->|"Events.emit[E]"| B["queue per subscriber"]
   B -->|"delivered"| C["commerce.notifications<br/>from Events(E)<br/>on event(e: E)"]
 ```
 
@@ -102,10 +102,18 @@ payload is rejected — matching only the tag while ignoring a payload would
 silently admit emissions the pattern looks like it should exclude. Multiple
 listed fields compose with AND. There is no nested-field sub-pattern yet.
 
-**Deliver-and-filter, not narrower routing.** Every emission of `E` still
-reaches the fan-out mechanism; each subscriber's own generated handler
-evaluates the pattern as a guard and no-ops if it doesn't match. This is why
-`e`'s type is unaffected — the filter is a runtime check at the top of the
+**The publisher filters, and the subscriber checks again.** On Workers the
+publishing Worker evaluates each subscriber's pattern before it sends, so an
+emission a pattern excludes is never put on that subscriber's queue: it costs no
+queue operation and no invocation. The subscriber's own generated handler still
+evaluates the pattern as a guard and no-ops if it doesn't match, so a message
+that arrives anyway (an older publisher, one deployed before the pattern changed)
+runs no handler body. The publisher decides from the routing table it was built with:
+if you change a subscriber's pattern and deploy it alone with `--context`, the
+publisher keeps filtering by the old one until it is deployed again, and
+`bynk deploy` warns and names the publishers to deploy. On the other targets
+every emission still reaches every subscriber, which filters on entry. This is
+why `e`'s type is unaffected — the filter is a runtime check at the top of the
 handler body, not a language-level type refinement. A future increment may
 add static narrowing once the design's own open refinement-propagation
 question is settled; today, a handler that needs to act on the fact that its
@@ -132,7 +140,7 @@ service OnPayment from Events(PaymentConfirmed) {
 ```
 
 `EventEnvelope` is `{ eventId: String, publisherId: String, emittedAt:
-Instant, schemaVersion: Int }`. Two things worth knowing before you reach
+Instant, schemaVersion: Int, trace: Option[String] }`. Two things worth knowing before you reach
 for it:
 
 - **`eventId` is minted once per emission, not once per delivery.** If two
@@ -145,14 +153,12 @@ for it:
   `publisherId` is the emitting context's qualified name (e.g.
   `"commerce.order"`) every time.
 
-**The idempotency idiom.** Delivery is **at most once** today (see "Delivery,
-concretely, per platform", below): nothing redelivers an emission, so a
-subscriber that fails does not run again. Claiming `env.eventId` is still the
-right habit for an effectful subscriber that must not double-apply an
-emission, because it will matter once delivery is durable (the
-[durable event delivery](https://github.com/bynk-lang/bynk/issues/3898) track is the planned change), and it already
-protects against a duplicate you cause yourself, such as a caller that emits
-the same fact twice. Use the already-documented
+**The idempotency idiom.** On Workers a subscriber's handler runs once per
+`eventId`: the subscriber's Worker claims each id before it runs the handler and
+skips a repeat (see "Delivery, concretely, per platform", below), so a redelivered
+message does not double-apply. Claiming `env.eventId` yourself is still the right
+habit for an effectful subscriber on the Bundle target, and for a duplicate you
+cause yourself, such as a caller that emits the same fact twice. Use the already-documented
 [`Idempotency`](/reference/bynk-capabilities/) capability, exactly as
 shown above. `claim` is atomic and is released if the handler fails, so a
 second delivery after a failure would run the work again, and one after success
@@ -166,6 +172,12 @@ trivially idempotent already and needs no `env` parameter at all.
 `schemaVersion` reflects the version the cross-build schema registry computes
 for the event (below) — verified against a declared `@schema(N)` annotation
 when one is present, or `1` for a brand-new event with neither.
+
+`trace` is the id of the trace the event was emitted in, so a handler can tie
+what it logs to the request that caused it. It is `None` when the emission
+happened outside a trace, and it is optional on the wire: an envelope from a
+publisher that predates it, or one with a malformed id, simply has `None`. A
+test that builds an `EventEnvelope` by hand may leave it out.
 
 **Testing the idiom.** A test case delivers an event straight to a
 subscriber with `svc.event(e)` or `svc.event(e, env)`, at the `unit` or
@@ -256,7 +268,11 @@ registry last recorded:
   annotation is required for this; it happens for every event, annotated or
   not.
 - **Anything else** — a field removed, retyped, added *without* a default,
-  or one that lost a default it used to have — fails the build with
+  or one that lost a default it used to have, **at any depth**: the registry
+  looks inside a record an event carries (and inside an `Option`, a `List` or a
+  sum that holds one), so a nested field removed or retyped counts, and a
+  nested `@name` change does too unless the field says `replaces` the old key —
+  fails the build with
   `bynk.event.non_additive_schema_change`. The registry is not guessing at
   intent here: none of these are safe for a subscriber still holding an
   older wire event to decode. Give the new shape a new event type name
@@ -285,6 +301,26 @@ fields = [
 Add a further defaulted field later and the next compile bumps `schema` to
 `2` on its own — commit the updated lock file alongside the source change,
 the same way you would `Cargo.lock`.
+
+### Renaming an event field
+
+Renaming a field is a removal plus an addition, which the registry refuses. To rename one, say so
+with `replaces` after the field's type:
+
+```bynk,fragment
+event PaymentConfirmed = {
+	orderId: String,
+	total: Int replaces amount,
+}
+```
+
+The registry then reads the recorded `amount` as `total`: a rename on its own is additive, so it bumps
+the version by one and records `renamed_from = ["amount"]` on the field. An event written under the old
+schema still decodes, because the decoder reads the old key when the new one is absent, and a subscriber
+built against it keeps working. A rename beside a retype, or a field removed or added without a default,
+is still `bynk.event.non_additive_schema_change`; naming an old field the registry does not record is
+`bynk.field.replaces_unknown`. Keep the clause until no event written under the old name can still be
+delivered, then delete it: the recorded history stays in the lock.
 
 ### Checking against the lock without writing it
 
@@ -362,10 +398,9 @@ whether or not your handler's own parameter list mentions it. Declare `env`
 anyway if your handler body also needs another envelope field (`eventId`,
 `publisherId`, `emittedAt`).
 
-**Delivery is still deliver-and-filter, unchanged.** The fan-out mechanism
-delivers every emission to every subscriber of the event type regardless of
-its `via` clause; each subscriber's own generated handler evaluates the
-version guard independently, exactly like the payload pattern does. This
+**A `via schema` clause filters like a pattern.** On Workers the publisher
+evaluates it before sending, and each subscriber's own generated handler
+evaluates the version guard again, exactly like the payload pattern does. This
 means **sibling subscribers with the same or overlapping version coverage
 are not flagged as ambiguous** — `via schema(1)` on two different services
 both fire for a version-1 emission, and there is no compiler check pushing
@@ -477,40 +512,117 @@ it is the same all-or-nothing handler-commit boundary agents already have
 in the same handler body, including one raised inside a plain `service` that
 calls into the agent.
 
+## Keeping an event small
+
+Durable event delivery ([#3898](https://github.com/bynk-lang/bynk/issues/3898)) will
+carry each event to each subscriber as one Cloudflare Queue message. A message
+holds at most 128 KB, so the budget for an event's message, envelope and
+signature included, is **127,000 bytes**. Today's delivery accepts more, so
+nothing faults yet. Instead, two warnings find the events that would:
+
+- **At run time, `EventNearLimit`.** `Events.emit` measures the message each
+  emission will be sent as, on every target, and logs `EventNearLimit` with the
+  event type, its size and the budget once an emission reaches 96,000 bytes,
+  three quarters of the budget. It is logged once per event type in each isolate
+  (or process), so run the project as usual, or under `bynk test`, and search the
+  logs for it.
+- **At compile time, `bynk.event.unbounded_payload`.** An `event` whose payload
+  reaches a `Bytes`, or a `List`, `Map` or `Set` of records, sums with payloads
+  or other collections, is warned of: that is where large events come from. A
+  collection bounded with a refinement such as `MaxLength(n)` is not, and nor is
+  a payload of scalars, `String`s and enums.
+
+When the queues take over delivery, an emission over the budget will fault its
+handler before it commits, so nothing is persisted and nothing is lost. To keep
+an event small, store the large value (in R2 or D1) and send a reference to it:
+
+```bynk
+context media
+
+// The bytes are stored in R2 under `key`.
+event Uploaded = {
+	name: String,
+	key: String,
+}
+```
+
+## Delivery settings
+
+A subscriber settles how its event queue's consumer retries, batches and runs in a
+`delivery { }` section, the same section a [queue consumer](/reference/queue/#delivery-policy)
+writes, without `deadLetter`:
+
+```bynk,fragment
+service OnPlaced from Events(Placed) {
+	delivery { retries: 5, retryDelay: 30.seconds, batchSize: 25, batchWait: 5.seconds, concurrency: 4 }
+
+	on event(e: Placed) -> Effect[()] {
+		shop.books.record(e.id)
+	}
+}
+```
+
+| Key | Range | Default | What it does |
+|---|---|---|---|
+| `retries` | `Int`, 0 to 100 | 3 | How many times a faulting subscriber is run again before the event is dead-lettered (`max_retries`). |
+| `retryDelay` | `Duration`, whole seconds, at most 24 hours | 10 seconds | The base of the wait before a faulted event is redelivered: the subscriber waits `retryDelay` times the number of attempts so far, so a downstream outage does not use up the retries in a second. |
+| `batchSize` | `Int`, 1 to 100 | 10 | The most events delivered at once (`max_batch_size`). |
+| `batchWait` | `Duration`, whole seconds, 0 to 60 | Cloudflare's | The longest to wait for a batch to fill (`max_batch_timeout`). |
+| `concurrency` | `Int`, 1 to 250 | Cloudflare's | The most consumer invocations at once (`max_concurrency`). |
+
+`bynk deploy` writes each key into the event queue's `[[queues.consumers]]`, and
+`retries` and `retryDelay` into the Worker's entry, which applies them when a handler
+faults. There is **no `deadLetter`**: every event queue has a dead-letter queue of its
+own (`bynk-dl-…`), which Bynk creates and names, so naming one is
+`bynk.event.delivery_dead_letter`. A dead letter can be [redriven by hand](/book/guides/events/redrive-a-dead-lettered-event/).
+
+On `bundle` (Node and the browser) the same `retries` apply in process: a faulting
+subscriber is run again, at once, up to `retries` times (3 when unset), and a delivery
+that keeps faulting is logged as `EventDelivery dead-lettered`. The retries are immediate
+and run inside the publisher's own call, which waits for them: there is no queue to wait
+in, so `retryDelay` has nothing to delay, and a subscriber that always faults holds its
+publisher for `retries` plus one runs. An `eventId` a subscriber has already handled is
+not handled again (an in-memory claim, the last 10,000 kept). Nothing survives a
+restart: an emission in flight when the process ends is lost, and there is no dead-letter
+store.
+
 ## Delivery, concretely, per platform
 
-The fan-out substrate differs by target, but the emit/subscribe surface above
+The delivery substrate differs by target, but the emit/subscribe surface above
 does not — the same source compiles and runs the same way on every platform.
 A subscription pattern's guard runs as the first line of the generated
 handler on every target too — deliver-and-filter, not a routing difference:
 
 | Target | Mechanism |
 |---|---|
-| **Cloudflare Workers** | Each publishing context gets its own compiler-synthesised fan-out Durable Object. One subscriber's delivery failure is caught and logged without blocking delivery to its siblings. Ordering is preserved *within* one emission (everything a single handler invocation emits) and *across* successive, non-overlapping calls to one agent — but **not** across concurrent invocations of the same agent, since the Durable Object delivers by making an outbound call per subscriber and does not serialise two overlapping deliveries against each other. |
-| **Delivery guarantee (Workers)** | **At most once.** An emission is lost if the hand-off to the fan-out Durable Object fails, or if delivery to a subscriber fails (its handler faults, or the call fails). Nothing is stored or retried; a failed hand-off is logged as `EventsFanout dispatch failed` and a subscriber failure as `EventsFanout delivery failed`, and both are dropped. |
-| **Publisher wait (Workers)** | The emitting handler waits, after it commits, for every subscriber to finish, one after another, so its response time includes each subscriber's run time. Every subscriber, matching or not, is invoked and filters itself. |
-| **Bundle** (node, browser) | Dispatch is in-process — no Durable Object, no wire. The composed program calls directly into each subscriber's handler. |
+| **Cloudflare Workers** | Each `from Events(E)` service has its own compiler-owned event queue, and its Worker consumes it. The emitting handler sends each event to every subscriber's queue as a signed message (one per event and subscriber); the subscriber's Worker verifies the signature, claims the `eventId`, runs the handler, and retries a handler that faults, then dead-letters it. One subscriber's failure does not affect its siblings, which have queues of their own. |
+| **Delivery guarantee (Workers), service emitters** | **At least once, from completion.** A service handler that completes has sent every emission to every subscriber's queue; a handler that faults sends nothing. A send that fails is retried twice (after 100 ms and 400 ms) and then faults the handler with `EventSendFailed`. A subscriber's handler runs once per `eventId`: a repeat delivery is skipped. |
+| **Delivery guarantee (Workers), agent emitters** | **At least once, from the commit.** An agent handler that writes its state writes each emission to the agent's **outbox** in the same storage transaction as the state, so a committed emission survives a crash or a failed send; the agent flushes the outbox to the subscribers' queues after the commit, and the Durable Object's alarm flushes what that did not. A handler that emits without writing state writes its outbox rows in a transaction of their own just before the flush. A handler that erases the agent (`self.erase()`) is covered too: the erase deletes the instance's state and keeps the outbox rows (its own emissions and any still pending from earlier handlers, which hold their event payloads until they are delivered, as at-least-once delivery needs), and the instance is emptied for good once the last row is delivered. A `from websocket` handler of the agent (`on message` or `on close`) that emits directly is covered the same way: it writes its rows in a transaction of its own and flushes after the reply. (A websocket handler that calls an agent handler which emits was always covered, by that handler's own commit.) |
+| **Order (Workers)** | **Best effort.** Each event is its own message, and the queue does not promise order across messages, so a subscriber that needs a total order carries its own sequence number in the payload. |
+| **Publisher wait (Workers)** | A service handler waits only for the hand-off to the queues, never for a subscriber to run; an agent handler does not wait for the queues at all: its emissions are committed with its state, and it replies before the flush that sends them. After the reply, delivery is best-effort-immediate: the flush normally runs a moment later, and if it did not finish the Durable Object's alarm, set in the same commit, retries what is left, normally within about 30 seconds (later while an earlier send is failing and the alarm is backed off, up to an hour; and a retry while a queue is down is an attempt, not a delivery). Code that relied on a subscriber's side effects being visible when the publisher returned no longer can. |
+| **Size (Workers, Bundle)** | An event over about 127 KB as a queue message (127,000 bytes of the signed message) faults the emitting handler with `EventTooLarge` **before** it commits, on every target. Within a quarter of the limit, `EventNearLimit` is logged once per event type. |
+| **Bundle** (node, browser) | Dispatch is in-process — no queue, no wire. The composed program calls directly into each subscriber's handler, runs a faulting one again up to its `retries` and logs it as dead-lettered when they are spent ([Delivery settings](#delivery-settings)). Not durable: nothing survives a restart. |
 
-On Workers, delivery travels over a Service Binding from the publisher to each
-subscriber. A subscriber that `consumes` its publisher only to name the event
-calls nothing, so it has no binding back, and `bynk deploy` uploads the
-subscriber first and the publisher second. A subscriber that also **calls** a
-service of its publisher, directly or through other contexts, makes the two
-Workers bind each other. Cloudflare rejects an upload whose binding target
-doesn't exist yet, so neither Worker can go first, and `bynk deploy` refuses
-that project and names the publisher. `bynk dev` serves it fine. To deploy it,
-move the services the subscriber calls out of the publishing context.
+On Workers a publisher binds no subscriber: it sends to the subscriber's queue,
+so a subscriber that also **calls** a service of its publisher is an ordinary
+call, and `bynk deploy` uploads the publisher first and the subscriber second. A
+`--context` deploy of a publisher is refused (`bynk.deploy.event_subscriber_not_ready`)
+until each subscriber has been deployed once by this release, because a message
+waits in a queue only as long as its retention (14 days on Workers Paid, 24 hours
+on Free) and is then deleted; deploy the subscribers first, or the whole project.
 
-Delivery is at most once today. The [durable event delivery](https://github.com/bynk-lang/bynk/issues/3898) track plans a durable
-replacement. What events do **not** give you yet: a delivery retry, a durable log to
-replay from, or ordering across *concurrent* invocations of the same
-publishing agent — measured, not assumed, and found not to hold. A subscriber
-that needs a total order across concurrent publishes must carry its own
-sequence number in the event payload. A subscriber that must not double-apply
-an emission claims `env.eventId` via `Idempotency` (see "The
-envelope, and idempotent handling", above), which is the habit that carries over
-once delivery is durable; on Cloudflare the claim is durable and shared, so a
-duplicate delivered to another isolate, or after a restart, is still skipped.
+What events do **not** give you: a durable log to replay from, a guarantee that
+an agent's emission from the two cases above surviving a failed send, or ordering
+across messages. A subscriber that needs a total order must carry its own
+sequence number in the event payload.
+
+Each subscriber's Worker also still serves the older `/_bynk/event/` route for
+one more release, so a publisher deployed before this release can still deliver
+to it; a deployed publisher no longer calls it. A subscriber Worker declares the
+`D1_IDEMPOTENCY` database it claims `eventId`s in, and a `system` test case
+delivers `svc.event(e)` through the queue
+([Delivering an event](/reference/testing/#event-address)). The queue consumer is
+described in [Emission](/reference/tooling/emission/#the-event-queue-consumer).
 
 **See also:**
 [First-party `bynk` capabilities](/reference/bynk-capabilities/),

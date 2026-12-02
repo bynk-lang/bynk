@@ -15,14 +15,17 @@ service <Name> from http {
 }
 ```
 
-- **Methods:** `GET`, `POST`, `PUT`, `PATCH`, `DELETE`.
-- **Route:** must start with `/`; a `:name` segment is a path parameter.
-- **Reserved characters:** `*`, `{` and `}` are reserved in a route, in any
-  segment and inside a `:name`, for a future form that matches the rest of a
-  path (`bynk.http.reserved_route_syntax`). To match one literally, take the
-  segment as a `:name` parameter and check it in the handler.
+- **Methods:** `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, and `ANY` for a
+  [pass-through route](#pass-through-routes).
+- **Route:** must start with `/`; a `:name` segment is a path parameter, and a
+  final `*name` segment is a [rest segment](#rest-segments) that matches the rest
+  of the path (experimental).
+- **Reserved characters:** `{` and `}` are reserved in a route, in any segment and
+  inside a `:name`, for a future in-segment form, and so is `*` anywhere but the
+  start of the last segment (`bynk.http.reserved_route_syntax`). To match one
+  literally, take the segment as a `:name` parameter and check it in the handler.
 - **Parameters:** each parameter is a path parameter (matching a `:name`
-  segment), the special `body` parameter, or the special
+  segment, or a `*name` rest), the special `body` parameter, or the special
   [`headers`](#request-headers), [`query`](#query-strings), [`cookies`](#cookies) or [`cf`](#request-cf) parameter. A path parameter's type is one a typed [`query`](#query-strings) field takes, less
   `Option` and `List` (`bynk.http.path_param_not_stringy`): a `String`, `Int`, `Bool` or
   `Decimal`, an enum, or a refined or opaque type over one of those; see
@@ -56,7 +59,8 @@ is given, so it gets the `415`.
 ### How a route is chosen {#route-order}
 
 Routes with the same method are compared segment by segment, left to right. At the
-first segment where they differ, a literal segment beats a `:name` segment. So
+first segment where they differ, a literal segment beats a `:name` segment, and a
+`:name` segment beats a [`*name` rest](#rest-segments). So
 `GET /users/me` answers `/users/me`, and `GET /users/:id` answers every other
 `/users/<x>`, whichever is declared first and however the parameter is named:
 
@@ -83,6 +87,13 @@ service api from http {
   of the shape. It is checked within a context, and across the members of a
   [worker group](/book/guides/projects-build-and-deployment/deploy-to-cloudflare/),
   whose contexts share one router.
+- **A rest is the weakest segment.** It matches zero or more segments, and where it
+  matches zero it still loses at the position it starts, so `GET /blog` beats
+  `GET /blog/*path` for `/blog` and, since empty segments don't count, for `/blog/` too.
+  `GET /a/b/*y` beats `GET /a/*x` for `/a/b/c`, and `GET /a/:id` beats `GET /a/*x` for
+  `/a/1` while `/a/1/2` goes to the rest. Two rests at one position (`/a/*x` beside
+  `/a/*y`) leave the second unreachable; `/a/:p` beside `/a/*x` doesn't, because the
+  rest still answers `/a` and `/a/1/2`.
 - **Methods.** A request is matched by method and path. The `Allow` set for a path
   (see [Method semantics](#method-semantics)) is the union over the routes that
   match it, so an overlap can't hide a method.
@@ -122,17 +133,179 @@ on GET("/orders/status/:s") (s: Status) -> Effect[HttpResult[List[Order]]] by v:
 - `bynk client` takes the typed value and writes it as the segment (`String(n)`, the
   variant name), and `bynk openapi` gives the parameter its type, `format` and `enum`.
 
+### Rest segments {#rest-segments}
+
+A route whose last segment is `*name` matches every path that starts with the
+segments before it, however many segments follow, none included. It binds the
+handler parameter `name`, which must be a `String` (`bynk.http.rest_param_type`), to
+the rest of the path **as it was received**: still percent-encoded, starting with
+`/` unless it is empty, with a trailing slash and empty segments kept, and without
+the query. For `on GET("/blog/*path")`:
+
+| Request path | `path` |
+|---|---|
+| `/blog` | `""` |
+| `/blog/` | `"/"` |
+| `/blog/posts/money/` | `"/posts/money/"` |
+| `/blog//x` | `"//x"` |
+| `/blog/caf%C3%A9` | `"/caf%C3%A9"` |
+| `/blog/a%2Fb` | `"/a%2Fb"` |
+
+```bynk,ignore
+consumes bynk.cloudflare { R2 }
+
+capability Files = R2
+
+service files from http {
+	on GET("/files/*key") (key: String) -> Effect[HttpResult[Bytes]] by v: Visitor given Files {
+		match key.percentDecode() {
+			Some(k) => {
+				let got <- Files.get(k.slice(1, k.length()))
+				match got {
+					Some(bytes) => Raw(bytes, "application/octet-stream")
+					None => NotFound
+				}
+			}
+			None => BadRequest("the key is not valid percent-encoding")
+		}
+	}
+}
+```
+
+- **Raw, so nothing is lost.** The router never decodes the rest, so `%2F` and `/`, or
+  `%20` and `+`, stay distinct, and a handler that forwards or looks up the path sees
+  exactly what the client sent. Decode it with `percentDecode()`, which is `None` for a
+  malformed escape. A malformed escape *inside* the rest is the handler's to judge; one in
+  a segment before it is the usual `400 MalformedPath`.
+- **No dot segments.** A request URL is parsed before routing, which resolves `.`, `..`,
+  `%2e` and `%2e%2e`, so the rest never climbs out of its prefix. The router checks again
+  and answers `400 MalformedPath` if one appears (a host that doesn't normalise).
+- **Rules.** The rest is the route's last segment, a whole segment, and named:
+  `/files/*key/raw` and `/files/*key.txt` are `bynk.http.reserved_route_syntax`, and a
+  bare `/files/*` is `bynk.http.rest_unnamed`. Segments before it may be literals or
+  `:name` parameters (`/t/:tenant/*key`).
+- **A root catch-all** `on GET("/*path")` is allowed, and answers what no other route
+  matches. It never answers under `/_bynk/`: the prefixes the runtime serves are
+  dispatched first, and a rest never matches the others.
+- **Method semantics are unchanged.** A rest route keeps `HEAD` from `GET`, `OPTIONS` and
+  `405` with `Allow` (the union over every route that matches the path), the weak `ETag`,
+  CORS and the security headers, like any route.
+- **Leaving it out.** [`bynk client`](/reference/http-client/#routes-left-out) and
+  `bynk openapi` leave a rest route out and name it on stderr: an OpenAPI path parameter
+  can't contain `/`, and a client that sent the rest as one segment would encode its
+  slashes.
+- **Experimental.** A rest segment needs `bynk.http.rest` in `bynk.toml`'s
+  `[unstable] allow`.
+
+A handler's emitted name comes from its route (`http_GET_files_Rest_key` here), and two
+routes of a context whose names would be the same (`/a-b`, `/a_b` and `/a/b`), in one
+service or in two, are `bynk.http.handler_name_collision`.
+
+## Pass-through routes {#pass-through-routes}
+
+A pass-through route hands a request to another site and sends its answer back: a reverse
+proxy that puts a site under a path. It is declared with **`ANY`** and returns
+**`Effect[PassThrough]`**:
+
+```bynk,ignore
+consumes bynk { Upstream, InboundRequest, PassThrough, UpstreamError }
+
+capability Pages = Upstream @origin("https://bynk-blog.pages.dev") @timeout(30.seconds)
+
+service proxy from http {
+	on ANY("/blog/*path") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor given Pages {
+		if path == "" {
+			let q = request.query()
+			Respond(PermanentRedirect(if q == "" { "/blog/" } else { "/blog/?\(q)" }))
+		} else {
+			let got <- Pages.forward(request, path)
+			match got {
+				Ok(response) => Forward(response)
+				Err(Timeout) => Respond(GatewayTimeout("the blog did not answer in time"))
+				Err(_) => Respond(BadGateway("the blog could not be reached"))
+			}
+		}
+	}
+}
+```
+
+- **`ANY`** answers every method the platform delivers, `HEAD` and `OPTIONS` included,
+  because the upstream has its own method contract. An `ANY` route must return
+  `Effect[PassThrough]`, and no other route may (`bynk.http.pass_through_signature`).
+- **`PassThrough`** is `Forward(response)`, an upstream's answer from
+  [`Upstream.forward`](/reference/bynk-capabilities/#upstream), or `Respond(result)`, any
+  `HttpResult[()]` answered locally. Where a program's own sum also declares `Forward` or
+  `Respond` and both are in scope, qualify the one you mean (`PassThrough.Forward(…)`).
+- **Parameters.** An `ANY` route takes its path parameters, a [rest](#rest-segments),
+  `request: InboundRequest` and `cf`. The body belongs to the upstream, so `body`, `@raw`,
+  `@form` and `@multipart` are refused, and `headers`, `query` and `cookies` are read through
+  `request` (`bynk.http.pass_through_signature`).
+- **`InboundRequest`** has `method()` (upper case), `headers()` (the
+  [`RequestHeaders`](#request-headers) view, the consumed credential hidden) and `query()` (the
+  raw query string, without `?`). Only an `ANY` route takes one, as `request`
+  (`bynk.http.inbound_request_not_pass_through`).
+- **The body** streams to the upstream under the route's `maxBody`: 1 MiB unless `@limit(maxBody:
+  …)` or the service's `limits { }` sets it. A declared `Content-Length` over the cap is
+  answered `413` (`PayloadTooLarge`, rendered by `on rejected`) before anything is sent, and a
+  body that runs past it aborts the exchange and is answered `413` the same way; the handler
+  never sees an `Err` for it. A body within the cap reaches the upstream with its declared
+  length, or chunked when it declared none.
+- **No `@cache`** (`bynk.http.cache_on_pass_through`): the upstream's `Cache-Control` is a
+  forwarded answer's freshness. **No `cors { }`** in a service that declares an `ANY` route
+  (`bynk.http.cors_with_pass_through`): put the proxy in its own `from http` service.
+- **Which route answers.** An `ANY` route takes part in [route order](#route-order) with every
+  ordinary route, whatever its method. It answers a request only where it is strictly more
+  specific than every ordinary route matching the path; at equal shape the ordinary route
+  wins. So a root catch-all `ANY("/*path")` beside `GET /api/items` leaves `/api/items` its own
+  `405`, `Allow` and preflight. An `ANY` route that ordinary routes always beat is
+  `bynk.http.unreachable_route`.
+- **Leaving it out.** `bynk client` and `bynk openapi` leave a pass-through route out and name
+  it on stderr: it answers with whatever its upstream does.
+- **Experimental.** It needs `bynk.http.ANY` (and `bynk.http.rest` for a rest) in
+  `[unstable] allow`, beside the `bynk` items it uses.
+
+### What a pass-through answer keeps and suspends {#pass-through-suspensions}
+
+A `Forward(response)` sends the upstream's answer through as it came: status, headers and a
+streamed body, never buffered. On a path an `ANY` route owns, the router synthesises
+nothing of its own:
+
+| Behaviour | On a pass-through path |
+|---|---|
+| Weak `ETag`, the router's `304` | **Suspended.** The upstream's own `ETag` passes as sent, strong or weak. |
+| `HEAD` from `GET` | **Suspended.** `HEAD` is forwarded as `HEAD`. |
+| `OPTIONS`, `405` and `Allow` | **Suspended.** The method is forwarded. A path an ordinary route owns keeps them. |
+| CORS, the preflight | **Suspended.** The upstream's `Access-Control-*` pass, and a preflight is forwarded. A CORS service's preflight never answers for a pass-through path. |
+| Status | **Any** the upstream sends. A `101` is answered `502`. |
+| Methods | `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` are forwarded. Any other method, and any `Upgrade` request, is answered `501` before the handler runs. |
+| Hop-by-hop headers, `proxy-authenticate` | **Stripped** from the answer. |
+| `Set-Cookie` | **Stripped**: an upstream's cookie never lands on the proxy's origin. An `Upstream` with `@responseCookies(true)` keeps it, [re-scoped](/reference/bynk-capabilities/#upstream-answers) to the mount, its `Domain` removed. |
+| `Location` | **Rewritten** onto the mount when it points into what the route forwarded; made absolute when it names another page on the upstream; passed unchanged when it names another origin ([D16](/reference/bynk-capabilities/#upstream-answers)). |
+| `Strict-Transport-Security` | **Always removed** from the upstream's answer, then the service's own `security { }` policy is stamped, if it declares `hsts`. |
+| `X-Content-Type-Options: nosniff` | **Kept**, from the service's `security { }`. |
+| `Content-Security-Policy`, `Referrer-Policy` | **Filled, not overwritten**: stamped on a `text/html` answer only where the upstream sent none. |
+| `Cache-Control`, `Vary`, `Expires`, `Age` | **Passed through**, with two exceptions. An answer that may belong to one visitor is made `private`: `public`, `s-maxage` and `proxy-revalidate` are removed and `private` added, the upstream's other directives kept (`no-store` stays as sent). That is an answer to a credentialed route (an actor that authenticates, alone or in a sum), to a request that forwarded `authorization` or `cookie`, or one that keeps a `Set-Cookie`. And in a context with an [`EdgeCache`](/reference/bynk-capabilities/#edge-caching-edgecache), a `GET` or `HEAD` answer whose `Vary` names anything but `Accept-Encoding` is sent `no-store`, since the edge cache would serve it to every visitor alike. Whether the edge cache itself keys on `Vary` is untested: no cacheable pass-through answer carries one. |
+| Error shapes, `on rejected` | **Not applied** to the upstream's body: its `404` page is the page. The router's own refusals (`400 MalformedPath`, an actor's `401` or `403`, `429`, `501`) and every `Respond(…)` are shaped as on an ordinary route. |
+
+A `Respond(result)` is an ordinary `HttpResult[()]` answer, without CORS; to a `HEAD` it
+has no body.
+
+The request reaches the upstream with its method, the path given to `forward` and its raw
+query, and the headers [the forwarding policy](/reference/bynk-capabilities/#upstream) passes.
+The body streams through unread.
+
 ## Request headers
 
 A handler that needs the request's headers declares a `headers: RequestHeaders`
 parameter. It may sit anywhere among the parameters; the router passes the
-request's own headers. `RequestHeaders` is a read-only view with three methods:
+request's own headers. `RequestHeaders` is a read-only view with four methods:
 
 | Method | Returns | Reads |
 |---|---|---|
 | `get(name)` | `Option[String]` | any header, by case-insensitive name |
 | `bearer()` | `Option[String]` | the token of an `Authorization: Bearer <token>` header |
 | `clientIp()` | `Option[String]` | the platform's `CF-Connecting-IP` (see below) |
+| `entries()` | `Map[String, String]` | every header, by lower-case name (experimental; see below) |
 
 ```bynk,fragment
 on GET("/whoami") (headers: RequestHeaders) -> Effect[HttpResult[String]] by v: Visitor {
@@ -148,13 +321,27 @@ request, overwriting any value the client sent. It is the client's address
 only behind that edge: under `bynk dev`, in tests, or on any other host, the
 caller sets the header, so don't rate-limit or audit by it there.
 
+`entries()` lists every header the view holds, keyed by its lower-case name. A
+field sent more than once arrives once, its values joined with `", "` as `get`
+joins them (RFC 9110 §5.3), and `Cookie` with `"; "`, so no value is lost and no
+list form is needed. It is experimental: using it needs `bynk.RequestHeaders.entries`
+in `[unstable] allow`.
+
+```bynk,ignore
+on GET("/debug/headers") (headers: RequestHeaders) -> Effect[HttpResult[String]] by v: Visitor {
+  Ok(headers.entries().keys().join(", "))
+}
+```
+
 This is how a service implements an existing API's authentication scheme, one an
 [actor](/reference/actors/) does not describe. Where an actor fits, prefer
 it: the seam verifies the credential before the handler runs.
 
 A route whose `by` actor's seam consumed a credential does not show it in this view. On a `Bearer` or `Oidc`
-route the `Authorization` header is omitted, so `get("authorization")` and `bearer()` are `None`; on a
-`Signature` route the signature header is omitted (the body stays readable). A `SignedCookie` route omits its
+route the `Authorization` header is omitted, so `get("authorization")` and `bearer()` are `None`, and
+`entries()` has no `authorization` key; on a
+`Signature` route the signature header is omitted (the body stays readable). An `ApiKey` route omits the header
+its key is read from (`Authorization`, or the actor's `header`). A `SignedCookie` route omits its
 session cookie, and on an actor sum every member's credential is omitted. A handler that must forward a token
 downstream can't take it from here. A `by v: Visitor` route consumed nothing, so the example above works.
 
@@ -212,8 +399,13 @@ on PUT("/archives/:name") (name: ArchiveName, headers: UploadHeaders, body: Stre
   route's actor has run, like every other input. Use an [actor](/reference/actors/) for
   authentication. A credential header the route's seam consumed (`Authorization` on a `Bearer`
   route, the signature header, a `SignedCookie` route's session cookie within a `cookie` field) reads
-  as absent here too. A required field that reads such a header is a `400` on every request; take the
-  identity from the actor instead.
+  as absent here too, so the compiler refuses a required field that reads one
+  (`bynk.http.headers_field_consumed`: the message names the field, the header and the actor that consumes it) rather than let the route
+  answer `400` on every request; take the identity from the actor's principal instead. An `Option`
+  or `List` field is allowed, because it is merely always empty, but it draws
+  `bynk.http.headers_field_consumed_optional`. For a `SignedCookie` route only the session cookie is
+  removed from `cookie`, so a `cookie` field is flagged as absent unless the request carries another
+  cookie too; read cookies through a [`cookies`](#cookies) record instead.
 - **Headers the platform adds.** A proxy or Cloudflare may add or rewrite headers
   (`CF-Connecting-IP`, `CF-Ray`, …); for platform facts, prefer [`cf: RequestCf`](#request-cf).
 - **A list item cannot hold a comma or a double quote.** The router splits at commas outside
@@ -310,6 +502,19 @@ on GET("/activity") (query: ActivityFilter) -> Effect[HttpResult[List[Activity]]
 `RefinementViolation` or `StructuralMismatch` body a bad `body` gets (the `path`
 names the field, `query.limit`).
 
+A `RefinementViolation` body names the field, the message and the rule that failed, and
+never the value that was rejected, so a rejected password is not echoed back:
+
+```json
+{ "kind": "RefinementViolation", "path": "body.note",
+  "violation": { "field": "Note", "message": "length must be at most 280",
+                 "rule": { "kind": "MaxLength", "limit": 280 } } }
+```
+
+`rule` is the `ValidationRule` of `e.rule` ([types](/reference/types/#validationerror)),
+written as every sum is on the wire; a `Decimal` bound is its canonical text and a `Duration`
+bound its milliseconds. A client that read `violation.value` from an earlier body must stop.
+
 A field of `T` is a value a query string can carry:
 
 - a `String`, `Int`, `Bool` or `Decimal`, a refined or opaque type over one of
@@ -362,28 +567,54 @@ with [`RequestQuery.of`](/reference/testing/#request-query).
 ## `HttpResult` variants
 
 The vocabulary tracks the common, modern HTTP status codes (RFC 9110). A
-variant's payload is one of seven shapes: the value `T` as JSON (`Value`), a
+variant's payload is one of these shapes: the value `T` as JSON (`Value`), a
 target URL emitted as a `Location` header (`Location`), an explanatory
 `message` as an `{ "error": … }` JSON body (`Message`), a `Stream[String]`
 emitted as an SSE (`text/event-stream`) body (`Streamed`), a raw
 `Bytes` body under an author-declared `content-type` (`Raw`, and `RawCreated` at
 `201`), the same with the entity tag its `ETag` carries (`RawTagged`), a
-`Stream[Bytes]` body streamed chunk by chunk (`RawStreamed`), or no body at all
-(`None`).
+`Stream[Bytes]` body streamed chunk by chunk (`RawStreamed`), checked markup as an `Html`
+(`Page`, and `PageError` at an error status), or no body at all (`None`).
+
+`HttpResult` is **extensible**, like [`FetchError` and
+`Method`](/reference/bynk-capabilities/#extensible-enums): the vocabulary grows
+in 1.x minor releases, so listing every variant it has today is not enough. A
+`match` that covers an `HttpResult`, at top level or inside a `Result` or
+`Option`, needs a wildcard or binding arm, or it is
+`bynk.types.extensible_match_needs_wildcard`:
+
+```bynk
+commons app.status
+
+fn label(r: HttpResult[String]) -> String {
+	match r {
+		Ok(_) => "ok",
+		NotFound => "missing",
+		_ => "other",
+	}
+}
+```
+
+The `_` arm covers every status not named, including those a later release
+adds. It also catches a status you would want to handle by name once it
+exists, the same trade-off as for `FetchError`. A `match` in a suite case, and
+`expect r is …`, are not under the rule.
 
 ### 2xx success
 
 | Variant | Status | Payload |
 |---|---|---|
 | `Ok(value)` | 200 | the value, as JSON |
-| `Streaming(stream)` | 200 | a `Stream[String]`, SSE-framed (see [Streamed responses](#streamed-responses)) |
+| `Streaming(stream)` | 200 | a `Stream[String]` or `Stream[SseEvent]`, SSE-framed, or exactly the `Stream[E]` of `HttpResult[T, E]` (see [Streamed responses](#streamed-responses), [Structured events](#structured-events) and [Naming what a route streams](#naming-what-a-route-streams)) |
 | `Raw(body, contentType)` | 200 | a `Bytes` body under the given `content-type` (see [Raw responses](#raw-responses)) |
 | `RawTagged(body, contentType, etag)` | 200 | as `Raw`, sent with `etag` as its `ETag` (see [Supplying the validator](#supplying-the-validator-rawtagged)) |
 | `RawStreamed(body, contentType)` | 200 | a `Stream[Bytes]` body, streamed chunk by chunk (see [Streamed raw responses](#streamed-raw-responses)) |
+| `Page(html)` | 200 | an `Html` page, as `text/html; charset=utf-8` (see [Pages](#pages)); experimental |
 | `RawCreated(body, contentType)` | 201 | as `Raw` (see [Raw responses](#raw-responses)) |
 | `Created(value)` | 201 | the value, as JSON |
 | `Accepted(value)` | 202 | the value, as JSON |
 | `NoContent` | 204 | none |
+| `PartialContent(body, contentType, range)` | 206 | a `Stream[Bytes]` body and the `ContentRange` it covers, sent as `Content-Range` (see [Partial content](#partial-content)) |
 
 ### 3xx redirection
 
@@ -395,6 +626,7 @@ body.
 | `MovedPermanently(url)` | 301 | `Location` header |
 | `Found(url)` | 302 | `Location` header |
 | `SeeOther(url)` | 303 | `Location` header |
+| `NotModified` | 304 | none (see [Partial content](#partial-content)) |
 | `TemporaryRedirect(url)` | 307 | `Location` header |
 | `PermanentRedirect(url)` | 308 | `Location` header |
 
@@ -412,9 +644,11 @@ body.
 | `Conflict(message)` | 409 | message |
 | `Gone` | 410 | none |
 | `LengthRequired` | 411 | none |
+| `PreconditionFailed(message)` | 412 | message |
 | `PayloadTooLarge(message)` | 413 | message |
 | `UnsupportedMediaType(message)` | 415 | message |
 | `UnprocessableEntity(message)` | 422 | message |
+| `PreconditionRequired(message)` | 428 | message |
 | `TooManyRequests(message)` | 429 | message |
 | `UnavailableForLegalReasons(message)` | 451 | message |
 
@@ -473,6 +707,78 @@ A test matches a `RawError` by its number: `expect r is RawError(409, _, _)`. A
 system-tier test decodes the response by its status, as it does for every
 variant, so there the same response reads as `Conflict(_)`.
 
+An HTML error page that the compiler has checked is [`PageError(status, html)`](#pages), with the same
+`ErrorStatus` rule.
+
+To answer every error in the standard RFC 9457 shape instead, without writing the body
+yourself, see [Problem details](#problem-details).
+
+## Problem details {#problem-details}
+
+A service whose clients are not Bynk's can answer every error in one standard shape. With
+`errors { format: problem }`, an error variant and a router rejection each answer an
+[RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/problem+json` body:
+
+```bynk,fragment
+service api from http {
+  errors { format: problem }
+
+  on POST("/widgets/:id/reserve") (id: String) -> Effect[HttpResult[()]] by v: Visitor {
+    Conflict("widget is out of stock")
+  }
+}
+```
+
+```json
+{ "type": "about:blank", "title": "Conflict", "status": 409, "detail": "widget is out of stock" }
+```
+
+A request the router refuses before the handler runs answers the same way, with a stable `type`
+and the rejection's own members (`kind`, `path`, and a refinement's `violation`) as extension members:
+
+```json
+{ "type": "https://bynk-lang.org/problems/refinement-violation", "title": "Bad Request", "status": 400,
+  "detail": "body.qty: must be positive", "kind": "RefinementViolation", "path": "body.qty",
+  "violation": { "field": "qty", "message": "must be positive", "rule": { … } } }
+```
+
+| Field | Holds |
+|---|---|
+| `status` | the response's status |
+| `title` | the status's reason phrase |
+| `detail` | the variant's message, or the rejection's detail; absent when there is none |
+| `type` | `about:blank` for an error variant (RFC 9457 §4.2.1); `https://bynk-lang.org/problems/<kind>` for a router rejection |
+| `kind` and the rejection's other members | a router rejection's kind, and what it carries: `path`; `expected` and `actual` of a structural mismatch; `violation` (the `field`, `message` and `rule`, never the rejected value) of a refinement |
+
+The rejection types are stable, and new kinds are additive. The URI is an identifier, listed
+here once:
+
+| Rejection | `type` | Status |
+|---|---|---|
+| `MalformedJson` {#problem-malformed-json} | `https://bynk-lang.org/problems/malformed-json` | `400` |
+| `MalformedForm` {#problem-malformed-form} | `https://bynk-lang.org/problems/malformed-form` | `400` |
+| `MalformedPath` {#problem-malformed-path} | `https://bynk-lang.org/problems/malformed-path` | `400` |
+| `StructuralMismatch` {#problem-structural-mismatch} | `https://bynk-lang.org/problems/structural-mismatch` | `400` |
+| `RefinementViolation` {#problem-refinement-violation} | `https://bynk-lang.org/problems/refinement-violation` | `400` |
+| `PayloadTooLarge` {#problem-payload-too-large} | `https://bynk-lang.org/problems/payload-too-large` | `413` |
+| `UnsupportedMediaType` {#problem-unsupported-media-type} | `https://bynk-lang.org/problems/unsupported-media-type` | `415` |
+| `RateLimited` {#problem-rate-limited} | `https://bynk-lang.org/problems/rate-limited` | `429` |
+
+The default is `format: bynk`, and with it every error body is what it always was, byte for byte.
+A handler overrides the service with `@errors(format: bynk)` or `@errors(format: problem)`; the route
+wins, then the service. What the format does not touch: a `RawError` body, which you chose; an
+[`on rejected`](#rendering-rejections) handler, which still replaces the router's body; a status
+that has no body (`401`, `403`, `404`, `405`), because RFC 9457 does not require one; the `500` a
+fault answers; and every success body. A shared mapping function that returns `HttpResult[T]`
+needs no change: its variants render as problems in this mode. `bynk openapi` documents the
+errors of such a route as `application/problem+json` with a shared `BynkProblemDetails`
+schema, and `bynk client` types them as `problem: Problem`.
+
+The section is legal only on a `from http` service (`bynk.http.errors_not_http`), at most once
+(`bynk.parse.duplicate_errors`), and its one field is `format` (`bynk.http.errors_unknown_field`),
+whose value is `bynk` or `problem` (`bynk.http.errors_invalid_field`). `@errors` follows the same
+rules, and at most one per handler (`bynk.http.errors_duplicate`).
+
 ## Rendering rejections
 
 The router refuses some requests before any handler runs: a `400` for a body or
@@ -496,7 +802,7 @@ on rejected(why: BoundaryRejection) -> Effect[HttpResult[()]] {
 `why` is the rejection: `MalformedJson(detail)`, `StructuralMismatch(detail)`,
 `RefinementViolation(detail)`, `PayloadTooLarge(detail)`,
 `UnsupportedMediaType(detail)`, `MalformedForm(detail)`, `MalformedPath(detail)`,
-`MethodNotAllowed` or `Unauthorized`.
+`RateLimited(detail)`, `MethodNotAllowed` or `Unauthorized`.
 
 The status is the rejection's own. The handler supplies the body, so it answers a
 `RawError` of that status; the router keeps its other headers (the `WWW-Authenticate` of a
@@ -532,20 +838,21 @@ on GET("/links/:code") (code: Slug) -> Effect[HttpResult[String]] by v: Visitor 
 }
 ```
 
-`?` on an `Option` is accepted **only** where the enclosing return is an
-`HttpResult` — elsewhere an `Option` has no error channel, and the checker
-rejects it with `bynk.types.question_option_outside_http` (use `.okOr(err)` to
-turn an `Option` into a `Result` in a `Result`-returning function). A `Result`
-under `?` is unchanged: its `Err` propagates as before. Mapping a **domain
-error** into an `HttpResult` — the `Result → HttpResult` direction — is a
-separate, later capability, tracked with the declared-embedding design
-([#543](https://github.com/bynk-lang/bynk/issues/543)); see
-[Answering another status](#answering-another-status) for what to write today.
+In a function returning an `Option`, `?` returns the `None` as it is; here, where the
+enclosing return is an `HttpResult`, it becomes a `404`. In a `Result`-returning function
+the checker rejects it with `bynk.types.question_option_outside_http` (use `.okOr(err)` to
+turn an `Option` into a `Result`). A `Result`
+under `?` is unchanged: its `Err` propagates as before. `?` on a `Result` never picks a status:
+mapping a **domain error** into an `HttpResult` is handler policy (ADR 0178, decision F), made in
+the handler where the call is, so a status decision is not hidden in a table elsewhere. To reuse
+a mapping, write it once as a function returning `HttpResult[T]` and call it at each site (see
+[Map a domain error to a status once](/book/guides/entry-points/map-a-domain-error-to-a-status/));
+[Answering another status](#answering-another-status) has the pieces.
 
-`?` on an `Option` **always means `404`**. That is right for "the thing you asked
+In an `HttpResult` handler, `?` on an `Option` **always means `404`**. That is right for "the thing you asked
 for is not there" (a lookup that misses), and wrong for a missing or malformed
-request input, which is a `400`. Hovering the `?` in an editor says so
-(`None → 404 NotFound`), and `RequestHeaders.get(…)?` is flagged by
+request input, which is a `400`. Hovering the `?` in an editor names both of its meanings, and
+`RequestHeaders.get(…)?` is flagged by
 `bynk.http.header_question_not_found` (below).
 
 ### Answering another status
@@ -772,6 +1079,61 @@ runtime a response carrying `Set-Cookie` is always sent `Cache-Control: private`
 conditional-`GET` `304` keeps the `Set-Cookie` of the response it replaces. In a test,
 `result.cookies()` reads the `List[Cookie]` a result carries.
 
+## Response headers {#response-headers}
+
+A handler adds a header of its own to any `HttpResult` with `withHeader`, and the status
+that has a standard header takes a typed helper:
+
+```bynk,fragment
+on GET("/report") () -> Effect[HttpResult[String]] by v: Visitor {
+  Ok("ok").withHeader("X-Request-Id", "abc")
+}
+
+on POST("/things") (body: String) -> Effect[HttpResult[String]] by v: Visitor {
+  Created(body).at("/things/1")
+}
+
+on GET("/slow") () -> Effect[HttpResult[String]] by v: Visitor {
+  TooManyRequests("slow down").retryAfter(30.seconds)
+}
+
+on GET("/export") () -> Effect[HttpResult[Bytes]] by v: Visitor {
+  Raw(Bytes.fromUtf8("a,b"), "text/csv").download("report.csv")
+}
+```
+
+| Method | Writes | Applies to |
+|---|---|---|
+| `withHeader(name, value)` | one header line; a repeated name keeps every value | any `HttpResult` |
+| `retryAfter(delay)` | `Retry-After`, `delay` in whole seconds, rounded up | `TooManyRequests`, `ServiceUnavailable` |
+| `at(url)` | `Location` of the new resource | `Created`, `RawCreated`, `Accepted` |
+| `etag(tag)` | the handler's own `ETag` (an entity tag) | `PartialContent`, `NotModified` |
+| `lastModified(at)` | the handler's own `Last-Modified`, from an `Instant` | `PartialContent`, `NotModified` |
+| `download(filename)` | `Content-Disposition: attachment`, with an ASCII `filename` fallback and the exact name as an RFC 8187 `filename*` | `Raw`, `RawTagged`, `RawStreamed`, `PartialContent` |
+
+A typed helper is written on the variant itself, after any other header methods
+(`TooManyRequests(m).withHeader("X-Reason", "deploy").retryAfter(90.seconds)`), because the router
+cannot tell at compile time which variant a stored `HttpResult` holds; on another receiver it is
+`bynk.types.method_not_found`. `retryAfter` is whole seconds, so a literal under one second is
+refused (`bynk.http.invalid_response_header`).
+
+`withHeader` cannot set a header the router owns: the caching headers (`Cache-Control`, `ETag`,
+`Vary`, `Expires`, `Last-Modified`, `Age`, `Pragma` and the CDN directives), `Content-Type` and
+`Content-Length`, `Content-Range` (`PartialContent` writes it), `Location`, `Retry-After` and
+`Content-Disposition` (the typed helpers write those), `Set-Cookie`, the `security { }` headers, the `Access-Control-*` CORS headers,
+`WWW-Authenticate`, `Allow` and the hop-by-hop headers. A header value is ASCII: a literal with
+another character is `bynk.http.invalid_response_header`, and a computed one answers `500`; `at`
+percent-encodes a URL instead. A literal name that is one is
+`bynk.http.reserved_response_header`, and its note names the way to set it properly. A literal name
+that is not an RFC 9110 token, or a value with a line break or another control character, is
+`bynk.http.invalid_response_header`. A name or value computed at run time is judged when the
+response is built: a bad one answers `500` and is logged, so a malformed header never reaches the
+wire.
+
+In a test, `result.headers()` reads the `Map[String, List[String]]` a result carries, with
+lower-case names and each name's values in the order they were added; the headers the router owns
+are not in it.
+
 ## Method semantics
 
 The methods a path answers are **derived from the routes you declare** — there is
@@ -828,8 +1190,8 @@ declare it. Nothing else.
 
 ### Automatic revalidation (`ETag` / `304`)
 
-Every **eligible `GET`** — one returning the JSON `Ok` variant, or a `Raw` body of
-at most **1 MiB** — carries a synthesised weak
+Every **eligible `GET`** — one returning the JSON `Ok` variant, or a `Raw` body or a
+[`Page`](#pages) of at most **1 MiB** — carries a synthesised weak
 [`ETag`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/ETag) over its
 body (the serialised JSON, or the raw bytes). When a client re-requests with a matching
 `If-None-Match`, the router answers **`304 Not Modified`** with an empty body,
@@ -841,7 +1203,7 @@ saving the transfer. This is on by default, with nothing to write:
 | `GET /links/:code`, `If-None-Match: W/"…"` (unchanged) | **`304`**, empty body, same `ETag` |
 | `GET /links/:code`, a stale `If-None-Match` | `200` + body + the new `ETag` |
 
-Only `Ok` and a small `Raw` are eligible. `Streaming`, redirects, and error
+Only `Ok`, a small `Raw` and a small `Page` are eligible. `Streaming`, redirects, and error
 variants carry no `ETag` and are never answered `304` (a stream has no hashable
 body; the rest have no representation to validate). A `Raw` body over 1 MiB
 carries none either: hashing runs on every request, in proportion to the body,
@@ -893,6 +1255,52 @@ The `304` is a **router** response synthesised from the request, not an
 `HttpResult` variant — there is no `NotModified` to return. Like the CORS
 preflight, it is stamped with `Access-Control-Allow-Origin` for a CORS service, so
 a cross-origin revalidation stays readable by the browser.
+
+### Conditional writes (`If-Match`, `412`, `428`) {#conditional-writes}
+
+Optimistic concurrency, "update this only if it has not changed since I read it", is a standard
+HTTP pattern: the client sends `If-Match: <etag>` with the validator it read, and the server
+answers `412 Precondition Failed` when the resource has moved on, or `428 Precondition Required`
+when the client must send a condition at all ([RFC 9110 §13.1.1](https://www.rfc-editor.org/rfc/rfc9110#section-13.1.1),
+[RFC 6585 §3](https://www.rfc-editor.org/rfc/rfc6585#section-3)). `PreconditionFailed(message)` and
+`PreconditionRequired(message)` are the two `HttpResult` variants for it, message-carrying like
+`Conflict(message)`, so they render under the service's error format, [problem details](#problem-details)
+included. They are `ErrorStatus` names too, so `RawError(PreconditionFailed, …)` works.
+
+```bynk,ignore
+type DocHeaders = { @name("if-match") ifMatch: Option[String] }
+
+on PUT("/docs/:id") (id: DocId, headers: DocHeaders, body: DocUpdate) -> Effect[HttpResult[()]] by u: User given Docs {
+  match headers.ifMatch {
+    None => PreconditionRequired("send If-Match with the document's ETag")
+    Some(expected) => {
+      let current <- Docs.version(id)
+      if "\"\(current)\"" != expected {
+        PreconditionFailed("the document changed since you read it")
+      } else {
+        let _ <- Docs.save(id, body)
+        NoContent
+      }
+    }
+  }
+}
+```
+
+The handler does the comparison: it reads `If-Match` through a typed [`headers`](#typed-headers)
+record, looks up the resource's current validator and answers. The router does not evaluate
+`If-Match` for you, because it would have to know the resource's current validator before the handler
+has looked it up; naming a validator source for the router to check is a later design.
+
+The comparison above handles one strong entity tag. `If-Match` may also be `*` (any current
+representation) or a comma-separated list such as `"v1", "v2"`, and a client that echoes a weak tag
+(`W/"v1"`) is rightly refused under strong comparison. A handler that accepts those splits the header
+on commas, trims each part and accepts `*` or any part equal to the current validator.
+
+The automatic `ETag` on a `GET` is **weak** (`W/"…"`), and `If-Match` uses **strong** comparison
+(RFC 9110 §13.1.1), so a validator the router derived cannot guard a write. It exists to revalidate
+`GET`s only. For writes, serve a strong validator from the `GET`, with
+[`RawTagged`](#supplying-the-validator-rawtagged) or an explicit version field, and compare against
+that.
 
 ### Declared freshness (`@cache`)
 
@@ -980,7 +1388,7 @@ A streamed handler returns `Effect[HttpResult[()]]` — the JSON body parameter
 `T` is unused, since the body is the stream. **A response commits its status and
 headers before the first chunk**, so streaming is **200-only**: handle a
 pre-stream failure by returning an ordinary variant *instead* of `Streaming`
-(`NotFound`, `Unauthorized(…)`, …), which share `HttpResult[()]` and so sit in
+(`NotFound`, `Unauthorized`, …), which share `HttpResult[()]` and so sit in
 the same handler with no type conflict:
 
 ```bynk,fragment
@@ -993,14 +1401,115 @@ on GET("/feed/:mode") (mode: String) -> Effect[HttpResult[()]] by v: Visitor {
 }
 ```
 
+### Structured events
+
+A `Stream[SseEvent]` carries more than data. `SseEvent` is a record from `bynk`:
+
+| Field | Type | On the wire |
+|---|---|---|
+| `data` | `String` | one `data:` line per line of the text (CRLF, LF or CR) |
+| `event` | `Option[String]` | `event: <name>`, which a browser dispatches under that name |
+| `id` | `Option[String]` | `id: <value>`, echoed back as `Last-Event-ID` when the browser reconnects |
+| `retry` | `Option[Duration]` | `retry: <milliseconds>`, the reconnection delay the browser should use |
+
+Every field but `data` defaults to `None`, so a bare event is `SseEvent { data: "hi" }`:
+
+```bynk,fragment
+on GET("/events") () -> Effect[HttpResult[()]] by v: Visitor {
+  Streaming(Stream.of([
+    SseEvent { data: "hello", event: Some("greeting"), id: Some("1"), retry: Some(3.seconds) },
+    SseEvent { data: "line one\nline two" },
+  ]))
+}
+```
+
+A `Stream[String]` and a `Stream[SseEvent]` are both accepted; a plain string frames
+exactly as before. A value the wire cannot carry is an error, not a quiet change: an
+`event` or `id` containing a line break, an `id` containing NUL, or a `retry` that is not
+a whole number of milliseconds errors the body at that event, as any failure mid-stream
+does.
+
+#### Naming what a route streams
+
+`HttpResult[T]` takes an optional second argument, `HttpResult[T, E]`, that says what a
+`Streaming` body carries: `String`, or `SseEvent`. A route that names it has a body that is
+exactly a `Stream[E]`, so a `Stream[String]` under `HttpResult[(), SseEvent]` is a type error, and
+a unit-tier test that matches `Streaming(s)` reads `s` as a `Stream[E]`, with the fields of an
+`SseEvent` to hand:
+
+```bynk,fragment
+on GET("/events") () -> Effect[HttpResult[(), SseEvent]] by v: Visitor {
+	Streaming(Stream.of([SseEvent { data: "hello", event: Some("greeting") }]))
+}
+```
+
+```bynk,fragment
+case "the events are read as events" {
+	let r <- Events.GET("/events") by Visitor
+	match r {
+		Streaming(s) => {
+			let events <- s.collect()
+			expect events.map((e) => e.data) == ["hello"]
+		}
+		_ => expect false
+	}
+}
+```
+
+Name `SseEvent` for a route that streams `SseEvent`s. A route that names nothing,
+`HttpResult[T]`, keeps what it has always done: its `Streaming` body may be either, and a test
+that matches `Streaming(s)` reads `s` as a `Stream[String]` whatever the route streams, so do not
+read an `SseEvent` element of such a route as a `String`. A route that never streams may still name
+an element (`HttpResult[String, SseEvent]` with only `Ok(...)`); it is only what `Streaming` would
+carry. Any element other than `String` or `SseEvent` is
+[`bynk.types.streaming_element`](/reference/diagnostics/bynk.types.streaming_element/), since the router can frame
+nothing else.
+
+### Heartbeats
+
+A proxy or load balancer closes a connection that carries no bytes for a while, so a stream that
+is idle between events needs something on the wire. `.heartbeat(every)` on a `Streaming(…)` result
+writes a comment line (`:`), which every `EventSource` ignores, whenever the stream has produced
+nothing for `every`:
+
+```bynk,fragment
+on GET("/feed") () -> Effect[HttpResult[()]] by v: Visitor {
+  Streaming(events).heartbeat(15.seconds)
+}
+```
+
+It is written on the `Streaming` variant itself, optionally after other response methods, and an
+interval under one second is refused: at compile time for a duration written out, and by
+faulting the request for one computed at run time. A heartbeat is only written while the stream is waiting: an
+event that is ready is never delayed, and no event is dropped or repeated. A heartbeat keeps the
+Worker invocation alive for as long as the connection is open, which is why it is opt-in, and it
+does not extend any platform limit on the response's total duration.
+
+### Resuming after a dropped connection
+
+A browser `EventSource` that loses its connection reconnects and sends the `id` of the last event
+it received as `Last-Event-ID`. Bynk keeps no event history, so resumption is the handler's: read
+the header through a typed [`headers`](#typed-headers) record, send what came after it, and give
+every event an `id`:
+
+```bynk,ignore
+type FeedHeaders = { @name("last-event-id") lastId: Option[String] }
+
+on GET("/feed") (headers: FeedHeaders) -> Effect[HttpResult[()]] by v: Visitor given Feed {
+  let events <- Feed.since(headers.lastId)
+  Streaming(events.map((e) => SseEvent { data: e.body, id: Some(e.id) })).heartbeat(15.seconds)
+}
+```
+
 ## Raw responses
 
 `Raw(body, contentType)` returns a **200** whose body is a raw
 [`Bytes`](/reference/types/#bytes), written straight into the response under
 the `content-type` you give — **no codec runs**. This is the service-tier escape
 hatch for non-JSON bodies: `robots.txt`, `sitemap.xml`, `.well-known` documents,
-RSS/Atom feeds, a CSV download, a QR-code PNG. Bynk serves *bytes with a
-content-type*; it does **not** template HTML (that is the frontend tier).
+RSS/Atom feeds, a CSV download, a QR-code PNG. `Raw` serves *bytes with a
+content-type* and does not read them: it escapes nothing and checks no markup. A page whose markup the compiler
+should check and escape is a [`Page`](#pages), built from a `template` or an `html"…"` fragment.
 
 `Bytes` is binary-first, so a PNG flows in directly and text goes through
 `Bytes.fromUtf8` — which makes the UTF-8 charset an explicit author decision
@@ -1015,9 +1524,9 @@ on GET("/sitemap.xml") () -> Effect[HttpResult[()]] by v: Visitor {
 
 Like `Streaming`, `Raw` returns `Effect[HttpResult[()]]` — the JSON body
 parameter `T` is unused — and is **200-only**: it serves service-tier bodies,
-which are overwhelmingly `200`. A custom-status raw body (a `404` with an HTML
-error page) is a presentation concern held out of scope; a `Raw` branch and an
-ordinary pre-body variant share `HttpResult[()]`, so they coexist in one handler.
+which are overwhelmingly `200`. A custom-status raw body, such as a `404` with an HTML
+error page, is `RawError(NotFound, html, "text/html")` (see [Error bodies](#error-bodies)); a `Raw` branch, a
+`RawError` and an ordinary pre-body variant share `HttpResult[()]`, so they coexist in one handler.
 
 The `content-type` is an opaque `String`, unvalidated — you own it. If you write
 `Bytes.fromUtf8(s)`, the body is UTF-8, so a `content-type` claiming a different
@@ -1065,8 +1574,48 @@ A producer that can fail mid-stream carries its outcome in-band — build a
 `Stream[Result[String, E]]` and `.map` it to `Stream[String]`, encoding an `Err`
 as an error event — because the HTTP status is already sent once streaming
 begins. A bounded `take` is the language-level guard against an unbounded
-response. A structured event type (named `event`/`id`/`retry` fields) is a
-planned follow-on; v1 streams plain `String` events.
+response. See [Structured events](#structured-events) for named
+events and resumption.
+
+### Pages {#pages}
+
+> **Experimental.** `Page` and `PageError` are behind `bynk.html.typed` in `[unstable] allow`,
+> and need `uses bynk.html`. See [Understand HTML safety](/book/concepts/html/understand-html-safety/).
+
+`Page(html)` is a **200** whose body is an [`Html`](/reference/bynk-capabilities/#html-escaping-bynkhtml),
+markup the compiler has checked, sent as `text/html; charset=utf-8`. `PageError(status, html)` is the same
+at an error status, which is an `ErrorStatus` name as for `RawError`. Neither takes a content type, and the
+body can be nothing but an `Html`: a `String` or `Bytes` is `bynk.types.argument_mismatch`, a `Forwarded`
+response cannot become a page, and a `PageError` whose first argument is not a 4xx or 5xx name is
+`bynk.http.page_error_status`. A page that is bytes you were handed is a `Raw` result.
+
+```bynk,allow=bynk.html.typed
+context app.pages
+
+uses bynk.html
+
+service site from http {
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Page(html"<h1>Home</h1>")
+	}
+
+	on GET("/gone") () -> Effect[HttpResult[()]] by Visitor {
+		PageError(NotFound, html"<h1>Gone</h1>")
+	}
+}
+```
+
+A page is answered as `Raw` is, with `Raw`'s caching and no more. A `GET` page of at most 1 MiB carries
+the automatic weak `ETag` ([Automatic revalidation](#automatic-revalidation-etag--304)), a `PageError`
+carries none, and neither sets a `Cache-Control`, so a page without [`@cache`](#declared-freshness-cache)
+is not stored by a shared cache. The `ETag` is a hash of the body, so a revalidation is answered `304` only
+while the page is unchanged, and the handler still runs; the tag is a guessable short hash, not a secret, so
+it does not make a per-user page private. An HTML response gets the [framing and referrer headers](#html-responses)
+whatever built it.
+
+A test matches a page by its markup: `expect r is Page(_)`, or `Page(h) => … h.toString()`, and a `PageError`
+by its number, `PageError(404, _)`. The typed client returns a page body as text, as it does for `Raw`, and the
+OpenAPI document lists it as `text/html`.
 
 ### Streamed raw responses
 
@@ -1100,6 +1649,98 @@ stream to a response consumes it, since [a stream is read once](/reference/types
 A unit-tier test matches `RawStreamed(body, contentType)` and drains `body` with
 `.collect()`; at the system tier it reads as `Ok(_)`, with the body's text as the
 value.
+
+### Partial content {#partial-content}
+
+`PartialContent(body, contentType, range)` answers a range request with a **206**. `body` is a
+[`Stream[Bytes]`](/reference/types/#stream), as for `RawStreamed`, holding just the bytes the
+client asked for, and `range` is the `ContentRange` (from `bynk`) they cover:
+
+```bynk,fragment
+consumes bynk { ContentRange }
+
+service files from http {
+  on GET("/files/:key") (key: String, headers: Range) -> Effect[HttpResult[()]] by v: Visitor given Blobs {
+    let part <- Blobs.readRange(key, headers.start, headers.end)
+    PartialContent(part.body, part.contentType, ContentRange { start: headers.start, end: headers.end, total: Some(part.size) })
+  }
+}
+```
+
+`ContentRange { start, end, total }` is `Content-Range: bytes start-end/total`: `start` and `end`
+are the first and last byte, inclusive, and `total` is the size of the whole representation, or
+`None` when it is not known (written `*`). The router does not read the request's `Range` header:
+the handler works the range out (an object store such as R2 does it for you) and states what it
+sent. A range that is not one (`start` below 0 or past `end`, or `end` at or past a known `total`)
+is a fault, so the answer is `500` and the route is logged, and a malformed `Content-Range` is never
+sent. The body is streamed like `RawStreamed`'s: no `ETag` of the router's own (the handler may attach one with [`etag`](#the-handlers-validator-and-if-range)), no `content-length`, and a fault mid-body
+aborts the response. So does a body that yields more or fewer bytes than the range says (`end - start + 1`),
+rather than going out under a `Content-Range` it does not match.
+
+`NotModified` is a **304** with no body, for a conditional read the handler has resolved itself, such
+as an `If-None-Match` an object store checked against its own entity tag. It is separate from the
+automatic `304` the router gives an eligible `GET` (see [Automatic revalidation](#automatic-revalidation-etag--304)),
+which needs no handler code.
+
+### The handler's validator, and `If-Range`
+
+`ETag` and `Last-Modified` are headers the router owns, so [`withHeader`](#response-headers) refuses
+them. A `PartialContent` or `NotModified` takes its own through two typed helpers, written on the variant
+itself like the others:
+
+```bynk,fragment
+PartialContent(body, "video/mp4", range).etag(object.etag)
+```
+
+```bynk,fragment
+NotModified.etag(object.etag).lastModified(object.uploaded)
+```
+
+`etag(tag)` is an entity tag, quoted and optionally `W/`-prefixed (RFC 9110 §8.8.3); a literal that is
+not one is `bynk.http.invalid_response_header`, and a computed one faults the request. `lastModified(at)`
+takes an `Instant` and writes `Last-Modified` as an IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`), to the
+second. RFC 9110 §15.4.5 says a `304` should repeat the validators a `200` would have sent, and a client
+resumes a download with `If-Range` against the validator on the `206`.
+
+**`If-Range`.** A `Range` request may carry `If-Range`: the client wants the range only if its validator
+still names the current representation, and otherwise the whole body. The router cannot turn a
+part into the whole, so the handler decides. Read the header with a typed
+[`headers:` record](#typed-headers) and ask `ifRangeHolds` from `uses bynk.range`:
+
+```bynk,fragment
+if ifRangeHolds(headers.ifRange, object.etag) {
+  PartialContent(body, contentType, range).etag(object.etag)
+} else {
+  RawStreamed(wholeBody, contentType)
+}
+```
+
+`ifRangeHolds(ifRange, etag)` is `true` with no `If-Range`, and when it is exactly `etag` and neither is
+weak (the strong comparison `If-Range` requires). A date `If-Range` never holds there, so the handler
+answers the whole body, which is always correct.
+
+**The router's safety net.** A handler that forgets the check would send bytes of a changed
+representation, which is the corruption `If-Range` exists to prevent. So when the request carries
+`If-Range` and the handler returns `PartialContent`, the router compares it with the validator the handler
+attached: an entity tag against `etag` (strong comparison), a date against `Last-Modified` (exact). A
+match sends the `206`. A mismatch, or a `206` with no validator, is not sent: the route answers `500` and
+logs `PartialContent for a stale If-Range: check ifRangeHolds before answering 206`. The router does not
+fall back to a `200` itself, for it cannot build the body.
+
+The router's own conditional handling still applies, and comes first (RFC 9110 §13.2.2 evaluates
+`If-None-Match` before `If-Range`): a `GET` whose `If-None-Match` matches the validator on a handler's
+`206` is answered `304`, even if its `If-Range` is stale, since a bodyless answer cannot leak stale bytes.
+
+Both are answers to a `GET`. A route of another method that names either in its own body is
+[`bynk.http.status_needs_get`](/reference/diagnostics/bynk.http.status_needs_get/). A variant built in a
+helper `fn` and returned from such a route is not seen at compile time: that route answers `500` and
+logs a fault that names the status and the route (`NotModified (304) is a GET answer, but POST /orders
+returned it: …`), so the handler to fix is in the log. That is the rule, not a gap: an `HttpResult` flows
+through `let`, `match`, arguments and lists, so a check through helpers would either miss cases or refuse
+programs that are valid on their `GET` paths. A `HEAD` is answered by the `GET` route as ever. OpenAPI lists a `PartialContent` response with a required
+`Content-Range` header, and the generated client reads it as a raw body. A unit-tier test matches
+`PartialContent(body, contentType, range)`; at the system tier a `206` reads back as
+`PartialContent` with the range parsed from `Content-Range`, and a `304` as `NotModified`.
 
 ## Raw request bodies
 
@@ -1446,15 +2087,19 @@ From this the compiler synthesises, for that service:
   credential-less by spec, so it must not be rejected by an actor check); and
 - **`Access-Control-Allow-Origin`** (plus `Vary: Origin`) stamped onto **every**
   response of the service — uniformly across the `Ok`/`Raw`/redirect/error/stream
-  variants. A `401` also lists `WWW-Authenticate` in `Access-Control-Expose-Headers`, so a
-  browser client can read the [challenge](/reference/actors/#the-401-challenge).
+  variants; and
+- **`Access-Control-Expose-Headers`** on every response that gets the grant, listing the
+  headers Bynk itself writes for a client to read (`WWW-Authenticate`, `Retry-After`,
+  `Location` and `ETag`) and any [`expose`](#exposed-headers) names, so a browser client can
+  read the [challenge](/reference/actors/#the-401-challenge) of a `401`.
 
 ### Fields
 
 | Field | Meaning | Default |
 |---|---|---|
-| `origins` | The allowed origins, as string literals — an exact allowlist (`["https://a.com", "https://b.com"]`), or the wildcard `["*"]`. **Required.** | — |
-| `headers` | The `Access-Control-Allow-Headers` a preflight advertises. | `content-type` (plus `authorization` when the service has a [Bearer](/reference/actors/) route) |
+| `origins` | The allowed origins, as string literals or [`String` constants](#origins-from-constants) — an exact allowlist in [serialised form](#origin-form) (`["https://a.com", "https://b.com"]`), or the wildcard `["*"]`; or one `List[String]` constant. **Required.** | — |
+| `headers` | The `Access-Control-Allow-Headers` a preflight advertises. | `content-type` (plus `authorization` when the service has a [Bearer](/reference/actors/) or `Oidc` route, and the key's header, `authorization` or its `header`, when it has an [`ApiKey`](/reference/actors/#api-keys) route) |
+| `expose` | The response headers a browser script may read, beside the ones Bynk writes for a client ([below](#exposed-headers)). | the automatic set |
 | `credentials` | Whether credentialed requests (cookies / `Authorization`) are allowed — sends `Access-Control-Allow-Credentials: true`. | `false` |
 | `maxAge` | How long a browser may cache the preflight, as a [`Duration`](/reference/types/#duration) — sent as `Access-Control-Max-Age` seconds. | omitted (browser default) |
 
@@ -1471,6 +2116,86 @@ not serve one origin's grant to another. A request from an origin not on the lis
 **no** `Access-Control-Allow-Origin` — the browser blocks the read (fail closed). The
 wildcard `["*"]` answers every origin with a literal `*` (and needs no `Vary`).
 
+### Origin form
+
+The comparison is **exact**, and a browser sends an origin only in its serialised form:
+`scheme://host[:port]`, with the scheme and host in lower case, no path, query, fragment or
+trailing slash, and no port that is the scheme's default. An entry in any other shape can
+never equal a header a browser sends, so every request from that site would be refused and
+nothing would say why. Bynk refuses such an entry at compile time with
+`bynk.http.cors_invalid_origins`, at the entry, and writes the form to use instead:
+
+| Written | Why a browser never sends it | Write |
+|---|---|---|
+| `"https://app.example.com/"` | a trailing slash | `"https://app.example.com"` |
+| `"https://app.example.com/app"` | a path: an origin has none | `"https://app.example.com"` |
+| `"https://App.example.com"` | the host is lower case | `"https://app.example.com"` |
+| `"HTTPS://app.example.com"` | the scheme is lower case | `"https://app.example.com"` |
+| `"app.example.com"` | no scheme | `"https://app.example.com"` (the scheme your site is served on) |
+| `"https://app.example.com:443"` | a default port is left out (`:443` for `https`, `:80` for `http`) | `"https://app.example.com"` |
+| `"https://*.example.com"` | there is no subdomain wildcard, and a browser never sends a `*` | list each origin |
+
+A port that is not the default is part of the origin, so `"http://localhost:8787"` is
+correct as written, as are the schemes a browser sends for a shell around a page
+(`"capacitor://localhost"`). `"*"` stays what it was.
+
+`"null"` is the `Origin` a browser sends from a sandboxed frame or a `data:` page. It is
+compared like any other entry, but any other site can produce it, so it is refused beside
+`credentials: true` (`bynk.http.cors_wildcard_credentials`), as the wildcard is.
+
+A constant is checked as the value it stands for. An `env(…)` constant is checked as the
+value `bynk.toml` gives it in the environment being built, so a bad value for `staging` is
+refused when `staging` is built (`bynk build --env staging`, `bynk deploy --env staging`), at
+the constant's use in the `cors` block, while the default environment, with a good value,
+still builds.
+
+### Origins from constants
+
+An `origins` entry may name a `String` constant, and the whole list may name a
+`List[String]` constant, which is read as the literal it is bound to (the rule for a
+[constant in an annotation argument](/reference/constants/)): the constant must be declared
+exactly `String` (or `List[String]`) and bound to a literal or to another such constant, in
+the context or in a commons it `uses`. So the wildcard and credentials checks still see
+literal text. A list that differs per environment is an
+[`env(…)` constant](/reference/constants/#values-that-differ-per-environment), whose value comes from
+`bynk.toml` (`[env.staging.vars]`):
+
+```bynk,ignore
+const AppOrigins: List[String] = env(APP_ORIGINS, ["https://app.example.com"])
+
+service api from http {
+  cors { origins: AppOrigins, credentials: true }
+  …
+}
+```
+
+A constant of another type, or one bound to something that is not a literal, is
+`bynk.http.cors_invalid_origins`.
+
+### Exposed headers
+
+A browser script reading a cross-origin response sees only the CORS-safelisted headers
+unless the response lists the others in `Access-Control-Expose-Headers`. Every response a
+CORS service sends to an allowed origin lists the headers Bynk itself writes for a client:
+`WWW-Authenticate` (the [`401` challenge](/reference/actors/#the-401-challenge)),
+`Retry-After` and `Location` (the [response header helpers](#response-headers)) and `ETag`.
+Naming a header the response does not carry is harmless. `expose` adds the headers you set
+yourself, such as one written with `withHeader`:
+
+```bynk,ignore
+cors {
+  origins: ["https://app.example.com"],
+  expose:  ["x-request-id"],
+}
+```
+
+Each name is a header name (letters, digits and ``!#$%&'*+-.^_`|~``), or the list is `["*"]`
+alone, which exposes every header. A browser reads `*` as a header literally named `*` on a
+credentialed response, so `expose: ["*"]` with `credentials: true` is refused at compile
+time (`bynk.http.cors_wildcard_expose_credentials`); an invalid name, or `*` beside other
+names, is `bynk.http.cors_invalid_field`. The generated client and the OpenAPI document are
+unaffected: CORS is browser policy, not part of the contract.
+
 ### The credentials + wildcard rule
 
 The Fetch spec forbids `Access-Control-Allow-Credentials: true` alongside a wildcard
@@ -1478,7 +2203,8 @@ origin — a browser rejects that combination at runtime. Bynk catches it at **c
 time** (`bynk.http.cors_wildcard_credentials`): with `credentials: true`, list the exact
 origins instead of `["*"]`.
 
-A `cors { }` block is only valid on a `from http` service
+A `cors { }` block is only valid on a `from http` service, or a `from websocket` one, where its `origins`
+are the pages allowed to open a cookie-authenticated socket ([WebSocket](/reference/websocket/#authenticate-with-a-session-cookie))
 (`bynk.http.cors_not_http`), and a service declares at most one.
 
 ## Security headers
@@ -1518,7 +2244,7 @@ The wire behaviour, for any response of the service:
 | `hsts` | Opt in to `Strict-Transport-Security`, as a [`Duration`](/reference/types/#duration) — sent as `max-age` seconds. Omit to send no HSTS. | omitted |
 | `frameAncestors` | Who may frame an HTML page, as a list of exact origins or `"self"`. Sent as `Content-Security-Policy: frame-ancestors …` on a `text/html` response. | `'none'`: no site |
 | `referrerPolicy` | The `Referrer-Policy` of an HTML page, one of `noReferrer`, `noReferrerWhenDowngrade`, `origin`, `originWhenCrossOrigin`, `sameOrigin`, `strictOrigin`, `strictOriginWhenCrossOrigin` or `unsafeUrl`. | `strictOriginWhenCrossOrigin` |
-| `csp` | A whole `Content-Security-Policy`, a string sent verbatim on an HTML page. | none |
+| `csp` | A whole `Content-Security-Policy`, a string sent verbatim on an HTML page, or `computed` ([below](#a-computed-policy)). | none |
 
 The headers are stamped uniformly across every response family — the `Ok`/`Raw`/
 redirect/error/stream variants, and the synthesised preflight, `405`/`OPTIONS`,
@@ -1548,7 +2274,7 @@ more headers by default, and only an HTML response does:
 
 A JSON API is unchanged. `X-Frame-Options` is not sent: `frame-ancestors` supersedes it
 in every current browser. The headers go on every HTML response of the service, whatever
-built it: a `Raw` page or a `RawError` HTML error page.
+built it: a `Page`, a `PageError`, a `Raw` page or a `RawError` HTML error page.
 
 ```bynk,ignore
 service site from http by Visitor {
@@ -1568,19 +2294,141 @@ service site from http by Visitor {
 - **`csp`** is the whole policy, sent as written; Bynk does not parse or validate it beyond
   refusing a line break. If it has no `frame-ancestors` directive, the `frameAncestors`
   value (or `'none'`) is appended, so the framing default cannot be lost by declaring a
-  policy. A policy built from the page itself (nonces, hashes) is for a typed-HTML feature,
-  not this section.
+  policy. A policy the compiler builds from the page itself is `csp: computed`, [below](#a-computed-policy).
 - Each field is **independent**: `nosniff: false` does not turn the HTML headers off. To
   open framing, name the origins; to drop the referrer policy, name a different one.
 
 A value that is not one of these shapes is `bynk.http.security_invalid_field`.
 
+### A computed policy
+
+> **Experimental.** `csp: computed` is part of [typed HTML](/reference/embeds/#templates) and is
+> behind `bynk.html.typed` in `[unstable] allow`.
+
+A page built from [templates and `html"…"` fragments](/book/concepts/html/understand-html-safety/)
+holds its inline scripts and styles in markup the compiler has read, so it can list them by hash
+instead of allowing inline code wholesale. `security { csp: computed }` does that:
+
+```bynk,ignore
+service site from http by Visitor {
+  security { csp: computed }
+  …
+}
+```
+
+sends, on every HTML response of the service:
+
+```
+Content-Security-Policy: script-src 'self' 'sha256-…' 'sha256-…'; style-src 'self' 'sha256-…';
+  object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+```
+
+- **What is listed.** The SHA-256 of the text of each inline `<script>` a browser runs (no `type`,
+  a JavaScript type, `module` or `importmap`, and no `src`; the `type` is read as a browser reads it, so
+  `text/&#106;avascript` is `text/javascript`) and of each `<style>`, in the templates
+  and fragments of the service's unit and of the commons it `uses`, directly or through another
+  commons. The same text in two pages is listed once; the hashes are sorted, so the header is the
+  same on every build. A template with CRLF line endings is hashed as with LF, which is how a
+  browser reads it.
+- **What is not.** A [JSON data block](/book/guides/entry-points/serve-a-page/#data-for-a-script),
+  a `<script>` of any other type (`speculationrules` included), and a script with a `src`. A
+  script loaded from a file is covered by `'self'`, so it needs no hash, and a stylesheet in a
+  file likewise.
+- **What it blocks.** There is no `'unsafe-inline'`, so inline code that is not hashed does not
+  run: an event handler (`onclick`), a `style` attribute, a script in markup passed to
+  `Html.unsafe`, and a script in a page returned as `Raw`. `bynk check --unsafe-html` lists, for each
+  service with a computed policy, [what its pages hold that the policy blocks](#what-the-policy-blocks).
+- **What it does not set.** Only scripts, styles, plugins, `<base>` and framing. There is no
+  `default-src`, so images, fonts, `fetch` and frames are not restricted. A script from another
+  origin is blocked, since only `'self'` and the hashes are allowed; a page that needs one writes
+  its own `csp` as a string.
+- **Size.** A policy over 8 192 bytes, about 150 distinct inline scripts and styles, is
+  `bynk.http.csp_too_large`: a header that large may be refused or dropped by a platform, which
+  would send no policy at all. Move code to files, which need no hash.
+- **Pass-through.** On a [pass-through](#pass-through-routes) route, `Respond(Page(h))`
+  is the service's own page and gets the computed policy. A forwarded page that the upstream sent
+  with no policy gets `frame-ancestors` alone, since the upstream's scripts are not the service's
+  and are not in the set; one that sent its own policy keeps it.
+
+#### What the policy blocks {#what-the-policy-blocks}
+
+`bynk check --unsafe-html` prints two sections. The first lists every `Html.unsafe` call. The second
+lists, for each service with `csp: computed`, the constructs in the templates and fragments of its
+unit and of the commons it uses that the policy blocks, with the file, line and column:
+
+```text
+8 constructs blocked by `csp: computed` in this build
+(the policy allows no inline code the compiler did not hash, so a browser refuses these)
+
+shop.web.site
+  embeds/page.html:5:2: a `<base href>`
+  embeds/page.html:7:2: inline speculation rules
+  embeds/page.html:9:1: a `style` attribute
+  embeds/page.html:10:2: the event handler `onclick`
+  embeds/page.html:11:2: an `<object>` element
+  embeds/page.html:12:2: a script loaded from outside the page's origin, `https://cdn.example/lib.js`
+  src/shop/page.bynk:12:2: a `style` attribute in an `html"…"` fragment
+  src/shop/page.bynk:16:2: `Html.unsafe` markup, which the compiler does not read: "…"
+```
+
+| Construct | Why it is refused |
+|---|---|
+| A `style` attribute | There is no `'unsafe-inline'` in `style-src`. Use a `<style>` element or a stylesheet file. |
+| An event handler (`onclick`, …) | There is no `'unsafe-inline'` in `script-src`. Add the listener from a script. |
+| `<base href>` | `base-uri` is `'none'`. |
+| `<object>`, `<embed>`, `<applet>` | `object-src` is `'none'`. |
+| Inline `<script type="speculationrules">` | A browser applies `script-src` to it, and the policy lists no hash for it. Load the rules from a file. |
+| A `<script src>` from another origin (`cross_origin_script`) | `script-src` allows `'self'` and the hashes. Serve the script from the service, as an asset. |
+| A stylesheet from another origin (`cross_origin_stylesheet`) | `style-src` allows `'self'` and the hashes. Serve the stylesheet from the service. |
+| A `javascript:` URL (`javascript_url`) | It runs script that has no hash. Add a listener from a script instead. |
+| `Html.unsafe` markup | The compiler does not read it, so any script, style or handler in it has no hash. |
+
+A position in a template is the tag; in a fragment it is the literal, so two constructs in one fragment share it. A construct in a commons that no
+computed service uses is not listed. `--format short` prints one `path:line:col: …` line per site (an
+`unsafe-html` line for a call, a `csp-blocked[kind]` line for a construct), and `--format json` prints one
+document with `unsafe_html` and `csp_blocked` lists (`--format ndjson` is refused). A construct is listed whether or not a browser would
+reach it, so the list may name an element that a parser drops.
+
+##### What counts as another origin {#what-counts-as-another-origin}
+
+The listing reads the markup and fetches nothing, and it does not know the origin the service is served
+from. So it lists a load that cannot be one of the page's own: every URL except a relative reference.
+The URL is read as a browser reads it: character references decoded, tab and newline removed, and
+leading and trailing spaces and control characters stripped.
+
+| The URL | Listed |
+|---|---|
+| Starts with a scheme: `https://cdn.example/a.js`, `HTTP://…`, `https:cdn.example/a.js`, `data:…`, `blob:…`, `ftp:…`, any `x:y` | Yes. A scheme is not the page's origin (`'self'` matches no `data:` or `blob:` URL), and `https:x` is a path on an `https` page and a host on any other. A URL to the service's own address written out in full is listed too, since the address is not known here. |
+| Starts with two slashes, either of which may be a backslash: `//cdn.example/a.js`, `\\cdn.example/…`, `/\cdn.example/…` | Yes. A browser reads a backslash as a slash in an `http` or `https` URL. |
+| A path (`/a.js`), a relative path (`a.js`, `./a.js`, `../a.js`, `assets/a:b.js`), a query (`?v=2`), a fragment (`#top`), or empty | No. These are the page's own origin. |
+
+The elements and attributes read:
+
+- `<script src>` in HTML, when its `type` is one a browser fetches: absent, empty, a JavaScript MIME type or `module`. A `type` it ignores (`application/json`, `text/plain`, `speculationrules`) and an import map, whose `src` no browser fetches, are not loads.
+- `<script href>` and `<script xlink:href>` in SVG, where those load the script and `src` does not.
+- `<link href>` whose `rel` words include `stylesheet` (a stylesheet, `style-src`) or `modulepreload` (a script, `script-src`), or `preload` with `as="style"` or `as="script"`. `rel` and `as` are read in any case, with references decoded; a placeholder in either is refused (`bynk.template.placeholder_in_code_attribute`), since the listing reads the literal text and a value chosen at run time could be `script` or `style`.
+- A literal `javascript:` URL in `href`, `xlink:href`, `src`, `action` or `formaction` of any element, which is reported once as `javascript_url` and not also as a load.
+
+A placeholder in `<script src>` or `<link href>` is only ever one that holds an asset the service ships,
+so it is the page's own origin and is not listed; a URL with text around a placeholder is refused when
+the template is compiled.
+
+Not listed, because the computed policy has no directive for them and a browser loads them: images
+(`<img src>`, `srcset`), frames (`<iframe src>`), media, fonts, icons (`<link rel="icon">`), `<link rel="preload">` for anything but
+`script` and `style`, `prefetch`, `<a href>` and `<form action>` to another origin, and requests a script
+makes. Also not listed: an `@import` inside a `<style>`, a module a script `import`s, and the URLs inside an
+import map or in a script's own text, which the compiler does not read; and a `<base href>`, which the
+policy's `base-uri 'none'` refuses and the list reports as it did before. A URL that no
+browser would load (one that is not a valid URL) is listed all the same.
+
+The listing prints the URL as a browser reads it. A control character in it, or a bidirectional control,
+which a character reference can write, is printed as `\u{…}` so that a page cannot send escape sequences to
+the terminal of whoever runs the check; a URL over 80 characters is cut with `…`.
+
 ### What is deliberately excluded
 
 A header that would have nothing to govern is not offered: `X-Frame-Options`
-(superseded by `frame-ancestors`), `includeSubDomains` and `preload` on HSTS, and a
-generated `Content-Security-Policy` for scripts and styles, which needs knowledge of the
-page's own markup that Bynk does not have.
+(superseded by `frame-ancestors`), and `includeSubDomains` and `preload` on HSTS.
 
 A `security { }` block is only valid on a `from http` service
 (`bynk.http.security_not_http`), and a service declares at most one.
@@ -1689,9 +2537,9 @@ cannot get past the cap. The counted read covers a JSON body as well as a
 comes from the route's wrapper, as a returned `PayloadTooLarge`). In a `system`
 test the `413` is observable as `Rejected(PayloadTooLarge(_))`.
 
-A `limits { }` block is only valid on a `from http` service
+A `limits { }` block is only valid on a `from http` service, or a `from websocket` one, where its one field is `maxFrame` ([WebSocket](/reference/websocket/#frame-size-and-binary-frames))
 (`bynk.http.limits_not_http`), and a service declares at most one
-(`bynk.parse.duplicate_limits`). The section's fields are `maxBody`, `maxFile` and `maxParts`
+(`bynk.parse.duplicate_limits`). The section's fields are `maxBody`, `maxFile` and `maxParts` (and `maxFrame` on a WebSocket)
 (`bynk.http.limits_unknown_field`), each of which MUST be a positive `Int`
 (`bynk.http.limits_invalid_field`). A `@limit` on a `GET`/`DELETE` (a bodyless
 method) is `bynk.http.limit_on_bodyless`; a duplicate `@limit` on one handler is
@@ -1733,9 +2581,20 @@ service api from http {
 
 In plain mode `Some(v)` is written `v` and `None` is written `null` (the key is
 never dropped), at any depth: in a record, a `List`, a `Map` value, a sum
-variant's field. Everything else about the encoding is unchanged. Bynk's own
-decoder reads the plain shape too ([ADR 0450](/reference/types/#the-json-codec)),
-so a Bynk client still reads the response.
+variant's field. Three more shapes follow the same rule:
+
+| Type | Plain mode writes |
+|---|---|
+| a sum with no payload variant (`enum`) | the variant's name, `"Opened"` |
+| `Map[K, V]` with a `String` key (or a refined or opaque `String`) | a JSON object, `{"bug":"red"}` |
+| `Instant` | an RFC 3339 string in UTC with three fraction digits, `"2026-11-22T10:00:00.000Z"` |
+
+Everything else about the encoding is unchanged: a sum with a payload variant
+keeps its `{"kind": …}` object, and a `Map` with any other key stays a pair array.
+`bynk openapi` describes a plain route's response this way (a string `enum`, an
+object with `additionalProperties`, `format: date-time`). Bynk's own decoder reads
+the plain shapes too ([ADR 0450](/reference/types/#the-json-codec)), so a Bynk
+client still reads the response.
 
 ### The `json { }` section and `@json`
 
@@ -1768,6 +2627,77 @@ the tagged form (`Json.encodePlain` is the plain form outside a route), so `deco
 `bynk openapi` describes a plain route's `Option` as nullable, and `bynk client`
 generates it as `T | null` (see the [HTTP client](/reference/http-client/)).
 
+## Rate limiting
+
+A route can refuse a client that has made too many requests *before* its request body is
+read. Declare a `RateLimit` instance in the route's context (see
+[`RateLimit`](/reference/bynk-capabilities/#rate-limiting-ratelimit)) and name it on the route
+with `@rateLimit`:
+
+```bynk,ignore
+consumes bynk.cloudflare { RateLimit }
+
+capability SignupLimit = RateLimit @limit(10) @period(60.seconds)
+
+service api from http {
+  @rateLimit(SignupLimit, key: clientIp)
+  @form
+  on POST("/signup") (body: SignupForm) -> Effect[HttpResult[()]] by v: Visitor { … }
+}
+```
+
+With `key: clientIp` the router asks the limiter first of all, ahead of the media-type check, the
+body-size check and authentication, so a flood costs a counter and a `429`, and a request whose
+body is over its cap still gets `429` once the limit is spent. With `key: identity` it verifies the
+caller first and asks then, still before anything else is read. The answer is `429 Too Many Requests` with
+`Retry-After` set to the limiter's period in seconds and a `{ "kind": "RateLimited" }` body
+(problem details under [`errors { format: problem }`](#error-bodies)). It is the rejection
+`RateLimited(detail)`, so [`on rejected`](#rendering-rejections) can render it and a `system`
+test can assert `Rejected(RateLimited(_))`.
+
+The contract says so. For every route with `@rateLimit`, `bynk openapi` lists a `429` response with a
+`Retry-After` header (the refusal's `{ kind, details }` body, or `application/problem+json` under
+`errors { format: problem }`), and the client `bynk client` generates has a `RateLimited` member in
+the route's response union. A route without the annotation lists neither, and its contract hash is
+unchanged; adding or removing `@rateLimit` moves the route's hash.
+
+- `key: clientIp` counts by the request's `CF-Connecting-IP`, which is reliable only behind
+  Cloudflare's edge. Users behind one address (an office or carrier NAT) share a count. Without
+  the header (under `bynk dev`, or a test that sets none) every request counts as one client,
+  `unknown`.
+- `key: identity` counts by the verified caller (`sub`), scoped to the route's actor, so two actors' users never share a count even on one limiter. The router verifies the route's actor
+  first, then asks the limiter about the caller, then reads the body, so an unverified caller never
+  touches the limiter: a missing, forged or expired credential, a cross-site request to a
+  `SignedCookie` route, a revoked session and an API key its store does not hold each get the
+  `401` or `403` they always got, and a
+  limit cannot be spent by someone else's forged requests. Only after that is the caller counted, and a
+  caller over the limit gets `429` before any `415`, `413` or body read. It needs a single actor that
+  carries an identity: a `Bearer`, `Oidc`, `SignedCookie` or `ApiKey` actor. On a `Visitor`, a `Signature`
+  sender or an actor sum it is `bynk.http.rate_limit_key_unavailable`; use `clientIp`, or call the
+  limiter's `allow(key)` in the handler for a key only the handler knows. The verification runs once:
+  the handler receives the principal it produced. On an `ApiKey` route it bounds a verified key
+  holder, not a guessing attacker, whose fabricated keys never verify, so such a route wants a
+  `clientIp` limit beside it (below) and warns `bynk.actor.api_key_unlimited` without one.
+- A route may carry two limits, one counted before authentication and one after it: a `clientIp` and an
+  `identity` `@rateLimit`, each naming its own limiter. They run in a fixed order, whatever order the
+  annotations are written in: the `clientIp` limiter is asked first of all, the route's actor is
+  verified, then the `identity` limiter is asked, then the body is read. So a request from an address
+  over its limit gets `429` before its credential is looked at, a bad credential from an address within
+  it gets `401` or `403` and spends no caller's budget (ADR 1023 D), and a verified caller over their own
+  limit gets `429` before any `415`, `413` or body work. Each refusal is the same `RateLimited` rejection,
+  with the `Retry-After` of the limiter that refused it. The route's contract lists one `429`.
+  `@rateLimit(PerIp, key: clientIp)` beside `@rateLimit(PerClient, key: identity)` is the usual shape for
+  an `ApiKey` route: the address limit bounds what a flood of bad keys costs, the caller limit bounds each
+  client's use, and the route does not warn `bynk.actor.api_key_unlimited`.
+- The limiter is a named instance the route's context declares; the route needs no `given`.
+  A route carries at most one `@rateLimit` of each key (`bynk.http.rate_limit_duplicate`: a second
+  `clientIp` or a second `identity`), and a limiter named by several routes counts across all of them, by key. An unknown limiter is
+  `bynk.http.rate_limit_unknown_limiter`, a malformed annotation `bynk.http.rate_limit_bad_args`,
+  and one on a handler that is not `on http` `bynk.http.rate_limit_not_http`.
+- `RateLimit` is experimental: it needs `bynk.cloudflare.RateLimit` in `bynk.toml`'s
+  `[unstable] allow`, and is refused off Cloudflare. Counting is approximate and per location,
+  as the capability's is. In tests the limiter runs on the harness clock.
+
 ## Request lifecycle
 
 ```mermaid
@@ -1779,19 +2709,24 @@ flowchart TD
   known -->|no| nf["404"]
   known -->|yes, OPTIONS| opt["204 + Allow"]
   known -->|yes, other| m405["405 + Allow"]
-  params --> ctype{"@raw, @form, @multipart or JSON route and Content-Type matches?"}
+  params --> rl{"@rateLimit within its limit?"}
+  rl -->|no| m429["429 + Retry-After"]
+  rl -->|yes| ctype{"@raw, @form, @multipart or JSON route and Content-Type matches?"}
   ctype -->|no| m415["415"]
-  ctype -->|yes| actor{"by actor admitted?"}
-  actor -->|no| m401["401 / 403"]
-  actor -->|yes| body{"body valid?"}
-  body -->|over the cap| m413["413"]
+  ctype -->|yes| len{"declared length over the cap?"}
+  len -->|yes| m413["413"]
+  len -->|no| body{"body read under its cap and valid?"}
+  body -->|over the cap| m413
   body -->|no| bad["400 at the boundary"]
+  body -->|yes| actor{"by actor admitted?"}
+  actor -->|no| m401["401 / 403"]
   m401 -.-> hook
   m405 -.-> hook["on rejected renders the body, if declared"]
   m415 -.-> hook
+  m429 -.-> hook
   m413 -.-> hook
   bad -.-> hook
-  body -->|yes| handler["handler runs — returns Effect"]
+  actor -->|yes| handler["handler runs — returns Effect"]
   handler --> result["HttpResult[T]"]
   result --> status["HTTP status + JSON body"]
 ```
@@ -1801,18 +2736,20 @@ flowchart TD
 Text equivalent: the Worker's `fetch` entry point (`index.ts`) routes the request
 on method **and** path. On a match, path parameters are bound (a path that is not valid percent-encoding is a
 `400 MalformedPath`, never a `500`) and a typed
-[`query`](#query-strings) is decoded and validated (`400` on a violation); a `@raw`, `@form` or `@multipart` route's, or a JSON `body` route's,
+[`query`](#query-strings) is decoded and validated (`400` on a violation); a `@rateLimit(…, key: clientIp)` route's limiter is asked first of all (`429`, [below](#rate-limiting)), and a `key: identity` route's actor is verified, then its limiter asked, before any of the following; a `@raw`, `@form` or `@multipart` route's, or a JSON `body` route's,
 `Content-Type` is checked (`415`) and a capped route's `Content-Length` (`413`);
-then the handler's `by` actor is checked (`401` or `403`, see [Actors](/reference/actors/)),
-before any body is read; then any `body` is read under its cap, parsed and validated against its refined type — an invalid body is rejected with
-`400` at the boundary, before the handler runs. The handler then runs as an
+then any `body` is read under its cap, parsed and validated against its refined type — an invalid body is rejected with
+`400` at the boundary, before the handler runs; then the handler's `by` actor is checked (`401` or `403`, see
+[Actors](/reference/actors/)) by the handler's wrapper. (A multi-actor `by` and a `Signature` route's wrapper read the
+body themselves, verifying over the raw bytes first.) So a rate limit is the only check that runs ahead of the body read
+on every route, and a `key: identity` limit runs the actor's verification ahead of it. The handler then runs as an
 `Effect` and returns an `HttpResult[T]`, which is mapped to an HTTP status and
 JSON body per the table above. When no route matches, a request to a *live* path
 under an unhandled method is a `405 + Allow` (or `204 + Allow` for a plain
 `OPTIONS`); only a request to a path that exists under **no** method is a `404`
 (see [Method semantics](#method-semantics)). A service with
-[`on rejected`](#rendering-rejections) renders the router's `400`, `405`, `413` and
-`415` bodies itself, keeping their status.
+[`on rejected`](#rendering-rejections) renders the router's `400`, `405`, `413`, `415` and
+`429` bodies itself, keeping their status.
 
 ## Example
 

@@ -64,25 +64,33 @@ use bynk_syntax::ast::{Case, Visibility};
 
 // -- v0.7 / v0.118: test declaration processing --
 
+mod api_key_driver;
 mod case_body;
+mod collection_generators;
 mod harness;
 mod integration_module;
 mod names;
 mod property_generators;
 mod property_tests;
 mod runtime_splice;
+mod session_driver;
 pub(crate) mod show_shape;
 mod string_generators;
+mod stub_agent;
+mod stub_clause;
 mod stub_wire;
 mod stubs;
 mod system_jobs;
 mod system_request;
+mod system_sum;
 mod system_support;
+mod system_ws;
 mod test_cases;
 mod test_deps;
 mod test_main;
 mod test_module;
 mod test_runtime_modules;
+use self::collection_generators::*;
 pub use self::harness::RunnableTest;
 pub use self::harness::discovery_manifest;
 use self::harness::*;
@@ -92,11 +100,14 @@ use self::property_generators::*;
 use self::property_tests::*;
 use self::runtime_splice::*;
 use self::string_generators::*;
+use self::stub_agent::*;
 pub use self::stub_wire::WIRE_IMPORT_MARK;
 use self::stubs::*;
 use self::system_jobs::*;
 use self::system_request::*;
+use self::system_sum::*;
 use self::system_support::*;
+use self::system_ws::*;
 use self::test_cases::*;
 pub use self::test_deps::TestAssetFiles;
 use self::test_deps::*;
@@ -111,6 +122,10 @@ pub const SMOKE_SUITE_SUFFIX: &str = ".smoke.bynk";
 /// #3386: the fixed signing key a `SignedCookie` actor's key variable takes in a test run (base64url of
 /// 32 bytes), as the verifier refuses the short `TEST_SECRET`.
 pub const TEST_SESSION_KEY: &str = "Ynluay10ZXN0LXNlc3Npb24ta2V5LTAxMjM0NTY3ODk";
+
+/// #3939: the fixed pepper an `ApiKey` actor's pepper variable takes in a test run (base64url of
+/// 32 bytes, as the runtime refuses a shorter one). A test run's keys are hashed under it.
+pub const TEST_API_KEY_PEPPER: &str = "Ynluay10ZXN0LWFwaS1rZXktcGVwcGVyLTAxMjM0NTY";
 
 /// The name of the synthetic case. `bynk-driver` lowers a case of this name
 /// with its tail reported, and the run selects it by this name.
@@ -212,6 +227,14 @@ pub fn process_tests(
     let mut outputs: Vec<StagedFile> = Vec::new();
     let mut runnable_tests: Vec<RunnableTest> = Vec::new();
 
+    // #4348: the checks scope a test-only commons to the suites that `uses` it; the module
+    // below is emitted over the union, which only has to reach every name a suite may spell.
+    let emit_uses_map = bynk_check::project_model::unit_uses_with_suite_uses(
+        unit_uses,
+        parsed,
+        &(0..parsed.len()).collect::<Vec<_>>(),
+    );
+    let emit_uses = &emit_uses_map;
     let ready = test_suites::phase_test_bodies(
         test_groups,
         parsed,
@@ -243,7 +266,7 @@ pub fn process_tests(
         // #1814: the types the target's privileged view reaches but does not
         // import, computed once per target for every runner below.
         let hidden =
-            test_suites::privileged_view(target_name, unit_tables, unit_uses, unit_consumes)
+            test_suites::privileged_view(target_name, unit_tables, emit_uses, unit_consumes)
                 .map(|v| v.hidden)
                 .unwrap_or_default();
 
@@ -258,7 +281,7 @@ pub fn process_tests(
             unit_tables,
             unit_consumes,
             unit_consumes_aliases,
-            unit_uses,
+            emit_uses,
             unit_flattened,
             exports_visibility,
             import_ext,
@@ -266,7 +289,7 @@ pub fn process_tests(
             &hidden,
             asset_harness(
                 target_name,
-                unit_uses,
+                emit_uses,
                 unit_consumes,
                 unit_tables,
                 asset_files,
@@ -310,7 +333,7 @@ pub fn process_tests(
             if let Some(consumed) = unit_consumes.get(target_name) {
                 imported.extend(consumed.iter().map(String::as_str));
             }
-            if let Some(used) = unit_uses.get(target_name) {
+            if let Some(used) = emit_uses.get(target_name) {
                 imported.extend(used.iter().map(String::as_str));
             }
             // #1814: and the owner of each reached type it imports.
@@ -526,8 +549,13 @@ pub fn process_integration_tests(
             }
         }
         // #1814: the harness view the cases were checked in.
-        let view =
-            test_suites::integration_view(&uses_targets, &participants, unit_tables, unit_uses);
+        let view = test_suites::suite_view(
+            indices,
+            parsed,
+            (&uses_targets, &participants),
+            unit_tables,
+            unit_uses,
+        );
         let runtime_use = RuntimeUse::default();
         let emitted = emit_integration_module(
             &suite_name,
@@ -598,13 +626,47 @@ fn foreign_caller_secrets(p: &str, unit_tables: &HashMap<String, UnitTable>) -> 
     let mut secrets: Vec<String> = t
         .services
         .values()
-        .flat_map(|s| s.handlers.iter())
-        .filter_map(|h| bynk_check::actors::call_admission_for(h, &t.actors))
-        .flat_map(|a| a.foreign.into_iter().map(|f| f.secret))
+        .flat_map(|s| s.handlers.iter().map(move |h| (s, h)))
+        .flat_map(|(s, h)| {
+            let call = bynk_check::actors::call_admission_for(h, &t.actors)
+                .map(|a| a.foreign)
+                .unwrap_or_default();
+            // #3899: and the foreign senders a queue consumer admits, signed as by a case.
+            let queue = bynk_check::actors::queue_admission_for(h, &s.protocol, &t.actors)
+                .map(|a| a.foreign)
+                .unwrap_or_default();
+            call.into_iter().chain(queue).map(|f| f.secret)
+        })
+        .filter(|secret| !secret.is_empty())
+        .chain(queue_producer_keys(p, unit_tables))
         .collect();
     secrets.sort();
     secrets.dedup();
     secrets
+}
+
+/// #3899: the edge keys participant `p`'s queue consumers verify a Bynk producer under, which the
+/// harness sets on its `env` so a case acting as `by Orders("shop.orders")` signs as that context:
+/// one for each context a `Producer` refinement admits.
+fn queue_producer_keys(p: &str, unit_tables: &HashMap<String, UnitTable>) -> Vec<String> {
+    let Some(t) = unit_tables.get(p) else {
+        return Vec::new();
+    };
+    t.services
+        .values()
+        .flat_map(|s| s.handlers.iter().map(move |h| (s, h)))
+        .filter_map(|(s, h)| bynk_check::actors::queue_admission_for(h, &s.protocol, &t.actors))
+        .flat_map(|a| a.producers)
+        .flat_map(|(_, pred)| {
+            let mut contexts: Vec<&str> = unit_tables.keys().map(String::as_str).collect();
+            contexts.extend(pred.mentioned());
+            contexts.retain(|c| pred.admits(c));
+            contexts
+                .into_iter()
+                .filter_map(wire_format::edge_key_from)
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// v0.118: one `system`-tier case paired with the fragment file it was declared
@@ -739,7 +801,11 @@ mod tests {
             "Result<T, E>"
         );
         assert_eq!(
-            ts_type_ref(&TypeRef::HttpResult(Box::new(named("T")), Span::default())),
+            ts_type_ref(&TypeRef::HttpResult(
+                Box::new(named("T")),
+                None,
+                Span::default()
+            )),
             "HttpResult<T>"
         );
         assert_eq!(

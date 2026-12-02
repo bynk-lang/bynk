@@ -7,8 +7,9 @@
 // algorithm parameters are fixed by the enums, never caller-chosen; a platform
 // without `crypto.subtle` fails loudly.
 import { CryptoError } from "./crypto.js";
-import type { Crypto, Digest, Signature, SigningKey, VerifyKey } from "./crypto.js";
-import { Err, Ok, type Result } from "../runtime.js";
+import type { CipherKey, Crypto, Digest, Signature, SigningKey, VerifyKey } from "./crypto.js";
+import type { Secret } from "../bynk.js";
+import { Err, Ok, constantTimeEqualBytes, type Result } from "../runtime.js";
 
 // The shared body: identical in the three platform bindings (`bynk-std`'s drift
 // test compares them) apart from the marked region below.
@@ -87,26 +88,17 @@ function asCryptoKey(key: SigningKey | VerifyKey): CryptoKey {
 // Ed25519 public keys are 32 raw bytes or SPKI; the rest are SPKI.
 const ED25519_RAW_LENGTH = 32;
 
-// The constant-time comparison of two equal-length byte strings, by the platform
-// primitive where there is one, else the double-HMAC comparison: HMAC both
-// values under a fresh random key and compare the results with `subtle.verify`,
-// whose comparison is constant-time. The length is not a secret, so unequal
-// lengths are unequal at once.
+// The constant-time comparison of two equal-length byte strings: the runtime's one implementation
+// (#3939; the `ApiKey` key store calls it too), given this platform's primitive.
 async function constantTimeEqual(a: Bytes, b: Bytes): Promise<boolean> {
-  if (a.length !== b.length) {
-    return false;
+  // Without Web Crypto, an equal-length comparison fails loudly, as every other operation does.
+  if (a.length === b.length) {
+    subtle();
   }
-  const s = subtle();
-  const native = platformTimingSafeEqual();
-  if (native) {
-    return native(a, b);
-  }
-  const key = await s.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
-  const mac = await s.sign("HMAC", key, a as BufferSource);
-  return s.verify("HMAC", key, mac, b as BufferSource);
+  return constantTimeEqualBytes(a, b, platformTimingSafeEqual());
 }
 
-// --- platform: constant-time comparison primitive ---------------------------
+// --- platform: constant-time comparison primitive, and the PBKDF2 iteration count ---
 // Workers expose `crypto.subtle.timingSafeEqual`.
 function platformTimingSafeEqual(): ((a: Bytes, b: Bytes) => boolean) | undefined {
   const s = (globalThis as { crypto?: { subtle?: { timingSafeEqual?: (a: BufferSource, b: BufferSource) => boolean } } }).crypto
@@ -114,9 +106,183 @@ function platformTimingSafeEqual(): ((a: Bytes, b: Bytes) => boolean) | undefine
   const f = s?.timingSafeEqual;
   return f ? (a, b) => f.call(s, a as BufferSource, b as BufferSource) : undefined;
 }
+// #4118: the PBKDF2 iteration count `hashPassword` uses on this platform, and the most this platform's
+// Web Crypto will run. Deployed Cloudflare Workers refuse more than 100,000 (reported 2026-11-26, from a
+// Worker deriving PBKDF2-HMAC-SHA-256: 100,000 succeeded; 100,001, 210,000 and 600,000 each failed with
+// `NotSupportedError: Pbkdf2 failed: iteration counts above 100000 are not supported (requested N).`).
+// `wrangler dev` runs the open-source workerd, which accepts 600,000, so a local run cannot see this
+// limit. 100,000 is about six times fewer rounds than OWASP's 600,000 for PBKDF2-HMAC-SHA-256; it is the
+// most this platform allows, not a count that meets that guidance.
+const PASSWORD_ITERATIONS = 100000;
+const PASSWORD_ITERATION_CAP: number | undefined = 100000;
 // --- end platform ------------------------------------------------------------
 
+// #4117: authenticated encryption, AES-256-GCM over `crypto.subtle`. The value a `seal` returns is
+// `version (1 byte) || nonce (12) || ciphertext || tag (16)`, version 1, so a later algorithm can be
+// added and every value already stored still opens. The nonce is always drawn here, never taken from
+// a caller; the scope is GCM's associated data.
+const CIPHER_KEY_BYTES = 32;
+const SEAL_VERSION = 1;
+const SEAL_NONCE_BYTES = 12;
+const SEAL_TAG_BYTES = 16;
+
+function asCipher(key: CryptoKey): CipherKey {
+  return key as unknown as CipherKey;
+}
+
+function randomNonce(): Bytes {
+  return globalThis.crypto.getRandomValues(new Uint8Array(SEAL_NONCE_BYTES));
+}
+
+// #4118: key derivation and password hashing, over `crypto.subtle` alone.
+//
+// HKDF-SHA-256 (RFC 5869): `deriveBits` with the key imported as raw HKDF key material. The output is
+// at most 255 hash blocks, 8160 bytes for SHA-256.
+const HKDF_MAX_LENGTH = 255 * 32;
+
+// Password hashing is PBKDF2-HMAC-SHA-256 at an iteration count Bynk chooses per platform (above), with a
+// fresh 16-byte salt and a 32-byte hash. The count is written into each stored hash, so a later release can
+// raise it and every older hash still verifies. `needsRehash` compares with this platform's count, so a
+// hash is stale only against what this platform can make; a stored count above the platform's cap is one
+// this platform cannot check at all (`verifyPassword` is false), so it never reaches a rehash here.
+const PASSWORD_SCHEME = "pbkdf2-sha256";
+const PASSWORD_SALT_BYTES = 16;
+const PASSWORD_HASH_BYTES = 32;
+// What a stored hash may claim: a crafted `stored` cannot make `verifyPassword` spin for minutes.
+const PASSWORD_MAX_ITERATIONS = 10000000;
+const PASSWORD_MIN_SALT_BYTES = 8;
+const PASSWORD_MAX_SALT_BYTES = 64;
+const PASSWORD_MIN_HASH_BYTES = 16;
+const PASSWORD_MAX_HASH_BYTES = 64;
+
+function toBase64(bytes: Bytes): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
+  return globalThis.btoa(binary).split("=").join("");
+}
+
+// Strict, unpadded standard base64; anything else is `undefined`.
+function fromBase64(text: string): Bytes | undefined {
+  if (!/^[A-Za-z0-9+/]+$/.test(text) || text.length % 4 === 1) return undefined;
+  try {
+    const binary = globalThis.atob(text + "=".repeat((4 - (text.length % 4)) % 4));
+    const out = new globalThis.Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+    return out;
+  } catch {
+    return undefined;
+  }
+}
+
+async function pbkdf2(password: string, salt: Bytes, iterations: number, length: number): Promise<Bytes> {
+  const s = subtle();
+  // NFC, so the same typed password always matches however the keyboard composed it.
+  const text = new TextEncoder().encode(password.normalize("NFC"));
+  const key = await s.importKey("raw", text as BufferSource, "PBKDF2", false, ["deriveBits"]);
+  const bits = await s.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations }, key, length * 8);
+  return new Uint8Array(bits);
+}
+
+type StoredPassword = { iterations: number; salt: Bytes; hash: Bytes };
+
+// A stored hash in this format, or `undefined` for anything else: it is never a fault.
+function parseStored(stored: string): StoredPassword | undefined {
+  const parts = stored.split("$");
+  if (parts.length !== 4 || parts[0] !== PASSWORD_SCHEME) return undefined;
+  if (!/^[1-9][0-9]{0,9}$/.test(parts[1]!)) return undefined;
+  const iterations = Number(parts[1]);
+  if (iterations > PASSWORD_MAX_ITERATIONS) return undefined;
+  const salt = fromBase64(parts[2]!);
+  const hash = fromBase64(parts[3]!);
+  if (!salt || !hash) return undefined;
+  if (salt.length < PASSWORD_MIN_SALT_BYTES || salt.length > PASSWORD_MAX_SALT_BYTES) return undefined;
+  if (hash.length < PASSWORD_MIN_HASH_BYTES || hash.length > PASSWORD_MAX_HASH_BYTES) return undefined;
+  return { iterations, salt, hash };
+}
+
 export class CryptoProvider implements Crypto {
+
+  // The nonce source is a constructor argument only so a test can fix it, to pin the format with a known
+  // answer; the compiled program constructs the provider with none, and no operation takes a nonce.
+  private readonly nextNonce: () => Bytes;
+
+  constructor(nextNonce: () => Bytes = randomNonce) {
+    this.nextNonce = nextNonce;
+  }
+
+  async importCipherKey(key: Bytes): Promise<Result<CipherKey, CryptoError>> {
+    if (key.length !== CIPHER_KEY_BYTES) {
+      return Err(CryptoError.InvalidKey(`an AES-256-GCM key is exactly ${CIPHER_KEY_BYTES} bytes`));
+    }
+    const s = subtle();
+    try {
+      const imported = await s.importKey("raw", key as BufferSource, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+      return Ok(asCipher(imported));
+    } catch (e) {
+      return Err(importError(e, "AES-GCM", "raw key"));
+    }
+  }
+
+  // #4111: the key arrives as a `Secret` holding its base64, so the text never has to be a `String` in
+  // the program. A failure names no text.
+  async importCipherKeyFromSecret(secret: Secret): Promise<Result<CipherKey, CryptoError>> {
+    let raw: Bytes;
+    try {
+      const binary = globalThis.atob(secret.reveal());
+      raw = new globalThis.Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) raw[i] = binary.charCodeAt(i);
+    } catch {
+      return Err(CryptoError.InvalidKey("the secret is not base64"));
+    }
+    return this.importCipherKey(raw);
+  }
+
+  async seal(key: CipherKey, plaintext: Bytes, scope: Bytes): Promise<Bytes> {
+    const k = key as unknown as CryptoKey;
+    const nonce = this.nextNonce();
+    if (nonce.length !== SEAL_NONCE_BYTES) {
+      throw new Error("Crypto.seal needs a 12-byte nonce");
+    }
+    const sealed = new Uint8Array(
+      await subtle().encrypt(
+        { name: "AES-GCM", iv: nonce as BufferSource, additionalData: scope as BufferSource, tagLength: SEAL_TAG_BYTES * 8 },
+        k,
+        plaintext as BufferSource,
+      ),
+    );
+    const out = new Uint8Array(1 + SEAL_NONCE_BYTES + sealed.length);
+    out[0] = SEAL_VERSION;
+    out.set(nonce, 1);
+    out.set(sealed, 1 + SEAL_NONCE_BYTES);
+    return out;
+  }
+
+  // One failure for every cause (a wrong key, a wrong scope, tampering, truncation, an unknown version),
+  // so which one it was is not revealed.
+  async open(key: CipherKey, sealed: Bytes, scope: Bytes): Promise<Result<Bytes, CryptoError>> {
+    const k = key as unknown as CryptoKey;
+    if (sealed.length < 1 + SEAL_NONCE_BYTES + SEAL_TAG_BYTES || sealed[0] !== SEAL_VERSION) {
+      return Err(CryptoError.OpenFailed);
+    }
+    // A platform without Web Crypto fails loudly (as `importCipherKey` does); only a failed decrypt is
+    // `OpenFailed`.
+    const s = subtle();
+    try {
+      const plain = await s.decrypt(
+        {
+          name: "AES-GCM",
+          iv: sealed.subarray(1, 1 + SEAL_NONCE_BYTES) as BufferSource,
+          additionalData: scope as BufferSource,
+          tagLength: SEAL_TAG_BYTES * 8,
+        },
+        k,
+        sealed.subarray(1 + SEAL_NONCE_BYTES) as BufferSource,
+      );
+      return Ok(new Uint8Array(plain));
+    } catch {
+      return Err(CryptoError.OpenFailed);
+    }
+  }
   async digest(algorithm: Digest, data: Bytes): Promise<Bytes> {
     return new Uint8Array(await subtle().digest(hashName(algorithm), data as BufferSource));
   }
@@ -151,6 +317,20 @@ export class CryptoProvider implements Crypto {
     } catch (e) {
       return Err(importError(e, algorithmName(algorithm), "PKCS#8 private key"));
     }
+  }
+
+  // #4111: the PKCS#8 key arrives as a `Secret` holding its base64, so the text never has to be a
+  // `String` in the program. It is revealed here, decoded and handed on; a failure names no text.
+  async importSigningKeyFromSecret(algorithm: Signature, secret: Secret): Promise<Result<SigningKey, CryptoError>> {
+    let pkcs8: Bytes;
+    try {
+      const binary = globalThis.atob(secret.reveal());
+      pkcs8 = new globalThis.Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) pkcs8[i] = binary.charCodeAt(i);
+    } catch {
+      return Err(CryptoError.InvalidKey("the secret is not base64"));
+    }
+    return this.importSigningKey(algorithm, pkcs8);
   }
 
   async importVerifyKey(algorithm: Signature, key: Bytes): Promise<Result<VerifyKey, CryptoError>> {
@@ -219,5 +399,65 @@ export class CryptoProvider implements Crypto {
       // A signature the algorithm cannot even parse does not verify.
       return false;
     }
+  }
+
+  async deriveKey(secret: Bytes, salt: Bytes, info: Bytes, length: number): Promise<Bytes> {
+    if (secret.length === 0) {
+      throw new Error("Crypto.deriveKey requires a non-empty secret");
+    }
+    if (!Number.isInteger(length) || length < 1 || length > HKDF_MAX_LENGTH) {
+      throw new Error(`Crypto.deriveKey length must be a whole number from 1 to ${HKDF_MAX_LENGTH}`);
+    }
+    const s = subtle();
+    const k = await s.importKey("raw", secret as BufferSource, "HKDF", false, ["deriveBits"]);
+    const bits = await s.deriveBits(
+      { name: "HKDF", hash: "SHA-256", salt: salt as BufferSource, info: info as BufferSource },
+      k,
+      length * 8,
+    );
+    return new Uint8Array(bits);
+  }
+
+  async hashPassword(password: string): Promise<string> {
+    const salt = globalThis.crypto.getRandomValues(new Uint8Array(PASSWORD_SALT_BYTES));
+    const hash = await pbkdf2(password, salt, PASSWORD_ITERATIONS, PASSWORD_HASH_BYTES);
+    return `${PASSWORD_SCHEME}$${PASSWORD_ITERATIONS}$${toBase64(salt)}$${toBase64(hash)}`;
+  }
+
+  async verifyPassword(password: string, stored: string): Promise<boolean> {
+    const parsed = parseStored(stored);
+    if (!parsed) {
+      return false;
+    }
+    // A count above this platform's cap is a hash this platform cannot check: `false`, never a fault, and
+    // not silent.
+    if (PASSWORD_ITERATION_CAP !== undefined && parsed.iterations > PASSWORD_ITERATION_CAP) {
+      globalThis.console?.warn(
+        `bynk.crypto: verifyPassword cannot check a stored hash made at ${parsed.iterations} iterations: this platform's Web Crypto accepts at most ${PASSWORD_ITERATION_CAP}`,
+      );
+      return false;
+    }
+    let candidate: Bytes;
+    try {
+      candidate = await pbkdf2(password, parsed.salt, parsed.iterations, parsed.hash.length);
+    } catch (e) {
+      // Not a silent lockout: say which hash and why, naming no password and no platform text.
+      const name = (e as { name?: unknown } | null)?.name;
+      globalThis.console?.warn(
+        `bynk.crypto: verifyPassword could not check a stored hash: this platform's Web Crypto refused PBKDF2 at ${parsed.iterations} iterations (${typeof name === "string" ? name : "error"})`,
+      );
+      return false;
+    }
+    return constantTimeEqual(candidate, parsed.hash);
+  }
+
+  async needsRehash(stored: string): Promise<boolean> {
+    const parsed = parseStored(stored);
+    return (
+      !parsed ||
+      parsed.iterations < PASSWORD_ITERATIONS ||
+      parsed.salt.length < PASSWORD_SALT_BYTES ||
+      parsed.hash.length < PASSWORD_HASH_BYTES
+    );
   }
 }

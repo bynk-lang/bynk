@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 3): C2: an `Html` value in `<title>` is refused (a fragment)
+commons t.page
+
+uses bynk.html
+
+fn page(h: Html) -> Html {
+	html"<title>\(h)</title>"
+}

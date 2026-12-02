@@ -9,11 +9,14 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 export type Price = { readonly coefficient: bigint; readonly scale: number } & { readonly __brand: "invoice.Price" };
 
 export const Price = {
-  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+  __bynkCheck(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
     if (!((value).coefficient > 0n)) {
-      return Err({ field: "Price", message: "must be positive", value: __bynkDecimalToString(value) });
+      return Err({ field: "Price", message: "must be positive", rule: { tag: "Positive" }, value: __bynkDecimalToString(value) });
     }
     return Ok(value as Price);
+  },
+  of(value: { readonly coefficient: bigint; readonly scale: number }): Result<Price, ValidationError> {
+    return Price.__bynkCheck(value);
   },
 };
 
@@ -69,13 +72,13 @@ export function __deserialise_Line(json: __JsonValue, path: string = "$"): Resul
   }
   const __discount = __b_discount.value;
   if (!((__discount).coefficient >= 0n)) {
-    return Err({ kind: "RefinementViolation", path: `${path}.discount`, violation: { field: "discount", message: "must be non-negative", value: __bynkDecimalToString(__discount) } });
+    return Err({ kind: "RefinementViolation", path: `${path}.discount`, violation: { field: "discount", message: "must be non-negative", rule: { tag: "NonNegative" }, value: __bynkDecimalToString(__discount) } });
   }
   if (typeof obj["qty"] !== "number") {
     return Err({ kind: "StructuralMismatch", path: `${path}.qty`, expected: "number", actual: typeof obj["qty"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["qty"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.qty`, expected: "safe integer", actual: String(obj["qty"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.qty`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["qty"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __qty = obj["qty"];
   return Ok({ sku: __sku, unit: __unit, discount: __discount, qty: __qty } as Line);
@@ -93,9 +96,7 @@ export function __deserialise_Price(json: __JsonValue, path: string = "$"): Resu
   if (__d.tag === "None") {
     return Err({ kind: "StructuralMismatch", path, expected: "decimal string", actual: "invalid decimal" });
   }
-  const validated = (typeof (Price as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Price as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(__d.value)
-    : (Ok(__d.value as unknown as Price) as Result<unknown, ValidationError>);
+  const validated = (Price as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(__d.value);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -122,7 +123,7 @@ export function __deserialise_Result_Line_Unit(json: __JsonValue, path: string =
     const __e = undefined;
     return Ok(Err(__e) as Result<Line, void>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }
 
 export function __serialise_Result_Decimal_Unit(value: Result<{ readonly coefficient: bigint; readonly scale: number }, void>): __JsonValue {
@@ -149,5 +150,5 @@ export function __deserialise_Result_Decimal_Unit(json: __JsonValue, path: strin
     const __e = undefined;
     return Ok(Err(__e) as Result<{ readonly coefficient: bigint; readonly scale: number }, void>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }

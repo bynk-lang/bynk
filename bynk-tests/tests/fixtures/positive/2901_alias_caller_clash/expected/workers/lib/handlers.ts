@@ -17,14 +17,17 @@ export const Code = {
 export type Level = number & { readonly __brand: "lib.Level" };
 
 export const Level = {
-  of(value: number): Result<Level, ValidationError> {
+  __bynkCheck(value: number): Result<Level, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Level", message: "must be a safe integer", value });
+      return Err({ field: "Level", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 0)) {
-      return Err({ field: "Level", message: "must be non-negative", value });
+      return Err({ field: "Level", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Level);
+  },
+  of(value: number): Result<Level, ValidationError> {
+    return Level.__bynkCheck(value);
   },
 };
 
@@ -58,6 +61,16 @@ export function __serialise_Code(value: Code): __JsonValue {
 }
 
 export function __deserialise_Code(json: __JsonValue, path: string = "$"): Result<Code, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Alpha":
+        return Ok({ tag: "Alpha" } as Code);
+      case "Beta":
+        return Ok({ tag: "Beta" } as Code);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -69,7 +82,7 @@ export function __deserialise_Code(json: __JsonValue, path: string = "$"): Resul
     case "Beta":
       return Ok({ tag: "Beta" } as Code);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -81,9 +94,7 @@ export function __deserialise_Level(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Level as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Level as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Level) as Result<unknown, ValidationError>);
+  const validated = (Level as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

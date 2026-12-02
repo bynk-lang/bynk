@@ -44,11 +44,17 @@ use bynk_ide::wire_contract::{
 use bynk_ide::{AnalysisRoots, ContextBoundaryInfo, ProjectDiagnostics, SchemaLock};
 use bynk_model::{IrHandlerKind, lower_handler_kind_ir};
 use bynk_syntax::ast::{
-    BaseType, Handler, HttpVariantPayload, JsonOptions, PredBound, PredKind, ServiceDecl,
-    ServiceProtocol, TypeDecl, TypeRef, effective_json_options, http_variant,
+    ErrorFormat, Handler, HttpVariantPayload, JsonOptions, ServiceDecl, ServiceProtocol, TypeDecl,
+    TypeRef, effective_error_format, effective_json_options, http_variant,
 };
 use bynk_syntax::error::Severity;
 use serde_json::{Map, Value, json};
+
+pub(crate) mod left_out;
+mod partial;
+mod security;
+
+use bynk_check::json_schema::{self, Defs, Deriver, wire_names};
 
 use crate::cli::OpenapiFormatArg;
 
@@ -57,6 +63,8 @@ pub const OPENAPI_VERSION: &str = "3.1.0";
 
 /// The component the `400` boundary rejection is described once as.
 const BOUNDARY_ERROR: &str = "BynkBoundaryError";
+/// #3916: the RFC 9457 body a `format: problem` route answers its errors with.
+const PROBLEM_DETAILS: &str = "BynkProblemDetails";
 
 /// What names the document: the project's manifest identity.
 #[derive(Debug, Clone)]
@@ -127,6 +135,7 @@ pub fn run(
             return ExitCode::FAILURE;
         }
     };
+    left_out::warn(&analysis, service);
     let format = format.unwrap_or_else(|| match out.and_then(|p| p.extension()) {
         Some(e) if e == "yaml" || e == "yml" => OpenapiFormatArg::Yaml,
         _ => OpenapiFormatArg::Json,
@@ -271,12 +280,13 @@ pub(crate) struct Selected<'a> {
     pub info: &'a ContextBoundaryInfo,
 }
 
-/// The `from http` services of `analysis` named by `want` (`Name` or
+/// The services of `analysis` that `accepts`, named by `want` (`Name` or
 /// `unit.Name`), every one when `want` is empty, ordered by unit and name. The
 /// selection `bynk openapi` and `bynk client` share.
 pub(crate) fn select_services<'a>(
     analysis: &'a ProjectDiagnostics,
     want: &[&str],
+    accepts: fn(&ServiceProtocol) -> bool, // `bynk client` also takes the `from websocket` ones (#3906)
 ) -> Result<Vec<Selected<'a>>, Error> {
     let mut all: Vec<Selected> = Vec::new();
     for (unit, ctx) in &analysis.boundary_info {
@@ -287,7 +297,7 @@ pub(crate) fn select_services<'a>(
         for svc in ctx.services.values() {
             // M-1's domain clause (ADR 0735, #2999 DECISION A): no `TypedCommons`
             // here to lower the protocol from (see `declared_statuses`).
-            if matches!(svc.protocol, ServiceProtocol::Http) {
+            if accepts(&svc.protocol) {
                 all.push(Selected {
                     unit,
                     service: svc,
@@ -331,14 +341,14 @@ pub fn document(
         return Err(Error::Invalid(errors));
     }
 
-    let selected = select_services(analysis, &service)?;
+    let selected = select_services(analysis, &service, |p| matches!(p, ServiceProtocol::Http))?;
 
     let context_count = real_context_count(&analysis.boundary_info, &analysis.unit_sources);
     let mut models: Vec<(&Selected, &Handler, WireContractModel)> = Vec::new();
     for sel in &selected {
         let expr_types = unit_expr_types(analysis, sel.unit);
         for h in &sel.service.handlers {
-            if !matches!(lower_handler_kind_ir(&h.kind), IrHandlerKind::Http { .. }) {
+            if left_out::not_described(h) {
                 continue;
             }
             if let Some(m) = wire_contract_for_service(
@@ -371,6 +381,8 @@ pub fn document(
             model: &model.boundary,
             names: &names,
             plain: effective_json_options(sel.service.json.as_ref(), handler) == JsonOptions::Plain,
+            problem: effective_error_format(sel.service.errors.as_ref(), handler)
+                == ErrorFormat::Problem,
         };
         let op = operation(&r, &mut components, sel, handler, model, *method, path);
         // OpenAPI treats templated paths that differ only in parameter names
@@ -584,51 +596,14 @@ fn operation(
 
     let mut responses = responses_of(r_resp, components, handler, model);
     if let Some(seam) = bynk_check::actors::signed_cookie_seam_for(handler, &sel.info.actors) {
-        signed_cookie_security(&mut op, &mut responses, components, &seam, method);
+        security::signed_cookie_security(&mut op, &mut responses, components, &seam, method);
+    } else if let Some(members) = bynk_check::actors::sum_members_for(handler, &sel.info.actors) {
+        security::sum_security(&mut op, &mut responses, components, &members, method);
+    } else if let Some(seam) = bynk_check::api_key::api_key_seam_for(handler, &sel.info.actors) {
+        security::api_key_security(&mut op, &mut responses, components, &seam);
     }
     op.insert("responses".into(), responses);
     Value::Object(op)
-}
-
-/// #3386: a route guarded by a `SignedCookie` actor needs that actor's cookie: an `apiKey` security
-/// scheme `in: cookie`, named after the cookie, with the seam's refusals documented: `401` for a
-/// missing, forged or expired cookie and, on a state-changing method, `403` for a cross-site request.
-fn signed_cookie_security(
-    op: &mut Map<String, Value>,
-    responses: &mut Value,
-    components: &mut Components,
-    seam: &bynk_check::actors::SignedCookieSeam,
-    method: IrHttpMethod,
-) {
-    components.security.entry(seam.actor.clone()).or_insert_with(|| {
-        json!({
-            "type": "apiKey",
-            "in": "cookie",
-            "name": seam.cookie,
-            "description": format!(
-                "A session cookie the `{}` actor issues and verifies. It is signed, not encrypted, and \
-                 expires after {} seconds.",
-                seam.actor, seam.ttl_secs
-            ),
-        })
-    });
-    op.insert("security".into(), json!([{ (seam.actor.clone()): [] }]));
-    let mut refusals = vec![(
-        "401",
-        "No session cookie, or one that is forged, expired or for another actor.",
-    )];
-    if !matches!(method, IrHttpMethod::Get) {
-        refusals.push((
-            "403",
-            "A cross-site request: its `Sec-Fetch-Site` is not `same-origin` and its `Origin` is not one of the service's credentialed CORS origins.",
-        ));
-    }
-    if let Value::Object(map) = responses {
-        for (status, description) in refusals {
-            map.entry(status.to_string())
-                .or_insert_with(|| json!({ "description": description }));
-        }
-    }
 }
 
 /// #2854: the `in: query` parameters of a handler's typed `query` record, one per
@@ -688,8 +663,7 @@ fn path_parameter_schema(r: &Renderer, components: &mut Components, ty: &TypeRef
         && let Some(bynk_syntax::ast::TypeBody::Sum(sum)) = r.types.get(&id.name).map(|t| &t.body)
         && sum.variants.iter().all(|v| v.payload.is_empty())
     {
-        let names: Vec<&str> = sum.variants.iter().map(|v| v.name.name.as_str()).collect();
-        return json!({ "type": "string", "enum": names });
+        return json!({ "type": "string", "enum": wire_names::path_enum_names(sum) });
     }
     r.parameter_schema(components, ty)
 }
@@ -805,6 +779,13 @@ fn renamed_form_schema(r: &Renderer, components: &mut Components, ty: &TypeRef) 
     Some(Value::Object(schema))
 }
 
+/// The media type of a problem-details body (#3916).
+const PROBLEM_MEDIA: &str = "application/problem+json";
+
+fn problem_ref() -> Value {
+    json!({ "$ref": format!("#/components/schemas/{PROBLEM_DETAILS}") })
+}
+
 fn responses_of(
     r: &Renderer,
     components: &mut Components,
@@ -840,6 +821,30 @@ fn responses_of(
         };
         if let ResponseOrigin::BoundaryImplicit { why } = &resp.origin {
             describe(format!("{} — {why}", resp.variant));
+            // #4434: a rate-limited refusal says when to try again, whichever way it is written.
+            if resp.variant == "RateLimited" {
+                e.headers.insert(
+                    "Retry-After".into(),
+                    json!({
+                        "description": "Seconds until the limiter's window lets the caller try again.",
+                        "required": true,
+                        "schema": { "type": "integer", "minimum": 1 },
+                    }),
+                );
+            }
+            if r.problem
+                && matches!(
+                    resp.variant.as_str(),
+                    "StructuralMismatch"
+                        | "PayloadTooLarge"
+                        | "UnsupportedMediaType"
+                        | "RateLimited"
+                )
+            {
+                components.problem_details();
+                body(PROBLEM_MEDIA, problem_ref(), e);
+                continue;
+            }
             match resp.variant.as_str() {
                 "StructuralMismatch" => {
                     components.boundary_error();
@@ -849,7 +854,7 @@ fn responses_of(
                         e,
                     );
                 }
-                "PayloadTooLarge" | "UnsupportedMediaType" => body(
+                "PayloadTooLarge" | "UnsupportedMediaType" | "RateLimited" => body(
                     "application/json",
                     json!({
                         "type": "object",
@@ -878,6 +883,10 @@ fn responses_of(
                     body("application/json", r.ref_schema(components, &shape), e);
                 }
             }
+            HttpVariantPayload::Message if r.problem => {
+                components.problem_details();
+                body(PROBLEM_MEDIA, problem_ref(), e);
+            }
             HttpVariantPayload::Message => body(
                 "application/json",
                 json!({
@@ -899,9 +908,14 @@ fn responses_of(
             HttpVariantPayload::Raw
             | HttpVariantPayload::RawTagged
             | HttpVariantPayload::RawStreamed
+            | HttpVariantPayload::Partial
             | HttpVariantPayload::RawError => {
                 // Author-owned bytes under an author-chosen media type; no codec.
                 body("*/*", json!({ "type": "string", "format": "binary" }), e);
+                if v.payload == HttpVariantPayload::Partial {
+                    e.headers
+                        .insert("Content-Range".into(), partial::content_range_header());
+                }
                 if v.payload == HttpVariantPayload::RawTagged {
                     e.headers.insert(
                         "ETag".into(),
@@ -909,12 +923,27 @@ fn responses_of(
                     );
                 }
             }
+            // #3927: a page is markup, always `text/html; charset=utf-8`.
+            HttpVariantPayload::Page | HttpVariantPayload::PageError => {
+                body("text/html", json!({ "type": "string" }), e);
+            }
             HttpVariantPayload::None => {}
         }
     }
 
     let mut out = Map::new();
-    for (status, e) in by_status {
+    for (status, mut e) in by_status {
+        // #4434: the router's `429` always says when to try again, but a handler's own `429` at the
+        // same status need not (`TooManyRequests` carries `Retry-After` only if it asks for one), so
+        // the header is required only where the router's refusal is the one answer.
+        if e.descriptions.iter().any(|d| !d.starts_with("RateLimited"))
+            && let Some(h) = e
+                .headers
+                .get_mut("Retry-After")
+                .and_then(Value::as_object_mut)
+        {
+            h.insert("required".into(), json!(false));
+        }
         let mut resp = Map::new();
         resp.insert("description".into(), json!(e.descriptions.join("; ")));
         if !e.headers.is_empty() {
@@ -961,6 +990,40 @@ impl Components {
         self.schemas.entry(name).or_insert_with(make);
     }
 
+    /// #3916: the RFC 9457 problem details a `format: problem` route answers an error
+    /// with (`runtime/http.ts`'s `problemResponse`).
+    fn problem_details(&mut self) {
+        self.put(PROBLEM_DETAILS.to_string(), || {
+            json!({
+                "description": "An error as RFC 9457 problem details. An error variant has \
+                                `type` `about:blank`; a router rejection has a \
+                                `https://bynk-lang.org/problems/<kind>` type and its own \
+                                members (`kind`, `path`, `expected`, `actual`, `violation`).",
+                "type": "object",
+                "required": ["type", "title", "status"],
+                "properties": {
+                    "type": { "type": "string" },
+                    "title": { "type": "string" },
+                    "status": { "type": "integer" },
+                    "detail": { "type": "string" },
+                    "kind": { "type": "string" },
+                    "path": { "type": "string" },
+                    "expected": { "type": "string" },
+                    "actual": { "type": "string" },
+                    "violation": {
+                        "type": "object",
+                        "required": ["field", "message", "rule"],
+                        "properties": {
+                            "field": { "type": "string" },
+                            "message": { "type": "string" },
+                            "rule": { "type": "object" },
+                        },
+                    },
+                },
+            })
+        });
+    }
+
     /// The `400` body the boundary answers a malformed or invalid request with
     /// (`runtime/boundary.ts`'s `BoundaryError`, minus the caller-side
     /// `Transport`).
@@ -994,18 +1057,79 @@ impl Components {
                         "properties": {
                             "kind": { "const": "RefinementViolation" },
                             "path": { "type": "string" },
-                            "violation": {
-                                "description": "The refinement a value broke. The offending value \
-                                                is never echoed.",
-                                "type": "object",
-                                "required": ["field", "message"],
-                                "properties": {
-                                    "field": { "type": "string" },
-                                    "message": { "type": "string" },
-                                },
-                            },
+                            "violation": { "$ref": "#/components/schemas/ValidationViolation" },
                         },
                     },
+                ],
+            })
+        });
+        self.validation_violation();
+    }
+
+    /// #3952: the `violation` of a `RefinementViolation`: the field, the message
+    /// and the rule that failed. The offending value is never part of it.
+    fn validation_violation(&mut self) {
+        self.put("ValidationViolation".to_string(), || {
+            json!({
+                "description": "The refinement a value broke. The offending value is never echoed.",
+                "type": "object",
+                "required": ["field", "message", "rule"],
+                "properties": {
+                    "field": { "type": "string" },
+                    "message": { "type": "string" },
+                    "rule": { "$ref": "#/components/schemas/ValidationRule" },
+                },
+            })
+        });
+        self.put("ValidationBound".to_string(), || {
+            let bound = |kind: &str, value: Value| {
+                json!({
+                    "type": "object",
+                    "required": ["kind", "value"],
+                    "properties": { "kind": { "const": kind }, "value": value },
+                })
+            };
+            json!({
+                "description": "A numeric argument of a rule, of the refined type's own base. \
+                                A `Decimal` is its canonical text and a `Duration` its milliseconds.",
+                "oneOf": [
+                    bound("IntBound", json!({ "type": "integer" })),
+                    bound("FloatBound", json!({ "type": "number" })),
+                    bound("DecimalBound", json!({ "type": "string" })),
+                    bound("DurationBound", json!({ "type": "integer" })),
+                ],
+            })
+        });
+        self.put("ValidationRule".to_string(), || {
+            let rule = |kind: &str, fields: &[(&str, Value)]| {
+                let mut properties = serde_json::Map::new();
+                properties.insert("kind".to_string(), json!({ "const": kind }));
+                let mut required = vec![json!("kind")];
+                for (name, schema) in fields {
+                    properties.insert((*name).to_string(), schema.clone());
+                    required.push(json!(name));
+                }
+                json!({ "type": "object", "required": required, "properties": properties })
+            };
+            let bound = json!({ "$ref": "#/components/schemas/ValidationBound" });
+            let limit = json!({ "type": "integer" });
+            json!({
+                "description": "The predicate a refinement enforces, with its argument. `WellFormed` is \
+                                a value that is not a valid member of its base type at all.",
+                "oneOf": [
+                    rule("NonNegative", &[]),
+                    rule("Positive", &[]),
+                    rule("InRange", &[("lo", bound.clone()), ("hi", bound.clone())]),
+                    rule("AtLeast", &[("bound", bound.clone())]),
+                    rule("AtMost", &[("bound", bound)]),
+                    rule("NonEmpty", &[]),
+                    rule("MinLength", &[("limit", limit.clone())]),
+                    rule("MaxLength", &[("limit", limit.clone())]),
+                    rule("Length", &[("limit", limit)]),
+                    rule("Matches", &[("pattern", json!({ "type": "string" }))]),
+                    rule("IsoDate", &[]),
+                    rule("Cron", &[]),
+                    rule("WellFormed", &[]),
                 ],
             })
         });
@@ -1111,11 +1235,45 @@ struct Renderer<'a> {
     names: &'a SchemaNames,
     /// #2858: the route renders its `Option`s as plain JSON (`U` or `null`).
     plain: bool,
+    /// #3916: the route answers its errors as RFC 9457 problem details.
+    problem: bool,
+}
+
+impl json_schema::Names for Renderer<'_> {
+    fn of(&self, wire_name: &str) -> String {
+        self.names.of(self.unit, wire_name, self.plain)
+    }
+}
+
+impl Defs for Components {
+    fn contains(&self, name: &str) -> bool {
+        self.schemas.contains_key(name)
+    }
+
+    fn set(&mut self, name: String, schema: Value) {
+        self.schemas.insert(name, schema);
+    }
 }
 
 impl Renderer<'_> {
-    fn component_ref(&self, name: &str) -> Value {
-        json!({ "$ref": format!("#/components/schemas/{}", self.names.of(self.unit, name, self.plain)) })
+    /// The shared derivation, publishing under `#/components/schemas/`.
+    fn deriver(&self) -> Deriver<'_> {
+        Deriver {
+            types: self.types,
+            model: self.model,
+            names: self,
+            ref_prefix: "#/components/schemas/",
+            plain: self.plain,
+            flavour: json_schema::Flavour::Published,
+        }
+    }
+
+    fn ref_schema(&self, components: &mut Components, r: &WireRef) -> Value {
+        self.deriver().ref_schema(components, r)
+    }
+
+    fn type_schema(&self, components: &mut Components, t: &WireType) -> Value {
+        self.deriver().type_schema(components, t)
     }
 
     /// A path parameter's schema. A refined scalar is inlined so the
@@ -1132,502 +1290,6 @@ impl Renderer<'_> {
             return self.type_schema(components, t);
         }
         self.ref_schema(components, &shape)
-    }
-
-    /// The schema for one occurrence of a type.
-    fn ref_schema(&self, components: &mut Components, r: &WireRef) -> Value {
-        match r {
-            WireRef::Base { base, .. } => Value::Object(base_schema(*base)),
-            WireRef::Bytes => Value::Object(base_schema(BaseType::Bytes)),
-            WireRef::Decimal => Value::Object(base_schema(BaseType::Decimal)),
-            WireRef::Named { name } => {
-                if let Some(t) = self.model.types.iter().find(|t| &t.name == name) {
-                    let n = self.names.of(self.unit, name, self.plain);
-                    // Reserve before rendering so a self-referential type ends.
-                    if !components.schemas.contains_key(&n) {
-                        components.schemas.insert(n.clone(), Value::Null);
-                        let v = self.type_schema(components, t);
-                        components.schemas.insert(n, v);
-                    }
-                }
-                self.component_ref(name)
-            }
-            WireRef::Inst { key } => self.inst_schema(components, key),
-            WireRef::Unit => json!({ "type": "null" }),
-            WireRef::Unchecked { .. } => json!({}),
-        }
-    }
-
-    fn type_schema(&self, components: &mut Components, t: &WireType) -> Value {
-        let doc = self
-            .types
-            .get(&t.name)
-            .and_then(|d| d.documentation.as_ref())
-            .map(|d| d.text.trim().to_string());
-        let mut s = match &t.body {
-            WireBody::Scalar(sc) => {
-                let mut s = base_schema(sc.base);
-                if sc.opaque {
-                    s.insert("x-bynk-opaque".into(), json!(true));
-                }
-                refine(&mut s, &sc.predicates);
-                s
-            }
-            WireBody::Record { fields } => {
-                let mut props = Map::new();
-                let mut required = Vec::new();
-                for f in fields {
-                    let mut fs = match self.ref_schema(components, &f.shape) {
-                        Value::Object(m) => m,
-                        other => Map::from_iter([("allOf".to_string(), json!([other]))]),
-                    };
-                    refine(&mut fs, &f.predicates);
-                    props.insert(f.name.clone(), Value::Object(fs));
-                    if f.default.is_none() {
-                        required.push(json!(f.name));
-                    }
-                }
-                let mut s = Map::new();
-                s.insert("type".into(), json!("object"));
-                s.insert("properties".into(), Value::Object(props));
-                s.insert("required".into(), Value::Array(required));
-                s
-            }
-            WireBody::Sum(sum) => {
-                let variants: Vec<Value> = sum
-                    .variants
-                    .iter()
-                    .map(|v| {
-                        let fields: Vec<(String, Value, bool)> = v
-                            .payload
-                            .iter()
-                            .map(|f| {
-                                let mut fs = match self.ref_schema(components, &f.shape) {
-                                    Value::Object(m) => m,
-                                    other => {
-                                        Map::from_iter([("allOf".to_string(), json!([other]))])
-                                    }
-                                };
-                                refine(&mut fs, &f.predicates);
-                                (f.name.clone(), Value::Object(fs), f.default.is_none())
-                            })
-                            .collect();
-                        variant_schema(sum.wire_discriminant, &v.name, fields)
-                    })
-                    .collect();
-                Map::from_iter([("oneOf".to_string(), Value::Array(variants))])
-            }
-        };
-        if let Some(doc) = doc {
-            let d = match s.remove("description") {
-                Some(Value::String(r)) => format!("{doc}\n\n{r}"),
-                _ => doc,
-            };
-            s.insert("description".into(), json!(d));
-        }
-        Value::Object(s)
-    }
-
-    fn inst_schema(&self, components: &mut Components, key: &str) -> Value {
-        let Some(inst) = self
-            .model
-            .instantiations
-            .iter()
-            .find(|i| i.ts_name() == key)
-        else {
-            return json!({});
-        };
-        let shape = |t: &TypeRef| wire::wire_ref(t, self.types);
-        match inst {
-            WireInst::ListInst { elem } => {
-                json!({ "type": "array", "items": self.ref_schema(components, &shape(elem)) })
-            }
-            // K6a (#2596): a JSON array, insertion-ordered, without duplicates.
-            WireInst::SetInst { elem } => json!({
-                "type": "array",
-                "items": self.ref_schema(components, &shape(elem)),
-                "uniqueItems": true,
-            }),
-            // Entries array, insertion-ordered: `[[k, v], …]`.
-            WireInst::MapInst { key, val } => json!({
-                "type": "array",
-                "items": {
-                    "type": "array",
-                    "prefixItems": [
-                        self.ref_schema(components, &shape(key)),
-                        self.ref_schema(components, &shape(val)),
-                    ],
-                    "minItems": 2,
-                    "maxItems": 2,
-                },
-            }),
-            WireInst::OptionInst { inner } => {
-                let v = self.ref_schema(components, &shape(inner));
-                // #2858: a plain route writes `Some(u)` as `u` and `None` as `null`.
-                if self.plain {
-                    return json!({ "anyOf": [v, { "type": "null" }] });
-                }
-                json!({ "oneOf": [
-                    variant_schema(wire::WIRE_DISCRIMINANT, "Some", vec![("value".into(), v, true)]),
-                    variant_schema(wire::WIRE_DISCRIMINANT, "None", vec![]),
-                ]})
-            }
-            WireInst::ResultInst { ok, err } => {
-                let o = self.ref_schema(components, &shape(ok));
-                let e = self.ref_schema(components, &shape(err));
-                json!({ "oneOf": [
-                    variant_schema(wire::WIRE_DISCRIMINANT, "Ok", vec![("value".into(), o, true)]),
-                    variant_schema(wire::WIRE_DISCRIMINANT, "Err", vec![("error".into(), e, true)]),
-                ]})
-            }
-            WireInst::RecordInst { name, args } => {
-                let n = self.names.of(self.unit, key, self.plain);
-                if let Some(fields) = wire::record_inst_fields(name, args, self.types) {
-                    // #2607 (Decision I): a defaulted field of a generic record
-                    // is optional at every instantiation, as in a plain one.
-                    let defaulted: std::collections::HashSet<&str> =
-                        match self.types.get(name.as_str()).map(|d| &d.body) {
-                            Some(bynk_syntax::ast::TypeBody::Record(r)) => r
-                                .fields
-                                .iter()
-                                .filter(|f| f.init.is_some())
-                                .map(|f| f.name.name.as_str())
-                                .collect(),
-                            _ => std::collections::HashSet::new(),
-                        };
-                    let mut props = Map::new();
-                    let mut required = Vec::new();
-                    for (fname, ty) in &fields {
-                        props.insert(fname.clone(), self.ref_schema(components, &shape(ty)));
-                        if !defaulted.contains(fname.as_str()) {
-                            required.push(json!(fname));
-                        }
-                    }
-                    components.put(
-                        n.clone(),
-                        || json!({ "type": "object", "properties": props, "required": required }),
-                    );
-                }
-                json!({ "$ref": format!("#/components/schemas/{n}") })
-            }
-            WireInst::SumInst { name, args } => {
-                let n = self.names.of(self.unit, key, self.plain);
-                if let Some(variants) = wire::sum_inst_variants(name, args, self.types) {
-                    let vs: Vec<Value> = variants
-                        .iter()
-                        .map(|(vname, fields)| {
-                            let fields = fields
-                                .iter()
-                                .map(|(f, t)| {
-                                    (f.clone(), self.ref_schema(components, &shape(t)), true)
-                                })
-                                .collect();
-                            variant_schema(wire::WIRE_DISCRIMINANT, vname, fields)
-                        })
-                        .collect();
-                    components.put(n.clone(), || json!({ "oneOf": vs }));
-                }
-                json!({ "$ref": format!("#/components/schemas/{n}") })
-            }
-        }
-    }
-}
-
-/// One sum variant: an object whose `kind` is the variant's name and whose
-/// payload fields sit beside it.
-fn variant_schema(discriminant: &str, name: &str, fields: Vec<(String, Value, bool)>) -> Value {
-    let mut props = Map::new();
-    props.insert(discriminant.to_string(), json!({ "const": name }));
-    let mut required = vec![json!(discriminant)];
-    for (f, schema, req) in fields {
-        props.insert(f.clone(), schema);
-        if req {
-            required.push(json!(f));
-        }
-    }
-    json!({ "type": "object", "properties": props, "required": required })
-}
-
-fn base_schema(b: BaseType) -> Map<String, Value> {
-    let v = match b {
-        BaseType::Int => json!({ "type": "integer" }),
-        BaseType::Float => json!({ "type": "number" }),
-        BaseType::Bool => json!({ "type": "boolean" }),
-        BaseType::String => json!({ "type": "string" }),
-        BaseType::Bytes => json!({ "type": "string", "contentEncoding": "base64" }),
-        BaseType::Instant => json!({ "type": "integer", "x-bynk-base": "Instant" }),
-        // #2622: a `Decimal` is a plain decimal string (`"1.20"`) - no
-        // exponent, no leading `+`.
-        BaseType::Decimal => json!({
-            "type": "string",
-            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
-            "x-bynk-base": "Decimal",
-        }),
-        BaseType::Duration => json!({ "type": "number", "x-bynk-base": "Duration" }),
-    };
-    match v {
-        Value::Object(m) => m,
-        _ => unreachable!(),
-    }
-}
-
-/// Apply `preds` to a schema (Decision A): the JSON Schema equivalent of each,
-/// the predicates as written in `x-bynk-refinements`, and a description.
-fn refine(s: &mut Map<String, Value>, preds: &[PredKind]) {
-    if preds.is_empty() {
-        return;
-    }
-    let mut patterns: Vec<String> = Vec::new();
-    let mut omitted: Vec<String> = Vec::new();
-    // #2622: a `Decimal` schema is a string, so its numeric predicates have no
-    // `minimum`/`maximum` form; they stay in `x-bynk-refinements` and the prose.
-    let decimal = s.get("x-bynk-base").and_then(Value::as_str) == Some("Decimal");
-    for p in preds {
-        match p {
-            PredKind::Positive | PredKind::NonNegative | PredKind::InRange(..) if decimal => {}
-            PredKind::InRangeD(..) => {}
-            // #3948: a `Decimal` schema is a string, as above.
-            PredKind::AtLeast(PredBound::Decimal(_)) | PredKind::AtMost(PredBound::Decimal(_)) => {}
-            PredKind::AtLeast(b) => tighten_min(s, "minimum", bound_number(b)),
-            PredKind::AtMost(b) => tighten_max(s, "maximum", bound_number(b)),
-            // A `Duration` is a number of milliseconds on the wire.
-            PredKind::InRangeDur(a, b) => {
-                tighten_min(s, "minimum", a.millis as f64);
-                tighten_max(s, "maximum", b.millis as f64);
-            }
-            PredKind::NonEmpty => tighten_min(s, "minLength", 1.0),
-            // #2867: JSON Schema's `date` is RFC 3339 `full-date`, the rule
-            // `IsoDate` enforces; validators that ignore `format` still see
-            // the ten-character bound.
-            PredKind::IsoDate => {
-                s.insert("format".into(), Value::String("date".into()));
-                tighten_min(s, "minLength", 10.0);
-                tighten_max(s, "maxLength", 10.0);
-            }
-            // #3873: JSON Schema has no `format` for cron; `x-bynk-format` names it.
-            // `* * * * *` is the shortest valid schedule, nine characters.
-            PredKind::Cron => {
-                s.insert("x-bynk-format".into(), Value::String("cron".into()));
-                tighten_min(s, "minLength", 9.0);
-            }
-            PredKind::MinLength(n) => tighten_min(s, "minLength", *n as f64),
-            PredKind::MaxLength(n) => tighten_max(s, "maxLength", *n as f64),
-            PredKind::Length(n) => {
-                tighten_min(s, "minLength", *n as f64);
-                tighten_max(s, "maxLength", *n as f64);
-            }
-            PredKind::Positive => tighten_min(s, "exclusiveMinimum", 0.0),
-            PredKind::NonNegative => tighten_min(s, "minimum", 0.0),
-            PredKind::InRange(a, b) => {
-                tighten_min(s, "minimum", a.value as f64);
-                tighten_max(s, "maximum", b.value as f64);
-            }
-            PredKind::InRangeF(a, b) => {
-                tighten_min(s, "minimum", a.value);
-                tighten_max(s, "maximum", b.value);
-            }
-            // The codec anchors the whole value; JSON Schema's `pattern` searches.
-            // #3950: JSON Schema's `pattern` has no flags, so a `(?i)`/`(?s)`
-            // pattern is rewritten to say the same thing without them, or left
-            // out (and said so below) when it cannot be: never published wrong.
-            PredKind::Matches(p) => match json_schema_pattern(p) {
-                Ok(pattern) => patterns.push(pattern),
-                Err(why) => {
-                    omitted.push(format!("the pattern `{p}` is not published, because {why}"))
-                }
-            },
-        }
-    }
-    let mut it = patterns.into_iter();
-    if let Some(first) = it.next() {
-        s.insert("pattern".into(), json!(first));
-    }
-    let more: Vec<Value> = it.map(|p| json!({ "pattern": p })).collect();
-    if !more.is_empty() {
-        s.insert("allOf".into(), Value::Array(more));
-    }
-
-    let written: Vec<String> = preds.iter().map(render_pred).collect();
-    let prose: Vec<String> = preds.iter().map(pred_prose).collect();
-    s.insert("x-bynk-refinements".into(), json!(written));
-    let mut note = format!("Re-validated at the boundary: {}.", prose.join("; "));
-    for why in &omitted {
-        note.push_str(&format!(" Note: {why}."));
-    }
-    let d = match s.remove("description") {
-        Some(Value::String(d)) => format!("{d}\n\n{note}"),
-        _ => note,
-    };
-    s.insert("description".into(), json!(d));
-}
-
-fn num(n: f64) -> Value {
-    if n.fract() == 0.0 && n.abs() < 9.0e15 {
-        json!(n as i64)
-    } else {
-        json!(n)
-    }
-}
-
-fn tighten_min(s: &mut Map<String, Value>, key: &str, n: f64) {
-    let cur = s.get(key).and_then(Value::as_f64);
-    if cur.is_none_or(|c| n > c) {
-        s.insert(key.into(), num(n));
-    }
-}
-
-fn tighten_max(s: &mut Map<String, Value>, key: &str, n: f64) {
-    let cur = s.get(key).and_then(Value::as_f64);
-    if cur.is_none_or(|c| n < c) {
-        s.insert(key.into(), num(n));
-    }
-}
-
-/// A one-sided bound as a JSON number: a `Duration` in milliseconds, its wire
-/// form. (A `Decimal` bound is handled before this.)
-fn bound_number(b: &PredBound) -> f64 {
-    match b {
-        PredBound::Int(a) => a.value as f64,
-        PredBound::Float(a) => a.value,
-        PredBound::Duration(a) => a.millis as f64,
-        PredBound::Decimal(_) => 0.0,
-    }
-}
-
-/// #3950: a `Matches` argument as a JSON Schema `pattern`. The schema language
-/// has no flags, so a leading `(?i)` is written out (each ASCII letter becomes a
-/// class, `a` as `[aA]`, a class gains the other case of its letters and ranges)
-/// and `(?s)` turns each `.` into `[\s\S]`. `Err` carries why it cannot be
-/// (a property or code-point escape, a non-ASCII letter, or a range across
-/// cases), and the pattern is then left out.
-fn json_schema_pattern(literal: &str) -> Result<String, &'static str> {
-    let (pat, flags) = bynk_syntax::ast::leading_regex_flag_group(literal).unwrap_or((literal, ""));
-    let (fold, dot_all) = (flags.contains('i'), flags.contains('s'));
-    if !fold && !dot_all {
-        return Ok(format!("^(?:{pat})$"));
-    }
-    let other_case = |c: char| {
-        if c.is_ascii_lowercase() {
-            c.to_ascii_uppercase()
-        } else {
-            c.to_ascii_lowercase()
-        }
-    };
-    let chars: Vec<char> = pat.chars().collect();
-    let mut out = String::new();
-    let mut in_class = false;
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        match c {
-            '\\' => {
-                let next = chars.get(i + 1).copied().ok_or("it ends in a backslash")?;
-                if fold && matches!(next, 'p' | 'P' | 'u' | 'x' | 'c' | 'k') {
-                    return Err(
-                        "it is case-insensitive and uses an escape with no case-insensitive form",
-                    );
-                }
-                out.push('\\');
-                out.push(next);
-                i += 2;
-                continue;
-            }
-            '[' if !in_class => {
-                in_class = true;
-                out.push('[');
-                if chars.get(i + 1) == Some(&'^') {
-                    out.push('^');
-                    i += 1;
-                }
-            }
-            ']' if in_class => {
-                in_class = false;
-                out.push(']');
-            }
-            '(' if !in_class
-                && chars.get(i + 1) == Some(&'?')
-                && chars.get(i + 2) == Some(&'<')
-                && !matches!(chars.get(i + 3), Some('=') | Some('!')) =>
-            {
-                // A group's name is not text to fold.
-                while i < chars.len() && chars[i] != '>' {
-                    out.push(chars[i]);
-                    i += 1;
-                }
-                out.push('>');
-            }
-            '.' if !in_class && dot_all => out.push_str("[\\s\\S]"),
-            c if fold && c.is_alphabetic() => {
-                if !c.is_ascii() {
-                    return Err("it is case-insensitive and holds a non-ASCII letter");
-                }
-                let is_range = in_class
-                    && chars.get(i + 1) == Some(&'-')
-                    && chars.get(i + 2).is_some_and(|h| h.is_ascii_alphabetic());
-                if is_range {
-                    let hi = chars[i + 2];
-                    if c.is_ascii_lowercase() != hi.is_ascii_lowercase() {
-                        return Err("it is case-insensitive and holds a range across cases");
-                    }
-                    out.push_str(&format!("{c}-{hi}{}-{}", other_case(c), other_case(hi)));
-                    i += 3;
-                    continue;
-                }
-                if in_class {
-                    out.push(c);
-                    out.push(other_case(c));
-                } else {
-                    out.push_str(&format!("[{c}{}]", other_case(c)));
-                }
-            }
-            c => out.push(c),
-        }
-        i += 1;
-    }
-    Ok(format!("^(?:{out})$"))
-}
-
-/// The predicate as written: `InRange(1, 100)`.
-fn render_pred(p: &PredKind) -> String {
-    match p {
-        PredKind::Matches(re) => format!("Matches({re:?})"),
-        PredKind::InRange(a, b) => format!("InRange({}, {})", a.value, b.value),
-        PredKind::InRangeF(a, b) => format!("InRange({}, {})", a.lexeme, b.lexeme),
-        PredKind::InRangeD(a, b) => format!("InRange({}, {})", a.lexeme, b.lexeme),
-        PredKind::InRangeDur(a, b) => format!("InRange({}, {})", a.lexeme, b.lexeme),
-        PredKind::AtLeast(b) => format!("AtLeast({})", b.lexeme()),
-        PredKind::AtMost(b) => format!("AtMost({})", b.lexeme()),
-        PredKind::MinLength(n) => format!("MinLength({n})"),
-        PredKind::MaxLength(n) => format!("MaxLength({n})"),
-        PredKind::Length(n) => format!("Length({n})"),
-        PredKind::NonNegative => "NonNegative".into(),
-        PredKind::Positive => "Positive".into(),
-        PredKind::NonEmpty => "NonEmpty".into(),
-        PredKind::IsoDate => "IsoDate".into(),
-        PredKind::Cron => "Cron".into(),
-    }
-}
-
-/// The codec's own wording for the predicate's failure
-/// (`pred_condition_and_message`), so the prose matches what a rejected
-/// request says.
-fn pred_prose(p: &PredKind) -> String {
-    match p {
-        PredKind::Matches(re) => format!("must match `{re}`"),
-        PredKind::InRange(a, b) => format!("must be in range [{}, {}]", a.value, b.value),
-        PredKind::InRangeF(a, b) => format!("must be in range [{}, {}]", a.lexeme, b.lexeme),
-        PredKind::InRangeD(a, b) => format!("must be in range [{}, {}]", a.lexeme, b.lexeme),
-        PredKind::InRangeDur(a, b) => format!("must be in range [{}, {}]", a.lexeme, b.lexeme),
-        PredKind::AtLeast(b) => format!("must be at least {}", b.lexeme()),
-        PredKind::AtMost(b) => format!("must be at most {}", b.lexeme()),
-        PredKind::MinLength(n) => format!("length must be at least {n}"),
-        PredKind::MaxLength(n) => format!("length must be at most {n}"),
-        PredKind::Length(n) => format!("length must be exactly {n}"),
-        PredKind::NonNegative => "must be non-negative".into(),
-        PredKind::Positive => "must be positive".into(),
-        PredKind::NonEmpty => "must be non-empty".into(),
-        PredKind::IsoDate => "must be a calendar date (YYYY-MM-DD)".into(),
-        PredKind::Cron => "must be a valid cron schedule".into(),
     }
 }
 
@@ -1732,39 +1394,5 @@ fn yaml_value(v: &Value, indent: usize, out: &mut String) {
         out.push(' ');
         out.push_str(&yaml_scalar(v));
         out.push('\n');
-    }
-}
-
-#[cfg(test)]
-mod pattern_tests {
-    use super::json_schema_pattern;
-
-    #[test]
-    fn a_plain_pattern_is_anchored_as_written() {
-        assert_eq!(json_schema_pattern("[a-z]+").unwrap(), "^(?:[a-z]+)$");
-        // A property escape is published as is: no flag to lose.
-        assert_eq!(json_schema_pattern(r"[\p{L}]+").unwrap(), r"^(?:[\p{L}]+)$");
-    }
-
-    #[test]
-    fn a_case_insensitive_group_is_written_out() {
-        assert_eq!(
-            json_schema_pattern(r"(?i)[a-c]{3}-\d").unwrap(),
-            r"^(?:[a-cA-C]{3}-\d)$"
-        );
-        assert_eq!(json_schema_pattern("(?i)ab").unwrap(), "^(?:[aA][bB])$");
-        assert_eq!(json_schema_pattern("(?i)[xyz]").unwrap(), "^(?:[xXyYzZ])$");
-    }
-
-    #[test]
-    fn a_dot_all_group_widens_the_dot() {
-        assert_eq!(json_schema_pattern("(?s)a.b").unwrap(), r"^(?:a[\s\S]b)$");
-    }
-
-    #[test]
-    fn a_pattern_that_cannot_be_folded_is_left_out() {
-        assert!(json_schema_pattern(r"(?i)\p{L}+").is_err());
-        assert!(json_schema_pattern("(?i)é").is_err());
-        assert!(json_schema_pattern("(?i)[a-Z]").is_err());
     }
 }

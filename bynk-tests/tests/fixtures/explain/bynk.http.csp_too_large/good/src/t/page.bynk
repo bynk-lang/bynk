@@ -1,0 +1,12 @@
+commons t.page
+
+uses bynk.html
+
+---
+The page.
+---
+template big = "embeds/page.html"
+
+fn home() -> Html {
+	big
+}

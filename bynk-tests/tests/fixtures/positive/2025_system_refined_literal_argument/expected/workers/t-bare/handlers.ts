@@ -12,11 +12,12 @@ import { __serialise_Cents } from "../../t/values.js";
 
 export type Cents = __CommonsCents & { readonly __ctxBrand?: "t.bare" };
 export const Cents = {
+  __bynkCheck(value: number): Result<Cents, ValidationError> { return __CommonsCents.__bynkCheck(value); },
   of(value: number): Result<Cents, ValidationError> { return __CommonsCents.of(value); },
 };
 
 export const go = {
   async call(deps: { env: { T_PAY: __ServiceBinding }; identity: string }): globalThis.Promise<number> {
-    return __callService(deps.env.T_PAY, "charge", __serialise_Cents(((250 as Cents) as unknown as t_pay.Cents)), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: String(__v) } as __BoundaryError))(__j), "t.bare", "7cab123919f1cc13", deps.env, "t.pay");
+    return __callService(deps.env.T_PAY, "charge", __serialise_Cents(((250 as Cents) as unknown as t_pay.Cents)), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "t.bare", "7cab123919f1cc13", deps.env, "t.pay");
   },
 };

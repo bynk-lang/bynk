@@ -69,6 +69,8 @@ pub(super) fn check_par(p: &ParStmt, scope_end: usize, ctx: &mut Ctx) {
         match st {
             Statement::EffectLet(l) => {
                 valid += 1;
+                // #4712: a binding that takes a declared type's or fn's name.
+                super::let_shadow::check(l, ctx);
                 let clean = check_binding_value(&l.value, i, &owners, ctx);
                 let ty = in_sibling_scope(i, &owners, ctx, |ctx| {
                     let ty = check_effect_let(l, false, ctx);

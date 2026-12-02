@@ -106,6 +106,7 @@ fn a_group_members_d1_migrations_are_staged_where_wrangler_points() {
         name: "D1_ORDERS".to_string(),
         source: emitter::bindings::BindingSource::D1Database {
             capability: "Orders".to_string(),
+            jurisdiction: None,
         },
     }];
     let database = emitter::wrangler::d1_database_name(&layout.dir("shop.orders"), "D1_ORDERS");
@@ -608,10 +609,15 @@ fn split_roots_give_each_file_a_distinct_identity() {
         false,
         false,
         false,
+        false,
         true,
         &SchemaLock::Off,
         None,
-        roots.project_root(),
+        (
+            roots.project_root(),
+            bynk_project::vars::DEFAULT_ENVIRONMENT,
+            false,
+        ),
         None,
         None,
         None,
@@ -892,10 +898,15 @@ fn analyse_split(root: &Path) -> Vec<AttributedError> {
         false,
         false,
         false,
+        false,
         true,
         &SchemaLock::Off,
         None,
-        roots.project_root(),
+        (
+            roots.project_root(),
+            bynk_project::vars::DEFAULT_ENVIRONMENT,
+            false,
+        ),
         None,
         None,
         None,

@@ -25,6 +25,14 @@ export function __serialise_ReaperError(value: ReaperError): __JsonValue {
 }
 
 export function __deserialise_ReaperError(json: __JsonValue, path: string = "$"): Result<ReaperError, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "StorageUnavailable":
+        return Ok({ tag: "StorageUnavailable" } as ReaperError);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -34,7 +42,7 @@ export function __deserialise_ReaperError(json: __JsonValue, path: string = "$")
     case "StorageUnavailable":
       return Ok({ tag: "StorageUnavailable" } as ReaperError);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -58,5 +66,5 @@ export function __deserialise_Result_Unit_ReaperError(json: __JsonValue, path: s
     const __e = __r_e.value;
     return Ok(Err(__e) as Result<void, ReaperError>);
   }
-  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
 }

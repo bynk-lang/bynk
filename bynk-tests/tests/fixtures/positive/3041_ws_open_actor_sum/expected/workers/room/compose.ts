@@ -4,6 +4,7 @@
 import { __wireRefusal } from "../../__bynk_runtime/boundary.js";
 import { __serialiseAgentKey } from "../../__bynk_runtime/agent.js";
 import { __verifyBearerJwtHs256 } from "../../__bynk_runtime/auth.js";
+import { __webSocketBearerOffer, __webSocketBearerRefusal } from "../../__bynk_runtime/connection.js";
 import * as handlers from "./handlers.js";
 
 export interface Env {
@@ -17,9 +18,11 @@ export function compose(env: Env) {
   return {
     async ws_chat_open(request: globalThis.Request, room: string) {
       if (request.headers.get("Upgrade") !== "websocket") return new globalThis.Response("Expected a WebSocket upgrade", { status: 426 });
-      const __proto = request.headers.get("Sec-WebSocket-Protocol");
       let __token: string | undefined = undefined;
-      if (__proto !== null) __token = __proto.split(",")[0].trim();
+      const __offer = __webSocketBearerOffer(request.headers.get("Sec-WebSocket-Protocol"));
+      if (__offer.tag === "Legacy") return __webSocketBearerRefusal();
+      let __exp: number | undefined = undefined;
+      if (__offer.tag === "Token") __token = __offer.token;
       let __who: { tag: string; identity?: string } | undefined = undefined;
       if (__who === undefined) {
         if (__token !== undefined) {
@@ -27,8 +30,11 @@ export function compose(env: Env) {
           if (typeof __secret === "string") {
             const __claims = await __verifyBearerJwtHs256(__token, __secret);
             if (__claims.tag === "Ok") {
-              const __id = handlers.UserId.of(__claims.value.sub);
-              if (__id.tag === "Ok") __who = { tag: "User", identity: __id.value };
+              const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
+              if (__id.tag === "Ok") {
+                __who = { tag: "User", identity: __id.value };
+                __exp = typeof __claims.value.claims.exp === "number" ? __claims.value.claims.exp : undefined;
+              }
             }
           }
         }
@@ -37,12 +43,12 @@ export function compose(env: Env) {
         __who = { tag: "Visitor" };
       }
       if (__who === undefined) return new globalThis.Response("Unauthorized", { status: 401 });
-      const __r_room = handlers.RoomKey.of(room);
+      const __r_room = handlers.RoomKey.__bynkCheck(room);
       if (__r_room.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "param.room", violation: __r_room.error })), { status: 400, headers: { "content-type": "application/json" } });
       const __ns = deps.env.ROOM;
       const __stub = __ns.get(__ns.idFromName(__serialiseAgentKey(__r_room.value)));
       const __fwd = new globalThis.Headers(request.headers);
-      __fwd.set("X-Bynk-Ws-Open", globalThis.JSON.stringify({ args: [__r_room.value], who: __who }));
+      __fwd.set("X-Bynk-Ws-Open", globalThis.JSON.stringify({ args: [__r_room.value], who: __who, exp: __exp }));
       return __stub.fetch(new globalThis.Request("https://_bynk/_bynk/ws/open/chat", { method: request.method, headers: __fwd }));
     },
   };

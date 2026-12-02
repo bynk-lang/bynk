@@ -28,8 +28,9 @@
 //!
 //! **File labels.** An example that spans files says which one each snippet is
 //! in with a comment-only line holding just a path, such as `// shop.bynk` or
-//! `// shop/till.bynk`: the file's path under the project's `src/`, or
-//! `// bynk.toml` for the manifest. The label applies until the next one, and
+//! `// shop/till.bynk`: the file's path under the project's `src/`,
+//! `// bynk.toml` for the manifest, or (#3927) a template's file under
+//! `embeds/`, such as `// embeds/page.html`. The label applies until the next one, and
 //! the gate holds each line under it to that file: a line marked `✗` must be in
 //! the labelled file of the bad project, a `✓` line in the labelled file of the
 //! good one, and an unmarked line in either. A line before the first label may
@@ -74,8 +75,36 @@ use bynk_syntax::diagnostics::EXPLANATIONS;
 /// with an `expected_warnings.txt` instead (`fixtures/positive/`), named here.
 const WARNING_ONLY: &[(&str, &str)] = &[
     (
+        "bynk.locale.render_shadows_bundle",
+        "a warning; `positive/911_message_codes_per_unit` holds it (`shop.mixed`) with `expected_warnings.txt`",
+    ),
+    (
+        "bynk.container.unbounded_instances",
+        "a warning; `positive/4112_container_unbounded_instances` holds it with `expected_warnings.txt`, and `positive/4112_container_bounded_instances` holds the good cases",
+    ),
+    (
+        "bynk.html.unsafe_literal",
+        "a hint, which the positive-fixture gate leaves out; `tests/system/unsafe_html_listing.rs` holds it, with its fix",
+    ),
+    (
         "bynk.http.body_cap_defaulted",
         "a hint, which the positive-fixture gate leaves out; `tests/system/body_cap_hint.rs` holds it",
+    ),
+    (
+        "bynk.store.unique_implies_indexed",
+        "a warning; `positive/4038_store_unique_behaviour` holds it with `expected_warnings.txt`",
+    ),
+    (
+        "bynk.actor.api_key_unlimited",
+        "a warning; `positive/3939_api_key_unlimited` holds it with `expected_warnings.txt`",
+    ),
+    (
+        "bynk.types.wire_name_shadowed",
+        "a warning; `positive/4560_enum_wire_name_user_method` holds it with `expected_warnings.txt`",
+    ),
+    (
+        "bynk.actor.signed_cookie_issue_on_safe_method",
+        "a warning; `positive/3825_issue_on_safe_method` holds it with `expected_warnings.txt`",
     ),
     (
         "bynk.actor.signed_cookie_ttl_long",
@@ -90,6 +119,10 @@ const WARNING_ONLY: &[(&str, &str)] = &[
         "a warning; `positive/3329_cookie_cross_site_without_credentials` holds it with `expected_warnings.txt`, and `positive/3329_cookie_cross_site_credentials` holds the credentialed good case",
     ),
     (
+        "bynk.commons.capability_unused",
+        "a warning; `positive/3959_commons_capability_unused` holds it with `expected_warnings.txt`",
+    ),
+    (
         "bynk.consumes.capability_not_selected",
         "a warning; `positive/3536_per_file_consumes` holds it with `expected_warnings.txt`",
     ),
@@ -100,6 +133,10 @@ const WARNING_ONLY: &[(&str, &str)] = &[
     (
         "bynk.consumes.type_not_selected",
         "a warning; `positive/3536_unselected_type_warns` holds it with `expected_warnings.txt`",
+    ),
+    (
+        "bynk.event.unbounded_payload",
+        "a warning; `positive/3898_event_unbounded_payload` holds it with `expected_warnings.txt`",
     ),
     (
         "bynk.http.cookie_untyped_has_field",
@@ -114,6 +151,10 @@ const WARNING_ONLY: &[(&str, &str)] = &[
         "a warning; `positive/4058_cron_schedule_warnings` holds it with `expected_warnings.txt`",
     ),
     (
+        "bynk.d1.column_affinity",
+        "a warning; `positive/4046_sql_column_types` holds it with `expected_warnings.txt`",
+    ),
+    (
         "bynk.d1.decimal_numeric_affinity",
         "a warning; `positive/4200_d1_decimal_row` holds it with `expected_warnings.txt`",
     ),
@@ -122,8 +163,16 @@ const WARNING_ONLY: &[(&str, &str)] = &[
         "a warning; `positive/3877_queue_no_dead_letter` holds it with `expected_warnings.txt`",
     ),
     (
+        "bynk.queue.undecodable_unreachable",
+        "a warning; `positive/4279_queue_undecodable_unreachable` holds it with `expected_warnings.txt`, and `positive/4279_queue_undecodable_system_silent` shows a `system` case without it",
+    ),
+    (
         "bynk.queue.untyped_send",
         "a warning; `positive/3644_queue_one_consumer_many_producers` holds it with `expected_warnings.txt`",
+    ),
+    (
+        "bynk.http.headers_field_consumed_optional",
+        "a warning; `positive/4266_headers_consumed_optional` holds it with `expected_warnings.txt`",
     ),
     (
         "bynk.http.cookie_domain_widens",
@@ -138,6 +187,14 @@ const WARNING_ONLY: &[(&str, &str)] = &[
         "a warning (the parser is not MySQL's own); `positive/3322_mysql_sql_invalid` holds it with `expected_warnings.txt`",
     ),
     (
+        "bynk.agent.write_after_erase",
+        "a warning; `positive/3931_agent_erase_write_after` holds it with `expected_warnings.txt`",
+    ),
+    (
+        "bynk.match.as_on_wildcard",
+        "a warning; `positive/3971_as_on_wildcard` holds it with `expected_warnings.txt`, and `positive/3971_pattern_as` holds the good case",
+    ),
+    (
         "bynk.match.refined_pattern_is_range",
         "a warning; `positive/3972_refined_pattern_is_range` holds it with `expected_warnings.txt`, and `positive/3972_range_pattern_is_exhaustive` holds the good case",
     ),
@@ -149,6 +206,38 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
     (
         "bynk.container.output_outside_project",
         "a build refusal that depends on where the build is written (`[build] out` or `--out`), shown as a manifest entry; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.agent_move_refused",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.agent_move_window",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_agent_unused",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.cancel_move_unused",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_commit_unconfirmed",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_interleaved",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_open",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.deploy.move_transfer_lost",
+        "a deploy-time refusal or warning of `bynk deploy`, shown as a command line and its output; there is no Bynk program to compile",
     ),
     (
         "bynk.revert.facts_missing",
@@ -188,6 +277,14 @@ const NOT_BYNK_SOURCE: &[(&str, &str)] = &[
     ),
     (
         "bynk.revert.membership_changed",
+        "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.revert.move_open",
+        "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
+    ),
+    (
+        "bynk.revert.move_version",
         "a deploy-time refusal of `bynk revert`, shown as a command line and its plan; there is no Bynk program to compile",
     ),
     (
@@ -400,10 +497,16 @@ fn source_files(root: &Path) -> Vec<(String, String)> {
             let path = entry.path();
             if path.is_dir() {
                 walk(&path, root, out);
-            } else if path.extension().is_some_and(|x| x == "bynk") || path.ends_with("bynk.toml") {
+            } else if path.extension().is_some_and(|x| x == "bynk")
+                || path.ends_with("bynk.toml")
+                || is_template_file(&path, root)
+            {
                 let rel = path.strip_prefix(root).unwrap();
                 let rel = rel.to_string_lossy().replace('\\', "/");
-                out.push((rel, fs::read_to_string(&path).unwrap()));
+                // An embed's file may be meant not to be text (`bynk.embed.invalid_encoding`).
+                if let Ok(text) = fs::read_to_string(&path) {
+                    out.push((rel, text));
+                }
             }
         }
     }
@@ -411,6 +514,15 @@ fn source_files(root: &Path) -> Vec<(String, String)> {
     walk(root, root, &mut out);
     out.sort();
     out
+}
+
+/// #3927: an HTML file under the project's `embeds/`, which a `template`
+/// declaration reads and whose lines a template's diagnostics point at.
+fn is_template_file(path: &Path, root: &Path) -> bool {
+    path.extension().is_some_and(|x| x == "html")
+        && path
+            .strip_prefix(root)
+            .is_ok_and(|rel| rel.starts_with("embeds"))
 }
 
 /// Which form a fixture directory takes, or why it is malformed.
@@ -568,14 +680,16 @@ fn line_labels(example: &str) -> Vec<Option<&str>> {
 /// doc): the path of a `.bynk` file under `src/`, or `bynk.toml`.
 fn file_label(line: &str) -> Option<&str> {
     let label = line.trim().strip_prefix("//")?.trim();
-    let is_path =
-        !label.contains(char::is_whitespace) && (label.ends_with(".bynk") || label == "bynk.toml");
+    let is_path = !label.contains(char::is_whitespace)
+        && (label.ends_with(".bynk")
+            || label == "bynk.toml"
+            || (label.starts_with("embeds/") && label.ends_with(".html")));
     is_path.then_some(label)
 }
 
 /// Where a labelled file lives under a project side.
 fn labelled_path(label: &str) -> String {
-    if label == "bynk.toml" {
+    if label == "bynk.toml" || label.starts_with("embeds/") {
         label.to_string()
     } else {
         format!("src/{label}")

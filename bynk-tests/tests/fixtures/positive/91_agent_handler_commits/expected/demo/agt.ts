@@ -11,14 +11,17 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 export type Id = number & { readonly __brand: "demo.agt.Id" };
 
 export const Id = {
-  of(value: number): Result<Id, ValidationError> {
+  __bynkCheck(value: number): Result<Id, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Id", message: "must be a safe integer", value });
+      return Err({ field: "Id", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 0)) {
-      return Err({ field: "Id", message: "must be non-negative", value });
+      return Err({ field: "Id", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Id);
+  },
+  of(value: number): Result<Id, ValidationError> {
+    return Id.__bynkCheck(value);
   },
   unsafe(value: number): Id {
     return value as Id;
@@ -36,7 +39,7 @@ const __entryFieldsOfCounter = [] as const;
 
 function __rehydrateCounterState(s: CounterState, stored: CounterState): void {
   if (globalThis.Object.prototype.hasOwnProperty.call(stored, "n")) {
-    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "n", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "n", expected: "safe integer", actual: String(__v) } as __BoundaryError))((s.n as unknown as __JsonValue));
+    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "n", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "n", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))((s.n as unknown as __JsonValue));
     if (__r.tag === "Err") throw __rehydrationViolation("Counter", __r.error);
     (s as { -readonly [K in keyof typeof s]: (typeof s)[K] }).n = __r.value as unknown as (typeof s)["n"];
   }

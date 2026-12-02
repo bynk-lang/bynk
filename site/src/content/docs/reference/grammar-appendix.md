@@ -13,16 +13,16 @@ The complete Bynk grammar, generated from the `tree-sitter-bynk` grammar. For th
 source_file ::= (commons_decl | context_decl | adapter_decl | suite_decl)+ | item_fragment+ | expr_fragment
 item_fragment ::= context_body_item | handler | store_field | key_decl
 expr_fragment ::= statement+ expression? | expression
-commons_decl ::= "commons" qualified_name ("{" commons_body_item* "}" | commons_body_item*)
+commons_decl ::= "commons" qualified_name ("for" "tests")? ("{" commons_body_item* "}" | commons_body_item*)
 context_decl ::= "context" qualified_name ("{" context_body_item* "}" | context_body_item*)
 adapter_decl ::= "adapter" qualified_name ("{" adapter_body_item* "}" | adapter_body_item*)
 suite_decl ::= "suite" qualified_name ("as" ("unit" | "integration" | "system"))? ("{" test_body_item* "}" | test_body_item*)
 qualified_name ::= identifier ("." identifier)*
-commons_body_item ::= uses_decl | type_decl | fn_decl | messages_decl | capability_decl | provider_decl | service_decl | agent_decl | actor_decl | event_decl | asset_decl | embed_decl | const_decl
-context_body_item ::= uses_decl | consumes_decl | exports_decl | type_decl | fn_decl | capability_decl | provider_decl | service_decl | agent_decl | actor_decl | messages_decl | event_decl | asset_decl | embed_decl | const_decl | removed_agent_decl
-adapter_body_item ::= binding_decl | uses_decl | consumes_decl | exports_decl | type_decl | fn_decl | capability_decl | provider_decl | service_decl | agent_decl | actor_decl | messages_decl | event_decl | asset_decl | embed_decl | const_decl
-test_body_item ::= uses_decl | consumes_decl | env_clause | stub_clause | fixture_decl | type_decl | const_decl | fn_decl | case | property_decl
-uses_decl ::= "uses" qualified_name
+commons_body_item ::= uses_decl | consumes_decl | type_decl | fn_decl | messages_decl | capability_decl | provider_decl | service_decl | agent_decl | actor_decl | event_decl | asset_decl | embed_decl | template_decl | const_decl
+context_body_item ::= uses_decl | consumes_decl | exports_decl | type_decl | fn_decl | capability_decl | provider_decl | service_decl | agent_decl | actor_decl | messages_decl | event_decl | asset_decl | embed_decl | template_decl | const_decl | removed_agent_decl
+adapter_body_item ::= binding_decl | uses_decl | consumes_decl | exports_decl | type_decl | fn_decl | capability_decl | provider_decl | service_decl | agent_decl | actor_decl | messages_decl | event_decl | asset_decl | embed_decl | template_decl | const_decl
+test_body_item ::= uses_decl | consumes_decl | env_clause | stub_clause | fixture_decl | type_decl | const_decl | capability_decl | fn_decl | case | property_decl
+uses_decl ::= "uses" qualified_name ("as" identifier | "{" (consumes_item ("," consumes_item)*)? ","? "}")?
 consumes_decl ::= "consumes" qualified_name ("as" identifier | "{" (consumes_item ("," consumes_item)*)? ","? "}")?
 consumes_item ::= identifier ("as" identifier)?
 binding_decl ::= "binding" string_literal ("includes" "[" (string_literal ("," string_literal)*)? ","? "]")? ("requires" "{" (binding_requirement ("," binding_requirement)*)? ","? "}")?
@@ -32,33 +32,35 @@ type_param ::= identifier (":" identifier ("+" identifier)*)?
 where_clause ::= "where" where_bound ("," where_bound)*
 where_bound ::= identifier ":" identifier ("+" identifier)*
 visibility_modifier ::= "private"
-type_decl ::= visibility_modifier? "type" identifier ("[" type_param ("," type_param)* "]")? "=" type_body ("derives" identifier ("+" identifier)*)?
+type_decl ::= store_annotation* visibility_modifier? "type" identifier ("[" type_param ("," type_param)* "]")? "=" type_body ("derives" identifier ("+" identifier)*)?
 type_body ::= opaque_type | refined_type | record_type | sum_type | enum_type
 opaque_type ::= "opaque" base_type ("where" refinement)? store_annotation*
 refined_type ::= base_type ("where" refinement)? store_annotation*
 record_type ::= "{" (record_field ("," record_field)*)? ","? "}"
-record_field ::= store_annotation* identifier ":" type_ref ("where" refinement)? store_annotation* ("=" expression)?
+record_field ::= store_annotation* identifier ":" type_ref ("where" refinement)? store_annotation* ("replaces" identifier)? ("=" expression)?
 event_decl ::= "event" identifier store_annotation* "=" record_type
 asset_decl ::= visibility_modifier? "asset" identifier "=" string_literal ("at" string_literal)?
 embed_decl ::= visibility_modifier? "embed" identifier "=" string_literal
+template_decl ::= visibility_modifier? "template" identifier (":" type_ref)? "=" string_literal
 fixture_decl ::= "fixture" identifier "=" string_literal
 const_decl ::= visibility_modifier? "const" identifier ":" type_ref "=" expression
 sum_type ::= sum_variant+ ("embeds" type_ref "as" constant_name ("," type_ref "as" constant_name)*)?
-sum_variant ::= "|" constant_name ("(" (variant_payload_field ("," variant_payload_field)*)? ","? ")")?
-variant_payload_field ::= identifier ":" type_ref
-enum_type ::= "enum" "{" (constant_name ("," constant_name)*)? ","? "}"
+sum_variant ::= "|" variant_annotation* constant_name ("(" (variant_payload_field ("," variant_payload_field)*)? ","? ")")?
+variant_payload_field ::= store_annotation* identifier ":" type_ref
+enum_type ::= "enum" "{" (variant_annotation* constant_name ("," variant_annotation* constant_name)*)? ","? "}"
 refinement ::= refinement_pred ("&&" refinement_pred)*
 refinement_pred ::= pred_call | predicate_name
 pred_call ::= predicate_name "(" (pred_arg ("," pred_arg)*)? ")"
 predicate_name ::= "Matches" | "InRange" | "AtLeast" | "AtMost" | "MinLength" | "MaxLength" | "Length" | "NonNegative" | "Positive" | "NonEmpty" | "IsoDate" | "Cron"
 pred_arg ::= "-"? number_literal | "-"? float_literal | "-"? decimal_literal | "-"? number_literal "." identifier | string_literal | identifier
 base_type ::= "Int" | "String" | "Bool" | "Float" | "Duration" | "Instant" | "Bytes" | "Decimal"
-type_ref ::= function_type_ref | base_type | unit_type | validation_error_type | generic_type_ref | applied_type_ref | identifier
-applied_type_ref ::= identifier "[" type_ref ("," type_ref)* "]"
+type_ref ::= function_type_ref | base_type | unit_type | validation_error_type | generic_type_ref | applied_type_ref | qualified_type_ref | identifier
+qualified_type_ref ::= identifier ("." identifier)+
+applied_type_ref ::= identifier "[" type_ref ("," type_ref)* "]" | identifier ("." identifier)+ "[" type_ref ("," type_ref)* "]"
 function_type_ref ::= (base_type | unit_type | validation_error_type | generic_type_ref | applied_type_ref | identifier | "(" type_ref ("," type_ref)* ","? ")") "->" type_ref
 unit_type ::= "(" ")"
 validation_error_type ::= "ValidationError"
-generic_type_ref ::= ("Option" | "Effect" | "HttpResult" | "List" | "Set" | "Stream" | "Query" | "Connection" | "History") "[" type_ref "]" | ("Result" | "Map") "[" type_ref "," type_ref "]"
+generic_type_ref ::= ("Option" | "Effect" | "List" | "Set" | "Stream" | "Query" | "Connection" | "History") "[" type_ref "]" | "HttpResult" "[" type_ref ("," type_ref)? "]" | ("Result" | "Map") "[" type_ref "," type_ref "]"
 fn_decl ::= visibility_modifier? "fn" (method_name | identifier) ("[" type_param ("," type_param)* "]")? "(" params? ")" "->" type_ref given_clause? where_clause? requires_clause* ensures_clause* block
 method_name ::= identifier "." identifier
 requires_clause ::= "requires" identifier ":" expression
@@ -72,7 +74,7 @@ messages_decl ::= visibility_modifier? "messages" string_literal store_annotatio
 message_entry ::= string_literal "=>" string_literal ","?
 provider_decl ::= "provides" identifier "=" identifier given_clause? ("{" provider_op* "}")?
 provider_op ::= "fn" identifier "(" (param ("," param)*)? ","? ")" "->" type_ref block
-service_decl ::= "service" identifier service_protocol? by_clause? given_clause? "{" cors_policy? security_policy? limits_policy? json_policy? delivery_policy? (store_annotation* handler)* "}"
+service_decl ::= "service" identifier service_protocol? by_clause? given_clause? "{" cors_policy? security_policy? limits_policy? json_policy? errors_policy? delivery_policy? fallback_policy? (store_annotation* handler)* "}"
 cors_policy ::= "cors" "{" (cors_field ","?)* "}"
 cors_field ::= identifier ":" expression
 security_policy ::= "security" "{" (security_field ","?)* "}"
@@ -81,9 +83,13 @@ limits_policy ::= "limits" "{" (limits_field ","?)* "}"
 limits_field ::= identifier ":" expression
 json_policy ::= "json" "{" (json_field ","?)* "}"
 json_field ::= identifier ":" expression
+errors_policy ::= "errors" "{" (errors_field ","?)* "}"
+errors_field ::= identifier ":" expression
 delivery_policy ::= "delivery" "{" (delivery_field ","?)* "}"
 delivery_field ::= identifier ":" expression
-service_protocol ::= "from" ("http" | "cron" | "queue" "(" string_literal ")" | "email" "(" string_literal ")" | "websocket" "(" "in" ":" type_ref "," "out" ":" type_ref ","? ")" | "Events" "(" type_ref event_pattern? ")" schema_dispatch_clause?)
+fallback_policy ::= "fallback" "{" (fallback_field ","?)* "}"
+fallback_field ::= identifier ":" expression
+service_protocol ::= "from" ("http" | "cron" | "queue" "(" string_literal ")" | "email" "(" (string_literal | identifier) ")" | "websocket" "(" "in" ":" type_ref "," "out" ":" type_ref ","? ")" | "Events" "(" type_ref event_pattern? ")" schema_dispatch_clause?)
 event_pattern ::= "{" (event_pattern_field ",")* ".." "}"
 schema_dispatch_clause ::= "via" "schema" "(" (int_range | "-"? number_literal | wildcard_pattern) ")"
 event_pattern_field ::= identifier ":" event_pattern_value
@@ -95,28 +101,32 @@ migrate_decl ::= "migrate" "from" number_literal ("(" identifier ":" type_ref ")
 migrate_drop ::= "drop" identifier
 removed_agent_decl ::= "removed" "agent" identifier
 key_decl ::= "key" identifier ":" type_ref
-store_field ::= "store" identifier ":" store_kind store_annotation* ("=" expression)?
+store_field ::= "store" identifier ":" store_kind store_annotation* ("replaces" identifier)? ("=" expression)?
 store_kind ::= identifier ("[" type_ref ("," type_ref)* "]")?
 store_annotation ::= "@" identifier ("(" (annotation_arg ("," annotation_arg)*)? ","? ")")?
+variant_annotation ::= "@" identifier ("(" (annotation_arg ("," annotation_arg)*)? ","? ")")?
 annotation_arg ::= ((identifier | contextual_identifier) ":")? expression
 handler ::= call_handler | http_handler | cron_handler | queue_handler | ws_open_handler | ws_close_handler | event_handler | rejected_handler
 rejected_handler ::= "on" "rejected" "(" (param ("," param)*)? ","? ")" "->" type_ref by_clause? given_clause? block
 event_handler ::= "on" "event" "(" (param ("," param)*)? ","? ")" "->" type_ref by_clause? given_clause? block
 call_handler ::= "on" "call" identifier? "(" (param ("," param)*)? ","? ")" "->" type_ref by_clause? given_clause? block
 http_handler ::= "on" http_method "(" string_literal ")" "(" (param ("," param)*)? ","? ")" "->" type_ref by_clause? given_clause? block
-http_method ::= "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+http_method ::= "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "ANY"
 cron_handler ::= "on" "schedule" "(" (string_literal | identifier) ")" "(" (param ("," param)*)? ","? ")" "->" type_ref by_clause? given_clause? block
 queue_handler ::= "on" "message" "(" (param ("," param)*)? ","? ")" "->" type_ref by_clause? given_clause? block
 ws_open_handler ::= "on" "open" "(" (param ("," param)*)? ","? ")" "->" type_ref by_clause? given_clause? block
 ws_close_handler ::= "on" "close" "(" (param ("," param)*)? ","? ")" "->" type_ref by_clause? given_clause? block
-given_clause ::= "given" qualified_name ("," qualified_name)*
+given_clause ::= "given" (qualified_name | capability_parameter) ("," (qualified_name | capability_parameter))*
+capability_parameter ::= identifier ":" identifier
+capability_bindings ::= "given" capability_binding ("," capability_binding)*
+capability_binding ::= identifier "=" qualified_name
 actor_decl ::= "actor" identifier ("{" "auth" "=" scheme scheme_config? ("," "identity" "=" type_ref)? "}" | "=" identifier "where" expression)
-scheme ::= "None" | "Internal" | "Bearer" | "Signature" | "Oidc" | "Foreign" | "SignedCookie"
+scheme ::= "None" | "Internal" | "Bearer" | "Signature" | "Oidc" | "Foreign" | "SignedCookie" | "ApiKey"
 scheme_config ::= "(" scheme_arg ("," scheme_arg)* ")"
 scheme_duration ::= number_literal "." identifier
-scheme_arg ::= identifier "=" (string_literal | number_literal | scheme_duration | identifier)
+scheme_arg ::= identifier "=" (string_literal | number_literal | scheme_duration | identifier | boolean_literal)
 by_clause ::= "by" (identifier ":")? identifier ("|" identifier)*
-stub_clause ::= "stub" identifier "." (identifier ".")* identifier "(" (("_" | expression) ("," ("_" | expression))* ","?)? ")" ("returns" "each" "[" (("fails" | expression) ("," ("fails" | expression))* ","?)? "]" | "returns" expression ("after" expression)? | "fails" | "never" | "rejected" identifier | "faulted" | "unreachable")
+stub_clause ::= "stub" identifier "." (identifier ".")* identifier ("[" type_ref ("," type_ref)* "]")? "(" (("_" | expression) ("," ("_" | expression))* ","?)? ")" ("returns" "each" "[" (("fails" | expression) ("," ("fails" | expression))* ","?)? "]" | "returns" expression ("after" expression)? | "fails" | "never" | "rejected" identifier | "faulted" | "unreachable")
 env_clause ::= "env" "{" (env_entry ","?)* "}"
 env_entry ::= identifier "=" expression
 case ::= "case" string_literal ("as" ("unit" | "integration" | "system"))? "{" (stub_clause | env_clause)* statement* expression? "}"
@@ -127,8 +137,9 @@ block ::= "{" statement* expression? "}"
 statement ::= let_stmt | effect_let_stmt | let_else_stmt | do_stmt | assign_stmt | advance_stmt | par_stmt | expect_expr
 let_stmt ::= "let" binding_name (":" type_ref)? "=" expression
 effect_let_stmt ::= "let" binding_name (":" type_ref)? "<-" expression call_site_actor?
-let_else_stmt ::= "let" (let_pattern | let_or_pattern) ("=" | "<-") expression call_site_actor? "else" (block | let_else_match) | "let" (record_pattern | let_paren_record_pattern) ("=" | "<-") expression call_site_actor? ("else" (block | let_else_match))?
+let_else_stmt ::= "let" (let_pattern | let_or_pattern | let_as_pattern) ("=" | "<-") expression call_site_actor? "else" (block | let_else_match) | "let" (record_pattern | let_paren_record_pattern) ("=" | "<-") expression call_site_actor? ("else" (block | let_else_match))?
 let_paren_record_pattern ::= "(" record_pattern ")"
+let_as_pattern ::= let_pattern "as" identifier
 let_pattern ::= int_range | literal_pattern | paren_pattern | list_pattern | let_variant_pattern
 let_or_pattern ::= (let_pattern | record_pattern) "|" pattern
 let_variant_pattern ::= identifier "." identifier ("(" (pattern_binding ("," pattern_binding)*)? ","? ")")? | identifier "(" (pattern_binding ("," pattern_binding)*)? ","? ")"
@@ -142,47 +153,52 @@ par_statement ::= let_stmt | effect_let_stmt | do_stmt | assign_stmt | advance_s
 binding_name ::= identifier | "_"
 expression ::= if_expr | match_expr | is_expr | expect_expr | binary_expr | unary_expr | primary
 expect_expr ::= "expect" (observation_expr | faults_expr | snapshot_expr | expression)
-faults_expr ::= expression call_site_actor? "faults"
+faults_expr ::= expression call_site_actor? ("faults" | "violates" violates_name)
+violates_name ::= identifier ("." identifier)*
 snapshot_expr ::= expression "matches" "snapshot" string_literal
-observation_expr ::= identifier "." identifier ("called" ("once" | number_literal "times")? ("with" expression)? | "never" "called" | "before" identifier "." identifier)
+observation_expr ::= identifier "." identifier ("[" type_ref ("," type_ref)* "]")? ("called" ("once" | number_literal "times")? ("with" expression)? | "never" "called" | "before" identifier "." identifier)
 trace_expr ::= "trace" "(" identifier "." identifier ")"
 if_expr ::= "if" expression block ("else" (if_expr | block))?
 match_expr ::= "match" expression "{" match_arm* "}"
 match_arm ::= (pattern | refined_pattern) ("if" expression)? "=>" expression ","?
 refined_pattern ::= wildcard_pattern "where" refinement
-pattern ::= wildcard_pattern | int_range | literal_pattern | variant_pattern | record_pattern | list_pattern | or_pattern | paren_pattern
+pattern ::= wildcard_pattern | int_range | literal_pattern | variant_pattern | record_pattern | list_pattern | or_pattern | as_pattern | paren_pattern
+as_pattern ::= pattern "as" identifier
 record_pattern ::= identifier "{" (record_pattern_field ",")* ".." "}"
 list_pattern ::= "[" (pattern ",")* (pattern | list_rest ","?)? "]"
 list_rest ::= ".." identifier?
 record_pattern_field ::= identifier ":" pattern | identifier
-is_base_pattern ::= wildcard_pattern | literal_pattern | variant_pattern | list_pattern | paren_pattern
+is_base_pattern ::= wildcard_pattern | literal_pattern | variant_pattern | list_pattern | paren_pattern | is_as_pattern
+is_as_pattern ::= is_base_pattern "as" identifier
 is_pattern ::= is_base_pattern | is_or_pattern
 is_or_pattern ::= is_pattern "|" is_base_pattern
 or_pattern ::= pattern "|" pattern
 paren_pattern ::= "(" pattern ")"
 wildcard_pattern ::= "_"
 int_range ::= "-"? number_literal ".." ("-"? number_literal)? | ".." "-"? number_literal
-literal_pattern ::= "-"? number_literal | string_literal | boolean_literal
+literal_pattern ::= "-"? number_literal | "-"? decimal_literal | "-"? float_literal | string_literal | boolean_literal
 variant_pattern ::= (identifier ".")? identifier ("(" (pattern_binding ("," pattern_binding)*)? ","? ")")?
 pattern_binding ::= named_binding | pattern
 named_binding ::= identifier ":" pattern
 is_expr ::= expression "is" is_pattern
 binary_expr ::= expression "implies" expression | expression "||" expression | expression "&&" expression | expression ("==" | "!=") expression | expression ("<" | "<=" | ">" | ">=") expression | expression ("+" | "-") expression | expression ("*" | "/") expression
 unary_expr ::= ("!" | "-") expression
-primary ::= lambda_expr | paren_expr | method_call | field_access | call | record_construction | record_spread | question_expr | ok_expr | err_expr | some_expr | none_expr | effect_pure_expr | val_expr | wire_expr | trace_expr | list_literal | block | number_literal | float_literal | decimal_literal | string_literal | boolean_literal | unit_literal | self_expr | identifier | contextual_identifier
+primary ::= lambda_expr | paren_expr | method_call | field_access | call | record_construction | record_spread | question_expr | ok_expr | err_expr | some_expr | none_expr | effect_pure_expr | val_expr | wire_expr | trace_expr | list_literal | block | number_literal | float_literal | decimal_literal | string_literal | html_string | boolean_literal | unit_literal | self_expr | identifier | contextual_identifier
 contextual_identifier ::= "trace" | "advance" | "par" | "by"
 lambda_expr ::= "(" (lambda_param ("," lambda_param)*)? ")" "=>" (expression | block)
-lambda_param ::= (identifier | contextual_identifier | "_") (":" type_ref)? | lambda_record_pattern
+lambda_param ::= (identifier | contextual_identifier | "_") (":" type_ref)? | lambda_record_pattern | lambda_as_pattern
+lambda_as_pattern ::= lambda_record_pattern "as" identifier
 lambda_record_pattern ::= identifier "{" (lambda_record_field ",")* ".." "}"
 lambda_record_field ::= identifier ":" (identifier | wildcard_pattern | lambda_record_pattern) | identifier
 paren_expr ::= "(" expression ")"
 method_call ::= primary "." identifier (type_app_open type_ref ("," type_ref)* "]")? "(" (expression ("," expression)*)? ","? ")"
 field_access ::= primary "." identifier
-call ::= (identifier | contextual_identifier) "(" (expression ("," expression)*)? ","? ")" | (identifier | contextual_identifier) type_app_open type_ref ("," type_ref)* "]" "(" (expression ("," expression)*)? ","? ")"
+call ::= (identifier | contextual_identifier) "(" call_arguments? ")" | (identifier | contextual_identifier) type_app_open type_ref ("," type_ref)* "]" "(" call_arguments? ")"
+call_arguments ::= expression ("," expression)* ("," | "," capability_bindings)? | capability_bindings
 list_literal ::= "[" (expression ("," expression)* ","?)? "]"
-record_construction ::= identifier "{" (field_init ("," field_init)*)? ","? "}"
+record_construction ::= (identifier | qualified_type_ref) "{" (field_init ("," field_init)*)? ","? "}"
 field_init ::= identifier ":" expression | identifier
-record_spread ::= identifier "{" "..." expression ("," field_init)* ","? "}" | "{" "..." expression ("," field_init)* ","? "}"
+record_spread ::= (identifier | qualified_type_ref) "{" "..." expression ("," field_init)* ","? "}" | "{" "..." expression ("," field_init)* ","? "}"
 question_expr ::= expression "?"
 ok_expr ::= "Ok" "(" expression ")"
 err_expr ::= "Err" "(" expression ")"
@@ -199,6 +215,7 @@ number_literal ::= /[0-9]+(_[0-9]+)*/
 float_literal ::= /[0-9]+(_[0-9]+)*\.[0-9]+(_[0-9]+)*([eE][+-]?[0-9]+(_[0-9]+)*)?|[0-9]+(_[0-9]+)*[eE][+-]?[0-9]+(_[0-9]+)*/
 decimal_literal ::= /[0-9]+(_[0-9]+)*(\.[0-9]+(_[0-9]+)*)?d/
 string_literal ::= """ (/[^"\\\n]+/ | escape_sequence | string_interpolation)* """ | """"" multiline_opener_rest string_body? """"" | raw_string
+html_string ::= "html"" (/[^"\\\n]+/ | escape_sequence | string_interpolation)* """ | "html"""" multiline_opener_rest string_body? """""
 multiline_opener_rest ::= /\r?\n/ | string_tag /[ \t]*\r?\n/
 string_tag ::= /[a-z][a-z0-9_-]*/
 string_body ::= (/[^"\\]+/ | /"{1,2}[^"\\]/ | escape_sequence | string_interpolation)+

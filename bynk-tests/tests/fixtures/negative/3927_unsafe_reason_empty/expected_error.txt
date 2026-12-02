@@ -1,0 +1,2 @@
+# exact
+bynk.html.unsafe_reason_not_literal `Html.unsafe`'s reason is empty

@@ -75,6 +75,14 @@ pub fn find_declaration_span(source: &str, name: &str) -> Option<Span> {
 /// Build a Markdown summary of a named declaration suitable for an LSP
 /// hover response. Returns `None` if no declaration matches.
 pub fn describe_symbol(source: &str, name: &str) -> Option<String> {
+    describe_symbol_with(source, name, &[])
+}
+
+/// [`describe_symbol`] with the project's other files in view (#4393): an actor that refines the
+/// prelude `Sender` / `Producer` is described as a refinement only when no file of the unit
+/// declares a shadowing actor of that name, as the checker's whole-unit actor table decides.
+/// `others` may hold files of other units; they are skipped.
+pub fn describe_symbol_with(source: &str, name: &str, others: &[&str]) -> Option<String> {
     let tokens = tokenize(source).ok()?;
     let (unit, _errs) = parse_unit_with_recovery(&tokens, source);
     let unit = unit?;
@@ -117,11 +125,51 @@ pub fn describe_symbol(source: &str, name: &str) -> Option<String> {
         return Some(describe_fixture(f));
     }
     for item in items {
+        // #4393: an actor is rendered with its siblings in view, to tell a refinement of the
+        // prelude `Sender` / `Producer` from one of a local actor that shadows it.
+        if let CommonsItem::Actor(a) = item
+            && a.name.name == name
+        {
+            let declares = |n: &str| {
+                crate::actor_refinement::declares_actor(items, n)
+                    || crate::documentation::unit_siblings_declare(&unit, others, n)
+            };
+            return Some(crate::actor_refinement::describe_actor_in(a, &declares));
+        }
         if let Some(summary) = describe_item(item, name) {
             return Some(summary);
         }
     }
     None
+}
+
+/// #4183: [`describe_symbol`] for an index key, from the one file given. A
+/// [`bynk_check::index::SymbolKind::Unit`] key names a whole unit, so it is
+/// described as one ([`describe_unit`]) and never matched against a declaration of
+/// the same name inside the file (`fn money` is not the unit `money`); every other
+/// kind is a declaration `describe_symbol` finds by name. Hover's first rung
+/// answers a unit with more than this (the unit's other files, which may carry its
+/// module doc, and where it is declared) and every other kind through here.
+pub fn describe_key(
+    kind: bynk_check::index::SymbolKind,
+    source: &str,
+    name: &str,
+) -> Option<String> {
+    describe_key_with(kind, source, name, &[])
+}
+
+/// [`describe_key`] with the project's other files in view, for what depends on the rest of the
+/// declaring unit ([`describe_symbol_with`]).
+pub fn describe_key_with(
+    kind: bynk_check::index::SymbolKind,
+    source: &str,
+    name: &str,
+    others: &[&str],
+) -> Option<String> {
+    match kind {
+        bynk_check::index::SymbolKind::Unit => describe_unit(std::iter::once(source), name),
+        _ => describe_symbol_with(source, name, others),
+    }
 }
 
 /// v0.121 (ADR 0156): the reserved-keyword doc for the token at `offset` in
@@ -305,10 +353,14 @@ pub const RESERVED_PRINCIPALS: &[(&str, &str)] = &[
         "NoSubject",
         "Sends an `Oidc` route two tokens that are correctly signed by the test issuer and unexpired, one with an empty `sub` and one with no `sub` claim, so the real seam refuses both before the handler runs (`Rejected(Unauthorized)`), whatever the identity's refinement. Needs an `Oidc` actor. `system` tier only.",
     ),
+    (
+        "Revoked",
+        "Sends a `SignedCookie` route a cookie correctly signed for a session that was issued and then revoked in the actor's session agent (`revokeAll`), so the real seam refuses it (`Rejected(Unauthorized)`). Needs a `SignedCookie` actor declared with `sessions = true`. `system` tier only.",
+    ),
 ];
 
 /// #2135: hover for a reserved principal (`Nobody`, `Forged`, `Stale`,
-/// `Expired`, `WrongIssuer`, `WrongAudience`, `WrongAlgorithm`, `NoSubject`) in a
+/// `Expired`, `WrongIssuer`, `WrongAudience`, `WrongAlgorithm`, `NoSubject`, `Revoked`) in a
 /// call-site `by` clause: what the driver sends. `None` when the cursor is not
 /// on one of those names right after `by`.
 pub fn describe_reserved_principal_at(source: &str, offset: usize) -> Option<String> {
@@ -432,7 +484,24 @@ fn store_field_hover(f: &StoreField) -> String {
         sig.push(' ');
         sig.push_str(&bynk_fmt::annotation_to_string(ann));
     }
-    render_state_hover(&sig, "store")
+    // #3793: `replaces old` shows in the signature, with a line saying what it does.
+    let Some(old) = &f.replaces else {
+        return render_state_hover(&sig, "store");
+    };
+    sig.push_str(&format!(" replaces {}", old.name));
+    format!(
+        "{}\n\n{}",
+        render_state_hover(&sig, "store"),
+        renamed_from_prose(&old.name)
+    )
+}
+
+/// #3793: the line a renamed field's hover adds: what the rename does at each place it is read.
+fn renamed_from_prose(old: &str) -> String {
+    format!(
+        "Renamed from `{old}`: stored state, a locked event and an incoming wire payload that \
+         still use `{old}` are read as this field."
+    )
 }
 
 /// #611: hover for a `store` field's operation — the `<op>` of a
@@ -612,8 +681,9 @@ pub fn describe_scan_reads_at(
         )
     } else if indexed && !is_log && stages.last() == Some(&"filter") {
         format!(
-            "Stops reading `{field}` a page at a time as soon as the answer is known, unless the \
-             leading `filter` is an equality on an `@indexed` field, which reads that posting list instead."
+            "Stops reading `{field}` a page at a time as soon as the answer is known. A leading \
+             `filter` that is an equality on an `@indexed` field reads that value's posting list \
+             instead, a page at a time."
         )
     } else {
         format!("Stops reading `{field}` a page at a time as soon as the answer is known.")
@@ -759,6 +829,9 @@ pub fn describe_handler_annotation_at(source: &str, offset: usize) -> Option<Str
         for h in handlers {
             for ann in &h.annotations {
                 if span_covers(ann.span, offset) {
+                    if ann.name.name == "rateLimit" {
+                        return Some(render_rate_limit_hover(ann, items));
+                    }
                     return Some(render_handler_annotation_hover(ann, h, service_cap));
                 }
             }
@@ -849,6 +922,11 @@ pub fn describe_path_param_at(source: &str, offset: usize) -> Option<String> {
                 continue;
             };
             for p in &h.params {
+                if span_covers(p.name.span, offset)
+                    && bynk_check::http_rest::rest_name(path) == Some(p.name.name.as_str())
+                {
+                    return Some(rest_param_hover(&p.name.name));
+                }
                 if !span_covers(p.name.span, offset)
                     || !path
                         .split('/')
@@ -904,6 +982,20 @@ pub fn describe_path_param_at(source: &str, offset: usize) -> Option<String> {
         }
     }
     None
+}
+
+/// #3752 (D3): the hover for a route's `*name` rest parameter.
+fn rest_param_hover(name: &str) -> String {
+    format!(
+        "**`{name}`** — a rest parameter: the `*{name}` segment, every remaining segment of the path, \
+         as a `String`.\n\n\
+         - **Raw:** still percent-encoded, as received; `{name}.percentDecode()` decodes it.\n\
+         - **Shape:** starts with `/` unless empty, and keeps a trailing slash and empty segments \
+         (`/files/*{name}` binds `\"\"` for `/files`, `\"/\"` for `/files/` and `\"/a/b.png\"` for \
+         `/files/a/b.png`); never the query.\n\
+         - **Order:** it matches zero or more segments, and loses to a literal or a `:name` at \
+         the position where it starts."
+    )
 }
 
 /// `a `String``, `an `Int``: a base type as a noun phrase.
@@ -1068,6 +1160,9 @@ pub fn describe_advance_at(source: &str, offset: usize) -> Option<String> {
 pub fn describe_contextual_word_at(source: &str, offset: usize) -> Option<String> {
     describe_advance_at(source, offset)
         .or_else(|| crate::queue_delivery::describe_delivery_at(source, offset))
+        .or_else(|| crate::email_fallback::describe_fallback_at(source, offset))
+        .or_else(|| crate::field_rename::describe_replaces_at(source, offset))
+        .or_else(|| crate::wire_names::describe_wire_annotation_at(source, offset))
         .or_else(|| crate::queue_delivery::describe_retry_after_at(source, offset))
 }
 
@@ -1206,9 +1301,43 @@ pub fn describe_fixture_at(source: &str, offset: usize) -> Option<String> {
     Some(format!("```bynk\nfixture\n```\n\n{doc}"))
 }
 
+/// #3927: a hover for the contextual `template` keyword under the cursor: an identifier spelled
+/// `template` followed by a name, at the head of a `template` declaration, which is where the
+/// parser reads it as the keyword (`describe_template_or_fixture_at` tries this and
+/// [`describe_fixture_at`], which share the shape). `None` anywhere else, where `template` is an
+/// ordinary name.
+pub fn describe_template_at(source: &str, offset: usize) -> Option<String> {
+    use bynk_syntax::lexer::TokenKind;
+    let tokens = tokenize(source).ok()?;
+    let idx = tokens
+        .iter()
+        .position(|t| t.span.start <= offset && offset < t.span.end)?;
+    let t = tokens.get(idx)?;
+    let next = tokens.get(idx + 1)?.kind;
+    let after = tokens.get(idx + 2).map(|t| t.kind);
+    if t.kind != TokenKind::Ident
+        || &source[t.span.start..t.span.end] != "template"
+        || next != TokenKind::Ident
+        || !matches!(after, Some(TokenKind::Eq | TokenKind::Colon))
+    {
+        return None;
+    }
+    let doc = bynk_syntax::keywords::CONTEXTUAL_KEYWORDS
+        .iter()
+        .find(|k| k.word == "template")
+        .map(|k| k.meaning)
+        .unwrap_or_default();
+    Some(format!("```bynk\ntemplate\n```\n\n{doc}"))
+}
+
+/// The hover of a suite `fixture` or a `template` keyword, whichever the cursor is on.
+pub fn describe_template_or_fixture_at(source: &str, offset: usize) -> Option<String> {
+    describe_fixture_at(source, offset).or_else(|| describe_template_at(source, offset))
+}
+
 /// #2618: a hover for the contextual `private` modifier under the cursor:
 /// an identifier spelled `private` immediately before a `fn`, `type`,
-/// `messages`, `asset`, `embed` or `const` keyword, the one position the parser reads
+/// `messages`, `asset`, `embed`, `template` or `const` keyword, the one position the parser reads
 /// it as the modifier. `None` anywhere else, where `private` is an ordinary
 /// name.
 pub fn describe_private_at(source: &str, offset: usize) -> Option<String> {
@@ -1221,16 +1350,20 @@ pub fn describe_private_at(source: &str, offset: usize) -> Option<String> {
     if t.kind != TokenKind::Ident || &source[t.span.start..t.span.end] != "private" {
         return None;
     }
-    let next = tokens.get(idx + 1)?.kind;
-    if !matches!(
-        next,
-        TokenKind::Fn
-            | TokenKind::Type
-            | TokenKind::Messages
-            | TokenKind::Asset
-            | TokenKind::Embed
-            | TokenKind::Const
-    ) {
+    let next = tokens.get(idx + 1)?;
+    let template =
+        next.kind == TokenKind::Ident && &source[next.span.start..next.span.end] == "template";
+    if !template
+        && !matches!(
+            next.kind,
+            TokenKind::Fn
+                | TokenKind::Type
+                | TokenKind::Messages
+                | TokenKind::Asset
+                | TokenKind::Embed
+                | TokenKind::Const
+        )
+    {
         return None;
     }
     let doc = bynk_syntax::keywords::CONTEXTUAL_KEYWORDS
@@ -1527,6 +1660,14 @@ pub fn handler_annotation_token_spans(source: &str) -> Vec<Span> {
                 bynk_syntax::ast::TypeBody::Record(r) => {
                     for f in &r.fields {
                         push_refinement(&mut spans, &f.refinement);
+                        // #4502: a field's own annotation (`@index`, `@name("…")`).
+                        for ann in &f.annotations {
+                            spans.push(Span {
+                                file: ann.span.file,
+                                start: ann.span.start,
+                                end: ann.name.span.end,
+                            });
+                        }
                     }
                 }
                 bynk_syntax::ast::TypeBody::Sum(_) => {}
@@ -1668,6 +1809,17 @@ pub fn private_modifier_token_spans(source: &str) -> Vec<Span> {
         SourceUnit::Suite(_) => &[],
     };
     let mut spans: Vec<Span> = items.iter().filter_map(CommonsItem::private_span).collect();
+    // #3927: and each `template` keyword, contextual at item position.
+    spans.extend(items.iter().filter_map(|item| match item {
+        CommonsItem::Embed(e) => e.template.as_ref().map(|t| t.keyword),
+        _ => None,
+    }));
+    // #3984: and a test-only commons' `for tests` marker.
+    if let SourceUnit::Commons(c) = &unit
+        && c.test_only
+    {
+        spans.extend(test_only_marker_spans(source, &tokens, c.name.span.end));
+    }
     // #2841: and each suite `fixture` keyword — contextual as well.
     if let SourceUnit::Suite(s) = &unit {
         spans.extend(
@@ -1677,6 +1829,48 @@ pub fn private_modifier_token_spans(source: &str) -> Vec<Span> {
         );
     }
     spans
+}
+
+/// #3984: the spans of the `for` and `tests` words of a `commons x.y for tests` header, after the
+/// name that ends at `name_end`.
+fn test_only_marker_spans(
+    source: &str,
+    tokens: &[bynk_syntax::lexer::Token],
+    name_end: usize,
+) -> Vec<Span> {
+    let Some(idx) = tokens.iter().position(|t| t.span.start >= name_end) else {
+        return Vec::new();
+    };
+    tokens[idx..]
+        .iter()
+        .take(2)
+        .filter(|t| matches!(&source[t.span.start..t.span.end], "for" | "tests"))
+        .map(|t| t.span)
+        .collect()
+}
+
+/// #3984: a hover for the `tests` of a `commons x.y for tests` header: the word after `for` after a
+/// `commons` name. `None` anywhere else, where `tests` is an ordinary name.
+pub fn describe_test_only_at(source: &str, offset: usize) -> Option<String> {
+    use bynk_syntax::lexer::TokenKind;
+    let tokens = tokenize(source).ok()?;
+    let idx = tokens
+        .iter()
+        .position(|t| t.span.start <= offset && offset < t.span.end)?;
+    let text = |i: usize| tokens.get(i).map(|t| &source[t.span.start..t.span.end]);
+    if text(idx)? != "tests"
+        || text(idx.checked_sub(1)?)? != "for"
+        || tokens.get(idx)?.kind != TokenKind::Ident
+        || !tokens[..idx].iter().any(|t| t.kind == TokenKind::Commons)
+    {
+        return None;
+    }
+    let doc = bynk_syntax::keywords::CONTEXTUAL_KEYWORDS
+        .iter()
+        .find(|k| k.word == "tests")
+        .map(|k| k.meaning)
+        .unwrap_or_default();
+    Some(format!("```bynk\nfor tests\n```\n\n{doc}"))
 }
 
 /// #2837: the span of every reserved word written as a name, with whether it
@@ -1821,6 +2015,74 @@ fn cache_control_of(ann: &Annotation) -> Option<String> {
 /// closed handler-annotation set. `@cache`, `@limit` (v0.142) and `@raw` carry prose; any
 /// other name (a typo the checker will flag) still hovers as its formatted form so
 /// the surface is never silent.
+/// #3926: hover for `@rateLimit(Limiter, key: …)`: the limiter's limit and window, read from
+/// the `capability` declaration beside it in the same unit when it is there, the key, and
+/// where in the request the router asks it.
+fn render_rate_limit_hover(ann: &Annotation, items: &[CommonsItem]) -> String {
+    use bynk_syntax::ast::ExprKind;
+    let sig = bynk_fmt::annotation_to_string(ann);
+    let ident_of = |e: Option<&bynk_syntax::ast::AnnotationArg>| {
+        e.and_then(|a| match &a.value.kind {
+            ExprKind::Ident(id) => Some(id.name.clone()),
+            _ => None,
+        })
+    };
+    let limiter = ident_of(ann.args.first());
+    let key = ident_of(
+        ann.args
+            .iter()
+            .find(|a| a.label.as_ref().is_some_and(|l| l.name == "key")),
+    );
+    let counts = limiter
+        .as_deref()
+        .and_then(|name| {
+            items.iter().find_map(|i| match i {
+                CommonsItem::Capability(c) if c.name.name == name => c.derived.as_ref(),
+                _ => None,
+            })
+        })
+        .filter(|d| d.base.name == "RateLimit")
+        .map(|d| {
+            let option = |name: &str| {
+                d.annotations
+                    .iter()
+                    .find(|a| a.name.name == name)
+                    .and_then(|a| a.args.first())
+                    .map(|a| match &a.value.kind {
+                        ExprKind::IntLit { value, .. } => value.to_string(),
+                        ExprKind::DurationLit { millis, .. } => format!("{}s", millis / 1_000),
+                        _ => "?".to_string(),
+                    })
+            };
+            format!(
+                "\n\n`{}` allows {} requests per {} for each key.",
+                limiter.as_deref().unwrap_or("?"),
+                option("limit").unwrap_or_else(|| "?".to_string()),
+                option("period").unwrap_or_else(|| "?".to_string()),
+            )
+        })
+        .unwrap_or_default();
+    let by = match key.as_deref() {
+        Some("clientIp") => {
+            "**`clientIp`** — the request's `CF-Connecting-IP`, reliable only behind Cloudflare's edge"
+        }
+        Some("identity") => {
+            "**`identity`** — the verified caller's `sub`, asked after the route's actor is verified and before the body is read (a `Bearer`, `Oidc` or `SignedCookie` actor; refused elsewhere, `bynk.http.rate_limit_key_unavailable`)"
+        }
+        _ => "an unknown key (`bynk.http.rate_limit_bad_args`)",
+    };
+    format!(
+        "```bynk\n{sig}\n```\n\n\
+         **`@rateLimit`** — refuse a client over its limit before this route's request body is \
+         read. With `clientIp` the router asks the limiter first of all, ahead of the media-type and \
+         body-size checks and of authentication; with `identity` it verifies the caller first (an \
+         unverified caller gets the `401`/`403` it always did and never touches the limiter), then \
+         asks. It answers `429 Too Many Requests` with `Retry-After` \
+         (the limiter's window in seconds) and the rejection `RateLimited`, which `on rejected` \
+         can render.{counts}\n\n- **key** — counts by {by}."
+    )
+}
+
 fn render_handler_annotation_hover(
     ann: &Annotation,
     handler: &Handler,
@@ -1877,6 +2139,25 @@ fn render_handler_annotation_hover(
              `curl | jq` and other non-Bynk clients expect. `Option[Option[T]]` is refused in a \
              plain route (`bynk.json.nested_option_plain`).\n\n\
              - **`options`** — `tagged` (the default) or `plain`. This route: {mode}."
+        );
+    }
+    // #3916: `@errors` picks the shape of this route's error bodies.
+    if ann.name.name == "errors" {
+        let mode = match handler.error_format() {
+            Some(ErrorFormat::Problem) => "`problem` — RFC 9457 `application/problem+json`",
+            Some(ErrorFormat::Bynk) => {
+                "`bynk` — `{ \"error\": message }` and the router's `{ \"kind\", \"details\" }`"
+            }
+            None => "not a valid format (`bynk.http.errors_invalid_field`)",
+        };
+        return format!(
+            "```bynk\n{sig}\n```\n\n\
+             **`@errors`** — choose the shape of this route's error bodies, overriding the \
+             service's `errors {{ }}` section. With `problem`, an error variant and a router \
+             rejection answer `application/problem+json` with `type`, `title`, `status` and \
+             `detail` (RFC 9457); a rejection adds its `kind` and `path`. `RawError` bodies and \
+             `on rejected` are unchanged.\n\n\
+             - **`format`** — `bynk` (the default) or `problem`. This route: {mode}."
         );
     }
     // `@raw` takes the request body as the octets sent, under a declared media type.
@@ -2078,10 +2359,110 @@ pub fn describe_effect_method_at(
     )
 }
 
+/// What a `?` on an `Option` does where it stands (#4363): fixed by the declared
+/// return type of the function or handler around it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Propagation {
+    /// The body returns `Option` (or `Effect[Option]`): `None` is returned as it is.
+    NoneReturns,
+    /// The handler returns `HttpResult`: `None` answers `404 NotFound` (ADR 0177).
+    NotFound,
+    /// Not decided from the declaration: a `?` inside a lambda, or a return type
+    /// the tables do not name. The hover then describes both.
+    Either,
+    /// #3982: a test `case` or `property` body, outside any lambda: `?` fails the case
+    /// on any `Err` and on `None`.
+    FailsCase,
+}
+
+/// Whether `e`, or any expression below it, is a lambda holding `offset`: a `?`
+/// there propagates out of the lambda, not out of the declaration around it.
+fn lambda_holds(e: &Expr, offset: usize) -> bool {
+    if matches!(e.kind, ExprKind::Lambda(_)) && e.span.start <= offset && offset <= e.span.end {
+        return true;
+    }
+    expr_children(e)
+        .into_iter()
+        .any(|c| lambda_holds(c, offset))
+}
+
+/// [`Propagation`] for the `?` at `offset`, from the innermost function or
+/// handler body holding it.
+fn question_propagation(text: &str, offset: usize) -> Propagation {
+    let Ok(tokens) = tokenize(text) else {
+        return Propagation::Either;
+    };
+    let (Some(unit), _) = bynk_syntax::parser::parse_unit_with_recovery(&tokens, text) else {
+        return Propagation::Either;
+    };
+    // A suite's helper `fn`s are declarations like any other (#4363).
+    let suite_items = suite_fn_items(&unit);
+    let items: &[CommonsItem] = match &unit {
+        SourceUnit::Commons(c) => &c.items,
+        SourceUnit::Context(c) => &c.items,
+        SourceUnit::Adapter(a) => &a.items,
+        SourceUnit::Suite(_) => &suite_items,
+    };
+    let holds =
+        |body: &bynk_syntax::ast::Block| body.span.start <= offset && offset <= body.span.end;
+    // #3982: in a case or property body, outside a lambda, `?` fails the case.
+    if let SourceUnit::Suite(suite) = &unit {
+        let bodies = suite
+            .cases
+            .iter()
+            .map(|c| &c.body)
+            .chain(suite.properties.iter().map(|p| &p.forall.body));
+        if let Some(body) = bodies.into_iter().find(|b| holds(b)) {
+            let in_lambda = body.statements.iter().any(|st| {
+                let mut exprs = Vec::new();
+                statement_exprs(st, &mut exprs);
+                exprs.into_iter().any(|e| lambda_holds(e, offset))
+            }) || lambda_holds(&body.tail, offset);
+            return if in_lambda {
+                Propagation::Either
+            } else {
+                Propagation::FailsCase
+            };
+        }
+    }
+    let classify = |ret: &TypeRef, body: &bynk_syntax::ast::Block| {
+        let inner = match ret {
+            TypeRef::Effect(inner, _) => inner,
+            other => other,
+        };
+        let is_lambda = body.statements.iter().any(|s| {
+            let mut exprs = Vec::new();
+            statement_exprs(s, &mut exprs);
+            exprs.into_iter().any(|e| lambda_holds(e, offset))
+        }) || lambda_holds(&body.tail, offset);
+        if is_lambda {
+            return Propagation::Either;
+        }
+        match type_ref_str(inner).split('[').next().unwrap_or("").trim() {
+            "Option" => Propagation::NoneReturns,
+            "HttpResult" => Propagation::NotFound,
+            _ => Propagation::Either,
+        }
+    };
+    let handler = |h: &Handler| holds(&h.body).then(|| classify(&h.return_type, &h.body));
+    items
+        .iter()
+        .find_map(|item| match item {
+            CommonsItem::Fn(f) => holds(&f.body).then(|| classify(&f.return_type, &f.body)),
+            CommonsItem::Service(s) => s.handlers.iter().find_map(handler),
+            CommonsItem::Agent(a) => a.handlers.iter().find_map(handler),
+            _ => None,
+        })
+        .unwrap_or(Propagation::Either)
+}
+
 /// #2839: hover on the `?` of an `Option` value. An `Option` is only liftable
-/// by `?` inside a handler returning `HttpResult` (ADR 0177), so an `Option`
-/// operand means `None` answers `404 NotFound`: the hover says so, and points
-/// at `let … else` for any other status. A `?` on a `Result` is not described.
+/// by `?` inside a handler returning `HttpResult` (ADR 0177), where `None` answers
+/// `404 NotFound`, or (#3966) in a body returning `Option`, where `None` returns
+/// early. The hover names the one that applies to the enclosing declaration's return
+/// type (#4363), both where that is not decided (a lambda), and points at
+/// `let … else` for any other status. A `?` on a `Result` is described only in a test case or
+/// property (#3982), where it fails the case.
 pub fn describe_question_at(
     text: &str,
     offset: usize,
@@ -2092,20 +2473,136 @@ pub fn describe_question_at(
     let tok = tokens.iter().find(|t| {
         t.span.start <= offset && offset < t.span.end && &text[t.span.start..t.span.end] == "?"
     })?;
+    let propagation = question_propagation(text, tok.span.start);
+    // #3982: in a case or property, `?` fails it on an `Err` as well as on `None`. The checker
+    // accepts only a `Result` or an `Option` operand there, so no operand type is needed, and a
+    // suite file's expression types are not always retained.
+    if propagation == Propagation::FailsCase {
+        return Some(
+            "```bynk\n? : fails the case on Err or None\n```\n\n\
+             In a test `case` (or `property`) body, outside a lambda, `?` yields the value of an \
+             `Ok` or a `Some` and fails the case on an `Err` or a `None`, reporting the error \
+             value and the `?`'s location. In a `property` it fails the property for that input. \
+             A `?` inside a lambda or a helper `fn` keeps its normal meaning."
+                .to_string(),
+        );
+    }
     let before = text[..tok.span.start].trim_end();
     let operand =
         bynk_check::expr_types::type_at_offset(expr_types, before.len().checked_sub(1)?, tys)?;
     if !matches!(&*tys.get(operand), bynk_check::checker::Ty::Option(_)) {
         return None;
     }
-    Some(
-        "```bynk\n? : None → 404 NotFound\n```\n\n\
-         On an `Option` in an `HttpResult` handler, `?` yields the value for `Some` and \
-         answers `404 NotFound` for `None`. That is right for \"the thing you asked for is not \
-         there\", but a missing or malformed request input is a `400`: write \
-         `let Some(x) = e else { BadRequest(\"…\") }` to answer another status."
-            .to_string(),
-    )
+    const NOT_FOUND: &str = "In an `HttpResult` handler, `None` answers `404 NotFound`, which is right for \"the thing you asked for is not there\", but a missing or malformed request input is a `400`: write `let Some(x) = e else { BadRequest(\"…\") }` to answer another status.";
+    const RETURNS: &str = "In a function or lambda returning `Option` (or `Effect[Option]`), the `None` is returned as it is; `Option` and `Result` never convert.";
+    Some(match propagation {
+        Propagation::NoneReturns => format!(
+            "```bynk\n? : None returns early\n```\n\n\
+             On an `Option`, `?` yields the value for `Some` and returns early for `None`. {RETURNS}"
+        ),
+        Propagation::NotFound => format!(
+            "```bynk\n? : None answers 404 NotFound\n```\n\n\
+             On an `Option`, `?` yields the value for `Some`. {NOT_FOUND}"
+        ),
+        // A case or property is answered above, before an `Option`-only check.
+        Propagation::Either | Propagation::FailsCase => format!(
+            "```bynk\n? : None returns early\n```\n\n\
+             On an `Option`, `?` yields the value for `Some` and returns early for `None`. {RETURNS} {NOT_FOUND}"
+        ),
+    })
+}
+
+/// The `\( … )` hole of an interpolated string whose delimiter `offset` is on, as
+/// the span of the expression inside it (trimmed), found on the cursor's line.
+fn interpolation_hole_at(text: &str, offset: usize) -> Option<Span> {
+    let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = text[offset..].find('\n').map_or(text.len(), |i| offset + i);
+    let line = &text[line_start..line_end];
+    let mut from = 0;
+    while let Some(rel) = line[from..].find("\\(") {
+        let open = line_start + from + rel + 2;
+        let mut depth = 1usize;
+        let mut close = None;
+        for (i, c) in text[open..line_end].char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(open + i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let close = close?;
+        // On the hole's own delimiters, `\(` and `)`: an identifier inside keeps
+        // its own hover.
+        if (open - 2 <= offset && offset < open) || offset == close {
+            let inner = &text[open..close];
+            let start = open + (inner.len() - inner.trim_start().len());
+            let end = close - (inner.len() - inner.trim_end().len());
+            return (start < end).then(|| Span::new(start, end));
+        }
+        from = close + 1 - line_start;
+    }
+    None
+}
+
+/// #4363: hover on an interpolation hole's `\(` or `)` (`"… \(e) …"`) says how the
+/// hole's value is rendered, from its type: the scalar bases and refinements of them
+/// (ADR 0075, #3977). `None` outside a hole, or when the type has no string form.
+pub fn describe_interpolation_hole_at(
+    text: &str,
+    offset: usize,
+    expr_types: &[(Span, bynk_check::checker::TyId)],
+    tys: &bynk_check::checker::Types,
+) -> Option<String> {
+    use bynk_check::checker::{NamedKind, Ty};
+    let hole = interpolation_hole_at(text, offset)?;
+    let ty = bynk_check::expr_types::type_at_span(expr_types, hole)?;
+    // A refinement is named in the header and renders as its base does.
+    let (base, refined_as) = match &*tys.get(ty) {
+        Ty::Base(b) => (*b, None),
+        Ty::Named {
+            name,
+            kind: NamedKind::Refined(b),
+            ..
+        } => (*b, Some(name.clone())),
+        _ => return None,
+    };
+    let rendering = match base {
+        BaseType::String => "the text as it is",
+        BaseType::Int | BaseType::Float => "its `toString()` text",
+        BaseType::Bool => "`true` or `false`",
+        BaseType::Decimal => "its canonical text",
+        BaseType::Instant => {
+            "RFC 3339 text in UTC (`2026-11-22T10:00:00.000Z`), the text `toString()` gives"
+        }
+        BaseType::Duration => "units, largest first (`1h30m`), the text `toString()` gives",
+        _ => return None,
+    };
+    let base_name = match base {
+        BaseType::String => "String",
+        BaseType::Int => "Int",
+        BaseType::Float => "Float",
+        BaseType::Bool => "Bool",
+        BaseType::Decimal => "Decimal",
+        BaseType::Instant => "Instant",
+        BaseType::Duration => "Duration",
+        _ => return None,
+    };
+    let (shown, note) = match refined_as {
+        Some(name) => (
+            format!("{name} ({base_name})"),
+            " A refinement of a scalar renders as its base does.",
+        ),
+        None => (base_name.to_string(), ""),
+    };
+    Some(format!(
+        "```bynk\n\\(…) : {shown}\n```\n\nAn interpolation hole renders its value as {rendering}.{note}"
+    ))
 }
 
 /// v0.123 (editor-currency slice 2, DECISION B): if the identifier at
@@ -2838,6 +3335,9 @@ pub(crate) fn describe_capability_op(c: &CapabilityDecl, op: &CapabilityOp) -> S
             }
         });
     }
+    if crate::upstream_seam::is_seam(c, &op.name.name) {
+        out.push_str(crate::upstream_seam::SUITE_ONLY);
+    }
     if let Some(doc) = &op.documentation {
         out.push('\n');
         out.push_str(doc);
@@ -2909,19 +3409,28 @@ pub(crate) fn describe_record_field(t: &TypeDecl, f: &RecordField) -> String {
     if let Some(r) = &f.refinement {
         sig.push_str(&format!(" where {}", bynk_fmt::refinement_to_string(r)));
     }
+    // #3793: `replaces old` shows in the signature.
+    if let Some(old) = &f.replaces {
+        sig.push_str(&format!(" replaces {}", old.name));
+    }
     // #972 (Events slice 3a): render a field default the same way the
     // formatter does — `= <expr>` — so a subscriber-visible default is not
     // silently dropped from hover.
     if let Some(init) = &f.init {
         sig.push_str(&format!(" = {}", bynk_fmt::expr_to_string(init)));
     }
-    format!(
+    let mut out = format!(
         "```bynk\n{sig}\n```\n\n{}",
         member_prose(&f.documentation, || format!(
             "A field of `{}`.",
             t.name.name
         ))
-    )
+    );
+    if let Some(old) = &f.replaces {
+        out.push_str("\n\n");
+        out.push_str(&renamed_from_prose(&old.name));
+    }
+    out
 }
 
 /// #1888: a member's doc, trailing whitespace trimmed, or `fallback` when it
@@ -3168,7 +3677,16 @@ pub(crate) fn fn_given_str(f: &FnDecl) -> String {
     if f.given.is_empty() {
         return String::new();
     }
-    let names: Vec<String> = f.given.iter().map(|g| g.display_name()).collect();
+    // #3959: a capability parameter shows its bound, `Store: Kv`, so a caller
+    // sees what each binding takes.
+    let names: Vec<String> = f
+        .given
+        .iter()
+        .map(|g| match &g.bound {
+            Some(kind) => format!("{}: {}", g.display_name(), kind.name),
+            None => g.display_name(),
+        })
+        .collect();
     format!(" given {}", names.join(", "))
 }
 
@@ -3554,7 +4072,12 @@ fn service_protocol_suffix(p: &ServiceProtocol) -> String {
         ServiceProtocol::Http => " from http".to_string(),
         ServiceProtocol::Cron => " from cron".to_string(),
         ServiceProtocol::Queue { name } => format!(" from queue(\"{name}\")"),
-        ServiceProtocol::Email { address } => format!(" from email(\"{address}\")"),
+        // #3889: a constant names the address; show the name, as the source writes it.
+        ServiceProtocol::Email {
+            address_const: Some(c),
+            ..
+        } => format!(" from email({})", c.name.name),
+        ServiceProtocol::Email { address, .. } => format!(" from email(\"{address}\")"),
         ServiceProtocol::WebSocket { .. } => " from websocket".to_string(),
         // Events track slice 1 (spine #936): a subscription pattern is not
         // rendered in this short suffix, matching how WebSocket's in/out
@@ -3566,12 +4089,41 @@ fn service_protocol_suffix(p: &ServiceProtocol) -> String {
     }
 }
 
+/// #3925: the `origins` as the source writes them. The hover's declaration is read
+/// from the source text, ahead of the pass that replaces a constant with its
+/// literal, so a name stays a name here (hover on it shows the constant); a
+/// literal list reads as before.
+fn origins_as_written(cors: &CorsPolicy) -> String {
+    use bynk_syntax::ast::ExprKind;
+    let item = |e: &bynk_syntax::ast::Expr| match &e.kind {
+        ExprKind::StrLit(s) => format!("{s:?}"),
+        ExprKind::Ident(id) => id.name.clone(),
+        _ => "…".to_string(),
+    };
+    match cors.field("origins").map(|e| (&e.kind, e)) {
+        Some((ExprKind::ListLit(items, ..), _)) => {
+            format!(
+                "[{}]",
+                items.iter().map(item).collect::<Vec<_>>().join(", ")
+            )
+        }
+        Some((_, e)) => item(e),
+        None => "[]".to_string(),
+    }
+}
+
 /// v0.131: a one-line summary of a `cors { }` policy for hover — the origins
 /// (always present), then `credentials`/`maxAge` when set.
 fn cors_summary(cors: &CorsPolicy) -> String {
-    let mut parts = vec![format!("origins: {:?}", cors.origins())];
+    let mut parts = vec![format!("origins: {}", origins_as_written(cors))];
     if cors.credentials() {
         parts.push("credentials: true".to_string());
+    }
+    // #3925: the headers a browser script may read, beside the ones Bynk writes
+    // for a client (`WWW-Authenticate`, `Retry-After`, `Location`, `ETag`).
+    let expose = cors.expose_headers();
+    if !expose.is_empty() {
+        parts.push(format!("expose: {expose:?} + Bynk's own headers"));
     }
     if let Some(secs) = cors.max_age_secs() {
         parts.push(format!("maxAge: {secs}s"));
@@ -3668,7 +4220,18 @@ pub(crate) fn describe_service(s: &ServiceDecl) -> String {
     }
     // v0.142 (ADR 0165): the request-limits policy, if declared, renders similarly.
     if let Some(limits) = &s.limits {
-        out.push_str(&format!("\tlimits {{ {} }}\n", limits_summary(limits)));
+        // #3905: a WebSocket service's one field is `maxFrame`; the hover says its default and ceiling.
+        let summary = if matches!(s.protocol, ServiceProtocol::WebSocket { .. }) {
+            format!(
+                "maxFrame: {} bytes  // default {}, at most {}",
+                limits.max_frame(),
+                bynk_syntax::ast::DEFAULT_MAX_FRAME,
+                bynk_syntax::ast::MAX_FRAME_CEILING
+            )
+        } else {
+            limits_summary(limits)
+        };
+        out.push_str(&format!("\tlimits {{ {summary} }}\n"));
     }
     // #2858: the response-JSON policy, if declared, renders its mode.
     if let Some(json) = &s.json {
@@ -3677,6 +4240,14 @@ pub(crate) fn describe_service(s: &ServiceDecl) -> String {
             JsonOptions::Tagged => "tagged",
         };
         out.push_str(&format!("\tjson {{ options: {mode} }}\n"));
+    }
+    // #3916: the error-body policy, if declared, renders its format.
+    if let Some(errors) = &s.errors {
+        let format = match errors.format() {
+            ErrorFormat::Problem => "problem",
+            ErrorFormat::Bynk => "bynk",
+        };
+        out.push_str(&format!("\terrors {{ format: {format} }}\n"));
     }
     for h in &s.handlers {
         // #2858: a route whose response `Option`s are plain JSON says so.
@@ -3694,6 +4265,11 @@ pub(crate) fn describe_service(s: &ServiceDecl) -> String {
         out.push('\n');
     }
     out
+}
+
+/// A store kind as written, `Map[String, Order]`.
+pub fn store_kind_text(k: &StoreKind) -> String {
+    store_kind_str(k)
 }
 
 /// v0.123 (slice 2): a store field's kind — `Cell[Int]`, `Map[K, V]`, or a bare
@@ -3738,6 +4314,12 @@ pub(crate) fn describe_agent(a: &AgentDecl) -> String {
         ));
     }
     out.push_str("}\n```\n");
+    // #3819: where the agent's state is kept, when it is pinned.
+    if let Some(j) = bynk_check::agent_jurisdiction::jurisdiction_of(a) {
+        out.push_str(&format!(
+            "\nPinned to the **{j}** jurisdiction: every instance's state is kept there (`@jurisdiction(\"{j}\")`).\n"
+        ));
+    }
     if let Some(doc) = &a.documentation {
         out.push('\n');
         out.push_str(doc);
@@ -3855,7 +4437,10 @@ pub fn type_ref_str(t: &TypeRef) -> String {
         TypeRef::Result(a, b, _) => format!("Result[{}, {}]", type_ref_str(a), type_ref_str(b)),
         TypeRef::Option(t, _) => format!("Option[{}]", type_ref_str(t)),
         TypeRef::Effect(t, _) => format!("Effect[{}]", type_ref_str(t)),
-        TypeRef::HttpResult(t, _) => format!("HttpResult[{}]", type_ref_str(t)),
+        TypeRef::HttpResult(t, None, _) => format!("HttpResult[{}]", type_ref_str(t)),
+        TypeRef::HttpResult(t, Some(e), _) => {
+            format!("HttpResult[{}, {}]", type_ref_str(t), type_ref_str(e))
+        }
         TypeRef::QueueResult(_) => "QueueResult".to_string(),
         TypeRef::Asset(_) => "Asset".to_string(),
         TypeRef::RequestHeaders(_) => "RequestHeaders".to_string(),
@@ -3885,6 +4470,17 @@ pub fn type_ref_str(t: &TypeRef) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// #4363 review: a suite's helper `fn` returning `Option` narrows a `?` too.
+    #[test]
+    fn a_question_in_a_suite_helper_is_decided_by_its_return_type() {
+        let src = "suite shop.opt {\n  fn first(xs: List[Int]) -> Option[Int] {\n    let a = xs.first()?\n    Some(a)\n  }\n  case \"c\" {\n    expect first([1]) == Some(1)\n  }\n}\n";
+        let at = src.find("first()?").unwrap() + "first()".len();
+        assert_eq!(
+            super::question_propagation(src, at),
+            super::Propagation::NoneReturns
+        );
+    }
+
     /// #3458: hover on a typed read says what a reply that does not decode means,
     /// read off the operation's declared policy; any other operation says nothing.
     #[test]
@@ -4013,6 +4609,7 @@ mod tests {
     fn email_service_header_renders_its_address() {
         let p = ServiceProtocol::Email {
             address: "*@shop.example".to_string(),
+            address_const: None,
         };
         assert_eq!(
             service_protocol_suffix(&p),
@@ -4025,7 +4622,7 @@ mod tests {
     /// named `message`, and not at a lower tier.
     #[test]
     fn system_job_hover_needs_a_job_service_receiver() {
-        const CTX: &str = "context cr.jobs\n\ntype Envelope = { message: String }\n\nservice sweeper from cron {\n  on schedule(\"*/5 * * * *\") () -> Effect[Result[(), String]] {\n    Ok(())\n  }\n}\n\nservice deliveries from queue(\"d\") {\n  on message(e: Envelope) -> Effect[QueueResult] {\n    Ack\n  }\n}\n";
+        const CTX: &str = "context cr.jobs\n\ntype Envelope = { message: String }\n\nservice sweeper from cron {\n  on schedule(\"*/5 * * * *\") () -> Effect[Result[(), String]] {\n    Ok(())\n  }\n}\n\nservice deliveries from queue(\"d\") {\n  on message(e: Envelope) -> Effect[QueueResult] by Producer {\n    Ack\n  }\n}\n";
         let suite = |tier: &str| {
             format!(
                 "suite cr.jobs{tier} {{\n  case \"c\" {{\n    let e = Envelope {{ message: \"hi\" }}\n    let m = e.message\n    let r <- deliveries.message(e)\n    let s <- sweeper.schedule(\"*/5 * * * *\")\n    expect m == \"hi\"\n  }}\n}}\n"
@@ -4284,6 +4881,15 @@ mod tests {
         let current = root.join("a.bynk");
         assert!(find_declaration_cross_file(&files, &current, "DoesNotExist").is_none());
         assert!(describe_symbol_cross_file(&files, &current, "DoesNotExist").is_none());
+    }
+
+    #[test]
+    fn upstream_exchange_hover_says_suite_only() {
+        // #3752 (D20): hover shows `exchange` everywhere, and says it is suite-only.
+        let exchange = describe_firstparty_symbol("Upstream.exchange").expect("described");
+        assert!(exchange.contains("**Suite-only.**"), "{exchange}");
+        let forward = describe_firstparty_symbol("Upstream.forward").expect("described");
+        assert!(!forward.contains("Suite-only"), "{forward}");
     }
 
     #[test]
@@ -5304,6 +5910,27 @@ mod tests {
         );
     }
 
+    /// #3926: hovering `@rateLimit` says what it counts, where it runs and the limiter's limit and window.
+    #[test]
+    fn rate_limit_annotation_hovers_the_limiter_and_where_it_runs() {
+        let src = "context api\n\nconsumes bynk.cloudflare { RateLimit }\n\ncapability SignupLimit = RateLimit @limit(10) @period(60.seconds)\n\nservice api from http {\n  @rateLimit(SignupLimit, key: clientIp)\n  on POST(\"/signup\") (body: String) -> Effect[HttpResult[String]] by v: Visitor {\n    Ok(\"y\")\n  }\n}\n";
+        let at = src.find("@rateLimit").unwrap() + 3;
+        let hover = describe_handler_annotation_at(src, at).expect("the annotation hovers");
+        assert!(
+            hover.contains("@rateLimit(SignupLimit, key: clientIp)"),
+            "{hover}"
+        );
+        assert!(
+            hover.contains("`SignupLimit` allows 10 requests per 60s for each key"),
+            "{hover}"
+        );
+        assert!(
+            hover.contains("before this route's request body is read"),
+            "{hover}"
+        );
+        assert!(hover.contains("`clientIp`"), "{hover}");
+    }
+
     const CACHE_SVC: &str = "context api\nservice api from http {\n  @cache(maxAge: 5.minutes, scope: public)\n  on GET(\"/x\") () -> Effect[HttpResult[String]] by v: Visitor {\n    Ok(\"y\")\n  }\n}\n";
 
     #[test]
@@ -5460,6 +6087,25 @@ mod tests {
     }
 
     #[test]
+    fn hover_on_a_websocket_service_shows_its_frame_limit_default_and_ceiling() {
+        // #3905
+        let src = "context a\ntype F = { t: String }\nservice live from websocket(in: Bytes, out: F) {\n  limits { maxFrame: 4096 }\n  on open (r: String) -> Effect[()] by v: Visitor { () }\n}\n";
+        let hover = describe_symbol(src, "live").expect("hovers the service");
+        assert!(hover.contains("maxFrame: 4096 bytes"), "{hover}");
+        assert!(hover.contains("default 1048576"), "{hover}");
+        assert!(hover.contains("at most 33554432"), "{hover}");
+    }
+
+    #[test]
+    fn hover_on_a_bearer_actor_lists_its_issuer_and_audience() {
+        // #3821
+        let src = "context a\ntype UserId = String where NonEmpty\nactor Learner { auth = Bearer(secret = \"S\", issuer = \"web\", audience = \"api\"), identity = UserId }\n";
+        let hover = describe_symbol(src, "Learner").expect("hovers the actor");
+        assert!(hover.contains("issuer = \"web\""), "{hover}");
+        assert!(hover.contains("audience = \"api\""), "{hover}");
+    }
+
+    #[test]
     fn hover_on_form_annotation_shows_the_decoding_rule_and_effective_cap() {
         let svc = "context api\ntype Q = { q: String }\nservice api from http {\n  limits { maxBody: 4096 }\n  @form\n  on POST(\"/s\") (body: Q) -> Effect[HttpResult[String]] by v: Visitor {\n    Ok(body.q)\n  }\n}\n";
         let hover = describe_handler_annotation_at(svc, svc.find("form").unwrap() + 1)
@@ -5558,6 +6204,18 @@ mod tests {
     }
 
     #[test]
+    fn hover_on_a_rest_parameter_says_it_is_raw_and_weakest() {
+        let svc = "context api\nservice api from http {\n  on GET(\"/files/*key\") (key: String) -> Effect[HttpResult[String]] by v: Visitor {\n    Ok(key)\n  }\n}\n";
+        let h = describe_path_param_at(svc, svc.find("key: String").unwrap()).expect("hovers");
+        assert!(
+            h.contains("a rest parameter")
+                && h.contains("percent-encoded")
+                && h.contains("zero or more"),
+            "{h}"
+        );
+    }
+
+    #[test]
     fn annotation_token_spans_cover_name_and_labels() {
         let spans = handler_annotation_token_spans(CACHE_SVC);
         // `@cache` + the two argument labels `maxAge`/`scope`.
@@ -5567,6 +6225,17 @@ mod tests {
         // A service with no annotations yields nothing.
         let plain = "context api\nservice api from http {\n  on GET(\"/x\") () -> Effect[HttpResult[String]] by v: Visitor { Ok(\"y\") }\n}\n";
         assert!(handler_annotation_token_spans(plain).is_empty());
+    }
+
+    /// #4502: a record field's own annotation (`@index`) is tokenised as a decorator.
+    #[test]
+    fn annotation_token_spans_cover_an_index_field() {
+        let src = "commons shop\n\ntype Signup = { @index plan: String, seats: Int }\n";
+        let texts: Vec<&str> = handler_annotation_token_spans(src)
+            .iter()
+            .map(|s| &src[s.start..s.end])
+            .collect();
+        assert_eq!(texts, ["@index"]);
     }
 
     #[test]

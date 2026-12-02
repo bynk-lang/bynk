@@ -1,0 +1,13 @@
+---
+#4689: every codec validates a refined type through the type's own predicate, never through an
+`of` a unit declares (a non-first-party unit cannot declare one: `bynk.types.refined_own_of`).
+---
+commons demo.slug
+
+type Slug = String where MinLength(3)
+
+type Row = { slug: Slug }
+
+fn decode_row(s: String) -> Result[Row, DecodeError] { Json.decode[Row](s) }
+
+fn decode_slug(s: String) -> Result[Slug, DecodeError] { Json.decode[Slug](s) }

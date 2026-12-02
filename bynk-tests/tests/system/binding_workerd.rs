@@ -23,7 +23,7 @@
 //! smoke.
 //!
 //! The same toolchain skip and `BYNK_REQUIRE_WORKERD` gate as the events smokes;
-//! see `events_ordering_workerd.rs` for why each exists. Teardown is the shared
+//! see `wrangler/mod.rs` for why each exists. Teardown is the shared
 //! [`wrangler::Wrangler`]'s process-group stop.
 
 #[path = "../require/mod.rs"]
@@ -35,6 +35,22 @@ mod wrangler;
 
 use std::fs;
 use std::io::{Read, Write};
+
+/// #4578: a socket `read` may return `ErrorKind::Interrupted` (`EINTR`) when a signal arrives while it
+/// waits, which says nothing about the connection. `read_some` reads again, as `Read::read_to_end` and
+/// `read_exact` do, so a signal under load is not taken for the peer closing or for a failure.
+trait ReadSome: Read {
+    fn read_some(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            match self.read(buf) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                other => return other,
+            }
+        }
+    }
+}
+
+impl<R: Read + ?Sized> ReadSome for R {}
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -210,7 +226,7 @@ fn run_smoke(
 /// nowhere else), as `bynk dev` sets a Hyperdrive binding's local connection
 /// string (#3319).
 #[allow(clippy::too_many_arguments)]
-fn run_smoke_with(
+pub(super) fn run_smoke_with(
     project: &str,
     ctx: &str,
     source: &str,
@@ -220,6 +236,56 @@ fn run_smoke_with(
     env: &[(&str, &str)],
     drive: &dyn Fn(u16) -> Vec<String>,
 ) -> Option<(Vec<String>, String)> {
+    run_smoke_awaiting(project, ctx, source, files, prepare, boot, env, &[], drive)
+}
+
+/// How long the wrangler log is given to hold the lines a smoke asserts on
+/// (#4479): `wrangler dev` prints a Worker's console asynchronously, so a log
+/// read the instant the last request was answered can lack lines the Worker
+/// has already written, most of all on a loaded machine.
+const LOG_DEADLINE: Duration = Duration::from_secs(60);
+
+/// The wrangler log at `path`, once it holds every one of `lines` or after
+/// [`LOG_DEADLINE`] (the caller's own assertion then names the missing line).
+fn read_log_awaiting(path: &Path, lines: &[&str]) -> String {
+    let deadline = Instant::now() + LOG_DEADLINE;
+    loop {
+        let log = read_log(path);
+        if lines.iter().all(|line| log.contains(line)) || Instant::now() > deadline {
+            return log;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+/// #4578: the scratch directory of one smoke run. It is named by the project and the process, and
+/// by a count of the runs so far, because two tests can run the same project name (`q-smoke` is
+/// in this file and in `pass_through_workerd`) in the one test process: with a name that was not
+/// unique each one deleted the other's directory, `wrangler.log` included, when it started and
+/// when it finished, and the test that lost never saw wrangler log anything.
+fn scratch_dir(project: &str) -> std::path::PathBuf {
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    std::env::temp_dir().join(format!(
+        "bynk-binding-workerd-{project}-{}-{}",
+        std::process::id(),
+        RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ))
+}
+
+/// [`run_smoke_with`] that, after `drive`, waits for the wrangler log to hold
+/// each of `awaits` before it reads the log back.
+#[allow(clippy::too_many_arguments)]
+fn run_smoke_awaiting(
+    project: &str,
+    ctx: &str,
+    source: &str,
+    files: &[(&str, &str)],
+    prepare: &dyn Fn(&std::path::Path) -> Option<String>,
+    boot: &str,
+    env: &[(&str, &str)],
+    awaits: &[&str],
+    drive: &dyn Fn(u16) -> Vec<String>,
+) -> Option<(Vec<String>, String)> {
     if !tools::tool_exists("npx") && skip("`npx` is not on PATH") {
         return None;
     }
@@ -227,16 +293,13 @@ fn run_smoke_with(
         return None;
     }
 
-    let tmp = std::env::temp_dir().join(format!(
-        "bynk-binding-workerd-{project}-{}",
-        std::process::id()
-    ));
+    let tmp = scratch_dir(project);
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(tmp.join(format!("proj/src/{ctx}"))).unwrap();
     fs::write(
         tmp.join("proj/bynk.toml"),
         format!(
-            "[project]\nname = \"{project}\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.cloudflare.R2\", \"bynk.cloudflare.RateLimit\", \"bynk.cloudflare.Queue\", \"bynk.cloudflare.Analytics\", \"bynk.cloudflare.Version\", \"bynk.cloudflare.StoredSecret\", \"bynk.cloudflare.Email\", \"bynk.cloudflare.Ai\", \"bynk.cloudflare.Postgres\", \"bynk.cloudflare.MySql\", \"bynk.Fetch.sendWith\", \"bynk.Fetch.receiveBytes\", \"bynk.Fetch.sendBytes\", \"bynk.Fetch.receiveStream\", \"bynk.Fetch.sendStream\", \"bynk.cloudflare.Kv.getWith\", \"bynk.cloudflare.Kv.putWith\", \"bynk.cloudflare.Kv.getBytes\", \"bynk.cloudflare.Kv.putBytes\", \"bynk.cloudflare.Kv.listPage\"]\n"
+            "[project]\nname = \"{project}\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.given.parameters\", \"bynk.crypto\", \"bynk.cloudflare.R2\", \"bynk.cloudflare.RateLimit\", \"bynk.cloudflare.Queue\", \"bynk.cloudflare.Analytics\", \"bynk.cloudflare.Version\", \"bynk.cloudflare.StoredSecret\", \"bynk.cloudflare.Email\", \"bynk.cloudflare.Ai\", \"bynk.cloudflare.Postgres\", \"bynk.cloudflare.MySql\", \"bynk.Fetch.sendWith\", \"bynk.Fetch.receiveBytes\", \"bynk.Fetch.sendBytes\", \"bynk.Fetch.receiveStream\", \"bynk.Fetch.sendStream\", \"bynk.cloudflare.Kv.getWith\", \"bynk.cloudflare.Kv.putWith\", \"bynk.cloudflare.Kv.getBytes\", \"bynk.cloudflare.Kv.putBytes\", \"bynk.cloudflare.Kv.listPage\", \"bynk.http.rest\"]\n"
         ),
     )
     .unwrap();
@@ -292,23 +355,18 @@ fn run_smoke_with(
         return None;
     };
 
-    let deadline = Instant::now() + Duration::from_secs(180);
-    while get(port, boot).is_err() {
-        if Instant::now() > deadline {
-            let log = read_log(&log_path);
-            drop(server);
-            skip(&format!(
-                "wrangler dev did not serve within the boot window (likely no network \
-                 to provision {})\n--- wrangler log ---\n{log}",
-                wrangler::SPEC
-            ));
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(500));
+    if let Err(why) = wrangler::wait_until_ready(&log_path, port, &|| get(port, boot).is_ok()) {
+        let log = read_log(&log_path);
+        drop(server);
+        skip(&format!(
+            "{why} (likely no network to provision {})\n--- wrangler log ---\n{log}",
+            wrangler::SPEC
+        ));
+        return None;
     }
 
     let failures = drive(port);
-    let log = read_log(&log_path);
+    let log = read_log_awaiting(&log_path, awaits);
     drop(server);
     let _ = fs::remove_dir_all(&tmp);
     Some((failures, log))
@@ -353,6 +411,100 @@ fn workers_kv_round_trips_on_workerd() {
     assert!(
         failures.is_empty(),
         "WorkersKv on workerd disagrees with the contract its fake models:\n{}\n--- wrangler log ---\n{log}",
+        failures.join("\n")
+    );
+}
+
+/// #3959 (capability parameters, slice 1): a commons function that takes its
+/// `Kv` as a capability parameter, bound at each call. Track §11: the
+/// instance is written at every call and never inferred, so the namespace a
+/// call reads and writes is the one its binding names.
+const CAP_PARAMS_COMMONS: &str = "commons lib.cache
+
+consumes bynk { Logger }
+consumes bynk.cloudflare { Kv }
+
+fn remember(key: String, value: String) -> Effect[String] given Store: Kv, Logger {
+\tlet hit <- Store.get(key)
+\tmatch hit {
+\t\tSome(text) => Effect.pure(text),
+\t\tNone => {
+\t\t\tlet _ <- Store.put(key, value)
+\t\t\tlet _ <- Logger.info(\"stored \\(key)\")
+\t\t\tEffect.pure(value)
+\t\t},
+\t}
+}
+";
+
+const CAP_PARAMS_SOURCE: &str = "context params.smoke
+
+consumes bynk { Logger }
+consumes bynk.cloudflare { Kv }
+uses lib.cache
+
+capability Sessions = Kv
+
+capability Notes {
+\tfn note(key: String, value: String) -> Effect[String]
+}
+
+provides Notes = KvNotes given Sessions, Logger {
+\tfn note(key: String, value: String) -> Effect[String] {
+\t\tremember(key, value, given Store = Sessions)
+\t}
+}
+
+service api from http {
+\ton GET(\"/sessions/:key/:value\") (key: String, value: String) -> Effect[HttpResult[String]] by Visitor given Sessions, Logger {
+\t\tlet v <- remember(key, value, given Store = Sessions)
+\t\tOk(v)
+\t}
+
+\ton GET(\"/bare/:key/:value\") (key: String, value: String) -> Effect[HttpResult[String]] by Visitor given Kv, Logger {
+\t\tlet v <- remember(key, value, given Store = Kv)
+\t\tOk(v)
+\t}
+
+\ton GET(\"/notes/:key/:value\") (key: String, value: String) -> Effect[HttpResult[String]] by Visitor given Notes {
+\t\tlet v <- Notes.note(key, value)
+\t\tOk(v)
+\t}
+}
+";
+
+/// #3959, slice 1: the commons function runs on workerd through a derived
+/// instance, through the bare `Kv`, and from a Bynk-bodied provider, and each
+/// call reaches exactly the namespace its binding names (track §11).
+#[test]
+fn capability_parameter_binds_the_named_instance_on_workerd() {
+    let steps: &[(&str, u16, &str)] = &[
+        // A derived instance: the first value is stored, the second read back.
+        ("/sessions/k/first", 200, r#""first""#),
+        ("/sessions/k/second", 200, r#""first""#),
+        // The bare `Kv`, bound explicitly, is its own namespace.
+        ("/bare/k/plain", 200, r#""plain""#),
+        ("/bare/k/again", 200, r#""plain""#),
+        // A provider binds its own `given Sessions`: it sees the session value.
+        ("/notes/k/note", 200, r#""first""#),
+        ("/notes/n/note", 200, r#""note""#),
+        ("/sessions/n/other", 200, r#""note""#),
+    ];
+    let Some((failures, log)) = run_smoke_with(
+        "params-smoke",
+        "params",
+        CAP_PARAMS_SOURCE,
+        &[("src/lib/cache.bynk", CAP_PARAMS_COMMONS)],
+        &|_| None,
+        "/sessions/boot/boot",
+        &[],
+        &|port| check_steps(port, steps),
+    ) else {
+        return;
+    };
+    assert!(
+        failures.is_empty(),
+        "a capability parameter on workerd reached a namespace other than its binding names:\n{}\n--- wrangler log ---\n{log}",
         failures.join("\n")
     );
 }
@@ -446,6 +598,45 @@ service api from http {
 \t\tOk(page.keys.map((o) => o.key))
 \t}
 
+\ton GET(\"/range/:key/:offset/:length\") (key: String, offset: Int, length: Int) -> Effect[HttpResult[String]] by Visitor given Archives {
+\t\tlet found <- Archives.getRange(key, Span(offset, Some(length)))
+\t\tmatch found {
+\t\t\tSome(p) => Ok(partial(p))
+\t\t\tNone => NotFound
+\t\t}
+\t}
+
+\ton GET(\"/rangeto/:key/:offset\") (key: String, offset: Int) -> Effect[HttpResult[String]] by Visitor given Archives {
+\t\tlet found <- Archives.getRange(key, Span(offset, None))
+\t\tmatch found {
+\t\t\tSome(p) => Ok(partial(p))
+\t\t\tNone => NotFound
+\t\t}
+\t}
+
+\ton GET(\"/suffix/:key/:length\") (key: String, length: Int) -> Effect[HttpResult[String]] by Visitor given Archives {
+\t\tlet found <- Archives.getRange(key, Suffix(length))
+\t\tmatch found {
+\t\t\tSome(p) => Ok(partial(p))
+\t\t\tNone => NotFound
+\t\t}
+\t}
+
+\ton GET(\"/ifmatch/:key/:etag\") (key: String, etag: String) -> Effect[HttpResult[String]] by Visitor given Archives {
+\t\tlet r <- Archives.getStreamIf(key, IfEtagMatches(etag))
+\t\tOk(describe(r))
+\t}
+
+\ton GET(\"/ifdiffer/:key/:etag\") (key: String, etag: String) -> Effect[HttpResult[String]] by Visitor given Archives {
+\t\tlet r <- Archives.getStreamIf(key, IfEtagDiffers(etag))
+\t\tOk(describe(r))
+\t}
+
+\ton GET(\"/children/:prefix/:delim\") (prefix: String, delim: String) -> Effect[HttpResult[String]] by Visitor given Archives {
+\t\tlet page <- Archives.listWith(R2List { prefix: Some(prefix), cursor: None, delimiter: Some(delim) })
+\t\tOk(\"\\(page.keys.map((o) => o.key).join(\",\")) | \\(page.prefixes.join(\",\"))\")
+\t}
+
 \ton GET(\"/page1/:prefix\") (prefix: String) -> Effect[HttpResult[List[String]]] by Visitor given Archives {
 \t\tlet first <- Archives.list(Some(prefix), None)
 \t\tOk(first.keys.map((o) => o.key))
@@ -537,6 +728,19 @@ service api from http {
 \t}
 }
 
+// The text of a range, with what R2 served and the object's whole size.
+fn partial(p: R2Partial) -> String {
+\t\"range \\(p.offset)+\\(p.length) of \\(p.object.size)\"
+}
+
+fn describe(r: R2Read) -> String {
+\tmatch r {
+\t\tPresent(b) => \"found \\(b.object.size)\"
+\t\tMissing => \"missing\"
+\t\tNotModified(o) => \"not modified \\(o.size)\"
+\t}
+}
+
 // 2^n copies of `b`: 8 MiB from one byte at n = 23, over R2's 5 MiB minimum part.
 fn grow(b: Bytes, n: Int) -> Bytes {
 \tif n == 0 {
@@ -573,6 +777,26 @@ fn workers_r2_round_trips_on_workerd() {
         ("/delete/a", 200, r#""deleted""#),
         ("/delete/a", 200, r#""deleted""#),
         ("/get/a", 404, ""),
+        // #4049: a byte range is the bytes R2 serves, with the offset and length of the body
+        // (a length past the end is clamped), a suffix is the last bytes, and a missing key is None
+        ("/put/rg/0123456789", 200, ""),
+        ("/range/rg/2/4", 200, r#""range 2+4 of 10""#),
+        ("/range/rg/8/50", 200, r#""range 8+2 of 10""#),
+        ("/rangeto/rg/7", 200, r#""range 7+3 of 10""#),
+        ("/suffix/rg/3", 200, r#""range 7+3 of 10""#),
+        ("/suffix/rg/50", 200, r#""range 0+10 of 10""#),
+        ("/range/absent/0/1", 404, ""),
+        // a range that starts at the end of the object is R2's own refusal, not clamped
+        ("/rangeto/rg/10", 500, ""),
+        ("/range/rg/99/1", 500, ""),
+        // #4049: a delimiter folds keys into prefixes
+        ("/put/d~a~1/x", 200, ""),
+        ("/put/d~a~2/x", 200, ""),
+        ("/put/d~b~1/x", 200, ""),
+        ("/put/d~c/x", 200, ""),
+        ("/children/d~/~", 200, r#""d~c | d~a~,d~b~""#),
+        ("/children/d~a~/~", 200, r#""d~a~1,d~a~2 | ""#),
+        ("/children/d~/-", 200, r#""d~a~1,d~a~2,d~b~1,d~c | ""#),
         // list by prefix, in key order
         ("/put/p~2/x", 200, ""),
         ("/put/p~1/x", 200, ""),
@@ -623,6 +847,25 @@ fn workers_r2_round_trips_on_workerd() {
                 ));
             }
             other => failures.push(format!("/etag/c: {other:?}")),
+        }
+        // #4049: a read gated on the etag R2 minted reads when it holds, and answers
+        // not modified (the object's metadata, no body) when it does not
+        match get(port, "/etag/rg") {
+            Ok((200, body)) => {
+                let etag = body.trim().trim_matches('"').to_string();
+                failures.extend(check_steps(
+                    port,
+                    &[
+                        (&format!("/ifmatch/rg/{etag}"), 200, r#""found 10""#),
+                        ("/ifmatch/rg/not-the-etag", 200, r#""not modified 10""#),
+                        (&format!("/ifdiffer/rg/{etag}"), 200, r#""not modified 10""#),
+                        ("/ifdiffer/rg/not-the-etag", 200, r#""found 10""#),
+                        ("/ifmatch/absent/x", 200, r#""missing""#),
+                        ("/ifdiffer/absent/x", 200, r#""missing""#),
+                    ],
+                ));
+            }
+            other => failures.push(format!("/etag/rg: {other:?}")),
         }
         // P5b (#2626): a streamed body is served as the object's bytes.
         match get(port, "/stream/sc") {
@@ -701,6 +944,110 @@ fn workers_r2_round_trips_on_workerd() {
     );
 }
 
+// #3752 (slice 1): R2 keys that hold `/`, served through a `*key` rest segment.
+// The key is the rest, decoded by the handler; a literal beside it still wins.
+const R2_REST_SOURCE: &str = "context files.smoke
+
+consumes bynk.cloudflare { R2 }
+
+capability Files = R2
+
+service files from http {
+\ton GET(\"/files/index.json\") () -> Effect[HttpResult[String]] by Visitor {
+\t\tOk(\"index\")
+\t}
+
+\ton GET(\"/seed/:value/*key\") (value: String, key: String) -> Effect[HttpResult[String]] by Visitor given Files {
+\t\tlet k = keyOf(key)
+\t\tlet _ <- Files.put(k, Bytes.fromUtf8(value))
+\t\tOk(k)
+\t}
+
+\ton GET(\"/files/*key\") (key: String) -> Effect[HttpResult[String]] by Visitor given Files {
+\t\tlet k = keyOf(key)
+\t\tlet got <- Files.get(k)
+\t\tmatch got {
+\t\t\tSome(b) => Ok(\"\\(k)=\\(b.decodeUtf8().getOrElse(\"?\"))\")
+\t\t\tNone => NotFound
+\t\t}
+\t}
+}
+
+// The R2 key a rest names: decoded, without its leading `/`.
+fn keyOf(rest: String) -> String {
+\tlet d = rest.percentDecode().getOrElse(rest)
+\td.slice(1, d.length())
+}
+";
+
+#[test]
+fn rest_segment_serves_r2_keys_with_slashes_on_workerd() {
+    let steps: &[(&str, u16, &str)] = &[
+        ("/seed/hello/docs/a/b.txt", 200, r#""docs/a/b.txt""#),
+        (
+            "/seed/bonjour/caf%C3%A9/menu%20du%20jour.txt",
+            200,
+            r#""café/menu du jour.txt""#,
+        ),
+        ("/files/docs/a/b.txt", 200, r#""docs/a/b.txt=hello""#),
+        (
+            "/files/caf%C3%A9/menu%20du%20jour.txt",
+            200,
+            r#""café/menu du jour.txt=bonjour""#,
+        ),
+        ("/files/docs/a", 404, ""),
+        ("/files/index.json", 200, r#""index""#),
+    ];
+    let Some((failures, log)) = run_smoke(
+        "files-smoke",
+        "files",
+        R2_REST_SOURCE,
+        "/files/index.json",
+        &|port| check_steps(port, steps),
+    ) else {
+        return;
+    };
+    assert!(
+        failures.is_empty(),
+        "a rest route over R2 on workerd answered otherwise:\n{}\n--- wrangler log ---\n{log}",
+        failures.join("\n")
+    );
+}
+
+/// The two limiters' windows (`@period` in [`RATELIMIT_SOURCE`]), each with the
+/// room the steps need before the window ends: far more than they take, on a
+/// loaded machine too.
+const RATELIMIT_LOGIN_WINDOW: (Duration, Duration) =
+    (Duration::from_secs(60), Duration::from_secs(15));
+const RATELIMIT_READS_WINDOW: (Duration, Duration) =
+    (Duration::from_secs(10), Duration::from_secs(5));
+
+/// Wait until the wall clock is at least `room` away from the end of the
+/// current window of each `(period, room)`. Miniflare's limiter keeps one count
+/// per key per window of `period` aligned to the clock (`floor(now / period)`),
+/// so the steps of a smoke that counts requests must all fall in one window.
+/// This sleeps only for the part of a window that is too short, never past the
+/// window's own end, and then asks again.
+fn wait_for_window_room(windows: &[(Duration, Duration)]) {
+    loop {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("the clock is after 1970");
+        let short = windows
+            .iter()
+            .filter_map(|(period, room)| {
+                let left =
+                    *period - Duration::from_nanos((now.as_nanos() % period.as_nanos()) as u64);
+                (left < *room).then_some(left)
+            })
+            .max();
+        match short {
+            Some(left) => std::thread::sleep(left + Duration::from_millis(50)),
+            None => return,
+        }
+    }
+}
+
 const RATELIMIT_SOURCE: &str = "context rl.smoke
 
 consumes bynk.cloudflare
@@ -738,6 +1085,9 @@ fn workers_ratelimit_counts_on_workerd() {
     ];
     let Some((failures, log)) =
         run_smoke("rl-smoke", "rl", RATELIMIT_SOURCE, "/reads/boot", &|port| {
+            // Miniflare counts in fixed windows aligned to the wall clock, so a pair of
+            // requests that straddles a window's end is counted in two windows (#4479).
+            wait_for_window_room(&[RATELIMIT_LOGIN_WINDOW, RATELIMIT_READS_WINDOW]);
             check_steps(port, steps)
         })
     else {
@@ -746,6 +1096,86 @@ fn workers_ratelimit_counts_on_workerd() {
     assert!(
         failures.is_empty(),
         "WorkersRateLimit on workerd disagrees with the contract its fake models:\n{}\n--- wrangler log ---\n{log}",
+        failures.join("\n")
+    );
+}
+
+const CRYPTO_SOURCE: &str = "context cr.smoke
+
+consumes bynk.crypto { Crypto, CryptoError }
+
+fn show(r: Result[Bytes, CryptoError]) -> String {
+\tmatch r {
+\t\tOk(b) => b.decodeUtf8().getOrElse(\"not text\")
+\t\tErr(_) => \"open failed\"
+\t}
+}
+
+service api from http {
+\ton GET(\"/seal/:text\") (text: String) -> Effect[HttpResult[String]] by Visitor given Crypto {
+\t\tlet imported <- Crypto.importCipherKey(Bytes.fromHex(\"0000000000000000000000000000000000000000000000000000000000000001\").getOrElse(Bytes.empty()))
+\t\tmatch imported {
+\t\t\tOk(key) => {
+\t\t\t\tlet sealed <- Crypto.seal(key, Bytes.fromUtf8(text), Bytes.fromUtf8(\"ctx\"))
+\t\t\t\tlet back <- Crypto.open(key, sealed, Bytes.fromUtf8(\"ctx\"))
+\t\t\t\tlet wrong <- Crypto.open(key, sealed, Bytes.fromUtf8(\"other\"))
+\t\t\t\tOk(\"\\(show(back)) | \\(show(wrong)) | \\(sealed.length())\")
+\t\t\t}
+\t\t\tErr(_) => Ok(\"bad key\")
+\t\t}
+\t}
+
+\ton GET(\"/roundtrip/:pw\") (pw: String) -> Effect[HttpResult[String]] by Visitor given Crypto {
+\t\tlet stored <- Crypto.hashPassword(pw)
+\t\tlet ok <- Crypto.verifyPassword(pw, stored)
+\t\tlet wrong <- Crypto.verifyPassword(pw.concat(\"x\"), stored)
+\t\tlet stale <- Crypto.needsRehash(stored)
+\t\tOk(\"\\(ok) \\(wrong) \\(stale)\")
+\t}
+
+\ton GET(\"/derive\") () -> Effect[HttpResult[String]] by Visitor given Crypto {
+\t\tlet okm <- Crypto.deriveKey(Bytes.fromUtf8(\"master\"), Bytes.fromUtf8(\"salt\"), Bytes.fromUtf8(\"webhook-mac/v1\"), 32)
+\t\tOk(okm.toHex())
+\t}
+
+\ton GET(\"/high/:pw\") (pw: String) -> Effect[HttpResult[String]] by Visitor given Crypto {
+\t\tlet stored = \"pbkdf2-sha256$150000$c2FsdFNBTFRzYWx0U0FMVHNhbHRTQUxUc2FsdFNBTFRzYWx0$fFHzxfX1vycWjsrju6y+e7OVY5XXMfCEDWrzb9AnxCZlmKkH6ZlWgA\"
+\t\tlet ok <- Crypto.verifyPassword(pw, stored)
+\t\tlet wrong <- Crypto.verifyPassword(pw.concat(\"x\"), stored)
+\t\tOk(\"\\(ok) \\(wrong)\")
+\t}
+}
+";
+
+#[test]
+fn crypto_password_hashing_hkdf_and_seal_run_on_workerd() {
+    // #4118, #4117: `crypto.subtle` on a real `workerd`, not Node: `hashPassword` and `verifyPassword` at the
+    // Workers count (100,000), a stored hash above it (refused by the binding's own cap, `false`), and the
+    // HKDF answer `node:crypto` gives for the same input. What this cannot see is the limit itself:
+    // `wrangler dev` runs the open-source workerd, which accepts 600,000, while deployed Workers refuse
+    // more than 100,000 (`NotSupportedError: Pbkdf2 failed: iteration counts above 100000 are not
+    // supported`), so a local run would pass at either count. The cap is pinned by the binding's own tests
+    // (`bynk-std/test/crypto.mjs`), which simulate the platform's refusal, and by the count the binding
+    // chooses for the cloudflare platform.
+    let steps: &[(&str, u16, &str)] = &[
+        ("/roundtrip/horse", 200, "\"true false false\""),
+        (
+            "/derive",
+            200,
+            "\"c1a70c6be6f6e6bf655da130593cef039aa373a2c7b62622c0bbc3c62fe6f146\"",
+        ),
+        ("/high/passwordPASSWORDpassword", 200, "\"false false\""),
+        // seal then open with the same scope, then with another; 1 + 12 + len + 16 bytes sealed.
+        ("/seal/hello", 200, "\"hello | open failed | 34\""),
+    ];
+    let Some((failures, log)) = run_smoke("cr-smoke", "cr", CRYPTO_SOURCE, "/derive", &|port| {
+        check_steps(port, steps)
+    }) else {
+        return;
+    };
+    assert!(
+        failures.is_empty(),
+        "bynk.crypto on workerd disagrees with the contract the Node suite checks:\n{}\n--- wrangler log ---\n{log}",
         failures.join("\n")
     );
 }
@@ -808,7 +1238,7 @@ service api from http {
 }
 
 service fulfilment from queue(\"q-smoke-orders\") {
-\ton message(m: Placed) -> Effect[QueueResult] given Kv {
+\ton message(m: Placed) -> Effect[QueueResult] by Producer given Kv {
 \t\tlet _ <- Kv.put(m.id, m.total.toString())
 \t\tAck
 \t}
@@ -834,11 +1264,25 @@ service intake from email(\"Support@Q.Example\") {
 }
 
 service catchall from email(\"*@q.example\") {
-\ton message(mail: InboundEmail) -> Effect[EmailVerdict] {
+\ton message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {
 \t\tReject(\"no such mailbox\")
 \t}
 }
 ";
+
+/// How long the queue smoke waits for its consumer to have seen every message: a local queue
+/// delivers in batches after a timeout, so this is the one wait there that is the platform's.
+const QUEUE_DELIVERY_DEADLINE: Duration = Duration::from_secs(120);
+
+/// What the platform's own email handler logged for each outcome the runtime applied (#3328).
+const QUEUE_EMAIL_LOG_LINES: [(&str, &str); 3] = [
+    ("a forward", "Email handler forwarded message"),
+    ("a reply", "Email handler replied to sender"),
+    (
+        "a reject",
+        "Email handler rejected message with the following reason: \"not wanted\"",
+    ),
+];
 
 #[test]
 fn workers_queue_delivers_to_a_bynk_consumer_on_workerd() {
@@ -847,7 +1291,7 @@ fn workers_queue_delivers_to_a_bynk_consumer_on_workerd() {
     // the generated consumer as the value its decoder expects, which is the
     // contract `WorkersQueue` exists to keep; text that is not JSON is refused
     // before anything is sent.
-    let Some((failures, log)) = run_smoke_with(
+    let Some((failures, log)) = run_smoke_awaiting(
         "q-smoke",
         "q",
         QUEUE_SOURCE,
@@ -855,6 +1299,7 @@ fn workers_queue_delivers_to_a_bynk_consumer_on_workerd() {
         &install_npm_dependencies,
         "/seen/boot",
         &[],
+        &QUEUE_EMAIL_LOG_LINES.map(|(_, line)| line),
         &|port| {
             let mut failures = check_steps(
                 port,
@@ -881,7 +1326,7 @@ fn workers_queue_delivers_to_a_bynk_consumer_on_workerd() {
                 ("o-7", "11"),
                 ("o-8", "12"),
             ];
-            let deadline = Instant::now() + Duration::from_secs(60);
+            let deadline = Instant::now() + QUEUE_DELIVERY_DEADLINE;
             loop {
                 let seen = expected
                     .iter()
@@ -892,7 +1337,9 @@ fn workers_queue_delivers_to_a_bynk_consumer_on_workerd() {
             );
                 if all || Instant::now() > deadline {
                     if !all {
-                        failures.push(format!("not every message was consumed: {seen:?}"));
+                        failures.push(format!(
+                            "not every message was consumed within the {QUEUE_DELIVERY_DEADLINE:?} delivery deadline: {seen:?}"
+                        ));
                     }
                     break;
                 }
@@ -911,17 +1358,10 @@ fn workers_queue_delivers_to_a_bynk_consumer_on_workerd() {
     );
     // #3328: what the platform's own handler did with each message, beside the
     // outcomes the runtime applied.
-    for (what, line) in [
-        ("a forward", "Email handler forwarded message"),
-        ("a reply", "Email handler replied to sender"),
-        (
-            "a reject",
-            "Email handler rejected message with the following reason: \"not wanted\"",
-        ),
-    ] {
+    for (what, line) in QUEUE_EMAIL_LOG_LINES {
         assert!(
             log.contains(line),
-            "{what} is not in the wrangler log ({line:?}):\n{log}"
+            "{what} is not in the wrangler log ({line:?}) within {LOG_DEADLINE:?}:\n{log}"
         );
     }
     assert!(
@@ -1132,7 +1572,7 @@ service api from http {
 
 \ton GET(\"/secret\") () -> Effect[HttpResult[String]] by Visitor given StripeKey {
 \t\tlet key <- StripeKey.get()
-\t\tif key == \"workerd-smoke-secret\" { Ok(\"matched\") } else { Ok(\"different\") }
+\t\tif key.matches(\"workerd-smoke-secret\") { Ok(\"matched\") } else { Ok(\"different\") }
 \t}
 
 \ton GET(\"/missing\") () -> Effect[HttpResult[String]] by Visitor given MissingKey {
@@ -1453,12 +1893,14 @@ fn upstream() -> u16 {
             std::thread::spawn(move || {
                 let mut stream = stream;
                 let mut buf = [0u8; 4096];
-                let n = stream.read(&mut buf).unwrap_or(0);
+                let n = stream.read_some(&mut buf).unwrap_or(0);
                 let head = String::from_utf8_lossy(&buf[..n]);
                 let path = head.split_whitespace().nth(1).unwrap_or("/");
                 let reply = match path {
                     "/redirect" => "HTTP/1.1 302 Found\r\nlocation: /landed\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_string(),
                     "/landed" => "HTTP/1.1 200 OK\r\ncontent-length: 6\r\nconnection: close\r\n\r\nlanded".to_string(),
+                    // #4115: two `Set-Cookie` headers, the first with an `Expires` comma.
+                    "/cookies" => "HTTP/1.1 200 OK\r\nset-cookie: a=1; Expires=Wed, 09 Jun 2027 10:18:14 GMT\r\nset-cookie: b=2\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_string(),
                     _ => {
                         std::thread::sleep(Duration::from_secs(30));
                         return;
@@ -1490,6 +1932,14 @@ service api from http {{
 \t\t}}
 \t}}
 
+\ton GET(\"/cookies\") () -> Effect[HttpResult[String]] by Visitor given Fetch {{
+\t\tlet res <- Fetch.send(Request {{ method: Get, url: \"http://127.0.0.1:{upstream}/cookies\" }})
+\t\tmatch res {{
+\t\t\tOk(r) => Ok(r.setCookies.fold(\"\", (acc, c) => acc.concat(\"[\").concat(c).concat(\"]\")))
+\t\t\tErr(_) => Ok(\"other\")
+\t\t}}
+\t}}
+
 \ton GET(\"/ready\") () -> Effect[HttpResult[String]] by Visitor {{
 \t\tOk(\"ready\")
 \t}}
@@ -1513,6 +1963,12 @@ fn fetch_send_with_times_out_and_returns_a_manual_redirect_on_workerd() {
                 ("/go/redirect/follow/long", 200, r#""200 landed""#),
                 ("/go/redirect/manual/long", 200, r#""302 ""#),
                 ("/go/hang/follow/short", 200, r#""timeout""#),
+                // #4115: both cookies reach `setCookies` intact on workerd, the `Expires` comma included.
+                (
+                    "/cookies",
+                    200,
+                    r#""[a=1; Expires=Wed, 09 Jun 2027 10:18:14 GMT][b=2]""#,
+                ),
             ],
         )
     }) else {
@@ -1547,7 +2003,7 @@ fn bytes_upstream() -> u16 {
                     if let Some(i) = got.windows(4).position(|w| w == b"\r\n\r\n") {
                         break i + 4;
                     }
-                    match stream.read(&mut buf) {
+                    match stream.read_some(&mut buf) {
                         Ok(0) | Err(_) => return,
                         Ok(n) => got.extend_from_slice(&buf[..n]),
                     }
@@ -1563,7 +2019,7 @@ fn bytes_upstream() -> u16 {
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(0);
                 while got.len() < split + length {
-                    match stream.read(&mut buf) {
+                    match stream.read_some(&mut buf) {
                         Ok(0) | Err(_) => break,
                         Ok(n) => got.extend_from_slice(&buf[..n]),
                     }
@@ -1592,9 +2048,22 @@ fn bytes_upstream() -> u16 {
     port
 }
 
+/// K5c: the head timeout the streamed download is given. It is generous because
+/// it bounds a request's head, which a machine loaded past its core count can
+/// take well over the 300 ms it once was to answer (#4479).
+const STREAM_HEAD_TIMEOUT_MS: u64 = 3_000;
+/// K5c: the gap between the parts of `/chunks`. Four of them make a body of
+/// twice [`STREAM_HEAD_TIMEOUT_MS`], which is what the smoke needs: a body that
+/// outlasts the head timeout and is not cut by it.
+const STREAM_PART_GAP_MS: u64 = 1_500;
+/// K5c: the timeout of the upload the downloaded stream is piped into. Its
+/// response head only arrives once the whole body has been sent, so it is
+/// several times the body's own length.
+const STREAM_UPLOAD_TIMEOUT_MS: u64 = 30_000;
+
 /// K5c (#2627): an upstream on `127.0.0.1` for the streamed-body smoke.
-/// `/chunks` answers the bytes 0–255 chunked, in four parts 150 ms apart, so
-/// the body outlasts a 300 ms head timeout; `/text` answers `alpha beta
+/// `/chunks` answers the bytes 0–255 chunked, in four parts `STREAM_PART_GAP_MS`
+/// apart, so the body outlasts the `STREAM_HEAD_TIMEOUT_MS` head timeout; `/text` answers `alpha beta
 /// gamma` chunked; `/echo` answers the request body it was sent — read chunked
 /// or by content-length — with how it was framed as `x-seen-te` and
 /// `x-seen-length`.
@@ -1609,7 +2078,7 @@ fn streams_upstream() -> u16 {
                 let mut got = Vec::new();
                 let fill = |got: &mut Vec<u8>, stream: &mut std::net::TcpStream| -> bool {
                     let mut buf = [0u8; 4096];
-                    match stream.read(&mut buf) {
+                    match stream.read_some(&mut buf) {
                         Ok(0) | Err(_) => false,
                         Ok(n) => {
                             got.extend_from_slice(&buf[..n]);
@@ -1695,7 +2164,7 @@ fn streams_upstream() -> u16 {
                         chunked(
                             &mut stream,
                             all.chunks(64).map(<[u8]>::to_vec).collect(),
-                            150,
+                            STREAM_PART_GAP_MS,
                         );
                     }
                     "/text" => chunked(
@@ -1764,15 +2233,15 @@ service api from http {{
 \t}}
 
 \t// K5c (#2627): a platform stream, piped from one fetch into the next. The
-\t// 300 ms timeout bounds the head alone; the body takes about 600 ms.
+\t// head timeout bounds the head alone; the body takes twice as long.
 \ton GET(\"/stream-round\") () -> Effect[HttpResult[String]] by Visitor given Fetch {{
-\t\tlet options = FetchOptions {{ timeout: Some(Duration.millis(300)), redirect: Follow }}
+\t\tlet options = FetchOptions {{ timeout: Some(Duration.millis({STREAM_HEAD_TIMEOUT_MS})), redirect: Follow }}
 \t\tlet down = Request {{ method: Get, url: \"http://127.0.0.1:{streams}/chunks\", contentType: None, authorization: None, headers: Map.empty(), body: None }}
 \t\tlet got <- Fetch.receiveStream(down, options)
 \t\tmatch got {{
 \t\t\tOk(d) => {{
 \t\t\t\tlet up = Request {{ method: Post, url: \"http://127.0.0.1:{streams}/echo\", contentType: None, authorization: None, headers: Map.empty(), body: None }}
-\t\t\t\tlet echoed <- Fetch.sendStream(up, d.body, FetchOptions {{ timeout: Some(5.seconds), redirect: Follow }})
+\t\t\t\tlet echoed <- Fetch.sendStream(up, d.body, FetchOptions {{ timeout: Some(Duration.millis({STREAM_UPLOAD_TIMEOUT_MS})), redirect: Follow }})
 \t\t\t\tmatch echoed {{
 \t\t\t\t\tOk(e) => {{
 \t\t\t\t\t\tlet parts <- e.body.collect()
@@ -2051,7 +2520,7 @@ service api from http {
 	}
 
 	on GET("/insert/:name") (name: String) -> Effect[HttpResult[String]] by Visitor given Main {
-		let ran <- Main.run("insert into items (name, qty, meta, stamp, raw) values ($1, $2::bigint, $3::jsonb, $4, $5)", [PgText(name), PgNumeric("1152921504606846976"), PgJson("{\"k\":[1,2]}"), PgTimestamp(Instant.fromIso("2026-01-02T03:04:05Z").getOrElse(Instant.fromEpochMillis(0))), PgBytea(Bytes.fromHex("00ff07").getOrElse(Bytes.empty()))])
+		let ran <- Main.run("insert into items (name, qty, meta, stamp, raw) values ($1, $2::bigint, $3::jsonb, $4, $5)", [PgText(name), PgNumeric(1152921504606846976d), PgJson("{\"k\":[1,2]}"), PgTimestamp(Instant.fromIso("2026-01-02T03:04:05Z").getOrElse(Instant.fromEpochMillis(0))), PgBytea(Bytes.fromHex("00ff07").getOrElse(Bytes.empty()))])
 		match ran {
 			Ok(r) => Ok("inserted \(r.rowCount)")
 			Err(e) => Ok(why(e))
@@ -2737,7 +3206,7 @@ fn get_then_hang_up(port: u16, path: &str, needle: &str) -> Result<(), String> {
     let mut seen = Vec::new();
     let mut buf = [0u8; 512];
     while !String::from_utf8_lossy(&seen).contains(needle) {
-        let n = stream.read(&mut buf).map_err(|e| e.to_string())?;
+        let n = stream.read_some(&mut buf).map_err(|e| e.to_string())?;
         if n == 0 {
             return Err(format!(
                 "closed before {needle:?}: {:?}",
@@ -2823,4 +3292,14 @@ fn workers_ai_stream_decodes_and_cancels_on_workerd() {
         "Ai.runStream on workerd disagrees with the contract its fake models:\n{}\n--- wrangler log ---\n{log}",
         failures.join("\n")
     );
+}
+
+/// #4578: two smokes that name the same project (`q-smoke`) must not share a scratch directory,
+/// or each deletes the other's `wrangler.log` while it runs.
+#[test]
+fn two_smokes_of_one_project_name_do_not_share_a_scratch_directory() {
+    let first = scratch_dir("q-smoke");
+    let second = scratch_dir("q-smoke");
+    assert_ne!(first, second);
+    assert_ne!(scratch_dir("q-smoke"), scratch_dir("p-smoke"));
 }

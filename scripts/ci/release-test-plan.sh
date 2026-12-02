@@ -40,11 +40,36 @@
 # with every leg (the full `ci` profile), and the queue run alone never has
 # the ready set. Older commits keep their push runs. The first run that has the job decides: a leg that ran and did
 # not succeed on the push run is never overridden by the queue's earlier pass.
-# A `chore(stamp):` commit by the stamp bot changes no code and its run
-# deliberately skips legs its parent passed (see ci.yml's `test-os` step), so
-# for that commit the parent's runs are consulted for any job its own runs
-# lack. Kept out of the workflow YAML so xtask/tests/release_test_plan.rs can
-# run it against a stub `gh`.
+#
+# A queue run is found by `head_sha` and `event=merge_group` alone. Its head
+# branch is `gh-readonly-queue/main/pr-N-<sha>`, never `main`, so the `branch=main`
+# filter that finds the push run would never match it (#4807).
+#
+# A job that has not finished (null conclusion: queued or running) is
+# `pending`, not a failure. So is a job that is not in the run's job list YET
+# while the run itself is still going (`waiting`): ci.yml creates `test-os`
+# (the Windows and macOS legs) and `test-system` only once the fast gates have
+# passed, and the matrix of `test-os` is not expanded before then, so a push run
+# a few minutes old has none of them. A release is usually tagged within minutes
+# of the merge, so both are waited for: all sources are asked again every
+# PLAN_POLL_SECONDS (default 60), at most PLAN_MAX_POLLS times (default 30)
+# across the whole script, so release.yml's `plan` job must allow that long.
+#
+#   - `pending` (the job is there and running) blocks the later sources: the
+#     queue's earlier pass must not stand in for a result that may still fail.
+#   - `waiting` (the job is not there yet) does not: the Linux pair, when the
+#     queue passed it, is never in the push run at all, and the queue run
+#     answers for it at once; only a job no other source has is waited for.
+#
+# Waiting beats falling through because only the push run has the Windows and
+# macOS legs: dropping to the queue run would re-run all of them. If the budget
+# runs out the job counts as absent (the next source answers, else the leg
+# runs), never as a pass or a failure. A run that does not exist yet is `none`,
+# not waited for: a commit whose push run was cancelled before it started
+# (status `completed`) would otherwise wait for nothing. The cost of a job that
+# never appears in a running run (a leg that run skips) is the whole budget
+# before the leg runs, which it would have anyway.
+
 set -uo pipefail
 
 : "${REPO:?}" "${SHA:?}" "${EVENT:?}"
@@ -67,23 +92,40 @@ if [ "$EVENT" != "push" ]; then
   emit "$all" "not a tag push; every leg runs."
 fi
 
-# `ok` when the run's job passed, `ran` when it ran and did not, `none` when
-# the run or the job is absent or the lookup failed. A job skipped by the
-# run's own gating counts as absent.
+# `ok` when the run's job passed, `ran` when it ran and did not pass, `pending`
+# when it has not finished (and nothing yet says it failed), `waiting` when the
+# run is still going and the job is not in its job list yet, `none` when the run
+# or the job is absent or the lookup failed. A job skipped by the run's own
+# gating counts as absent.
 job_state() {
-  run_state "head_sha=$1&event=$2&branch=main" "$3"
+  local sha=$1 event=$2 name=$3 branch=""
+  # The push run and a `schedule` (backstop) run are on `main`; a queue run is
+  # on its own `gh-readonly-queue/...` branch, so it is found by SHA and event
+  # alone.
+  case "$event" in push | schedule) branch="&branch=main" ;; esac
+  run_state "head_sha=$sha&event=$event$branch" "$name"
 }
 
 # As `job_state`, for the newest run matching the query string `$1`.
 run_state() {
-  local query=$1 name=$2 run_id
-  run_id="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?$query&per_page=1" \
-    --jq '.workflow_runs[0].id // empty' 2>/dev/null || true)"
+  local query=$1 name=$2 run run_id status state
+  run="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?$query&per_page=1" \
+    --jq '.workflow_runs[0] | select(. != null) | "\(.id) \(.status)"' 2>/dev/null || true)"
+  read -r run_id status <<< "$run"
   [ -n "$run_id" ] || { echo none; return; }
-  gh api "repos/$REPO/actions/runs/$run_id/jobs?per_page=100" \
+  state="$(gh api "repos/$REPO/actions/runs/$run_id/jobs?per_page=100" \
     --jq "[.jobs[] | select(.name == \"$name\" and .conclusion != \"skipped\") | .conclusion]
-          | if length == 0 then \"none\" elif all(. == \"success\") then \"ok\" else \"ran\" end" \
-    2>/dev/null || echo none
+          | if length == 0 then \"none\"
+            elif all(. == \"success\") then \"ok\"
+            elif any(. != null and . != \"success\") then \"ran\"
+            else \"pending\" end" \
+    2>/dev/null || echo none)"
+  # A run that is still going has not created every job yet; a completed one
+  # (including one cancelled before it started) never will.
+  if [ "$state" = none ]; then
+    case "$status" in queued | in_progress | waiting | requested | pending) state=waiting ;; esac
+  fi
+  echo "$state"
 }
 
 candidates=("$SHA")
@@ -94,18 +136,34 @@ if [[ "${subject:-}" == "chore(stamp):"* ]] && [ "${author:-}" = "bynk-stamp[bot
   candidates+=("$parent")
 fi
 
+polls_left="${PLAN_MAX_POLLS:-30}"
+poll_seconds="${PLAN_POLL_SECONDS:-60}"
+
 green() {
-  local name=$1 sha event state
-  for sha in "${candidates[@]}"; do
-    for event in push merge_group schedule; do
-      state="$(job_state "$sha" "$event" "$name")"
-      case "$state" in
-        ok) return 0 ;;
-        ran) return 1 ;;
-      esac
+  local name=$1 sha event state waiting
+  while :; do
+    waiting=0
+    for sha in "${candidates[@]}"; do
+      for event in push merge_group schedule; do
+        state="$(job_state "$sha" "$event" "$name")"
+        case "$state" in
+          ok) return 0 ;;
+          ran) return 1 ;;
+          # The job is there and running: wait before any later source speaks.
+          pending)
+            waiting=1
+            [ "$polls_left" -gt 0 ] && break 2
+            ;;
+          # Not there yet: a later source may still answer for it.
+          waiting) waiting=1 ;;
+        esac
+      done
     done
+    { [ "$waiting" = 1 ] && [ "$polls_left" -gt 0 ]; } || return 1
+    polls_left=$((polls_left - 1))
+    echo "release test plan: '$name' is still running on $SHA; waiting ($polls_left polls left)" >&2
+    sleep "$poll_seconds"
   done
-  return 1
 }
 
 linux_ok=0
@@ -117,8 +175,10 @@ for os in ubuntu-latest macos-latest windows-latest; do
   if [ "$linux_ok" = "1" ]; then
     if [ "$os" = "ubuntu-latest" ]; then
       ok=1
-    elif green "Test suite ($os)" \
-      && [ "$(run_state "event=schedule&branch=main" "Test suite ($os)")" = "ok" ]; then
+    # The nightly first: one cheap lookup that never waits, and a leg it does not
+    # clear runs whatever the commit's own run says, so it is not worth waiting for.
+    elif [ "$(run_state "event=schedule&branch=main" "Test suite ($os)")" = "ok" ] \
+      && green "Test suite ($os)"; then
       ok=1
     fi
   fi

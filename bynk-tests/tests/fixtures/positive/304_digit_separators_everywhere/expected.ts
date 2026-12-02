@@ -8,42 +8,51 @@ import type { ValidationError } from "./__bynk_runtime/errors.js";
 export type Score = number & { readonly __brand: "Score" };
 
 export const Score = {
-  of(value: number): Result<Score, ValidationError> {
+  __bynkCheck(value: number): Result<Score, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Score", message: "must be a safe integer", value });
+      return Err({ field: "Score", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= -1000 && value <= 1000000)) {
-      return Err({ field: "Score", message: "must be in range [-1000, 1000000]", value });
+      return Err({ field: "Score", message: "must be in range [-1000, 1000000]", rule: { tag: "InRange", lo: { tag: "IntBound", value: -1000 }, hi: { tag: "IntBound", value: 1000000 } }, value });
     }
     return Ok(value as Score);
+  },
+  of(value: number): Result<Score, ValidationError> {
+    return Score.__bynkCheck(value);
   },
 };
 
 export type Ratio = number & { readonly __brand: "Ratio" };
 
 export const Ratio = {
-  of(value: number): Result<Ratio, ValidationError> {
+  __bynkCheck(value: number): Result<Ratio, ValidationError> {
     if (!globalThis.Number.isFinite(value)) {
-      return Err({ field: "Ratio", message: "must be a finite number", value });
+      return Err({ field: "Ratio", message: "must be a finite number", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 0.0 && value <= 1_000.5)) {
-      return Err({ field: "Ratio", message: "must be in range [0.0, 1_000.5]", value });
+      return Err({ field: "Ratio", message: "must be in range [0.0, 1_000.5]", rule: { tag: "InRange", lo: { tag: "FloatBound", value: 0.0 }, hi: { tag: "FloatBound", value: 1_000.5 } }, value });
     }
     return Ok(value as Ratio);
+  },
+  of(value: number): Result<Ratio, ValidationError> {
+    return Ratio.__bynkCheck(value);
   },
 };
 
 export type Label = string & { readonly __brand: "Label" };
 
 export const Label = {
-  of(value: string): Result<Label, ValidationError> {
+  __bynkCheck(value: string): Result<Label, ValidationError> {
     if (!(__bynkCodePointLength(value) >= 1)) {
-      return Err({ field: "Label", message: "length must be at least 1", value });
+      return Err({ field: "Label", message: "length must be at least 1", rule: { tag: "MinLength", limit: 1 }, value });
     }
     if (!(__bynkCodePointLength(value) <= 1024)) {
-      return Err({ field: "Label", message: "length must be at most 1024", value });
+      return Err({ field: "Label", message: "length must be at most 1024", rule: { tag: "MaxLength", limit: 1024 }, value });
     }
     return Ok(value as Label);
+  },
+  of(value: string): Result<Label, ValidationError> {
+    return Label.__bynkCheck(value);
   },
 };
 

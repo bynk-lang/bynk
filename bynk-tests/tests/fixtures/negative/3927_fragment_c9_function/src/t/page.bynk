@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 7): a function is not data: a JSON data block cannot take it (a fragment)
+commons t.page
+
+uses bynk.html
+
+fn show(f: Effect[Int]) -> Html {
+	html"<script type=\"application/json\">\(f)</script>"
+}

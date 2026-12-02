@@ -416,7 +416,7 @@ fn store_field_kind_and_indexed(f: &StoreField, cx: &LowerIrCtx) -> (StoreKindIr
     for arg in f
         .annotations
         .iter()
-        .filter(|a| a.name.name == "indexed")
+        .filter(|a| matches!(a.name.name.as_str(), "indexed" | "unique"))
         .flat_map(|a| &a.args)
     {
         if let (Some(l), ExprKind::Ident(k)) = (&arg.label, &arg.value.kind)
@@ -483,6 +483,8 @@ pub fn body_writes_state(body: &Block, program: &TypedCommons) -> bool {
             // `mutates` flag. A `Callee::Store` already carries the op
             // resolved against its field's kind, so the op name alone decides.
             Some(Callee::Store { op, .. }) => op.mutates(),
+            // #3931: `self.erase()` is the strongest write: the commit deletes the instance.
+            Some(Callee::AgentErase) => true,
             _ => false,
         }
     }
@@ -530,6 +532,7 @@ pub fn body_writes_state(body: &Block, program: &TypedCommons) -> bool {
             | ExprKind::DurationLit { .. }
             | ExprKind::StrLit(_)
             | ExprKind::InterpStr(_)
+            | ExprKind::HtmlLit(_)
             | ExprKind::BoolLit(_)
             | ExprKind::Ident(_)
             | ExprKind::Call { .. }
@@ -580,6 +583,11 @@ fn lower_event_pattern_ir(pattern: &EventPattern) -> EventPatternIr {
                             LiteralValue::Int(n) => ConstVal::Int(*n),
                             LiteralValue::Str(s) => ConstVal::Str(s.clone()),
                             LiteralValue::Bool(b) => ConstVal::Bool(*b),
+                            // A subscription pattern's value is an `Int`, `String` or `Bool`
+                            // literal; `Decimal` and `Float` are match-pattern forms (#3973).
+                            LiteralValue::Decimal { .. } | LiteralValue::Float(_) => {
+                                unreachable!("an events pattern value is an Int, String or Bool")
+                            }
                         })
                     }
                     EventPatternValue::Variant { variant, .. } => EventPatternValueIr::Variant {
@@ -622,7 +630,7 @@ pub fn lower_protocol_ir_from_commons(
         ServiceProtocol::Http => ProtocolIr::Http,
         ServiceProtocol::Cron => ProtocolIr::Cron,
         ServiceProtocol::Queue { name } => ProtocolIr::Queue { name: name.clone() },
-        ServiceProtocol::Email { address } => ProtocolIr::Email {
+        ServiceProtocol::Email { address, .. } => ProtocolIr::Email {
             address: address.clone(),
         },
         ServiceProtocol::WebSocket { in_type, out_type } => ProtocolIr::WebSocket {
@@ -739,8 +747,23 @@ pub fn lower_event_subscriber_shapes_ir(
         if let CommonsItem::Service(s) = item
             && matches!(&s.protocol, ServiceProtocol::Events { .. })
         {
+            let event_name = match &s.protocol {
+                ServiceProtocol::Events {
+                    event_type: TypeRef::Named(id),
+                    ..
+                } => Some(id.name.clone()),
+                ServiceProtocol::Events { .. } => None,
+                ServiceProtocol::Call
+                | ServiceProtocol::Http
+                | ServiceProtocol::Cron
+                | ServiceProtocol::Queue { .. }
+                | ServiceProtocol::WebSocket { .. }
+                | ServiceProtocol::Email { .. } => None,
+            };
             let ProtocolIr::Events {
-                schema_dispatch, ..
+                pattern,
+                schema_dispatch,
+                ..
             } = lower_protocol_ir(&s.protocol, program)
             else {
                 panic!(
@@ -762,11 +785,83 @@ pub fn lower_event_subscriber_shapes_ir(
                 EventSubscriberShape {
                     two_param_handler,
                     schema_dispatch: schema_dispatch.is_some(),
+                    route_guard: route_guard_ir(
+                        pattern.as_ref(),
+                        schema_dispatch,
+                        event_name.as_deref(),
+                        &program.program().types,
+                    ),
                 },
             );
         }
     }
     out
+}
+
+/// #3898 (D6): the subscriber's pattern and `via schema` guard as the data a publisher evaluates.
+/// `None` when neither filters anything (`via schema(_)` only forwards the envelope).
+///
+/// The publisher tests the event's *serialised* payload, so each test is lowered to its wire
+/// form: a field under its wire key (`@name`), and a variant as its sum's discriminator key
+/// (`kind`, or `@discriminator`) holding the variant's wire name. A test whose wire form cannot be
+/// resolved here is left out, so the publisher sends more and the handler-side guard decides.
+fn route_guard_ir(
+    pattern: Option<&EventPatternIr>,
+    schema: Option<crate::vocabulary::SchemaVersionIr>,
+    event: Option<&str>,
+    types: &HashMap<String, std::sync::Arc<TypeDecl>>,
+) -> Option<crate::vocabulary::EventRouteGuard> {
+    use crate::vocabulary::{EventRouteGuard, EventRouteGuardValue as V, SchemaVersionIr};
+    let record = event.and_then(|name| types.get(name)).and_then(|decl| {
+        if let TypeBody::Record(r) = &decl.body {
+            Some(r)
+        } else {
+            None
+        }
+    });
+    let fields: Vec<(String, V)> = pattern
+        .map(|p| {
+            p.fields
+                .iter()
+                .filter_map(|(name, value)| {
+                    let field = record?.fields.iter().find(|f| f.name.name == *name)?;
+                    let key = field.wire_name().unwrap_or_else(|| name.clone());
+                    let v = match value {
+                        EventPatternValueIr::Const(ConstVal::Int(n)) => V::Int(*n),
+                        EventPatternValueIr::Const(ConstVal::Str(s)) => V::Str(s.clone()),
+                        EventPatternValueIr::Const(ConstVal::Bool(b)) => V::Bool(*b),
+                        EventPatternValueIr::Const(_) => {
+                            unreachable!("an events pattern value is an Int, String or Bool")
+                        }
+                        EventPatternValueIr::Variant { tag } => {
+                            let TypeRef::Named(sum) = &field.type_ref else {
+                                return None;
+                            };
+                            let decl = types.get(&sum.name)?;
+                            let TypeBody::Sum(body) = &decl.body else {
+                                return None;
+                            };
+                            let variant = body.variants.iter().find(|v| v.name.name == *tag)?;
+                            V::Tag {
+                                discriminant: decl
+                                    .discriminator()
+                                    .unwrap_or_else(|| "kind".to_string()),
+                                variant: variant.wire_name().unwrap_or_else(|| tag.clone()),
+                            }
+                        }
+                    };
+                    Some((key, v))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let schema = schema.filter(|v| {
+        !matches!(
+            v,
+            SchemaVersionIr::Any | SchemaVersionIr::Range { lo: None, hi: None }
+        )
+    });
+    (!fields.is_empty() || schema.is_some()).then_some(EventRouteGuard { fields, schema })
 }
 
 /// A capability declaration's resolved op signatures, in declaration order
@@ -1009,6 +1104,7 @@ fn lower_http_method_ir(m: HttpMethod) -> IrHttpMethod {
         HttpMethod::Put => IrHttpMethod::Put,
         HttpMethod::Patch => IrHttpMethod::Patch,
         HttpMethod::Delete => IrHttpMethod::Delete,
+        HttpMethod::Any => IrHttpMethod::Any,
     }
 }
 
@@ -1069,6 +1165,13 @@ pub fn lower_actor_seam_ir(handler: &Handler, actors: &HashMap<String, ActorDecl
     {
         return ActorSeamIr::CallSum(members);
     }
+    // #3899: a queue consumer's sum of `Foreign` senders, `by who: Legacy | Partner`, resolved by the
+    // message's signer.
+    if let Some(members) =
+        bynk_check::actors::queue_admission_of(handler, actors).and_then(|a| a.sum)
+    {
+        return ActorSeamIr::CallSum(members);
+    }
     if let Some(seam) = bynk_check::actors::bearer_seam_for(handler, actors) {
         return ActorSeamIr::Bearer(seam);
     }
@@ -1077,6 +1180,9 @@ pub fn lower_actor_seam_ir(handler: &Handler, actors: &HashMap<String, ActorDecl
     }
     if let Some(seam) = bynk_check::actors::signed_cookie_seam_for(handler, actors) {
         return ActorSeamIr::SignedCookie(seam);
+    }
+    if let Some(seam) = bynk_check::api_key::api_key_seam_for(handler, actors) {
+        return ActorSeamIr::ApiKey(seam);
     }
     if let Some(binder) = bynk_check::actors::caller_binder_for(handler, actors) {
         return ActorSeamIr::Caller(binder);
@@ -1135,9 +1241,11 @@ mod tests {
                 panic!("expected a context unit")
             };
             let commons = Commons {
+                test_only: false,
                 name: ctx.name,
                 items: ctx.items,
                 uses: ctx.uses,
+                consumes: Vec::new(),
                 documentation: ctx.documentation,
                 form: ctx.form,
                 span: ctx.span,
@@ -1259,9 +1367,11 @@ fn Bag.pair[B](self, other: B) -> Bag[A] {
             }
         }
         let commons = Commons {
+            test_only: false,
             name: ctx.name,
             items: ctx.items,
             uses: ctx.uses,
+            consumes: Vec::new(),
             documentation: ctx.documentation,
             form: ctx.form,
             span: ctx.span,
@@ -1795,6 +1905,7 @@ capability Store {
                 name: "Clock".to_string(),
                 span: Span::default(),
             },
+            bound: None,
             span: Span::default(),
         };
         let ir = lower_cap_ref_ir(&cap_ref);
@@ -1822,6 +1933,7 @@ capability Store {
                 name: "Ledger".to_string(),
                 span: Span::default(),
             },
+            bound: None,
             span: Span::default(),
         };
         let ir = lower_cap_ref_ir(&cap_ref);
@@ -2151,7 +2263,7 @@ context demo
 type EmailJob = { to: String }
 
 service Outbox from queue("orders") {
-  on message(m: EmailJob) -> Effect[QueueResult] {
+  on message(m: EmailJob) -> Effect[QueueResult] by Producer {
     Ack
   }
 }
@@ -2207,9 +2319,11 @@ agent Widget {
             panic!("expected a context unit, got {unit:?}")
         };
         let commons = Commons {
+            test_only: false,
             name: ctx.name,
             items: ctx.items,
             uses: ctx.uses,
+            consumes: Vec::new(),
             documentation: ctx.documentation,
             form: ctx.form,
             span: ctx.span,
@@ -2644,6 +2758,7 @@ provides Store = MemStore given Random, Clock {
                     name: "Clock".to_string(),
                     span: Span::default(),
                 },
+                bound: None,
                 span: Span::default(),
             }],
             ops: Vec::new(),

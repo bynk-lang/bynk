@@ -45,7 +45,7 @@ use bynk_ide::wire_contract::{
     BoundaryKind, Envelope, HttpResponse, NoCrossContextReason, REDIRECT_HEADER, ResponseBody,
     ResponseOrigin, WireContractModel, response_body,
 };
-use bynk_syntax::ast::{PredKind, TypeDecl};
+use bynk_syntax::ast::{AgentDecl, PredKind, TypeDecl};
 use tower_lsp::lsp_types::Range;
 
 pub use crate::architecture_request::WireLoc as WcLoc;
@@ -91,9 +91,11 @@ pub struct WcModel {
     pub recursive: Vec<String>,
     /// Empty for a non-HTTP handler.
     pub responses: Vec<WcHttpResponse>,
-    /// #3609: the `T` of the handler's `HttpResult[T]`, resolved against
-    /// `types`/`instantiations`. `null` for a non-HTTP handler and for a raw or
-    /// unit-payload return.
+    /// The value a successful call returns, resolved against `types`/`instantiations`: for an
+    /// HTTP handler (#3609) the `T` of its `HttpResult[T]`; for an `on call` handler with a
+    /// cross-context form (#3687) its whole return type with `Effect` stripped, so a
+    /// `Result[T, E]` stays whole. Tell them apart by `kind`. `null` for any other handler,
+    /// when `noCrossContext` is set, and for a raw or unit-payload return.
     pub success: Option<WcRef>,
     #[serde(rename = "noCrossContext")]
     pub no_cross_context: Option<&'static str>,
@@ -224,7 +226,7 @@ pub enum WcBody {
     },
     Sum {
         #[serde(rename = "wireDiscriminant")]
-        wire_discriminant: &'static str,
+        wire_discriminant: String,
         #[serde(rename = "memoryDiscriminant")]
         memory_discriminant: &'static str,
         variants: Vec<WcVariant>,
@@ -234,6 +236,8 @@ pub enum WcBody {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct WcField {
     pub name: String,
+    /// #3975: the key the field has on the wire (its `@name`, else `name`).
+    pub key: String,
     pub shape: WcRef,
     #[serde(rename = "pathSegment")]
     pub path_segment: String,
@@ -245,6 +249,9 @@ pub struct WcField {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct WcVariant {
     pub name: String,
+    /// #3975: the value the discriminator takes on the wire (its `@name`, else `name`).
+    #[serde(rename = "wireName")]
+    pub wire_name: String,
     pub payload: Vec<WcField>,
 }
 
@@ -419,7 +426,7 @@ fn expected_wire(e: &Expected) -> WcExpected {
     }
 }
 
-fn wc_ref(r: &WireRef) -> WcRef {
+pub(crate) fn wc_ref(r: &WireRef) -> WcRef {
     match r {
         WireRef::Base {
             base,
@@ -448,6 +455,7 @@ fn wc_ref(r: &WireRef) -> WcRef {
 fn wc_field(f: &WireField) -> WcField {
     WcField {
         name: f.name.clone(),
+        key: f.key.clone(),
         shape: wc_ref(&f.shape),
         path_segment: f.path_segment.clone(),
         default: f
@@ -482,12 +490,13 @@ fn wc_body(b: &WireBody) -> WcBody {
             memory_discriminant,
             variants,
         }) => WcBody::Sum {
-            wire_discriminant,
+            wire_discriminant: wire_discriminant.clone(),
             memory_discriminant,
             variants: variants
                 .iter()
                 .map(|v| WcVariant {
                     name: v.name.clone(),
+                    wire_name: v.wire_name.clone(),
                     payload: v.payload.iter().map(wc_field).collect(),
                 })
                 .collect(),
@@ -533,7 +542,7 @@ fn resolve_type_loc(
     None
 }
 
-fn wc_type(
+pub(crate) fn wc_type(
     t: &WireType,
     project_root: &Path,
     index: &ProjectIndex,
@@ -551,6 +560,37 @@ fn wc_type(
     }
 }
 
+/// #3803: the wire contract's type table for one agent's `store` fields, so a client classifies a
+/// stored value's type the way it classifies a wire type. The agent's store kinds' element types
+/// are boundary positions (an agent's state is validated on load), so the same walk that
+/// `wire_contract_for_service` uses over services roots here at the agent.
+pub fn store_type_table(
+    agent: &AgentDecl,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    project_root: &Path,
+    index: &ProjectIndex,
+    snapshots: &HashMap<PathBuf, String>,
+    search_order: &[String],
+) -> (Vec<WcType>, Vec<WcInst>) {
+    let services = HashMap::new();
+    let agents = HashMap::from([(agent.name.name.clone(), agent.clone())]);
+    let names = wire::collect_boundary_types(types, &services, &agents, &[]);
+    let insts = wire::collect_generic_instantiations(&services, &agents, &names, types, &[]);
+    let model = wire::boundary_model(&names, types, insts, |_| Provenance::Owned);
+    (
+        model
+            .types
+            .iter()
+            .map(|t| wc_type(t, project_root, index, snapshots, search_order))
+            .collect(),
+        model
+            .instantiations
+            .iter()
+            .map(|i| wc_inst(i, types))
+            .collect(),
+    )
+}
+
 /// Lower one boundary occurrence of a generic instantiation. `WireInst`
 /// (`bynk-check/src/wire.rs`) carries raw `TypeRef`s for its type
 /// arguments — the same "shape, not TS" IR the emitter's codec generation
@@ -559,7 +599,7 @@ fn wc_type(
 /// `wire_contract_for_service` uses for envelope params) before lowering,
 /// which is why `types` (the owning unit's combined type table) threads
 /// through here.
-fn wc_inst(inst: &WireInst, types: &HashMap<String, Arc<TypeDecl>>) -> WcInst {
+pub(crate) fn wc_inst(inst: &WireInst, types: &HashMap<String, Arc<TypeDecl>>) -> WcInst {
     let key = inst.ts_name();
     match inst {
         WireInst::ResultInst { ok, err } => WcInst::ResultInst {

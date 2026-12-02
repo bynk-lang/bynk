@@ -11,25 +11,31 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type Email = string & { readonly __brand: "signup.api.Email" };
 
 export const Email = {
-  of(value: string): Result<Email, ValidationError> {
+  __bynkCheck(value: string): Result<Email, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "^[^@]+@[^@]+$" + ")$", "u").test(value))) {
-      return Err({ field: "Email", message: "must match /^[^@]+@[^@]+$/", value });
+      return Err({ field: "Email", message: "must match /^[^@]+@[^@]+$/", rule: { tag: "Matches", pattern: "^[^@]+@[^@]+$" }, value });
     }
     return Ok(value as Email);
+  },
+  of(value: string): Result<Email, ValidationError> {
+    return Email.__bynkCheck(value);
   },
 };
 
 export type Age = number & { readonly __brand: "signup.api.Age" };
 
 export const Age = {
-  of(value: number): Result<Age, ValidationError> {
+  __bynkCheck(value: number): Result<Age, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Age", message: "must be a safe integer", value });
+      return Err({ field: "Age", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 0 && value <= 150)) {
-      return Err({ field: "Age", message: "must be in range [0, 150]", value });
+      return Err({ field: "Age", message: "must be in range [0, 150]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 0 }, hi: { tag: "IntBound", value: 150 } }, value });
     }
     return Ok(value as Age);
+  },
+  of(value: number): Result<Age, ValidationError> {
+    return Age.__bynkCheck(value);
   },
 };
 
@@ -134,9 +140,7 @@ export function __deserialise_Age(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Age as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Age as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Age) as Result<unknown, ValidationError>);
+  const validated = (Age as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -151,9 +155,7 @@ export function __deserialise_Email(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Email as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Email as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Email) as Result<unknown, ValidationError>);
+  const validated = (Email as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -170,6 +172,16 @@ export function __serialise_Plan(value: Plan): __JsonValue {
 }
 
 export function __deserialise_Plan(json: __JsonValue, path: string = "$"): Result<Plan, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Free":
+        return Ok({ tag: "Free" } as Plan);
+      case "Pro":
+        return Ok({ tag: "Pro" } as Plan);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -181,7 +193,7 @@ export function __deserialise_Plan(json: __JsonValue, path: string = "$"): Resul
     case "Pro":
       return Ok({ tag: "Pro" } as Plan);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 

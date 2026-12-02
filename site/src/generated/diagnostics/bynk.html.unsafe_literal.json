@@ -1,0 +1,10 @@
+{
+  "blurb": "`Html.unsafe` is for markup the compiler cannot see: rendered Markdown, a CMS field. Markup that is a literal can be checked, so write it as `html\"…\"`, which tokenises it at compile time and escapes each `\\(hole)` for the place it sits. This is a hint, not an error; the editor offers the rewrite as a quick fix, and `bynk check --fix` applies it when the literal is a valid fragment.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.html.unsafe_literal",
+  "constructs": [],
+  "example": "// t/page.bynk\nfn note() -> Html {\n    Html.unsafe(\"<p>Saved</p>\", \"static\")   // hint: it is a literal\n}\n\nfn note() -> Html {\n    html\"<p>Saved</p>\"   // ✓ checked\n}",
+  "severity": "hint",
+  "summary": "`Html.unsafe`'s markup is a literal, which `html\"…\"` would check (#3927, hint)."
+}

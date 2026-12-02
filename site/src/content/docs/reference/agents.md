@@ -144,12 +144,40 @@ as a plain value keeps its pure-collection methods).
 | `Cache[K, V]` | the `Map` op set, with per-entry TTL expiry | requires `@ttl`; an expired entry reads as absent (check-on-read, needs `given Clock`) and is deleted when a handler that uses a `Cache` commits (at most 64 per commit, shared by all the agent's `Cache` fields) |
 | `Log[T]` | `append`; lazy `Query` reads via `since`/`before`/`between`/`recent`/`reversed` | `append` stamps the time (`given Clock`); the window roots take explicit `Instant`s, so reads need no clock |
 
-A `Map`'s or `Cache`'s key and a `Set`'s element must be `String`, `Int`, or a
-refined or opaque type over them (`bynk.store.unkeyable_key`, #1680). A value
-`Map` or `Set` accepts any [`Key`](/reference/types/#keys) type, but a store
-collection persists as a JSON object keyed by the key's string form, so a composite
-store key is not supported yet. A store collection is keyed by the key's
-string form, so a record has no stable key: key by one of its id fields instead.
+A `Map`'s or `Cache`'s key and a `Set`'s element may be any [`Key`](/reference/types/#keys)
+type, as for a value `Map` or `Set`: a record, a sum, an `Option`, a `Decimal`, `Bytes`.
+Two keys are the same entry exactly when they are `==`. A `String` or `Int` key (or a refined
+or opaque type over one) is stored under its own text, as it always has been, so existing
+state reads unchanged. Any other key is stored under its canonical encoding, which counts
+towards the platform's 2 KiB limit on one storage key: an operation whose key encodes over it,
+a read (`get`, `contains`) as much as a write, faults with a message naming the field, never the
+key's value, as does an index posting whose indexed value and entry key together are over it. A type that is not a `Key`
+(a `Float` at any depth, a `Map`, a `Set`, a function) is `bynk.store.unkeyable_key`. Changing
+an existing field's key type from a scalar to a composite one is not an additive schema change,
+and the schema lock refuses it. Nor is adding a field to a key record, even with a default: the
+encoding is the stored key, so it would change every stored key and orphan the entries. A new
+variant of a sum key is additive, and so is a new field in the map's value. An `@indexed(by:)` field may itself be any `Key` type, encoded the
+same way.
+
+```bynk
+context shop
+
+type StockKey = {
+	region: String,
+	code: Int,
+}
+
+agent Warehouse {
+	key id: String
+
+	store stock: Map[StockKey, Int]
+	store blocked: Set[StockKey]
+
+	on call add(k: StockKey, n: Int) -> Effect[()] {
+		let _ <- stock.upsert(k, n, (q) => q + n)
+	}
+}
+```
 
 Every entry is subject to the [size limits](#size-and-cost-of-an-agents-state).
 
@@ -187,7 +215,7 @@ and read only the pages they need: `any` and `all` over a `Map` or a `Log`, and 
 `flatMap` ahead of them (and `skip`, on a `Log`). A `Log` is read oldest first, so these
 are the oldest matches. A `Map`'s scan order is insertion order, which only reading every
 page recovers, so `first`, `firstOrElse` and `take` over a `Map` still read it whole. An
-equality `filter` on an `@indexed` field reads its posting list as before. Each single operation on one key
+equality `filter` on an `@indexed` field reads that value's posting list, and `any` and `all` over it read the list a page at a time and stop at the answer; `first`, `firstOrElse` and `take` over it read the whole list, as the list is in key order. Each single operation on one key
 (`update`, `upsert`, `put`, `remove`) is atomic and runs one after another per key, so
 two concurrent branches' `update` or `upsert` calls on the same key both apply. A `get`
 followed by a separate `put` is two operations, so the checker refuses a store write
@@ -227,7 +255,7 @@ Design for it:
 ## Storage annotations
 
 A `store` field may carry `@name(args)` annotations between the kind and the
-initialiser. The vocabulary is a closed registry of four; an unknown name
+initialiser. The vocabulary is a closed registry of five; an unknown name
 (`bynk.store.unknown_annotation`) or a wrong-kind use
 (`bynk.store.annotation_kind_mismatch`) is a diagnostic.
 
@@ -236,6 +264,7 @@ initialiser. The vocabulary is a closed registry of four; an unknown name
 | `@ttl(<duration>)` | `Cache` | per-entry lifetime (required on a `Cache`; `bynk.store.cache_ttl_required`) |
 | `@retain(<duration>)` | `Log` | prune entries older than the window on append |
 | `@indexed(by: k)` | `Map` | maintain a secondary index keyed by `k` (see below) |
+| `@unique(by: k)` | `Map` | a value of `k` may appear on at most one entry, enforced at commit (see below) |
 | `@bounded(...)` | — | reserved |
 
 ### `@indexed` routing
@@ -260,6 +289,62 @@ Index hygiene is reported as **non-failing warnings** (the build still succeeds)
 query that filters by equality on an un-indexed field is `bynk.index.missing` (a
 perf hint), and a declared `@indexed` that no equality filter uses is
 `bynk.index.unused`.
+
+### `@unique` {#unique}
+
+`@unique(by: k)` declares that no two entries of a `store Map` hold the same value of the
+value record's field `k`, which "no two customers share an email" needs and an
+[invariant](/reference/agent-invariants/) cannot say, because a predicate may not scan a
+collection. It implies `@indexed(by: k)`: the same index is maintained, equality filters on `k`
+route through it, and declaring both is the warning `bynk.store.unique_implies_indexed`.
+
+```bynk
+context shop
+
+type Customer = {
+	id: String,
+	email: String,
+}
+
+agent Directory {
+	key id: String
+
+	store customers: Map[String, Customer] @unique(by: email)
+
+	on call add(c: Customer) -> Effect[Result[(), String]] {
+		let taken <- customers.filter((x) => x.email == c.email).first()
+		match taken {
+			Some(_) => Err("taken"),
+			None => {
+				let _ <- customers.put(c.id, c)
+				Ok(())
+			},
+		}
+	}
+}
+```
+
+The handler still checks first, so the caller sees `Err("taken")`; the constraint guarantees that a
+handler that forgets cannot commit a duplicate. It is checked at commit, against the state the
+handler staged: two puts of one value in one handler, and a put that collides with a committed
+entry, refuse the commit, while moving a value from one entry to another within one handler is
+allowed. The refusal is an `InvariantViolation` fault with the declaration `unique`, named
+`<field>.<k>` (`customers.email`), and never carries the value. An `Option` field is unique among its
+`Some` values: a `None` is not indexed, so any number of entries may hold one (an equality filter
+on such a field is a scan, as the index is keyed by the payload).
+
+**Adding `@unique` to a map that already holds entries.** The check reads the index, so the first
+handler to touch the map after the change rebuilds its postings from its entries, in its own
+commit (one pass over the map, once; the same happens when an index is added, removed or changes
+its key scheme, as `@indexed` to `@unique` does on an `Option` field). Entries written before the
+annotation are then found, and a put that collides with one is refused. Existing duplicates cannot
+be checked at build time: a commit that touches a duplicated value is refused, and one that does
+not is unaffected. [`bynk migrate sweep`](/reference/tooling/bynk-cli/#bynk-migrate-sweep) lists them:
+it reports, for each `@unique` map, how many values more than one key holds and by how many keys each
+is held, so you can clean them up before they refuse a commit.
+
+`@unique` takes one `by:` field. `@unique(by: first, by: last)` is refused rather than read as a
+constraint over the pair, which is not supported; a bare `@unique` is refused too.
 
 ## Invariants
 
@@ -485,6 +570,101 @@ project deploys to. Raising it drops the lock's snapshots below it.
 See [Change stored state safely](/book/guides/agents-and-state/stateful-agent/#change-stored-state-safely)
 and [§5.4.3 of the specification](/reference/spec/static-semantics/#543-rehydration-validation-v097).
 
+## Erasing an instance {#erase}
+
+A handler deletes its own instance's stored state with `self.erase()`:
+
+```bynk,fragment
+agent Account {
+	key id: String
+	store email: Cell[Option[String]]
+	store orders: Map[String, Order]
+
+	on call close() -> Effect[()] given Events {
+		do Events.emit[AccountClosed](AccountClosed { id: self.id })
+		self.erase()
+	}
+}
+```
+
+When the handler commits, everything stored for the key is deleted: every field, every `Map`, `Set`,
+`Cache` and `Log` entry, every `@indexed` posting, and the schema markers. The next call to the key
+starts from the agent's **initial state**, as a key never seen does: each field reads its initialiser
+or its zero. Nothing is left, so a closed account's data is gone and a finished order stops costing
+storage.
+
+- **The erasure is the commit.** The handler's other writes, before or after the call, are discarded,
+  and a `:=` after `do self.erase()` in the same block is a warning (`bynk.agent.write_after_erase`),
+  since it has nothing to write to.
+- **It is atomic with the handler.** A handler that faults commits nothing, so it erases nothing, even
+  if it called `self.erase()` first.
+- **No invariant is checked** against the initial state the instance returns to. It is the state every
+  new key starts in.
+- **Events are still released.** Emit one first, as above, so a subscriber learns of the erasure and
+  the erasure can be audited.
+- **Only in an `on call` handler.** Not in a `migrate` step, an invariant or a function. To remove
+  every instance of a class, see [Renaming and removing an agent](#renaming-and-removing-an-agent).
+- **Tests** observe the reset by calling a read handler, as a user of the agent would
+  ([guide](/book/guides/agents-and-state/delete-a-users-data/)).
+
+## Data residency: `@jurisdiction` {#jurisdiction}
+
+`@jurisdiction("eu")` (or `"fedramp"` or `"us"`) before `agent` (#3819) keeps every instance's state in that
+Cloudflare jurisdiction:
+
+```bynk,fragment
+@jurisdiction("eu")
+agent Learner {
+	key id: String
+	store total: Cell[Int]
+
+	on call add(n: Int) -> Effect[Int] {
+		let _ <- total.update((t) => t + n)
+		total
+	}
+}
+```
+
+The values are the ones an `R2` bucket and a `D1` database take. The annotation is on the agent, and
+there is no context-wide default. It is written once and takes one string literal; a second
+`@jurisdiction`, a value that is not `"eu"`, `"fedramp"` or `"us"`, or an argument that is not a literal is
+`bynk.agent.bad_annotation`. It combines with `@busyAfter` in either order.
+
+An agent's calls, `bynk test` and the generated client are unchanged. The generated Worker reaches the
+agent's Durable Object through `namespace.jurisdiction("eu")`, so every caller (a handler, a service,
+a WebSocket route) mints the same restricted id. The Worker's configuration is unchanged: a
+jurisdiction belongs to the id, not to the binding or the class.
+
+**It cannot change after deploy.** An id minted through a jurisdiction-restricted namespace is a
+different id from the unrestricted one for the same name, so adding, changing or dropping the
+annotation on a deployed agent would orphan every existing instance, and nothing moves the data.
+`bynk deploy` records the jurisdiction each class was pushed under in `bynk.deploy.lock`
+(`agent_jurisdictions`), and a plan that differs prints
+
+```text
+change jurisdiction of durable object shop.Learner (none → eu; its existing instances are orphaned, irreversibly; needs --confirm-jurisdiction shop.Learner)
+```
+
+(`bynk deploy --dry-run` shows it and changes nothing). The deploy refuses until you confirm it by
+name, at the prompt or with `--confirm-jurisdiction shop.Learner` (repeatable); `--yes` never stands
+in, and a flag for a class whose jurisdiction does not change is refused, unless the ledger already
+records the class (an earlier deploy applied the change, so a flag left in a CI script is harmless). A
+deployed Worker whose ledger predates this record reads as unrestricted, which is what every agent
+was, so adding `@jurisdiction` to an agent you already deployed asks for the confirmation. Once the
+ledger records a Worker's classes, a class added later is new and asks for nothing, and a renamed
+class (`agent New replaces Old`) is compared with the old class's jurisdiction, since a rename keeps
+the instances.
+
+**Locally.** `bynk dev` and `wrangler dev` run workerd, which does not implement jurisdictions: it
+throws `Jurisdiction restrictions are not implemented in workerd`. Only on that exact message, the
+generated Worker uses the unrestricted namespace and warns once per isolate. Any other failure
+throws, so a deployed Worker can never silently lose the restriction. A jurisdiction is not visible
+from Bynk, in a query or in `bynk test`. Cloudflare reports it inside the object, as `ctx.id.jurisdiction`
+in a Durable Object (the value survives a round trip through the id's string form), which is where a live
+check can read it.
+
+See also [keep a project's data in one jurisdiction](/book/guides/projects-build-and-deployment/keep-data-in-a-jurisdiction/).
+
 ## Renaming and removing an agent
 
 Once `bynk.schema.lock` records an agent class, it can't simply disappear from
@@ -503,6 +683,54 @@ source (`bynk.agent.class_removed`); declare what happens to its stored data.
   for this context (`bynk.agent.replaces_unknown`).
 - **Remove the declaration once it's stale.** Keep each declaration until a deploy
   reports Cloudflare's `stale_tombstone` notice for it, then delete it.
+
+## Renaming a store field {#rename-a-store-field}
+
+A `Cell` store field is renamed with `replaces` after its type, naming the field's old name:
+
+```bynk,fragment
+agent Cart {
+	key id: String
+	store owner: Cell[String] replaces customer = ""
+
+	on call owner() -> Effect[String] {
+		owner
+	}
+}
+```
+
+Without the clause, renaming `customer` to `owner` is a removal plus an addition: deployed `customer`
+values are not carried over, and the build is refused (`bynk.agent.non_additive_state_change`). With it:
+
+- **The old key is read.** A record stored under `customer` loads as `owner`. When a record holds both
+  (a stale `customer` beside an `owner` the new build wrote), `owner` wins. The first commit writes
+  `owner` alone; `customer` is dropped.
+- **The lock records it and the change is additive.** The class's version goes up by one, the new
+  snapshot lists `owner` with `renamed_from = ["customer"]`, and the earlier snapshots keep
+  `customer`, so a record stored at an earlier version is still read. A rename beside another additive
+  change (a field added, a record field gained with a default) is judged by that change; beside a
+  retype or a removal it is still refused.
+- **It needs a recorded field.** `replaces` must name a field the lock records for this class
+  (`bynk.field.replaces_unknown`), and not one the lock records beside the new name
+  (`bynk.field.replaces_conflict`). It cannot name the field itself, a field the agent still declares, or a
+  name another field replaces (`bynk.field.replaces_conflict`).
+- **Every storage kind.** A `Cell` is read under its old key. A `Map`, `Set`, `Cache` or `Log` keeps each
+  entry (and a `Cache`'s expiry, and the postings of an `@indexed` or `@unique` index) under a storage key that
+  carries the field's name, so the first load after the deploy moves them to the new name, in batches (a
+  collection's cost grows with its size, and a crash part-way resumes on the next load; a rolled-back deploy
+  that wrote under the old name is moved on the next roll-forward). A record a
+  [`migrate from` step](#migrations) covers is left for the step, which reads the old name.
+- **Keep the clause while a version needs it.** While any stored version the lock still holds keeps the
+  value under the old name, deleting the clause would read those records as the field's zero, so the build is
+  refused (`bynk.field.replaces_needed`). Once `bynk migrate` has raised the class's [floor](#the-floor) past
+  them, the clause is no longer read, and the build warns (`bynk.field.replaces_settled`) that it can be
+  deleted. A field renamed again keeps the whole history, so a record from before either rename is still read.
+
+A rename carried by a `migrate from` step is unchanged: the step names the old shape's fields itself.
+A record type used inside a `store` value is not renamed this way; a `replaces` on one of its fields is
+read from the wire (see [Renaming a field](/reference/types/#field-replaces)) but the lock still judges the
+stored shape by name, so change it with a `migrate` step. For the whole picture, see
+[Rename a field safely](/book/guides/type-system/rename-a-field-safely/).
 
 ## Addressing and calling
 
@@ -554,6 +782,10 @@ is deliberately not a variant of its own: the [invariants](/reference/agent-inva
 violation as a fault and a domain refusal as a `Result`, and a variant would invite using an
 invariant as validation. A fault turned into a value is still logged once. Wrap an agent call
 in `.outcome` only where a different answer or a compensation is needed.
+
+At `unit`, nothing else makes an agent busy or fault on demand: a test
+[stubs the operation](/reference/testing/#stub-agents), as in `stub Basket.add(_) unreachable`,
+to drive the `Unreachable` and `Faulted` arms (#4215).
 
 ### One handler at a time
 

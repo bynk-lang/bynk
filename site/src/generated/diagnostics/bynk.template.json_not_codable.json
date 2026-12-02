@@ -1,0 +1,10 @@
+{
+  "blurb": "The whole body of a `<script type=\"application/json\">` or `application/ld+json` takes one value as JSON data, written as `Json.encode` writes it, with `<`, `>`, `&` and the line separators U+2028 and U+2029 as `\\u` escapes so no string can end the block. A value is data only if it has a JSON codec, so `Html`, an `Href`, an `Asset` and a function are refused. Pass the data the page needs as a record, a list or a scalar. (A `Secret` is refused in every context, with its own code.)",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.template.json_not_codable",
+  "constructs": [],
+  "example": "// t/page.bynk\ntype Card = {\n    heading: Html,\n    data: String,\n}\n\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<script type=\"application/json\">\\(heading)</script>   // ✗ markup is not data\n<script type=\"application/json\">\\(data)</script>   // ✓",
+  "severity": "error",
+  "summary": "A JSON data block's value has no JSON codec: it is `Html`, an `Href`, an `Asset`, a function or a stream (#3927)."
+}

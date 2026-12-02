@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bynk_emit::emitter::http_client::{
-    BodyKind, ClientError, DIR_FILES, HttpClientInput, Layout, ParamInput, ReplyInput,
-    ReplyPayload, RouteInput, ServiceInput, emit_http_client,
+    ApiKeyInput, BodyKind, ClientError, DIR_FILES, HttpClientInput, Layout, ParamInput, ReplyInput,
+    ReplyPayload, RouteInput, ServiceInput, WsInput, emit_http_client,
 };
 use bynk_ide::wire_contract::{
     BoundaryKind, IrHttpMethod, ResponseOrigin, WireContractModel, real_context_count,
@@ -26,7 +26,8 @@ use bynk_ide::wire_contract::{
 use bynk_ide::{ContextBoundaryInfo, ProjectDiagnostics};
 use bynk_model::{IrHandlerKind, lower_handler_kind_ir};
 use bynk_syntax::ast::{
-    Handler, HttpVariantPayload, JsonOptions, TypeRef, effective_json_options, http_variant,
+    ErrorFormat, Handler, HttpVariantPayload, ServiceProtocol, TypeRef, effective_error_format,
+    http_variant,
 };
 
 use crate::openapi::{self, Error as ProjectError, Selected};
@@ -332,13 +333,17 @@ pub fn generate(
     if !errors.is_empty() {
         return Err(Error::Project(ProjectError::Invalid(errors)));
     }
-    let selected = openapi::select_services(analysis, want).map_err(Error::Project)?;
+    let selected = openapi::select_services(analysis, want, |p| {
+        matches!(p, ServiceProtocol::Http | ServiceProtocol::WebSocket { .. })
+    })
+    .map_err(Error::Project)?;
     let context_count = real_context_count(&analysis.boundary_info, &analysis.unit_sources);
     let mut services = Vec::new();
     let mut skipped = Vec::new();
     for sel in &selected {
+        let ws = ws_of(sel, &mut skipped);
         let routes = routes_of(analysis, sel, context_count, &mut skipped);
-        if routes.is_empty() {
+        if routes.is_empty() && ws.is_none() {
             continue;
         }
         services.push(ServiceInput {
@@ -351,6 +356,7 @@ pub fn generate(
                 .map(|d| d.text.trim().to_string()),
             types: sel.info.types.clone(),
             routes,
+            ws,
         });
     }
     if services.is_empty() {
@@ -365,6 +371,38 @@ pub fn generate(
     Ok(Client {
         files: emitted.files,
         skipped,
+    })
+}
+
+/// A `from websocket` service's connection: its frame types, the route parameters of its `on open`,
+/// and the credential its `by` clause reads. `None` for any other service, and, with a note in
+/// `skipped`, for one whose upgrade a client cannot make (a request signature, which a browser
+/// cannot send, is not admitted on a WebSocket at all).
+fn ws_of(sel: &Selected, skipped: &mut Vec<String>) -> Option<WsInput> {
+    let ServiceProtocol::WebSocket { in_type, out_type } = &sel.service.protocol else {
+        return None;
+    };
+    let Some(open) = sel
+        .service
+        .handlers
+        .iter()
+        .find(|h| matches!(lower_handler_kind_ir(&h.kind), IrHandlerKind::Open))
+    else {
+        skipped.push(format!(
+            "`{}`: it declares no `on open`, so there is nothing to connect to",
+            sel.service.name.name
+        ));
+        return None;
+    };
+    Some(WsInput {
+        in_ty: in_type.clone(),
+        out_ty: out_type.clone(),
+        params: open
+            .params
+            .iter()
+            .map(|p| (p.name.name.clone(), p.type_ref.clone()))
+            .collect(),
+        credential: bynk_check::actors::ws_client_credential(open, &sel.info.actors),
     })
 }
 
@@ -396,6 +434,16 @@ fn routes_of(
         let BoundaryKind::Http { method, path } = &model.kind else {
             continue;
         };
+        // #3752: a rest (D6) binds a path with `/` in it, which one encoded segment
+        // can't carry; a pass-through route (D7) answers as its upstream does.
+        if let Some(why) = crate::openapi::left_out::left_out_because(method.as_str(), path) {
+            skipped.push(format!(
+                "`{} {path}` of `{}`: {why}",
+                method.as_str(),
+                sel.service.name.name,
+            ));
+            continue;
+        }
         match route_of(sel, h, &model, *method, path) {
             Ok(r) => routes.push(r),
             Err(why) => skipped.push(format!(
@@ -475,8 +523,36 @@ fn route_of(
         doc: h.documentation.as_ref().map(|d| d.text.trim().to_string()),
         params,
         success,
-        replies: replies_of(model, effective_json_options(sel.service.json.as_ref(), h))?,
+        replies: replies_of(
+            model,
+            effective_error_format(sel.service.errors.as_ref(), h) == ErrorFormat::Problem,
+        )?,
+        api_keys: api_keys_of(h, &sel.info.actors),
     })
+}
+
+/// #3939 (track §11): the `ApiKey` actors guarding a route, alone or as members of a sum, in declared
+/// order, with the header each reads its key from.
+fn api_keys_of(
+    h: &Handler,
+    actors: &std::collections::HashMap<String, bynk_syntax::ast::ActorDecl>,
+) -> Vec<ApiKeyInput> {
+    use bynk_check::actors::SumMemberSeam;
+    let of = |seam: &bynk_check::api_key::ApiKeySeam| ApiKeyInput {
+        actor: seam.actor.clone(),
+        header: seam.header.clone(),
+    };
+    if let Some(seam) = bynk_check::api_key::api_key_seam_for(h, actors) {
+        return vec![of(&seam)];
+    }
+    bynk_check::actors::sum_members_for(h, actors)
+        .into_iter()
+        .flatten()
+        .filter_map(|m| match m.seam {
+            SumMemberSeam::ApiKey(seam) => Some(of(&seam)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The route's features this version cannot represent, if any.
@@ -529,13 +605,13 @@ fn success_of(h: &Handler) -> Option<&TypeRef> {
         other => other,
     };
     match t {
-        TypeRef::HttpResult(inner, _) => Some(inner.as_ref()),
+        TypeRef::HttpResult(inner, _, _) => Some(inner.as_ref()),
         _ => None,
     }
 }
 
 /// The answers the handler can make: the set `bynk openapi` documents.
-fn replies_of(model: &WireContractModel, _json: JsonOptions) -> Result<Vec<ReplyInput>, String> {
+fn replies_of(model: &WireContractModel, problem: bool) -> Result<Vec<ReplyInput>, String> {
     let mut out = Vec::new();
     for resp in &model.responses {
         if resp.origin == ResponseOrigin::DeclaredSuccess && !model.ok_reachable {
@@ -543,8 +619,18 @@ fn replies_of(model: &WireContractModel, _json: JsonOptions) -> Result<Vec<Reply
         }
         let payload = if let ResponseOrigin::BoundaryImplicit { .. } = &resp.origin {
             match resp.variant.as_str() {
+                "StructuralMismatch"
+                | "PayloadTooLarge"
+                | "UnsupportedMediaType"
+                | "RateLimited"
+                    if problem =>
+                {
+                    ReplyPayload::ProblemRejection
+                }
                 "StructuralMismatch" => ReplyPayload::BoundaryError,
-                "PayloadTooLarge" | "UnsupportedMediaType" => ReplyPayload::BoundaryRefusal,
+                "PayloadTooLarge" | "UnsupportedMediaType" | "RateLimited" => {
+                    ReplyPayload::BoundaryRefusal
+                }
                 _ => continue,
             }
         } else {
@@ -553,6 +639,7 @@ fn replies_of(model: &WireContractModel, _json: JsonOptions) -> Result<Vec<Reply
             };
             match v.payload {
                 HttpVariantPayload::Value => ReplyPayload::Value,
+                HttpVariantPayload::Message if problem => ReplyPayload::Problem,
                 HttpVariantPayload::Message => ReplyPayload::Message,
                 HttpVariantPayload::Location => ReplyPayload::Location,
                 HttpVariantPayload::None => ReplyPayload::None,
@@ -561,7 +648,11 @@ fn replies_of(model: &WireContractModel, _json: JsonOptions) -> Result<Vec<Reply
                 HttpVariantPayload::Raw if resp.variant == "Raw" => ReplyPayload::RawEtag,
                 HttpVariantPayload::Raw
                 | HttpVariantPayload::RawStreamed
-                | HttpVariantPayload::RawError => ReplyPayload::Raw,
+                | HttpVariantPayload::Partial
+                | HttpVariantPayload::RawError
+                // #3927: a page is read as a raw body is (ADR 0850); its type is `text/html`.
+                | HttpVariantPayload::Page
+                | HttpVariantPayload::PageError => ReplyPayload::Raw,
             }
         };
         out.push(ReplyInput {

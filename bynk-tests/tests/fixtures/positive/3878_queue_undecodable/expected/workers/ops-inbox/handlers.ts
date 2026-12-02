@@ -11,6 +11,7 @@ import { __serialise_Code, __deserialise_Code } from "../../ops/codes.js";
 
 export type Code = __CommonsCode & { readonly __ctxBrand?: "ops.inbox" };
 export const Code = {
+  __bynkCheck(value: string): Result<Code, ValidationError> { return __CommonsCode.__bynkCheck(value); },
   of(value: string): Result<Code, ValidationError> { return __CommonsCode.of(value); },
   unsafe(value: string): Code { return __CommonsCode.unsafe(value); },
 };

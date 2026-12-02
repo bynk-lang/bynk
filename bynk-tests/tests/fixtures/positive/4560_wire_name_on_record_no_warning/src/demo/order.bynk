@@ -1,0 +1,24 @@
+---
+#4560: `wireName` is built in on an enum only. A record or a sum with a payload that declares a
+method of that name is not hiding anything, so it does not warn `bynk.types.wire_name_shadowed`.
+---
+commons demo.order
+
+type Order = { id: Int }
+
+type Shape = | Circle(r: Int) | Dot
+
+fn Order.wireName(self) -> String {
+  "order-\(self.id)"
+}
+
+fn Order.fromWireName(text: String) -> Option[Order] {
+  if text == "order-1" { Some(Order { id: 1 }) } else { None }
+}
+
+fn Shape.wireName(self) -> String {
+  match self {
+    Circle(_) => "circle"
+    Dot => "dot"
+  }
+}

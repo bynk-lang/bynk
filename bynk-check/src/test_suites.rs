@@ -71,7 +71,7 @@ use bynk_project::ParsedFile;
 use bynk_project::UnitKind;
 use bynk_project::discovery::{case_effective_tier, suite_effective_tier_is_system};
 use bynk_syntax::ast::*;
-use bynk_syntax::error::CompileError;
+use bynk_syntax::error::{CompileError, Severity};
 use bynk_syntax::span::Span;
 
 /// Which runs of a target's test module a `stub` clause applies to (#291).
@@ -119,6 +119,12 @@ pub struct ResolvedStub {
     /// return type those of the service's `on call` handler), so the stub
     /// machinery treats a service as an operation.
     pub service_context: Option<String>,
+    /// #4215: when the seam is an agent the target context declares rather than a capability,
+    /// `cap_decl` is a synthetic capability with one operation per stubbed agent handler (its
+    /// parameters and return type those of the handler), and the clauses end `faulted` or
+    /// `unreachable` alone. An agent stub is not a `deps` entry: the test runtime intercepts
+    /// the agent's own calls (`stubAgents`).
+    pub agent: bool,
     /// The `stub` clauses for this capability, in match order (case-scoped
     /// first so they take precedence over suite-scoped in the emitted if-chain).
     pub clauses: Vec<StubClause>,
@@ -134,6 +140,11 @@ pub struct ResolvedStub {
     /// declaring each clause, which its values may name.
     pub clause_types: Vec<Vec<TypeDecl>>,
     pub clause_consts: Vec<Vec<ConstDecl>>,
+    /// #4348/#4373: parallel to `clauses` — the test file declaring each clause, so a clause's
+    /// value is checked and emitted in its own suite's view.
+    pub clause_paths: Vec<PathBuf>,
+    /// #4373: parallel to `clauses` — what the suite declaring each clause `uses`.
+    pub clause_suite_uses: Vec<Vec<String>>,
     /// The test file declaring the first clause — the recording context for
     /// edges in its value expressions (v0.25).
     ///
@@ -260,6 +271,13 @@ pub fn phase_test_bodies(
             errors,
         );
 
+        crate::stub_agent::refuse_agent_stubs_above_unit(
+            unit_tables.get(target_name),
+            indices,
+            parsed,
+            errors,
+        );
+
         if had_dup {
             // Skip body/type-checking for this target; we have name conflicts.
             continue;
@@ -320,7 +338,7 @@ pub fn phase_test_bodies(
             unit_consumes,
             broken,
         );
-        let bodies_failed = !bodies_errs.is_empty();
+        let bodies_failed = any_error(&bodies_errs);
         errors.extend(resolver::split_broken_decl_echoes(bodies_errs, &visible_broken).0);
 
         if bodies_failed {
@@ -451,14 +469,41 @@ fn resolve_stubs(
             );
             continue;
         }
+        // #4215: an agent the target declares is a seam too, stubbed at the agent's own calls.
+        if resolve_cap(&cap_name).is_none() {
+            if let Some(agent) = crate::stub_agent::target_agent(target_table, &cap_name) {
+                crate::stub_agent::resolve_agent_stub(
+                    agent,
+                    pc,
+                    scope,
+                    identity_path,
+                    fixtures,
+                    fns,
+                    types,
+                    consts,
+                    &mut out,
+                    errors,
+                );
+                continue;
+            }
+            if let Some(e) =
+                crate::stub_agent::other_context_agent_error(&pc, target_name, unit_tables)
+            {
+                errors.push(e);
+                continue;
+            }
+        }
         let Some(cap_decl) = resolve_cap(&cap_name) else {
             // Commons have no seams at all; contexts may still name a
             // non-existent capability. Either way it is not a seam.
-            let note = if target_kind == UnitKind::Commons {
-                "commons have no capability seams — `stub` overrides a capability the target context declares or consumes"
-            } else {
-                "a `stub` clause names a capability the target context declares or reaches through a consumed context"
-            };
+            let note = crate::cap_params::parameter_seam_note(&cap_name, target_kind, unit_tables)
+            .unwrap_or_else(|| {
+                if target_kind == UnitKind::Commons {
+                    "a commons suite's seams are the doubles of the capabilities its commons selects, and its suite-local instances".to_string()
+                } else {
+                    "a `stub` clause names a capability the target context declares or reaches through a consumed context".to_string()
+                }
+            });
             errors.push(
                 CompileError::new(
                     "bynk.stub.not_a_seam",
@@ -480,27 +525,12 @@ fn resolve_stubs(
             ));
             continue;
         };
-        // #926 (Decision F): a generic capability operation cannot be stubbed
-        // — `__Stub_Cap`'s per-op method body has no way to construct a
-        // value of the op's unconstrained `T`. Deferred rather than
-        // supported: the stub class carries no `implements` clause (its
-        // members are duck-typed through an untyped `deps` seam), so
-        // stubbing another, non-generic op of the same capability keeps
-        // type-checking.
-        if !op_decl.type_params.is_empty() {
-            errors.push(
-                CompileError::new(
-                    "bynk.stub.generic_op",
-                    pc.method.span,
-                    format!(
-                        "`{cap_name}.{}` declares its own type parameter — a generic capability operation cannot be stubbed at v1",
-                        pc.method.name
-                    ),
-                )
-                .with_note(
-                    "test through the capability's real (external) provider instead, or restructure the test to avoid stubbing this operation",
-                ),
-            );
+        // #926 (Decision F), #3945: a generic capability operation is stubbed through its
+        // explicit type arguments (`stub Cap.op[T](…)`), the way a call site names them (ADR
+        // 0281), so the value is typed with `T` substituted. Without them the stub's value has
+        // no type to construct.
+        if let Some(why) = stub_type_args_error(op_decl, &pc, &cap_name) {
+            errors.push(why);
             continue;
         }
         if let StubRhs::ReturnsEach(outcomes, span) = &pc.rhs
@@ -520,14 +550,18 @@ fn resolve_stubs(
             cap: cap_name.clone(),
             cap_decl: cap_decl.clone(),
             service_context: None,
+            agent: false,
             clauses: Vec::new(),
             clause_scopes: Vec::new(),
             clause_fixtures: Vec::new(),
             clause_fns: Vec::new(),
             clause_types: Vec::new(),
             clause_consts: Vec::new(),
+            clause_paths: Vec::new(),
+            clause_suite_uses: Vec::new(),
             identity_path: identity_path.clone(),
         });
+        entry.clause_paths.push(identity_path);
         entry.clauses.push(pc);
         entry.clause_scopes.push(scope);
         entry.clause_fixtures.push(fixtures);
@@ -535,7 +569,139 @@ fn resolve_stubs(
         entry.clause_types.push(types);
         entry.clause_consts.push(consts);
     }
+    // #4373: what each clause's declaring suite `uses`, for emitting its value in that view.
+    for rp in out.values_mut() {
+        rp.clause_suite_uses = rp
+            .clause_paths
+            .iter()
+            .map(|path| {
+                indices
+                    .iter()
+                    .filter_map(|&i| {
+                        parsed[i]
+                            .test()
+                            .filter(|_| parsed[i].identity_path() == *path)
+                    })
+                    .flat_map(|t| t.uses.iter().map(|u| u.target.joined()))
+                    .collect()
+            })
+            .collect();
+    }
     out
+}
+
+/// #3945: the error a stub's explicit type arguments earn against the operation they name, if
+/// any: a generic operation needs all of them, and any other takes none.
+fn stub_type_args_error(
+    op_decl: &CapabilityOp,
+    pc: &StubClause,
+    cap_name: &str,
+) -> Option<CompileError> {
+    let want = op_decl.type_params.len();
+    if want == 0 && pc.type_args.is_empty() {
+        return None;
+    }
+    if want == 0 {
+        return Some(CompileError::new(
+            "bynk.generics.type_arg_mismatch",
+            pc.method.span,
+            format!(
+                "`{cap_name}.{}` takes no type arguments, but the `stub` gives {}",
+                pc.method.name,
+                pc.type_args.len()
+            ),
+        ));
+    }
+    // #4116: only the leading type parameters no operation parameter mentions need writing; the
+    // rest (`K` in `claim[K: Key](key: K, …)`) stay open and the clause matches any of them.
+    let need = stub_type_args_needed(op_decl);
+    if pc.type_args.is_empty() && need > 0 {
+        return Some(
+            CompileError::new(
+                "bynk.stub.generic_op",
+                pc.method.span,
+                format!(
+                    "`{cap_name}.{}` declares its own type parameter, so a `stub` of it names the type argument",
+                    pc.method.name
+                ),
+            )
+            .with_note(format!(
+                "write `stub {cap_name}.{}[<type>](…) returns …`, naming the type as the call site does; to test through the capability's real (external) provider instead, leave the operation unstubbed",
+                pc.method.name
+            )),
+        );
+    }
+    if pc.type_args.len() > want || (!pc.type_args.is_empty() && pc.type_args.len() < need) {
+        let takes = if need == want {
+            need.to_string()
+        } else {
+            format!("{need} to {want}")
+        };
+        return Some(CompileError::new(
+            "bynk.generics.type_arg_mismatch",
+            pc.method.span,
+            format!(
+                "`{cap_name}.{}` takes {takes} type argument(s), but the `stub` gives {}",
+                pc.method.name,
+                pc.type_args.len()
+            ),
+        ));
+    }
+    None
+}
+
+/// #4116: how many leading type arguments a `stub` or call must write: up to the last type
+/// parameter that no parameter of the operation mentions (nothing else determines it).
+pub fn stub_type_args_needed(op: &CapabilityOp) -> usize {
+    op.type_params
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, tp)| {
+            !op.params.iter().any(|p| {
+                crate::checker::codable::mentions_any(
+                    &p.type_ref,
+                    std::slice::from_ref(&tp.name.name),
+                )
+            })
+        })
+        .map_or(0, |(i, _)| i + 1)
+}
+
+impl ResolvedStub {
+    /// #3945: the operation clause `idx` answers, with the clause's explicit type arguments
+    /// substituted for the operation's type parameters (`dedup[Outcome]` is
+    /// `fn dedup(key: String) -> Effect[Option[Outcome]]`). The declared operation for a clause
+    /// without any; `None` when the clause names no operation of the seam.
+    pub fn op_for_clause(&self, idx: usize) -> Option<CapabilityOp> {
+        let clause = self.clauses.get(idx)?;
+        let op = self
+            .cap_decl
+            .ops
+            .iter()
+            .find(|o| o.name.name == clause.method.name)?;
+        if op.type_params.is_empty() || clause.type_args.is_empty() {
+            return Some(op.clone());
+        }
+        let subst: HashMap<String, TypeRef> = op
+            .type_params
+            .iter()
+            .zip(&clause.type_args)
+            .map(|(p, a)| (p.name.name.clone(), a.clone()))
+            .collect();
+        let mut out = op.clone();
+        out.type_params = op
+            .type_params
+            .iter()
+            .skip(clause.type_args.len())
+            .cloned()
+            .collect();
+        for p in &mut out.params {
+            p.type_ref = crate::wire::subst_type_ref(&p.type_ref, &subst);
+        }
+        out.return_type = crate::wire::subst_type_ref(&out.return_type, &subst);
+        Some(out)
+    }
 }
 
 /// #3892: fold a `stub <context>.<service>(…)` clause into the seam map. The
@@ -557,6 +723,19 @@ fn resolve_service_stub(
     out: &mut HashMap<String, ResolvedStub>,
     errors: &mut Vec<CompileError>,
 ) {
+    // #3945: a service takes no type arguments.
+    if !pc.type_args.is_empty() {
+        errors.push(CompileError::new(
+            "bynk.generics.type_arg_mismatch",
+            pc.method.span,
+            format!(
+                "`{seam}.{}` is a service and takes no type arguments, but the `stub` gives {}",
+                pc.method.name,
+                pc.type_args.len()
+            ),
+        ));
+        return;
+    }
     let handler = unit_tables
         .get(ctx)
         .and_then(|t| t.services.get(&pc.method.name))
@@ -607,14 +786,18 @@ fn resolve_service_stub(
             trivia: Default::default(),
         },
         service_context: Some(ctx.to_string()),
+        agent: false,
         clauses: Vec::new(),
         clause_scopes: Vec::new(),
         clause_fixtures: Vec::new(),
         clause_fns: Vec::new(),
         clause_types: Vec::new(),
         clause_consts: Vec::new(),
+        clause_paths: Vec::new(),
+        clause_suite_uses: Vec::new(),
         identity_path: identity_path.clone(),
     });
+    entry.clause_paths.push(identity_path);
     if !entry
         .cap_decl
         .ops
@@ -765,7 +948,7 @@ pub fn phase_integration_bodies(
         // context that exposes an `http` service has a real edge (the public
         // boundary: deserialise → handler → serialise), so it qualifies.
         //
-        // `http`, `queue` and `email` qualify; see [`has_serialisation_edge`].
+        // `http`, `queue`, `email`, `from websocket` and (#3898) `from Events` qualify; see [`has_serialisation_edge`].
         let has_serialisation_edge = unit_tables
             .get(&suite_target)
             .is_some_and(has_serialisation_edge);
@@ -775,7 +958,7 @@ pub fn phase_integration_bodies(
                     "bynk.tier.system_needs_wire",
                     decl.target.span,
                     format!(
-                        "`system`-tier suite for `{suite_target}` has no serialisation edge — the target consumes no other context and exposes no `http`, `queue` or `email` service",
+                        "`system`-tier suite for `{suite_target}` has no serialisation edge — the target consumes no other context and exposes no `http`, `queue`, `email` or `from websocket` service",
                     ),
                 )
                 .with_note(
@@ -891,17 +1074,7 @@ pub fn phase_integration_bodies(
 
         // -- Build the harness-root cross-context view (consumes all). --
         let harness_name = group_name.clone();
-        let mut uses_targets: Vec<String> = Vec::new();
-        for &i in indices {
-            if let Some(d) = parsed[i].integration() {
-                for u in &d.uses {
-                    let q = u.target.joined();
-                    if !uses_targets.contains(&q) {
-                        uses_targets.push(q);
-                    }
-                }
-            }
-        }
+        let uses_targets = suite_uses_targets(indices, parsed);
         // The same key is the target's own, but nothing is lost: `participants` is
         // the target's `consumes` closure (contexts only, and the view reads only
         // contexts), so it is a superset of the entry it replaces (#2832).
@@ -932,7 +1105,13 @@ pub fn phase_integration_bodies(
         let mut body_errs: Vec<CompileError> = Vec::new();
         // #1814: the harness view every case is checked in, closed over the
         // types its declarations reach.
-        let view = integration_view(&uses_targets, &participants, unit_tables, unit_uses);
+        let view = suite_view(
+            indices,
+            parsed,
+            (&uses_targets, &participants),
+            unit_tables,
+            unit_uses,
+        );
         // Review of #1814: the harness pairs the suite's own `uses` with the
         // participants, which no unit's closure sees together, so a reached
         // name one of them already binds is reported here, at the suite's
@@ -962,6 +1141,7 @@ pub fn phase_integration_bodies(
             let Some(d) = parsed[i].integration() else {
                 continue;
             };
+            let suite_from = body_errs.len();
             // #2834: as for a unit suite, a system suite's helpers are
             // definitions of their own file's namespace.
             let namespace = if SuiteItems::of(d).is_empty() {
@@ -1012,13 +1192,13 @@ pub fn phase_integration_bodies(
                 &mut LocalsSink::new(),
                 tys,
             );
-            check_suite_fns(
-                &d.fns,
+            check_harness_suite_fns(
+                d,
                 &mut helper_view,
-                participants.first().and_then(|p| unit_tables.get(p)),
+                &participants,
+                unit_tables,
                 &mut body_errs,
                 refs,
-                &mut LocalsSink::new(),
                 tys,
             );
             // #2906: a suite mixing `system` with lower tiers is already
@@ -1026,10 +1206,7 @@ pub fn phase_integration_bodies(
             // harness to run in, so checking them against the harness view
             // would only add false errors (a consumed capability read as
             // "not a seam"); the tier error stands for them.
-            let suite_has_system = d.tier == Some(bynk_syntax::ast::TestTier::System)
-                || d.cases
-                    .iter()
-                    .any(|c| case_effective_tier(c, d) == bynk_syntax::ast::TestTier::System);
+            let suite_has_system = has_system_case(d);
             for case in &d.cases {
                 let unchecked = suite_has_system
                     && case_effective_tier(case, d) != bynk_syntax::ast::TestTier::System;
@@ -1057,13 +1234,7 @@ pub fn phase_integration_bodies(
                 };
                 check_faults_tier(case, case_effective_tier(case, d), &mut body_errs);
                 check_snapshot_placement(case, true, &mut body_errs);
-                check_event_address_tier(
-                    case,
-                    case_effective_tier(case, d),
-                    &case_callees,
-                    &mut body_errs,
-                );
-                check_ws_address_tier(
+                check_ws_refusal_tier(
                     case,
                     case_effective_tier(case, d),
                     &case_callees,
@@ -1111,6 +1282,7 @@ pub fn phase_integration_bodies(
                 }
                 check_bad_signature_tier(case, case_effective_tier(case, d), &mut body_errs);
             }
+            drop_undecodable_warning(&mut body_errs, suite_from, suite_has_system);
         }
         // #3162: a skipped declaration of any participant (or of what the
         // participants and the suite use) is a known name, not an unknown one.
@@ -1122,7 +1294,7 @@ pub fn phase_integration_bodies(
             unit_consumes,
             broken,
         );
-        let bodies_failed = !body_errs.is_empty();
+        let bodies_failed = any_error(&body_errs);
         errors.extend(resolver::split_broken_decl_echoes(body_errs, &visible_broken).0);
         if bodies_failed {
             continue;
@@ -1203,6 +1375,7 @@ fn check_integration_body(
     refs: &mut RefSink,
     tys: &Arc<Types>,
 ) -> HashMap<ExprId, checker::Callee> {
+    crate::violates::check_violates_names(body.case, body.unit_tables, body.participants, errors);
     let callees = typecheck_integration_case_body(
         body.participants,
         body.view,
@@ -1271,6 +1444,11 @@ fn has_serialisation_edge(target: &UnitTable) -> bool {
             bynk_syntax::ast::ServiceProtocol::Http
                 | bynk_syntax::ast::ServiceProtocol::Queue { .. }
                 | bynk_syntax::ast::ServiceProtocol::Email { .. }
+                // #3901: a deployed WebSocket is a real upgrade through the Worker, and its frames cross the
+                // same serialise, JSON, deserialise boundary.
+                | bynk_syntax::ast::ServiceProtocol::WebSocket { .. }
+                // #3898 (3b): a subscriber, driven through its event queue.
+                | bynk_syntax::ast::ServiceProtocol::Events { .. }
         )
     })
 }
@@ -1416,6 +1594,7 @@ pub fn integration_resolved(
     } = view.clone();
 
     let synthetic_commons = Commons {
+        test_only: false,
         name: QualifiedName {
             parts: vec![Ident {
                 name: "integration".to_string(),
@@ -1425,6 +1604,7 @@ pub fn integration_resolved(
         },
         items: Vec::new(),
         uses: Vec::new(),
+        consumes: Vec::new(),
         documentation: None,
         form: CommonsForm::Brace,
         span: Span::default(),
@@ -1502,6 +1682,7 @@ fn fixture_as_embed(f: &FixtureDecl) -> EmbedDecl {
         name: f.name.clone(),
         path: f.path.clone(),
         path_span: f.path_span,
+        template: None,
         documentation: f.documentation.clone(),
         private: None,
         span: f.span,
@@ -1765,6 +1946,56 @@ pub fn check_suite_decls(
     checker::check_suite_decls(&ok_types, &ok_consts, resolved, tys, errors, refs, locals)
 }
 
+/// #2834/#3983: a `system`-tier or multi-participant suite's helpers, checked in the harness view:
+/// no capability for a `given` to name.
+fn check_harness_suite_fns(
+    d: &bynk_syntax::ast::SuiteDecl,
+    helper_view: &mut ResolvedCommons,
+    participants: &[String],
+    unit_tables: &HashMap<String, UnitTable>,
+    errors: &mut Vec<CompileError>,
+    refs: &mut RefSink,
+    tys: &Arc<Types>,
+) {
+    check_suite_fns(
+        &d.fns,
+        helper_view,
+        participants.first().and_then(|p| unit_tables.get(p)),
+        None,
+        errors,
+        refs,
+        &mut LocalsSink::new(),
+        tys,
+    );
+}
+
+/// #2834/#3983: a unit suite's helpers, checked in the target's view. A `system` suite's cases
+/// name no capability, so its helpers cannot declare `given`.
+#[allow(clippy::too_many_arguments)]
+fn unit_fns(
+    test_decl: &bynk_syntax::ast::SuiteDecl,
+    mut helper_view: ResolvedCommons,
+    target_name: &str,
+    unit_tables: &HashMap<String, UnitTable>,
+    errors: &mut Vec<CompileError>,
+    refs: &mut RefSink,
+    locals: &mut LocalsSink,
+    tys: &Arc<Types>,
+) {
+    let caps = (test_decl.tier != Some(bynk_syntax::ast::TestTier::System))
+        .then(|| target_capability_map(target_name, unit_tables, &helper_view, tys));
+    check_suite_fns(
+        &test_decl.fns,
+        &mut helper_view,
+        unit_tables.get(target_name),
+        caps.as_ref(),
+        errors,
+        refs,
+        locals,
+        tys,
+    );
+}
+
 /// #2834: check a suite's helper `fn`s. Each must be a free, pure function
 /// whose name no value in the case scope already uses and no sibling repeats;
 /// the helpers are then added to `resolved` (the suite's view) and their
@@ -1776,6 +2007,8 @@ pub fn check_suite_fns(
     suite_fns: &[FnDecl],
     resolved: &mut ResolvedCommons,
     target: Option<&UnitTable>,
+    // #3983: the target's capabilities, which a helper's `given` names.
+    caps: Option<&HashMap<String, checker::CapabilityInfo>>,
     errors: &mut Vec<CompileError>,
     refs: &mut RefSink,
     locals: &mut LocalsSink,
@@ -1838,20 +2071,21 @@ pub fn check_suite_fns(
             );
             continue;
         }
-        if matches!(f.return_type, TypeRef::Effect(..)) {
+        if f.given.is_empty() && matches!(f.return_type, TypeRef::Effect(..)) {
             errors.push(
                 CompileError::new(
                     "bynk.suite.fn_effectful",
                     f.return_type.span(),
                     format!("the suite helper `{}` returns an `Effect`", name.name),
                 )
-                .with_note("a suite helper is a pure function; build the value in the helper and run the effect in the `case`"),
+                .with_note("an effectful suite helper declares the capabilities it uses, `fn seed() -> Effect[()] given Stock { … }`; otherwise build the value in the helper and run the effect in the `case`"),
             );
             continue;
         }
         refs.set_owner(f.name.display());
         checker::check_suite_fn(
             f,
+            caps,
             resolved,
             &mut expr_types,
             &mut callees,
@@ -1899,6 +2133,27 @@ fn first_test_target_span(indices: &[usize], parsed: &[ParsedFile]) -> Span {
         .unwrap_or_default()
 }
 
+/// #3945: each explicit type argument of a `stub` names a type in scope of its clause.
+fn stub_type_arg_errors(
+    clause: &StubClause,
+    resolved: &ResolvedCommons,
+    tys: &Arc<Types>,
+    errors: &mut Vec<CompileError>,
+) {
+    for t in &clause.type_args {
+        if checker::resolve_type_ref(t, &resolved.types, tys).is_none() {
+            errors.push(CompileError::new(
+                "bynk.resolve.unknown_type",
+                t.span(),
+                format!(
+                    "unknown type `{}` in the type arguments of a `stub`",
+                    ts_type_ref_display(t)
+                ),
+            ));
+        }
+    }
+}
+
 /// Type-check test/property bodies for a target and validate `stub` RHS
 /// value types (v0.118). Bodies use the target's privileged view; a `stub`
 /// value whose type disagrees with the overridden op's return is
@@ -1942,44 +2197,18 @@ fn check_test_bodies(
         for rp in stubs.values() {
             refs.enter_file(&rp.identity_path, target_name, false);
             for (clause_idx, clause) in rp.clauses.iter().enumerate() {
-                let Some(op) = rp
-                    .cap_decl
-                    .ops
-                    .iter()
-                    .find(|o| o.name.name == clause.method.name)
-                else {
+                let Some(op) = rp.op_for_clause(clause_idx) else {
                     continue;
                 };
-                // #2850/#2907: the declaring suite's fixtures and helpers are
-                // in scope in its clauses' values.
-                let clause_view = if rp.clause_fixtures[clause_idx].is_empty()
-                    && rp.clause_fns[clause_idx].is_empty()
-                    && rp.clause_types[clause_idx].is_empty()
-                    && rp.clause_consts[clause_idx].is_empty()
-                {
-                    None
-                } else {
-                    build_privileged_resolved(
-                        target_name,
-                        unit_tables,
-                        unit_uses,
-                        unit_consumes,
-                        unit_consumes_aliases,
-                    )
-                    .map(|(mut view, _)| {
-                        add_suite_fns(
-                            &mut view,
-                            SuiteItems {
-                                fns: &rp.clause_fns[clause_idx],
-                                fixtures: &rp.clause_fixtures[clause_idx],
-                                types: &rp.clause_types[clause_idx],
-                                consts: &rp.clause_consts[clause_idx],
-                            },
-                        );
-                        view
-                    })
-                };
+                let op = &op;
+                let clause_view = stub_clause_view(
+                    rp,
+                    clause_idx,
+                    (target_name, parsed, indices),
+                    (unit_tables, unit_uses, unit_consumes, unit_consumes_aliases),
+                );
                 let resolved = clause_view.as_ref().unwrap_or(resolved);
+                stub_type_arg_errors(clause, resolved, tys, &mut errors);
                 let check_value = |e: &Expr, errors: &mut Vec<CompileError>| {
                     let errs = stub_value_errors(e, op, resolved, tys);
                     if errs.is_empty() {
@@ -2079,6 +2308,7 @@ fn check_test_bodies(
         let Some(test_decl) = parsed[i].test() else {
             continue;
         };
+        let unit_uses = &suite_view_uses(unit_uses, parsed, i);
         let maps = (unit_tables, unit_uses, unit_consumes, unit_consumes_aliases);
         errors.extend(suite_naming_errors(
             test_decl,
@@ -2115,8 +2345,6 @@ fn check_test_bodies(
         );
         // #2517: and so do the case and property locals.
         locals.enter_file(&parsed[i].identity_path(), parsed[i].is_synthetic());
-        // #2834/#2841: the suite's fixtures and helpers, checked once in the
-        // target's view.
         if !SuiteItems::of(test_decl).is_empty()
             && let Some((mut helper_view, _)) = build_privileged_resolved(
                 target_name,
@@ -2152,10 +2380,11 @@ fn check_test_bodies(
                 locals,
                 tys,
             );
-            check_suite_fns(
-                &test_decl.fns,
-                &mut helper_view,
-                unit_tables.get(target_name),
+            unit_fns(
+                test_decl,
+                helper_view,
+                target_name,
+                unit_tables,
                 &mut errors,
                 refs,
                 locals,
@@ -2188,6 +2417,7 @@ fn check_test_bodies(
             let tier = case_effective_tier(case, test_decl);
             check_extra_headers_tier(case, tier, &case_callees, &mut errors);
             check_extra_headers_let(case, &case_callees, &mut errors);
+            check_ws_refusal_tier(case, tier, &case_callees, &mut errors);
             check_faults_tier(case, tier, &mut errors);
             check_snapshot_placement(
                 case,
@@ -2230,6 +2460,64 @@ fn check_test_bodies(
     }
 
     errors
+}
+
+/// #2850/#2907/#4348: the view a `stub` clause's value is checked in when it needs more than the
+/// target's own: the declaring suite's fixtures, helpers, types and constants, and the test-only
+/// commons that suite `uses`. `None` when the target's view will do.
+fn stub_clause_view(
+    rp: &ResolvedStub,
+    clause_idx: usize,
+    suites: (&str, &[ParsedFile], &[usize]),
+    maps: ProjectMaps<'_>,
+) -> Option<ResolvedCommons> {
+    let (target_name, parsed, indices) = suites;
+    let (unit_tables, unit_uses, unit_consumes, unit_consumes_aliases) = maps;
+    let declaring = indices
+        .iter()
+        .copied()
+        .find(|&i| parsed[i].identity_path() == rp.clause_paths[clause_idx]);
+    let suite_uses = declaring.map_or_else(
+        || unit_uses.clone(),
+        |i| suite_view_uses(unit_uses, parsed, i),
+    );
+    if rp.clause_fixtures[clause_idx].is_empty()
+        && rp.clause_fns[clause_idx].is_empty()
+        && rp.clause_types[clause_idx].is_empty()
+        && rp.clause_consts[clause_idx].is_empty()
+        && suite_uses == *unit_uses
+    {
+        return None;
+    }
+    build_privileged_resolved(
+        target_name,
+        unit_tables,
+        &suite_uses,
+        unit_consumes,
+        unit_consumes_aliases,
+    )
+    .map(|(mut view, _)| {
+        add_suite_fns(
+            &mut view,
+            SuiteItems {
+                fns: &rp.clause_fns[clause_idx],
+                fixtures: &rp.clause_fixtures[clause_idx],
+                types: &rp.clause_types[clause_idx],
+                consts: &rp.clause_consts[clause_idx],
+            },
+        );
+        view
+    })
+}
+
+/// #4348: the `uses` map suite `i` is checked against: a test-only commons is in scope only
+/// where that suite `uses` it.
+fn suite_view_uses(
+    unit_uses: &HashMap<String, Vec<String>>,
+    parsed: &[ParsedFile],
+    i: usize,
+) -> HashMap<String, Vec<String>> {
+    crate::project_model::unit_uses_with_suite_uses(unit_uses, parsed, &[i])
 }
 
 /// Every `expect … matches snapshot` in `block`, at any depth, in source order
@@ -2393,6 +2681,35 @@ pub fn value_block(e: &Expr) -> Block {
     }
 }
 
+/// #3983: a `stub … returns` value supplies a value and never runs logic, so it cannot call a
+/// suite helper that declares `given`: such a helper runs effects with a case's capabilities.
+fn stub_value_given_calls(e: &Expr, resolved: &ResolvedCommons, errors: &mut Vec<CompileError>) {
+    if let ExprKind::Call { name, .. } = &e.kind
+        && let Some(f) = resolved.fns.get(&name.name).filter(|f| !f.given.is_empty())
+    {
+        let list = f
+            .given
+            .iter()
+            .map(|c| c.display_name())
+            .collect::<Vec<_>>()
+            .join(", ");
+        errors.push(
+            CompileError::new(
+                "bynk.given.missing_for_call",
+                name.span,
+                format!(
+                    "`{}` needs `given {list}`, which a `stub` value does not have",
+                    name.name
+                ),
+            )
+            .with_note("a `stub … returns` value supplies a value, never runs logic: call the helper in the `case` and stub the value it returns"),
+        );
+    }
+    for child in bynk_syntax::ast::expr_children(e) {
+        stub_value_given_calls(child, resolved, errors);
+    }
+}
+
 /// #2907: a name a `stub` value cannot resolve is that, not a mismatch with
 /// the operation's return type. #3344: nor is a variant name several sums
 /// declare that the operation's type does not settle.
@@ -2404,6 +2721,7 @@ fn stub_name_errors(errs: Vec<CompileError>) -> Vec<CompileError> {
                 "bynk.resolve.unknown_name"
                     | "bynk.resolve.unknown_function"
                     | "bynk.resolve.ambiguous_variant"
+                    | "bynk.given.missing_for_call"
             )
         })
         .collect()
@@ -2419,7 +2737,9 @@ fn stub_value_errors(
     resolved: &ResolvedCommons,
     tys: &Arc<Types>,
 ) -> Vec<CompileError> {
-    value_errors(e, &op.return_type, &op.params, resolved, tys)
+    let mut errs = value_errors(e, &op.return_type, &op.params, resolved, tys);
+    stub_value_given_calls(e, resolved, &mut errs);
+    errs
 }
 
 /// #2683: whether a `stub … after <d>` duration is a `Duration`.
@@ -2441,7 +2761,10 @@ fn value_errors(
     let mut errs: Vec<CompileError> = Vec::new();
     checker::check_handler_body(
         resolved,
-        checker::HandlerBodyCheck::new(&block, return_type, params, &[]),
+        checker::HandlerBodyCheck {
+            test_values: true,
+            ..checker::HandlerBodyCheck::new(&block, return_type, params, &[])
+        },
         checker::CheckSinks {
             tys,
             expr_types: &mut expr_types,
@@ -2915,7 +3238,7 @@ fn receiver_chain(e: &Expr) -> Option<String> {
 /// Every expression in `block` at any depth, in source order: each statement's
 /// expressions, then the tail, each visited before its children (via
 /// [`bynk_syntax::ast::expr_children`]).
-fn exprs_in_order(block: &Block) -> Vec<&Expr> {
+pub(crate) fn exprs_in_order(block: &Block) -> Vec<&Expr> {
     let mut roots: Vec<&Expr> = Vec::new();
     for s in &block.statements {
         bynk_syntax::ast::statement_exprs(s, &mut roots);
@@ -2980,7 +3303,7 @@ fn blocks_deep(block: &Block) -> Vec<&Block> {
 /// as an error response, never a throw at the harness, so the claim could
 /// never hold there (`bynk.test.faults_needs_in_process`).
 fn block_uses_faults(block: &Block) -> bool {
-    !faults_claims(block).is_empty()
+    faults_claims(block).iter().any(|f| f.violates.is_none())
 }
 
 /// Every fault claim (`expect <call> faults`) in `block`, at any depth, in
@@ -3006,88 +3329,42 @@ fn faults_claims(block: &Block) -> Vec<&bynk_syntax::ast::FaultsExpr> {
     out
 }
 
-/// #2052: report a `system`-tier case that delivers an event with
-/// `svc.event(e)`. At `system` an event reaches a subscriber only through its
-/// publisher's fan-out, which emits to every subscriber of the event rather
-/// than addressing one service, over a per-edge signed request. A case-built
-/// delivery to one subscriber has no counterpart there, so the address is an
-/// in-process one: the case drives the emitting handler instead.
-fn check_event_address_tier(
+/// #3901: `tc.refusedWith()` reads the status a `system` case's upgrade was refused with, which only a real
+/// upgrade through the Worker has. Below `system` there is no upgrade to refuse, so the read would be `None`
+/// whatever the case did: `expect tc.refusedWith() == Some(401)` would fail misleadingly, and
+/// `expect tc.refusedWith() == None` would pass vacuously. It is refused there rather than answered.
+fn check_ws_refusal_tier(
     case: &Case,
     tier: bynk_syntax::ast::TestTier,
     callees: &HashMap<ExprId, checker::Callee>,
     errors: &mut Vec<CompileError>,
 ) {
-    if tier != bynk_syntax::ast::TestTier::System {
+    if tier == bynk_syntax::ast::TestTier::System {
         return;
     }
-    let mut services: Vec<&str> = callees
-        .values()
-        .filter_map(|c| match c {
-            checker::Callee::TestService {
-                service,
-                address: checker::HandlerAddress::Event,
+    let reads = callees.values().any(|c| {
+        matches!(
+            c,
+            checker::Callee::Kernel {
+                op: crate::kernel_op::KernelOp::TestConnection(
+                    crate::kernel_op::TestConnectionOp::RefusedWith
+                ),
                 ..
-            } => Some(service.as_str()),
-            _ => None,
-        })
-        .collect();
-    services.sort_unstable();
-    services.dedup();
-    for service in services {
+            }
+        )
+    });
+    if reads {
         errors.push(
             CompileError::new(
-                "bynk.test.event_needs_in_process",
+                "bynk.test.ws_refusal_needs_system",
                 case.name_span,
                 format!(
-                    "case `\"{}\"` delivers an event with `{service}.event(…)`, but is a `system`-tier case",
+                    "case `\"{}\"` reads `refusedWith()` of a `TestConnection`, but is not a `system`-tier case",
                     case.name
                 ),
             )
             .with_note(
-                "at `system` an event reaches a subscriber only through its publisher's fan-out; drive the handler that emits it, or deliver the event at `unit` or `integration`",
-            ),
-        );
-    }
-}
-
-/// #3051: a `system`-tier case cannot drive a WebSocket lifecycle address: a
-/// deployed WebSocket is a real upgrade through the Worker and a Durable Object,
-/// which the system harness does not drive. The address is an in-process one.
-fn check_ws_address_tier(
-    case: &Case,
-    tier: bynk_syntax::ast::TestTier,
-    callees: &HashMap<ExprId, checker::Callee>,
-    errors: &mut Vec<CompileError>,
-) {
-    if tier != bynk_syntax::ast::TestTier::System {
-        return;
-    }
-    let mut services: Vec<&str> = callees
-        .values()
-        .filter_map(|c| match c {
-            checker::Callee::TestService {
-                service,
-                address: checker::HandlerAddress::Ws(_),
-                ..
-            } => Some(service.as_str()),
-            _ => None,
-        })
-        .collect();
-    services.sort_unstable();
-    services.dedup();
-    for service in services {
-        errors.push(
-            CompileError::new(
-                "bynk.test.ws_needs_in_process",
-                case.name_span,
-                format!(
-                    "case `\"{}\"` drives the WebSocket service `{service}` by address, but is a `system`-tier case",
-                    case.name
-                ),
-            )
-            .with_note(
-                "a deployed WebSocket is a real upgrade through the Worker and a Durable Object, which a `system` case does not drive; drive the service at `unit` or `integration`",
+                "only a `system` case performs a real upgrade through the Worker, which can be refused; below `system` the connection is never refused, so there is nothing to read. Assert the refusal in a `suite … as system`",
             ),
         );
     }
@@ -3096,7 +3373,8 @@ fn check_ws_address_tier(
 /// #2910: a trailing `RequestHeaders` sent to a route that declares no
 /// `headers:` parameter reaches the route only over a real request, so it is a
 /// `system`-tier form. Below `system` it stays the arity error it always was,
-/// with a note saying why.
+/// with a note saying why. #3752 (D20): an `ANY` route's address takes them at
+/// every tier below `system`, and is refused at `system`.
 fn check_extra_headers_tier(
     case: &Case,
     tier: bynk_syntax::ast::TestTier,
@@ -3104,6 +3382,7 @@ fn check_extra_headers_tier(
     errors: &mut Vec<CompileError>,
 ) {
     if tier == bynk_syntax::ast::TestTier::System {
+        crate::http_pass_through::refuse_system_addresses(case, callees, errors);
         return;
     }
     for e in exprs_in_order(&case.body) {
@@ -3115,6 +3394,10 @@ fn check_extra_headers_tier(
         else {
             continue;
         };
+        // #3752 (D20): an `ANY` route's inbound headers are its `request`'s, at every tier.
+        if address.is_pass_through() {
+            continue;
+        }
         let address = address.describe();
         errors.push(
             CompileError::new(
@@ -3144,12 +3427,15 @@ fn check_extra_headers_let(
 ) {
     use bynk_syntax::ast::ExprKind;
     for e in exprs_in_order(&case.body) {
+        // #3752 (D20): an `ANY` route's inbound headers may hold an `Authorization`: the
+        // case shows `forward` never sends it on.
         if !matches!(
             callees.get(&e.id),
             Some(checker::Callee::TestService {
                 extra_headers: true,
+                address,
                 ..
-            })
+            }) if !address.is_pass_through()
         ) {
             continue;
         }
@@ -3236,10 +3522,12 @@ fn check_call_address_tier(
 /// - an asset fetch (`svc.GET(asset)`) — answered in process from the files
 ///   the target ships, not by the deployment.
 ///
-/// The track's other two refusals, a direct agent read and `svc.event(…)`,
-/// are already refused at the `system` tier itself (an agent isn't in a
-/// `system` case's scope; `bynk.test.event_needs_in_process`), so a remote
-/// build never sees them.
+/// - `svc.event(…)` — #3898 (3b): at `system` it is a queue delivery to the
+///   subscriber's event queue, refused as `q.message(…)` is.
+///
+/// The track's other refusal, a direct agent read, is already refused at the
+/// `system` tier itself (an agent isn't in a `system` case's scope), so a
+/// remote build never sees it.
 pub fn remote_unsupported(
     case: &Case,
     callees: &HashMap<ExprId, checker::Callee>,
@@ -3301,6 +3589,13 @@ pub fn remote_unsupported(
             "bynk.test.remote_unsupported_queue",
             "delivers a queue message",
         ),
+        // #3898 (3b): at `system` an event is delivered through the subscriber's event queue, a
+        // queue delivery a deployment exposes no public wire for.
+        (
+            "event",
+            "bynk.test.remote_unsupported_queue",
+            "delivers an event",
+        ),
     ] {
         if let Some(svc) = named(&|c| match c {
             Callee::TestService {
@@ -3313,6 +3608,11 @@ pub fn remote_unsupported(
                 address: checker::HandlerAddress::Message { .. },
                 ..
             } if address == "message" => Some(service.clone()),
+            Callee::TestService {
+                service,
+                address: checker::HandlerAddress::Event,
+                ..
+            } if address == "event" => Some(service.clone()),
             _ => None,
         }) {
             return refusal(
@@ -3661,6 +3961,7 @@ fn check_faults_tier(
     tier: bynk_syntax::ast::TestTier,
     errors: &mut Vec<CompileError>,
 ) {
+    crate::violates::check_violates_tier(case, tier, errors);
     if tier != bynk_syntax::ast::TestTier::System {
         for p in faults_claims(&case.body)
             .into_iter()
@@ -3703,6 +4004,34 @@ fn check_faults_tier(
             ),
         );
     }
+}
+
+/// Whether a suite is `system` or holds a `system` case.
+fn has_system_case(d: &SuiteDecl) -> bool {
+    d.tier == Some(TestTier::System)
+        || d.cases
+            .iter()
+            .any(|c| case_effective_tier(c, d) == TestTier::System)
+}
+
+/// Whether any of a suite's diagnostics is an error; a warning does not fail its bodies (#4279).
+fn any_error(errs: &[CompileError]) -> bool {
+    errs.iter()
+        .any(|e| Severity::for_error(e) == Severity::Error)
+}
+
+/// #4279: the checker reports an `Undecodable` pattern of a `QueueResult` in every test body, since
+/// it does not know the tier. In a suite that has a `system` case the verdict can be it, so the
+/// report is dropped for the suite's cases and helpers alike.
+fn drop_undecodable_warning(errors: &mut Vec<CompileError>, from: usize, system: bool) {
+    if !system {
+        return;
+    }
+    let mut i = 0;
+    errors.retain(|e| {
+        i += 1;
+        i <= from || e.category != crate::checker::UNDECODABLE_UNREACHABLE
+    });
 }
 
 /// Slice C, #2905: `bynk.test.wire_needs_system` — a case below `system` that
@@ -3791,6 +4120,26 @@ fn check_bad_signature_tier(
     }
 }
 
+/// #4116: the type a call record's field holds for an operation parameter: the parameter's own,
+/// except a first-party `Idempotency` key (`key: K`), which the call site encodes to a `String`.
+fn call_record_field_type(
+    cap: &str,
+    op: &CapabilityOp,
+    declared: &TypeRef,
+    text_keys: &HashSet<&String>,
+) -> TypeRef {
+    if let TypeRef::Named(id) = declared
+        && text_keys.iter().any(|c| c.as_str() == cap)
+        && op
+            .type_params
+            .iter()
+            .any(|tp| tp.name.name == id.name && tp.bounds.iter().any(|b| b.name == "Key"))
+    {
+        return TypeRef::Base(BaseType::String, id.span);
+    }
+    declared.clone()
+}
+
 /// Register a synthetic call-record type per capability operation of the target
 /// context (v0.117, testing track slice 5), so `trace(Cap.op)` — typed
 /// `List[<CallRecord>]` — supports field access on its records. The record's
@@ -3806,8 +4155,14 @@ pub fn register_call_record_types(
     // #291: a consumed adapter's capabilities are seams too (its `trace` and
     // `with` records); the target's own wins a name clash.
     let mut caps: Vec<(&String, &CapabilityDecl)> = table.capabilities.iter().collect();
+    // #4116: the first-party `Idempotency`'s key parameter is a `Key` the call site has already
+    // encoded, so what a record of its calls holds is a `String`.
+    let mut text_keys: HashSet<&String> = HashSet::new();
     for (n, d) in flattened_platform_capabilities(unit_tables, resolved) {
         if !table.capabilities.contains_key(n) {
+            if n == "Idempotency" {
+                text_keys.insert(n);
+            }
             caps.push((n, d));
         }
     }
@@ -3828,12 +4183,24 @@ pub fn register_call_record_types(
             let fields: Vec<RecordField> = op
                 .params
                 .iter()
+                // #4111: a `Secret` an operation takes is not recorded: a case that traces the
+                // call sees every other argument, and never the secret.
+                .filter(|p| match &p.type_ref {
+                    TypeRef::Named(id) => match resolved.types.get(&id.name) {
+                        Some(d) => !crate::context_checks::is_secret_carrier(d),
+                        // A caller that consumes no `bynk` type by name does not have it in its
+                        // table, and `bynk`'s own spelling of the two is all that is left to go by.
+                        None => !matches!(id.name.as_str(), "Secret" | "Authorization"),
+                    },
+                    _ => true,
+                })
                 .map(|p| RecordField {
                     annotations: Vec::new(),
+                    replaces: None,
                     documentation: None,
                     trivia: Default::default(),
                     name: p.name.clone(),
-                    type_ref: p.type_ref.clone(),
+                    type_ref: call_record_field_type(cap_name, op, &p.type_ref, &text_keys),
                     refinement: None,
                     init: None,
                     span: p.span,
@@ -3843,6 +4210,7 @@ pub fn register_call_record_types(
             resolved.types.insert(
                 name.clone(),
                 Arc::new(TypeDecl {
+                    annotations: Vec::new(),
                     derives: Vec::new(),
                     derives_kw: None,
                     type_params: Vec::new(),
@@ -4161,6 +4529,40 @@ pub fn typecheck_case_body(
     )
 }
 
+/// The capabilities of `target_name`: its own, and its consumed adapters'. A case has them in
+/// scope, and (#3983) a suite helper's `given` names them; a consumed service's seam, which a case
+/// stubs and observes but never calls as a capability, is not one.
+pub fn target_capability_map(
+    target_name: &str,
+    unit_tables: &HashMap<String, UnitTable>,
+    resolved: &ResolvedCommons,
+    tys: &Arc<Types>,
+) -> HashMap<String, checker::CapabilityInfo> {
+    let mut capability_info_map: HashMap<String, checker::CapabilityInfo> = HashMap::new();
+    if let Some(table) = unit_tables.get(target_name) {
+        for (name, decl) in &table.capabilities {
+            let ops = decl
+                .ops
+                .iter()
+                .map(|op| build_capability_op_info(op, &resolved.types, tys))
+                .collect();
+            capability_info_map.insert(
+                name.clone(),
+                checker::CapabilityInfo {
+                    name: name.clone(),
+                    ops,
+                    derived_from: crate::context_checks::derived_from(
+                        decl,
+                        &resolved.cross_context.flattened_caps,
+                    ),
+                },
+            );
+        }
+    }
+    add_consumed_adapter_capabilities(&mut capability_info_map, unit_tables, resolved, tys);
+    capability_info_map
+}
+
 /// [`typecheck_case_body`], recording the body's local bindings into `locals`
 /// (#2517) so the language server can offer inline values inside a test.
 #[allow(clippy::too_many_arguments)]
@@ -4195,28 +4597,7 @@ fn typecheck_case_body_recording(
 
     // Capabilities of the target context, if any (so the test body can
     // call capabilities directly when targeting a context).
-    let mut capability_info_map: HashMap<String, checker::CapabilityInfo> = HashMap::new();
-    if let Some(table) = unit_tables.get(target_name) {
-        for (name, decl) in &table.capabilities {
-            let ops = decl
-                .ops
-                .iter()
-                .map(|op| build_capability_op_info(op, &resolved.types, tys))
-                .collect();
-            capability_info_map.insert(
-                name.clone(),
-                checker::CapabilityInfo {
-                    name: name.clone(),
-                    ops,
-                    derived_from: crate::context_checks::derived_from(
-                        decl,
-                        &resolved.cross_context.flattened_caps,
-                    ),
-                },
-            );
-        }
-    }
-    add_consumed_adapter_capabilities(&mut capability_info_map, unit_tables, resolved, tys);
+    let mut capability_info_map = target_capability_map(target_name, unit_tables, resolved, tys);
     add_consumed_service_seams(&mut capability_info_map, resolved, unit_tables, tys);
 
     // All declared capabilities are implicitly "given" inside a test body;
@@ -4335,6 +4716,7 @@ fn check_test_case_body(
     // guard and the runner attack already check it. Conservative: under-flagging
     // is acceptable, over-flagging is not.
     check_restated_contract(&case.body, &resolved, errors);
+    crate::violates::check_violates_names(case, unit_tables, &[target_name.to_string()], errors);
     case_callees
 }
 
@@ -4543,6 +4925,17 @@ pub fn prop_binding_generable(
                 }),
             }
         }
+        // #4120: a collection or an option is generable when its elements are.
+        // The empty collection, or `None`, ends a recursion through one (`Tree = { children:
+        // List[Tree] }`), so an element out of depth does not refuse the type.
+        checker::Ty::List(t) | checker::Ty::Set(t) | checker::Ty::Option(t) => {
+            depth == 1 || prop_binding_generable(*t, types, depth - 1, tys)
+        }
+        checker::Ty::Map(k, v) => {
+            depth == 1
+                || (prop_binding_generable(*k, types, depth - 1, tys)
+                    && prop_binding_generable(*v, types, depth - 1, tys))
+        }
         _ => false,
     }
 }
@@ -4565,8 +4958,9 @@ fn refinement_pin_reason(refinement: Option<&Refinement>) -> Option<String> {
     })
 }
 
-/// #4121: the reason a `for all` binding's type cannot be generated, for the diagnostic: the first
-/// construct `prop_binding_generable` refuses, when it is a refinement.
+/// #4121/#4120: the reason a `for all` binding's type cannot be generated, for the diagnostic,
+/// with the path to the part that cannot be (`Order.lines: Slug: …`): the first construct
+/// `prop_binding_generable` refuses.
 pub fn prop_binding_pin_reason(
     ty: checker::TyId,
     types: &HashMap<String, Arc<TypeDecl>>,
@@ -4576,24 +4970,32 @@ pub fn prop_binding_pin_reason(
     if depth == 0 {
         return None;
     }
-    let checker::Ty::Named { name, .. } = &*tys.get(ty) else {
-        return None;
-    };
     let component = |t: &bynk_syntax::ast::TypeRef| {
         checker::resolve_type_ref(t, types, tys)
             .and_then(|t| prop_binding_pin_reason(t, types, depth - 1, tys))
     };
-    match &types.get(name)?.body {
-        TypeBody::Refined { refinement, .. } | TypeBody::Opaque { refinement, .. } => {
-            refinement_pin_reason(refinement.as_ref())
+    match &*tys.get(ty) {
+        checker::Ty::Base(_) => None,
+        checker::Ty::List(t) | checker::Ty::Set(t) | checker::Ty::Option(t) => {
+            prop_binding_pin_reason(*t, types, depth - 1, tys)
         }
-        TypeBody::Sum(s) => s
-            .variants
-            .first()
-            .and_then(|v| v.payload.iter().find_map(|f| component(&f.type_ref))),
-        TypeBody::Record(r) => r.fields.iter().find_map(|f| {
-            refinement_pin_reason(f.refinement.as_ref()).or_else(|| component(&f.type_ref))
-        }),
+        checker::Ty::Map(k, v) => prop_binding_pin_reason(*k, types, depth - 1, tys)
+            .or_else(|| prop_binding_pin_reason(*v, types, depth - 1, tys)),
+        checker::Ty::Named { name, .. } => match &types.get(name)?.body {
+            TypeBody::Refined { refinement, .. } | TypeBody::Opaque { refinement, .. } => {
+                refinement_pin_reason(refinement.as_ref()).map(|why| format!("`{name}`: {why}"))
+            }
+            TypeBody::Sum(s) => s
+                .variants
+                .first()
+                .and_then(|v| v.payload.iter().find_map(|f| component(&f.type_ref))),
+            TypeBody::Record(r) => r.fields.iter().find_map(|f| {
+                refinement_pin_reason(f.refinement.as_ref())
+                    .or_else(|| component(&f.type_ref))
+                    .map(|why| format!("`{name}.{}`: {why}", f.name.name))
+            }),
+        },
+        _ => Some(format!("`{}` has no generator", ty.display(tys))),
     }
 }
 
@@ -4995,6 +5397,7 @@ pub fn check_history_binding(
         .filter(|f| f.kind.head.name == "Cell" && f.kind.args.len() == 1)
         .map(|f| RecordField {
             annotations: Vec::new(),
+            replaces: None,
             documentation: None,
             trivia: Default::default(),
             name: f.name.clone(),
@@ -5007,6 +5410,7 @@ pub fn check_history_binding(
     resolved.types.insert(
         state_name.clone(),
         Arc::new(TypeDecl {
+            annotations: Vec::new(),
             derives: Vec::new(),
             derives_kw: None,
             type_params: Vec::new(),
@@ -5033,6 +5437,7 @@ pub fn check_history_binding(
         .map(|h| {
             let hname = h.method_name.as_ref().expect("call handler has a name");
             Variant {
+                annotations: Vec::new(),
                 documentation: None,
                 trivia: Default::default(),
                 name: Ident {
@@ -5043,6 +5448,7 @@ pub fn check_history_binding(
                     .params
                     .iter()
                     .map(|p| VariantField {
+                        annotations: Vec::new(),
                         documentation: None,
                         name: p.name.clone(),
                         type_ref: p.type_ref.clone(),
@@ -5056,6 +5462,7 @@ pub fn check_history_binding(
     resolved.types.insert(
         call_name.clone(),
         Arc::new(TypeDecl {
+            annotations: Vec::new(),
             derives: Vec::new(),
             derives_kw: None,
             type_params: Vec::new(),
@@ -5081,6 +5488,7 @@ pub fn check_history_binding(
     let step_fields = vec![
         RecordField {
             annotations: Vec::new(),
+            replaces: None,
             documentation: None,
             trivia: Default::default(),
             name: Ident {
@@ -5097,6 +5505,7 @@ pub fn check_history_binding(
         },
         RecordField {
             annotations: Vec::new(),
+            replaces: None,
             documentation: None,
             trivia: Default::default(),
             name: Ident {
@@ -5110,6 +5519,7 @@ pub fn check_history_binding(
         },
         RecordField {
             annotations: Vec::new(),
+            replaces: None,
             documentation: None,
             trivia: Default::default(),
             name: Ident {
@@ -5126,6 +5536,7 @@ pub fn check_history_binding(
         },
         RecordField {
             annotations: Vec::new(),
+            replaces: None,
             documentation: None,
             trivia: Default::default(),
             name: Ident {
@@ -5144,6 +5555,7 @@ pub fn check_history_binding(
     resolved.types.insert(
         step_name.clone(),
         Arc::new(TypeDecl {
+            annotations: Vec::new(),
             derives: Vec::new(),
             derives_kw: None,
             type_params: Vec::new(),
@@ -5668,20 +6080,54 @@ impl SuiteView {
                 crate::project_model::type_ref_names(&h.return_type, &no_vars, &mut queue);
             }
         }
-        // `bynk` is read before `bynk.cloudflare`; the two declare no name in
-        // common, so which unit a participant consumed a name from is not
-        // ambiguous.
-        let first_party = [
+        // #4619: a type a participant takes by name (`consumes bynk { CloseInfo }`) is in scope
+        // for a case that names it, whether or not any service signature does. Without it a
+        // case building a `CloseInfo` had the record left unchecked, and a method on a list
+        // of them recorded no callee. A braced list leaves the types it does not name out.
+        for table in participants.iter().filter_map(|p| unit_tables.get(p)) {
+            for unit in &table.first_party_consumes {
+                let Some(t) = unit_tables.get(unit) else {
+                    continue;
+                };
+                // Filed from the unit it was consumed from, so a name two first-party units
+                // share is the consumed one's. `unlisted_consumed_types` is every type the
+                // braces do not list, including those a listed capability's signature reaches,
+                // which the target cannot name.
+                let mut names: Vec<&String> = t
+                    .types
+                    .keys()
+                    .filter(|n| !table.unlisted_consumed_types.contains(*n))
+                    .collect();
+                names.sort();
+                for n in names {
+                    if let Some(decl) = t.types.get(n)
+                        && !self.types.contains_key(n)
+                    {
+                        queue.extend(crate::project_model::type_decl_ref_names(decl));
+                        self.types.insert(n.clone(), decl.clone());
+                    }
+                }
+            }
+        }
+        // The first-party units a participant consumes, and `bynk` and `bynk.cloudflare`, whose
+        // types a handler's signature may name through a commons. Read in name order: a name two
+        // of them declare is taken from the first, which `consumes` would have refused unrenamed.
+        let mut first_party: Vec<&str> = vec![
             crate::firstparty::BYNK_UNIT,
             crate::firstparty::CLOUDFLARE_UNIT,
         ];
+        for table in participants.iter().filter_map(|p| unit_tables.get(p)) {
+            first_party.extend(table.first_party_consumes.iter().map(String::as_str));
+        }
+        first_party.sort_unstable();
+        first_party.dedup();
         while let Some(name) = queue.pop() {
             if self.types.contains_key(&name) {
                 continue;
             }
             let found = first_party
-                .into_iter()
-                .find_map(|u| unit_tables.get(u).and_then(|t| t.types.get(&name)));
+                .iter()
+                .find_map(|u| unit_tables.get(*u).and_then(|t| t.types.get(&name)));
             if let Some(decl) = found {
                 queue.extend(crate::project_model::type_decl_ref_names(decl));
                 self.types.insert(name, decl.clone());
@@ -5735,7 +6181,14 @@ pub fn privileged_view(
         if let Some(used) = unit_tables.get(t) {
             // #2618: the target's own `private` declarations are in the view
             // (its table, above); a commons it uses keeps its own.
-            view.merge(&used.importable(), true, true);
+            // #4403: through the target's own view of it, so a name its `uses`
+            // clauses qualify (`lib.x.Status`) or rename is in the view under
+            // the spelling the target writes.
+            // Then the commons' own names, so a suite still reaches one the target's
+            // clauses leave out (the first spelling of a name wins).
+            let plain = used.importable();
+            view.merge(local.seen_through(t, &plain), true, true);
+            view.merge(&plain, true, true);
             imported.push(t.clone());
         }
     }
@@ -5859,6 +6312,7 @@ fn unalias_own_declarations(
 pub fn integration_view(
     uses_targets: &[String],
     participants: &[String],
+    suite_consumes: &[SuiteConsume],
     unit_tables: &HashMap<String, UnitTable>,
     unit_uses: &HashMap<String, Vec<String>>,
 ) -> SuiteView {
@@ -5915,7 +6369,9 @@ pub fn integration_view(
         for name in [
             "InboundEmail",
             "InboundAttachment",
+            "EmailHeader",
             "EmailVerdict",
+            "EmailActions",
             "EmailReply",
             "DmarcVerdict",
             "SenderIdentity",
@@ -5953,8 +6409,99 @@ pub fn integration_view(
     }
     // #3064: a participant's actors' identity types are reached too.
     view.close(&imported, unit_tables, unit_uses, true);
+    // #4644: a type the suite itself consumes (`consumes bynk { EventEnvelope }`) is in the
+    // view, whether or not a participant consumes it. A record built from one that the view
+    // lacked was left unchecked, so a static call among its fields (`Instant.fromEpochMillis`)
+    // recorded no callee and the code generator found no receiver namespace for it.
+    for (unit, names) in suite_consumes {
+        let Some(t) = unit_tables.get(unit) else {
+            continue;
+        };
+        // #4659: a selected type is filed under the name the suite gives it, its alias if any.
+        for (n, decl) in &t.types {
+            match names {
+                None => {
+                    view.types.entry(n.clone()).or_insert_with(|| decl.clone());
+                }
+                Some(names) => {
+                    for (_, local) in names.iter().filter(|(exported, _)| exported == n) {
+                        view.types
+                            .entry(local.clone())
+                            .or_insert_with(|| decl.clone());
+                    }
+                }
+            }
+        }
+    }
     view.reach_first_party_types(participants, unit_tables);
     view
+}
+
+/// The units the `system` suite files `indices` of `parsed` `uses`, each once, in order.
+fn suite_uses_targets(indices: &[usize], parsed: &[ParsedFile]) -> Vec<String> {
+    let mut uses_targets: Vec<String> = Vec::new();
+    for &i in indices {
+        if let Some(d) = parsed[i].integration() {
+            for u in &d.uses {
+                let q = u.target.joined();
+                if !uses_targets.contains(&q) {
+                    uses_targets.push(q);
+                }
+            }
+        }
+    }
+    uses_targets
+}
+
+/// [`integration_view`] for the suite files `indices` of `parsed`, seeded with what they consume of
+/// the first-party units (#4644). `targets` is the suite's `uses` units and its participants.
+pub fn suite_view(
+    indices: &[usize],
+    parsed: &[ParsedFile],
+    targets: (&[String], &[String]),
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_uses: &HashMap<String, Vec<String>>,
+) -> SuiteView {
+    let suite_consumes = suite_first_party_consumes(indices, parsed);
+    integration_view(
+        targets.0,
+        targets.1,
+        &suite_consumes,
+        unit_tables,
+        unit_uses,
+    )
+}
+
+/// A `system` suite's `consumes` of a first-party unit: the unit, and for a braced selection each
+/// item as (exported name, name in the suite); `None` for the whole-unit form.
+pub type SuiteConsume = (String, Option<Vec<(String, String)>>);
+
+/// #4644: the first-party units the suite files `indices` consume, each with the names its braces
+/// list (`None` for the whole-unit form), for [`integration_view`].
+pub fn suite_first_party_consumes(indices: &[usize], parsed: &[ParsedFile]) -> Vec<SuiteConsume> {
+    let mut out: Vec<SuiteConsume> = Vec::new();
+    for &i in indices {
+        let Some(d) = parsed[i].integration() else {
+            continue;
+        };
+        for c in &d.consumes {
+            let unit = c.target.joined();
+            if !crate::symbols::is_first_party_name(&unit) {
+                continue;
+            }
+            let names = c.selected.as_ref().map(|items| {
+                items
+                    .iter()
+                    .map(|i| {
+                        let local = i.alias.as_ref().unwrap_or(&i.name);
+                        (i.name.name.clone(), local.name.clone())
+                    })
+                    .collect()
+            });
+            out.push((unit, names));
+        }
+    }
+    out
 }
 
 /// Build a [`resolver::ResolvedCommons`] backed by `owning_unit`'s
@@ -5988,6 +6535,7 @@ pub fn build_privileged_resolved(
         unit_tables,
     );
     let synthetic_commons = Commons {
+        test_only: false,
         name: QualifiedName {
             parts: owning_unit
                 .split('.')
@@ -6000,6 +6548,7 @@ pub fn build_privileged_resolved(
         },
         items: Vec::new(),
         uses: Vec::new(),
+        consumes: Vec::new(),
         documentation: None,
         form: CommonsForm::Brace,
         span: Span::default(),
@@ -6027,6 +6576,11 @@ pub fn build_privileged_resolved(
         false,
         HashSet::new(),
     )
+    // #911: a suite is part of the unit it tests, so a literal `message("code")` in a case
+    // names a code of that unit's own bundle.
+    .with_message_scope(crate::symbols::message_scope(owning_unit, &[], |u| {
+        unit_tables.get(u)
+    }))
     // #1883, slice 3: the target's assets, nameable and fetchable in a case.
     .with_assets(assets)
     .with_embeds(embeds)
@@ -6068,7 +6622,16 @@ fn suite_import_owners(
             || suite.types.iter().any(|t| t.name.name == *n)
     };
     let mut owners = std::collections::BTreeMap::new();
-    for unit in unit_consumes.get(target).into_iter().flatten() {
+    // #4784 (ADR 0936): a type a consumed context exports beats an unselected export of the
+    // same name from a first-party unit (`bynk`'s `Refusal`), so the context owns it here and
+    // the suite is asked to select it from there.
+    let is_first_party = |u: &&String| u.as_str() == "bynk" || u.starts_with("bynk.");
+    let consumed: Vec<&String> = unit_consumes.get(target).into_iter().flatten().collect();
+    let ordered = consumed
+        .iter()
+        .filter(|u| !is_first_party(u))
+        .chain(consumed.iter().filter(|u| is_first_party(u)));
+    for unit in ordered.copied() {
         let Some(table) = unit_tables.get(unit) else {
             continue;
         };
@@ -6114,6 +6677,7 @@ fn suite_naming_errors(
         &shadowed.0,
         &shadowed.1,
     ));
+    errors.extend(check_suite_selection_conflicts(suite, maps.0));
     errors.extend(check_unselected_suite_imports(
         suite,
         pf,
@@ -6121,6 +6685,53 @@ fn suite_naming_errors(
         maps,
         &shadowed.1,
     ));
+    errors
+}
+
+/// #4784: `bynk.consumes.name_conflict` for a suite whose own `consumes` lists select one type
+/// name from two units (`consumes bynk { Refusal }` beside `consumes registry.admission {
+/// Refusal }`), as a context's clauses are refused (ADR 0936): the two would be one binding.
+fn check_suite_selection_conflicts(
+    suite: &SuiteDecl,
+    unit_tables: &HashMap<String, UnitTable>,
+) -> Vec<CompileError> {
+    let mut first: HashMap<String, String> = HashMap::new();
+    let mut errors = Vec::new();
+    for clause in &suite.consumes {
+        let target = clause.target.joined();
+        let Some(items) = &clause.selected else {
+            continue;
+        };
+        for item in items {
+            let exported = unit_tables
+                .get(&target)
+                .is_some_and(|t| t.types.contains_key(&item.name.name));
+            if !exported {
+                continue;
+            }
+            let name = item.alias.as_ref().unwrap_or(&item.name).name.clone();
+            match first.get(&name) {
+                Some(other) if *other != target => {
+                    errors.push(
+                        CompileError::new(
+                            "bynk.consumes.name_conflict",
+                            item.name.span,
+                            format!(
+                                "suite `{}` consumes `{target}` which exports type `{name}`, but a type of the same name is already in scope from `{other}`",
+                                suite.target.joined()
+                            ),
+                        )
+                        .with_note(format!(
+                            "a suite can't alias a consumed type: select `{name}` from one unit only, the one the target selects it from (`{target}` if the target consumes it from there)"
+                        )),
+                    );
+                }
+                _ => {
+                    first.entry(name).or_insert(target.clone());
+                }
+            }
+        }
+    }
     errors
 }
 
@@ -6391,10 +7002,20 @@ service api from http {
 
     #[test]
     fn forged_stale_and_nobody_are_admitted_on_a_sum_with_a_signature_member() {
+        // #4385: `Forged` could refuse either member, so it names one; `Stale` reaches the one
+        // `Signature` member without a name.
         sums_case(
-            "    let a <- api.POST(\"/mixed\", \"x\") by Forged\n    let b <- api.POST(\"/mixed\", \"x\") by Stale\n    let c <- api.POST(\"/mixed\", \"x\") by Nobody\n    expect a is Rejected(Unauthorized)\n    expect b is Rejected(Unauthorized)\n    expect c is Rejected(Unauthorized)",
+            "    let a <- api.POST(\"/mixed\", \"x\") by Forged(Timed)\n    let b <- api.POST(\"/mixed\", \"x\") by Stale\n    let c <- api.POST(\"/mixed\", \"x\") by Nobody\n    let d <- api.POST(\"/mixed\", \"x\") by Forged(User)\n    expect a is Rejected(Unauthorized)\n    expect b is Rejected(Unauthorized)\n    expect c is Rejected(Unauthorized)\n    expect d is Rejected(Unauthorized)",
         )
         .assert_clean();
+    }
+
+    #[test]
+    fn a_bare_forged_call_must_name_the_member_when_two_could_refuse_it() {
+        sums_case(
+            "    let r <- api.POST(\"/mixed\", \"x\") by Forged\n    expect r is Rejected(Unauthorized)",
+        )
+        .assert_reports("bynk.test.bad_principal_needs_arm");
     }
 
     /// A sum with `Visitor` resolves a bad or missing credential as
@@ -6528,7 +7149,7 @@ service sweeper from cron {
 
 service intake from queue(\"orders\") {
   delivery { deadLetter: None }
-  on message(item: Item) -> Effect[QueueResult] {
+  on message(item: Item) -> Effect[QueueResult] by Producer {
     Ack
   }
 }
@@ -6578,6 +7199,9 @@ service intake from queue(\"orders\") {
             .assert_reports("bynk.resolve.unknown_name");
         case(&format!("{get}    match r {{\n      BadRequest(m) | NotFound => expect m.length() == 9\n      _ => expect false\n    }}"))
             .assert_reports("bynk.types.or_pattern_binding_mismatch");
+        // #4550: a case body's patterns are checked for a name bound twice.
+        case(&format!("{get}    match r {{\n      Raw(b, b) => expect b.length() == 2\n      _ => expect false\n    }}"))
+            .assert_reports("bynk.types.duplicate_pattern_binding");
         case(&format!("{get}    expect r is Bogus(_)"))
             .assert_reports("bynk.types.is_unknown_variant");
     }
@@ -6598,10 +7222,22 @@ service intake from queue(\"orders\") {
             .assert_clean();
         case("    let r <- intake.message(Item { sku: \"x\" })\n    expect r is Ack")
             .assert_clean();
-        case("    let r <- intake.message(Item { sku: \"x\" })\n    match r {\n      Retry(why) => expect why.length() > 0\n      RetryAfter(_, _) => expect false\n      Ack => expect true\n      Undecodable => expect false\n    }")
+        case("    let r <- intake.message(Item { sku: \"x\" })\n    match r {\n      Retry(why) => expect why.length() > 0\n      RetryAfter(_, _) => expect false\n      Ack => expect true\n      _ => expect false\n    }")
             .assert_clean();
         case("    let r <- intake.message(Item { sku: \"x\" })\n    expect r is Ok(_)")
             .assert_reports("bynk.types.is_unknown_variant");
+    }
+
+    /// #4279: only a `system` case's verdict can be `Undecodable`, so a lower tier's arm or `is`
+    /// test of it warns.
+    #[test]
+    fn an_undecodable_pattern_warns_below_system() {
+        for body in [
+            "    let r <- intake.message(Item { sku: \"x\" })\n    expect !(r is Undecodable)",
+            "    let r <- intake.message(Item { sku: \"x\" })\n    match r {\n      Ack => expect true\n      Undecodable => expect false\n      _ => expect false\n    }",
+        ] {
+            case(body).assert_reports("bynk.queue.undecodable_unreachable");
+        }
     }
 
     /// The context of `385_system_wire_rejection`, cut down.
@@ -6667,6 +7303,267 @@ service api from http {
         .assert_clean();
         system_case("    let r <- api.DELETE(\"/cart\")\n    expect r is NotFound")
             .assert_reports("bynk.types.is_unknown_variant");
+    }
+}
+
+#[cfg(test)]
+mod prelude_result_tests {
+    /// #4618: a context whose services return `bynk` prelude records, which it takes with
+    /// `consumes bynk`. The `http` service gives a `system` suite its serialisation edge.
+    const ORDERS: &str = "context shop.orders
+
+consumes bynk { CloseInfo, Cookie }
+
+type UserId = String where NonEmpty
+actor User { auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }
+
+service api from http {
+  on GET(\"/ping\") () -> Effect[HttpResult[String]] by u: User {
+    Ok(\"pong\")
+  }
+}
+
+service one {
+  on call() -> Effect[CloseInfo] by Caller {
+    Effect.pure(CloseInfo { code: 1000, reason: \"done\", clean: true })
+  }
+}
+
+service many {
+  on call() -> Effect[List[CloseInfo]] by Caller {
+    Effect.pure([CloseInfo { code: 1000, reason: \"done\", clean: true }])
+  }
+}
+
+service session {
+  on call() -> Effect[Cookie] by Caller {
+    Effect.pure(Cookie { name: \"sid\", value: \"a\" })
+  }
+}
+";
+
+    fn system(body: &str) -> crate::testkit::Analysed {
+        crate::testkit::analyse(&[
+            ("shop/orders.bynk", ORDERS),
+            (
+                "shop/tests/orders.test.bynk",
+                &format!("suite shop.orders as system {{\n  case \"c\" {{\n{body}\n  }}\n}}\n"),
+            ),
+        ])
+    }
+
+    /// A `system` case binds the result of a service whose signature names a prelude record, a
+    /// list of one, or the prelude `Cookie`, and reads it as the type the service declares.
+    #[test]
+    fn a_system_call_has_the_prelude_type_its_service_declares() {
+        for body in [
+            "    let c <- shop.orders.one()\n    expect c.code == 1000",
+            "    let cs <- shop.orders.many()\n    expect cs.length() == 1",
+            "    let k <- shop.orders.session()\n    expect k.name == \"sid\"",
+        ] {
+            system(body).assert_clean();
+        }
+        // It is the declared type, not any type: a field the record lacks is refused.
+        system("    let c <- shop.orders.one()\n    expect c.nope == 1")
+            .assert_reports("bynk.types.unknown_field");
+    }
+
+    /// A prelude type a record of the context's own holds is resolved as well: the walk goes
+    /// through the context's own types, not only the ones a signature names.
+    const WRAPPED: &str = "context shop.orders
+
+consumes bynk { Cookie }
+
+type UserId = String where NonEmpty
+actor User { auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }
+
+service api from http {
+  on GET(\"/ping\") () -> Effect[HttpResult[String]] by u: User {
+    Ok(\"pong\")
+  }
+}
+
+type Session = { cookie: Cookie, user: String }
+
+service session {
+  on call() -> Effect[Session] by Caller {
+    Effect.pure(Session { cookie: Cookie { name: \"sid\", value: \"a\" }, user: \"ada\" })
+  }
+}
+";
+
+    #[test]
+    fn a_prelude_type_inside_a_record_of_the_context_resolves() {
+        let suite = "suite shop.orders as system {\n  case \"c\" {\n    let s <- shop.orders.session()\n    expect s.cookie.name == \"sid\"\n  }\n}\n";
+        crate::testkit::analyse(&[
+            ("shop/orders.bynk", WRAPPED),
+            ("shop/tests/orders.test.bynk", suite),
+        ])
+        .assert_clean();
+        crate::testkit::analyse(&[
+            ("shop/orders.bynk", WRAPPED),
+            (
+                "shop/web.bynk",
+                "context shop.web\n\nconsumes shop.orders\n\nservice w {\n  on call() -> Effect[String] by Caller {\n    let s <- shop.orders.session()\n    Effect.pure(s.cookie.name)\n  }\n}\n",
+            ),
+        ])
+        .assert_clean();
+    }
+
+    /// `bynk.crypto` is a first-party adapter too.
+    #[test]
+    fn a_crypto_type_in_a_signature_resolves() {
+        let orders = "context shop.orders
+
+consumes bynk.crypto { CryptoError }
+
+type UserId = String where NonEmpty
+actor User { auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }
+
+service api from http {
+  on GET(\"/ping\") () -> Effect[HttpResult[String]] by u: User {
+    Ok(\"pong\")
+  }
+}
+
+service check {
+  on call() -> Effect[Result[String, CryptoError]] by Caller {
+    Effect.pure(Ok(\"fine\"))
+  }
+}
+";
+        let suite = "suite shop.orders as system {\n  case \"c\" {\n    let r <- shop.orders.check()\n    expect r is Ok(_)\n  }\n}\n";
+        let a = crate::testkit::analyse(&[
+            ("shop/orders.bynk", orders),
+            ("shop/tests/orders.test.bynk", suite),
+        ]);
+        // `bynk.crypto` is experimental, which is reported; the call's result is not read as `()`.
+        assert!(
+            !a.categories().contains(&"bynk.effect.bind_on_non_effect"),
+            "{:?}",
+            a.categories()
+        );
+    }
+
+    /// #4619: a prelude type the target consumes is in scope for a `system` case when no service
+    /// signature names it. The record is checked like any other (a wrong field is refused), where
+    /// it was left unchecked and a method on a list of them recorded no callee.
+    #[test]
+    fn a_consumed_prelude_type_no_signature_names_is_checked_in_a_system_case() {
+        let orders = ORDERS.replace(
+            "consumes bynk { CloseInfo, Cookie }",
+            "consumes bynk { CloseInfo }",
+        );
+        let orders = orders
+            .split("service one {")
+            .next()
+            .expect("the part before `one`")
+            .to_string();
+        let suite = |body: &str| {
+            format!("suite shop.orders as system {{\n  case \"c\" {{\n{body}\n  }}\n}}\n")
+        };
+        let good = suite(
+            "    let cs = [CloseInfo { code: 1000, reason: \"d\", clean: true }]\n    expect cs.length() == 1",
+        );
+        crate::testkit::analyse(&[
+            ("shop/orders.bynk", &orders),
+            ("shop/tests/orders.test.bynk", &good),
+        ])
+        .assert_clean();
+        let bad = suite(
+            "    let cs = [CloseInfo { code: 1000, reason: \"d\", clean: true, nope: 1 }]\n    expect cs.length() == 1",
+        );
+        crate::testkit::analyse(&[
+            ("shop/orders.bynk", &orders),
+            ("shop/tests/orders.test.bynk", &bad),
+        ])
+        .assert_reports("bynk.resolve.unknown_field");
+    }
+
+    /// A braced `consumes` brings in only the names it lists: the view holds `CloseInfo`, which
+    /// the target consumed, and not `Cookie`, a `bynk` type the braces leave out, so a wrong
+    /// field is refused on the one and the other record is not seeded into the view.
+    #[test]
+    fn a_prelude_type_a_braced_consumes_leaves_out_is_not_seeded_into_a_system_view() {
+        let orders = ORDERS.replace(
+            "consumes bynk { CloseInfo, Cookie }",
+            "consumes bynk { CloseInfo }",
+        );
+        let orders = orders
+            .split("service one {")
+            .next()
+            .expect("the part before `one`")
+            .to_string();
+        let case = |record: &str| {
+            let suite = format!(
+                "suite shop.orders as system {{\n  case \"c\" {{\n    let r = {record}\n    expect true\n  }}\n}}\n"
+            );
+            crate::testkit::analyse(&[
+                ("shop/orders.bynk", &orders),
+                ("shop/tests/orders.test.bynk", &suite),
+            ])
+            .categories()
+            .contains(&"bynk.resolve.unknown_field")
+        };
+        assert!(case(
+            "CloseInfo { code: 1, reason: \"r\", clean: true, nope: 1 }"
+        ));
+        assert!(
+            !case("Cookie { name: \"a\", value: \"b\", nope: 1 }"),
+            "`Cookie` is not in the view, so its record is not checked"
+        );
+    }
+
+    /// #4644: a type the `system` suite itself consumes (and the target does not) is in the view,
+    /// so a record built from it is checked: a wrong field is refused, and a static call among
+    /// its fields (`Instant.fromEpochMillis`) records its callee.
+    #[test]
+    fn a_first_party_type_only_the_system_suite_consumes_is_checked() {
+        let orders = ORDERS.replace(
+            "consumes bynk { CloseInfo, Cookie }",
+            "consumes bynk { CloseInfo }",
+        );
+        let orders = orders
+            .split("service one {")
+            .next()
+            .expect("the part before `one`")
+            .to_string();
+        let suite = |fields: &str| {
+            format!(
+                "suite shop.orders as system {{\n  consumes bynk {{ EventEnvelope }}\n\n  case \"c\" {{\n    let e = EventEnvelope {{ eventId: \"e\", publisherId: \"p\", emittedAt: Instant.fromEpochMillis(0), schemaVersion: 1{fields} }}\n    expect e.schemaVersion == 1\n  }}\n}}\n"
+            )
+        };
+        crate::testkit::analyse(&[
+            ("shop/orders.bynk", &orders),
+            ("shop/tests/orders.test.bynk", &suite("")),
+        ])
+        .assert_clean();
+        crate::testkit::analyse(&[
+            ("shop/orders.bynk", &orders),
+            ("shop/tests/orders.test.bynk", &suite(", nope: 1")),
+        ])
+        .assert_reports("bynk.resolve.unknown_field");
+    }
+
+    /// The same holds for a consuming context: a call is typed by the callee's signature
+    /// whether or not the caller names the prelude record itself.
+    #[test]
+    fn a_consumers_call_has_the_prelude_type_the_service_declares() {
+        for consumes in [
+            "consumes shop.orders",
+            "consumes shop.orders\nconsumes bynk { CloseInfo }",
+        ] {
+            crate::testkit::analyse(&[
+                ("shop/orders.bynk", ORDERS),
+                (
+                    "shop/web.bynk",
+                    &format!(
+                        "context shop.web\n\n{consumes}\n\nservice w {{\n  on call() -> Effect[Int] by Caller {{\n    let c <- shop.orders.one()\n    Effect.pure(c.code)\n  }}\n}}\n"
+                    ),
+                ),
+            ])
+            .assert_clean();
+        }
     }
 }
 

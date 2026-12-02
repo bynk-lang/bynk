@@ -16,11 +16,14 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 export type Label = string & { readonly __brand: "demo.slot.Label" };
 
 export const Label = {
-  of(value: string): Result<Label, ValidationError> {
+  __bynkCheck(value: string): Result<Label, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[a-z0-9]{1,16}" + ")$", "u").test(value))) {
-      return Err({ field: "Label", message: "must match /[a-z0-9]{1,16}/", value });
+      return Err({ field: "Label", message: "must match /[a-z0-9]{1,16}/", rule: { tag: "Matches", pattern: "[a-z0-9]{1,16}" }, value });
     }
     return Ok(value as Label);
+  },
+  of(value: string): Result<Label, ValidationError> {
+    return Label.__bynkCheck(value);
   },
 };
 
@@ -136,7 +139,7 @@ function __option_value_Int(raw: __JsonValue, at: string): Result<unknown, __Bou
     return Err({ kind: "StructuralMismatch", path: at, expected: "number", actual: typeof raw });
   }
   if (!globalThis.Number.isSafeInteger(raw)) {
-    return Err({ kind: "StructuralMismatch", path: at, expected: "safe integer", actual: String(raw) });
+    return Err({ kind: "StructuralMismatch", path: at, expected: "safe integer", actual: globalThis.Number.isInteger(raw) ? "integer outside the safe range" : "non-integer number" });
   }
   const __v = raw;
   return Ok(__v);

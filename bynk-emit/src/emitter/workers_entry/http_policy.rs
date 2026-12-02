@@ -15,9 +15,12 @@ use bynk_ts::{TsExpr, TsStmt};
 
 /// Count the number of `:param` segments in a path pattern.
 pub(super) fn param_count(path: &str) -> usize {
-    path.split('/')
+    let params = path
+        .split('/')
         .filter(|s| s.starts_with(':') && s.len() > 1)
-        .count()
+        .count();
+    // #3752 (D6): a final `*name` rest is a parameter too, so its branch binds `__m`.
+    params + usize::from(bynk_check::http_rest::rest_name(path).is_some())
 }
 
 /// A CORS-enabled service and its synthesised policy (v0.131, ADR 0159). Carries
@@ -88,6 +91,14 @@ pub(super) fn build_path_method_table(
     cors_services: &[CorsService],
     security_services: &[SecurityService],
 ) -> Vec<PathMethods> {
+    // #3752 (D9): an `ANY` route answers every method on the paths it owns, so it
+    // adds no `Allow`, `405` or `OPTIONS` of its own.
+    let ordinary: Vec<HttpRoute> = http_routes
+        .iter()
+        .filter(|r| !super::pass_through::is_any(r))
+        .cloned()
+        .collect();
+    let http_routes = ordinary.as_slice();
     let mut paths: Vec<String> = Vec::new();
     for r in http_routes {
         if !paths.contains(&r.path) {
@@ -153,6 +164,29 @@ pub(super) fn build_path_method_table(
         .collect()
 }
 
+/// #3925: the headers Bynk itself writes for a client to read, which every CORS
+/// response exposes whether or not the author lists them: the `401` challenge
+/// (#3914), `Retry-After` and `Location` (#3915) and `ETag` (`@cache`). Naming a
+/// header the service never sends is harmless.
+const AUTO_EXPOSED_HEADERS: [&str; 4] = ["WWW-Authenticate", "Retry-After", "Location", "ETag"];
+
+/// #3925: the `Access-Control-Expose-Headers` list of a service: the wildcard
+/// `["*"]` when the author wrote it (the checker refused it with credentials),
+/// otherwise the automatic set followed by the author's names, a name already
+/// present (compared without case) left out.
+fn expose_headers(policy: &bynk_syntax::ast::CorsPolicy) -> Vec<String> {
+    if policy.is_wildcard_expose() {
+        return vec!["*".to_string()];
+    }
+    let mut out: Vec<String> = AUTO_EXPOSED_HEADERS.iter().map(|h| h.to_string()).collect();
+    for name in policy.expose_headers() {
+        if !out.iter().any(|h| h.eq_ignore_ascii_case(&name)) {
+            out.push(name);
+        }
+    }
+    out
+}
+
 /// Build the per-service CORS policies. A service with a `cors { }` section on a
 /// `from http` protocol gets one `CorsService`; allow-methods is derived from its
 /// routes (union + `OPTIONS`), and allow-headers defaults to `content-type` (plus
@@ -196,6 +230,23 @@ pub(super) fn build_cors_services(
             if routes.iter().any(|r| r.bearer || r.oidc) {
                 hs.push("authorization".to_string());
             }
+            // #3939: an `ApiKey` route's header, `authorization` for the default form, and (slice 4)
+            // each `ApiKey` sum member's.
+            for r in &routes {
+                let members = bynk_check::actors::sum_members_for(&r.handler, &table.actors);
+                let seams = r.api_key.iter().cloned().chain(
+                    members
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|m| m.api_key().cloned()),
+                );
+                for seam in seams {
+                    let header = seam.consumed_header();
+                    if !hs.contains(&header) {
+                        hs.push(header);
+                    }
+                }
+            }
             hs
         });
 
@@ -207,6 +258,10 @@ pub(super) fn build_cors_services(
             ("origins".to_string(), str_array(&policy.origins())),
             ("allowMethods".to_string(), str_array(&methods)),
             ("allowHeaders".to_string(), str_array(&allow_headers)),
+            (
+                "exposeHeaders".to_string(),
+                str_array(&expose_headers(policy)),
+            ),
             ("credentials".to_string(), bool_lit(policy.credentials())),
             ("maxAgeSecs".to_string(), max_age_expr),
         ]);
@@ -250,15 +305,10 @@ fn csp_has_frame_ancestors(csp: &str) -> bool {
     })
 }
 
-/// #3923: the `Content-Security-Policy` and `Referrer-Policy` an HTML response gets.
-///
-/// With no `csp`, the policy is `frame-ancestors` alone: `'none'` by default, or the
-/// declared `frameAncestors` (`"self"` as `'self'`). A declared `csp` is sent verbatim,
-/// except that when it names no `frame-ancestors` of its own, the framing source list is
-/// appended, so the framing default cannot be lost by writing a policy. The referrer
-/// policy is the declared one, or `strict-origin-when-cross-origin`.
-pub(super) fn html_security_values(policy: Option<&SecurityPolicy>) -> (String, String) {
-    let sources = match policy.and_then(SecurityPolicy::frame_ancestors) {
+/// The `frame-ancestors` source list of a policy: `'none'` by default, or the declared
+/// `frameAncestors` (`"self"` as `'self'`).
+pub fn framing_sources(policy: Option<&SecurityPolicy>) -> String {
+    match policy.and_then(SecurityPolicy::frame_ancestors) {
         Some(list) if !list.is_empty() => list
             .iter()
             .map(|s| {
@@ -271,8 +321,18 @@ pub(super) fn html_security_values(policy: Option<&SecurityPolicy>) -> (String, 
             .collect::<Vec<_>>()
             .join(" "),
         _ => "'none'".to_string(),
-    };
-    let framing = format!("frame-ancestors {sources}");
+    }
+}
+
+/// #3923: the `Content-Security-Policy` and `Referrer-Policy` an HTML response gets.
+///
+/// With no `csp`, the policy is `frame-ancestors` alone: `'none'` by default, or the
+/// declared `frameAncestors` (`"self"` as `'self'`). A declared `csp` is sent verbatim,
+/// except that when it names no `frame-ancestors` of its own, the framing source list is
+/// appended, so the framing default cannot be lost by writing a policy. The referrer
+/// policy is the declared one, or `strict-origin-when-cross-origin`.
+pub(super) fn html_security_values(policy: Option<&SecurityPolicy>) -> (String, String) {
+    let framing = format!("frame-ancestors {}", framing_sources(policy));
     let csp = match policy.and_then(SecurityPolicy::csp) {
         Some(csp) if csp_has_frame_ancestors(csp) => csp.to_string(),
         Some(csp) => format!(
@@ -298,6 +358,7 @@ pub(super) fn build_security_services(
     service_names: &[&String],
     table: &UnitTable,
     http_routes: &[HttpRoute],
+    inline_code: &bynk_check::html_template::InlineCode,
 ) -> Vec<SecurityService> {
     let mut out = Vec::new();
     for sname in service_names {
@@ -318,12 +379,31 @@ pub(super) fn build_security_services(
             None => null_lit(),
         };
         let (html_csp, html_referrer) = html_security_values(service.security.as_ref());
-        let literal = TsExpr::object(vec![
+        // #3927 (§12): `csp: computed` sends the policy made from the service's pages. What a
+        // pass-through answer is given where the upstream sent none stays the framing policy, since
+        // the proxied page is not one of ours and its scripts are not in the set.
+        let (served_csp, forward_csp) = match service.security.as_ref().filter(|p| p.csp_computed())
+        {
+            Some(p) => (
+                crate::emitter::computed_csp::computed_policy(
+                    inline_code,
+                    &framing_sources(Some(p)),
+                ),
+                html_csp,
+            ),
+            None => (html_csp.clone(), html_csp),
+        };
+        let mut fields = vec![
             ("nosniff".to_string(), bool_lit(nosniff)),
             ("hstsMaxAgeSecs".to_string(), hsts_expr),
-            ("htmlCsp".to_string(), str_lit(html_csp)),
-            ("htmlReferrerPolicy".to_string(), str_lit(html_referrer)),
-        ]);
+            ("htmlCsp".to_string(), str_lit(served_csp.clone())),
+        ];
+        // Said only where it differs from `htmlCsp`, so a service with no computed policy is as it was.
+        if forward_csp != served_csp {
+            fields.push(("htmlCspForward".to_string(), str_lit(forward_csp)));
+        }
+        fields.push(("htmlReferrerPolicy".to_string(), str_lit(html_referrer)));
+        let literal = TsExpr::object(fields);
         out.push(SecurityService {
             service: (*sname).clone(),
             const_name: format!("__security_{sname}"),
@@ -343,7 +423,16 @@ pub(super) fn build_security_services(
 /// preflight (has it) is answered here with the `Access-Control-*` grant; a bare
 /// `OPTIONS` (lacks it) falls through to the generic `204 + Allow`, so the two
 /// `OPTIONS` answers compose instead of colliding.
-pub(super) fn cors_preflight(cs: &CorsService, security_services: &[SecurityService]) -> TsStmt {
+/// #3752 (D10): the preflight never answers for a path a pass-through route owns.
+pub(super) fn cors_preflight(
+    cs: &CorsService,
+    security_services: &[SecurityService],
+    routes: &[HttpRoute],
+) -> TsStmt {
+    super::pass_through::guard_preflight(cors_preflight_branch(cs, security_services), routes)
+}
+
+fn cors_preflight_branch(cs: &CorsService, security_services: &[SecurityService]) -> TsStmt {
     let mut cond_terms = cs.paths.iter().map(|(path, _)| {
         strict_neq(
             call(
@@ -528,6 +617,9 @@ mod tests {
         assert_eq!(param_count("/a/:x/b/:y"), 2);
         // A bare `:` names nothing.
         assert_eq!(param_count("/a/:"), 0);
+        // #3752: a rest counts.
+        assert_eq!(param_count("/files/*key"), 1);
+        assert_eq!(param_count("/t/:id/*key"), 2);
     }
 
     #[test]

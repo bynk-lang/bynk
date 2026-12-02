@@ -154,6 +154,9 @@ pub struct CompileArgs {
     /// passes `false`; only `bynk build --profile dev` (or a `[profile]` table)
     /// turns it on.
     pub contracts: bool,
+    /// #3941: the environment whose `[env.<name>.vars]` values `env(…)`
+    /// constants take; `default` unless `--env` names one.
+    pub environment: String,
 }
 
 /// What a `build` run was asked to do: the flags given, over `[build]`.
@@ -167,12 +170,29 @@ pub struct BuildArgs {
     pub emit: Option<EmitFormat>,
     /// The profile; `release` when unset.
     pub profile: Option<CliProfile>,
+    /// #3941: see [`CompileArgs::environment`]; empty reads as `default`.
+    pub environment: String,
+    /// Print JSON instead of the normal build summary.
+    pub format_json: bool,
 }
 
 /// Run `build` (#3054): resolve each setting as flag, else `[build]`, else the
 /// built-in default, then run [`run_compile`]. `compile` itself never reads
 /// `[build]`.
 pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
+    run_build_resolved(prog, args).0
+}
+
+/// What a successful `build` resolved: the directory it wrote and whether it built Workers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltOutput {
+    pub out: PathBuf,
+    pub workers: bool,
+}
+
+/// [`run_build`], also returning what it built (`None` unless it succeeded), so a caller reports
+/// on the output the build used rather than working it out again.
+pub fn run_build_resolved(prog: &str, args: BuildArgs) -> (ExitCode, Option<BuiltOutput>) {
     let BuildArgs {
         input,
         out,
@@ -180,18 +200,20 @@ pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
         platform,
         emit,
         profile,
+        environment,
+        format_json,
     } = args;
     if !input.is_dir() {
         emsg!(
             "{prog}: error: `build` takes a project directory; use `{prog} compile` for a single file"
         );
-        return ExitCode::FAILURE;
+        return (ExitCode::FAILURE, None);
     }
     let config = match bynk_project::try_read_build_config(&input) {
         Ok(c) => c,
         Err(e) => {
             emsg!("{prog}: error: {e}");
-            return ExitCode::FAILURE;
+            return (ExitCode::FAILURE, None);
         }
     };
     // The manifest's strings were checked against the same sets in
@@ -221,7 +243,7 @@ pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
         Ok(r) => r,
         Err(e) => {
             emsg!("{prog}: error: {e}");
-            return ExitCode::FAILURE;
+            return (ExitCode::FAILURE, None);
         }
     };
     // CLI flag > `[profile.<name>]` > `[build]` > built-in default. `contracts`
@@ -232,7 +254,7 @@ pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
     let output = out.unwrap_or_else(|| input.join(config.out.as_deref().unwrap_or("out")));
     if let Err(e) = check_output_dir(&input, &output) {
         emsg!("{prog}: error: {e}");
-        return ExitCode::FAILURE;
+        return (ExitCode::FAILURE, None);
     }
     let code = run_compile_reporting(
         prog,
@@ -244,11 +266,19 @@ pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
             emit,
             sources_stdin: false,
             contracts,
+            environment,
         },
         crate::progress::terminal_sink(),
     );
     if code == ExitCode::SUCCESS {
-        let target = match target {
+        let built = Some(BuiltOutput {
+            out: output.clone(),
+            workers: matches!(target, CliTarget::Workers),
+        });
+        if format_json {
+            return (code, built);
+        }
+        let target_name = match target {
             CliTarget::Bundle => "bundle",
             CliTarget::Workers => "workers",
         };
@@ -260,9 +290,13 @@ pub fn run_build(prog: &str, args: BuildArgs) -> ExitCode {
                 if c { "on" } else { "off" }
             ),
         };
-        emsg!("{prog}: built {target}{profile} -> {}", output.display());
+        emsg!(
+            "{prog}: built {target_name}{profile} -> {}",
+            output.display()
+        );
+        return (code, built);
     }
-    code
+    (code, None)
 }
 
 /// `path` with symlinks resolved as far as it exists, the rest appended as
@@ -366,6 +400,7 @@ fn run_compile_reporting(
         emit,
         sources_stdin,
         contracts,
+        environment,
     } = args;
     if sources_stdin && !input.is_dir() {
         emsg!("{prog}: error: --sources-stdin needs a project directory, not a single file");
@@ -383,6 +418,7 @@ fn run_compile_reporting(
                 sources_stdin,
                 contracts,
                 progress,
+                environment,
             },
         )
     } else {
@@ -398,6 +434,7 @@ struct DirSettings {
     sources_stdin: bool,
     contracts: bool,
     progress: Option<crate::project::ProgressSink>,
+    environment: String,
 }
 
 fn compile_dir(prog: &str, input: &Path, output: &Path, settings: DirSettings) -> ExitCode {
@@ -408,6 +445,7 @@ fn compile_dir(prog: &str, input: &Path, output: &Path, settings: DirSettings) -
         sources_stdin,
         contracts,
         progress,
+        environment,
     } = settings;
     // #1078: `bynk-emit` touches no disk for `bynk.schema.lock` — read
     // its current content here (verified-absent `None` for a fresh
@@ -439,6 +477,7 @@ fn compile_dir(prog: &str, input: &Path, output: &Path, settings: DirSettings) -
             .contracts(contracts)
             .progress(progress)
             .out_dir(Some(output.to_path_buf()))
+            .environment(environment_or_default(&environment))
             .tests(false),
         Err(e) => {
             // #3274: `compile` can't take `--each`, so its refusal of a
@@ -635,5 +674,14 @@ mod worker_group_refusal_tests {
         assert!(err.starts_with("invalid `[deploy.workers]`"), "{err}");
         let _ = fs::remove_dir_all(&good);
         let _ = fs::remove_dir_all(&bad);
+    }
+}
+
+/// An empty `--env` (a `Default`-built [`BuildArgs`]) reads as `default`.
+fn environment_or_default(environment: &str) -> &str {
+    if environment.is_empty() {
+        bynk_project::vars::DEFAULT_ENVIRONMENT
+    } else {
+        environment
     }
 }

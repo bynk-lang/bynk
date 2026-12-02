@@ -209,7 +209,7 @@ bynk dev --trace-events
 ```
 
 ```json
-{"event":"request","context":"shop-orders","id":"5d5e…","parent":null,"route":"POST /orders","status":201,"duration_ms":12.4,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"ms":3.1,"outcome":"ok","request":"9a41…"}],"truncated":false,"fault":null}
+{"event":"request","context":"shop-orders","id":"5d5e…","parent":null,"route":"POST /orders","status":201,"duration_ms":12.4,"steps":[{"kind":"call","target":"shop.payment.authorise","span":{"file":"src/shop/orders.bynk","line":23,"col":14},"start_ms":1.0,"ms":3.1,"outcome":"ok","request":"9a41…"}],"truncated":false,"fault":null}
 ```
 
 A call to another context is one step, and the callee's own request is its own
@@ -268,7 +268,7 @@ appears, listing each context's URL, once they all do (see
 `bynk dev` resolves `wrangler` the same way `doctor` does: a project-local
 `node_modules/.bin/wrangler` wins, then a global install, then your package manager's runner (`npx`, `pnpm dlx` or
 `bunx`, by the package manager bynk detects). If it can only be reached through a
-runner, `bynk dev` says which — a runner *downloads* wrangler on first use, so it's a one-time pause, not a missing tool. Run [`bynk doctor
+runner, `bynk dev` says which — a runner *downloads* wrangler on first use, so it's a one-time pause, not a missing tool. What it downloads is one exact, tested Wrangler version (see [Installing npm packages](/reference/tooling/bynk-cli/#installing-npm-packages)); one you have installed always wins. Run [`bynk doctor
 --only deploy`](/reference/tooling/editor-and-tooling/doctor/) to see exactly what you have.
 
 ## Deploying

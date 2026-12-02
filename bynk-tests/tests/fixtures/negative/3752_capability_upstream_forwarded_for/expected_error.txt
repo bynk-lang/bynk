@@ -1,0 +1,2 @@
+bynk.capability.invalid_option
+`@forwardedFor` takes `true` or `false`

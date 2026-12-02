@@ -62,7 +62,7 @@
           "label": "wrangler",
           "level": "warn",
           "detail": "provisionable via npx (not installed)",
-          "remedy": "npm install -g wrangler@4, or clear a stale npx cache (~/.npm/_npx)"
+          "remedy": "npm install -g wrangler@4.169.1, or clear a stale npx cache (~/.npm/_npx)"
         },
         {
           "label": "package manager",

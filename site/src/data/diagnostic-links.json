@@ -53,9 +53,6 @@
   "bynk.actor.oidc_missing_jwks": [
     "/reference/actors/#schemes"
   ],
-  "bynk.actor.oidc_not_in_sum": [
-    "/reference/actors/#the-by-clause"
-  ],
   "bynk.actor.oidc_trust_from_is_secret": [
     "/reference/actors/#trust-roots-from-the-environment"
   ],
@@ -120,9 +117,6 @@
     "/reference/actors/#signed-cookies"
   ],
   "bynk.actor.signed_cookie_missing_ttl": [
-    "/reference/actors/#signed-cookies"
-  ],
-  "bynk.actor.signed_cookie_not_in_sum": [
     "/reference/actors/#signed-cookies"
   ],
   "bynk.actor.signed_cookie_public_cache": [
@@ -259,6 +253,10 @@
   "bynk.agent.state_name_conflict": [
     "/reference/agents/#reading-and-writing-state"
   ],
+  "bynk.agent.write_after_erase": [
+    "/reference/agents/#erase",
+    "/book/guides/agents-and-state/delete-a-users-data/"
+  ],
   "bynk.agents.bad_state_initialiser": [
     "/reference/agents/#state-initialisation",
     "/reference/agents/",
@@ -362,6 +360,9 @@
   "bynk.cloudflare.edge_cache_public_authenticated": [
     "/book/guides/effects-and-capabilities/cache-at-the-edge/#mark-what-may-be-cached"
   ],
+  "bynk.commons.capability_unused": [
+    "/reference/capabilities/#capability-parameters"
+  ],
   "bynk.consumes.alias_conflict": [
     "/book/guides/program-structure/consume-services/#use-an-alias"
   ],
@@ -421,6 +422,9 @@
   ],
   "bynk.container.output_outside_project": [
     "/reference/capabilities/#derived-capabilities"
+  ],
+  "bynk.container.unbounded_instances": [
+    "/reference/bynk-capabilities/#containers-container"
   ],
   "bynk.context.consumes_cycle": [
     "/book/guides/projects-build-and-deployment/deploy-to-cloudflare/"
@@ -656,8 +660,14 @@
   "bynk.event.pattern_variant_payload": [
     "/book/concepts/events/understand-events/#filtering-delivery-with-a-pattern"
   ],
+  "bynk.event.queue_name_collision": [
+    "/reference/spec/static-semantics/#events"
+  ],
   "bynk.event.return_not_effect_unit": [
     "/book/concepts/events/understand-events/#emission-never-reports-an-outcome-and-release-at-commit"
+  ],
+  "bynk.event.unbounded_payload": [
+    "/book/concepts/events/understand-events/#keeping-an-event-small"
   ],
   "bynk.event.unknown_annotation": [
     "/book/concepts/events/understand-events/#asserting-a-schema-version-with-scheman"
@@ -797,18 +807,45 @@
   "bynk.generics.unknown_where_param": [
     "/reference/generics/#bounds"
   ],
+  "bynk.given.binding_duplicate": [
+    "/reference/capabilities/#capability-parameters"
+  ],
+  "bynk.given.binding_kind_mismatch": [
+    "/reference/capabilities/#capability-parameters"
+  ],
+  "bynk.given.binding_missing": [
+    "/reference/capabilities/#capability-parameters"
+  ],
+  "bynk.given.binding_shared": [
+    "/reference/capabilities/#capability-parameters"
+  ],
+  "bynk.given.binding_unknown": [
+    "/reference/capabilities/#capability-parameters"
+  ],
   "bynk.given.cross_context_unknown_capability": [
     "/reference/capabilities/",
     "/book/guides/effects-and-capabilities/share-across-contexts/"
   ],
-  "bynk.given.fn_outside_context": [
-    "/reference/capabilities/#capabilities-in-functions"
-  ],
   "bynk.given.fn_unsupported": [
     "/reference/capabilities/#capabilities-in-functions"
   ],
+  "bynk.given.kind_needs_parameter": [
+    "/reference/capabilities/#capability-parameters"
+  ],
   "bynk.given.missing_for_call": [
     "/reference/capabilities/#capabilities-in-functions"
+  ],
+  "bynk.given.parameter_name_conflict": [
+    "/reference/capabilities/#capability-parameters"
+  ],
+  "bynk.given.parameter_outside_commons": [
+    "/reference/capabilities/#capability-parameters"
+  ],
+  "bynk.given.parameterised_fn_value": [
+    "/reference/capabilities/#capability-parameters"
+  ],
+  "bynk.given.shared_as_parameter": [
+    "/reference/capabilities/#capability-parameters"
   ],
   "bynk.given.undeclared_capability": [
     "/book/concepts/effects-and-capabilities/understand-the-capability-model/"
@@ -1155,6 +1192,12 @@
   "bynk.lex.unterminated_string": [
     "/reference/spec/lexical-grammar/#32-literals"
   ],
+  "bynk.locale.render_shadows_bundle": [
+    "/book/guides/localisation/declare-a-message-bundle/#message-codes-belong-to-their-unit"
+  ],
+  "bynk.messages.cross_unit_render": [
+    "/book/guides/localisation/declare-a-message-bundle/#message-codes-belong-to-their-unit"
+  ],
   "bynk.messages.format_mismatch": [
     "/book/guides/localisation/format-with-icu/#what-the-compiler-checks"
   ],
@@ -1181,6 +1224,9 @@
   ],
   "bynk.messages.placeholder_mismatch": [
     "/book/guides/localisation/declare-a-message-bundle/#adding-a-locale"
+  ],
+  "bynk.messages.unknown_code": [
+    "/book/guides/localisation/declare-a-message-bundle/#message-codes-belong-to-their-unit"
   ],
   "bynk.mysql.sql_invalid": [
     "/reference/bynk-capabilities/#mysql-sql-checked-for-syntax"
@@ -1534,6 +1580,10 @@
     "/reference/queue/#handler-form",
     "/reference/queue/",
     "/book/guides/entry-points/queue/"
+  ],
+  "bynk.queue.reserved_name": [
+    "/reference/queue/#reserved-names",
+    "/reference/spec/static-semantics/#events"
   ],
   "bynk.queue.return_not_queue_result": [
     "/reference/queue/#handler-form",
@@ -1920,9 +1970,6 @@
   "bynk.test.call_needs_in_process": [
     "/reference/testing/#suite-blocks"
   ],
-  "bynk.test.event_needs_in_process": [
-    "/reference/testing/#event-address"
-  ],
   "bynk.test.event_not_subscribed": [
     "/reference/testing/#event-address"
   ],
@@ -2034,8 +2081,8 @@
   "bynk.test.ws_lifecycle_by": [
     "/reference/testing/#websocket-address"
   ],
-  "bynk.test.ws_needs_in_process": [
-    "/reference/testing/#websocket-address"
+  "bynk.test.ws_refusal_needs_system": [
+    "/reference/testing/#websocket-system"
   ],
   "bynk.tier.cross_context_needs_system": [
     "/reference/testing/#tiers-the-as-tier-clause",
@@ -2066,6 +2113,9 @@
   ],
   "bynk.transition.not_bool": [
     "/reference/agent-invariants/#step-invariants"
+  ],
+  "bynk.types.annotation_unknown": [
+    "/reference/types/#field-name"
   ],
   "bynk.types.argument_mismatch": [
     "/reference/types/"
@@ -2109,11 +2159,23 @@
   "bynk.types.derives_field_not_orderable": [
     "/reference/types/#ordering-your-own-types"
   ],
+  "bynk.types.discriminator_bad_arg": [
+    "/reference/types/#field-name"
+  ],
+  "bynk.types.discriminator_collides": [
+    "/reference/types/#field-name"
+  ],
+  "bynk.types.discriminator_not_sum": [
+    "/reference/types/#field-name"
+  ],
   "bynk.types.duplicate_example": [
     "/reference/testing/#val-example"
   ],
   "bynk.types.duplicate_literal_arm": [
     "/reference/types/#exhaustiveness-and-reachability"
+  ],
+  "bynk.types.duplicate_pattern_binding": [
+    "/reference/types/#each-name-once"
   ],
   "bynk.types.duplicate_pattern_field": [
     "/reference/types/#record-patterns"
@@ -2173,12 +2235,6 @@
     "/reference/types/#field-name"
   ],
   "bynk.types.field_name_invalid": [
-    "/reference/types/#field-name"
-  ],
-  "bynk.types.field_name_not_request_record": [
-    "/reference/types/#field-name"
-  ],
-  "bynk.types.field_name_record_not_boundary": [
     "/reference/types/#field-name"
   ],
   "bynk.types.field_refinement_not_base": [
@@ -2380,6 +2436,12 @@
   ],
   "bynk.types.rounding_mode_position": [
     "/reference/types/#decimal"
+  ],
+  "bynk.types.secret_at_boundary": [
+    "/reference/bynk-capabilities/#the-secret-type"
+  ],
+  "bynk.types.secret_not_comparable": [
+    "/reference/bynk-capabilities/#the-secret-type"
   ],
   "bynk.types.select_tail_has_select": [
     "/reference/bynk-capabilities/#d1-typed-reads"

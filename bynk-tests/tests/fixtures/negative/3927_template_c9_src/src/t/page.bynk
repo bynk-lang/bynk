@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 7): a script with a `src` is not a data block, so its body takes no placeholder (C8)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: String,
+}
+
+template shell: F = "embeds/page.html"

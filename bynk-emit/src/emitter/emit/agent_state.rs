@@ -5,6 +5,7 @@ use super::{
     AgentStoreLayout, MigrateNames, agent_gates_rehydration, declaration_location,
     emit_lazy_field_spec, is_codecable, migrate_dispatcher_decl, migrate_step_dispatch,
     migration_step_decl, step_ranges_expr, store_field_key_type, type_base_is_string,
+    unique_store_indexes,
 };
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::Pre;
@@ -151,25 +152,12 @@ pub(super) fn emit_agent_load_commit_state(
         // merged or decoded, so a record from a newer build (or with no path
         // forward) faults without being read or written back.
         if let Some(v) = &agent_versions {
-            stmts.push(bynk_ts::TsStmt::expr_stmt(
-                bynk_ts::TsExpr::Call {
-                    callee: Box::new(bynk_ts::TsExpr::Ident(
-                        "__checkStoredSchemaVersion".to_string(),
-                    )),
-                    args: vec![
-                        bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(a.name.name.clone())),
-                        bynk_ts::TsExpr::Ident("stored".to_string()),
-                        bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Num(v.version.to_string())),
-                        bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Num(v.oldest_readable.to_string())),
-                    ]
-                    .into_iter()
-                    // State-migrations S2 (#2224 Decision C): each step's
-                    // covered range makes those versions readable too.
-                    .chain((!step_plans.is_empty()).then(|| step_ranges_expr(step_plans)))
-                    .collect(),
-                },
-                None,
-            ));
+            stmts.push(check_stored_version_stmt(&a.name.name, v, step_plans));
+        }
+        // #4482: a `Map` or `Set` renamed with `replaces` keeps its entries under keys that carry its
+        // name, so they are moved to the new name before anything reads them.
+        if let Some(moves) = move_renamed_entries_stmt(a, agent_versions.as_ref(), step_plans) {
+            stmts.push(moves);
         }
         // Per-entry storage (#3189): join the entries a per-entry record keeps
         // outside `"state"` back into the wholesale-shaped record (a wholesale one
@@ -222,6 +210,17 @@ pub(super) fn emit_agent_load_commit_state(
                 None,
             ));
             "__src"
+        };
+        // #3793: a `store` field renamed with `replaces` is read from whichever of its names the
+        // record holds, after a `migrate` step and before the merge.
+        let renames = agent_versions
+            .as_ref()
+            .map_or(&[][..], |v| v.renames.as_slice());
+        let src = if renames.is_empty() {
+            src
+        } else {
+            stmts.push(rename_stored_stmt(src, renames));
+            "__renamed"
         };
         stmts.push(bynk_ts::TsStmt::const_stmt(
             bynk_ts::TsBindingName::Ident("__zero".to_string()),
@@ -481,6 +480,7 @@ pub(super) fn emit_agent_load_commit_state(
                 None,
             ));
         }
+        stmts.extend(unique_check(a, commons, ctx, source_text));
         stmts.push(bynk_ts::TsStmt::expr_stmt(
             bynk_ts::TsExpr::Await(Box::new(bynk_ts::TsExpr::Call {
                 callee: Box::new(bynk_ts::TsExpr::Ident("__commitStored".to_string())),
@@ -522,14 +522,21 @@ pub(super) fn emit_agent_load_commit_state(
                     // Cache reaping (#3189): the state object the handler's `Cache` ops
                     // noted their clock against.
                     bynk_ts::TsExpr::Ident("s".to_string()),
-                ],
+                ]
+                .into_iter()
+                .chain(
+                    super::agent_dispatch::agent_has_outbox(a, commons, ctx)
+                        .then(|| bynk_ts::TsExpr::Ident("__outbox".to_string())),
+                )
+                .collect(),
             })),
             None,
         ));
         stmts
     };
+    let outbox = super::agent_dispatch::agent_has_outbox(a, commons, ctx);
     let (commit_state_body, commit_state_params) =
-        commit_state_params(commit_state_body, &state_ty, ctx, fields_const);
+        commit_state_params(commit_state_body, &state_ty, ctx, fields_const, outbox);
     let commit_state_method = bynk_ts::TsClassMethod::new(
         "commitState",
         true,
@@ -542,6 +549,45 @@ pub(super) fn emit_agent_load_commit_state(
     )
     .private();
     methods.push(commit_state_method);
+    // #3931: a handler that calls `self.erase()` commits by deleting the instance's storage.
+    if a.handlers
+        .iter()
+        .any(|h| bynk_model::block_uses_erase(&h.body, &commons.callees))
+    {
+        methods.push(
+            bynk_ts::TsClassMethod::new(
+                "eraseState",
+                true,
+                // An agent with an outbox takes the handler's emissions, like `commitState` (#3898 5c).
+                if outbox {
+                    vec![bynk_ts::TsParam::optional(
+                        "__outbox".to_string(),
+                        Some(bynk_ts::TsType::named("__OutboxStage")),
+                    )]
+                } else {
+                    Vec::new()
+                },
+                Some(bynk_ts::TsType::named_with_args(
+                    "globalThis.Promise",
+                    vec![bynk_ts::TsType::named("void")],
+                )),
+                vec![bynk_ts::TsStmt::expr_stmt(
+                    bynk_ts::TsExpr::Await(Box::new(bynk_ts::TsExpr::Call {
+                        callee: Box::new(bynk_ts::TsExpr::Ident("__eraseStored".to_string())),
+                        args: vec![
+                            bynk_ts::TsExpr::Ident("this".to_string()),
+                            bynk_ts::TsExpr::Ident("this.state.storage".to_string()),
+                        ]
+                        .into_iter()
+                        .chain(outbox.then(|| bynk_ts::TsExpr::Ident("__outbox".to_string())))
+                        .collect(),
+                    })),
+                    None,
+                )],
+            )
+            .private(),
+        );
+    }
 }
 
 /// `commitState`'s parameters and body. #3581: a `bynk dev` build's `commitState` also records the transition. It takes the
@@ -555,11 +601,19 @@ fn commit_state_params(
     state_ty: &str,
     ctx: &EmitProjectCtx,
     fields_const: &str,
+    outbox: bool,
 ) -> (Vec<bynk_ts::TsStmt>, Vec<bynk_ts::TsParam>) {
     let mut params = vec![bynk_ts::TsParam::new(
         "s".to_string(),
         Some(bynk_ts::TsType::named(state_ty.to_string())),
     )];
+    if outbox {
+        // #3898 slice 5b: the emissions of the handler committing, written in the commit's transaction.
+        params.push(bynk_ts::TsParam::optional(
+            "__outbox".to_string(),
+            Some(bynk_ts::TsType::named("__OutboxStage")),
+        ));
+    }
     if !ctx.inspect_agents {
         return (body, params);
     }
@@ -1323,6 +1377,7 @@ pub(super) fn emit_agent_state_persistence(
                     hydrate_fn: has_collections.then_some(hydrate_fn.as_str()),
                     encode_fn: has_encode.then_some(encode_fn.as_str()),
                     map_names: &map_names,
+                    composite_keys: &layout.composite_keys,
                 },
                 &step_fn,
                 plan,
@@ -1349,6 +1404,139 @@ pub(super) fn emit_agent_state_persistence(
         agent_versions,
         lazy_fields,
     }
+}
+
+/// State-migrations S1 (#2211, track §3.2, Decision D): `__checkStoredSchemaVersion(agent, stored,
+/// version, oldest, [steps])`, which checks the raw record's `__v` marker before anything is
+/// merged or decoded, so a record from a newer build (or with no path forward) faults without being
+/// read or written back. State-migrations S2 (#2224 Decision C): each step's covered range makes
+/// those versions readable too.
+fn check_stored_version_stmt(
+    agent: &str,
+    v: &bynk_check::schema_registry::AgentVersions,
+    step_plans: &[bynk_check::schema_registry::MigrationStep],
+) -> bynk_ts::TsStmt {
+    let mut args = vec![
+        bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(agent.to_string())),
+        bynk_ts::TsExpr::Ident("stored".to_string()),
+        bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Num(v.version.to_string())),
+        bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Num(v.oldest_readable.to_string())),
+    ];
+    if !step_plans.is_empty() {
+        args.push(step_ranges_expr(step_plans));
+    }
+    bynk_ts::TsStmt::expr_stmt(
+        bynk_ts::TsExpr::Call {
+            callee: Box::new(bynk_ts::TsExpr::Ident(
+                "__checkStoredSchemaVersion".to_string(),
+            )),
+            args,
+        },
+        None,
+    )
+}
+
+/// #4482: `await __moveRenamedEntries(this, this.state.storage, stored, steps, [{ kind, from, to }, …]);`, one
+/// entry per collection field (a `Map`, `Set`, `Cache` or `Log`) a `replaces` renamed.
+fn move_renamed_entries_stmt(
+    a: &AgentDecl,
+    versions: Option<&bynk_check::schema_registry::AgentVersions>,
+    step_plans: &[bynk_check::schema_registry::MigrationStep],
+) -> Option<bynk_ts::TsStmt> {
+    let pairs: Vec<bynk_ts::TsExpr> = versions?
+        .renames
+        .iter()
+        .filter_map(|(old, new)| {
+            let field = a.store_fields.iter().find(|f| &f.name.name == new)?;
+            let kind = match field.kind.head.name.as_str() {
+                "Map" => "map",
+                "Set" => "set",
+                "Cache" => "cache",
+                "Log" => "log",
+                _ => return None,
+            };
+            let mut entries = vec![bynk_ts::TsObjectEntry::prop(
+                "kind",
+                str_lit(kind.to_string()),
+            )];
+            entries.push(bynk_ts::TsObjectEntry::prop("from", str_lit(old.clone())));
+            entries.push(bynk_ts::TsObjectEntry::prop("to", str_lit(new.clone())));
+            Some(bynk_ts::TsExpr::object_entries(entries))
+        })
+        .collect();
+    if pairs.is_empty() {
+        return None;
+    }
+    Some(bynk_ts::TsStmt::expr_stmt(
+        bynk_ts::TsExpr::Await(Box::new(call(
+            ident("__moveRenamedEntries"),
+            vec![
+                ident("this"),
+                ident("this.state.storage"),
+                ident("stored"),
+                step_ranges_expr(step_plans),
+                bynk_ts::TsExpr::array(pairs),
+            ],
+        ))),
+        None,
+    ))
+}
+
+/// #3793: `const __renamed = __renameStoredFields(<src>, [[old, new], …]) as typeof <src>;`. Each pair
+/// moves a value stored under `old` to `new` unless the record already holds `new`, so a `store`
+/// field renamed with `replaces` is read from the record an older build stored.
+fn rename_stored_stmt(src: &str, renames: &[(String, String)]) -> bynk_ts::TsStmt {
+    let pairs = renames
+        .iter()
+        .map(|(old, new)| bynk_ts::TsExpr::array(vec![str_lit(old.clone()), str_lit(new.clone())]))
+        .collect();
+    bynk_ts::TsStmt::const_stmt(
+        bynk_ts::TsBindingName::Ident("__renamed".to_string()),
+        None,
+        bynk_ts::TsExpr::As {
+            expr: Box::new(call(
+                ident("__renameStoredFields"),
+                vec![ident(src), bynk_ts::TsExpr::array(pairs)],
+            )),
+            ty: bynk_ts::TsType::named(format!("typeof {src}")),
+        },
+        None,
+    )
+}
+
+/// #4038: `await __checkUnique(agent, s, [[field, index, location], …]);`, the commit-time check of
+/// every `@unique(by:)` of the agent, run with the invariants and before the write.
+fn unique_check(
+    a: &AgentDecl,
+    commons: &TypedCommons,
+    ctx: &EmitProjectCtx,
+    source_text: &str,
+) -> Option<bynk_ts::TsStmt> {
+    let unique = unique_store_indexes(a, &commons.types);
+    if unique.is_empty() {
+        return None;
+    }
+    let declared = unique
+        .iter()
+        .map(|u| {
+            bynk_ts::TsExpr::array(vec![
+                str_lit(&u.map),
+                str_lit(&u.field),
+                str_lit(declaration_location(ctx, source_text, u.span)),
+            ])
+        })
+        .collect();
+    Some(bynk_ts::TsStmt::expr_stmt(
+        bynk_ts::TsExpr::Await(Box::new(call(
+            ident("__checkUnique"),
+            vec![
+                str_lit(&a.name.name),
+                ident("s"),
+                bynk_ts::TsExpr::array(declared),
+            ],
+        ))),
+        None,
+    ))
 }
 
 /// #4034: `const <name> = await <call>;`, a collection count bound for a predicate.

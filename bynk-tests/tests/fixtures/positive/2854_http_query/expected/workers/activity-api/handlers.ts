@@ -11,36 +11,45 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type RepoName = string & { readonly __brand: "activity.api.RepoName" };
 
 export const RepoName = {
-  of(value: string): Result<RepoName, ValidationError> {
+  __bynkCheck(value: string): Result<RepoName, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "^[^/]+/[^/]+$" + ")$", "u").test(value))) {
-      return Err({ field: "RepoName", message: "must match /^[^/]+/[^/]+$/", value });
+      return Err({ field: "RepoName", message: "must match /^[^/]+/[^/]+$/", rule: { tag: "Matches", pattern: "^[^/]+/[^/]+$" }, value });
     }
     return Ok(value as RepoName);
+  },
+  of(value: string): Result<RepoName, ValidationError> {
+    return RepoName.__bynkCheck(value);
   },
 };
 
 export type Day = string & { readonly __brand: "activity.api.Day" };
 
 export const Day = {
-  of(value: string): Result<Day, ValidationError> {
+  __bynkCheck(value: string): Result<Day, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "^\\d{4}-\\d{2}-\\d{2}$" + ")$", "u").test(value))) {
-      return Err({ field: "Day", message: "must match /^\\d{4}-\\d{2}-\\d{2}$/", value });
+      return Err({ field: "Day", message: "must match /^\\d{4}-\\d{2}-\\d{2}$/", rule: { tag: "Matches", pattern: "^\\d{4}-\\d{2}-\\d{2}$" }, value });
     }
     return Ok(value as Day);
+  },
+  of(value: string): Result<Day, ValidationError> {
+    return Day.__bynkCheck(value);
   },
 };
 
 export type Limit = number & { readonly __brand: "activity.api.Limit" };
 
 export const Limit = {
-  of(value: number): Result<Limit, ValidationError> {
+  __bynkCheck(value: number): Result<Limit, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Limit", message: "must be a safe integer", value });
+      return Err({ field: "Limit", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 1 && value <= 500)) {
-      return Err({ field: "Limit", message: "must be in range [1, 500]", value });
+      return Err({ field: "Limit", message: "must be in range [1, 500]", rule: { tag: "InRange", lo: { tag: "IntBound", value: 1 }, hi: { tag: "IntBound", value: 500 } }, value });
     }
     return Ok(value as Limit);
+  },
+  of(value: number): Result<Limit, ValidationError> {
+    return Limit.__bynkCheck(value);
   },
 };
 
@@ -177,9 +186,7 @@ export function __deserialise_Day(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Day as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Day as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Day) as Result<unknown, ValidationError>);
+  const validated = (Day as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -196,6 +203,16 @@ export function __serialise_Kind(value: Kind): __JsonValue {
 }
 
 export function __deserialise_Kind(json: __JsonValue, path: string = "$"): Result<Kind, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Push":
+        return Ok({ tag: "Push" } as Kind);
+      case "Issue":
+        return Ok({ tag: "Issue" } as Kind);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -207,7 +224,7 @@ export function __deserialise_Kind(json: __JsonValue, path: string = "$"): Resul
     case "Issue":
       return Ok({ tag: "Issue" } as Kind);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -219,9 +236,7 @@ export function __deserialise_Limit(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Limit as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Limit as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Limit) as Result<unknown, ValidationError>);
+  const validated = (Limit as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -257,9 +272,7 @@ export function __deserialise_RepoName(json: __JsonValue, path: string = "$"): R
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (RepoName as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (RepoName as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as RepoName) as Result<unknown, ValidationError>);
+  const validated = (RepoName as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

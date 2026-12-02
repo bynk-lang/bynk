@@ -9,10 +9,19 @@ use std::fs;
 use bynk_driver::project::ProjectFailure;
 use bynk_driver::project::compile_project;
 
+/// The directory of one compile (#4578), named by the process, a count of the compiles made and
+/// `tag`: `codes` and `diagnostics` share the name's shape, so a tag one test gives each of them, or
+/// two tests give the same helper, never shares a directory.
+fn project_root(tag: &str) -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!("bynk_store_{}_{n}_{tag}", std::process::id()))
+}
+
 /// Compile `bynk` as `context shop` (one-file project) and return its diagnostic
 /// category codes (empty on success).
 fn codes(tag: &str, bynk: &str) -> Vec<String> {
-    let root = std::env::temp_dir().join(format!("bynk_store_{}_{tag}", std::process::id()));
+    let root = project_root(tag);
     let src = root.join("src");
     fs::create_dir_all(&src).unwrap();
     fs::write(src.join("shop.bynk"), bynk).unwrap();
@@ -30,7 +39,7 @@ fn codes(tag: &str, bynk: &str) -> Vec<String> {
 /// The full diagnostics (category, message, notes) of compiling `bynk` as a
 /// one-file `context shop` project.
 fn diagnostics(tag: &str, bynk: &str) -> Vec<bynk_syntax::error::CompileError> {
-    let root = std::env::temp_dir().join(format!("bynk_store_{}_{tag}", std::process::id()));
+    let root = project_root(tag);
     let src = root.join("src");
     fs::create_dir_all(&src).unwrap();
     fs::write(src.join("shop.bynk"), bynk).unwrap();
@@ -616,4 +625,10 @@ fn log_append_arg_type_is_checked() {
         cs.contains(&"bynk.types.argument_mismatch".to_string()),
         "{cs:?}"
     );
+}
+
+/// #4578: two compiles of one tag never share a directory.
+#[test]
+fn two_compiles_of_one_tag_do_not_share_a_directory() {
+    assert_ne!(project_root("a_tag"), project_root("a_tag"));
 }

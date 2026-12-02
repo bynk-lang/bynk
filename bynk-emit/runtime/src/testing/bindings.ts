@@ -4,9 +4,10 @@
 // project's emitted `storage` module no longer carries them; a test build imports them from here
 // through the `__` aliases. The platform interfaces they implement stay in `storage.ts`.
 
-import { makeTestState, type AiSearchInstance, type D1Database, type DurableObjectState, type AnalyticsDataset, type AnalyticsSqlBinding, type D1PreparedStatement, type D1Result, type Hyperdrive, type KVNamespace, type QueueProducer, type R2Bucket, type R2MultipartUpload, type R2ObjectBody, type R2ObjectMeta, type R2PutOptions, type RateLimiter, type SecretsStoreSecret, type SendEmail, type WorkerAiBinding, type WorkerImagesBinding, type WorkerImagesTransformer, type WorkerVersionMetadata } from "../storage.ts";
+import { makeTestState, settleAfterReply, type AiSearchInstance, type D1Database, type DurableObjectState, type AnalyticsDataset, type AnalyticsSqlBinding, type D1PreparedStatement, type D1Result, type Hyperdrive, type KVNamespace, type QueueProducer, type R2Bucket, type R2GetOptions, type R2MultipartUpload, type R2ObjectBody, type R2ObjectMeta, type R2PutOptions, type RateLimiter, type SecretsStoreSecret, type SendEmail, type WorkerAiBinding, type WorkerImagesBinding, type WorkerImagesTransformer, type WorkerVersionMetadata } from "../storage.ts";
 import { VECTORIZE_LIMITS, type VectorizeIndex } from "../vectorize.ts";
 import { serialiseAgentClass, type DurableObjectNamespace, type DurableObjectStub } from "../agent.ts";
+import { makeHibernatableTestState, type WebSocketHost } from "./websocket.ts";
 
 /**
  * #1959: an in-memory KV namespace for multi-Worker integration tests. The
@@ -166,10 +167,34 @@ export function makeIntegrationR2(): R2Bucket {
     };
   };
   return {
-    async get(key: string): Promise<R2ObjectBody | null> {
+    async get(key: string, options?: R2GetOptions): Promise<R2ObjectBody | null> {
       const s = objects.get(key);
       if (!s) return null;
-      const bytes = s.body;
+      // #4049: a condition that does not hold answers the object with no body, as R2 does.
+      const gate = options?.onlyIf;
+      if (gate?.etagMatches !== undefined && s.meta.etag !== gate.etagMatches) return { ...s.meta } as unknown as R2ObjectBody;
+      if (gate?.etagDoesNotMatch !== undefined && s.meta.etag === gate.etagDoesNotMatch) return { ...s.meta } as unknown as R2ObjectBody;
+      // #4049: a range is clamped to the object, but one that starts at or past its end is refused, as R2
+      // refuses it (10039), rather than answered with nothing.
+      let served = { offset: 0, length: s.body.length };
+      let ranged = false;
+      const range = options?.range;
+      if (range !== undefined) {
+        ranged = true;
+        // R2 refuses a negative offset, length or suffix, as the unit-tier double does; a handler usually
+        // takes these from a client's `Range` header.
+        if (("suffix" in range && range.suffix < 0) || ("offset" in range && (range.offset < 0 || (range.length ?? 0) < 0))) {
+          throw new Error("R2: a range offset, length and suffix are not negative");
+        }
+        if ("suffix" in range) {
+          const length = Math.min(range.suffix, s.body.length);
+          served = { offset: s.body.length - length, length };
+        } else {
+          if (range.offset >= s.body.length) throw new Error("R2: the requested range is not satisfiable (10039)");
+          served = { offset: range.offset, length: Math.min(range.length ?? s.body.length - range.offset, s.body.length - range.offset) };
+        }
+      }
+      const bytes = s.body.subarray(served.offset, served.offset + served.length);
       let at = 0;
       const body = new ReadableStream<Uint8Array>({
         pull(controller) {
@@ -184,6 +209,7 @@ export function makeIntegrationR2(): R2Bucket {
       return {
         ...s.meta,
         body,
+        ...(ranged ? { range: served } : {}),
         async arrayBuffer(): Promise<ArrayBuffer> {
           return bytes.slice().buffer as ArrayBuffer;
         },
@@ -210,15 +236,27 @@ export function makeIntegrationR2(): R2Bucket {
       const prefix = options?.prefix ?? "";
       const limit = options?.limit ?? 1000;
       const after = options?.cursor;
-      const keys = [...objects.keys()]
-        .filter((k) => k.startsWith(prefix) && (after === undefined || k > after))
-        .sort();
-      const page = keys.slice(0, limit);
-      const truncated = keys.length > page.length;
+      const delimiter = options?.delimiter;
+      // A cursor that is a folded prefix skips everything under it, so the prefix is not listed twice.
+      const past = (k: string): boolean =>
+        after === undefined || (k > after && !(delimiter !== undefined && delimiter !== "" && after.endsWith(delimiter) && k.startsWith(after)));
+      const keys = [...objects.keys()].filter((k) => k.startsWith(prefix) && past(k)).sort();
+      // #4049: with a delimiter, a key that holds it after the prefix folds into the key up to and including
+      // the delimiter, listed once, as R2 does. A page counts objects and prefixes together, in key order.
+      const entries: Array<{ key: string; folded: boolean }> = [];
+      for (const k of keys) {
+        const at = delimiter === undefined || delimiter === "" ? -1 : k.indexOf(delimiter, prefix.length);
+        const entry = at < 0 ? { key: k, folded: false } : { key: k.slice(0, at + delimiter!.length), folded: true };
+        if (entry.folded && entries.some((e) => e.folded && e.key === entry.key)) continue;
+        entries.push(entry);
+      }
+      const page = entries.slice(0, limit);
+      const truncated = entries.length > page.length;
       return {
-        objects: page.map((k) => objects.get(k)!.meta),
+        objects: page.filter((e) => !e.folded).map((e) => objects.get(e.key)!.meta),
+        delimitedPrefixes: page.filter((e) => e.folded).map((e) => e.key),
         truncated,
-        cursor: truncated ? page[page.length - 1] : undefined,
+        cursor: truncated ? page[page.length - 1].key : undefined,
       };
     },
     async createMultipartUpload(key, options) {
@@ -279,6 +317,84 @@ export function makeIntegrationQueue(): QueueProducer & { sent: unknown[] } {
       for (const m of messages) sent.push(m.body);
     },
   };
+}
+
+/**
+ * A publisher's producer binding to a subscriber's event queue at the `system` tier (#3898 slice 4b):
+ * it keeps each message it is sent in `sent`, and delivers it, as the platform would, to the
+ * subscriber's real `queue` entry as a one-message batch (`deliver`). A delivery the entry retries
+ * (the subscriber's handler faulted) is logged, not thrown: the publisher has already sent, and the
+ * platform would redeliver. Messages are delivered in the order they were sent, one at a time.
+ */
+export function makeIntegrationEventQueue(
+  queue: string,
+  deliver: (batch: IntegrationEventBatch, exec: IntegrationEventExec) => Promise<void>,
+): QueueProducer & { sent: unknown[] } {
+  const sent: unknown[] = [];
+  let delivered = 0;
+  const one = async (body: unknown): Promise<void> => {
+    const wire: unknown = JSON.parse(JSON.stringify(body));
+    sent.push(wire);
+    let retried = false;
+    const message: IntegrationEventMessage = {
+      id: `bynk-test-message-${++delivered}`,
+      timestamp: new Date(0),
+      attempts: 1,
+      body: wire,
+      ack(): void {},
+      retry(): void {
+        retried = true;
+      },
+    };
+    const batch: IntegrationEventBatch = {
+      queue,
+      messages: [message],
+      ackAll(): void {},
+      retryAll(): void {
+        retried = true;
+      },
+    };
+    const pending: Promise<unknown>[] = [];
+    const exec: IntegrationEventExec = {
+      waitUntil(p: Promise<unknown>): void {
+        pending.push(p);
+      },
+      passThroughOnException(): void {},
+    };
+    await deliver(batch, exec);
+    await Promise.allSettled(pending);
+    if (retried) console.error("EventDelivery retried", queue);
+  };
+  return {
+    sent,
+    async send(body: unknown): Promise<void> {
+      await one(body);
+    },
+    async sendBatch(messages: Iterable<{ body: unknown }>): Promise<void> {
+      for (const m of messages) await one(m.body);
+    },
+  };
+}
+
+export interface IntegrationEventMessage {
+  readonly id: string;
+  readonly timestamp: Date;
+  readonly attempts: number;
+  readonly body: unknown;
+  ack(): void;
+  retry(options?: { delaySeconds: number }): void;
+}
+
+export interface IntegrationEventBatch {
+  readonly queue: string;
+  readonly messages: readonly IntegrationEventMessage[];
+  ackAll(): void;
+  retryAll(): void;
+}
+
+export interface IntegrationEventExec {
+  waitUntil(p: Promise<unknown>): void;
+  passThroughOnException(): void;
 }
 
 /**
@@ -534,7 +650,7 @@ export function makeIntegrationAnalyticsSql(): AnalyticsSqlBinding {
   return {
     async query(): Promise<unknown> {
       throw markNotStubbed(
-        "bynk: the `AnalyticsSql` binding is not stubbed, and a test never reaches Analytics SQL — add `stub AnalyticsSql.query(_, _) returns …`",
+        "bynk: the `AnalyticsSql` binding is not stubbed, and a test never reaches Analytics SQL — add `stub AnalyticsSql.query(_, _, _) returns …`",
       );
     },
   };
@@ -971,7 +1087,16 @@ export function makeIntegrationDoNamespace(
   queueWaitMs?: number,
 ): DurableObjectNamespace {
   const instances = new Map<string, { fetch(request: Request): Promise<Response> }>();
-  return {
+  const states = new Map<string, object>();
+  const doNamespace: DurableObjectNamespace = {
+    // #3819: a jurisdiction-restricted view mints its own ids, as Cloudflare's does, so an instance
+    // reached through `jurisdiction("eu")` is not the one the unrestricted namespace reaches.
+    jurisdiction(jurisdiction: string): DurableObjectNamespace {
+      return {
+        idFromName: (name: string): unknown => `${jurisdiction}/${name}`,
+        get: (id: unknown): DurableObjectStub => doNamespace.get(id),
+      };
+    },
     idFromName(name: string): unknown {
       return name;
     },
@@ -979,14 +1104,26 @@ export function makeIntegrationDoNamespace(
       const k = String(id);
       let inst = instances.get(k);
       if (inst === undefined) {
-        inst = new (serialiseAgentClass(cls, { waitMs: queueWaitMs }))(makeTestState(k), env);
+        // #3901: the state accepts sockets for hibernation, and their frames reach this instance's own
+        // `webSocketMessage` / `webSocketClose`, as the platform delivers them to a Durable Object.
+        const holder: { host?: WebSocketHost } = {};
+        const state = makeHibernatableTestState(k, () => holder.host);
+        states.set(k, state);
+        inst = new (serialiseAgentClass(cls, { waitMs: queueWaitMs }))(state, env);
+        holder.host = inst as unknown as WebSocketHost;
         instances.set(k, inst);
       }
       const target = inst;
       return {
-        fetch: (input: string, init?: unknown): Promise<Response> =>
-          target.fetch(new Request(input, init as RequestInit)),
+        // What the handler left running after its reply (an agent's outbox flush) finishes before the call
+        // returns here, so a case that reads what the emission caused sees it, as it did when the handler waited.
+        fetch: async (input: string, init?: unknown): Promise<Response> => {
+          const response = await target.fetch(new Request(input, init as RequestInit));
+          await settleAfterReply(states.get(k) as object);
+          return response;
+        },
       };
     },
   };
+  return doNamespace;
 }

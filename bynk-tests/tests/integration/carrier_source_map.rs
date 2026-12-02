@@ -303,17 +303,17 @@ fn websocket_agent_map_is_unchanged() {
 // sequence is identical across all 3162 corpus maps, and no mapping moved.
 const WALLET_MAP: &str = "\
 - - - - - - - - 2 2 2 2 2 2 2 2
-2 2 2 2 7 7 7 7 7 7 7 7 15 15 15 15
-16 17 18 18 21 22 23 23 15 15 30 30 30 30 34 34
-34 34 35 36 36 39 40 41 41 30 48 48 48 48 48 48
+2 2 2 2 2 2 2 7 7 7 7 7 7 7 7 15
+15 15 15 16 17 18 18 21 22 23 23 15 15 30 30 30
+30 34 34 34 34 35 36 36 39 40 41 41 30 48 48 48
 48 48 48 48 48 48 48 48 48 48 48 48 48 48 48 48
 48 48 48 48 48 48 48 48 48 48 48 48 48 48 48 48
-48 48 48 48 58 58 58 58 58 58 59 59 59 59 59 59
-59 59 62 62 62 63 63 63 63 63 63 63 63 48 48 48
+48 48 48 48 48 48 48 58 58 58 58 58 58 59 59 59
+59 59 59 59 59 62 62 62 63 63 63 63 63 63 63 63
 48 48 48 48 48 48 48 48 48 48 48 48 48 48 48 48
 48 48 48 48 48 48 48 48 48 48 48 48 48 48 48 48
 48 48 48 48 48 48 48 48 48 48 48 48 48 48 48 48
-48 48 48 48 48 48 48 48 48 48 48 48 48
+48 48 48 48 48 48 48 48 48 48 48 48 48 48 48 48
 ";
 // Ten `33` entries joined the trailing run (256 entries to 266) in 1A.32c-1, when the WebSocket
 // frame decode's two `try`/`catch` and the close handler's `void code; void reason; void
@@ -324,25 +324,33 @@ const WALLET_MAP: &str = "\
 // now print one statement per line, so extra generated lines joined the snapshot. They are
 // the ruled re-layout, and each repeats an anchor that was already there: the decoded anchor
 // sequence is identical across all 3162 corpus maps, and no mapping moved.
+// #3902: `webSocketClose` and the new `webSocketError` run `on close` through the runtime's
+// `__webSocketClosing`/`__webSocketErrored`, so the trailing run of `33`s (the dispatch methods' span)
+// is eight lines longer: the new `webSocketError` joins `webSocketClose`, each calling `on close`
+// through an arrow. No mapping moved.
+// #3905: `webSocketMessage` starts with the frame admission (`__webSocketAdmit`), one more line in the
+// same run of `33`s. No mapping moved.
 const CHAT_MAP: &str = "\
 - - - - - - - - - - - 2 2 2 2 2
-2 2 2 2 3 3 3 3 3 3 3 3 3 4 4 4
-4 4 5 5 5 5 5 12 12 12 12 12 33 33 33 33
+2 2 2 2 2 2 2 3 3 3 3 3 3 3 3 3
+3 3 3 4 4 4 4 4 5 5 5 5 5 12 12 12
+12 12 33 33 33 33 33 33 33 33 33 33 33 33 33 33
 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
-33 33 33 33 33 33 33 33 33 33 38 38 38 39 39 39
-39 40 40 40 40 40 40 40 40 40 40 40 40 40 41 41
-41 41 41 44 44 44 45 45 45 45 46 46 46 46 46 46
-46 46 46 46 46 46 47 47 47 47 47 50 50 51 51 51
-52 52 13 14 15 16 16 19 20 21 21 24 25 26 26 33
+38 38 38 39 39 39 39 40 40 40 40 40 40 40 40 40
+40 40 40 40 41 41 41 41 41 44 44 44 45 45 45 45
+46 46 46 46 46 46 46 46 46 46 46 46 47 47 47 47
+47 50 50 51 51 51 52 52 13 14 15 16 16 19 20 21
+21 24 25 26 26 33 33 33 33 33 33 33 33 33 33 33
 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
-33 33 33 33 33 33 33 33 33 33
+33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
+33 33 33 33 33 33 33 33 33 33 33 33
 ";
 
 const MONEY: &str = "commons commerce.money {
@@ -378,5 +386,5 @@ fn a_type_method_body_maps_to_its_own_source_line() {
 
 const MONEY_MAP: &str = "\
 - - - - 1 1 1 1 1 1 1 1 1 1 1 1
-4 4 4
+1 1 1 4 4 4
 ";

@@ -1,0 +1,2 @@
+# exact
+bynk.http.csp_too_large the computed Content-Security-Policy is 9275 bytes, over the 8192 a header can safely be

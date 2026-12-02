@@ -9,6 +9,7 @@ import { Repo as __CommonsRepo, Run as __CommonsRun } from "./model.js";
 
 export type Repo = __CommonsRepo & { readonly __ctxBrand?: "board.api" };
 export const Repo = {
+  __bynkCheck(value: string): Result<Repo, ValidationError> { return __CommonsRepo.__bynkCheck(value); },
   of(value: string): Result<Repo, ValidationError> { return __CommonsRepo.of(value); },
 };
 export type Run = __CommonsRun & { readonly __ctxBrand?: "board.api" };

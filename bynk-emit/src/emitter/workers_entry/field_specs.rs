@@ -73,6 +73,38 @@ pub(super) struct MultipartSpec {
     pub(super) has_files: bool,
 }
 
+/// #3975: for an enum leaf, the variant-to-wire-name map the runtime writes it with
+/// (`{ Dark: "dark" }`), `None` when `r` is not an enum or no variant has a `@name`, so an enum
+/// without wire names is written exactly as before.
+pub(crate) fn enum_wire_names(
+    r: &TypeRef,
+    types: &std::collections::HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
+) -> Option<bynk_ts::TsExpr> {
+    use bynk_syntax::ast::TypeBody;
+    let TypeRef::Named(id) = r else {
+        return None;
+    };
+    let Some(TypeBody::Sum(sum)) = types.get(&id.name).map(|t| &t.body) else {
+        return None;
+    };
+    if sum.variants.iter().all(|v| v.wire_name().is_none()) {
+        return None;
+    }
+    Some(bynk_ts::TsExpr::object(
+        sum.variants
+            .iter()
+            .map(|v| {
+                (
+                    v.name.name.clone(),
+                    bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(
+                        v.wire_name().unwrap_or_else(|| v.name.name.clone()),
+                    )),
+                )
+            })
+            .collect(),
+    ))
+}
+
 /// #2854: the wire kind of one query-string value of type `r`, as the runtime's
 /// `QueryField.kind` names it.
 pub(crate) fn query_leaf_kind(
@@ -306,4 +338,56 @@ pub(super) fn effective_max_body(
     h: &Handler,
 ) -> Option<i64> {
     h.effective_max_body(service_limits.and_then(|p| p.max_body()))
+}
+
+/// #4670: the wire name (its `@name`, else its own) of each field of every handler's `cookies`
+/// record. The record is the handler's own unit's type of that name, else, for a commons it
+/// `uses`, the first record of that name in unit-name order, so the result never depends on map
+/// order and a same-named type that isn't a record never stands in for it.
+pub(crate) fn cookies_record_names(
+    unit_tables: &std::collections::HashMap<String, UnitTable>,
+) -> Vec<String> {
+    use bynk_syntax::ast::{RecordBody, TypeBody, TypeDecl};
+    fn as_record(d: &std::sync::Arc<TypeDecl>) -> Option<&RecordBody> {
+        if let TypeBody::Record(rec) = &d.body {
+            Some(rec)
+        } else {
+            None
+        }
+    }
+    /// The handler's own unit's record `name`, else the first in unit-name order.
+    fn record<'a>(
+        own: &'a UnitTable,
+        units: &[(&String, &'a UnitTable)],
+        name: &str,
+    ) -> Option<&'a RecordBody> {
+        own.types.get(name).and_then(as_record).or_else(|| {
+            units
+                .iter()
+                .find_map(|(_, t)| t.types.get(name).and_then(as_record))
+        })
+    }
+    let mut units: Vec<(&String, &UnitTable)> = unit_tables.iter().collect();
+    units.sort_by(|a, b| a.0.cmp(b.0));
+    let mut names = Vec::new();
+    for table in unit_tables.values() {
+        let params = table
+            .services
+            .values()
+            .flat_map(|svc| svc.handlers.iter())
+            .flat_map(|h| h.params.iter().filter(|p| p.name.name == "cookies"));
+        for p in params {
+            let TypeRef::Named(id) = &p.type_ref else {
+                continue;
+            };
+            if let Some(rec) = record(table, &units, &id.name) {
+                names.extend(
+                    rec.fields
+                        .iter()
+                        .map(|f| f.wire_name().unwrap_or_else(|| f.name.name.clone())),
+                );
+            }
+        }
+    }
+    names
 }

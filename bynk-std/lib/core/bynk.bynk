@@ -1,6 +1,17 @@
 adapter bynk {
 	uses bynk.locale.types
-	exports capability { Clock, Random, Logger, Fetch, Secrets, Locale, Idempotency, Events }
+	exports capability {
+		Clock,
+		Random,
+		Logger,
+		Fetch,
+		Secrets,
+		Locale,
+		Idempotency,
+		Events,
+		Upstream,
+	}
+	exports opaque { Secret, Authorization, ApiKeyValue, InboundRequest, Forwarded }
 	exports transparent {
 		Uuid,
 		CronSchedule,
@@ -13,6 +24,9 @@ adapter bynk {
 		File,
 		Cookie,
 		SameSite,
+		SseEvent,
+		CloseInfo,
+		ContentRange,
 		FetchOptions,
 		ParOptions,
 		Redirect,
@@ -23,6 +37,122 @@ adapter bynk {
 		LogLevel,
 		Claim,
 		EventEnvelope,
+		ApiKeyId,
+		ApiKeyInfo,
+		ApiKeyLabel,
+		ApiKeyPepper,
+		ApiKeySweep,
+		ApiKeySecret,
+		TooManyKeys,
+		PassThrough,
+		UpstreamError,
+		UpstreamRequest,
+	}
+
+	---
+	A secret read from the platform's secret store. It cannot leak by accident: it
+	has no string form (it cannot be interpolated), is not `Eq` or a `Key`
+	(comparing two is variable-time; use `matches`), and is not `Codable`, so it is
+	never stored, sent, encoded or returned across a boundary
+	(`bynk.types.secret_at_boundary`). `reveal()` is the one explicit way to the
+	text, and `matches(candidate)` the constant-time comparison.
+	---
+	type Secret = opaque String
+
+	---
+	The credential of a request's `Authorization` header: `token.bearer()` for
+	`Bearer <token>` and `password.basic(user)` for `Basic <user:password>`,
+	made from a `Secret`. It carries the secret without ever being text: it has
+	no string form, is not `Eq`, a `Key` or `Codable`, and cannot be stored or
+	sent (`bynk.types.secret_at_boundary`), and it has no reader of its own,
+	because `Fetch` is the only place it is revealed. It is set on a request as
+	`authorization: Some(token.bearer())`.
+	---
+	type Authorization = opaque String
+
+	---
+	An API key, as an `ApiKey` actor's `mint` answers it: the one time the key is
+	shown. Like a `Secret` it cannot leak by accident: it has no string form, is
+	not `Eq`, a `Key` or `Codable`, and cannot be stored or sent
+	(`bynk.types.secret_at_boundary`). Its one way out is a handler returning the
+	`ApiKeySecret` that `mint` answered, which encodes it on the wire as the key
+	string. Anywhere else it renders as `<secret>`.
+	---
+	type ApiKeyValue = opaque String
+
+	---
+	An API key's public id, `<prefix>_<33 base62 characters>`: it names the key
+	without being it, so it is safe to log, to show in a console and to pass to
+	`revoke`.
+	---
+	type ApiKeyId = String where Matches("[a-z][a-z0-9]{1,15}_[0-9A-Za-z]{33}")
+
+	---
+	A key's label, shown beside its id: 1 to 64 characters, none of them a
+	control character.
+	---
+	type ApiKeyLabel = String where Matches("[^\\x00-\\x1F\\x7F]{1,64}")
+
+	---
+	A key an `ApiKey` actor's `mint` has just made. `key` is the key itself,
+	shown this once: the service stores only a peppered hash of it. `id` names it
+	from now on. `expires` is when it stops working (the actor's `ttl` after
+	`created`), or `None` when the actor has no `ttl`.
+	---
+	type ApiKeySecret = {
+		id: ApiKeyId,
+		key: ApiKeyValue,
+		label: ApiKeyLabel,
+		created: Instant,
+		expires: Option[Instant],
+	}
+
+	---
+	One of an identity's keys, as an `ApiKey` actor's `list` answers it: never the
+	key itself or its hash. `id` names it, for `revoke`. `expires` is `None` when
+	the actor has no `ttl`. `lastUsed` is when it was last admitted, to the hour,
+	or `None` if it never was. `pepper` says which pepper it is hashed under, as
+	of `pepperAsOf`: the time of the call in a service handler, which holds the
+	pepper, and in an agent's handler, which does not, when the key store last
+	saw the live peppers (its last mint, sweep or admitted key). During a
+	rotation an agent's view can lag; a service handler's is current.
+	---
+	type ApiKeyInfo = {
+		id: ApiKeyId,
+		label: ApiKeyLabel,
+		created: Instant,
+		expires: Option[Instant],
+		lastUsed: Option[Instant],
+		pepper: ApiKeyPepper,
+		pepperAsOf: Instant,
+	}
+
+	---
+	Which pepper a listed key is hashed under. `Current`: the actor's `secret`.
+	`Previous`: the pepper being rotated out, so the key stops working when
+	`previous` is dropped, unless it is used before then (a key admitted under
+	`previous` is re-hashed under `secret`). `Retired`: neither, so the key is
+	refused, and `mint` or `sweep` removes it.
+	---
+	type ApiKeyPepper = enum { Current, Previous, Retired }
+
+	---
+	What an `ApiKey` actor's `sweep` did for one identity: how many expired keys
+	it removed, how many keys under neither pepper (`Retired`) it removed, and how
+	many keys are still under `previous`, which dropping it now would end.
+	---
+	type ApiKeySweep = {
+		expired: Int,
+		retired: Int,
+		previous: Int,
+	}
+
+	---
+	The refusal of `mint` when the identity already holds the most live keys it
+	may (`limit`, 100).
+	---
+	type TooManyKeys = {
+		limit: Int,
 	}
 
 	---
@@ -74,10 +204,10 @@ adapter bynk {
 	type Request = {
 		method: Method,
 		url: String,
-		contentType: Option[String],
-		authorization: Option[String],
-		headers: Map[String, String],
-		body: Option[String],
+		contentType: Option[String] = None,
+		authorization: Option[Authorization] = None,
+		headers: Map[String, String] = Map.empty(),
+		body: Option[String] = None,
 	}
 
 	---
@@ -187,26 +317,31 @@ adapter bynk {
 	---
 	An HTTP response: a status code, its headers, and a body. `headers` keys
 	are lowercased (`res.headers.get("etag")`); a header the server repeated
-	arrives as one value, joined with ", ". That includes `set-cookie`, and
-	there the join is lossy: a cookie's `Expires` attribute holds a comma, so
-	a joined `set-cookie` cannot be split back into its cookies reliably.
+	arrives as one value, joined with ", ". `set-cookie` is the one header
+	that cannot be joined: a cookie's `Expires` attribute holds a comma, so a
+	joined `set-cookie` cannot be split back into its cookies. `setCookies`
+	holds every `set-cookie` value separately, as received and in the order
+	received (`[]` when there was none); `headers` keeps the joined value, for
+	compatibility. A value is not parsed: it is the header text.
 	---
 	type Response = {
 		status: Int,
 		headers: Map[String, String],
 		body: String,
+		setCookies: List[String] = [],
 	}
 
 	---
 	An HTTP response whose body is raw bytes, as `Fetch.receiveBytes` and
 	`Fetch.sendBytes` return it: every byte as the server sent it, where
-	`Response.body` would have decoded it as UTF-8. `headers` are as
-	`Response`'s. `b.decodeUtf8()` reads a body that is really text.
+	`Response.body` would have decoded it as UTF-8. `headers` and `setCookies`
+	are as `Response`'s. `b.decodeUtf8()` reads a body that is really text.
 	---
 	type BytesResponse = {
 		status: Int,
 		headers: Map[String, String],
 		body: Bytes,
+		setCookies: List[String] = [],
 	}
 
 	---
@@ -256,16 +391,119 @@ adapter bynk {
 	}
 
 	---
+	One server-sent event, for a `Streaming(...)` response that needs more than a
+	`data:` line. `data` is the payload (a line break in it becomes several `data:`
+	lines); `event` names the event type a browser's `EventSource` listens for;
+	`id` sets its last event ID, which a reconnecting browser sends back as
+	`Last-Event-ID`; `retry` is the reconnection delay the browser should wait, sent
+	in whole milliseconds. `event` and `id` cannot hold a line break and `id`
+	cannot hold NUL: an element that does faults the stream, in-band. A
+	`Stream[String]` is still framed as plain `data:` events, unchanged.
+	---
+	type SseEvent = {
+		data: String,
+		event: Option[String] = None,
+		id: Option[String] = None,
+		retry: Option[Duration] = None,
+	}
+
+	---
+	Why a WebSocket connection ended, as an `on close` handler receives it as a
+	trailing `close: CloseInfo` parameter. `code` and `reason` are the close
+	frame's: `1000` is a normal closure, `1001` a client navigating away, and
+	`1006` an abnormal disconnection with no close frame (its `reason` is `""` and
+	`clean` is `false`). `clean` is whether the close handshake completed. A
+	connection ended by a non-disconnection error is `CloseInfo { code: 1011,
+	reason: "error", clean: false }`.
+	---
+	type CloseInfo = {
+		code: Int,
+		reason: String,
+		clean: Bool,
+	}
+
+	---
+	The part of a representation a `PartialContent(...)` response carries, as the
+	`Content-Range` header states it: bytes `start` to `end` inclusive, of `total`
+	bytes in all (`None` when the total is not known, written `*`). `start` is at
+	least 0 and at most `end`, and `end` is below `total` when there is one: a
+	response whose range breaks this faults, so a malformed `Content-Range` is
+	never sent.
+	---
+	type ContentRange = {
+		start: Int,
+		end: Int,
+		total: Option[Int] = None,
+	}
+
+	---
 	An HTTP response whose body streams as it is read, as `Fetch.receiveStream`
-	and `Fetch.sendStream` return it. `headers` are as `Response`'s. `body` is
-	single-pass: a second read faults. A network failure partway through the
-	body faults the read, since the result is already `Ok`. An unread body
-	holds its connection until the request ends.
+	and `Fetch.sendStream` return it. `headers` and `setCookies` are as
+	`Response`'s. `body` is single-pass: a second read faults. A network
+	failure partway through the body faults the read, since the result is
+	already `Ok`. An unread body holds its connection until the request ends.
 	---
 	type StreamResponse = {
 		status: Int,
 		headers: Map[String, String],
 		body: Stream[Bytes],
+		setCookies: List[String] = [],
+	}
+
+	---
+	The request an `on ANY(…)` pass-through route received (#3752), as only
+	`Upstream.forward` sends it on: `method()` (upper case), `headers()` (the
+	same view a `headers: RequestHeaders` parameter gets, the route's consumed
+	credential hidden) and `query()` (the raw query string, without `?`). Its
+	body isn't readable here: `forward` consumes it, once. Like
+	`RequestHeaders` it is read while the request is handled and never kept: it
+	can't be a field, cross a boundary or be stored
+	(`bynk.types.inbound_request_at_boundary`), and only a pass-through route
+	takes one (`bynk.http.inbound_request_not_pass_through`).
+	---
+	type InboundRequest = opaque String
+
+	---
+	An upstream's answer, as `Upstream.forward` returns it (#3752): its status,
+	headers and streamed body, passed through by `Forward(…)`. There is no
+	constructor, so a handler can't fabricate one, and it can't carry a status or
+	header that didn't come from the declared origin. `status()` and
+	`header(name)` read it for a handler that decides on them.
+	---
+	type Forwarded = opaque String
+
+	---
+	What an `on ANY(…)` pass-through route answers (#3752): `Forward(response)`
+	sends an upstream's answer through, with the router's own `ETag`, `HEAD`,
+	`OPTIONS`, `405` and CORS behaviour suspended; `Respond(result)` answers
+	locally with any `HttpResult[()]`, shaped by the router as on an ordinary
+	route.
+	---
+	type PassThrough =
+		| Forward(response: Forwarded)
+		| Respond(result: HttpResult[()])
+
+	---
+	Why `Upstream.forward` sent nothing, or got no answer (#3752). `Timeout` is
+	no response head within the instance's `@timeout`; `Unreachable` is a
+	connection that failed; `InvalidPath` is a `path` refused before anything was
+	sent (not starting with `/`, holding `?`, `#` or a control character, or a
+	`.` or `..` segment, encoded or not). It may gain variants, so a `match` on it
+	needs a wildcard.
+	---
+	type UpstreamError = enum { Timeout, Unreachable, InvalidPath }
+
+	---
+	What `Upstream.forward` sends, once its policy has built it (#3752, D20): the
+	method, the full URL, the headers it forwards (lower-case names) and whether a
+	body follows. A suite observes it on `exchange`, the network step beneath the
+	policy: `expect Pages.exchange called once with sent.url == "https://…/x"`.
+	---
+	type UpstreamRequest = {
+		method: String,
+		url: String,
+		headers: Map[String, String],
+		hasBody: Bool,
 	}
 
 	---
@@ -286,12 +524,20 @@ adapter bynk {
 	non-additive change fails the build. An explicit `@schema(N)` annotation
 	(slice 3b) is checked against that computed value rather than trusted
 	outright — a mismatch is a build error, not a silent override.
+
+	`trace` is the id of the trace the emission happened in (32 lowercase hex
+	digits, the trace id of the W3C `traceparent` the delivery carries), so a
+	handler can tie what it does to the request that caused the event. It is
+	`None` when the event was emitted outside a trace, and for an envelope from a
+	publisher built before traces existed: the field is additive, defaulted, and
+	never changes whether an event is delivered.
 	---
 	type EventEnvelope = {
 		eventId: String,
 		publisherId: String,
 		emittedAt: Instant,
 		schemaVersion: Int,
+		trace: Option[String] = None,
 	}
 
 	---
@@ -370,10 +616,33 @@ adapter bynk {
 	}
 
 	---
+	A declared upstream origin a pass-through route forwards to (#3752):
+	`capability Pages = Upstream @origin("https://pages.example") @timeout(30.seconds)`.
+	The origin is a literal or a `String` constant, never a value computed at run
+	time, so no request can steer the proxy to another host. `forward` builds the
+	URL textually, the origin then `path` then the raw query, and checks the
+	result's origin before sending; `path` must start with `/`.
+	---
+	capability Upstream {
+		fn forward(
+			request: InboundRequest,
+			path: String
+		) -> Effect[Result[Forwarded, UpstreamError]]
+		---
+		The network step beneath `forward`'s policy (#3752, D20): it sends `sent`
+		and answers the upstream's response head. Only a suite reaches it, to stub
+		what the upstream answers (`stub Pages.exchange(_) returns Ok(Forwarded.of(…))`)
+		while the real `forward` runs around it, and to observe what was sent.
+		Calling it from a program is `bynk.test.upstream_exchange_outside_suite`.
+		---
+		fn exchange(sent: UpstreamRequest) -> Effect[Result[Forwarded, UpstreamError]]
+	}
+
+	---
 	Reads named secrets from the platform's secret store.
 	---
 	capability Secrets {
-		fn get(name: String) -> Effect[Option[String]]
+		fn get(name: String) -> Effect[Option[Secret]]
 	}
 
 	---
@@ -418,29 +687,29 @@ adapter bynk {
 	---
 	capability Idempotency {
 		---
-		Checks for a cached outcome under `key`; a miss is `None`.
+		Checks for a cached outcome under `key`, any `Key` type; a miss is `None`.
 
 		The provider follows the build's platform: D1-backed on Cloudflare
 		(durable and shared across isolates, in the Worker's `<worker>-idempotency`
 		database), in-memory on Node and in the browser (lost on restart).
 		---
-		fn dedup[T: Codable](key: String) -> Effect[Option[T]] @onUndecodable(miss)
+		fn dedup[T: Codable, K: Key](key: K) -> Effect[Option[T]] @onUndecodable(miss)
 		---
-		Caches `value` under `key` for `expiresAfter`.
+		Caches `value` under `key`, any `Key` type, for `expiresAfter`.
 
 		The provider follows the build's platform: D1-backed on Cloudflare
 		(durable and shared across isolates, in the Worker's `<worker>-idempotency`
 		database), in-memory on Node and in the browser (lost on restart).
 		---
-		fn remember[T: Codable](key: String, value: T, expiresAfter: Duration) -> Effect[()]
+		fn remember[T: Codable, K: Key](key: K, value: T, expiresAfter: Duration) -> Effect[()]
 		---
-		Claims `key` for `expiresAfter`: `Claimed` to the first caller, `AlreadyClaimed` after.
+		Claims `key`, any `Key` type, for `expiresAfter`: `Claimed` to the first caller, `AlreadyClaimed` after.
 
 		The provider follows the build's platform: D1-backed on Cloudflare
 		(durable and shared across isolates, in the Worker's `<worker>-idempotency`
 		database), in-memory on Node and in the browser (lost on restart).
 		---
-		fn claim(key: String, expiresAfter: Duration) -> Effect[Claim]
+		fn claim[K: Key](key: K, expiresAfter: Duration) -> Effect[Claim]
 	}
 
 	---
@@ -473,4 +742,6 @@ adapter bynk {
 	provides Idempotency = IdempotencyProvider given Clock
 
 	provides Events = EventsProvider
+
+	provides Upstream = UpstreamProvider
 }

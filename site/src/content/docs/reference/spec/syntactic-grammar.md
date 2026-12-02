@@ -102,7 +102,9 @@ well-formedness: §5.
 {{#grammar _test_body_item}}
 
 The declaration forms admitted in a `suite` body: `uses`, `stub` and `env` clauses, and
-`case` / `property` declarations.
+`case` / `property` declarations. A `capability_decl` in a suite body is a suite-local
+instance, admitted in the derived form (`capability Archive = Kv`) and only in a commons
+suite (§5).
 
 ### §4.1.12 event_decl (v0.238) {#4112-event_decl}
 
@@ -135,6 +137,16 @@ and the declared name's type are well-formedness: §5.12.
 project root (an interpolated string is a parse error here). The grammar admits
 an `embed` in any body. Placement (contexts and commons only), the path rules,
 and the declared name's type are well-formedness: §5.12a.
+
+### §4.1.12b′ template_decl {#4112b-template_decl}
+
+{{#grammar template_decl}}
+
+`template` (a contextual keyword, recognised only at item position and only before a name), a
+name, an optional `:` and fields type, `=`, and a plain string literal naming a file relative
+to the project root. The grammar admits a `template` wherever it admits an `embed`. The fields
+type's shape, the file's markup and placeholders, and placement are well-formedness: §5.12a
+(Templates).
 
 ### §4.1.12c const_decl {#4112c-const_decl}
 
@@ -194,7 +206,8 @@ names that merely share a leading segment.
 
 {{#grammar uses_decl}}
 
-`uses` followed by a qualified name. Well-formedness: §5.
+`uses` followed by a qualified name, and optionally an alias (`as Y`) or a braced list of
+names, each optionally renamed (`{ Status as YStatus, describe }`). Well-formedness: §5.
 
 ### §4.1.17 consumes_decl
 
@@ -245,6 +258,7 @@ Type declarations and the type references that appear in signatures.
 
 {{#grammar type_decl}}
 
+Zero or more `@name(args)` **annotations** (#3975), before the optional `private` modifier,
 `type`, a name, an optional `[A, B]` **type-parameter list** (v0.157 — only a
 record or sum body may be generic; a parameter is a name, optionally bounded
 (§4.3.1b), scoped to the declaration), `=`, a type body, and an optional
@@ -255,7 +269,9 @@ only `Ord`. `Eq`, `Key` and `Codable` are derived automatically, so naming one i
 `bynk.types.derives_automatic` (its fix removes it), and any other name is
 `bynk.generics.unknown_constraint`. Every field and payload type of a type that
 derives `Ord` MUST be `Ord` (`bynk.types.derives_field_not_orderable`).
-Well-formedness: §5; the type system: §6.
+The grammar admits any annotation before `type`; the checker admits only
+`@discriminator("…")`, and only on a sum (`bynk.types.annotation_unknown`,
+`bynk.types.discriminator_not_sum`). Well-formedness: §5; the type system: §6.
 
 ### §4.2.2 type_body
 
@@ -307,24 +323,33 @@ keywords here. Well-formedness: §5.
 
 {{#grammar sum_variant}}
 
-A `|`, a constant name, and an optional parenthesised payload. A doc on the lines
-above the `|` documents the variant (#1888); the first variant's doc follows the
-`=`.
+A `|`, zero or more `@name(args)` annotations (#3975), a constant name, and an optional
+parenthesised payload. A doc on the lines above the `|` documents the variant (#1888); the
+first variant's doc follows the `=`. The checker admits only `@name("…")`, the variant's value
+on the wire.
 
 ### §4.2.9 variant_payload_field
 
 {{#grammar variant_payload_field}}
 
-A named field in a sum-variant payload: an identifier, `:`, and a type. A doc on
-the lines above it, inside the parentheses, documents it (#1888).
+A named field in a sum-variant payload: zero or more `@name(args)` annotations (#3975), an
+identifier, `:`, and a type. A doc on the lines above it, inside the parentheses, documents it
+(#1888). The checker admits only `@name("…")`, the field's key on the wire.
+
+### §4.2.9a variant_annotation
+
+{{#grammar _variant_annotation}}
+
+The annotation before a sum variant or an enum tag (#3975), shown as a `store_annotation`: `@`, a
+name, and an optional parenthesised argument list.
 
 ### §4.2.10 enum_type
 
 {{#grammar enum_type}}
 
 `enum` and a brace-delimited list of constant names — a sum type whose variants
-all carry no payload. A doc on the lines above a name documents that variant
-(#1888).
+all carry no payload — each of which may be preceded by `@name(args)` annotations (#3975). A doc
+on the lines above a name documents that variant (#1888).
 
 ```bynk
 type Shape =
@@ -428,6 +453,13 @@ arguments — `Paginated[User]`, `Keyed[String, Int]`. The head is a user type
 name declared `type Name[T, …] = { … }` (a record). A generic type must be
 applied to exactly its declared number of arguments, and a generic record is a
 **non-boundary** value. Well-formedness: §5; the type system: §6.
+
+### §4.2.20b qualified_type_ref
+
+{{#grammar qualified_type_ref}}
+
+A type named through a `uses` clause: `Y.Status` by an alias, `lib.y.Status` by the
+commons' full name. Well-formedness: §5; the type system: §6.
 
 ## §4.3 Functions, capabilities & providers
 
@@ -559,6 +591,15 @@ Well-formedness: §5.
 `given` and a comma-separated list of the capabilities a handler or provider may
 use. Well-formedness: §5.
 
+### §4.3.10a capability_parameter
+
+{{#grammar capability_parameter}}
+
+A commons free function's capability parameter (#3959, experimental): a name for
+the instance each caller binds, and the instantiable kind that bounds it. A `:` after
+a bare capability name in a `given` clause is unambiguous, since the clause is
+followed by `where`, a contract clause or `{`. Well-formedness: §5.
+
 ## §4.4 Services & handlers
 
 A `service` groups the handlers that respond to calls and external triggers.
@@ -645,13 +686,37 @@ The queue consumer's delivery policy (#3877).
 
 One `name: value` field of a `delivery` policy.
 
+#### fallback_policy {#441b3-fallback_policy}
+
+{{#grammar fallback_policy}}
+
+The email service's fallback address (#3885).
+
+#### fallback_field {#441b4-fallback_field}
+
+{{#grammar fallback_field}}
+
+One `name: value` field of a `fallback` policy.
+
+#### errors_policy {#441b1-errors_policy}
+
+{{#grammar errors_policy}}
+
+The error-body policy (#3916).
+
+#### errors_field {#441b2-errors_field}
+
+{{#grammar errors_field}}
+
+One `name: value` field of an `errors` policy.
+
 ### §4.4.2 service_protocol
 
 {{#grammar service_protocol}}
 
 The `from <protocol>` clause: `from http`, `from cron`, `from queue("name")`
-(v0.44), `from websocket(in: I, out: O)` (v0.103), `from email("address")` (#3328;
-`email` is a contextual word, not a reserved one), or `from Events(E)` (v0.238),
+(v0.44), `from websocket(in: I, out: O)` (v0.103), `from email("address")` (#3328, or `from email(Name)`
+naming a `String` constant, #3889; `email` is a contextual word, not a reserved one), or `from Events(E)` (v0.238),
 whose event may carry a delivery pattern and a `via schema(N)` clause
 ([§4.4.7b](#447b-events-subscriptions-v0238)). Absent ⇒ the contract-mediated
 default, which admits only `on call`. Well-formedness: §5.
@@ -1100,6 +1165,25 @@ reserved parse error), and parenthesised arguments — a function call, a
 variant construction, an agent instantiation, or (v0.20a) the **application
 of a function-typed value** in scope. Well-formedness: §5.
 
+### §4.6.10a _call_arguments
+
+{{#grammar _call_arguments}}
+
+The ordinary arguments, then (#3959, experimental) the capability bindings. `given`
+cannot start an expression, so it ends the ordinary arguments; no trailing comma
+follows the last binding.
+
+### §4.6.10b capability_bindings
+
+{{#grammar capability_bindings}}
+
+### §4.6.10c capability_binding
+
+{{#grammar capability_binding}}
+
+One binding: the callee's capability parameter, `=`, and a capability the caller
+holds. Well-formedness: §5.
+
 ### §4.6.11 record_construction
 
 {{#grammar record_construction}}
@@ -1267,8 +1351,11 @@ or `field: _` to ignore it.
 
 {{#grammar literal_pattern}}
 
-An integer (optionally negated), a string, or a boolean, matching a primitive
-scrutinee by value. Exhaustiveness: [§5.6](/reference/spec/static-semantics/#56-pattern-matching).
+An integer (optionally negated), a string, a boolean, or a `Decimal` literal
+(optionally negated), matching a primitive scrutinee by value. A `Float` literal is
+admitted by the grammar so that the checker can refuse it with a reason
+(`bynk.types.float_literal_pattern`, §5.6). Exhaustiveness:
+[§5.6](/reference/spec/static-semantics/#56-pattern-matching).
 
 ### §4.7.8 or_pattern
 
@@ -1382,6 +1469,35 @@ checker (`bynk.types.is_range_pattern`); the tree-sitter grammar does not admit 
 there, since an arm body ending `x is 5` and the next arm starting `..9` would
 otherwise be one range. A bound's range and `lo <= hi` are well-formedness (§5.6).
 
+### §4.7.14 as_pattern {#4714-as_pattern}
+
+{{#grammar as_pattern}}
+
+`pattern as name` (#3971) — binds `name` to the whole value `pattern` matched, at
+the type of the position the pattern sits at, so a pattern can check a value's
+shape and keep the value too: `Some(Order { status: Paid, .. } as paid)`. `as` is
+a suffix on any pattern, wherever a pattern is allowed: a match arm, a variant
+payload, a record field, a list element, an or-alternative, `let … else`, and a
+lambda's record-pattern parameter (`(Item { sku, .. } as item) => …`).
+
+`as` binds tighter than `|`: `A | B as x` is `A | (B as x)`, which is
+well-formed only when `A` binds `x` too (§5.6). Write `(A | B) as x` to bind
+whichever alternative matched; the formatter keeps those parentheses. After
+`is`, the pattern in front of `as` follows the `is` restrictions: a record
+pattern MUST be parenthesised, `x is (T { f, .. } as t)`.
+
+A lambda parameter may be an irrefutable record pattern with an `as` name:
+
+{{#grammar _lambda_as_pattern}}
+
+After `is`, `as` follows a base pattern, and a record pattern keeps its parentheses:
+
+{{#grammar _is_as_pattern}}
+
+`as` is contextual: only a pattern followed by `as` takes this reading, and `as`
+keeps every other meaning (`consumes … as Alias`, `embeds E as V`). Well-formedness:
+§5.6.
+
 ## §4.8 Statements
 
 A block is a sequence of statements ending in an optional value expression.
@@ -1443,6 +1559,10 @@ An or-pattern after `let` opens the same way, its later alternatives being any
 pattern:
 
 {{#grammar _let_or_pattern}}
+
+An as-pattern after `let` takes the same opening (#3971):
+
+{{#grammar _let_as_pattern}}
 
 The `else`-less form of a record `let` (below) takes its record pattern bare or
 in parentheses; the parenthesised one is:
@@ -1543,6 +1663,18 @@ A fault claim (#1706): an effectful call followed by `faults`, claiming that
 awaiting the call throws rather than returns. `faults` is contextual: outside an
 `expect` subject it is an ordinary identifier. Well-formedness — the subject is a
 call of type `Effect[_]`, and the claim is not made at the `system` tier: §5.
+
+A refusal claim (#4035) takes `violates <name>` in place of `faults`, claiming that
+the call's commit was refused by the named declaration; `violates` is contextual too.
+Well-formedness — the name resolves against the agents the suite reaches, and the
+claim is not made at the `system` tier: §5.
+
+### §4.8.9ab violates_name (#4035)
+
+{{#grammar violates_name}}
+
+The declaration a refusal claim names: an invariant or transition (`name`, or
+`Agent.name`) or a `@unique` constraint by its field and key (`field.index`).
 
 ### §4.8.9aa snapshot_expr (#2842)
 

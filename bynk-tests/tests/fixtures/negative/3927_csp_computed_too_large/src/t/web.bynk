@@ -1,0 +1,14 @@
+context t.web
+
+uses bynk.html
+uses t.page
+
+service site from http {
+	security {
+		csp: computed,
+	}
+
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Page(home())
+	}
+}

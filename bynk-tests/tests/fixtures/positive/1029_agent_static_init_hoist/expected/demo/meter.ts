@@ -22,25 +22,31 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../
 export type MeterId = string & { readonly __brand: "demo.meter.MeterId" };
 
 export const MeterId = {
-  of(value: string): Result<MeterId, ValidationError> {
+  __bynkCheck(value: string): Result<MeterId, ValidationError> {
     if (!(__bynkRegExp("^(?:" + "[a-z0-9]{1,16}" + ")$", "u").test(value))) {
-      return Err({ field: "MeterId", message: "must match /[a-z0-9]{1,16}/", value });
+      return Err({ field: "MeterId", message: "must match /[a-z0-9]{1,16}/", rule: { tag: "Matches", pattern: "[a-z0-9]{1,16}" }, value });
     }
     return Ok(value as MeterId);
+  },
+  of(value: string): Result<MeterId, ValidationError> {
+    return MeterId.__bynkCheck(value);
   },
 };
 
 export type PositiveInt = number & { readonly __brand: "demo.meter.PositiveInt" };
 
 export const PositiveInt = {
-  of(value: number): Result<PositiveInt, ValidationError> {
+  __bynkCheck(value: number): Result<PositiveInt, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "PositiveInt", message: "must be a safe integer", value });
+      return Err({ field: "PositiveInt", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value > 0)) {
-      return Err({ field: "PositiveInt", message: "must be positive", value });
+      return Err({ field: "PositiveInt", message: "must be positive", rule: { tag: "Positive" }, value });
     }
     return Ok(value as PositiveInt);
+  },
+  of(value: number): Result<PositiveInt, ValidationError> {
+    return PositiveInt.__bynkCheck(value);
   },
 };
 
@@ -168,14 +174,14 @@ export function __deserialise_Totals(json: __JsonValue, path: string = "$"): Res
     return Err({ kind: "StructuralMismatch", path: `${path}.hits`, expected: "number", actual: typeof obj["hits"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["hits"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.hits`, expected: "safe integer", actual: String(obj["hits"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.hits`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["hits"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __hits = obj["hits"];
   if (typeof obj["bytes"] !== "number") {
     return Err({ kind: "StructuralMismatch", path: `${path}.bytes`, expected: "number", actual: typeof obj["bytes"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["bytes"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.bytes`, expected: "safe integer", actual: String(obj["bytes"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.bytes`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["bytes"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __bytes = obj["bytes"];
   return Ok({ hits: __hits, bytes: __bytes } as Totals);

@@ -1,7 +1,9 @@
 import type { Result } from "./result.ts";
 import type { Option } from "./result.ts";
 import { Ok, Err, Some, None } from "./result.ts";
-import type { ValidationError } from "./errors.ts";
+import type { ValidationBound, ValidationError, ValidationRule, WireViolation } from "./errors.ts";
+import { __bynkDecimalToString } from "./decimal.ts";
+import { W3C_TRACEPARENT_HEADER, admitTrace, formatTraceparent, isTraceId, outgoingTraceparent, withTrace } from "./traceparent.ts";
 
 // v0.8: cross-Worker boundary protocol — JSON wire format and error types.
 
@@ -24,18 +26,56 @@ export type BoundaryError =
   | {
       readonly kind: "RefinementViolation";
       readonly path: string;
-      readonly violation: ValidationError;
+      readonly violation: ValidationError | WireViolation;
     }
   | { readonly kind: "Transport"; readonly status: number; readonly details: string };
 
-// #4278: a refinement violation as it goes on the wire in a `400`: the field and the message,
-// never the offending value. A rejected password failing `MinLength` must not be echoed back, so
-// `value` stays runtime-only. Applied to the body of every JSON `400` the generated handlers
-// answer; any body that is not a `RefinementViolation` passes through untouched.
+// #3952 (Decision D): a refinement violation as it goes on the wire in a `400`: the field,
+// the message and the rule, never the offending value. A rejected password failing
+// `MinLength` must not be echoed back, so `value` stays runtime-only. Applied to the body of
+// every `RefinementViolation` answer; any other body passes through untouched.
+//
+// The rule is written as every sum is on the wire, with `kind` in place of the in-memory
+// `tag`; a `Decimal` bound is its canonical text and a `Duration` its milliseconds.
+function wireBound(b: ValidationBound): Record<string, unknown> {
+  return b.tag === "DecimalBound"
+    ? { kind: b.tag, value: __bynkDecimalToString(b.value) }
+    : { kind: b.tag, value: b.value };
+}
+
+function wireRule(r: ValidationRule): Record<string, unknown> {
+  switch (r.tag) {
+    case "InRange":
+      return { kind: r.tag, lo: wireBound(r.lo), hi: wireBound(r.hi) };
+    case "AtLeast":
+    case "AtMost":
+      return { kind: r.tag, bound: wireBound(r.bound) };
+    default: {
+      const { tag, ...rest } = r;
+      return { kind: tag, ...rest };
+    }
+  }
+}
+
+/**
+ * #4604: why JSON text did not parse, as the offset the parser reported and never its own text
+ * (V8 quotes part of the input, which can be personal data; a `DecodeError` is logged). Where the
+ * engine gives no offset the message is just `not valid JSON`.
+ */
+export function jsonParseMessage(e: unknown): string {
+  const at = /(?:in|after) JSON at position (\d+)(?: \(line \d+ column \d+\))?$/.exec(
+    e instanceof Error ? e.message : "",
+  );
+  return at === null ? "not valid JSON" : `not valid JSON at offset ${at[1]}`;
+}
+
 export function wireRefusal(body: Record<string, unknown>): Record<string, unknown> {
   const violation = body.violation as ValidationError | undefined;
   if (body.kind !== "RefinementViolation" || violation === undefined) return body;
-  return { ...body, violation: { field: violation.field, message: violation.message } };
+  return {
+    ...body,
+    violation: { field: violation.field, message: violation.message, rule: wireRule(violation.rule) },
+  };
 }
 
 // v0.177 (#643): the deployed callee's compiled contract is not the one this
@@ -233,6 +273,27 @@ export function reportUnknownStoredKeys(agent: string, stored: object, zero: obj
   }
 }
 
+// #3793: `store new: Cell[T] replaces old` reads a record stored under `old` as `new`. Each
+// `[old, new]` pair moves `old`'s value to `new` unless the record already holds `new`, so a value
+// the new build wrote is never replaced by a stale one; `old` is dropped, so the next commit writes
+// only `new`. Returns `stored` itself when no pair applies, and a copy otherwise (the record read
+// from storage is never mutated). Pairs are most-recent-name first, so a field renamed twice is
+// read from whichever of its names the record holds.
+export function renameStoredFields(
+  stored: object,
+  renames: readonly (readonly [string, string])[],
+): object {
+  const has = (key: string): boolean => globalThis.Object.hasOwn(stored, key);
+  if (!renames.some(([old, name]) => has(old) && old !== name)) return stored;
+  const out: { [key: string]: unknown } = { ...(stored as { [key: string]: unknown }) };
+  for (const [old, name] of renames) {
+    if (!globalThis.Object.hasOwn(out, old) || old === name) continue;
+    if (!globalThis.Object.hasOwn(out, name)) out[name] = out[old];
+    delete out[old];
+  }
+  return out;
+}
+
 // State-migrations S2 (#2224 Decision D): the fault a step that throws
 // becomes. The thrown value is discarded, not logged: it can carry stored data.
 export function migrationFailed(agent: string, from: number): Error {
@@ -297,6 +358,13 @@ export const MAX_BODY_BYTES = 1048576;
 export const SIGNING_SCHEME = "BYNK-CALL-1";
 export const EDGE_FROM_PREFIX = "BYNK_CALL_FROM_";
 export const EDGE_TO_PREFIX = "BYNK_CALL_TO_";
+// #4526: a callee's second verification slot for an edge, and the markers that retire a slot. A
+// rotation puts the new key in the slot the live one is not in (the old key is never read back:
+// Cloudflare returns no secret's value), and marks the old slot with the instant, in whole seconds
+// since the epoch, after which it is not verified under.
+export const EDGE_FROM_SLOT2_PREFIX = "BYNK_CALL_FROM2_";
+export const EDGE_UNTIL_PREFIX = "BYNK_CALL_UNTIL_";
+export const EDGE_UNTIL_SLOT2_PREFIX = "BYNK_CALL_UNTIL2_";
 
 // A context name an edge key can be derived from: dot-separated segments of
 // lowercase letters and digits, starting with a letter, with single
@@ -319,6 +387,33 @@ export function edgeKeyOf(env: unknown, prefix: string, context: string): string
   if (suffix === undefined || typeof env !== "object" || env === null) return undefined;
   const value = (env as Record<string, unknown>)[prefix + suffix];
   return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+// #4526: every key a callee verifies a call from `context` under, the live key first. Each of the
+// two slots counts when it holds a key and either carries no retirement marker (the live one) or its
+// marker is an instant not yet reached. A marker that is not a plain whole number refuses its slot, so
+// a garbled marker fails closed; and the instant is read here, at the moment of verifying, so a slot
+// stops being accepted when its window ends whether or not another deploy ever runs.
+export function edgeVerifyKeysOf(env: unknown, context: string, nowSeconds: number = Date.now() / 1000): string[] {
+  const suffix = edgeSuffix(context);
+  if (suffix === undefined || typeof env !== "object" || env === null) return [];
+  const vars = env as Record<string, unknown>;
+  const live: string[] = [];
+  const retiring: string[] = [];
+  for (const [fromPrefix, untilPrefix] of [
+    [EDGE_FROM_PREFIX, EDGE_UNTIL_PREFIX],
+    [EDGE_FROM_SLOT2_PREFIX, EDGE_UNTIL_SLOT2_PREFIX],
+  ] as const) {
+    const key = vars[fromPrefix + suffix];
+    if (typeof key !== "string" || key === "") continue;
+    const until = vars[untilPrefix + suffix];
+    if (until === undefined) {
+      live.push(key);
+    } else if (typeof until === "string" && /^[0-9]{1,15}$/.test(until) && nowSeconds < Number(until)) {
+      retiring.push(key);
+    }
+  }
+  return [...live, ...retiring];
 }
 
 // I3 (#1971): a foreign caller's secret, by its declared name, from `env`.
@@ -361,6 +456,24 @@ function hmacKey(secret: string, usage: "sign" | "verify"): Promise<CryptoKey> {
 // The signature a caller holding `key` sends over `fields`.
 export async function signature(key: string, fields: SignedFields): Promise<string> {
   return hex(await crypto.subtle.sign("HMAC", await hmacKey(key, "sign"), new TextEncoder().encode(signingInput(fields))));
+}
+
+// #3895: the `traceparent` header a call sends from inside a trace, and none
+// outside one. It is not part of the signing input: it is observability
+// metadata, and a callee reads it only from a request that has already proved
+// its caller.
+function traceHeaders(): Record<string, string> {
+  const traceparent = outgoingTraceparent();
+  return traceparent === undefined ? {} : { [W3C_TRACEPARENT_HEADER]: traceparent };
+}
+
+// #3895: the header an event delivery sends, from the envelope's `trace` alone
+// and never from the request scope. The fan-out Durable Object delivers outside
+// the emitting request, and the handler reads the same trace as `env.trace`, so
+// the header and the envelope cannot disagree.
+function eventTraceHeaders(envelope: unknown): Record<string, string> {
+  const trace = (envelope as { trace?: unknown } | null)?.trace;
+  return isTraceId(trace) ? { [W3C_TRACEPARENT_HEADER]: formatTraceparent(trace) } : {};
 }
 
 // The sending side: the headers that prove `caller` sent `body` to `callee`.
@@ -452,8 +565,9 @@ export async function verifyCall(
   if (bytes === undefined) return new Response("Payload Too Large", { status: 413 });
   const refused = new Response("Unauthorized", { status: 401 });
   const caller = request.headers.get(CALLER_HEADER) ?? "";
-  const key = Object.hasOwn(foreign, caller) ? foreignKeyOf(env, foreign[caller]) : edgeKeyOf(env, EDGE_FROM_PREFIX, caller);
-  if (key === undefined) return refused;
+  const foreignKey = Object.hasOwn(foreign, caller) ? foreignKeyOf(env, foreign[caller]) : undefined;
+  const keys = Object.hasOwn(foreign, caller) ? (foreignKey === undefined ? [] : [foreignKey]) : edgeVerifyKeysOf(env, caller);
+  if (keys.length === 0) return refused;
   const timestamp = request.headers.get(TIMESTAMP_HEADER) ?? "";
   if (!TIMESTAMP_SHAPE.test(timestamp)) return refused;
   if (Math.abs(Date.now() / 1000 - Number(timestamp)) > SIGNATURE_WINDOW_SECONDS) return refused;
@@ -471,13 +585,18 @@ export async function verifyCall(
     timestamp,
     bodyDigest: await sha256Hex(bytes),
   };
-  const ok = await crypto.subtle.verify(
-    "HMAC",
-    await hmacKey(key, "verify"),
-    sig,
-    new TextEncoder().encode(signingInput(fields)),
-  );
-  return ok ? new TextDecoder().decode(bytes) : refused;
+  const input = new TextEncoder().encode(signingInput(fields));
+  let ok = false;
+  for (const key of keys) {
+    if (await crypto.subtle.verify("HMAC", await hmacKey(key, "verify"), sig, input)) {
+      ok = true;
+      break;
+    }
+  }
+  if (!ok) return refused;
+  // #3895: only a request that proved its caller is read for a trace.
+  admitTrace(request);
+  return new TextDecoder().decode(bytes);
 }
 
 // #1969: the published cross-context wire format's version
@@ -535,6 +654,7 @@ async function callServiceCore<R>(
       "X-Bynk-Caller": callerContext,
       "X-Bynk-Contract": contractHash,
       [WIRE_VERSION_HEADER]: WIRE_VERSION,
+      ...traceHeaders(),
       ...signed,
     },
     body,
@@ -567,7 +687,7 @@ async function callServiceCore<R>(
       if (detail && detail.kind === "ContractMismatch") {
         // #1826: logged on the caller's side too, with both hashes, before the
         // fault: the caller's catch reports only `BoundaryError: ContractMismatch`.
-        globalThis.console.error(`ContractMismatch ${callerContext} -> ${servicePath}`, detail);
+        globalThis.console.error(withTrace(`ContractMismatch ${callerContext} -> ${servicePath}`), detail);
         return { kind: "error", error: detail };
       }
     }
@@ -582,7 +702,7 @@ async function callServiceCore<R>(
         service: servicePath,
         status: response.status,
       };
-      globalThis.console.error(`CalleeFaulted ${callerContext} -> ${detail.context} call ${servicePath}`);
+      globalThis.console.error(withTrace(`CalleeFaulted ${callerContext} -> ${detail.context} call ${servicePath}`));
       return { kind: "error", error: detail };
     }
     return { kind: "error", error: { kind: "Transport", status: response.status, details: raw } };
@@ -591,7 +711,7 @@ async function callServiceCore<R>(
   try {
     responseJson = (await response.json()) as JsonValue;
   } catch (e) {
-    return { kind: "error", error: { kind: "MalformedJson", details: String(e) } };
+    return { kind: "error", error: { kind: "MalformedJson", details: jsonParseMessage(e) } };
   }
   const result = deserialiseResult(responseJson);
   if (result.tag === "Err") {
@@ -637,13 +757,13 @@ export async function callServiceOutcome<R>(
   const raw = await callServiceCore(binding, servicePath, argsJson, deserialiseResult, callerContext, contractHash, env, calleeContext);
   if (raw.kind === "ok") return { tag: "Handled", result: raw.value };
   if (raw.kind === "thrown") {
-    globalThis.console.error(`CallUnreachable ${callerContext} -> ${servicePath}`);
+    globalThis.console.error(withTrace(`CallUnreachable ${callerContext} -> ${servicePath}`));
     return { tag: "Unreachable", status: None };
   }
   const outcome = outcomeOfCallError<R>(raw.error);
   if (outcome === null) throw boundaryError(raw.error);
   if (raw.error.kind === "Transport") {
-    globalThis.console.error(`Call${outcome.tag} ${callerContext} -> ${servicePath} status ${raw.error.status}`);
+    globalThis.console.error(withTrace(`Call${outcome.tag} ${callerContext} -> ${servicePath} status ${raw.error.status}`));
   }
   return outcome;
 }
@@ -699,7 +819,7 @@ export async function callOutcome<R>(call: Promise<R>): Promise<CallOutcome<R>> 
     if (stub?.tag === "Unreachable") {
       return { tag: "Unreachable", status: stub.status === undefined ? None : Some(stub.status) };
     }
-    globalThis.console.error("CalleeFaulted bundle call");
+    globalThis.console.error(withTrace("CalleeFaulted bundle call"));
     return { tag: "Faulted" };
   }
 }
@@ -733,7 +853,7 @@ export async function deliverEvent(
   const signed = await signedHeaders(env, publisher, subscriber, path, "", "1", body, `the event delivery to ${servicePath}`);
   const request = new Request(`http://internal/_bynk/event/${servicePath}`, {
     method: "POST",
-    headers: { "content-type": "application/json", ...signed },
+    headers: { "content-type": "application/json", ...eventTraceHeaders(envelope), ...signed },
     body,
   });
   const response = await binding.fetch(request);
@@ -742,7 +862,18 @@ export async function deliverEvent(
   }
 }
 
-// #973: `EventEnvelope` (`{ eventId, publisherId, emittedAt, schemaVersion }`)
+// #3895: the envelope a subscriber's handler is handed, from one that was
+// minted in this process. The minting site writes `trace` as a bare id (so it
+// serialises as the wire's optional string, and is absent outside a trace); a
+// handler reads it as an `Option[String]`. An envelope that already carries an
+// `Option` is returned as it is.
+export function eventEnvelopeOf<E extends object>(envelope: E): Omit<E, "trace"> & { trace: Option<string> } {
+  const trace = (envelope as { trace?: unknown }).trace;
+  if (typeof trace === "object" && trace !== null) return envelope as Omit<E, "trace"> & { trace: Option<string> };
+  return { ...envelope, trace: isTraceId(trace) ? Some(trace) : None };
+}
+
+// #973: `EventEnvelope` (`{ eventId, publisherId, emittedAt, schemaVersion, trace }`)
 // is declared in `adapter bynk`, not by a consumed context, so it never goes
 // through the ordinary `emit_record_codec` machinery a context's own boundary
 // types get (that machinery is rooted at a *consumed context's* exports;
@@ -758,7 +889,7 @@ export function deserialiseEventEnvelope(
   json: JsonValue,
   path: string = "$",
 ): Result<
-  { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number },
+  { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace: Option<string> },
   BoundaryError
 > {
   if (typeof json !== "object" || json === null || Array.isArray(json)) {
@@ -801,9 +932,17 @@ export function deserialiseEventEnvelope(
       actual: typeof schemaVersion,
     });
   }
-  return Ok({ eventId, publisherId, emittedAt, schemaVersion });
+  // #3895: optional and additive. Absent, `null` and a malformed id are all
+  // `None`: a trace must never make an event undeliverable. On the wire the
+  // trace is a bare id string, as the fan-out carries it. That is not the
+  // tagged `{ kind: "Some", value }` form the std codec writes for an
+  // `Option` field, which this route reads as `None`: the two shapes do not
+  // round-trip, and nothing sends the std form here.
+  const wireTrace = obj["trace"];
+  const trace = isTraceId(wireTrace) ? Some(wireTrace) : None;
+  return Ok({ eventId, publisherId, emittedAt, schemaVersion, trace });
 }
 
 // #1653: the `__` aliases emitted code imports.
-export { boundaryError as __boundaryError, callOutcome as __callOutcome, callService as __callService, callServiceOutcome as __callServiceOutcome, checkStoredLayout as __checkStoredLayout, checkStoredSchemaVersion as __checkStoredSchemaVersion, deliverEvent as __deliverEvent, deserialiseEventEnvelope as __deserialiseEventEnvelope, faultResponse as __faultResponse, migrationFailed as __migrationFailed, rehydrationViolation as __rehydrationViolation, readCapped as __readBodyCapped, reportUnknownStoredKeys as __reportUnknownStoredKeys, verifyCall as __verifyCall, wireRefusal as __wireRefusal };
+export { boundaryError as __boundaryError, jsonParseMessage as __bynkJsonParseMessage, callOutcome as __callOutcome, callService as __callService, callServiceOutcome as __callServiceOutcome, checkStoredLayout as __checkStoredLayout, checkStoredSchemaVersion as __checkStoredSchemaVersion, deliverEvent as __deliverEvent, deserialiseEventEnvelope as __deserialiseEventEnvelope, eventEnvelopeOf as __eventEnvelopeOf, faultResponse as __faultResponse, migrationFailed as __migrationFailed, rehydrationViolation as __rehydrationViolation, readCapped as __readBodyCapped, renameStoredFields as __renameStoredFields, reportUnknownStoredKeys as __reportUnknownStoredKeys, verifyCall as __verifyCall, wireRefusal as __wireRefusal };
 export type { BoundaryError as __BoundaryError, JsonValue as __JsonValue, ServiceBinding as __ServiceBinding };

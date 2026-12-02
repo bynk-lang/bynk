@@ -80,11 +80,11 @@ export function __deserialise_CreateOrder(json: __JsonValue, path: string = "$")
     return Err({ kind: "StructuralMismatch", path: `${path}.itemCount`, expected: "number", actual: typeof obj["itemCount"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["itemCount"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.itemCount`, expected: "safe integer", actual: String(obj["itemCount"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.itemCount`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["itemCount"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __itemCount = obj["itemCount"];
   if (!(__itemCount >= 0)) {
-    return Err({ kind: "RefinementViolation", path: `${path}.itemCount`, violation: { field: "itemCount", message: "must be non-negative", value: __itemCount } });
+    return Err({ kind: "RefinementViolation", path: `${path}.itemCount`, violation: { field: "itemCount", message: "must be non-negative", rule: { tag: "NonNegative" }, value: __itemCount } });
   }
   return Ok({ itemCount: __itemCount } as CreateOrder);
 }

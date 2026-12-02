@@ -3,8 +3,30 @@
 //! Split out of `checker.rs` (v0.29.10) verbatim; the parent module
 //! re-exports these via `use expressions::*`.
 
+use super::pattern_literals::{is_float_literal, skips_duplicate_check};
 use super::usefulness::{Coverage, FUTURE_VARIANT_CLOSE, FUTURE_VARIANT_OPEN};
 use super::*;
+
+/// #3918: whether `ty` is a `Stream[SseEvent]`, the `bynk` record a `Streaming` body may carry
+/// beside `Stream[String]`. The element is found by name and by its first-party declaration, so a
+/// user type of the same name is not mistaken for it.
+fn is_sse_event_stream(ty: TyId, ctx: &Ctx) -> bool {
+    let Ty::Stream(elem) = &*ctx.tys.get(ty) else {
+        return false;
+    };
+    let Ty::Named { name, .. } = &*ctx.tys.get(*elem) else {
+        return false;
+    };
+    name == "SseEvent"
+        && ctx.input.types.get("SseEvent").is_some_and(|d| {
+            crate::context_checks::is_std_bynk_type("SseEvent", &ctx.input.types, d)
+        })
+}
+
+/// #3918: whether a `Streaming` body is a `Stream[String]` or a `Stream[SseEvent]`.
+fn is_streaming_body(arg_ty: TyId, string_stream: TyId, tys: &Types, ctx: &Ctx) -> bool {
+    compatible(arg_ty, string_stream, tys) || is_sse_event_stream(arg_ty, ctx)
+}
 
 /// v0.26 (ADR 0054): the deletion span for `given` entry `i`, list-aware so
 /// the result never double-commas, leading-commas, or leaves `given ,`:
@@ -59,7 +81,7 @@ pub(crate) fn check_ident_at(
         && let Some(decl) = ctx.input.fns.get(&id.name)
     {
         let decl = Arc::clone(decl);
-        require_callee_given(id, &decl, ctx);
+        require_callee_given(id, &decl, None, ctx);
         let decl = &decl;
         ctx.callees
             .insert(expr_id, Callee::FnValue(Arc::clone(decl), witnesses));
@@ -72,7 +94,7 @@ pub(crate) fn check_ident_at(
     {
         // #2868: naming a `given` function carries its capabilities along.
         let decl = Arc::clone(decl);
-        require_callee_given(id, &decl, ctx);
+        require_callee_given(id, &decl, None, ctx);
         let decl = &decl;
         // #2719: every function named as a value is recorded (with no
         // witnesses when it has no `Ord` bound), so the needs-context analysis
@@ -199,6 +221,10 @@ pub(crate) fn check_ident(
     // (checked above); like an asset it never shares a name with a function or
     // type in scope (`bynk.resolve.name_conflict` at declaration).
     if ctx.input.embeds.contains_key(&id.name) {
+        // #3927: a template's name is `Html`, or is used through `fill`.
+        if let Some(ty) = super::template_calls::check_template_ident(id, ctx) {
+            return ty;
+        }
         // #2387: a use edge to the declaration, as for an asset.
         ctx.refs.record(id.span, SymbolKind::Embed, &id.name);
         return Some(tys.intern(Ty::Base(BaseType::String)));
@@ -372,17 +398,50 @@ pub(crate) fn check_ident(
         );
         return None;
     }
-    ctx.errors.push(
-        CompileError::new(
-            "bynk.resolve.unknown_name",
-            id.span,
-            format!("unknown name `{}`", id.name),
-        )
-        .with_note(
-            "only parameters, `let` bindings, and functions declared \
-             in this commons are in scope",
-        ),
+    let mut err = CompileError::new(
+        "bynk.resolve.unknown_name",
+        id.span,
+        format!("unknown name `{}`", id.name),
+    )
+    .with_note(
+        "only parameters, `let` bindings, and functions declared \
+         in this commons are in scope",
     );
+    // #4306: a capability is called from a body that is given it. A pure position (a
+    // transition, a `migrate` step, an invariant, a contract) has none in scope, whether the
+    // capability is declared here or consumed from another unit.
+    if ctx
+        .input
+        .commons
+        .items
+        .iter()
+        .any(|i| matches!(i, CommonsItem::Capability(c) if c.name.name == id.name))
+        || ctx
+            .input
+            .cross_context
+            .flattened_caps
+            .contains_key(&id.name)
+    {
+        err = err.with_note(format!(
+            "`{}` is a capability: only a handler or function body that is `given` it can call it, and this position is pure",
+            id.name
+        ));
+    }
+    // #3959: a commons function's capability parameter is never a value either.
+    if ctx.input.is_commons
+        && ctx.caps.capabilities.contains_key(&id.name)
+        && !ctx
+            .input
+            .cross_context
+            .flattened_caps
+            .contains_key(&id.name)
+    {
+        err = err.with_note(format!(
+            "`{0}` is a capability parameter of this function: it names a capability, never a value; call its operations (`{0}.get(…)`), or bind a callee's parameter to it (`given Store = {0}`)",
+            id.name
+        ));
+    }
+    ctx.errors.push(err);
     None
 }
 
@@ -458,11 +517,8 @@ pub(crate) fn check_val(
         } => {
             let name = name.clone();
             let base = *base;
-            let decl = match ctx.input.types.get(&name) {
-                Some(d) => d.clone(),
-                // Unreachable: the type already resolved above.
-                None => return None,
-            };
+            // Unreachable `None`: the type already resolved above.
+            let decl = ctx.input.types.get(&name)?.clone();
             let refinement = type_decl_refinement(&decl);
             match args {
                 [] => {
@@ -515,8 +571,8 @@ pub(crate) fn check_val(
                         "bynk.val.arity",
                         span,
                         format!(
-                            "`Val[{name}]` takes at most one pin argument, but {} were given",
-                            args.len()
+                            "`Val[{name}]` takes at most one pin argument, but {} given",
+                            crate::arity_text::count_given(args.len())
                         ),
                     ));
                 }
@@ -546,11 +602,36 @@ pub(crate) fn check_val(
                     CompileError::new(
                         "bynk.val.needs_pin",
                         span,
-                        format!(
-                            "bare `Val[{name}]` cannot generate a value — it (transitively) needs a `Matches` refinement or is recursively unbounded"
-                        ),
+                        match mock_pin_reason(ty, &ctx.input.types, MOCK_DEPTH, tys) {
+                            Some(why) => format!("bare `Val[{name}]` cannot generate a value: {why}"),
+                            None => format!(
+                                "bare `Val[{name}]` cannot generate a value: it is recursively unbounded"
+                            ),
+                        },
                     )
                     .with_note("provide an explicit value in the test instead"),
+                );
+            }
+        }
+        // #4120: bare `Val` of a collection or an option is the empty one.
+        Ty::List(_) | Ty::Set(_) | Ty::Map(..) | Ty::Option(_) => {
+            if !is_value_type(ty, tys) {
+                ctx.errors.push(CompileError::new(
+                    "bynk.val.unsupported_kind",
+                    span,
+                    format!("`Val` is not a value type: `{}`", ty.display(tys)),
+                ));
+            } else if !args.is_empty() {
+                ctx.errors.push(
+                    CompileError::new(
+                        "bynk.val.pin_unsupported",
+                        span,
+                        format!(
+                            "pinned `Val[{}](...)` is not supported for a collection or an option — use bare `Val`",
+                            ty.display(tys)
+                        ),
+                    )
+                    .with_note("a bare `Val` of one is the empty collection, or `None`"),
                 );
             }
         }
@@ -624,6 +705,80 @@ fn can_mock_bare(
                 }),
             }
         }
+        // #4120: `Val`'s fixed choice for a collection or an option is the empty one (`[]`, an empty
+        // set or map, `None`), which needs nothing of the elements.
+        Ty::List(_) | Ty::Set(_) | Ty::Map(..) | Ty::Option(_) => true,
+        _ => false,
+    }
+}
+
+/// #4120: why a bare `Val` cannot be built for `ty`, as the path to the part that cannot
+/// (`Order.code: Code: needs a pin`), or `None` when the cause is recursion or unknown.
+fn mock_pin_reason(
+    ty: TyId,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    depth: u32,
+    tys: &Types,
+) -> Option<String> {
+    if depth == 0 {
+        return None;
+    }
+    let component = |t: &TypeRef| {
+        resolve_type_ref(t, types, tys).and_then(|t| mock_pin_reason(t, types, depth - 1, tys))
+    };
+    let Ty::Named { name, .. } = &*tys.get(ty) else {
+        // A base type and a collection or option always have a value; anything else has none.
+        return match &*tys.get(ty) {
+            Ty::Base(_) | Ty::List(_) | Ty::Set(_) | Ty::Map(..) | Ty::Option(_) => None,
+            _ => Some(format!("`{}` cannot be fabricated", ty.display(tys))),
+        };
+    };
+    match &types.get(name.as_str())?.body {
+        TypeBody::Refined { refinement, .. } => refinement
+            .as_ref()
+            .is_some_and(refinement_needs_pin_without_example)
+            .then(|| format!("`{name}` has a `Matches`, `IsoDate` or `Cron` refinement")),
+        TypeBody::Opaque { .. } => None,
+        TypeBody::Sum(s) => s
+            .variants
+            .first()
+            .and_then(|v| v.payload.iter().find_map(|f| component(&f.type_ref))),
+        TypeBody::Record(r) => r.fields.iter().find_map(|f| {
+            if f.refinement
+                .as_ref()
+                .is_some_and(refinement_needs_pin_without_example)
+            {
+                return Some(format!(
+                    "`{name}.{}` has a `Matches`, `IsoDate` or `Cron` refinement",
+                    f.name.name
+                ));
+            }
+            // #2686: a named type's `@example` is checked against that type alone, so a field that
+            // narrows it with inline predicates needs a pin.
+            if f.refinement.is_some()
+                && let TypeRef::Named(id) = &f.type_ref
+                && types
+                    .get(&id.name)
+                    .and_then(|d| type_decl_refinement(d))
+                    .is_some_and(refinement_needs_pin)
+            {
+                return Some(format!(
+                    "`{name}.{}` narrows `{}`, whose `@example` was checked against `{}` alone",
+                    f.name.name, id.name, id.name
+                ));
+            }
+            component(&f.type_ref).map(|why| format!("`{name}.{}`: {why}", f.name.name))
+        }),
+    }
+}
+
+/// #4120: whether `Val` can name `ty`: a base type, a declared type, or a collection or option
+/// of one. Anything else is not a value type (`Val[Result[Int, String]]`).
+fn is_value_type(ty: TyId, tys: &Types) -> bool {
+    match &*tys.get(ty) {
+        Ty::Base(_) | Ty::Named { .. } => true,
+        Ty::List(t) | Ty::Set(t) | Ty::Option(t) => is_value_type(*t, tys),
+        Ty::Map(k, v) => is_value_type(*k, tys) && is_value_type(*v, tys),
         _ => false,
     }
 }
@@ -664,6 +819,25 @@ pub(crate) fn check_expect(inner: &Expr, span: Span, ctx: &mut Ctx) -> Option<Ty
     Some(tys.intern(Ty::Unit))
 }
 
+/// The note on `bynk.observe.not_a_seam`: #3959 (track §9), for a capability
+/// parameter of a function in scope, what to observe in its place.
+fn observation_note(name: &str, ctx: &Ctx) -> String {
+    let bound = ctx
+        .input
+        .fns
+        .values()
+        .flat_map(|f| &f.given)
+        .find(|g| g.is_parameter() && g.key() == name)
+        .and_then(|g| g.bound.as_ref());
+    match bound {
+        Some(kind) => format!(
+            "`{name}` is a capability parameter, which a case never names: observe the capability the call binds it to, an instance of `{0}` (in a commons suite, the kind's double `{0}` or a suite-local instance)",
+            kind.name
+        ),
+        None => "observe a capability the target `consumes` / has in scope via `given`".to_string(),
+    }
+}
+
 /// Resolve an observation seam `Cap.op` (v0.117) against the capabilities the
 /// unit under test consumes. Returns the operation's signature on success; on
 /// failure it pushes `bynk.observe.not_a_seam` / `bynk.observe.unknown_op` and
@@ -680,7 +854,7 @@ fn resolve_observation_seam(cap: &Ident, op: &Ident, ctx: &mut Ctx) -> Option<Ca
                     cap.name
                 ),
             )
-            .with_note("observe a capability the target `consumes` / has in scope via `given`"),
+            .with_note(observation_note(&cap.name, ctx)),
         );
         return None;
     };
@@ -719,6 +893,7 @@ pub(crate) fn check_observation(o: &ObservationExpr, _span: Span, ctx: &mut Ctx)
         return None;
     }
     let op_info = resolve_observation_seam(&o.cap, &o.op, ctx);
+    let op_info = op_info.map(|info| observation_type_args(info, o, ctx));
     match &o.matcher {
         ObservationMatcher::Called { count, with_pred } => {
             // The parser accepts only `once` or a bare integer-literal token as a
@@ -776,6 +951,76 @@ pub(crate) fn check_observation(o: &ObservationExpr, _span: Span, ctx: &mut Ctx)
     Some(tys.intern(Ty::Base(BaseType::Bool)))
 }
 
+/// #3945: the operation an observation reads, with the observation's explicit type arguments
+/// substituted for its type parameters (`Idempotency.dedup[Outcome]`), so a `with` predicate
+/// types its parameters at `Outcome`. A generic operation observed without any keeps its
+/// parameter types as declared, and counts every call. The wrong number of them, or any on an
+/// operation that is not generic, is `bynk.generics.type_arg_mismatch`.
+fn observation_type_args(
+    mut info: CapabilityOpInfo,
+    o: &ObservationExpr,
+    ctx: &mut Ctx,
+) -> CapabilityOpInfo {
+    let tys = ctx.tys;
+    // #4116: the key a first-party `Idempotency` provider receives is the call site's encoded
+    // `String`, so `with key == "…"` reads it as one whatever `K` the call has.
+    if super::calls::local_first_party(&o.cap.name, ctx)
+        == Some(crate::firstparty::FirstPartyCap::Idempotency)
+        && let Some(first) = info.params.first().copied()
+        && let Ty::Var(name) = &*first.get(tys)
+    {
+        let text = HashMap::from([(name.clone(), tys.intern(Ty::Base(BaseType::String)))]);
+        info.params = info
+            .params
+            .iter()
+            .map(|p| crate::checker::substitute(*p, &text, tys))
+            .collect();
+    }
+    if o.type_args.is_empty() {
+        return info;
+    }
+    if o.type_args.len() > info.type_params.len() {
+        ctx.errors.push(CompileError::new(
+            "bynk.generics.type_arg_mismatch",
+            o.op.span,
+            format!(
+                "`{}.{}` takes {} type argument(s), but the observation gives {}",
+                o.cap.name,
+                o.op.name,
+                info.type_params.len(),
+                o.type_args.len()
+            ),
+        ));
+        return info;
+    }
+    let mut subst: HashMap<String, TyId> = HashMap::new();
+    for (name, t) in info.type_params.iter().zip(&o.type_args) {
+        match resolve_type_ref(t, &ctx.input.types, tys) {
+            Some(ty) => {
+                subst.insert(name.clone(), ty);
+            }
+            None => {
+                ctx.errors.push(CompileError::new(
+                    "bynk.resolve.unknown_type",
+                    t.span(),
+                    format!(
+                        "unknown type `{}` in the type arguments of an observation",
+                        crate::context_checks::ts_type_ref_display(t)
+                    ),
+                ));
+                return info;
+            }
+        }
+    }
+    let mut out = info;
+    out.params = out
+        .params
+        .iter()
+        .map(|p| crate::checker::substitute(*p, &subst, tys))
+        .collect();
+    out
+}
+
 /// `bynk.observe.impure_with` at `span`.
 fn impure_with_error(span: Span) -> CompileError {
     CompileError::new(
@@ -807,7 +1052,9 @@ fn impure_with_error(span: Span) -> CompileError {
 /// `bynk.test.faults_needs_in_process` and it is not validated here — the
 /// route-shape diagnostics would only bury that one.
 pub(crate) fn check_faults(faults: &FaultsExpr, span: Span, ctx: &mut Ctx) -> Option<TyId> {
-    let FaultsExpr { call, principal } = faults;
+    let FaultsExpr {
+        call, principal, ..
+    } = faults;
     let tys = ctx.tys;
     let bool_ty = tys.intern(Ty::Base(BaseType::Bool));
     if !ctx.in_test_body {
@@ -1389,6 +1636,14 @@ pub(crate) fn check_binop(op: BinOp, lhs: &Expr, rhs: &Expr, ctx: &mut Ctx) -> O
                             op.name()
                         ),
                     ),
+                    super::equality::NotComparable::Secret => (
+                        "bynk.types.secret_not_comparable",
+                        format!(
+                            "operator `{}` cannot compare `{shown}` — a `Secret` is compared with `matches`, never `{}`, and an `Authorization` is not compared at all: comparing text is variable-time",
+                            op.name(),
+                            op.name()
+                        ),
+                    ),
                     super::equality::NotComparable::Computation(part) => (
                         "bynk.types.not_comparable",
                         if top {
@@ -1426,7 +1681,7 @@ pub(crate) fn check_binop(op: BinOp, lhs: &Expr, rhs: &Expr, ctx: &mut Ctx) -> O
                     return None;
                 }
             } else if !compatible(lt, rt, tys) && !compatible(rt, lt, tys) {
-                ctx.errors.push(CompileError::new(
+                let err = CompileError::new(
                     "bynk.types.type_mismatch",
                     span,
                     format!(
@@ -1435,7 +1690,10 @@ pub(crate) fn check_binop(op: BinOp, lhs: &Expr, rhs: &Expr, ctx: &mut Ctx) -> O
                         lt.display(tys),
                         rt.display(tys)
                     ),
-                ));
+                );
+                let err =
+                    super::decode_kind::migrate_string_comparison(err, (lhs, lt), (rhs, rt), ctx);
+                ctx.errors.push(err);
                 return None;
             }
             Some(tys.intern(Ty::Base(BaseType::Bool)))
@@ -1506,7 +1764,7 @@ fn pattern_param_is_generic(type_name: &Ident, ctx: &Ctx) -> bool {
 /// annotation, or a record pattern naming a non-generic type. Such a lambda
 /// grounds a generic call's type variables itself.
 pub(crate) fn lambda_param_is_typed(p: &LambdaParam, ctx: &Ctx) -> bool {
-    match &p.pattern {
+    match p.pattern.as_ref().map(Pattern::peel_as) {
         Some(Pattern::Record { type_name, .. }) => !pattern_param_is_generic(type_name, ctx),
         _ => p.type_ref.is_some(),
     }
@@ -1588,7 +1846,9 @@ pub(crate) fn check_lambda(
                 // generic, whose type arguments only an expected function type
                 // can supply (a pattern never writes them).
                 None if p.pattern.is_some() => {
-                    let Some(Pattern::Record { type_name, .. }) = &p.pattern else {
+                    let Some(Pattern::Record { type_name, .. }) =
+                        p.pattern.as_ref().map(Pattern::peel_as)
+                    else {
                         unreachable!("a pattern parameter is a record pattern");
                     };
                     if pattern_param_is_generic(type_name, ctx) {
@@ -1674,6 +1934,7 @@ pub(crate) fn check_lambda(
     let saved_return_ty_span = ctx.return_ty_span;
     let saved_agent_state_ty = ctx.agent_state_ty.take();
     let saved_commit_seen = ctx.commit_seen;
+    ctx.lambda_depth += 1;
     ctx.effectful = body_effectful;
     ctx.return_ty = match &expected_fn {
         Some((_, er)) if ret_constrained => *er,
@@ -1696,6 +1957,7 @@ pub(crate) fn check_lambda(
     ctx.return_ty_span = saved_return_ty_span;
     ctx.agent_state_ty = saved_agent_state_ty;
     ctx.commit_seen = saved_commit_seen;
+    ctx.lambda_depth -= 1;
     ctx.pop_scope();
 
     match expected_fn {
@@ -1787,7 +2049,7 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
         // Slice C: `Wire(<String>)` wraps a pure string literal — never effectful.
         ExprKind::Wire(inner) => body_performs_effects(inner, ctx),
         // v0.43: an interpolated string is effectful iff one of its holes is.
-        ExprKind::InterpStr(parts) => parts
+        ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) => parts
             .iter()
             .any(|part| matches!(part, InterpPart::Hole(hole) if body_performs_effects(hole, ctx))),
         ExprKind::Block(b) => block_performs(b, ctx),
@@ -1929,7 +2191,14 @@ pub(crate) fn variant_owner<'a, D: AsRef<TypeDecl>>(
     if let [only] = owners {
         return Some(only);
     }
-    let exp = expected?;
+    let mut exp = expected?;
+    // #3752 (§12): a body returning `Effect[T]` is checked against it, and a
+    // variant is never itself an `Effect`, so the sum it names is `T`'s. Without
+    // this, `bynk`'s `PassThrough.Forward` would make an email handler's bare
+    // `Forward` ambiguous beside `EmailVerdict.Forward`.
+    if let Ty::Effect(inner) = &*tys.get(exp) {
+        exp = *inner;
+    }
     let Ty::Named { name, .. } = &*tys.get(exp) else {
         return None;
     };
@@ -2065,11 +2334,11 @@ pub(crate) fn check_variant_construction(
                 "bynk.types.variant_arity",
                 span,
                 format!(
-                    "variant `{}` of `{}` expects {} argument(s), but {} were given",
+                    "variant `{}` of `{}` expects {} argument(s), but {} given",
                     variant_name,
                     owner.name.name,
                     variant.payload.len(),
-                    args.len()
+                    crate::arity_text::count_given(args.len())
                 ),
             )
             .with_label(variant.span, "variant declared here"),
@@ -2182,6 +2451,10 @@ pub(crate) fn check_variant_construction(
         if !ok {
             return None;
         }
+        // #3958: an inferred instantiation holds the type's declared bounds.
+        if !super::applied_bounds::check_applied_ty_bounds(owner, &inferred, span, ctx) {
+            return None;
+        }
         return Some(named_ty_with_args(owner, inferred, tys));
     }
 
@@ -2194,18 +2467,12 @@ pub(crate) fn check_variant_construction(
             continue;
         };
         if !compatible(actual, expected, tys) {
-            ctx.errors.push(CompileError::new(
-                "bynk.types.variant_payload_mismatch",
-                arg.span,
-                format!(
-                    "argument {} to variant `{}` has type `{}`, but field `{}` expects `{}`",
-                    i + 1,
-                    variant_name,
-                    actual.display(tys),
-                    field.name.name,
-                    expected.display(tys)
-                ),
-            ));
+            super::sql_decimal_param::push_payload_mismatch(
+                ctx.errors,
+                (arg, i, variant_name, &field.name.name),
+                (actual, expected),
+                tys,
+            );
             ok = false;
         }
     }
@@ -2444,7 +2711,7 @@ pub(crate) fn check_ok(
             let given = (!flexible || keeps_flexible_context(inner)).then_some(t_ty);
             let inner_ty = type_of(inner, given, ctx)?;
             if flexible {
-                return Some(tys.intern(Ty::HttpResult(inner_ty)));
+                return Some(tys.intern(Ty::HttpResult(inner_ty, None)));
             }
             if !compatible(inner_ty, t_ty, tys) {
                 ctx.errors.push(CompileError::new(
@@ -2458,7 +2725,7 @@ pub(crate) fn check_ok(
                 ));
                 return None;
             }
-            Some(tys.intern(Ty::HttpResult(t_ty)))
+            Some(tys.intern(Ty::HttpResult(t_ty, None)))
         }
         (Some((t_ty, e_ty)), _) => {
             // As in `check_some`: a flexible expected value type is left for
@@ -2521,9 +2788,9 @@ pub(crate) fn check_queue_variant(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`QueueResult.{}` takes no arguments, but {} were given",
+                        "`QueueResult.{}` takes no arguments, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -2536,9 +2803,9 @@ pub(crate) fn check_queue_variant(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`QueueResult.{}` expects 1 `String` argument, but {} were given",
+                        "`QueueResult.{}` expects 1 `String` argument, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -2578,9 +2845,9 @@ fn check_retry_after(
             "bynk.types.variant_arity",
             span,
             format!(
-                "`QueueResult.{}` expects a `String` reason and a `Duration` delay, but {} were given",
+                "`QueueResult.{}` expects a `String` reason and a `Duration` delay, but {} given",
                 variant.name,
-                args.len(),
+                crate::arity_text::count_given(args.len()),
             ),
         ));
         return None;
@@ -2630,6 +2897,89 @@ fn check_retry_after(
 const MIN_RETRY_DELAY_MS: i64 = 1_000;
 const MAX_RETRY_DELAY_MS: i64 = 86_400_000;
 
+/// `Streaming(s)` (#4394): the stream body of an `HttpResult`. A route that names the element it streams,
+/// `HttpResult[T, E]`, has a body that is exactly a `Stream[E]`; one that names none accepts a
+/// `Stream[String]` or a `Stream[SseEvent]`, as it always did. `(expected_t, expected_e)` are the
+/// surrounding context's `T` and `E`.
+fn check_streaming_variant(
+    span: Span,
+    variant: HttpVariant,
+    args: &[Expr],
+    (expected_t, expected_e): (Option<TyId>, Option<TyId>),
+    ctx: &mut Ctx,
+) -> Option<TyId> {
+    let tys = ctx.tys;
+
+    let stream_str = Ty::Stream(tys.intern(Ty::Base(BaseType::String)));
+    if args.len() != 1 {
+        ctx.errors.push(CompileError::new(
+                "bynk.types.variant_arity",
+                span,
+                format!(
+                    "`HttpResult.{}` expects 1 `Stream[String]` or `Stream[SseEvent]` argument, but {} given",
+                    variant.name,
+                    crate::arity_text::count_given(args.len()),
+                ),
+            ));
+        return None;
+    }
+    if let Some(element) = expected_e {
+        // #4394: the route declares what it streams, `HttpResult[T, E]`: the body is exactly
+        // a `Stream[E]`, and a mismatch is a type error.
+        let want = tys.intern(Ty::Stream(element));
+        let arg_ty = type_of(&args[0], Some(want), ctx)?;
+        if !compatible(arg_ty, want, tys) {
+            ctx.errors.push(CompileError::new(
+                    "bynk.types.argument_mismatch",
+                    args[0].span,
+                    format!(
+                        "`HttpResult.{}` expects a `{}` body, because the route declares `HttpResult[_, {}]`, but got `{}`",
+                        variant.name,
+                        want.display(tys),
+                        element.display(tys),
+                        arg_ty.display(tys),
+                    ),
+                ));
+            return None;
+        }
+    } else {
+        let arg_ty = type_of(&args[0], Some(tys.intern(stream_str.clone())), ctx)?;
+        if !is_streaming_body(arg_ty, tys.intern(stream_str), tys, ctx) {
+            ctx.errors.push(CompileError::new(
+                    "bynk.types.argument_mismatch",
+                    args[0].span,
+                    format!(
+                        "`HttpResult.{}` expects a `Stream[String]` or `Stream[SseEvent]` body, but got `{}`",
+                        variant.name,
+                        arg_ty.display(tys),
+                    ),
+                ));
+            return None;
+        }
+    }
+    let t_ty = expected_t.unwrap_or(tys.intern(Ty::Unit));
+    Some(tys.intern(Ty::HttpResult(t_ty, expected_e)))
+}
+
+/// #4389: `check_http_variant`, with the two variants that answer a range or conditional read
+/// handled first: both are refused off a `GET` route, and `PartialContent` has its own shape.
+pub(crate) fn check_http_variant(
+    span: Span,
+    variant: HttpVariant,
+    args: &[Expr],
+    expected: Option<TyId>,
+    ctx: &mut Ctx,
+) -> Option<TyId> {
+    super::partial_content::refuse_off_get(span, variant, ctx);
+    if variant.payload == HttpVariantPayload::Partial {
+        let expected_t = expected
+            .and_then(|t| peel_to_http_result(t, ctx.tys))
+            .or_else(|| peel_to_http_result(ctx.return_ty, ctx.tys));
+        return super::partial_content::check_partial_content(span, variant, args, expected_t, ctx);
+    }
+    check_http_variant_inner(span, variant, args, expected, ctx)
+}
+
 /// Type-check construction of an `HttpResult[T]` variant (v0.9 §4.3).
 ///
 /// Variants come in six payload shapes:
@@ -2639,7 +2989,8 @@ const MAX_RETRY_DELAY_MS: i64 = 86_400_000;
 ///   — argument must be `String`.
 /// - `Location` (`Found`, `SeeOther`, `PermanentRedirect`, …) — argument must
 ///   be `String`: the redirect target URL, emitted as a `Location` header.
-/// - `Streamed` (`Streaming`) — argument must be `Stream[String]`, SSE-framed.
+/// - `Streamed` (`Streaming`) — argument must be `Stream[String]` or (#3918)
+///   `Stream[SseEvent]`, SSE-framed.
 /// - `Raw` (`Raw`) — two arguments, a `Bytes` body then a `String` content-type;
 ///   the only two-argument shape.
 /// - `None` (`NoContent`, `NotFound`, `MethodNotAllowed`, …) — no argument
@@ -2647,7 +2998,7 @@ const MAX_RETRY_DELAY_MS: i64 = 86_400_000;
 /// - `RawError` (`RawError`) — three arguments: an `ErrorStatus` name
 ///   (`Forbidden`, or `ErrorStatus.Forbidden`), a `Bytes` body and a `String`
 ///   content-type (#2341, L4).
-pub(crate) fn check_http_variant(
+fn check_http_variant_inner(
     span: Span,
     variant: HttpVariant,
     args: &[Expr],
@@ -2658,6 +3009,14 @@ pub(crate) fn check_http_variant(
     let expected_t = expected
         .and_then(|t| peel_to_http_result(t, tys))
         .or_else(|| peel_to_http_result(ctx.return_ty, tys));
+    // #4394: the streaming element the surrounding `HttpResult[T, E]` declares, from the same context
+    // as `T`: the expected type when it is an `HttpResult`, the enclosing return type otherwise.
+    let expected_e = peel_to_http_result_element(
+        expected
+            .filter(|&t| peel_to_http_result(t, tys).is_some())
+            .unwrap_or(ctx.return_ty),
+        tys,
+    );
     match variant.payload {
         HttpVariantPayload::Value => {
             if args.len() != 1 {
@@ -2665,9 +3024,9 @@ pub(crate) fn check_http_variant(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` expects 1 argument, but {} were given",
+                        "`HttpResult.{}` expects 1 argument, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -2692,7 +3051,7 @@ pub(crate) fn check_http_variant(
                 }
                 (None, t) => t,
             };
-            Some(tys.intern(Ty::HttpResult(t_ty)))
+            Some(tys.intern(Ty::HttpResult(t_ty, None)))
         }
         HttpVariantPayload::Message => {
             if args.len() != 1 {
@@ -2700,9 +3059,9 @@ pub(crate) fn check_http_variant(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` expects 1 `String` argument, but {} were given",
+                        "`HttpResult.{}` expects 1 `String` argument, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -2724,7 +3083,7 @@ pub(crate) fn check_http_variant(
             // a concrete payload. Pick `()` when nothing is known; otherwise
             // use the propagated expected type.
             let t_ty = expected_t.unwrap_or(tys.intern(Ty::Unit));
-            Some(tys.intern(Ty::HttpResult(t_ty)))
+            Some(tys.intern(Ty::HttpResult(t_ty, None)))
         }
         HttpVariantPayload::Location => {
             if args.len() != 1 {
@@ -2732,9 +3091,9 @@ pub(crate) fn check_http_variant(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` expects 1 `String` location argument, but {} were given",
+                        "`HttpResult.{}` expects 1 `String` location argument, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -2755,40 +3114,13 @@ pub(crate) fn check_http_variant(
             // A redirect carries no body; inner T is irrelevant, so fall back
             // to the propagated expected type or `()`.
             let t_ty = expected_t.unwrap_or(tys.intern(Ty::Unit));
-            Some(tys.intern(Ty::HttpResult(t_ty)))
+            Some(tys.intern(Ty::HttpResult(t_ty, None)))
         }
-        // v0.101 (real-time track slice 1): `Streaming(s)` carries a
-        // `Stream[String]` body, SSE-framed at the boundary. Like the redirect
-        // and message shapes, the JSON body parameter `T` is irrelevant.
+        // v0.101 (real-time track slice 1): `Streaming(s)` carries a stream body, SSE-framed at the
+        // boundary (#4394: exactly a `Stream[E]` when the route names `E`). Like the redirect and
+        // message shapes, the JSON body parameter `T` is irrelevant.
         HttpVariantPayload::Streamed => {
-            let stream_str = Ty::Stream(tys.intern(Ty::Base(BaseType::String)));
-            if args.len() != 1 {
-                ctx.errors.push(CompileError::new(
-                    "bynk.types.variant_arity",
-                    span,
-                    format!(
-                        "`HttpResult.{}` expects 1 `Stream[String]` argument, but {} were given",
-                        variant.name,
-                        args.len(),
-                    ),
-                ));
-                return None;
-            }
-            let arg_ty = type_of(&args[0], Some(tys.intern(stream_str.clone())), ctx)?;
-            if !compatible(arg_ty, tys.intern(stream_str), tys) {
-                ctx.errors.push(CompileError::new(
-                    "bynk.types.argument_mismatch",
-                    args[0].span,
-                    format!(
-                        "`HttpResult.{}` expects a `Stream[String]` body, but got `{}`",
-                        variant.name,
-                        arg_ty.display(tys),
-                    ),
-                ));
-                return None;
-            }
-            let t_ty = expected_t.unwrap_or(tys.intern(Ty::Unit));
-            Some(tys.intern(Ty::HttpResult(t_ty)))
+            check_streaming_variant(span, variant, args, (expected_t, expected_e), ctx)
         }
         // v0.111: `Raw(body, contentType)` — the first two-argument shape. The
         // body is a `Bytes` written straight into the response; the content-type
@@ -2816,9 +3148,9 @@ pub(crate) fn check_http_variant(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` expects {shape}, but {} were given",
+                        "`HttpResult.{}` expects {shape}, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -2846,7 +3178,7 @@ pub(crate) fn check_http_variant(
                 }
             }
             let t_ty = expected_t.unwrap_or(tys.intern(Ty::Unit));
-            Some(tys.intern(Ty::HttpResult(t_ty)))
+            Some(tys.intern(Ty::HttpResult(t_ty, None)))
         }
         // K-streams (#2623): `RawStreamed(body, contentType)` — `Raw`'s shape
         // with a `Stream[Bytes]` body, streamed into the response.
@@ -2856,9 +3188,9 @@ pub(crate) fn check_http_variant(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` expects 2 arguments (a `Stream[Bytes]` body and a `String` content-type), but {} were given",
+                        "`HttpResult.{}` expects 2 arguments (a `Stream[Bytes]` body and a `String` content-type), but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
@@ -2885,7 +3217,7 @@ pub(crate) fn check_http_variant(
                 }
             }
             let t_ty = expected_t.unwrap_or(tys.intern(Ty::Unit));
-            Some(tys.intern(Ty::HttpResult(t_ty)))
+            Some(tys.intern(Ty::HttpResult(t_ty, None)))
         }
         // #2341 (L4): `RawError(status, body, contentType)`. The status is an
         // `ErrorStatus` name — one of the vocabulary's own 4xx/5xx variant
@@ -2898,9 +3230,9 @@ pub(crate) fn check_http_variant(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` expects 3 arguments (an `ErrorStatus`, a `Bytes` body and a `String` content-type), but {} were given",
+                        "`HttpResult.{}` expects 3 arguments (an `ErrorStatus`, a `Bytes` body and a `String` content-type), but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 // A status name in first place is read, not typed: typing it
@@ -2962,23 +3294,29 @@ pub(crate) fn check_http_variant(
                 return None;
             }
             let t_ty = expected_t.unwrap_or(tys.intern(Ty::Unit));
-            Some(tys.intern(Ty::HttpResult(t_ty)))
+            Some(tys.intern(Ty::HttpResult(t_ty, None)))
         }
-        HttpVariantPayload::None => {
+        // #3927 (typed HTML, slice 4): `Page(html)` and `PageError(status, html)`. The body is
+        // an `Html` and nothing else: no text, no bytes, no content type to choose, so a page is
+        // never unescaped markup and never another type's answer.
+        HttpVariantPayload::Page | HttpVariantPayload::PageError => {
+            super::page::check_page_variant(span, variant, args, expected_t, ctx)
+        }
+        HttpVariantPayload::None | HttpVariantPayload::Partial => {
             if !args.is_empty() {
                 ctx.errors.push(CompileError::new(
                     "bynk.types.variant_arity",
                     span,
                     format!(
-                        "`HttpResult.{}` takes no arguments, but {} were given",
+                        "`HttpResult.{}` takes no arguments, but {} given",
                         variant.name,
-                        args.len(),
+                        crate::arity_text::count_given(args.len()),
                     ),
                 ));
                 return None;
             }
             let t_ty = expected_t.unwrap_or(tys.intern(Ty::Unit));
-            Some(tys.intern(Ty::HttpResult(t_ty)))
+            Some(tys.intern(Ty::HttpResult(t_ty, None)))
         }
     }
 }
@@ -3163,11 +3501,13 @@ fn with_total_of_fix(err: CompileError, inner: &Expr, question: Span, ctx: &Ctx)
     let Some(base) = type_decl_base(decl) else {
         return err;
     };
-    if !bynk_syntax::ast::of_is_total(
-        base,
-        type_decl_refinement(decl),
-        matches!(decl.body, TypeBody::Opaque { .. }),
-    ) {
+    if !crate::context_checks::is_secret_decl(decl)
+        && !bynk_syntax::ast::of_is_total(
+            base,
+            type_decl_refinement(decl),
+            matches!(decl.body, TypeBody::Opaque { .. }),
+        )
+    {
         return err;
     }
     err.with_note(format!(
@@ -3187,28 +3527,54 @@ fn with_total_of_fix(err: CompileError, inner: &Expr, question: Span, ctx: &Ctx)
 pub(crate) fn check_question(inner: &Expr, span: Span, ctx: &mut Ctx) -> Option<TyId> {
     let tys = ctx.tys;
     let inner_ty = type_of(inner, None, ctx)?;
+    // #3982: in a test case or property body, outside any lambda, `?` fails the case (or the
+    // property for that input) on any `Err` and on `None`, so any `Result` or `Option` is
+    // accepted: a case returns no type an author sees for the error to convert to.
+    if ctx.in_test_body
+        && ctx.lambda_depth == 0
+        && let Ty::Option(t) | Ty::Result(t, _) = &*tys.get(inner_ty)
+    {
+        return Some(*t);
+    }
     // v0.153 (ADR 0177): `Option[T]?` lifts into an HttpResult-returning
     // handler — `Some(v)` yields `v`, `None` early-returns `NotFound` (404).
-    // Allowed ONLY where the enclosing return peels to `HttpResult[_]` (a bare
-    // `HttpResult[T]` handler or `Effect[HttpResult[T]]`); anywhere else an
-    // `Option` has no error channel to propagate into.
+    // Allowed where the enclosing return peels to `HttpResult[_]` (a bare
+    // `HttpResult[T]` handler or `Effect[HttpResult[T]]`), or (#3966) to `Option[_]`;
+    // anywhere else an `Option` has nowhere to propagate to.
     if let Ty::Option(t) = &*tys.get(inner_ty) {
         if peel_to_http_result(ctx.return_ty, tys).is_some() {
             lint_header_question(inner, span, ctx);
             return Some(*t);
         }
-        ctx.errors.push(
-            CompileError::new(
-                "bynk.types.question_option_outside_http",
-                span,
-                "the `?` operator lifts an `Option` only inside a handler returning `HttpResult` (where `None` becomes `NotFound`)",
-            )
-            .with_label(
-                ctx.return_ty_span,
-                format!("function returns `{}`", ctx.return_ty.display(tys)),
-            )
-            .with_note("to turn an `Option` into a `Result` elsewhere, use `.okOr(err)`"),
-        );
+        // #3966: in a body returning `Option[_]` (or `Effect[Option[_]]`) `None` returns
+        // early as `None`. `Option` and `Result` never convert, so a `Result` body keeps the
+        // refusal, with a fix that makes the `Option` a `Result`.
+        if peel_to_option(ctx.return_ty, tys).is_some() {
+            return Some(*t);
+        }
+        let mut err = CompileError::new(
+            "bynk.types.question_option_outside_http",
+            span,
+            "the `?` operator on an `Option` needs a function returning `Option` (where `None` returns early) or `HttpResult` (where `None` becomes `NotFound`)",
+        )
+        .with_label(
+            ctx.return_ty_span,
+            format!("function returns `{}`", ctx.return_ty.display(tys)),
+        )
+        .with_note("to turn an `Option` into a `Result` elsewhere, use `.okOr(err)`");
+        if peel_to_result(ctx.return_ty, tys).is_some() {
+            err = err.with_suggestion(
+                "make the `Option` a `Result`, naming the error for `None`",
+                // `todo` has every type, so the placeholder checks, and it warns
+                // (`bynk.fault.todo`) until the author names the error.
+                vec![(
+                    Span::new_in(span.file, inner.span.end, inner.span.end),
+                    ".okOr(todo(\"the error for None\"))".to_string(),
+                )],
+                Applicability::MaybeIncorrect,
+            );
+        }
+        ctx.errors.push(err);
         return None;
     }
     let Ty::Result(t, e) = &*tys.get(inner_ty) else {
@@ -3454,19 +3820,39 @@ pub(crate) fn check_record_construction(
     ctx: &mut Ctx,
 ) -> Option<TyId> {
     let tys = ctx.tys;
-    let decl = crate::prelude_record::lookup(&type_name.name, &ctx.input.types)?;
+    // The resolver reports an unknown type, an opaque type and a type that is not a record for
+    // an `fn` or method body and the check only runs once it passed, so those cases reach here
+    // only from a body the resolver does not walk (a service, agent or actor handler). There the
+    // checker reports them itself, with the resolver's own codes (#4719): they used to be
+    // dropped silently, so `Nope { a: 1 }` compiled and emitted TypeScript that failed `tsc`.
+    // A suite's view is closed over what it consumes, and a prelude record it consumes
+    // (`CloseInfo`) is not always in the checker's table there, so a test body keeps the quiet
+    // `None` and reports nothing here.
+    let report = !(ctx.in_test_body || ctx.test_values);
+    let Some(decl) = crate::prelude_record::lookup(&type_name.name, &ctx.input.types) else {
+        if report {
+            ctx.errors
+                .push(crate::resolver::unknown_type_error(type_name));
+        }
+        return None;
+    };
     // #4192: the prelude record's spans are offsets into its own source, so no
     // label may point at them from the user's file.
     let prelude = !ctx.input.types.contains_key(&type_name.name);
     ctx.refs
         .record(type_name.span, SymbolKind::Type, &type_name.name);
-    // An opaque type built with record-literal syntax is reported by the
-    // resolver (`bynk.resolve.opaque_record_construction`), which runs first;
-    // here it only stops the record checks from cascading (#1662).
     if matches!(decl.body, TypeBody::Opaque { .. }) {
+        if report {
+            ctx.errors
+                .push(crate::resolver::opaque_record_construction_error(type_name));
+        }
         return None;
     }
     let TypeBody::Record(r) = &decl.body else {
+        if report {
+            ctx.errors
+                .push(crate::resolver::not_a_record_type_error(type_name));
+        }
         return None;
     };
     // Collect declared fields.
@@ -3653,6 +4039,13 @@ pub(crate) fn check_record_construction(
         }
     }
 
+    // #3958: an inferred instantiation holds the type's declared bounds.
+    if !prelude
+        && !decl.type_params.is_empty()
+        && !super::applied_bounds::check_applied_ty_bounds(&decl, &args, span, ctx)
+    {
+        return None;
+    }
     Some(named_ty_with_args(&decl, args, tys))
 }
 
@@ -3768,9 +4161,9 @@ pub(crate) fn check_field_access(
         if field.name == "identity" {
             return Some(*identity);
         }
-        // #2380 (L5): an `Oidc` binder also exposes its token's verified claims.
-        let oidc = matches!(&receiver.kind, ExprKind::Ident(id) if ctx.oidc_binder.as_deref() == Some(id.name.as_str()));
-        if field.name == "claims" && oidc {
+        // #2380 (L5), #3937: an `Oidc` or `Bearer` binder also exposes its token's verified claims.
+        let has_claims = matches!(&receiver.kind, ExprKind::Ident(id) if ctx.claims_binder.as_deref() == Some(id.name.as_str()));
+        if field.name == "claims" && has_claims {
             return Some(tys.intern(Ty::TokenClaims));
         }
         ctx.errors.push(
@@ -3779,12 +4172,12 @@ pub(crate) fn check_field_access(
                 field.span,
                 format!(
                     "a verified actor exposes `.identity`{}, not `.{}`",
-                    if oidc { " and `.claims`" } else { "" },
+                    if has_claims { " and `.claims`" } else { "" },
                     field.name
                 ),
             )
             .with_note(if field.name == "claims" {
-                "`.claims` is on an `Oidc` actor's binder: the verified token's claims"
+                "`.claims` is on the binder of an `Oidc` or `Bearer` actor: the verified token's claims"
             } else {
                 "`.identity` is the identity the actor's seam verified"
             }),
@@ -3838,37 +4231,13 @@ pub(crate) fn check_field_access(
     // v0.22b: `DecodeError` is a compiler-known record (ADR 0047) — uniform
     // `String` fields so a decode failure is inspectable in Bynk.
     if recv_ty == tys.intern(Ty::DecodeError) {
-        return match field.name.as_str() {
-            "kind" | "path" | "message" => Some(tys.intern(Ty::Base(BaseType::String))),
-            other => {
-                ctx.errors.push(CompileError::new(
-                    "bynk.types.unknown_field",
-                    field.span,
-                    format!(
-                        "`DecodeError` has no field `{other}` — its fields are `kind`, `path`, `message`"
-                    ),
-                ));
-                None
-            }
-        };
+        return super::decode_kind::decode_error_field(field, ctx);
     }
     // #2866: `ValidationError` is compiler-known too — a refined type's `.of`
     // failure exposes `field` and `message`. Its runtime `value` is `unknown`
     // and stays unreachable until it has a Bynk type.
     if recv_ty == tys.intern(Ty::ValidationError) {
-        return match field.name.as_str() {
-            "field" | "message" => Some(tys.intern(Ty::Base(BaseType::String))),
-            other => {
-                ctx.errors.push(CompileError::new(
-                    "bynk.types.unknown_field",
-                    field.span,
-                    format!(
-                        "`ValidationError` has no field `{other}` — its fields are `field`, `message`"
-                    ),
-                ));
-                None
-            }
-        };
+        return super::validation_rule::validation_error_field(field, ctx);
     }
     // v0.158 (ADR 0184): `MapEntry[K, V]` is a compiler-known generic record
     // (the element of a map's `.entries` query) with exactly `.key`/`.value` —
@@ -3966,16 +4335,8 @@ pub(crate) fn check_field_access(
         return None;
     };
     let Some(field_decl) = r.fields.iter().find(|f| f.name.name == field.name) else {
-        ctx.errors.push(
-            CompileError::new(
-                "bynk.types.unknown_field",
-                field.span,
-                format!("record type `{}` has no field `{}`", name, field.name),
-            )
-            // Finding #46: `decl` comes from the combined cross-file symbol
-            // table — see resolver.rs:1029 for the full rationale.
-            .with_note("type declared here"),
-        );
+        ctx.errors
+            .push(unknown_record_field_error(name, field, ctx));
         return None;
     };
     // v0.36 (ADR 0069, slice 2): the field is an index symbol, keyed by the
@@ -4062,7 +4423,11 @@ pub(super) fn literal_base_of(ty: TyId, tys: &Types) -> Option<BaseType> {
         } => *b,
         _ => return None,
     };
-    matches!(base, BaseType::Int | BaseType::String | BaseType::Bool).then_some(base)
+    matches!(
+        base,
+        BaseType::Int | BaseType::String | BaseType::Bool | BaseType::Decimal
+    )
+    .then_some(base)
 }
 
 /// The base type a literal pattern matches against.
@@ -4071,6 +4436,8 @@ fn literal_value_base(value: &LiteralValue) -> BaseType {
         LiteralValue::Int(_) => BaseType::Int,
         LiteralValue::Str(_) => BaseType::String,
         LiteralValue::Bool(_) => BaseType::Bool,
+        LiteralValue::Decimal { .. } => BaseType::Decimal,
+        LiteralValue::Float(_) => BaseType::Float,
     }
 }
 
@@ -4157,7 +4524,7 @@ pub(crate) fn check_match(
     ) && arms.iter().any(|a| {
         pattern_alternatives(&a.pattern)
             .iter()
-            .any(|p| matches!(p, Pattern::Record { .. }))
+            .any(|p| matches!(p.peel_as(), Pattern::Record { .. }))
     }) {
         MatchKind::Record
     } else if matches!(&*tys.get(disc_ty), Ty::List(_))
@@ -4174,7 +4541,7 @@ pub(crate) fn check_match(
     } else if arms.iter().any(|a| {
         pattern_alternatives(&a.pattern)
             .iter()
-            .any(|p| matches!(p, Pattern::List { .. } | Pattern::Range(_)))
+            .any(|p| matches!(p, Pattern::List { .. } | Pattern::Range(_)) || is_float_literal(p))
     }) {
         // #2680, #2699: a list or range pattern on a value that is not a list
         // or an `Int` (a record, a `Set`, a `Float`, a function) is that
@@ -4190,7 +4557,7 @@ pub(crate) fn check_match(
             "bynk.types.match_non_sum_discriminant",
             discriminant.span,
             format!(
-                "cannot match on a value of type `{}` — `match` requires a sum, `Result`, `Option`, or a primitive `Int`/`String`/`Bool`",
+                "cannot match on a value of type `{}` — `match` requires a sum, `Result`, `Option`, or a primitive `Int`/`String`/`Bool`/`Decimal`",
                 disc_ty.display(tys)
             ),
         ));
@@ -4233,8 +4600,7 @@ pub(crate) fn check_match(
                 // A list or range pattern's overlap with another is the
                 // usefulness engine's to judge (`unreachable_arm`): `[x, ..]`
                 // after `[_, ..]`, or `0..5` after `0..9`, is not a mere duplicate.
-                if cand.is_irrefutable() || matches!(cand, Pattern::List { .. } | Pattern::Range(_))
-                {
+                if skips_duplicate_check(cand) {
                     continue;
                 }
                 if seen.iter().any(|p| patterns_equal(p, cand)) {
@@ -4565,7 +4931,9 @@ fn let_else_unreachable(
                 disc_ty.display(ctx.tys)
             ),
         );
-        if matches!(arms[0].pattern, Pattern::Record { .. }) && arms[0].pattern.is_irrefutable() {
+        if matches!(arms[0].pattern.peel_as(), Pattern::Record { .. })
+            && arms[0].pattern.is_irrefutable()
+        {
             // #2654: an irrefutable record pattern has a `let` form with no
             // `else`, so the fix is to delete it (and any parentheses). It is
             // gated on syntactic irrefutability, not on coverage (#2665): a
@@ -4579,7 +4947,7 @@ fn let_else_unreachable(
                 .collect();
             err.with_note("a record pattern that cannot fail needs no `else`: drop it")
                 .with_suggestion("remove the `else`", edits, Applicability::MachineApplicable)
-        } else if matches!(arms[0].pattern, Pattern::Record { .. }) {
+        } else if matches!(arms[0].pattern.peel_as(), Pattern::Record { .. }) {
             err.with_note(
                 "the fields' patterns cover every value, but a `let` drops its `else` only when each field is a name or `_`; match them with names, then drop the `else`",
             )
@@ -4629,6 +4997,12 @@ fn record_record_pattern_locals(arm: &MatchArm, ctx: &mut Ctx) {
     fn collect<'p>(p: &'p Pattern, under_record: bool, out: &mut Vec<&'p Ident>) {
         match p {
             Pattern::Binding(id) if under_record => out.push(id),
+            // #3971: an `as` name is a local wherever it sits, so hover shows
+            // its type and semantic tokens colour it as a variable.
+            Pattern::As { inner, name, .. } => {
+                out.push(name);
+                collect(inner, under_record, out);
+            }
             Pattern::Record { fields, .. } => {
                 for (name, sub) in fields {
                     match sub {
@@ -4701,7 +5075,41 @@ fn bind_as_error(pat: &Pattern, ctx: &mut Ctx) {
     }
 }
 
+/// #4279: `Undecodable` reads a body that did not decode, which only a `system` case's queue
+/// address can produce. Everywhere else a `QueueResult` pattern of it is a dead arm. A test body
+/// reports it unconditionally; the suite drops it for a `system` case, where it can match.
+fn warn_unreachable_undecodable(variant: &Ident, ty: TyId, ctx: &mut Ctx) {
+    if variant.name != QUEUE_UNDECODABLE || !matches!(&*ctx.tys.get(ty), Ty::QueueResult) {
+        return;
+    }
+    ctx.errors.push(
+        CompileError::new(
+            UNDECODABLE_UNREACHABLE,
+            variant.span,
+            "`Undecodable` can never match here: only a `system` case's queue address returns it",
+        )
+        .with_note(
+            "a message fails to decode only when a real queue delivers it, so `unit` and `integration` cases and handlers never see this verdict",
+        )
+        .with_note("replace the arm with `_` (a `match` must still be exhaustive), or move the case to `as system` and address the queue by context path"),
+    );
+}
+
+/// A whole pattern, at a `match` arm (and so `let … else`, a destructuring
+/// `let` and a lambda parameter pattern): its duplicate bindings (#4550), then
+/// [`check_sub_pattern`], which recurses through the pattern.
 fn check_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
+    report_duplicate_bindings(pat, ctx);
+    check_sub_pattern(pat, ty, ctx);
+}
+
+/// #4550: a name bound twice in one pattern is `bynk.types.duplicate_pattern_binding`.
+fn report_duplicate_bindings(pat: &Pattern, ctx: &mut Ctx) {
+    ctx.errors
+        .extend(crate::duplicate_bindings::duplicate_binding_errors(pat));
+}
+
+fn check_sub_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
     let tys = ctx.tys;
     match pat {
         Pattern::Wildcard(_) => {}
@@ -4717,7 +5125,9 @@ fn check_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
             ctx.bind(id.name.clone(), ty);
         }
         Pattern::Literal { value, span, .. } => {
-            if let Some(base) = literal_base_of(ty, tys) {
+            if let Some(e) = super::pattern_literals::float_literal_pattern(value, *span) {
+                ctx.errors.push(e);
+            } else if let Some(base) = literal_base_of(ty, tys) {
                 let lit_base = literal_value_base(value);
                 if lit_base != base {
                     ctx.errors.push(CompileError::new(
@@ -4736,7 +5146,7 @@ fn check_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
                     "bynk.types.pattern_type_mismatch",
                     *span,
                     format!(
-                        "literal pattern `{}` cannot match a value of type `{}` — literal patterns match `Int`/`String`/`Bool` scrutinees",
+                        "literal pattern `{}` cannot match a value of type `{}` — literal patterns match `Int`/`String`/`Bool`/`Decimal` scrutinees",
                         value.describe(),
                         ty.display(tys)
                     ),
@@ -4776,8 +5186,10 @@ fn check_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
             predicate,
             span,
         } => {
-            check_pattern(inner, ty, ctx);
-            if let Some(base) = literal_base_of(ty, tys) {
+            check_sub_pattern(inner, ty, ctx);
+            // A refined pattern matches an `Int` or a `String`; a `Decimal` has literal patterns
+            // (#3973) but no refined ones, which keep the error below as they always had.
+            if let Some(base) = literal_base_of(ty, tys).filter(|b| *b != BaseType::Decimal) {
                 check_refinement(base, *span, Some(predicate), ctx.errors);
                 // #3972: on an `Int` a range pattern is the stronger spelling.
                 if base == BaseType::Int
@@ -4817,6 +5229,7 @@ fn check_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
                 bind_as_error(pat, ctx);
                 return;
             };
+            warn_unreachable_undecodable(variant, ty, ctx);
             // v0.25: a qualified `T.Variant` references `T`, and its qualifier
             // must match the scrutinee type's name.
             if let Some(tn) = type_name {
@@ -4852,20 +5265,35 @@ fn check_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
             };
             // Clone the payload so the immutable borrow of `ctx.input` (via
             // `expected_variants`) is released before we recurse with `&mut ctx`.
-            let payload: Vec<(String, TyId)> = variant_info.payload.clone();
+            let mut payload: Vec<(String, TyId)> = variant_info.payload.clone();
+            // #4344: a `Bearer` arm of an HTTP actor sum also carries its verified claims, bound by a
+            // second binder, `User(u, c)`. The one-binder form is unchanged.
+            let claims_arm = bindings.len() >= 2
+                && payload.len() == 1
+                && matches!(&*tys.get(ty), Ty::ActorSum(_))
+                && ctx.claims_sum_arms.contains(&variant.name);
+            if claims_arm {
+                payload.push(("claims".to_string(), tys.intern(Ty::TokenClaims)));
+            }
             if bindings.is_empty() {
                 // Nullary pattern (or "don't bind the payload"): matches the tag.
                 return;
             }
             if payload.is_empty() {
-                ctx.errors.push(CompileError::new(
+                let mut err = CompileError::new(
                     "bynk.types.pattern_arity",
                     *pat_span,
                     format!(
                         "variant `{}` has no payload, but the pattern binds fields",
                         variant.name
                     ),
-                ));
+                );
+                if matches!(&*tys.get(ty), Ty::ActorSum(_)) {
+                    err = err.with_note(
+                        "this arm (an open or a `Signature` actor) carries no identity and no claims; write it without bindings",
+                    );
+                }
+                ctx.errors.push(err);
                 bind_as_error(pat, ctx);
                 return;
             }
@@ -4892,7 +5320,7 @@ fn check_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
                                 bind_as_error(pattern, ctx);
                                 continue;
                             };
-                            check_pattern(pattern, field_ty, ctx);
+                            check_sub_pattern(pattern, field_ty, ctx);
                         }
                         PatternBindingKind::Positional { .. } => {
                             ctx.errors.push(CompileError::new(
@@ -4905,7 +5333,7 @@ fn check_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
                     }
                 }
             } else if bindings.len() != payload.len() {
-                ctx.errors.push(CompileError::new(
+                let mut err = CompileError::new(
                     "bynk.types.pattern_arity",
                     *pat_span,
                     format!(
@@ -4914,17 +5342,32 @@ fn check_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
                         payload.len(),
                         bindings.len()
                     ),
-                ));
+                );
+                // #4344: only a `Bearer` arm of an http actor sum carries claims beside its identity.
+                if matches!(&*tys.get(ty), Ty::ActorSum(_)) {
+                    err = err.with_note(
+                        "an actor-sum arm binds its identity, `User(u)`; only a `Bearer` or `Oidc` arm of an `http` sum also binds its verified claims, `User(u, c)`",
+                    );
+                }
+                ctx.errors.push(err);
                 bind_as_error(pat, ctx);
             } else {
                 for (b, (_, field_ty)) in bindings.iter().zip(payload.iter()) {
                     let field_ty = *field_ty;
-                    check_pattern(b.pattern(), field_ty, ctx);
+                    check_sub_pattern(b.pattern(), field_ty, ctx);
                 }
             }
         }
         Pattern::Record { .. } => check_record_pattern(pat, ty, ctx),
         Pattern::List { .. } => check_list_pattern(pat, ty, ctx),
+        // #3971: `p as name` checks `p`, then binds `name` to the whole value
+        // at this position's type.
+        Pattern::As { inner, name, .. } => {
+            check_sub_pattern(inner, ty, ctx);
+            ctx.pattern_binding_types.insert(name.span, ty);
+            ctx.bind(name.name.clone(), ty);
+            ctx.errors.extend(super::pattern_as::as_on_wildcard(pat));
+        }
         // #474: an or-pattern. Each alternative is checked against the same
         // `ty` in turn — this reuses every existing per-kind check above
         // (including nested payloads) and populates `ctx.expr_types`/binds
@@ -4932,7 +5375,7 @@ fn check_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
         // cross-alternative rules by reading back what that just wrote.
         Pattern::Or(alts, _) => {
             for alt in alts {
-                check_pattern(alt, ty, ctx);
+                check_sub_pattern(alt, ty, ctx);
             }
             check_or_pattern_bindings(alts, ctx);
         }
@@ -5040,7 +5483,7 @@ fn check_record_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
         );
         let field_ty = field_ty.unwrap_or_else(|| tys.intern(Ty::Error));
         match sub {
-            Some(p) => check_pattern(p, field_ty, ctx),
+            Some(p) => check_sub_pattern(p, field_ty, ctx),
             None => {
                 ctx.pattern_binding_types.insert(name.span, field_ty);
                 ctx.bind(name.name.clone(), field_ty);
@@ -5084,7 +5527,7 @@ fn check_list_pattern(pat: &Pattern, ty: TyId, ctx: &mut Ctx) {
         }
     };
     for e in elems {
-        check_pattern(e, elem_ty, ctx);
+        check_sub_pattern(e, elem_ty, ctx);
     }
     if let Some(binder) = rest.as_ref().and_then(|r| r.binder.as_ref()) {
         ctx.pattern_binding_types.insert(binder.span, ty);
@@ -5213,6 +5656,7 @@ fn patterns_equal(a: &Pattern, b: &Pattern) -> bool {
     if a.is_irrefutable() && b.is_irrefutable() {
         return true;
     }
+    let (a, b) = (a.peel_as(), b.peel_as());
     match (a, b) {
         (Pattern::Literal { value: x, .. }, Pattern::Literal { value: y, .. }) => x == y,
         (
@@ -5271,6 +5715,7 @@ fn patterns_equal(a: &Pattern, b: &Pattern) -> bool {
 fn describe_pattern(pat: &Pattern) -> String {
     match pat {
         Pattern::Wildcard(_) | Pattern::Binding(_) => "_".to_string(),
+        Pattern::As { inner, .. } => describe_pattern(inner),
         Pattern::Literal { value, .. } => value.describe(),
         Pattern::Range(r) => r.describe(),
         Pattern::Refined {
@@ -5334,7 +5779,8 @@ fn describe_pattern(pat: &Pattern) -> String {
     }
 }
 
-/// The extensible enum a first-party unit exports that `ty` is, if any. Types
+/// The extensible enum a first-party unit exports that `ty` is, if any, or the
+/// built-in `HttpResult` (#4536). Types
 /// carry no owning unit, so whether a name is one comes from
 /// [`crate::resolver::ResolvedCommons::extensible_enums`], decided once per unit
 /// from its provenance. A user's own enum of the same name is never imported
@@ -5350,6 +5796,16 @@ pub(super) fn extensible_enum(ty: TyId, ctx: &Ctx) -> Option<String> {
             .extensible_enums
             .contains(name)
             .then(|| name.clone()),
+        // #4536: the built-in `HttpResult` is not a first-party enum; the set
+        // holds it when the flag beside its variant registry marks it
+        // extensible. `HttpResult` is a reserved type name, so no user type
+        // shares it, and an input without the set (a suite case body) is
+        // under the rule no more than for `FetchError`.
+        Ty::HttpResult(..) => ctx
+            .input
+            .extensible_enums
+            .contains("HttpResult")
+            .then(|| "HttpResult".to_string()),
         _ => None,
     }
 }
@@ -5420,6 +5876,7 @@ pub(crate) fn check_is(
     ctx: &mut Ctx,
 ) -> Option<TyId> {
     let tys = ctx.tys;
+    report_duplicate_bindings(pattern, ctx);
     let value_ty = type_of(value, None, ctx)?;
     let variants = variants_of(value_ty, &ctx.input.types, tys);
     check_is_pattern(pattern, value_ty, &variants, ctx);
@@ -5529,6 +5986,7 @@ fn check_is_pattern(
             {
                 ctx.refs.record(tn.span, SymbolKind::Type, &tn.name);
             }
+            warn_unreachable_undecodable(variant, value_ty, ctx);
             // 1. Sum-variant interpretation: the name is a variant of `value`'s
             //    sum type. (Takes priority when `value` is that sum.)
             let info = variants
@@ -5620,12 +6078,15 @@ fn check_is_pattern(
             let payload = info.payload.clone();
             validate_is_nested_payloads(bindings, &payload, ctx);
         }
+        // #3971: `p as name` after `is` is `p` plus a name for the whole value
+        // (bound by `gather_pattern_bindings`).
+        Pattern::As { inner, .. } => check_is_pattern(inner, value_ty, variants, ctx),
         // #2641: a record pattern after `is` (parenthesised in source) is
         // checked like a `match` arm's, in a scratch scope: its depth-1 names
         // are collected separately by `gather_pattern_bindings`.
         Pattern::Record { .. } | Pattern::List { .. } => {
             ctx.push_scope();
-            check_pattern(pattern, value_ty, ctx);
+            check_sub_pattern(pattern, value_ty, ctx);
             ctx.pop_scope();
         }
         // #474 §2.3.6: an or-pattern is legal after `is` (unlike a literal —
@@ -5689,10 +6150,12 @@ fn check_is_pattern(
 /// leaves (wildcard / name binding / literal) are inert here.
 fn validate_is_pattern(pattern: &Pattern, ty: TyId, ctx: &mut Ctx) {
     let tys = ctx.tys;
+    // #3971: `as` names the value; the inner pattern is what is tested.
+    let pattern = pattern.peel_as();
     // #2641: a nested record pattern is checked in full, in a scratch scope.
     if let Pattern::Record { .. } | Pattern::List { .. } = pattern {
         ctx.push_scope();
-        check_pattern(pattern, ty, ctx);
+        check_sub_pattern(pattern, ty, ctx);
         ctx.pop_scope();
         return;
     }
@@ -5745,7 +6208,7 @@ fn validate_is_nested_payloads(
     ctx: &mut Ctx,
 ) {
     for (i, b) in bindings.iter().enumerate() {
-        let sub = b.pattern();
+        let sub = b.pattern().peel_as();
         // A record pattern with only irrefutable fields is irrefutable, but
         // its field names still need checking (#2641).
         if sub.is_irrefutable() && !matches!(sub, Pattern::Record { .. } | Pattern::List { .. }) {
@@ -5912,6 +6375,12 @@ fn gather_pattern_bindings(
         }
         return;
     }
+    // #3971: `p as name` binds the whole value, then what `p` binds.
+    if let Pattern::As { inner, name, .. } = pattern {
+        gather_pattern_bindings(value_ty, inner, types, out, tys);
+        out.push((name.name.clone(), value_ty));
+        return;
+    }
     // #2641: a record pattern binds its depth-1 names — shorthand fields and
     // `f: name` — at the field types, like a variant's flat payload bindings.
     if let Pattern::Record {
@@ -5933,8 +6402,7 @@ fn gather_pattern_bindings(
         for (fname, sub) in fields {
             let bound = match sub {
                 None => Some(fname),
-                Some(Pattern::Binding(n)) => Some(n),
-                Some(_) => None,
+                Some(p) => p.flat_binder(),
             };
             let Some(bound) = bound else { continue };
             let ty = record
@@ -5957,7 +6425,7 @@ fn gather_pattern_bindings(
             _ => None,
         };
         for e in elems {
-            if let Pattern::Binding(n) = e {
+            if let Some(n) = e.flat_binder() {
                 out.push((n.name.clone(), elem_ty.unwrap_or(error)));
             }
         }
@@ -5995,7 +6463,7 @@ fn gather_pattern_bindings(
             info.payload.iter().map(|(n, t)| (n.as_str(), *t)).collect();
         for b in bindings {
             if let PatternBindingKind::Named { field, pattern } = &b.kind
-                && let Pattern::Binding(name) = pattern
+                && let Some(name) = pattern.flat_binder()
             {
                 match payload_map.get(field.name.as_str()) {
                     Some(ty) => out.push((name.name.clone(), *ty)),
@@ -6005,7 +6473,7 @@ fn gather_pattern_bindings(
         }
     } else {
         for (b, (_, ty)) in bindings.iter().zip(info.payload.iter()) {
-            if let Pattern::Binding(name) = b.pattern() {
+            if let Some(name) = b.pattern().flat_binder() {
                 out.push((name.name.clone(), *ty));
             }
         }
@@ -6154,7 +6622,7 @@ mod retry_after_tests {
 
     fn verdict(expr: &str) -> Vec<&'static str> {
         let source = format!(
-            "context t.q\n\nservice w from queue(\"jobs\") {{\n  delivery {{ deadLetter: None }}\n  on message(m: String) -> Effect[QueueResult] {{ {expr} }}\n}}\n"
+            "context t.q\n\nservice w from queue(\"jobs\") {{\n  delivery {{ deadLetter: None }}\n  on message(m: String) -> Effect[QueueResult] by Producer {{ {expr} }}\n}}\n"
         );
         analyse(&[("t/q.bynk", &source)]).categories()
     }
@@ -6198,4 +6666,86 @@ mod retry_after_tests {
         assert!(verdict("RetryAfter(\"x\", 24.hours)").is_empty());
         assert!(verdict("RetryAfter(\"x\", 1.second)").is_empty());
     }
+}
+
+/// The agent a synthetic `self` record (`__<Agent>Self`) stands for.
+pub(super) fn self_record_agent(record: &str) -> Option<&str> {
+    record.strip_prefix("__")?.strip_suffix("Self")
+}
+
+/// #4291: `self.<name>` inside an agent handler where `<name>` is not the key.
+/// An operation is refused with the supported spelling; any other name is an
+/// unknown field of the agent, named by the agent.
+pub(super) fn agent_self_member_error(
+    agent: &str,
+    field: &Ident,
+    unknown: (&'static str, &str),
+    ctx: &Ctx,
+) -> CompileError {
+    let is_op = ctx.input.agents.get(agent).is_some_and(|a| {
+        a.handlers
+            .iter()
+            .any(|h| h.method_name.as_ref().is_some_and(|n| n.name == field.name))
+    });
+    if is_op {
+        return CompileError::new(
+            "bynk.agents.self_operation",
+            field.span,
+            format!(
+                "`self.{op}` cannot call the agent's own operation: `self` is the agent's key, \
+                 not a handle to `{agent}`",
+                op = field.name
+            ),
+        )
+        .with_note(format!(
+            "call it on the agent, `{agent}(key).{}(…)`",
+            field.name
+        ));
+    }
+    let (code, noun) = unknown;
+    CompileError::new(
+        code,
+        field.span,
+        format!("`self` in agent `{agent}` has no {noun} `{}`", field.name),
+    )
+    .with_note(
+        "`self` carries the agent's key; its `store` fields are read by name, without `self`",
+    )
+}
+
+/// The error for a field a record lacks. #4291: `self` in an agent handler is a
+/// synthetic record, so it names the agent, never that record.
+fn unknown_record_field_error(name: &str, field: &Ident, ctx: &Ctx) -> CompileError {
+    if let Some(agent) = self_record_agent(name) {
+        return agent_self_member_error(agent, field, ("bynk.types.unknown_field", "field"), ctx);
+    }
+    CompileError::new(
+        "bynk.types.unknown_field",
+        field.span,
+        format!("record type `{}` has no field `{}`", name, field.name),
+    )
+    // Finding #46: `decl` comes from the combined cross-file symbol
+    // table — see resolver.rs:1029 for the full rationale.
+    .with_note("type declared here")
+}
+
+/// The error for a method a receiver type lacks. #4291: `self` in an agent handler is a synthetic
+/// record, so it names the agent, never that record.
+pub(super) fn method_not_found_error(type_name: &str, method: &Ident, ctx: &Ctx) -> CompileError {
+    if let Some(agent) = self_record_agent(type_name) {
+        return agent_self_member_error(
+            agent,
+            method,
+            ("bynk.types.method_not_found", "method"),
+            ctx,
+        );
+    }
+    CompileError::new(
+        "bynk.types.method_not_found",
+        method.span,
+        format!(
+            "type `{type_name}` has no instance method named `{}`",
+            method.name
+        ),
+    )
 }

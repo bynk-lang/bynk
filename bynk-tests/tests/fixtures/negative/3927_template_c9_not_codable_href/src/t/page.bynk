@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 7): an `Href` is not data: a JSON data block cannot take it (C9)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: Href,
+}
+
+template shell: F = "embeds/page.html"

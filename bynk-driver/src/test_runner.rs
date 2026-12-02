@@ -172,6 +172,11 @@ pub struct TestArgs {
     /// `BYNK_NO_INSTALL=1`.
     #[arg(long)]
     pub no_install: bool,
+    /// The environment whose `[env.<name>.vars]` values `env(…)` constants take
+    /// (#3941): its own table, then `[vars]`, then each constant's default.
+    /// Omit it for `default`. A suite's `env { … }` is run-time and unaffected.
+    #[arg(long, default_value = "default", value_name = "NAME")]
+    pub env: String,
     /// Record snapshots instead of comparing against them: write a snapshot that
     /// is not stored yet, refresh one whose value changed, and delete the
     /// obsolete ones (those no `expect … matches snapshot` names any more).
@@ -279,6 +284,7 @@ impl TestArgs {
             print: false,
             smoke_unsafe: false,
             no_install: false,
+            env: bynk_project::vars::DEFAULT_ENVIRONMENT.to_string(),
             update_snapshots: false,
             declared_statuses: None,
             dev_command: None,
@@ -372,6 +378,7 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
         print,
         smoke_unsafe,
         no_install,
+        env,
         update_snapshots,
         declared_statuses,
         dev_command,
@@ -406,6 +413,9 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
     }
     // #3069: `--mutate` re-runs the suites against mutants of `src/`; the runs
     // it needs are each a plain in-process run, made below by this function.
+    // #3941: `--mutate` and `--against dev` build for `default` only, so a
+    // named environment is refused rather than silently ignored.
+    let non_default_env = env != bynk_project::vars::DEFAULT_ENVIRONMENT;
     if mutate {
         let with = [
             (inspect, "--inspect"),
@@ -416,6 +426,7 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
             (update_snapshots, "--update-snapshots"),
             (!case.is_empty(), "--case"),
             (stream, "--format ndjson"),
+            (non_default_env, "--env"),
         ]
         .into_iter()
         .find_map(|(set, flag)| set.then_some(flag));
@@ -494,6 +505,11 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
             if inspect || coverage {
                 return refused(
                     "`--against` cannot be combined with `--inspect` or `--coverage`, which observe the in-process run".to_string(),
+                );
+            }
+            if non_default_env {
+                return refused(
+                    "`--against` cannot be combined with `--env`: the target runs its own build, so `--env` would be ignored".to_string(),
                 );
             }
             match crate::remote::resolve(
@@ -595,20 +611,7 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
         // #2078: reconcile events against the committed `bynk.schema.lock`,
         // read-only — a non-additive change fails `test` as it fails a
         // build, and `out.schema_lock` is never written back.
-        let o = match crate::try_project_options(&input)
-            .map_err(|e| e.to_string())
-            .and_then(|o| Ok(o.schema_registry(crate::schema_lock::read_only(&input)?)))
-            // #3107: the `dev` profile, so `[profile.dev] contracts = false`
-            // turns the guard off for a test run; on by default.
-            .and_then(
-                |o| Ok(o.contracts(crate::project_contracts(&input, crate::CliProfile::Dev)?)),
-            )
-            // #2842: the stored snapshots, inlined into the test modules.
-            .and_then(|o| {
-                let files = bynk_project::snapshots::read_snapshot_files(&input)
-                    .map_err(|e| format!("could not read `snapshots/`: {e}"))?;
-                Ok(o.snapshot_files(files))
-            }) {
+        let o = match test_build_options(&input, &env) {
             Ok(o) => match with_overlays(o, &input, mutant_overlay, overlay) {
                 Ok(o) => o,
                 Err(e) => return fail_run(program, json, stream, e),
@@ -1219,6 +1222,30 @@ fn report_no_tests(
     }
 }
 
+/// The options a `bynk test` build starts from, before overlays: the project's, the read-only
+/// event-schema registry, the `dev` profile's contracts, the stored snapshots, and (#3945) the
+/// type-argument marker on generic capability calls that tells a `stub Cap.op[T]` its calls.
+fn test_build_options(
+    input: &Path,
+    environment: &str,
+) -> Result<crate::project::CompileOptions, String> {
+    // #2078: reconcile events against the committed `bynk.schema.lock`, read-only — a
+    // non-additive change fails `test` as it fails a build, and it is never written back.
+    let o = crate::try_project_options(input)
+        .map_err(|e| e.to_string())?
+        .schema_registry(crate::schema_lock::read_only(input)?)
+        // #3107: the `dev` profile, so `[profile.dev] contracts = false` turns the guard off for
+        // a test run; on by default.
+        .contracts(crate::project_contracts(input, crate::CliProfile::Dev)?)
+        .typed_capability_calls(true)
+        // #3941: `--env` selects whose `env(…)` values the build resolves.
+        .environment(environment);
+    // #2842: the stored snapshots, inlined into the test modules.
+    let files = bynk_project::snapshots::read_snapshot_files(input)
+        .map_err(|e| format!("could not read `snapshots/`: {e}"))?;
+    Ok(o.snapshot_files(files))
+}
+
 /// The build's options with the run's in-memory sources laid over the project's:
 /// a mutant's one file (#3069), and a caller's buffers and synthetic files, as
 /// `--sources-stdin` does for `compile` (#3585).
@@ -1618,6 +1645,7 @@ fn run_aliased(
         mut out: impl Write,
         report: Option<&mut Option<crate::snapshots::Report>>,
         colour: bool,
+        stderr: bool,
     ) {
         let mut report = report;
         let mut lines = crate::colour::TestLines::default();
@@ -1630,6 +1658,9 @@ fn run_aliased(
                 Ok(_) => {}
             }
             let line = String::from_utf8_lossy(&buffer);
+            if stderr && crate::colour::eprint_unmatched_filter(&line) {
+                continue;
+            }
             // #2842: the runner's snapshot report is for the driver, not the terminal.
             if let Some(found) = report.as_deref_mut()
                 && let Some(parsed) = crate::snapshots::Report::from_marked_line(&line)
@@ -1657,7 +1688,14 @@ fn run_aliased(
     let err_aliases = aliases.to_vec();
     let errors = std::thread::spawn(move || {
         if let Some(pipe) = stderr_pipe {
-            forward(pipe, &err_aliases, std::io::stderr().lock(), None, false);
+            forward(
+                pipe,
+                &err_aliases,
+                std::io::stderr().lock(),
+                None,
+                false,
+                true,
+            );
         }
     });
     let mut report = None;
@@ -1668,6 +1706,7 @@ fn run_aliased(
             std::io::stdout().lock(),
             Some(&mut report),
             colour,
+            false,
         );
     }
     let status = child.wait()?;

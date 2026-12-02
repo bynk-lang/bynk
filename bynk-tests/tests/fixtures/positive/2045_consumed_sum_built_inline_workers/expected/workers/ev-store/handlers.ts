@@ -8,14 +8,17 @@ import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary
 export type Code = number & { readonly __brand: "ev.store.Code" };
 
 export const Code = {
-  of(value: number): Result<Code, ValidationError> {
+  __bynkCheck(value: number): Result<Code, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Code", message: "must be a safe integer", value });
+      return Err({ field: "Code", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 0)) {
-      return Err({ field: "Code", message: "must be non-negative", value });
+      return Err({ field: "Code", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Code);
+  },
+  of(value: number): Result<Code, ValidationError> {
+    return Code.__bynkCheck(value);
   },
 };
 
@@ -66,7 +69,7 @@ export function __deserialise_Batch(json: __JsonValue, path: string = "$"): Resu
     return Err({ kind: "StructuralMismatch", path: `${path}.size`, expected: "number", actual: typeof obj["size"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["size"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.size`, expected: "safe integer", actual: String(obj["size"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.size`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["size"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __size = obj["size"];
   const __r_status = __deserialise_Status(obj["status"], `${path}.status`);
@@ -86,9 +89,7 @@ export function __deserialise_Code(json: __JsonValue, path: string = "$"): Resul
   if (typeof json !== "number") {
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
-  const validated = (typeof (Code as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Code as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Code) as Result<unknown, ValidationError>);
+  const validated = (Code as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -122,7 +123,7 @@ export function __deserialise_Status(json: __JsonValue, path: string = "$"): Res
       return Ok({ tag: "Held", reason: __reason } as Status);
     }
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 

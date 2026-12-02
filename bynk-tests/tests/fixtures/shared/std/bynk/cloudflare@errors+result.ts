@@ -4,7 +4,7 @@
 import { Ok, Err, type Result, type Option } from "../__bynk_runtime/result.js";
 import type { ValidationError, DecodeError } from "../__bynk_runtime/errors.js";
 
-import { BytesResponse, FetchError, Request, Response } from "../bynk.js";
+import { BytesResponse, FetchError, Request, Response, Secret } from "../bynk.js";
 
 /**
  * A KV expiry span: a `Duration` of at least 60 seconds, the shortest the
@@ -16,11 +16,14 @@ import { BytesResponse, FetchError, Request, Response } from "../bynk.js";
 export type KvTtl = number & { readonly __brand: "KvTtl" };
 
 export const KvTtl = {
-  of(value: number): Result<KvTtl, ValidationError> {
+  __bynkCheck(value: number): Result<KvTtl, ValidationError> {
     if (!(value >= 60000)) {
-      return Err({ field: "KvTtl", message: "must be at least 60.seconds", value });
+      return Err({ field: "KvTtl", message: "must be at least 60.seconds", rule: { tag: "AtLeast", bound: { tag: "DurationBound", value: 60000 } }, value });
     }
     return Ok(value as KvTtl);
+  },
+  of(value: number): Result<KvTtl, ValidationError> {
+    return KvTtl.__bynkCheck(value);
   },
 };
 
@@ -32,11 +35,14 @@ export const KvTtl = {
 export type KvCacheTtl = number & { readonly __brand: "KvCacheTtl" };
 
 export const KvCacheTtl = {
-  of(value: number): Result<KvCacheTtl, ValidationError> {
+  __bynkCheck(value: number): Result<KvCacheTtl, ValidationError> {
     if (!(value >= 30000)) {
-      return Err({ field: "KvCacheTtl", message: "must be at least 30.seconds", value });
+      return Err({ field: "KvCacheTtl", message: "must be at least 30.seconds", rule: { tag: "AtLeast", bound: { tag: "DurationBound", value: 30000 } }, value });
     }
     return Ok(value as KvCacheTtl);
+  },
+  of(value: number): Result<KvCacheTtl, ValidationError> {
+    return KvCacheTtl.__bynkCheck(value);
   },
 };
 
@@ -188,15 +194,104 @@ export const R2Put = {
 };
 
 /**
- * One page of an `R2.list`: the objects it holds, and the cursor of the next
- * page, `None` on the last.
+ * One page of an `R2.list` or `R2.listWith`: the objects it holds, and the
+ * cursor of the next page, `None` on the last. `prefixes` are the "folders"
+ * of a delimited listing (see `R2List`): empty unless a delimiter was given.
  */
 export interface R2Listing {
   readonly keys: readonly R2Object[];
   readonly cursor: Option<string>;
+  readonly prefixes: readonly string[];
 }
 
 export const R2Listing = {
+};
+
+/**
+ * The options of an `R2.listWith` page: the `prefix` to list under, the
+ * `cursor` of the previous page, and a `delimiter`. With a delimiter, a key
+ * that holds it after the prefix is not listed: the key up to and including
+ * the delimiter appears once in the listing's `prefixes` instead, so
+ * listing under `photos/` with delimiter `/` gives the immediate children
+ * of that path. `R2.list(prefix, cursor)` is the short form with no
+ * delimiter. Leave a field out for `None`.
+ */
+export interface R2List {
+  readonly prefix: Option<string>;
+  readonly cursor: Option<string>;
+  readonly delimiter: Option<string>;
+}
+
+export const R2List = {
+};
+
+/**
+ * The part of an object an `R2.getRange` reads. `Span(offset, length)` is
+ * `length` bytes from `offset` (to the end of the object when `length` is
+ * `None`); `Suffix(length)` is the last `length` bytes. A range R2 cannot
+ * satisfy (one that starts at or past the end of the object) is not clamped:
+ * R2 refuses it, and the read faults.
+ */
+export type R2Range =
+    { readonly tag: "Span"; readonly offset: number; readonly length: Option<number> }
+  | { readonly tag: "Suffix"; readonly length: number };
+
+export const R2Range = {
+  Span: (offset: number, length: Option<number>): R2Range => ({ tag: "Span", offset, length }),
+  Suffix: (length: number): R2Range => ({ tag: "Suffix", length }),
+};
+
+/**
+ * The condition of an `R2.getStreamIf` read, the read-side counterpart of
+ * `R2Condition`. `Unconditional` always reads; `IfEtagMatches(etag)` reads only
+ * when the object's etag is `etag`; `IfEtagDiffers(etag)` reads only when it
+ * is not (revalidating a cached copy). R2 has further conditions, so a
+ * `match` over this type needs a wildcard.
+ */
+export type R2GetIf =
+    { readonly tag: "Unconditional" }
+  | { readonly tag: "IfEtagMatches"; readonly etag: string }
+  | { readonly tag: "IfEtagDiffers"; readonly etag: string };
+
+export const R2GetIf = {
+  Unconditional: { tag: "Unconditional" } as R2GetIf,
+  IfEtagMatches: (etag: string): R2GetIf => ({ tag: "IfEtagMatches", etag }),
+  IfEtagDiffers: (etag: string): R2GetIf => ({ tag: "IfEtagDiffers", etag }),
+};
+
+/**
+ * A byte range of an object, as `R2.getRange` reads it: the object's
+ * metadata (its whole `size` included), the `offset` and `length` of the bytes
+ * the body holds, and the body as a stream, read once as `R2Body`'s is. An
+ * HTTP `206` response's `Content-Range` is
+ * `bytes <offset>-<offset + length - 1>/<object.size>`.
+ */
+export interface R2Partial {
+  readonly object: R2Object;
+  readonly offset: number;
+  readonly length: number;
+  readonly body: AsyncIterable<globalThis.Uint8Array>;
+}
+
+export const R2Partial = {
+};
+
+/**
+ * The answer of an `R2.getStreamIf` read: `Present` with the object, `Missing`
+ * when the key holds none, and `NotModified` with the object's metadata when
+ * the condition did not hold. For `IfEtagDiffers` that is a cache hit
+ * (HTTP `304`); a failed `IfEtagMatches` is HTTP `412 Precondition Failed`,
+ * which the name fits less well.
+ */
+export type R2Read =
+    { readonly tag: "Present"; readonly body: R2Body }
+  | { readonly tag: "Missing" }
+  | { readonly tag: "NotModified"; readonly object: R2Object };
+
+export const R2Read = {
+  Present: (body: R2Body): R2Read => ({ tag: "Present", body }),
+  Missing: { tag: "Missing" } as R2Read,
+  NotModified: (object: R2Object): R2Read => ({ tag: "NotModified", object }),
 };
 
 /**
@@ -280,11 +375,14 @@ export const QueueDelivery = {
 export type QueueDelay = number & { readonly __brand: "QueueDelay" };
 
 export const QueueDelay = {
-  of(value: number): Result<QueueDelay, ValidationError> {
+  __bynkCheck(value: number): Result<QueueDelay, ValidationError> {
     if (!(value >= 0 && value <= 86400000)) {
-      return Err({ field: "QueueDelay", message: "must be in range [0.seconds, 24.hours]", value });
+      return Err({ field: "QueueDelay", message: "must be in range [0.seconds, 24.hours]", rule: { tag: "InRange", lo: { tag: "DurationBound", value: 0 }, hi: { tag: "DurationBound", value: 86400000 } }, value });
     }
     return Ok(value as QueueDelay);
+  },
+  of(value: number): Result<QueueDelay, ValidationError> {
+    return QueueDelay.__bynkCheck(value);
   },
 };
 
@@ -356,7 +454,10 @@ export const DataPoint = {
 
 /**
  * A value bound to a `?n` parameter of a `D1` statement, by SQLite storage
- * class. `Boolean` binds as `1` or `0`, as SQLite has no boolean.
+ * class. `Boolean` binds as `1` or `0`, as SQLite has no boolean. `Decimal` binds
+ * as its canonical text, and `Timestamp` an `Instant` as integer milliseconds,
+ * the forms a typed read reads them back from (`Duration` binds as `Integer`
+ * milliseconds, an enum as `Text` of its variant's name).
  */
 export type SqlValue =
     { readonly tag: "Null" }
@@ -364,7 +465,9 @@ export type SqlValue =
   | { readonly tag: "Real"; readonly value: number }
   | { readonly tag: "Text"; readonly value: string }
   | { readonly tag: "Blob"; readonly value: globalThis.Uint8Array }
-  | { readonly tag: "Boolean"; readonly value: boolean };
+  | { readonly tag: "Boolean"; readonly value: boolean }
+  | { readonly tag: "Numeric"; readonly value: { readonly coefficient: bigint; readonly scale: number } }
+  | { readonly tag: "Timestamp"; readonly value: number };
 
 export const SqlValue = {
   Null: { tag: "Null" } as SqlValue,
@@ -373,6 +476,8 @@ export const SqlValue = {
   Text: (value: string): SqlValue => ({ tag: "Text", value }),
   Blob: (value: globalThis.Uint8Array): SqlValue => ({ tag: "Blob", value }),
   Boolean: (value: boolean): SqlValue => ({ tag: "Boolean", value }),
+  Numeric: (value: { readonly coefficient: bigint; readonly scale: number }): SqlValue => ({ tag: "Numeric", value }),
+  Timestamp: (value: number): SqlValue => ({ tag: "Timestamp", value }),
 };
 
 /**
@@ -513,25 +618,57 @@ export const InboundAttachment = {
 };
 
 /**
+ * One header occurrence of an `InboundEmail`: its lower-case `name` and its
+ * decoded `value`.
+ */
+export interface EmailHeader {
+  readonly name: string;
+  readonly value: string;
+}
+
+export const EmailHeader = {
+};
+
+/**
  * One email delivered to a `from email(...)` service's `on message` handler.
  * `from` is the **envelope** sender, a claim: anyone can write any address, so
  * trust it only when the `Sender` actor's `dmarc` is `DmarcPass`. `to` is the
  * envelope recipient the service was routed by. `headers` holds the message's
- * headers by lower-case name. `text`, `html` and `attachments` come from the
- * parsed MIME body (`None` or empty when the message has no such part); a test
- * builds them directly. `size` is the raw message in bytes. Every field after
- * `to` has a default, so a test writes only what it cares about.
+ * headers by lower-case name, the first occurrence of each; `headerList` holds
+ * every occurrence, in the order they appear. `inReplyTo` and `references` are
+ * the message ids the sender says this message answers, as `messageId` is
+ * written (`<id@host>`), `references` in the message's order; `replyTo` and `cc`
+ * are bare addresses, display names dropped; and `date` is the sender's own
+ * `Date` header, `None` when it is missing or cannot be read (a date has whole
+ * seconds, so a `system` case gets its `date` back to the second). All of these are
+ * the sender's claims, as `from` is: `date` is not when the message arrived.
+ * `text`, `html` and `attachments` come from the parsed MIME body (`None` or
+ * empty when the message has no such part); a test builds them directly. `size`
+ * is the raw message in bytes. `subaddress` is the
+ * text after the first `+` of the envelope recipient's local part (RFC 5233, as
+ * Email Routing defines it), so mail to `support+1234@shop.example` reaches the
+ * service claiming `support@shop.example` with `subaddress = Some("1234")`; it
+ * is `None` without a `+`. `to` keeps the full recipient. A case at the `system`
+ * tier posts `to` through the Worker's entry, which reads the tag from it. Every
+ * field after `to` has a default, so a test writes only what it cares about.
  */
 export interface InboundEmail {
   readonly from: string;
   readonly to: string;
   readonly subject: string;
   readonly messageId: string;
+  readonly inReplyTo: Option<string>;
+  readonly references: readonly string[];
+  readonly replyTo: readonly string[];
+  readonly cc: readonly string[];
+  readonly date: Option<number>;
   readonly headers: ReadonlyMap<string, string>;
+  readonly headerList: readonly EmailHeader[];
   readonly text: Option<string>;
   readonly html: Option<string>;
   readonly attachments: readonly InboundAttachment[];
   readonly size: number;
+  readonly subaddress: Option<string>;
 }
 
 export const InboundEmail = {
@@ -554,24 +691,52 @@ export const EmailReply = {
 };
 
 /**
+ * Everything a `Route` verdict does with one message. `reply` answers the
+ * sender, and is applied first. Each `forward` destination, which must be a
+ * verified destination address in the account, then gets the message, de-duplicated
+ * without regard to case; at most 20 are allowed, and more is a handler fault.
+ * `tag` is added to each forward as headers: a name starts with `X-` and holds only
+ * letters, digits and `-`, and a value has no line break (a literal map that breaks
+ * this is `bynk.email.bad_tag`, and a bad entry built at run time is dropped, with
+ * its name logged and never written). Tags apply to forwards only, since a reply's
+ * headers are the runtime's.
+ */
+export interface EmailActions {
+  readonly forward: readonly string[];
+  readonly reply: Option<EmailReply>;
+  readonly tag: ReadonlyMap<string, string>;
+}
+
+export const EmailActions = {
+};
+
+/**
  * What a `from email` handler decides about a message, returned as
  * `Effect[EmailVerdict]` (the agency rule of ADR 0078, as `QueueResult` is).
  * `Accept` handles it and nothing else happens; `Reject(reason)` refuses it
  * permanently with an SMTP rejection carrying `reason`; `Forward(to)` passes it
  * to one destination, which must be a verified destination address in the
- * account; `Reply(message)` answers the sender. One decision per message.
+ * account; `Reply(message)` answers the sender. `Route(actions)` does any
+ * combination of these, `Forward(to)` and `Reply(m)` being shorthands for a
+ * `Route` with only that action; a `Route` with nothing to do behaves as `Accept`.
+ * A `Route` is applied reply first, then each forward; a refusal is logged and
+ * the rest still run, the message is rejected (with the reason of the first
+ * refusal) only when every action was refused, and handled when any succeeded,
+ * because a forward cannot be taken back.
  */
 export type EmailVerdict =
     { readonly tag: "Accept" }
   | { readonly tag: "Reject"; readonly reason: string }
   | { readonly tag: "Forward"; readonly to: string }
-  | { readonly tag: "Reply"; readonly message: EmailReply };
+  | { readonly tag: "Reply"; readonly message: EmailReply }
+  | { readonly tag: "Route"; readonly actions: EmailActions };
 
 export const EmailVerdict = {
   Accept: { tag: "Accept" } as EmailVerdict,
   Reject: (reason: string): EmailVerdict => ({ tag: "Reject", reason }),
   Forward: (to: string): EmailVerdict => ({ tag: "Forward", to }),
   Reply: (message: EmailReply): EmailVerdict => ({ tag: "Reply", message }),
+  Route: (actions: EmailActions): EmailVerdict => ({ tag: "Route", actions }),
 };
 
 /**
@@ -611,7 +776,7 @@ export const SenderIdentity = {
  * A value bound to a `$n` parameter of a `Postgres` statement. `PgInteger`
  * binds a whole number and `PgReal` a float; `PgText` binds text, `PgBytea` bytes
  * and `PgBoolean` a flag. `PgTimestamp` binds an `Instant` as a `timestamptz`.
- * `PgJson` binds JSON text and `PgNumeric` a decimal as text, each as text
+ * `PgJson` binds JSON text and `PgNumeric` a `Decimal` as its canonical text, each as text
  * the server types from the column or cast it meets (`$1::jsonb`,
  * `$2::numeric`), so neither loses a digit to a float. The variants carry the
  * `Pg` prefix because a bare `Null`, `Integer`, `Real`, `Text` or `Boolean`
@@ -626,7 +791,7 @@ export type PgValue =
   | { readonly tag: "PgBoolean"; readonly value: boolean }
   | { readonly tag: "PgTimestamp"; readonly value: number }
   | { readonly tag: "PgJson"; readonly value: string }
-  | { readonly tag: "PgNumeric"; readonly value: string };
+  | { readonly tag: "PgNumeric"; readonly value: { readonly coefficient: bigint; readonly scale: number } };
 
 export const PgValue = {
   PgNull: { tag: "PgNull" } as PgValue,
@@ -637,7 +802,7 @@ export const PgValue = {
   PgBoolean: (value: boolean): PgValue => ({ tag: "PgBoolean", value }),
   PgTimestamp: (value: number): PgValue => ({ tag: "PgTimestamp", value }),
   PgJson: (value: string): PgValue => ({ tag: "PgJson", value }),
-  PgNumeric: (value: string): PgValue => ({ tag: "PgNumeric", value }),
+  PgNumeric: (value: { readonly coefficient: bigint; readonly scale: number }): PgValue => ({ tag: "PgNumeric", value }),
 };
 
 /**
@@ -739,7 +904,7 @@ export type MySqlValue =
   | { readonly tag: "MySqlTimestamp"; readonly value: number }
   | { readonly tag: "MySqlDateTime"; readonly value: string }
   | { readonly tag: "MySqlJson"; readonly value: string }
-  | { readonly tag: "MySqlDecimal"; readonly value: string };
+  | { readonly tag: "MySqlDecimal"; readonly value: { readonly coefficient: bigint; readonly scale: number } };
 
 export const MySqlValue = {
   MySqlNull: { tag: "MySqlNull" } as MySqlValue,
@@ -752,7 +917,7 @@ export const MySqlValue = {
   MySqlTimestamp: (value: number): MySqlValue => ({ tag: "MySqlTimestamp", value }),
   MySqlDateTime: (value: string): MySqlValue => ({ tag: "MySqlDateTime", value }),
   MySqlJson: (value: string): MySqlValue => ({ tag: "MySqlJson", value }),
-  MySqlDecimal: (value: string): MySqlValue => ({ tag: "MySqlDecimal", value }),
+  MySqlDecimal: (value: { readonly coefficient: bigint; readonly scale: number }): MySqlValue => ({ tag: "MySqlDecimal", value }),
 };
 
 /**
@@ -873,6 +1038,20 @@ export type AnalyticsSqlError =
 export const AnalyticsSqlError = {
   SqlRetryable: (message: string): AnalyticsSqlError => ({ tag: "SqlRetryable", message }),
   SqlRejected: (message: string): AnalyticsSqlError => ({ tag: "SqlRejected", message }),
+};
+
+/**
+ * Why a typed Analytics read (`AnalyticsSql.select[T]`) failed: `AnalyticsQuery` is the
+ * query's own failure, `AnalyticsDecode` a row that did not fit `T`. The names carry the
+ * `Analytics` prefix because `Sql` and `Decode` are `SqlReadError`'s.
+ */
+export type AnalyticsReadError =
+    { readonly tag: "AnalyticsQuery"; readonly error: AnalyticsSqlError }
+  | { readonly tag: "AnalyticsDecode"; readonly error: DecodeError };
+
+export const AnalyticsReadError = {
+  AnalyticsQuery: (error: AnalyticsSqlError): AnalyticsReadError => ({ tag: "AnalyticsQuery", error }),
+  AnalyticsDecode: (error: DecodeError): AnalyticsReadError => ({ tag: "AnalyticsDecode", error }),
 };
 
 /**
@@ -1177,9 +1356,10 @@ export const Vector = {
 
 /**
  * One vector to write with typed metadata: a `Vector` whose `metadata` is a
- * value of `M`, which `upsertValue` encodes with `M`'s codec. Reading is not
- * typed: `getByIds` and a query's matches give the metadata as text, so a
- * vector stored by an older version of `M` can be skipped or repaired.
+ * value of `M`, which `upsertValue` encodes with `M`'s codec. `getByIds` and a
+ * query's matches give the metadata as text; `queryValue` and `getByIdsValue`
+ * read it as `M` for each vector on its own, so a vector stored by an older
+ * version of `M` is one `Err`, not a failed query.
  * Keep the properties a query filters on plain (not `Option`): an `Option` is
  * written as a tagged object, as `Json.encode` writes it, so a filter on it
  * would never match.
@@ -1302,6 +1482,39 @@ export interface VectorMatch {
 }
 
 export const VectorMatch = {
+};
+
+/**
+ * One match of `Vectorize.queryValue[M]`: a `VectorMatch` whose `metadata` is
+ * read as `M`, on its own. `metadata` is `None` when the vector has none or the
+ * query omitted it, `Some(Ok(m))` when it reads as `M`, and `Some(Err(e))` when it
+ * does not (a vector written by an older shape of `M`): the match is still here
+ * and the rest are unaffected. The error names the path, what was expected and the
+ * JSON kind found, never the stored value, so it is safe to log.
+ */
+export interface VectorMatchOf<M> {
+  readonly id: string;
+  readonly score: number;
+  readonly values: Option<readonly number[]>;
+  readonly metadata: Option<Result<M, DecodeError>>;
+  readonly namespace: Option<string>;
+}
+
+export const VectorMatchOf = {
+};
+
+/**
+ * One vector read by `Vectorize.getByIdsValue[M]`: a `Vector` whose `metadata` is
+ * read as `M`, on its own, as in `VectorMatchOf[M]`.
+ */
+export interface VectorReadOf<M> {
+  readonly id: string;
+  readonly values: readonly number[];
+  readonly metadata: Option<Result<M, DecodeError>>;
+  readonly namespace: Option<string>;
+}
+
+export const VectorReadOf = {
 };
 
 /**
@@ -1484,6 +1697,13 @@ export const ContainerError = {
  *   `cacheTtl`; `putWith` writes one with an expiry and metadata.
  * - `getBytes` and `putBytes` read and write binary values.
  * - `listPage` reads one page of keys, with each key's expiry and metadata.
+ * - `getValue[T]` and `putValue[T]` read and write any `Codable` value, encoding
+ *   and decoding at the call site: `putValue(key, value, options)` stores
+ *   `Json.encode(value)`, so `Json.decode` of a `get` result reads it, and
+ *   `getValue[T](key)` is `None` for a missing key. A stored value that does
+ *   not decode as `T` faults, naming the capability, the operation, `T` and
+ *   the path, never the value. Change `T` additively, or version the key
+ *   prefix, while values are stored under the old shape.
  *
  * Text and binary values share the namespace, as on the platform: `getBytes`
  * of a text value gives its UTF-8 bytes, and reading a binary value as text
@@ -1491,8 +1711,8 @@ export const ContainerError = {
  *
  * A key over 512 bytes, metadata over 1024 bytes, a `KvExpiration.At` under 60
  * seconds away, or a `limit` outside 1 to 1000 faults the new operations
- * before the platform is called; a value over 25 MiB faults with the
- * platform's error. A TTL under 60 seconds, or a `cacheTtl` under 30, is
+ * before the platform is called; a value over 25 MiB (the encoded text, for
+ * `putValue`) faults with the platform's error. A TTL under 60 seconds, or a `cacheTtl` under 30, is
  * never reached: `KvTtl` and `KvCacheTtl` refuse it first.
  */
 export interface Kv {
@@ -1506,6 +1726,8 @@ export interface Kv {
   getBytes(key: string): globalThis.Promise<Option<globalThis.Uint8Array>>;
   putBytes(key: string, value: globalThis.Uint8Array, options: KvPut): globalThis.Promise<void>;
   listPage(options: KvList): globalThis.Promise<KvListing>;
+  getValue(key: string): globalThis.Promise<unknown>;
+  putValue(key: string, value: unknown, options: KvPut): globalThis.Promise<void>;
 }
 
 export const __KvToken: symbol = globalThis.Symbol("Kv");
@@ -1545,7 +1767,7 @@ export const __ServiceToken: symbol = globalThis.Symbol("Service");
  * metadata, conditional writes and multipart uploads. Used only through a named instance,
  * `capability Archives = R2`, which binds as `R2_ARCHIVES`; a bare
  * `given R2` names no bucket and is refused. `@jurisdiction("eu")` (or
- * `"fedramp"`) pins the bucket's jurisdiction at creation.
+ * `"fedramp"` or `"us"`) pins the bucket's jurisdiction at creation.
  *
  * `get`, `put` and `putWith` buffer the object in the Worker's memory, so
  * each should stay well under its 128 MB limit. `get` and `head` give `None`
@@ -1556,7 +1778,11 @@ export const __ServiceToken: symbol = globalThis.Symbol("Service");
  * optionally under a prefix; pass the previous page's `cursor` for the next.
  *
  * Larger objects stream. `getStream` gives the object's metadata and its
- * body as a `Stream[Bytes]` (serve it with `RawStreamed`). `putStream` and
+ * body as a `Stream[Bytes]` (serve it with `RawStreamed`). `getRange` reads
+ * a byte range of an object as a stream (video, audio, resumed downloads and
+ * HTTP `Range` requests), `getStreamIf` reads only when an etag condition
+ * holds and answers `NotModified` otherwise, and `listWith` lists with a
+ * `delimiter`, giving the immediate children of a path as `prefixes`. `putStream` and
  * `putStreamWith` write a stream of exactly `size` bytes, which R2 needs to
  * know up front: a stream that holds more or fewer faults the write, and
  * nothing is stored.
@@ -1578,6 +1804,9 @@ export interface R2 {
   delete(key: string): globalThis.Promise<void>;
   list(prefix: Option<string>, cursor: Option<string>): globalThis.Promise<R2Listing>;
   getStream(key: string): globalThis.Promise<Option<R2Body>>;
+  getRange(key: string, range: R2Range): globalThis.Promise<Option<R2Partial>>;
+  getStreamIf(key: string, onlyIf: R2GetIf): globalThis.Promise<R2Read>;
+  listWith(options: R2List): globalThis.Promise<R2Listing>;
   putStream(key: string, body: AsyncIterable<globalThis.Uint8Array>, size: number): globalThis.Promise<R2Object>;
   putStreamWith(key: string, body: AsyncIterable<globalThis.Uint8Array>, size: number, options: R2Put): globalThis.Promise<Option<R2Object>>;
   createUpload(key: string, options: R2UploadOptions): globalThis.Promise<R2Upload>;
@@ -1673,13 +1902,20 @@ export const __AnalyticsToken: symbol = globalThis.Symbol("Analytics");
  * declares the binding. It reads the datasets `Analytics.write` fills, and Cloudflare's
  * other analytics datasets, as `events.analyticsEngine.<DATASET>`.
  *
- * `query(sql, params)` runs one `SELECT`. Put values in `params`, a `List[SqlValue]`
+ * `query(dataset, sql, params)` runs one `SELECT`. `dataset` is the name of an
+ * `Analytics` instance in the handler's `given` (`AnalyticsSql.query(Signups, …)`),
+ * and `sql` is a string literal, a `"""` block or a `String` constant bound to one, as
+ * for `D1`, so no request data can reach the text and read another dataset or drop the
+ * time bound. A `{dataset}` in the SQL is replaced with that instance's table,
+ * `events.analyticsEngine.shop_cart_signups`, or `..._staging` under `--env staging`,
+ * for the environment the Worker runs in; it may appear any number of times, or not at
+ * all. Put values in `params`, a `List[SqlValue]`
  * bound to `$1`, `$2`, … by position, and never into the text of `sql`. A `Null`,
  * `Integer`, `Real`, `Text` or `Boolean` is taken (a `Real` that is not finite is
  * `SqlRejected`); a `Blob` has no Analytics SQL counterpart and is `SqlRejected` too,
  * before anything is sent. Named
  * `$name` parameters are not taken yet. A dataset's name is an identifier, which a
- * parameter cannot be, so it is the one value written into `sql`.
+ * parameter cannot be, so `{dataset}` is the one value written into `sql`.
  *
  * Cloudflare's rules for the SQL apply as they do to its own API: the query must carry a
  * lower time bound (`WHERE timestamp >= NOW() - INTERVAL '1' HOUR`), because the binding
@@ -1691,13 +1927,23 @@ export const __AnalyticsToken: symbol = globalThis.Symbol("Analytics");
  * A failure is an `AnalyticsSqlError`: `SqlRetryable` when the platform says repeating
  * may succeed, `SqlRejected` when it does not. The call never retries by itself.
  *
+ * `select[T](instance, tail, params)` is the typed read, over `query`: `T` is a record, and
+ * the compiler writes the `SELECT` list from it, so the columns are never counted by hand. A
+ * field of `T` named after a field of the record `instance` is written with
+ * (`Signups.writeValue(…)`) reads that field's column (`blob1 AS "plan"`); a field that is not
+ * written is one the `tail` computes, named by an `AS` alias in a select list the tail
+ * continues with a comma (`", sum(_sample_interval) AS n FROM {dataset} … GROUP BY country"`). The `tail`
+ * is a literal, as for `query`, and starts at `FROM` or at that comma. A field that is neither
+ * written nor an alias, or whose type does not read its column (text for a blob, a number for
+ * a double), is a compile error naming it. The call gives `Result[List[T], AnalyticsReadError]`.
+ *
  * There is no local implementation of the binding: under `bynk dev` a query runs on
  * Cloudflare, against the deployed datasets, once you allow it, and `bynkc test` faults
- * until the call is stubbed (`stub AnalyticsSql.query(_, _) returns …`), so a test never
+ * until the call is stubbed (`stub AnalyticsSql.query(_, _, _) returns …`), so a test never
  * reaches Cloudflare.
  */
 export interface AnalyticsSql {
-  query(sql: string, params: readonly SqlValue[]): globalThis.Promise<Result<AnalyticsSqlResult, AnalyticsSqlError>>;
+  query(dataset: string, sql: string, params: readonly SqlValue[]): globalThis.Promise<Result<AnalyticsSqlResult, AnalyticsSqlError>>;
 }
 
 export const __AnalyticsSqlToken: symbol = globalThis.Symbol("AnalyticsSql");
@@ -1828,6 +2074,18 @@ export const __VersionToken: symbol = globalThis.Symbol("Version");
  * handler that calls `runStream` is the one that serves it, as in
  * `Streaming(events)`.
  *
+ * `generateStream(model, request)` is `generate` streamed, and what a chat UI
+ * wants: the same `GenerateRequest`, and a `Stream[String]` of the text each
+ * event added, ready for `Streaming(…)`. An event's text is its `response`, or
+ * `choices[0].delta.content` for a model that answers in that shape; an event
+ * that carries none and is a known non-text one (a `usage` report, a role-only
+ * or finishing `choices` delta, an empty or `null` `response`) is skipped. Any
+ * other event faults the stream, naming the event's top-level keys and never
+ * its values, so a shape Cloudflare adds shows up as a fault and not as silent
+ * empty text. A refusal before the first event is the `Err`, as for
+ * `runStream`; token usage is not in the stream. It is read once, like every
+ * `Stream`.
+ *
  * Workers AI is a remote service on your Cloudflare account, so a call
  * may be billed, and a model's reply is untrusted input like any other
  * user text. See Cloudflare's Workers AI pricing page for what applies,
@@ -1841,6 +2099,7 @@ export interface Ai {
   generate(model: string, request: GenerateRequest): globalThis.Promise<Result<Generation, AiError>>;
   embed(model: string, texts: readonly string[]): globalThis.Promise<Result<readonly (readonly number[])[], AiError>>;
   runStream(model: string, input: string): globalThis.Promise<Result<AsyncIterable<string>, AiError>>;
+  generateStream(model: string, request: GenerateRequest): globalThis.Promise<Result<AsyncIterable<string>, AiError>>;
 }
 
 export const __AiToken: symbol = globalThis.Symbol("Ai");
@@ -1912,15 +2171,16 @@ export const __ImagesToken: symbol = globalThis.Symbol("Images");
  * the store and the secret, when either is missing (create the secret with
  * `wrangler secrets-store secret create`). The deploy needs
  * `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, the token with
- * "Secrets Store: Read". `get` returns the value as a `String`, not an
+ * "Secrets Store: Read". `get` returns the value as a `Secret`, not an
  * `Option`: the binding exists only if the deploy found the secret, so an
  * absence at run time is a platform fault, not something a handler can act
- * on. The value is not logged by Bynk; do not log it either. Under `bynk dev`
+ * on. A `Secret` has no text to log: read it with `reveal()` where the value
+ * has to leave, or compare it with `matches`. Under `bynk dev`
  * the secret is read from the local store, and a test faults until
  * `stub StripeKey.get() returns …` gives it a value.
  */
 export interface StoredSecret {
-  get(): globalThis.Promise<string>;
+  get(): globalThis.Promise<Secret>;
 }
 
 export const __StoredSecretToken: symbol = globalThis.Symbol("StoredSecret");
@@ -2100,6 +2360,14 @@ export const __MySqlToken: symbol = globalThis.Symbol("MySql");
  * `Queue.sendValue` encodes a message. `query(vector, options)` returns the
  * nearest matches, best first. `getByIds` reads vectors back, `deleteByIds`
  * removes them, and `describe` reports the index's dimensions and metric.
+ * `queryValue[M](vector, options)` and `getByIdsValue[M](ids)` are `query` and
+ * `getByIds` with each vector's metadata read as `M` on its own: the metadata
+ * of a `VectorMatchOf[M]` (or `VectorReadOf[M]`) is `Option[Result[M,
+ * DecodeError]]`, so one stale vector is an `Err` for that match and the rest
+ * still read. They read what `upsertValue` writes (`M`'s tagged JSON), and the
+ * text operations stay for metadata written outside Bynk. A query that returns
+ * only the `@indexed` properties (`returnMetadata: Indexed`) reads as `M` only if
+ * `M` has just those fields: use `All` with a typed read.
  * Metadata is JSON text: write it with `Json.encode` and read it with
  * `Json.decode`, so a vector stored by an older version of the program can be
  * skipped or repaired instead of failing the query. The embeddings of

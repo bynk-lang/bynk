@@ -100,7 +100,7 @@ export function __deserialise_Batch(json: __JsonValue, path: string = "$"): Resu
     return Err({ kind: "StructuralMismatch", path: `${path}.size`, expected: "number", actual: typeof obj["size"] });
   }
   if (!globalThis.Number.isSafeInteger(obj["size"])) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.size`, expected: "safe integer", actual: String(obj["size"]) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.size`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["size"]) ? "integer outside the safe range" : "non-integer number" });
   }
   const __size = obj["size"];
   const __r_status = __deserialise_Status(obj["status"], `${path}.status`);
@@ -121,10 +121,10 @@ export function __deserialise_Code(json: __JsonValue, path: string = "$"): Resul
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
   if (!globalThis.Number.isSafeInteger(json)) {
-    return Err({ kind: "RefinementViolation", path, violation: { field: "Code", message: "must be a safe integer", value: json } });
+    return Err({ kind: "RefinementViolation", path, violation: { field: "Code", message: "must be a safe integer", rule: { tag: "WellFormed" }, value: json } });
   }
   if (!(json >= 0)) {
-    return Err({ kind: "RefinementViolation", path, violation: { field: "Code", message: "must be non-negative", value: json } });
+    return Err({ kind: "RefinementViolation", path, violation: { field: "Code", message: "must be non-negative", rule: { tag: "NonNegative" }, value: json } });
   }
   return Ok(json as unknown as ev_store.Code);
 }
@@ -156,7 +156,7 @@ export function __deserialise_Status(json: __JsonValue, path: string = "$"): Res
       return Ok({ tag: "Held", reason: __reason } as ev_store.Status);
     }
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 

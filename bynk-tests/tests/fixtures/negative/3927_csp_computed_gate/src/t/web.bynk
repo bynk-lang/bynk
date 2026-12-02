@@ -1,0 +1,12 @@
+// #3927 (typed HTML, slice 8): `csp: computed` is typed HTML, behind `bynk.html.typed`.
+context t.web
+
+service site from http {
+	security {
+		csp: computed,
+	}
+
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Raw(Bytes.fromUtf8("hello"), "text/plain")
+	}
+}

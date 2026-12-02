@@ -1,0 +1,32 @@
+// #3927 (typed HTML, slice 8): `csp: computed` lists the inline scripts and styles of the pages
+// of this service, and of the commons it uses, by hash.
+context t.web
+
+uses bynk.html
+uses t.page
+
+service site from http {
+	security {
+		csp: computed,
+	}
+
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Page(home("Home"))
+	}
+
+	on GET("/crlf") () -> Effect[HttpResult[()]] by Visitor {
+		Page(crlf())
+	}
+
+	on GET("/lf") () -> Effect[HttpResult[()]] by Visitor {
+		Page(lf())
+	}
+
+	on GET("/missing") () -> Effect[HttpResult[()]] by Visitor {
+		PageError(NotFound, missing())
+	}
+
+	on GET("/json") () -> Effect[HttpResult[()]] by Visitor {
+		Raw(Bytes.fromUtf8("{}"), "application/json")
+	}
+}

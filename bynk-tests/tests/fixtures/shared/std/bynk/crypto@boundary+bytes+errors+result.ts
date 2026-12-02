@@ -6,6 +6,8 @@ import { __bynkBytesToBase64, __bynkBytesFromBase64 } from "../__bynk_runtime/by
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js";
 
+import { Secret } from "../bynk.js";
+
 /**
  * A hash function for `Crypto.digest`, `Crypto.hmac` and `Crypto.verifyHmac`.
  * The set is what every platform's Web Crypto supports. It may gain
@@ -52,11 +54,13 @@ export const Signature = {
  */
 export type CryptoError =
     { readonly tag: "InvalidKey"; readonly reason: string }
-  | { readonly tag: "UnsupportedAlgorithm"; readonly name: string };
+  | { readonly tag: "UnsupportedAlgorithm"; readonly name: string }
+  | { readonly tag: "OpenFailed" };
 
 export const CryptoError = {
   InvalidKey: (reason: string): CryptoError => ({ tag: "InvalidKey", reason }),
   UnsupportedAlgorithm: (name: string): CryptoError => ({ tag: "UnsupportedAlgorithm", name }),
+  OpenFailed: { tag: "OpenFailed" } as CryptoError,
 };
 
 /**
@@ -71,8 +75,11 @@ export const CryptoError = {
 export type SigningKey = globalThis.Uint8Array & { readonly __brand: "SigningKey" };
 
 export const SigningKey = {
-  of(value: globalThis.Uint8Array): Result<SigningKey, ValidationError> {
+  __bynkCheck(value: globalThis.Uint8Array): Result<SigningKey, ValidationError> {
     return Ok(value as SigningKey);
+  },
+  of(value: globalThis.Uint8Array): Result<SigningKey, ValidationError> {
+    return SigningKey.__bynkCheck(value);
   },
   unsafe(value: globalThis.Uint8Array): SigningKey {
     return value as SigningKey;
@@ -86,11 +93,33 @@ export const SigningKey = {
 export type VerifyKey = globalThis.Uint8Array & { readonly __brand: "VerifyKey" };
 
 export const VerifyKey = {
-  of(value: globalThis.Uint8Array): Result<VerifyKey, ValidationError> {
+  __bynkCheck(value: globalThis.Uint8Array): Result<VerifyKey, ValidationError> {
     return Ok(value as VerifyKey);
+  },
+  of(value: globalThis.Uint8Array): Result<VerifyKey, ValidationError> {
+    return VerifyKey.__bynkCheck(value);
   },
   unsafe(value: globalThis.Uint8Array): VerifyKey {
     return value as VerifyKey;
+  },
+};
+
+/**
+ * A key that encrypts and decrypts, imported by `Crypto.importCipherKey` or
+ * `Crypto.importCipherKeyFromSecret`: AES-256-GCM, held non-extractable. Opaque
+ * and unstorable exactly as `SigningKey` is.
+ */
+export type CipherKey = globalThis.Uint8Array & { readonly __brand: "CipherKey" };
+
+export const CipherKey = {
+  __bynkCheck(value: globalThis.Uint8Array): Result<CipherKey, ValidationError> {
+    return Ok(value as CipherKey);
+  },
+  of(value: globalThis.Uint8Array): Result<CipherKey, ValidationError> {
+    return CipherKey.__bynkCheck(value);
+  },
+  unsafe(value: globalThis.Uint8Array): CipherKey {
+    return value as CipherKey;
   },
 };
 
@@ -109,6 +138,21 @@ export const VerifyKey = {
  * signature or a token's digest; `Bytes.compare` is not constant-time and must
  * never compare secrets. `digest`, `hmac` and `sign` run in time that does not
  * depend on the data in a way a program can exploit.
+ *
+ * Keys and passwords. `deriveKey` is HKDF-SHA-256 (RFC 5869): `info` names what
+ * the key is for, and `length` is 1 to 8160 bytes. `hashPassword` is salted
+ * PBKDF2-HMAC-SHA-256 at a count Bynk chooses, returned as a self-describing
+ * string; `verifyPassword` reads the parameters from it and compares in constant
+ * time (a string not in the format is `false`); `needsRehash` says whether to
+ * hash again after a successful login. The count is 600,000 on Node and in the
+ * browser and 100,000 on Cloudflare Workers, which is the most Workers will run
+ * and is below OWASP's guidance of 600,000 for this algorithm; a hash made off
+ * Workers above 100,000 cannot be verified on Workers (`verifyPassword` is
+ * `false`, with a logged warning). Cost: one `hashPassword` or `verifyPassword`
+ * spends significant CPU, counted against a Worker's CPU limit: about 30 ms per
+ * call at Workers' 100,000 iterations, so it needs the Workers Paid plan (the Free
+ * plan allows 10 ms). There is no cheaper setting. Where that is not an option,
+ * use an identity provider.
  */
 export interface Crypto {
   digest(algorithm: Digest, data: globalThis.Uint8Array): globalThis.Promise<globalThis.Uint8Array>;
@@ -116,13 +160,37 @@ export interface Crypto {
   verifyHmac(algorithm: Digest, key: globalThis.Uint8Array, data: globalThis.Uint8Array, mac: globalThis.Uint8Array): globalThis.Promise<boolean>;
   equal(a: globalThis.Uint8Array, b: globalThis.Uint8Array): globalThis.Promise<boolean>;
   importSigningKey(algorithm: Signature, pkcs8: globalThis.Uint8Array): globalThis.Promise<Result<SigningKey, CryptoError>>;
+  importSigningKeyFromSecret(algorithm: Signature, secret: Secret): globalThis.Promise<Result<SigningKey, CryptoError>>;
   importVerifyKey(algorithm: Signature, key: globalThis.Uint8Array): globalThis.Promise<Result<VerifyKey, CryptoError>>;
   importVerifyJwk(jwk: string): globalThis.Promise<Result<VerifyKey, CryptoError>>;
+  importCipherKey(key: globalThis.Uint8Array): globalThis.Promise<Result<CipherKey, CryptoError>>;
+  importCipherKeyFromSecret(secret: Secret): globalThis.Promise<Result<CipherKey, CryptoError>>;
+  seal(key: CipherKey, plaintext: globalThis.Uint8Array, scope: globalThis.Uint8Array): globalThis.Promise<globalThis.Uint8Array>;
+  open(key: CipherKey, sealed: globalThis.Uint8Array, scope: globalThis.Uint8Array): globalThis.Promise<Result<globalThis.Uint8Array, CryptoError>>;
+  deriveKey(secret: globalThis.Uint8Array, salt: globalThis.Uint8Array, info: globalThis.Uint8Array, length: number): globalThis.Promise<globalThis.Uint8Array>;
+  hashPassword(password: string): globalThis.Promise<string>;
+  verifyPassword(password: string, stored: string): globalThis.Promise<boolean>;
+  needsRehash(stored: string): globalThis.Promise<boolean>;
   sign(key: SigningKey, data: globalThis.Uint8Array): globalThis.Promise<globalThis.Uint8Array>;
   verify(key: VerifyKey, data: globalThis.Uint8Array, signature: globalThis.Uint8Array): globalThis.Promise<boolean>;
 }
 
 export const __CryptoToken: symbol = globalThis.Symbol("Crypto");
+
+export function __serialise_CipherKey(value: CipherKey): __JsonValue {
+  return __bynkBytesToBase64(value as unknown as globalThis.Uint8Array);
+}
+
+export function __deserialise_CipherKey(json: __JsonValue, path: string = "$"): Result<CipherKey, __BoundaryError> {
+  if (typeof json !== "string") {
+    return Err({ kind: "StructuralMismatch", path, expected: "base64 string", actual: typeof json });
+  }
+  const __b = __bynkBytesFromBase64(json);
+  if (__b.tag === "None") {
+    return Err({ kind: "StructuralMismatch", path, expected: "base64 string", actual: "invalid base64" });
+  }
+  return Ok(__b.value as unknown as CipherKey);
+}
 
 export function __serialise_CryptoError(value: CryptoError): __JsonValue {
   switch (value.tag) {
@@ -132,6 +200,8 @@ export function __serialise_CryptoError(value: CryptoError): __JsonValue {
     case "UnsupportedAlgorithm": {
       return { kind: "UnsupportedAlgorithm", name: value.name as __JsonValue };
     }
+    case "OpenFailed":
+      return { kind: "OpenFailed" };
   }
 }
 
@@ -156,8 +226,10 @@ export function __deserialise_CryptoError(json: __JsonValue, path: string = "$")
       const __name = obj["name"];
       return Ok({ tag: "UnsupportedAlgorithm", name: __name } as CryptoError);
     }
+    case "OpenFailed":
+      return Ok({ tag: "OpenFailed" } as CryptoError);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -173,6 +245,18 @@ export function __serialise_Digest(value: Digest): __JsonValue {
 }
 
 export function __deserialise_Digest(json: __JsonValue, path: string = "$"): Result<Digest, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Sha256":
+        return Ok({ tag: "Sha256" } as Digest);
+      case "Sha384":
+        return Ok({ tag: "Sha384" } as Digest);
+      case "Sha512":
+        return Ok({ tag: "Sha512" } as Digest);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -186,7 +270,7 @@ export function __deserialise_Digest(json: __JsonValue, path: string = "$"): Res
     case "Sha512":
       return Ok({ tag: "Sha512" } as Digest);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -202,6 +286,18 @@ export function __serialise_Signature(value: Signature): __JsonValue {
 }
 
 export function __deserialise_Signature(json: __JsonValue, path: string = "$"): Result<Signature, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Ed25519":
+        return Ok({ tag: "Ed25519" } as Signature);
+      case "EcdsaP256Sha256":
+        return Ok({ tag: "EcdsaP256Sha256" } as Signature);
+      case "RsaPkcs1Sha256":
+        return Ok({ tag: "RsaPkcs1Sha256" } as Signature);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -215,7 +311,7 @@ export function __deserialise_Signature(json: __JsonValue, path: string = "$"): 
     case "RsaPkcs1Sha256":
       return Ok({ tag: "RsaPkcs1Sha256" } as Signature);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 

@@ -8,5 +8,5 @@
   ],
   "example": null,
   "severity": "error",
-  "summary": "A `system` case delivers a queue message with `q.message(m)`, which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a queue consumer."
+  "summary": "A `system` case delivers a queue message with `q.message(m)`, or an event with `svc.event(e)` (which travels through the subscriber's event queue), which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a queue consumer."
 }

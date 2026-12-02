@@ -1,0 +1,10 @@
+commons t.page
+
+uses bynk.html
+
+type Card = {
+	small: Href,
+	large: Href,
+}
+
+template card: Card = "embeds/page.html"

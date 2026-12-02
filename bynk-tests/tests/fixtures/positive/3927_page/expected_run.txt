@@ -1,0 +1,2 @@
+# #3927 (typed HTML, slice 4): `Page` and `PageError` answer pages, and a `PageError` carries its status.
+passed=3 failed=0

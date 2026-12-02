@@ -55,6 +55,7 @@ POST /_bynk/call/<service>
 | `X-Bynk-Timestamp` | yes | When the caller signed the request, in whole seconds since the Unix epoch. |
 | `X-Bynk-Signature` | yes | HMAC-SHA256 of the signing input under the edge's key, 64 lowercase hex digits. See *Authentication* below. |
 | `X-Bynk-Wire` | no | The wire version the caller speaks, exactly the decimal digits of an accepted version (`1`, not `01` or `+1`). Absent means `1`. |
+| `traceparent` | no | The trace the call belongs to, as a [W3C `traceparent`](https://www.w3.org/TR/trace-context/): `00-<trace id>-<span id>-01`, the trace id 32 and the span id 16 lowercase hex digits, neither all zero. A Bynk caller sends it from inside a trace and never otherwise. The callee reads it only once the signature has held, and ignores one that is missing or malformed; it is not part of the signing input, and a call is never refused for it. |
 | `content-type` | no | Bynk callers send `application/json`. The callee does not check it. |
 
 **Body.** JSON, encoding the handler's parameters:
@@ -136,7 +137,7 @@ Every JSON error body is an object with a `kind`:
 | `ContractMismatch` | `409` | `service`, `expected` (the callee's hash), `actual` (the header as received) |
 | `MalformedJson` | `400` | `details` |
 | `StructuralMismatch` | `400` | `path`, `expected`, `actual`: the value had the wrong shape |
-| `RefinementViolation` | `400` | `path`, `violation`: `{"field", "message"}`, a value of the right shape broke a predicate. The rejected value is never echoed |
+| `RefinementViolation` | `400` | `path`, `violation`: `{"field", "message", "rule"}`, a value of the right shape broke a predicate. `rule` is the predicate with its argument, written as a sum (`{"kind":"MaxLength","limit":280}`); the rejected value is never echoed |
 
 `path` is a JSONPath-like location in the body: `$` is the whole body (one
 parameter), `$.<param>` a parameter (several), then `.<field>` or `[<index>]`
@@ -159,29 +160,33 @@ decoded by checking its shape, then any predicates.
 | `Bytes` | string (standard base64 with padding (RFC 4648 §4)) | valid base64; anything else is `StructuralMismatch` (`expected: "base64 string"`) | as is |
 | `Decimal` | string (plain decimal text, such as `"12.50"`) | an optional `-`, digits with no leading zero (`0` or `1`-`9` first), and optionally `.` and digits (at most 1000 characters and 100 fraction digits, the most any `Decimal` has); an exponent, a leading `+`, a leading zero (`007`), whitespace, `.5` or `5.` is `StructuralMismatch` (`expected: "decimal string"`), and so is a JSON number. The scale is the number of fraction digits written, and is kept | as is |
 | `Duration` | number (whole milliseconds) | JSON number, and `Number.isSafeInteger` (whole, within ±(2^53 − 1)); otherwise `StructuralMismatch` (`expected: "safe integer"`) | an unsafe value throws in the sender (a `500`), never a lossy number |
-| `Instant` | number (milliseconds since the Unix epoch) | JSON number, and `Number.isSafeInteger` (whole, within ±(2^53 − 1)); otherwise `StructuralMismatch` (`expected: "safe integer"`) | an unsafe value throws in the sender (a `500`), never a lossy number |
+| `Instant` | number (milliseconds since the Unix epoch) | JSON number, and `Number.isSafeInteger` (whole, within ±(2^53 − 1)); otherwise `StructuralMismatch` (`expected: "safe integer"`). A string is also read, when it is an RFC 3339 date-time with an explicit offset (`Z` or `±hh:mm`, as `Instant.fromIso` reads it): a fraction past milliseconds is truncated, and a timestamp with no offset, an impossible date or a leap second is `StructuralMismatch` (`expected: "number"`) | an unsafe value throws in the sender (a `500`), never a lossy number |
 | `()` | `null` | anything; the value is not inspected | `null` |
 
 `Int`, `Duration` and `Instant` are limited to JavaScript's safe-integer range
 on the wire, so every JSON parser reads them exactly.
 
+A plain-JSON route and `Json.encodePlain` write an `Instant` as an RFC 3339 string in UTC with exactly three fraction digits (`"2026-11-22T10:00:00.000Z"`); `Duration` and `Decimal` are written as above.
+
 ### Composite types
 
 | Type | JSON |
 |---|---|
-| record | an object keyed by field name. A missing field decodes as its default when it has one, as `None` when it is an `Option`, and otherwise fails. Unknown keys are ignored. |
-| sum (`enum` included) | an object with `"kind"`: the variant's name, beside the variant's payload fields: `{"kind":"Circle","radius":0.5}`, `{"kind":"Dot"}` |
+| record | an object keyed by wire name: a field's `@name`, or else its own name (`@name("amount_captured") captured: Int` is `"amount_captured"`). A missing field decodes as its default when it has one, as `None` when it is an `Option`, and otherwise fails. Unknown keys are ignored. A field declared `replaces old` (`name: T replaces old`) also reads the key `old` when its own key is absent, and its own key wins when both arrive; it is written under its own name only. |
+| sum (`enum` included) | an object with `"kind"`: the variant's name, beside the variant's payload fields: `{"kind":"Circle","radius":0.5}`, `{"kind":"Dot"}`. A sum may name the key with `@discriminator("type")` before its `type`, and a variant, or a payload field, may take a wire name with `@name("charge.succeeded")`: `{"type":"charge.succeeded","data":{…}}`. A sum with no payload variant (an `enum`) is also read from a bare string, the variant's wire name (`"Dot"`; matched exactly, case-sensitively), and a plain-JSON route and `Json.encodePlain` write it that way. The object form is tried first. |
 | `Result[T, E]` | `{"kind":"Ok","value":<T>}` or `{"kind":"Err","error":<E>}` |
 | `Option[T]` | `{"kind":"Some","value":<T>}` or `{"kind":"None"}`. A sender may also send `null` or leave the field out for `None`, or send the bare value for `Some`; Bynk encodes the tagged form, except in a plain HTTP route and for `Json.encodePlain`, which write `v` / `null` (`Option[Option[T]]` is refused there) |
 | `List[T]` | an array |
-| `Map[K, V]` | an array of `[key, value]` pairs, in insertion order |
+| `Map[K, V]` | an array of `[key, value]` pairs, in insertion order. A map whose key is a `String`, or a refined or opaque `String`, is also read from a JSON object (`{"bug":"red"}`), each key checked as the key type; a plain-JSON route and `Json.encodePlain` write it that way. The object's keys are read in the order `JSON.parse` lists them, which puts integer-like keys (`"2"`, `"10"`) first in ascending order, and a key repeated in the text keeps its last value. Any other key type keeps the pair array |
 | refined type (`type Qty = Int where NonNegative`) | its base type's encoding. The decoder checks the predicates, refusing with `RefinementViolation` |
 | opaque type | its base type's encoding. A caller cannot see the predicate, so only the owning context checks it |
 | inline field refinement (`qty: Int where Positive`) | the field's encoding. The decoder checks the predicates, like a refined type's |
 | generic instantiation (`Page[Line]`) | the declaration's encoding with the arguments substituted |
 
 The in-memory discriminant of a Bynk sum is `tag`; on the wire it is
-`"kind"`. The encoding never depends on the in-memory layout.
+`"kind"`, or the sum's `@discriminator`. The encoding never depends on the in-memory
+layout, and a wire name changes only the encoding: Bynk code, and the in-memory `tag`, keep the Bynk
+names.
 
 **Recursive types.** A type that contains itself, directly or through other
 types, `Option`, `List` or `Map` (`type Tree = | Leaf | Node(left: Tree,
@@ -270,7 +275,7 @@ service legacy {
 | `Line` | `{"sku":"A-1","qty":2,"wait":1.5,"at":1767225600000,"blob":"","tags":[],"stock":[],"rush":true}` | `StructuralMismatch` at `$.wait` | A `Duration` is whole milliseconds. |
 | `Line` | `{"sku":"A-1","qty":2,"wait":1500,"delay":{"kind":"Some","value":0.5},"at":1767225600000,"blob":"","tags":[],"stock":[],"rush":true}` | `StructuralMismatch` at `$.delay.value` | So is a `Duration` inside an `Option`, a `List` or a variant. |
 | `Line` | `{"sku":"A-1","qty":2,"wait":1500,"at":1767225600000,"blob":"%%","tags":[],"stock":[],"rush":true}` | `StructuralMismatch` at `$.blob` | `Bytes` is padded base64. |
-| `Line` | `{"sku":"A-1","qty":2,"wait":1500,"at":1767225600000,"blob":"","tags":[],"stock":{"lon":3},"rush":true}` | `StructuralMismatch` at `$.stock` | A `Map` is an array of pairs, never an object. |
+| `Line` | `{"sku":"A-1","qty":2,"wait":1500,"at":1767225600000,"blob":"","tags":[],"stock":{"lon":3},"rush":true}` | accepted; encodes back as `{"sku":"A-1","qty":2,"wait":1500,"delay":{"kind":"None"},"at":1767225600000,"blob":"","note":{"kind":"None"},"tags":[],"stock":[["lon",3]],"rush":true}` | A `Map` with a `String` key is also read from an object; it is written as an array of pairs. |
 | `Qty` | `-1` | `RefinementViolation` at `$` | A named refined type is its base value, checked against its predicates. |
 | `Price` | `"12.50"` | accepted; encodes back the same | A `Decimal` is its canonical text, and keeps its scale: `"12.50"` re-encodes as `"12.50"`, not `"12.5"`. |
 | `Price` | `"1e3"` | `StructuralMismatch` at `$` | No exponent form: a `Decimal` is plain digits, so every client reads it exactly. |
@@ -284,6 +289,45 @@ service legacy {
 | `Result[Shape, String]` | `{"kind":"Ok","value":{"kind":"Dot"}}` | accepted; encodes back the same |  |
 | `Result[Shape, String]` | `{"kind":"Err","error":"sold out"}` | accepted; encodes back the same | A domain error is a `200` carrying `Err`. |
 | `Result[(), String]` | `{"kind":"Ok","value":null}` | accepted; encodes back the same | `()` is `null`. |
+
+## Signed queue messages
+
+> **In effect.** A queue consumer whose `by` names only `Foreign` actors and `Producer` refinements (#3899) admits only messages in this format. A Bynk producer in a context such a consumer admits signs what it sends, without the author writing anything.
+
+A Cloudflare queue message carries only a body, with no headers, so a signature that proves who sent it travels inside the body. A consumer that admits only named senders (a `Foreign` actor or a `Producer` refinement, see [Queue](/reference/queue/)) receives bodies in this form. A producer that is not Bynk follows it to be admitted, under the secret the actor declares (`actor Legacy { auth = Foreign(secret = "LEGACY_QUEUE_KEY") }`): `bynk deploy` mints it, sets it on the consumer's Worker and prints it once for the producer's operator. A Bynk producer signs under the key of its edge to the consumer's context (the key `bynk deploy` sets for a call between the two, one per ordered pair of contexts, which the consumer reads under the producer's name), with its own context's qualified name as `from`. The signing input starts with a different line from a call's, so one key never signs both a call and a queue message the other would accept.
+
+```json
+{
+  "bynk": { "v": 1, "from": "shop.orders", "id": "m-8f2c", "ts": 1700000000, "sig": "9c1e…" },
+  "body": { "id": "o-1", "total": 42 }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `v` | The format's version. This page describes `1`; a message with another version is refused. |
+| `from` | The sender: a Bynk context's qualified name, or a `Foreign` actor's name. The consumer looks up the keys it admits for it, and refuses a sender it does not know. |
+| `id` | A unique message id, minted by the producer. The consumer claims it once, so a replay is recognised (below). |
+| `ts` | When the producer signed it, as an integer number of seconds since the epoch, written in decimal. Anything else is refused as malformed. It is covered by the signature. A consumer refuses a message signed more than 15 days ago (the longest a queued message can wait, with its replay window) or more than 5 minutes ahead of its own clock, as stale; within that range a message can still wait for days. |
+| `sig` | The lower-case hex HMAC-SHA256 of the signing input, keyed by the secret shared between the producer and the consumer. |
+| `body` | The message itself, exactly as an unsigned producer would send it. |
+
+The signing input is these lines joined by a line feed, with no trailing line feed:
+
+```text
+bynk-queue-v1
+<from>
+<id>
+<ts>
+<source queue name>
+<canonical body>
+```
+
+The **source queue name** is the queue the producer sent to, not the queue the message was delivered from. Naming it stops a message being moved from one queue to another, and it lets a dead-letter consumer verify a message the platform moved. The **canonical body** is the body in the JSON Canonicalization Scheme, [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785): object keys sorted by UTF-16 code unit at every depth, no whitespace, strings escaped as ECMAScript's `JSON.stringify` does, numbers written as ECMAScript does, and arrays in their given order. A producer that is not written in JavaScript should use a JCS library rather than its language's default JSON writer, which differs for non-ASCII text, for numbers such as `1.0` and `1e2`, and for keys outside the Basic Multilingual Plane. `from` and `id` must not contain a line feed.
+
+A consumer refuses, and never handles, a message that is unsigned, malformed, of another version, from a sender it does not admit, or whose signature does not verify under any key it admits for that sender. It acknowledges the message and reports it, without retrying or dead-lettering it, so injected messages never reach a dead-letter consumer. During a key rotation, a consumer that also has the previous key in `<SECRET>_PREVIOUS` (for `LEGACY_QUEUE_KEY`, `LEGACY_QUEUE_KEY_PREVIOUS`) admits it as well as the current one, so messages queued before the rotation still verify. A Bynk context that a `Producer` refinement admits is verified under its edge key, which `bynk deploy` rotates and keeps in two slots: after a rotation the consumer admits the new key and the previous one, until the instant in the previous key's marker (whole seconds since the Unix epoch, named under Keys) passes, 15 days after the rotation. The consumer checks that instant when it verifies, so the previous key stops being admitted on time whether or not another deploy runs, and a marker that is not a plain whole number refuses its slot. `bynk deploy --revoke-previous-edge-key <context>` drops the previous key at once, for a key that leaked. A consumer whose secret is missing or empty admits nothing from that sender. A consumer also claims each verified `id` in its `Idempotency` store for at least the queue's retention plus the longest a send can be delayed (15 days), and acknowledges a second message with the same `id` without handling it, so putting a signed message back on the queue does not run it twice.
+
+This provides **authenticity** of the sender and **integrity** of the body. It does not provide confidentiality, because anyone with access to the account can read a queued body through the dashboard or by pulling, and it does not provide availability, because an account member can still flood or drain a queue. Keep secrets out of message bodies.
 
 ## Contract hash
 
@@ -394,7 +438,7 @@ dot written `__` (`shop.orders` → `BYNK_CALL_FROM_SHOP__ORDERS`, `shop.payment
 `BYNK_CALL_TO_SHOP__PAYMENT`). A name the key can be named from is dot-separated segments of
 lowercase letters and digits, each starting with a letter, with single
 underscores between runs. `bynk deploy` mints each key and sets it on both
-Workers; `bynk dev` uses a fixed local key.
+Workers, and a rotation keeps the key it replaces verifying on the callee for 15 days in a second slot, `BYNK_CALL_FROM2_<CALLER>`, retired by a marker (`BYNK_CALL_UNTIL_<CALLER>` or `BYNK_CALL_UNTIL2_<CALLER>`); `bynk dev` uses a fixed local key.
 
 **Signing.** The caller sends `X-Bynk-Caller` (its qualified name),
 `X-Bynk-Timestamp` (whole seconds since the Unix epoch) and `X-Bynk-Signature`:

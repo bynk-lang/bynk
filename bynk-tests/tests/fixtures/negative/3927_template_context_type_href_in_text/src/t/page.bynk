@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 2): an `Href` is a URL, not element text
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: Href,
+}
+
+template shell: F = "embeds/page.html"

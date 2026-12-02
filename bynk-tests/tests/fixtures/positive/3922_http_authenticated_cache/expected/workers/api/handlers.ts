@@ -9,28 +9,31 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type UserId = string & { readonly __brand: "api.UserId" };
 
 export const UserId = {
-  of(value: string): Result<UserId, ValidationError> {
+  __bynkCheck(value: string): Result<UserId, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "UserId", message: "must be non-empty", value });
+      return Err({ field: "UserId", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as UserId);
+  },
+  of(value: string): Result<UserId, ValidationError> {
+    return UserId.__bynkCheck(value);
   },
 };
 
 export const api = {
-  async http_GET_me(deps: { identity: UserId }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_me(deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok("me");
   },
-  async http_GET_missing(deps: { identity: UserId }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_missing(deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.NotFound;
   },
-  async http_POST_things(body: string, deps: { identity: UserId }): globalThis.Promise<HttpResult<string>> {
+  async http_POST_things(body: string, deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Created(body);
   },
-  async http_GET_cached(deps: { identity: UserId }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_cached(deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok("cached");
   },
-  async http_GET_tokens(deps: { identity: UserId }): globalThis.Promise<HttpResult<string>> {
+  async http_GET_tokens(deps: { identity: UserId; claims: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; has(name: string): boolean } }): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok("tokens");
   },
   async http_GET_open_tokens(deps: {}): globalThis.Promise<HttpResult<string>> {

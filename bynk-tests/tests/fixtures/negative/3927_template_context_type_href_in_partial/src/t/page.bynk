@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 2): an `Href` cannot be part of a URL (C6)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: Href,
+}
+
+template shell: F = "embeds/page.html"

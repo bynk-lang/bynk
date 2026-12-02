@@ -32,7 +32,11 @@ use std::process::ExitCode;
 use bynk_check::contract_compat::{Compatibility, ServiceShape, check_call};
 use serde::{Deserialize, Serialize};
 
-use crate::cloudflare::{CloudflareApi, Exit, Failure, PushCall, VectorizeOp, Wrangler};
+#[cfg(test)]
+use crate::cloudflare::VectorizeOp;
+use crate::cloudflare::{
+    Account, CloudflareApi, CloudflareError, Exit, Failure, PushCall, Wrangler,
+};
 use crate::doctor::{self, Capability, Context, DoctorOptions};
 #[cfg(test)]
 use crate::probe::Provenance;
@@ -49,10 +53,14 @@ use bynk_emit::emitter::wrangler::KV_NAMESPACE_ID_PLACEHOLDER;
 
 mod agent_move;
 mod apply;
+mod cancel_manifest;
 mod config;
 pub(crate) mod containers;
 mod declared;
 mod destinations;
+mod edge_keyed;
+mod edge_slots;
+pub(crate) mod email;
 mod facts;
 mod first_deploy;
 mod gates;
@@ -61,6 +69,9 @@ mod hyperdrive;
 mod kind;
 mod ledger;
 mod linked;
+mod move_apply;
+mod move_run;
+mod move_sets;
 mod on_account;
 mod pins;
 mod plan;
@@ -69,6 +80,7 @@ mod revert;
 mod secrets;
 mod senders;
 mod vectorize;
+mod visible;
 
 use agent_move::*;
 use apply::*;
@@ -90,8 +102,8 @@ use vectorize::*;
 // External facade: the paths `main.rs` and `dev.rs` already use must keep
 // resolving exactly as they did before the split.
 pub use ledger::{materialise_deploy_state, materialise_mtls_for_dev};
-pub(crate) use plan::conflicting_env_passthrough;
 pub use plan::{DeployFormat, DeployOptions, run};
+pub(crate) use plan::{FREE_PLAN_EVENT_LIMIT, conflicting_env_passthrough};
 pub use revert::{RevertOptions, revert};
 // State-migrations S4 (#2259): `bynk migrate sweep` names deployed Workers as
 // `deploy` does, and mints its run's key as an edge key is minted.
@@ -183,6 +195,8 @@ mod apply_tests;
 // wrangler that cannot start.
 #[cfg(all(test, unix))]
 mod messages_tests;
+#[cfg(test)]
+mod move_e2e_tests;
 #[cfg(test)]
 mod snapshot_tests;
 #[cfg(test)]
@@ -277,11 +291,13 @@ mod tests {
                 actor: "Ledger".into(),
                 binding: "LEDGER_CALL_KEY".into(),
                 worker: Some("ledger-svc".into()),
+                queue: false,
             },
             ForeignCaller {
                 actor: "Legacy".into(),
                 binding: "LEGACY_CALL_KEY".into(),
                 worker: None,
+                queue: false,
             },
         ];
         out.push_str(&plan_report(
@@ -555,6 +571,45 @@ mod tests {
         out.push_str("\n# --format json, the same plan under --env staging\n");
         out.push_str(&plan_report(&staging, DeployFormat::Json));
 
+        // #3898 (3c): a two-context project whose `shop-ledger` subscribes to `shop-order`'s
+        // event: its event queue and event dead-letter queue are event delivery's lines, made in
+        // `default` under their own names and in `staging` with the hash kept and the slug cut
+        // to fit. The publisher sends nothing to them before slice 4.
+        let ev = bynk_project::environment::event_queue_name("default", "shop.ledger", "OnPlaced")
+            .expect("fits");
+        let dl = bynk_project::environment::event_dead_letter_queue_name(
+            "default",
+            "shop.ledger",
+            "OnPlaced",
+        )
+        .expect("fits");
+        let subscribed = project(vec![
+            (
+                "shop-ledger",
+                Resources::default().event_queues(&[&dl, &ev]),
+            ),
+            ("shop-order", Resources::default()),
+        ]);
+        let subscribed_order = names(&["shop-ledger", "shop-order"]);
+        for environment in ["default", "staging"] {
+            out.push_str(&format!(
+                "\n# #3898: a subscriber's event queues, first deploy, --env {environment}\n"
+            ));
+            let plan = derive_plan(
+                &subscribed_order,
+                &subscribed,
+                &DeployLock::default(),
+                &SecretSource::default(),
+                false,
+                environment,
+            );
+            out.push_str(&plan_report(&plan, DeployFormat::Short));
+            out.push_str(&format!(
+                "\n# --format json, the same plan under --env {environment}\n"
+            ));
+            out.push_str(&plan_report(&plan, DeployFormat::Json));
+        }
+
         // #2037: the bare `KV`'s title, first deploy, default and staging. An
         // account holds one namespace per title, so staging's is qualified
         // and the default's is the title it has always had.
@@ -778,12 +833,14 @@ mod tests {
             actor: "Ledger".into(),
             binding: "LEDGER_CALL_KEY".into(),
             worker: Some("ledger-svc".into()),
+            queue: false,
         };
         let rotating: BTreeMap<Edge, EdgeKey> = [(
             edge.clone(),
             EdgeKey::Set {
                 value: "minted-value".into(),
                 rotating: true,
+                callee: Vec::new(),
             },
         )]
         .into_iter()
@@ -815,7 +872,12 @@ mod tests {
                     false,
                     false,
                     &mut || panic!("a refused edge mints nothing"),
-                    environment,
+                    &Rotation {
+                        callee_slots: &[],
+                        mode: crate::deploy::edge_slots::Mode::Grace,
+                        now: 0,
+                        environment,
+                    },
                 )
                 .expect_err("refused"),
             );

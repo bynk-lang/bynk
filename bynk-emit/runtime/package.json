@@ -12,11 +12,11 @@
     "verify": "npm run typecheck && npm run test && npm run check"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.16",
-    "@types/node": "26.6.6",
+    "@electric-sql/pglite": "0.6.1",
+    "@types/node": "26.6.11",
     "mysql2": "3.24.6",
     "postal-mime": "4.2.1",
-    "postgres": "4.0.0",
+    "postgres": "4.1.1",
     "typescript": "7.0.2",
     "yaml": "2.9.1"
   }

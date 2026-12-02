@@ -13,15 +13,47 @@ use bynk_model::IrHttpMethod;
 use bynk_ts::{TsExpr, TsObjectEntry};
 
 use super::super::harness_names::{
-    SysdriveKind, route_with, sysdrive_name, wrong_method_driver_name,
+    SysdriveKind, event_driver_name, route_with, sysdrive_name, wrong_method_driver_name,
 };
 use super::super::internal_fault::undefined_node;
 use super::super::lower::{Pre, settle_helper, settle_with};
 use super::super::lower_ctx::LowerCtx;
 use super::super::lower_list::{any_ty, take};
 use super::super::{Expr, ExprKind, Ident, TypeRef};
-use crate::ts_build::{arrow, call, ident, member, num_lit, paren, str_lit};
+use crate::ts_build::{arrow, bool_lit, call, ident, member, num_lit, paren, str_lit};
 use bynk_ts::TsParam;
+
+/// #2135, #4385: the bad-credential principal a `system` call drives: the driver's name (`"forged"`,
+/// `"expired"`, …) and, on an actor sum, the member it names (`by Forged(Session)`).
+#[derive(Clone)]
+pub(crate) struct BadDriver {
+    pub(crate) driver: &'static str,
+    pub(crate) arm: Option<String>,
+}
+
+impl BadDriver {
+    /// The driver a bad-credential principal clause (`kind`, as the checker recorded it) drives; `None`
+    /// for any other principal. `named` is the member the clause writes (`by Forged(Browser)`). A bare
+    /// principal the checker resolved to its one refusing member (#4385) drives as if that member were
+    /// named.
+    pub(crate) fn of(
+        kind: &bynk_check::actors::CallSitePrincipal,
+        named: Option<&str>,
+    ) -> Option<BadDriver> {
+        use bynk_check::actors::CallSitePrincipal as P;
+        match kind {
+            P::BadCredential(bad) => Some(BadDriver {
+                driver: bad.driver(),
+                arm: named.map(str::to_string),
+            }),
+            P::BadCredentialArm(bad, arm) => Some(BadDriver {
+                driver: bad.driver(),
+                arm: Some(arm.clone()),
+            }),
+            P::Actor(_) | P::Nobody => None,
+        }
+    }
+}
 
 // ---- Names ----
 
@@ -53,29 +85,20 @@ struct DepsArg {
     plain: bool,
 }
 
-/// I3 (#1971), #2020: `{ ...deps, who: { tag, identity? } }`, a sum handler's principal.
-fn who_deps(actor: &str, identity: Option<bynk_ts::TsExpr>) -> bynk_ts::TsExpr {
-    let tag = str_lit(actor);
-    let who = |tag: TsExpr, identity: Option<TsExpr>| {
-        let mut fields = vec![TsObjectEntry::prop("tag".to_string(), tag)];
-        fields.extend(identity.map(|i| TsObjectEntry::prop("identity".to_string(), i)));
-        deps_with(vec![TsObjectEntry::prop(
-            "who".to_string(),
-            TsExpr::object_entries(fields),
-        )])
-    };
-    match identity {
-        Some(identity) => {
-            let c = vec![tag, identity];
-            let [tag, identity] = take(c);
-            who(tag, Some(identity))
-        }
-        None => {
-            let c = vec![tag];
-            let [tag] = take(c);
-            who(tag, None)
-        }
-    }
+/// I3 (#1971), #2020: `{ ...deps, who: { tag, identity?, claims? } }`, a sum handler's principal. A
+/// `Bearer` arm also carries its verified `claims` (#4344).
+fn who_deps(
+    actor: &str,
+    identity: Option<bynk_ts::TsExpr>,
+    claims: Option<bynk_ts::TsExpr>,
+) -> bynk_ts::TsExpr {
+    let mut fields = vec![TsObjectEntry::prop("tag".to_string(), str_lit(actor))];
+    fields.extend(identity.map(|i| TsObjectEntry::prop("identity".to_string(), i)));
+    fields.extend(claims.map(|c| TsObjectEntry::prop("claims".to_string(), c)));
+    deps_with(vec![TsObjectEntry::prop(
+        "who".to_string(),
+        TsExpr::object_entries(fields),
+    )])
 }
 
 /// `{ ...deps, identity: (identity as any), claims? }`; an `Oidc` handler also reads its token's
@@ -99,11 +122,12 @@ fn identity_deps(identity: bynk_ts::TsExpr, claims: Option<bynk_ts::TsExpr>) -> 
 }
 
 /// The key the addressed handler's principal is looked up under (a sum handler's `deps.who`).
-fn sum_handler_key(address: Option<&HandlerAddress>) -> Option<String> {
+fn sum_handler_key(address: Option<&HandlerAddress>, service: &str) -> Option<String> {
     match address {
         Some(HandlerAddress::Http {
             verb,
             path: Some(path),
+            ..
         }) => Some(crate::emitter::http_handler_method_name_ir(
             IrHttpMethod::from(*verb),
             path,
@@ -111,6 +135,10 @@ fn sum_handler_key(address: Option<&HandlerAddress>) -> Option<String> {
         Some(HandlerAddress::Call) => Some("call".to_string()),
         // #3051: a websocket `open` reads its principal as an `on call` or http handler does.
         Some(HandlerAddress::Ws(WsAddress::Open)) => Some("open".to_string()),
+        // #3899: a signed queue consumer's sum, under its handler's method key.
+        Some(HandlerAddress::Message { .. }) => {
+            Some(crate::emitter::queue_handler_method_name(service, 0))
+        }
         _ => None,
     }
 }
@@ -123,22 +151,39 @@ fn test_address(cx: &LowerCtx, e: &Expr) -> Option<HandlerAddress> {
     }
 }
 
+/// #4344: whether `actor` is a `Bearer` arm of the addressed http handler's actor sum, so an in-process
+/// call gives that arm `claims` beside its identity.
+fn is_claims_sum_arm(cx: &LowerCtx, (service, key): (&str, &str), actor: &str) -> bool {
+    matches!(&cx.mode, crate::emitter::ctx::BodyMode::TestCase { sum_handlers, .. }
+        if sum_handlers.contains(&(service.to_string(), ["claimsarm", key, actor].join(":"))))
+}
+
 /// The `deps` argument of an addressed call: the call-site principal folded in, or `deps`.
 fn test_deps(cx: &LowerCtx, service: &str, sum_key: Option<&str>) -> DepsArg {
     let plain = |value| DepsArg { value, plain: true };
     let deps = || ident("deps");
     let is_sum = sum_key.is_some_and(|k| cx.is_sum_handler(service, k));
     match (cx.call_site_actor.clone(), cx.call_site_identity.clone()) {
-        (Some(actor), identity) if is_sum => DepsArg {
-            value: who_deps(&actor, identity),
-            plain: false,
-        },
+        (Some(actor), identity) if is_sum => {
+            // #4344: a `Bearer` arm gets the principal's claims, or none.
+            let claims = sum_key
+                .is_some_and(|k| is_claims_sum_arm(cx, (service, k), &actor))
+                .then(|| {
+                    cx.call_site_claims.clone().unwrap_or_else(|| {
+                        call(ident("__tokenClaims"), vec![TsExpr::array(vec![])])
+                    })
+                });
+            DepsArg {
+                value: who_deps(&actor, identity, claims),
+                plain: false,
+            }
+        }
         (_, Some(_)) if sum_key.is_some_and(|k| cx.is_binderless_handler(service, k)) => {
             plain(deps())
         }
         (_, Some(identity)) => {
             let claims =
-                if sum_key.is_some_and(|k| cx.is_oidc_handler(service, k)) {
+                if sum_key.is_some_and(|k| cx.is_claims_handler(service, k)) {
                     Some(cx.call_site_claims.clone().unwrap_or_else(|| {
                         call(ident("__tokenClaims"), vec![TsExpr::array(vec![])])
                     }))
@@ -205,7 +250,8 @@ fn handler_facts(cx: &LowerCtx, service: &str) -> Option<HandlerFacts> {
 }
 
 /// #3328: a case has no Email Routing to mint the `Sender` identity, so a handler that binds it
-/// reads the envelope sender with no DMARC verdict (`DmarcNone`) unless the case names a principal:
+/// reads the envelope sender with the verdict the case's own `authentication-results` header gives
+/// (#3888, by the Worker's rule), `DmarcNone` when there is none:
 /// `((__m: any) => svc.key(__m, { ...deps, identity: { ... } }))(mail)`.
 fn inbound_email_call(service: &str, key: &str, mail: bynk_ts::TsExpr) -> bynk_ts::TsExpr {
     let c = vec![mail];
@@ -214,7 +260,13 @@ fn inbound_email_call(service: &str, key: &str, mail: bynk_ts::TsExpr) -> bynk_t
         ("address".to_string(), member(ident("__m"), "from")),
         (
             "dmarc".to_string(),
-            TsExpr::object(vec![("tag".to_string(), str_lit("DmarcNone"))]),
+            call(
+                ident("__dmarcVerdictOf"),
+                vec![
+                    member(ident("__m"), "headers"),
+                    member(ident("__m"), "headerList"),
+                ],
+            ),
         ),
     ]);
     let handler = call(
@@ -275,11 +327,30 @@ pub(in crate::emitter) fn lower_system_schedule_call(
                 expr: Some(expr), ..
             }) => cx.system_schedule_driver(&id.name, expr),
             Some(HandlerAddress::Message { .. }) => cx.system_message_driver(&id.name),
+            // #3898 (3b): an event is delivered through the subscriber's event queue.
+            Some(HandlerAddress::Event) => system_event_driver(cx, &id.name),
             _ => None,
         };
         if let Some(driver) = driver {
             let skip = usize::from(matches!(address, Some(HandlerAddress::Schedule { .. })));
-            let rest = lower_args(&args[skip..], cx, pre);
+            let mut rest = lower_args(&args[skip..], cx, pre);
+            // #3899: a signed consumer's driver takes the foreign actor the case acts as, after
+            // the (optional) delivery metadata.
+            if matches!(address, Some(HandlerAddress::Message { .. }))
+                && cx.system_queue_signed(&id.name)
+                && let Some(actor) = cx.call_site_actor.clone()
+            {
+                if rest.len() < 2 {
+                    rest.push(ident("undefined"));
+                }
+                rest.push(str_lit(actor));
+                // A `Producer` refinement is acted as a Bynk context: `by Orders("shop.orders")`.
+                if let Some(identity) = cx.call_site_identity.clone() {
+                    rest.push(identity);
+                } else {
+                    rest.push(ident("undefined"));
+                }
+            }
             return Some({
                 let nodes = rest;
                 call(TsExpr::Ident(driver.clone()), nodes)
@@ -287,6 +358,79 @@ pub(in crate::emitter) fn lower_system_schedule_call(
         }
     }
     None
+}
+
+// ---- The `system`-tier WebSocket call ----
+
+/// #3901: whether `service` is a WebSocket service the `system` case in `cx` drives through a real upgrade.
+fn system_ws_service<'a>(
+    cx: &'a LowerCtx,
+    service: &str,
+) -> Option<&'a crate::emitter::ctx::SystemWsService> {
+    if let crate::emitter::ctx::BodyMode::IntegrationCase { system_jobs, .. } = &cx.mode {
+        system_jobs.ws.get(service)
+    } else {
+        None
+    }
+}
+
+/// Lower a `system`-tier WebSocket address (`svc.open(tc, …)`, `svc.message(tc, frame)`, `svc.close(tc)`),
+/// driven through a real upgrade against the participant Worker, or `None` when the call is not one (#3901).
+/// `open` names the driver of the credential the case's `by` presents (`by Nobody` offers none, `by Forged`
+/// signs with the wrong key, and so on), and passes the identity the case acts as; `message` and `close`
+/// write on the connection `open` made.
+pub(in crate::emitter) fn lower_system_ws_call(
+    e: &Expr,
+    receiver: &Expr,
+    args: &[Expr],
+    cx: &mut LowerCtx,
+    pre: &mut Pre,
+) -> Option<bynk_ts::TsExpr> {
+    let ExprKind::Ident(svc) = &receiver.kind else {
+        return None;
+    };
+    if cx.is_local(&svc.name) {
+        return None;
+    }
+    let variants = system_ws_service(cx, &svc.name)?.variants.clone();
+    let Some(HandlerAddress::Ws(shape)) = test_address(cx, e) else {
+        return None;
+    };
+    let tc = match args.first() {
+        Some(a) => pre.lower_node(a, cx),
+        None => cx.missing_fact(e.span, "`TestConnection` argument of a websocket call"),
+    };
+    let driver = |what: &str| ident(["__sysdrive_ws_", what, "_", svc.name.as_str()].concat());
+    Some(match shape {
+        WsAddress::Open => {
+            let kind = system_driver(cx, false).kind;
+            // A principal with no driver of its own (a bad credential on an actor this driver cannot present,
+            // or on a public service) takes the `open` driver, which fails the case saying so or ignores it.
+            let what = if variants.contains(&kind) {
+                kind
+            } else {
+                "open"
+            };
+            let mut all = vec![tc];
+            all.extend(args[1..].iter().map(|a| pre.lower_node(a, cx)));
+            all.push(cx.call_site_identity.clone().unwrap_or_else(|| str_lit("")));
+            call(driver(what), all)
+        }
+        WsAddress::Message { .. } => {
+            let frame = match args.get(1) {
+                Some(a) => pre.lower_node(a, cx),
+                None => cx.missing_fact(e.span, "frame argument of a websocket `message` call"),
+            };
+            call(driver("message"), vec![tc, frame])
+        }
+        WsAddress::Close { .. } => {
+            let info = match args.get(1) {
+                Some(a) => pre.lower_node(a, cx),
+                None => default_close_info(),
+            };
+            call(driver("close"), vec![tc, info])
+        }
+    })
 }
 
 // ---- The `system`-tier HTTP call ----
@@ -307,8 +451,10 @@ fn wrong_method_call(service: &str, verb: IrHttpMethod, path: &str) -> bynk_ts::
 /// to an `HttpOutcome`). #821: the two axes are independent. #2135: `by Forged` / `by Stale`
 /// drive the signing driver that sends a wrong or a stale signature.
 fn system_driver(cx: &LowerCtx, has_wire: bool) -> SysdriveKind<'static> {
-    let kind = match (cx.call_site_bad_signature, cx.call_site_no_credential) {
-        (Some(bad), _) => bad,
+    let kind = match (&cx.call_site_bad_signature, cx.call_site_no_credential) {
+        // #4385: a bad credential naming an actor sum's member drives the sum's bad-credential driver.
+        (Some(BadDriver { arm: Some(_), .. }), _) => "sumbad",
+        (Some(bad), _) => bad.driver,
         (None, true) => "noauth",
         (None, false) => "",
     };
@@ -466,6 +612,7 @@ pub(in crate::emitter) fn lower_system_http_call(
     let Some(HandlerAddress::Http {
         verb,
         path: Some(path),
+        ..
     }) = test_address(cx, e)
     else {
         return None;
@@ -522,7 +669,14 @@ pub(in crate::emitter) fn lower_system_http_call(
         let slot = extra_arg.unwrap_or_else(undefined_node);
         all.push(slot);
     }
+    // #4385: the sum's bad-credential driver takes the credential kind before `sub`, the member after.
+    let bad_arm = cx
+        .call_site_bad_signature
+        .as_ref()
+        .and_then(|b| b.arm.as_ref().map(|a| (b.driver, a)));
+    all.extend(bad_arm.map(|(driver, _)| str_lit(driver)));
     all.push(sub);
+    all.extend(bad_arm.map(|(_, arm)| str_lit(arm)));
     // #2019: a refinement-guarded route's signing drivers take the claims the acting actor
     // presents; the no-auth drivers sign nothing. #2155: an actor-sum route's signing drivers
     // take the actor the call acts as, which picks its credential.
@@ -635,7 +789,12 @@ fn websocket_lifecycle_call(
                     TsStmt::expr_stmt(
                         call(
                             member(ident("__c"), "remember"),
-                            vec![TsExpr::array(c), last],
+                            vec![
+                                TsExpr::array(c),
+                                last,
+                                member(ident(svc), "maxFrame"),
+                                member(ident(svc), "encodeOut"),
+                            ],
                         ),
                         None,
                     ),
@@ -675,29 +834,44 @@ fn websocket_lifecycle_call(
                 ])
             }
         }
-        WsAddress::Close { params } => {
-            let n = params.unwrap_or(0);
-            {
-                let c = vec![tc];
-                let [tc] = take(c);
-                let mut parts = vec![ident("__c")];
-                for i in 0..n {
-                    parts.push(opened_cast("route", i, "close", i + 1));
-                }
-                parts.push(deps_cast("close", n + 1));
-                iife(vec![
-                    const_("__c", None, tc),
-                    const_(
-                        "__o",
-                        None,
-                        call(member(ident("__c"), "opened"), Vec::new()),
-                    ),
-                    const_("__a", Some(sig("close")), TsExpr::array(parts)),
-                    spread_call("close"),
-                ])
+        WsAddress::Close { params, info } => {
+            let total = params.unwrap_or(0);
+            let routes = total - usize::from(*info);
+            let close_info = match args.get(1) {
+                Some(a) => pre.lower_node(a, cx),
+                None => default_close_info(),
+            };
+            let c = vec![tc];
+            let [tc] = take(c);
+            let mut parts = vec![ident("__c")];
+            for i in 0..routes {
+                parts.push(opened_cast("route", i, "close", i + 1));
             }
+            if *info {
+                parts.push(close_info);
+            }
+            parts.push(deps_cast("close", total + 1));
+            iife(vec![
+                const_("__c", None, tc),
+                const_(
+                    "__o",
+                    None,
+                    call(member(ident("__c"), "opened"), Vec::new()),
+                ),
+                const_("__a", Some(sig("close")), TsExpr::array(parts)),
+                spread_call("close"),
+            ])
         }
     }
+}
+
+/// #3902: what `svc.close(tc)` hands the handler's `close: CloseInfo`: a normal, clean closure.
+fn default_close_info() -> bynk_ts::TsExpr {
+    TsExpr::object(vec![
+        ("code".to_string(), num_lit(1000)),
+        ("reason".to_string(), str_lit("")),
+        ("clean".to_string(), bool_lit(true)),
+    ])
 }
 
 /// Lower a local service call inside a test `case` body, or `None` when the call is not one.
@@ -724,7 +898,7 @@ pub(in crate::emitter) fn lower_test_service_call(
     // before anything lowers.
     let helper = settle_helper(cx);
     let address = test_address(cx, e);
-    let sum_key = sum_handler_key(address.as_ref());
+    let sum_key = sum_handler_key(address.as_ref(), &svc.name);
     let DepsArg { value: deps, plain } = test_deps(cx, &svc.name, sum_key.as_deref());
     let settle = |built: bynk_ts::TsExpr| Some(settle_with(helper, built));
     // http address: the method is an HTTP verb and the first argument is the route pattern
@@ -733,10 +907,14 @@ pub(in crate::emitter) fn lower_test_service_call(
     if let Some(HandlerAddress::Http {
         verb,
         path: Some(path),
+        request,
     }) = &address
     {
         let key = crate::emitter::http_handler_method_name_ir(IrHttpMethod::from(*verb), path);
-        let rest = lower_args(&args[1..], cx, pre);
+        let rest = match request {
+            Some(slot) => pass_through_args(e, method, (path, slot), &args[1..], cx, pre),
+            None => lower_args(&args[1..], cx, pre),
+        };
         return settle(address_call(&svc.name, &key, rest, deps));
     }
     if let Some(facts) = handler_facts(cx, &svc.name) {
@@ -822,12 +1000,86 @@ pub(in crate::emitter) fn lower_test_service_call(
     settle(address_call(&svc.name, &method.name, lowered, deps))
 }
 
+/// #3752 (D20): an `ANY` route's arguments: the handler's own, with its `request` (at `at`) built
+/// from the method sent and the trailing `RequestHeaders`, `RequestQuery` and `Stream[Bytes]`
+/// body the case gives (`__testInboundRequest(method, headers, query, body)`, an absent one
+/// `undefined`).
+fn pass_through_args(
+    e: &Expr,
+    method: &Ident,
+    (pattern, slot): (&str, &bynk_check::checker::PassThroughRequest),
+    args: &[Expr],
+    cx: &mut LowerCtx,
+    pre: &mut Pre,
+) -> Vec<bynk_ts::TsExpr> {
+    let extra = matches!(
+        cx.commons().callee(e.id),
+        Some(Callee::TestService {
+            extra_headers: true,
+            ..
+        })
+    );
+    let mut own = args;
+    let mut slots: [Option<&Expr>; 3] = [None, None, None];
+    while extra && let Some((last, rest)) = own.split_last() {
+        let Some(slot) = request_extra_slot(last, cx) else {
+            break;
+        };
+        slots[slot] = Some(last);
+        own = rest;
+    }
+    let mut lowered = lower_args(own, cx, pre);
+    // D16: the pattern and its parameters, from which the request's path (and so the route's
+    // mount and rest) is built.
+    let values = TsExpr::object(
+        slot.params
+            .iter()
+            .cloned()
+            .zip(lowered.iter().cloned())
+            .collect(),
+    );
+    let mut built = vec![str_lit(method.name.clone())];
+    for part in slots {
+        built.push(match part {
+            Some(a) => pre.lower_node(a, cx),
+            None => undefined_node(),
+        });
+    }
+    built.extend([str_lit(pattern.to_string()), values]);
+    lowered.insert(
+        slot.at.min(lowered.len()),
+        call(ident("__testInboundRequest"), built),
+    );
+    lowered
+}
+
+/// Which part of the request a trailing argument of an `ANY` address is: its headers (0), its
+/// query (1) or its body (2).
+fn request_extra_slot(a: &Expr, cx: &LowerCtx) -> Option<usize> {
+    let te = cx.commons().expr_types.get(&a.id)?;
+    let ty = cx.commons().tys().get(te.ty);
+    if matches!(&*ty, Ty::RequestHeaders) {
+        Some(0)
+    } else if matches!(&*ty, Ty::RequestQuery) {
+        Some(1)
+    } else {
+        matches!(&*ty, Ty::Stream(_)).then_some(2)
+    }
+}
+
 /// #3328: whether `e` is a first-party `InboundEmail`, the message an email
 /// service's `on message` takes (a queue's message is the user's own type).
 fn is_inbound_email(e: &Expr, cx: &LowerCtx) -> bool {
     cx.commons().expr_types.get(&e.id).is_some_and(|te| {
         matches!(&*cx.commons().tys().get(te.ty), bynk_check::checker::Ty::Named { name, .. } if name == "InboundEmail")
     })
+}
+
+/// #3898 (3b): the `__sysdrive_event_<svc>` driver for an event address `svc.event(e)` in a
+/// `system` case, when `svc` is a `from Events` service of the target.
+fn system_event_driver(cx: &LowerCtx, service: &str) -> Option<String> {
+    matches!(&cx.mode, crate::emitter::ctx::BodyMode::IntegrationCase { system_jobs, .. } if system_jobs.event.contains(service))
+        .then(|| event_driver_name(service))
 }
 
 #[cfg(test)]
@@ -863,9 +1115,9 @@ mod tests {
     #[test]
     fn a_sum_principal_prints() {
         let want = r#"{ ...deps, who: { tag: "User", identity: id } }"#;
-        assert_eq!(printed(who_deps("User", Some(node("id")))), want);
+        assert_eq!(printed(who_deps("User", Some(node("id")), None)), want);
         assert_eq!(
-            printed(who_deps("Visitor", None)),
+            printed(who_deps("Visitor", None, None)),
             r#"{ ...deps, who: { tag: "Visitor" } }"#
         );
     }
@@ -882,7 +1134,7 @@ mod tests {
     /// The inbound-email arrow prints as the text it replaced.
     #[test]
     fn the_inbound_email_arrow_prints_as_the_text_it_replaced() {
-        let want = r#"((__m: any) => svc.key(__m, { ...deps, identity: { address: __m.from, dmarc: { tag: "DmarcNone" } } }))(mail)"#;
+        let want = r#"((__m: any) => svc.key(__m, { ...deps, identity: { address: __m.from, dmarc: __dmarcVerdictOf(__m.headers, __m.headerList) } }))(mail)"#;
         assert_eq!(
             printed(inbound_email_call("svc", "key", node("mail"))),
             want

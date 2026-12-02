@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 2): naming `Href` as a type needs `bynk.html.typed` in `[unstable] allow`
+commons t.page
+
+uses bynk.html
+
+fn home() -> Option[Href] {
+	Href.of("/")
+}

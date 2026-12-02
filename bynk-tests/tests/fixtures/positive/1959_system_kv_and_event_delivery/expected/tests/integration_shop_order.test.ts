@@ -4,10 +4,9 @@
 import { Ok, Err, Some, None } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
 import { __callService, type __JsonValue, type __BoundaryError, type __ServiceBinding } from "../__bynk_runtime/boundary.js";
-import { __makeIntegrationKv, __makeIntegrationDoNamespace } from "../__bynk_runtime/testing/bindings.js";
+import { __makeIntegrationD1, __makeIntegrationKv, __makeIntegrationDoNamespace, __makeIntegrationQueue, __makeIntegrationEventQueue } from "../__bynk_runtime/testing/bindings.js";
 import * as __ns_shop_order from "../workers/shop-order/handlers.js";
 import worker___ns_shop_order from "../workers/shop-order/index.js";
-import * as fanout___ns_shop_order from "../workers/shop-order/events_fanout.js";
 import * as __ns_shop_ledger from "../workers/shop-ledger/handlers.js";
 import worker___ns_shop_ledger from "../workers/shop-ledger/index.js";
 import worker___ns_shop_audit from "../workers/shop-audit/index.js";
@@ -20,11 +19,13 @@ function __buildHarness() {
   const env___ns_shop_ledger: any = {};
   const env___ns_shop_audit: any = {};
   env___ns_shop_order.__bynkClock = __bynkClock;
+  env___ns_shop_order.__BYNK_EVENT_ROUTES = "{\"shop.order\":{\"Placed\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_AUDIT_ONPLACED_C9FCFE00\",\"queue\":\"bynk-ev-shop-audit-onplaced-c9fcfe00\",\"context\":\"shop.audit\"}],\"Tallied\":[{\"binding\":\"__BYNK_EVQ_BYNK_EV_SHOP_AUDIT_ONTALLIED_E20D56F3\",\"queue\":\"bynk-ev-shop-audit-ontallied-e20d56f3\",\"context\":\"shop.audit\"}]}}";
   env___ns_shop_order.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_shop_order.BYNK_CALL_TO_SHOP__AUDIT = "bynk-local-call-key";
-  env___ns_shop_order.SHOP_AUDIT = { fetch: (req: globalThis.Request) => worker___ns_shop_audit.fetch(req, env___ns_shop_audit) } as __ServiceBinding;
+  env___ns_shop_order.BYNK_CALL_TO_SHOP__AUDIT = "bynk-local-call-key";
+  env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_AUDIT_ONPLACED_C9FCFE00 = __makeIntegrationEventQueue("bynk-ev-shop-audit-onplaced-c9fcfe00", (batch, exec) => globalThis.Reflect.apply(worker___ns_shop_audit.queue, worker___ns_shop_audit, [batch, env___ns_shop_audit, exec]));
+  env___ns_shop_order.__BYNK_EVQ_BYNK_EV_SHOP_AUDIT_ONTALLIED_E20D56F3 = __makeIntegrationEventQueue("bynk-ev-shop-audit-ontallied-e20d56f3", (batch, exec) => globalThis.Reflect.apply(worker___ns_shop_audit.queue, worker___ns_shop_audit, [batch, env___ns_shop_audit, exec]));
   env___ns_shop_order.TALLY = __makeIntegrationDoNamespace(__ns_shop_order.Tally, env___ns_shop_order);
-  env___ns_shop_order.___EVENTS_FANOUT = __makeIntegrationDoNamespace(fanout___ns_shop_order.__EventsFanout, env___ns_shop_order);
   env___ns_shop_ledger.__bynkClock = __bynkClock;
   env___ns_shop_ledger.BYNK_CALL_FROM_INTEGRATION = "bynk-local-call-key";
   env___ns_shop_ledger.BYNK_CALL_FROM_SHOP__AUDIT = "bynk-local-call-key";
@@ -34,6 +35,9 @@ function __buildHarness() {
   env___ns_shop_audit.BYNK_CALL_FROM_SHOP__ORDER = "bynk-local-call-key";
   env___ns_shop_audit.BYNK_CALL_TO_SHOP__LEDGER = "bynk-local-call-key";
   env___ns_shop_audit.SHOP_LEDGER = { fetch: (req: globalThis.Request) => worker___ns_shop_ledger.fetch(req, env___ns_shop_ledger) } as __ServiceBinding;
+  env___ns_shop_audit.__BYNK_DLQ_BYNK_EV_SHOP_AUDIT_ONPLACED_C9FCFE00 = __makeIntegrationQueue();
+  env___ns_shop_audit.__BYNK_DLQ_BYNK_EV_SHOP_AUDIT_ONTALLIED_E20D56F3 = __makeIntegrationQueue();
+  env___ns_shop_audit.D1_IDEMPOTENCY = __makeIntegrationD1([["0001_idempotency_claims.sql", "CREATE TABLE idempotency_claims (\n  key TEXT PRIMARY KEY NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nCREATE INDEX idempotency_claims_expires_at ON idempotency_claims (expires_at);\n"], ["0002_idempotency_values.sql", "CREATE TABLE idempotency_values (\n  key TEXT PRIMARY KEY NOT NULL,\n  value TEXT NOT NULL,\n  expires_at INTEGER NOT NULL\n);\n\nCREATE INDEX idempotency_values_expires_at ON idempotency_values (expires_at);\n"]]);
   const rootEnv: any = {};
   rootEnv.BYNK_CALL_TO_SHOP__ORDER = "bynk-local-call-key";
   rootEnv.BYNK_CALL_TO_SHOP__LEDGER = "bynk-local-call-key";
@@ -55,7 +59,7 @@ async function test_events_from_a_handler_and_an_agent_are_delivered() {
     const deps = __makeHarness();
     const before = await __callService(deps.env.SHOP_LEDGER, "read", "placed:o1" as __JsonValue, __ns_shop_ledger.__deserialise_Option_String, "integration", "46115351d8436217", deps.env, "shop.ledger");
     if (!(__bynkEq(before, None))) { throw __bynkExpectFailure("tests/order.bynk:10:12", 550, 564, "expect before == None\n  expected: before == None\n  actual:   " + __bynkShow((before)) + " == " + __bynkShow((None))); }
-    const n = await __callService(deps.env.SHOP_ORDER, "place", "o1" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: String(__v) } as __BoundaryError))(__j), "integration", "8e985779c0dd78f1", deps.env, "shop.order");
+    const n = await __callService(deps.env.SHOP_ORDER, "place", "o1" as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "integration", "8e985779c0dd78f1", deps.env, "shop.order");
     if (!(n === 1)) { throw __bynkExpectFailure("tests/order.bynk:12:12", 612, 618, "expect n == 1\n  expected: n == 1\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((1))); }
     const placed = await __callService(deps.env.SHOP_LEDGER, "read", "placed:o1" as __JsonValue, __ns_shop_ledger.__deserialise_Option_String, "integration", "46115351d8436217", deps.env, "shop.ledger");
     if (!(__bynkEq(placed, Some("seen")))) { throw __bynkExpectFailure("tests/order.bynk:14:12", 678, 700, "expect placed == Some(\"seen\")\n  expected: placed == Some(\"seen\")\n  actual:   " + __bynkShow((placed)) + " == " + __bynkShow((Some("seen")))); }

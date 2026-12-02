@@ -1,0 +1,2 @@
+# exact
+bynk.http.csp_too_large	src/t/web.bynk:8:8

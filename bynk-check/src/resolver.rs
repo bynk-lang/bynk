@@ -66,6 +66,7 @@ mod compute_is_uses_commons_type_tests {
 
     fn bare_record_type(name: &str) -> Arc<TypeDecl> {
         Arc::new(TypeDecl {
+            annotations: Vec::new(),
             derives: Vec::new(),
             derives_kw: None,
             type_params: Vec::new(),
@@ -123,6 +124,7 @@ mod compute_is_uses_commons_type_tests {
         use bynk_syntax::ast::{SumBody, Variant};
         let sum = |file| {
             let variant = |n: &str| Variant {
+                annotations: Vec::new(),
                 name: Ident {
                     name: n.to_string(),
                     span: Span::default(),
@@ -228,6 +230,19 @@ pub struct ResolvedCommons {
     /// check (#907): only a context's emission rebrands a `uses`-sourced
     /// commons sum type's variant constructors out of value scope.
     pub is_context: bool,
+    /// #3959: true iff this unit is a `commons` (a test-only one included),
+    /// whose free functions may declare capability parameters and shared
+    /// capabilities. Set with [`ResolvedCommons::with_is_commons`].
+    pub(crate) is_commons: bool,
+    /// #4626: for an imported or consumed record whose defaulted fields name a type this unit
+    /// shadows with its own, the types as the declaring unit sees them, which its defaults are
+    /// read in (`Cookie`'s `sameSite = Lax` is `bynk`'s `SameSite`, not the unit's). Keyed by the
+    /// record's name; empty when nothing is shadowed, which is almost every unit. Set with
+    /// [`ResolvedCommons::with_default_scopes`].
+    pub(crate) default_scopes: HashMap<String, Arc<HashMap<String, Arc<TypeDecl>>>>,
+    /// #911: what the checker needs to know about message bundles for this unit's bodies (see
+    /// [`crate::symbols::MessageScope`]). Set with [`ResolvedCommons::with_message_scope`].
+    pub(crate) message_scope: crate::symbols::MessageScope,
     /// Names of types brought into scope via `uses` of a *commons*
     /// specifically (as opposed to a local declaration, or a type surfaced
     /// via `consumes`) — every name [`compute_is_uses_commons_type`] accepts
@@ -400,6 +415,8 @@ pub struct CrossContextCapabilityOp {
     pub return_type: TypeRef,
     /// Slice 3: the op's type parameters declared `Codable`.
     pub codable_params: Vec<String>,
+    /// #4116: the op's type parameters declared `Key`.
+    pub key_params: Vec<String>,
     /// #3458: what an undecodable reply means for a typed read, as declared.
     pub reply_policy: crate::checker::codable::ReplyPolicy,
 }
@@ -540,7 +557,35 @@ impl ResolvedCommons {
             extensible_enums: HashSet::new(),
             unselected_types: HashSet::new(),
             stability: Default::default(),
+            is_commons: false,
+            message_scope: Default::default(),
+            default_scopes: HashMap::new(),
         }
+    }
+
+    /// #4626: record the scopes an imported record's defaults are read in
+    /// ([`crate::project_model::default_scopes`]).
+    pub fn with_default_scopes(
+        mut self,
+        scopes: HashMap<String, Arc<HashMap<String, Arc<TypeDecl>>>>,
+    ) -> Self {
+        self.default_scopes = scopes;
+        self
+    }
+
+    /// #4626: the types the defaults of record `type_name` are read in: the declaring unit's
+    /// where this unit shadows a type they name, else this unit's own.
+    pub fn default_scope(&self, type_name: &str) -> &HashMap<String, Arc<TypeDecl>> {
+        self.default_scopes
+            .get(type_name)
+            .map_or(&self.types, |scope| &**scope)
+    }
+
+    /// #911: record this unit's [`crate::symbols::MessageScope`]. A builder, so a construction
+    /// without a bundle need not call it.
+    pub fn with_message_scope(mut self, scope: crate::symbols::MessageScope) -> Self {
+        self.message_scope = scope;
+        self
     }
 
     /// #2881: record which of this unit's functions came in through `uses`
@@ -612,6 +657,13 @@ impl ResolvedCommons {
         self
     }
 
+    /// #3959: mark the unit a `commons`, whose free functions may declare
+    /// `given` (capability parameters and shared capabilities).
+    pub fn with_is_commons(mut self, is_commons: bool) -> Self {
+        self.is_commons = is_commons;
+        self
+    }
+
     /// #1925: the conflict to report for a reference to `name` that the
     /// unit's own declaration could not answer, when `name` is a shadowed
     /// import — or `None`, and the caller reports its usual diagnostic.
@@ -637,10 +689,63 @@ pub struct ShadowedImport {
     pub local: &'static str,
     /// The local declaration's name.
     pub local_span: Span,
+    /// #4045: for a name two used commons both declare (`imported` is
+    /// `"ambiguous"`), the qualified spelling of each, which the diagnostic lists.
+    pub ambiguous: Vec<crate::uses_view::AmbiguousProvider>,
+}
+
+/// #4045: `bynk.uses.ambiguous_name` for a bare reference to `name`, which
+/// more than one used commons declares.
+fn ambiguous_name_error(
+    name: &str,
+    span: Span,
+    providers: &[crate::uses_view::AmbiguousProvider],
+) -> CompileError {
+    let listed = providers
+        .iter()
+        .map(|p| format!("`{}`", p.form))
+        .collect::<Vec<_>>()
+        .join(" or ");
+    let mut err = CompileError::new(
+        "bynk.uses.ambiguous_name",
+        span,
+        format!("`{name}` is declared by more than one used commons: write {listed}"),
+    )
+    .with_note(format!(
+        "alias one commons (`uses lib.y as Y`, then `Y.{name}`), or select the one you mean (`uses lib.y {{ {name} }}`)"
+    ));
+    // A fix edits the clause that brings the whole commons in, so it only offers
+    // itself where that clause is in the file the reference is in. Selecting the
+    // name from one commons outranks the rest, whatever their number; aliasing one
+    // commons settles it only when exactly two declare the name.
+    for p in providers {
+        let Some(at) = p.clause_end.filter(|at| at.file == span.file) else {
+            continue;
+        };
+        if providers.len() == 2 {
+            err = err.with_suggestion(
+                format!("alias `{}` as `{}`", p.target, p.alias),
+                vec![(at, format!(" as {}", p.alias))],
+                Applicability::MaybeIncorrect,
+            );
+        }
+        err = err.with_suggestion(
+            format!(
+                "select `{name}` from `{}` (only the names you list stay in scope)",
+                p.target
+            ),
+            vec![(at, format!(" {{ {} }}", p.name))],
+            Applicability::MaybeIncorrect,
+        );
+    }
+    err
 }
 
 /// `bynk.uses.name_conflict` for a reference to `name`, a shadowed import.
 pub(crate) fn shadowed_import_error(name: &str, span: Span, s: &ShadowedImport) -> CompileError {
+    if !s.ambiguous.is_empty() {
+        return ambiguous_name_error(name, span, &s.ambiguous);
+    }
     CompileError::new(
         "bynk.uses.name_conflict",
         span,
@@ -661,12 +766,25 @@ pub(crate) fn shadowed_import_error(name: &str, span: Span, s: &ShadowedImport) 
 /// projects and `uses`-resolving commons, use [`resolve_file`] against a
 /// pre-built combined symbol table.
 pub fn resolve(commons: Commons) -> Result<ResolvedCommons, Vec<CompileError>> {
-    let (resolved, errors) = resolve_recovering(commons);
+    let own_of = single_file_own_of(&commons);
+    let (resolved, mut errors) = resolve_recovering(commons);
+    errors.extend(own_of);
     if errors.is_empty() {
         Ok(resolved)
     } else {
         Err(errors)
     }
+}
+
+/// #3927: `crate::symbols::own_of_refusals` for a single-file commons, whose types are its own.
+pub(crate) fn single_file_own_of(commons: &Commons) -> Vec<CompileError> {
+    let type_of = |t: &str| {
+        commons.items.iter().find_map(|i| match i {
+            CommonsItem::Type(d) if d.name.name == t => Some(d),
+            _ => None,
+        })
+    };
+    crate::symbols::own_of_refusals(&commons.name.joined(), &commons.items, &type_of)
 }
 
 /// Single-file mode has no `uses`, so the visible assets (#1883), embeds
@@ -953,7 +1071,12 @@ pub fn resolve_recovering(commons: Commons) -> (ResolvedCommons, Vec<CompileErro
             | CommonsItem::Agent(_)
             | CommonsItem::Provider(_)
             | CommonsItem::Actor(_) => {
-                check_signature_refs(item, &types, &mut sinks);
+                check_signature_refs_single_file(
+                    item,
+                    (&types, &fns, &methods),
+                    (&local_assets, &local_embeds, &local_consts),
+                    &mut sinks,
+                );
             }
             // `messages` entries are plain string literals with no type refs
             // to resolve here; commons-only legality and the reference/
@@ -996,8 +1119,25 @@ pub fn resolve_recovering(commons: Commons) -> (ResolvedCommons, Vec<CompileErro
             extensible_enums: HashSet::new(),
             unselected_types: HashSet::new(),
             stability: Default::default(),
+            is_commons: false,
+            // Single-file mode has no bundle to check a literal code against.
+            message_scope: Default::default(),
+            default_scopes: HashMap::new(),
         };
         (resolved, errors)
+    }
+}
+
+/// Whether `name` is a variant of the sum `decl`, or the built-in `fromWireName` of an enum (#4560):
+/// the members `T.name(…)` may name without the type declaring a static of that name.
+fn sum_static_member(decl: &TypeDecl, name: &str) -> bool {
+    match &decl.body {
+        TypeBody::Sum(s) => {
+            s.variants.iter().any(|v| v.name.name == name)
+                || (name == crate::checker::enum_wire::FROM_WIRE_NAME
+                    && crate::checker::enum_wire::is_enum(decl))
+        }
+        TypeBody::Refined { .. } | TypeBody::Record(_) | TypeBody::Opaque { .. } => false,
     }
 }
 
@@ -1125,7 +1265,33 @@ pub fn private_imports_in<'a>(
             });
         }
     }
+    // #911: a bundle's `render` as this unit spells it qualified (`Messages.render`). Keyed by the
+    // exact spelling, so `order.render()` on a record, or a `render` of a unit with no bundle, is
+    // never taken for it. A unit that declares its own bundle sees these too: its own `render` is
+    // the bare one only.
+    for (spelling, unit) in &local.bundle_render_spellings {
+        out.entry(spelling.clone()).or_insert(PrivateImport {
+            unit: unit.clone(),
+            kind: crate::symbols::MESSAGE_RENDERER,
+        });
+    }
     out
+}
+
+/// #911: `bynk.messages.cross_unit_render`: `span` reaches for the `render` of `unit`, whose
+/// message bundles belong to that unit. A code resolves only against the bundles of the unit
+/// where `message(code)` is called, so another unit's messages are used through a function that
+/// unit exports.
+pub fn cross_unit_render(unit: &str, span: Span) -> CompileError {
+    CompileError::new(
+        "bynk.messages.cross_unit_render",
+        span,
+        format!("`render` reads the message bundles of `{unit}`, which belong to that unit"),
+    )
+    .with_note(format!(
+        "a message code resolves only against the bundles of the unit where `message(code)` is called; \
+         to use `{unit}`'s messages, call a function that unit exports, which renders them there"
+    ))
 }
 
 /// #2618: report a reference to a used commons' `private` declaration as
@@ -1173,6 +1339,11 @@ pub fn rewrite_private_references(
             let Some(p) = private.get(&subject) else {
                 return e;
             };
+            if p.kind == crate::symbols::MESSAGE_RENDERER {
+                // #911: not a `private` declaration: the bundle's own `render`, which reads
+                // that unit's bundles and no other unit's.
+                return cross_unit_render(&p.unit, e.span);
+            }
             CompileError::new(
                 "bynk.visibility.private_item",
                 e.span,
@@ -1306,7 +1477,30 @@ pub fn resolve_file_record(
             | CommonsItem::Agent(_)
             | CommonsItem::Provider(_)
             | CommonsItem::Actor(_) => {
-                check_signature_refs(item, &resolved.types, &mut sinks);
+                // #4719: the references a body records belong to its service, agent or provider,
+                // as the checker records them (the call graph reads the owner).
+                match item {
+                    CommonsItem::Service(s) => sinks.refs.set_owner(&s.name.name),
+                    CommonsItem::Agent(a) => sinks.refs.set_owner(&a.name.name),
+                    CommonsItem::Provider(p) => sinks.refs.set_owner(&p.provider_name.name),
+                    // A capability or actor must not inherit the owner of the item before it.
+                    _ => sinks.refs.clear_owner(),
+                }
+                check_signature_refs(
+                    item,
+                    &BodyEnv {
+                        types: &resolved.types,
+                        fns: &resolved.fns,
+                        methods: &resolved.methods,
+                        assets: &resolved.assets,
+                        embeds: &resolved.embeds,
+                        consts: &resolved.consts,
+                        shadowed: &resolved.shadowed_imports,
+                        unselected: &resolved.unselected_types,
+                        declared_caps: &declared_caps,
+                    },
+                    &mut sinks,
+                );
             }
             // `messages` entries are plain string literals with no type refs
             // to resolve here; commons-only legality and the reference/
@@ -1445,6 +1639,110 @@ fn check_op_annotations(op: &bynk_syntax::ast::CapabilityOp, first_party: bool, 
     }
 }
 
+/// The type, function and method tables of a unit.
+type DeclTables<'a> = (
+    &'a HashMap<String, Arc<TypeDecl>>,
+    &'a HashMap<String, Arc<FnDecl>>,
+    &'a HashMap<String, MethodTable>,
+);
+
+/// The asset, embed and constant tables of a unit.
+type ValueTables<'a> = (
+    &'a HashMap<String, AssetDecl>,
+    &'a HashMap<String, EmbedDecl>,
+    &'a HashMap<String, ConstDecl>,
+);
+
+/// [`check_signature_refs`] for a single-file unit: no imports to shadow, no braced `consumes`, and no
+/// consumed capabilities, so no capability the unit does not declare is one a body may reach.
+fn check_signature_refs_single_file(
+    item: &CommonsItem,
+    (types, fns, methods): DeclTables,
+    (assets, embeds, consts): ValueTables,
+    sinks: &mut Sinks,
+) {
+    let env = BodyEnv {
+        types,
+        fns,
+        methods,
+        assets,
+        embeds,
+        consts,
+        shadowed: &HashMap::new(),
+        unselected: &HashSet::new(),
+        declared_caps: &HashSet::new(),
+    };
+    check_signature_refs(item, &env, sinks);
+}
+
+/// The tables a body's reference walk reads, bundled so the handler and provider walks (#4719)
+/// need not repeat what [`check_fn_refs_with`] takes.
+struct BodyEnv<'a> {
+    types: &'a HashMap<String, Arc<TypeDecl>>,
+    fns: &'a HashMap<String, Arc<FnDecl>>,
+    methods: &'a HashMap<String, MethodTable>,
+    assets: &'a HashMap<String, AssetDecl>,
+    embeds: &'a HashMap<String, EmbedDecl>,
+    consts: &'a HashMap<String, ConstDecl>,
+    shadowed: &'a HashMap<String, ShadowedImport>,
+    unselected: &'a HashSet<String>,
+    declared_caps: &'a HashSet<String>,
+}
+
+/// #4719: the reference walk of a `fn` body over a handler's or a provider operation's body, which
+/// the resolver used not to walk, so `Nope { a: 1 }`, `self` outside a method and `S.C` on a sum with
+/// no variant `C` were reported by the checker with another code or not at all.
+///
+/// `names` is what the body's scope holds before its first `let`. `given_caps` are the capabilities the
+/// body may reach and `given` is its clause, for a consumed context's `B.Cap.op(…)` chain. Every
+/// capability the unit declares counts as a receiver here: the checker reports one the clause does not list
+/// (`bynk.given.undeclared_capability`) with the handler's own note and the quick fix that adds it to the
+/// clause, which the resolver has no spans for.
+///
+/// `unknown_name` and `unknown_function` are NOT reported here (`RefCheckCtx::defer_names`): the checker
+/// reports them for a handler, where a name may be an agent, an actor, a consumed context or a queue
+/// result that only its tables hold, and a false positive on real code is worse than one code being found
+/// later. Resolver PR (ii) of #4719 must not move them. A record shorthand's `unknown_name` is the
+/// exception, since it reads a value binding that this scope holds.
+fn check_body_refs<'c>(
+    body: &Block,
+    names: &[&str],
+    has_self: bool,
+    given_caps: impl Iterator<Item = &'c CapRef>,
+    given: &[CapRef],
+    env: &BodyEnv,
+    sinks: &mut Sinks,
+) {
+    let params: HashMap<String, ()> = names.iter().map(|n| (n.to_string(), ())).collect();
+    let caps: HashSet<String> = given_caps
+        .map(|g| g.key().to_string())
+        .chain(env.declared_caps.iter().cloned())
+        .collect();
+    let type_params = HashSet::new();
+    let mut cx = RefCheckCtx {
+        params: &params,
+        in_method: has_self,
+        types: env.types,
+        type_params: &type_params,
+        fns: env.fns,
+        methods: env.methods,
+        assets: env.assets,
+        embeds: env.embeds,
+        consts: env.consts,
+        shadowed: env.shadowed,
+        unselected: env.unselected,
+        caps: &caps,
+        given,
+        cap_advice: "",
+        declared_caps: &HashSet::new(),
+        eq_scope: None,
+        defer_names: true,
+        scopes: Vec::new(),
+        errors: sinks,
+    };
+    check_block_references(body, &mut cx);
+}
+
 /// #1679 (runtime-semantics track S12): every type named in a handler or
 /// capability **signature** must resolve, exactly as in a `fn` signature
 /// (`bynk.resolve.unknown_type`). Their bodies are resolved by the
@@ -1460,11 +1758,8 @@ fn check_op_annotations(op: &bynk_syntax::ast::CapabilityOp, first_party: bool, 
 ///   and a `from events(…)` event type;
 /// - provider operation parameters and return types;
 /// - an actor's `identity` type.
-fn check_signature_refs(
-    item: &CommonsItem,
-    types: &HashMap<String, Arc<TypeDecl>>,
-    sinks: &mut Sinks,
-) {
+fn check_signature_refs(item: &CommonsItem, env: &BodyEnv, sinks: &mut Sinks) {
+    let types = env.types;
     let handler = |h: &Handler, sinks: &mut Sinks| {
         for p in &h.params {
             check_type_ref_resolves(&p.type_ref, types, sinks);
@@ -1487,8 +1782,29 @@ fn check_signature_refs(
                 | ServiceProtocol::Queue { .. }
                 | ServiceProtocol::Email { .. } => {}
             }
+            // #4719: a service handler's body gets the reference walk a `fn` body gets. Its scope
+            // is its parameters, the `by` binder, and a WebSocket handler's `connection`.
+            let websocket = matches!(s.protocol, ServiceProtocol::WebSocket { .. });
             for h in &s.handlers {
                 handler(h, sinks);
+                let mut names: Vec<&str> = h.params.iter().map(|p| p.name.name.as_str()).collect();
+                names.extend(
+                    h.by_clause
+                        .iter()
+                        .filter_map(|by| by.binder.as_ref())
+                        .map(|b| b.name.as_str()),
+                );
+                if websocket
+                    && matches!(
+                        h.kind,
+                        HandlerKind::Open | HandlerKind::Message | HandlerKind::Close
+                    )
+                {
+                    names.push("connection");
+                }
+                // The clause the handler gets: its own `given` and the service's default.
+                let clause: Vec<CapRef> = h.given.iter().chain(&s.default_given).cloned().collect();
+                check_body_refs(&h.body, &names, false, clause.iter(), &clause, env, sinks);
             }
         }
         CommonsItem::Provider(p) => {
@@ -1497,6 +1813,17 @@ fn check_signature_refs(
                     check_type_ref_resolves(&param.type_ref, types, sinks);
                 }
                 check_type_ref_resolves(&op.return_type, types, sinks);
+                // #4719: a provider operation's body, over its parameters and the provider's `given`.
+                let names: Vec<&str> = op.params.iter().map(|p| p.name.name.as_str()).collect();
+                check_body_refs(
+                    &op.body,
+                    &names,
+                    false,
+                    p.given.iter(),
+                    &p.given,
+                    env,
+                    sinks,
+                );
             }
         }
         CommonsItem::Actor(a) => {
@@ -1511,8 +1838,13 @@ fn check_signature_refs(
                     check_type_ref_resolves(arg, types, sinks);
                 }
             }
+            // #4719: an agent handler's scope is its parameters, `self`, and every store field
+            // (a `Cell` reads as a bare local, the others are method receivers).
             for h in &a.handlers {
                 handler(h, sinks);
+                let mut names: Vec<&str> = h.params.iter().map(|p| p.name.name.as_str()).collect();
+                names.extend(a.store_fields.iter().map(|f| f.name.name.as_str()));
+                check_body_refs(&h.body, &names, true, h.given.iter(), &h.given, env, sinks);
             }
         }
         CommonsItem::Capability(c) => {
@@ -1768,6 +2100,9 @@ fn check_type_decl_refs(t: &TypeDecl, types: &HashMap<String, Arc<TypeDecl>>, er
         };
         check_key_bounds(field_refs.into_iter(), &t.type_params, errors);
     }
+    // #3958: the bounds this type's own parameters carry, for the bounded types
+    // its fields apply to them.
+    let type_scope = crate::checker::equality::EqScope::for_type(t);
     match &t.body {
         TypeBody::Refined { .. } => {
             // Refined-type bodies only reference base types directly.
@@ -1776,6 +2111,10 @@ fn check_type_decl_refs(t: &TypeDecl, types: &HashMap<String, Arc<TypeDecl>>, er
             // Opaque-type bodies only reference base types directly.
         }
         TypeBody::Record(r) => {
+            // #3793: the source-only rules for `replaces`.
+            for e in crate::field_renames::check_record(r) {
+                errors.push(e);
+            }
             let mut seen = HashMap::new();
             for f in &r.fields {
                 if let Some(prev_span) = seen.get(&f.name.name) {
@@ -1833,6 +2172,7 @@ fn check_type_decl_refs(t: &TypeDecl, types: &HashMap<String, Arc<TypeDecl>>, er
                     }
                 }
                 check_type_ref_resolves_in(&f.type_ref, types, &type_params, errors);
+                check_applied_bounds_at(&f.type_ref, &type_params, &type_scope, types, errors);
             }
         }
         TypeBody::Sum(s) => {
@@ -1889,6 +2229,7 @@ fn check_type_decl_refs(t: &TypeDecl, types: &HashMap<String, Arc<TypeDecl>>, er
                     // in its variant payloads, resolving as rigid vars (empty set
                     // for a non-generic sum — the same reference walk as before).
                     check_type_ref_resolves_in(&f.type_ref, types, &type_params, errors);
+                    check_applied_bounds_at(&f.type_ref, &type_params, &type_scope, types, errors);
                 }
             }
             // v0.154 (ADR 0178): the `embeds E as V` clauses' source types must
@@ -2037,9 +2378,12 @@ fn check_fn_refs_with(
             errors.push(w);
         }
     }
+    // #3958: the bounds this signature's own parameters carry.
+    let fn_scope = crate::checker::equality::EqScope::for_fn_in(f, types);
     let mut seen_params: HashMap<&str, &Ident> = HashMap::new();
     for p in &f.params {
         check_type_ref_resolves_in(&p.type_ref, types, &type_params, errors);
+        check_applied_bounds_at(&p.type_ref, &type_params, &fn_scope, types, errors);
         if let Some(prev) = seen_params.get(p.name.name.as_str()) {
             errors.push(
                 CompileError::new(
@@ -2054,6 +2398,7 @@ fn check_fn_refs_with(
         }
     }
     check_type_ref_resolves_in(&f.return_type, types, &type_params, errors);
+    check_applied_bounds_at(&f.return_type, &type_params, &fn_scope, types, errors);
 
     // Build the initial scope: parameters plus `self` (for instance methods).
     let mut params: HashMap<String, ()> =
@@ -2078,6 +2423,8 @@ fn check_fn_refs_with(
         given: &f.given,
         cap_advice: &cap_advice,
         declared_caps,
+        eq_scope: Some(&fn_scope),
+        defer_names: false,
         scopes: Vec::new(),
         errors,
     };
@@ -2150,6 +2497,8 @@ fn check_const_refs_with(
         given: &[],
         cap_advice: "",
         declared_caps: &HashSet::new(),
+        eq_scope: None,
+        defer_names: false,
         scopes: Vec::new(),
         errors,
     };
@@ -2284,13 +2633,18 @@ impl Gate<'_> {
             }
             TypeRef::Option(t, _)
             | TypeRef::Effect(t, _)
-            | TypeRef::HttpResult(t, _)
             | TypeRef::List(t, _)
             | TypeRef::Set(t, _)
             | TypeRef::Query(t, _)
             | TypeRef::Stream(t, _)
             | TypeRef::Connection(t, _)
             | TypeRef::History(t, _) => self.type_ref(t),
+            TypeRef::HttpResult(t, e, _) => {
+                self.type_ref(t);
+                if let Some(e) = e {
+                    self.type_ref(e);
+                }
+            }
             TypeRef::Fn(params, ret, _) => {
                 for p in params {
                     self.type_ref(p);
@@ -2376,7 +2730,7 @@ impl Gate<'_> {
                     self.pattern(e);
                 }
             }
-            Pattern::Refined { inner, .. } => self.pattern(inner),
+            Pattern::Refined { inner, .. } | Pattern::As { inner, .. } => self.pattern(inner),
             Pattern::Or(alts, _) => {
                 for a in alts {
                     self.pattern(a);
@@ -2525,6 +2879,36 @@ pub fn check_hidden_type_names(
     };
     let mut g = Gate {
         hidden,
+        report: &report,
+        variants: Default::default(),
+        variant_report: None,
+        locals: None,
+        caps: false,
+        units: None,
+        errors: Vec::new(),
+    };
+    gate_items(&mut g, items);
+    g.errors
+}
+
+/// Typed HTML (#3927, §14): every `bynk.html` type the project's policy blocks,
+/// written as a type in `items`, is `bynk.stability.experimental`. A type
+/// reaches no item path through a call, so the call-site check
+/// (`refuse_experimental_import`) never sees it; this walks the written types
+/// with the same machinery as a hidden type's. `gated` maps each blocked name
+/// to its item path.
+pub fn check_gated_type_names(
+    items: &[CommonsItem],
+    gated: &std::collections::BTreeMap<String, String>,
+    policy: &crate::stability::StabilityPolicy,
+) -> Vec<CompileError> {
+    let report = |id: &Ident, path: &str| {
+        policy
+            .check(path, id.span)
+            .unwrap_or_else(|| hidden_type_error(id, String::new()))
+    };
+    let mut g = Gate {
+        hidden: gated,
         report: &report,
         variants: Default::default(),
         variant_report: None,
@@ -2977,7 +3361,10 @@ fn shadowed_type_gate(
     let mut variants = std::collections::BTreeMap::new();
     for (name, s) in shadowed.iter().filter(|(_, s)| s.imported == "type") {
         gated.insert(name.clone(), s.unit.clone());
-        if let Some(TypeBody::Sum(sum)) = types.get(name).map(|t| &t.body) {
+        // #4045: an ambiguous type's variants are not gated; only its name is.
+        if s.ambiguous.is_empty()
+            && let Some(TypeBody::Sum(sum)) = types.get(name).map(|t| &t.body)
+        {
             for v in &sum.variants {
                 variants.insert(v.name.name.clone(), name.clone());
             }
@@ -3206,8 +3593,42 @@ fn gate_suite(g: &mut Gate<'_>, suite: &SuiteDecl) {
     }
 }
 
-fn unknown_type_error(id: &Ident) -> CompileError {
+/// `bynk.resolve.opaque_record_construction`: an opaque type built with record-literal syntax.
+/// Shared with the checker, which reports it for a handler body the resolver does not walk
+/// (#4719).
+pub(crate) fn opaque_record_construction_error(type_name: &Ident) -> CompileError {
     CompileError::new(
+        "bynk.resolve.opaque_record_construction",
+        type_name.span,
+        format!(
+            "opaque type `{}` cannot be constructed with record-literal syntax",
+            type_name.name
+        ),
+    )
+    // Finding #46: cross-file table lookup — see resolver.rs:1029.
+    .with_note("type declared here")
+    .with_note(
+        "construct opaque values via `T.of(value)` (validated) or `T.unsafe(value)` (inside the defining commons)",
+    )
+}
+
+/// `bynk.resolve.not_a_record_type`: a record literal of a type that is not a record. Shared
+/// with the checker, as [`opaque_record_construction_error`] is (#4719).
+pub(crate) fn not_a_record_type_error(type_name: &Ident) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.not_a_record_type",
+        type_name.span,
+        format!(
+            "`{}` is not a record type — only record types can be constructed with `{{ ... }}`",
+            type_name.name
+        ),
+    )
+    // Finding #46: cross-file table lookup — see resolver.rs:1029.
+    .with_note("type declared here")
+}
+
+pub(crate) fn unknown_type_error(id: &Ident) -> CompileError {
+    let err = CompileError::new(
         "bynk.resolve.unknown_type",
         id.span,
         format!("unknown type `{}`", id.name),
@@ -3216,7 +3637,16 @@ fn unknown_type_error(id: &Ident) -> CompileError {
         "in scope are the base types (`Int`, `Float`, `String`, `Bool`, `Duration`, \
          `Instant`, `Bytes`), the built-in generics (`List`, `Map`, `Option`, `Result`, …), \
          `ValidationError`, and the types this unit declares or imports",
-    )
+    );
+    // #4181: a capability is not a type, and a commons stays pure by naming
+    // none, so say that rather than leave the reader to guess.
+    if crate::implicit_uses::is_bynk_capability(&id.name) {
+        return err.with_note(format!(
+            "`{}` is a capability, not a type: a context uses one with `consumes bynk {{ {} }}` and `given`; a commons declares and names none",
+            id.name, id.name
+        ));
+    }
+    err
 }
 
 /// v0.157 (ADR 0183): a generic type named without its `[…]` arguments.
@@ -3235,6 +3665,20 @@ fn bare_generic_type_error(id: &Ident, arity: usize) -> CompileError {
     .with_note("a generic type is used only through a concrete instantiation")
 }
 
+/// #3958: report a bounded type applied to one of `type_params` that lacks a
+/// bound the type declares.
+fn check_applied_bounds_at(
+    r: &TypeRef,
+    type_params: &HashSet<String>,
+    scope: &crate::checker::equality::EqScope,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    errors: &mut Sinks,
+) {
+    for e in crate::checker::applied_bounds::applied_bound_errors(r, type_params, scope, types) {
+        errors.push(e);
+    }
+}
+
 /// Recursively check that every type reference resolves.
 fn check_type_ref_resolves(
     r: &TypeRef,
@@ -3247,6 +3691,33 @@ fn check_type_ref_resolves(
 /// v0.20a: like [`check_type_ref_resolves`], with the enclosing function's
 /// type parameters in scope — a `Named` reference matching one is a type
 /// variable, not an unknown type.
+///
+/// #4394: the second argument of `HttpResult[T, E]` names what a `Streaming` body carries, which the
+/// router can frame: a `String`, or the `SseEvent` record `bynk` exports. Anything else is
+/// `bynk.types.streaming_element`. A name that does not resolve is already reported as unknown.
+fn check_streaming_element(
+    e: &TypeRef,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    type_params: &HashSet<String>,
+    errors: &mut Sinks,
+) {
+    let allowed = match e {
+        TypeRef::Base(bynk_syntax::ast::BaseType::String, _) => true,
+        TypeRef::Named(id) if id.name == "SseEvent" => types
+            .get("SseEvent")
+            .is_some_and(|d| crate::context_checks::is_std_bynk_type("SseEvent", types, d)),
+        TypeRef::Named(id) => !types.contains_key(&id.name) && !type_params.contains(&id.name),
+        _ => false,
+    };
+    if !allowed {
+        errors.push(CompileError::new(
+            "bynk.types.streaming_element",
+            e.span(),
+            "the element of an `HttpResult` streaming body must be `String` or `SseEvent`, which the router can frame as server-sent events",
+        ));
+    }
+}
+
 fn check_type_ref_resolves_in(
     r: &TypeRef,
     types: &HashMap<String, Arc<TypeDecl>>,
@@ -3337,9 +3808,9 @@ fn check_type_ref_resolves_in(
                         );
                     } else {
                         // A bound the type declares (`type Set2[T: Eq]`) is checked
-                        // against each argument written here. A bare type
-                        // parameter argument is not checked (slice 0: no body
-                        // requires a type's bound).
+                        // against each concrete argument written here; a type
+                        // parameter standing for (or inside) the argument is checked
+                        // by `check_applied_bounds_at` (#3958).
                         let scope: Vec<&str> = type_params.iter().map(String::as_str).collect();
                         for (tp, arg) in decl.type_params.iter().zip(args) {
                             // Slice 1: an `Ord` bound requires an orderable argument.
@@ -3415,6 +3886,13 @@ fn check_type_ref_resolves_in(
                     }
                 }
             }
+            // #4364: a generic type that holds its parameter under an `Effect` takes no `Effect`.
+            if let Some(decl) = crate::prelude_record::lookup(&name.name, types) {
+                for e in crate::checker::nested_wrapper::check_application(name, &decl, args, types)
+                {
+                    errors.push(e);
+                }
+            }
             for a in args {
                 check_type_ref_resolves_in(a, types, type_params, errors);
             }
@@ -3426,11 +3904,22 @@ fn check_type_ref_resolves_in(
         TypeRef::Option(t, _) => {
             check_type_ref_resolves_in(t, types, type_params, errors);
         }
-        TypeRef::Effect(t, _) => {
+        TypeRef::Effect(t, span) => {
+            // #4324: an effect of an effect cannot exist at runtime.
+            if let TypeRef::Effect(..) = **t {
+                errors.push(crate::checker::nested_effect::nested_effect_error(
+                    *span,
+                    "Effect[Effect[_]]",
+                ));
+            }
             check_type_ref_resolves_in(t, types, type_params, errors);
         }
-        TypeRef::HttpResult(t, _) => {
+        TypeRef::HttpResult(t, e, _) => {
             check_type_ref_resolves_in(t, types, type_params, errors);
+            if let Some(e) = e {
+                check_type_ref_resolves_in(e, types, type_params, errors);
+                check_streaming_element(e, types, type_params, errors);
+            }
         }
         TypeRef::QueueResult(_)
         | TypeRef::Asset(_)
@@ -3558,7 +4047,7 @@ fn key_position_params<'p>(t: &TypeRef, params: &'p [TypeParam], out: &mut Vec<&
         TypeRef::Option(a, _)
         | TypeRef::List(a, _)
         | TypeRef::Effect(a, _)
-        | TypeRef::HttpResult(a, _)
+        | TypeRef::HttpResult(a, _, _)
         | TypeRef::Query(a, _)
         | TypeRef::Stream(a, _)
         | TypeRef::Connection(a, _)
@@ -3848,8 +4337,27 @@ struct RefCheckCtx<'a, 'b> {
     /// #2868: every capability the context declares or consumes, for the note
     /// on a use the function's `given` does not cover.
     declared_caps: &'a HashSet<String>,
+    /// #3958: the bounds the enclosing function's parameters carry, for the
+    /// bounded types an annotation applies to them; none for a constant.
+    eq_scope: Option<&'a crate::checker::equality::EqScope>,
+    /// #4719: whether this walk is over a handler or provider body. A name it cannot place is then
+    /// the checker's to report (`bynk.resolve.unknown_name`, `unknown_function`): a handler reaches
+    /// namespaces a `fn` does not (agents, actors, consumed contexts, a queue's `Ack`), which only the
+    /// checker's tables hold. Everything else the `fn` walk reports, it reports here.
+    defer_names: bool,
     scopes: Vec<HashMap<String, ()>>,
     errors: &'a mut Sinks<'b>,
+}
+
+impl RefCheckCtx<'_, '_> {
+    /// A type reference written in the body resolves, and (#3958) a bounded type
+    /// it applies to one of the function's type parameters finds the bound there.
+    fn check_type_ref(&mut self, r: &TypeRef) {
+        check_type_ref_resolves_in(r, self.types, self.type_params, self.errors);
+        if let Some(scope) = self.eq_scope {
+            check_applied_bounds_at(r, self.type_params, scope, self.types, self.errors);
+        }
+    }
 }
 
 fn check_block_references(block: &Block, cx: &mut RefCheckCtx) {
@@ -3866,34 +4374,12 @@ fn check_statement_references(stmt: &Statement, cx: &mut RefCheckCtx) {
         Statement::Let(l) | Statement::EffectLet(l) => {
             check_expr_references(&l.value, cx);
             if let Some(annot) = &l.type_annot {
-                check_type_ref_resolves_in(annot, cx.types, cx.type_params, cx.errors);
+                cx.check_type_ref(annot);
             }
             if let Some(prev) = cx.types.get(&l.name.name) {
-                cx.errors.push(
-                    CompileError::new(
-                        "bynk.resolve.let_shadows_type",
-                        l.name.span,
-                        format!(
-                            "`let {}` shadows the declared type `{}`",
-                            l.name.name, l.name.name
-                        ),
-                    )
-                    .with_label(prev.name.span, "type declared here")
-                    .with_note("choose a different name for the let binding"),
-                );
+                cx.errors.push(let_shadows_type_error(&l.name, prev));
             } else if let Some(prev) = cx.fns.get(&l.name.name) {
-                cx.errors.push(
-                    CompileError::new(
-                        "bynk.resolve.let_shadows_fn",
-                        l.name.span,
-                        format!(
-                            "`let {}` shadows the declared function `{}`",
-                            l.name.name, l.name.name
-                        ),
-                    )
-                    .with_label(prev.name.ident().span, "function declared here")
-                    .with_note("choose a different name for the let binding"),
-                );
+                cx.errors.push(let_shadows_fn_error(&l.name, prev));
             } else if l.name.name != "_" {
                 cx.scopes
                     .last_mut()
@@ -3950,7 +4436,9 @@ fn check_http_result_call(
     if name_in_scope(&id.name, cx.params, &cx.scopes) || id.name != "HttpResult" {
         return false;
     }
-    if http_variant(&method.name).is_none() {
+    // In a handler the checker reports it, as `bynk.types.unknown_static_member` (#4719): the code
+    // and its explanation are about this one `HttpResult` shape, and resolver PR (ii) settles it.
+    if http_variant(&method.name).is_none() && !cx.defer_names {
         cx.errors.push(CompileError::new(
             "bynk.resolve.unknown_static_member",
             method.span,
@@ -3990,11 +4478,145 @@ fn refuse_peek_in_fn(receiver: &Expr, method: &Ident, cx: &mut RefCheckCtx) -> b
     true
 }
 
+/// A call nothing in scope answers: an unknown function, or, for `env`, the
+/// refusal that says it is only ever a constant's whole initialiser (#3941).
+/// Returns whether the call was `env`, whose bare first argument is no reference.
+fn report_unknown_call(name: &bynk_syntax::ast::Ident, cx: &mut RefCheckCtx) -> bool {
+    if name.name == "env" {
+        cx.errors
+            .push(crate::env_consts::not_initialiser(name.span));
+        return true;
+    }
+    if !cx.defer_names {
+        cx.errors.push(
+            CompileError::new(
+                "bynk.resolve.unknown_function",
+                name.span,
+                format!("unknown function `{}`", name.name),
+            )
+            .with_note(unknown_function_note(&name.name)),
+        );
+    }
+    false
+}
+
+/// `let name` where `name` is a declared type (#4712: shared with the checker, which reports it
+/// in a handler body, so the two cannot word it differently).
+pub(crate) fn let_shadows_type_error(name: &Ident, decl: &TypeDecl) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.let_shadows_type",
+        name.span,
+        format!(
+            "`let {}` shadows the declared type `{}`",
+            name.name, name.name
+        ),
+    )
+    .with_label(decl.name.span, "type declared here")
+    .with_note("choose a different name for the let binding")
+}
+
+/// `let name` where `name` is a declared function.
+pub(crate) fn let_shadows_fn_error(name: &Ident, decl: &FnDecl) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.let_shadows_fn",
+        name.span,
+        format!(
+            "`let {}` shadows the declared function `{}`",
+            name.name, name.name
+        ),
+    )
+    .with_label(decl.name.ident().span, "function declared here")
+    .with_note("choose a different name for the let binding")
+}
+
+/// `ty.method(…)` where the built-in type `ty` has no such static (`allowed` are its statics).
+pub(crate) fn unknown_builtin_static_error(
+    ty: &str,
+    method: &Ident,
+    allowed: &[&str],
+) -> CompileError {
+    CompileError::new(
+        "bynk.resolve.unknown_static_member",
+        method.span,
+        format!(
+            "the built-in `{ty}` type has no static method named `{}` — the statics are `{}`",
+            method.name,
+            allowed.join("`/`")
+        ),
+    )
+}
+
+/// The static methods of a built-in type that has no declaration to resolve a call against
+/// (`List.empty`, `Int.parse`, …), or `None` for a name that is not one. The resolver checks a
+/// call in a `fn` body against it, and the checker one in a handler (#4712).
+pub(crate) fn builtin_static_methods(name: &str) -> Option<&'static [&'static str]> {
+    if !matches!(
+        name,
+        "List"
+            | "Map"
+            | "Set"
+            | "Int"
+            | "Float"
+            | "Json"
+            | "Yaml"
+            | "Form"
+            | "Duration"
+            | "Instant"
+            | "Stream"
+            | "Bytes"
+            | "Decimal"
+            | "RequestHeaders"
+            | "RequestQuery"
+            | "RequestCookies"
+            | "TokenClaims"
+    ) {
+        return None;
+    }
+    Some(match name {
+        "List" => &["empty"],
+        // K6a (#2596): `Set.empty()` and `Set.of(xs)`; #3961: `Map.of(entries)`.
+        "Map" | "Set" => &["empty", "of"],
+        // P4c (#2628): `decodeSql`, `decode` with SQLite's `0`/`1` flags.
+        "Json" => &["encode", "encodePlain", "decode", "decodeSql"],
+        // #3214: decode only; there is no `Yaml.encode`.
+        "Yaml" => &["decode"],
+        // #3276: the form codec.
+        "Form" => &["decode", "encode"],
+        // v0.86 (ADR 0112): `Duration.millis(n)`.
+        "Duration" => &["millis"],
+        // v0.90 (ADR 0114): `Instant.fromEpochMillis(n)`; K3
+        // (#2592): `Instant.fromIso(s)`.
+        "Instant" => &["fromEpochMillis", "fromIso"],
+        // v0.100: `Stream.of(xs)`.
+        "Stream" => &["of"],
+        // v0.110 (ADR 0142): `Bytes.fromUtf8(s)`/`fromBase64(s)`/`empty()`;
+        // #2016: `fromHex(s)`/`fromBase64Url(s)`.
+        "Bytes" => &[
+            "fromUtf8",
+            "fromBase64",
+            "fromHex",
+            "fromBase64Url",
+            "empty",
+        ],
+        // #2622: `Decimal.parse(s)` and `Decimal.fromInt(n)`.
+        "Decimal" => &["parse", "fromInt"],
+        // #2341 (L4): the test-side constructors.
+        "RequestHeaders" => &["of", "empty"],
+        "RequestQuery" => &["of", "empty"],
+        "RequestCookies" => &["of", "empty"],
+        // #2380 (L5): the test-side constructor.
+        "TokenClaims" => &["of"],
+        // K6b (#2598): the two constants beside `parse`.
+        "Float" => &["parse", "pi", "e"],
+        _ => &["parse"],
+    })
+}
+
 #[allow(clippy::too_many_lines)]
 fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
     match &expr.kind {
         // v0.43: resolve names referenced inside each interpolation hole.
-        ExprKind::InterpStr(parts) => {
+        ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) => {
             for part in parts {
                 if let InterpPart::Hole(hole) = part {
                     check_expr_references(hole, cx);
@@ -4026,7 +4648,7 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
         ExprKind::Lambda(lambda) => {
             for p in &lambda.params {
                 if let Some(tr) = &p.type_ref {
-                    check_type_ref_resolves_in(tr, cx.types, cx.type_params, cx.errors);
+                    cx.check_type_ref(tr);
                 }
             }
             let mut frame: HashMap<String, ()> = HashMap::new();
@@ -4197,7 +4819,7 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                     )
                     .with_note(cx.cap_advice.replace("{cap}", &id.name)),
                 );
-            } else {
+            } else if !cx.defer_names {
                 cx.errors.push(
                     CompileError::new(
                         "bynk.resolve.unknown_name",
@@ -4223,8 +4845,9 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
             // `fn`/method bodies are covered; the checker backstops handler
             // bodies (which never reach this walk).
             for ta in type_args {
-                check_type_ref_resolves_in(ta, cx.types, cx.type_params, cx.errors);
+                cx.check_type_ref(ta);
             }
+            let mut env_refused = false;
             match cx.fns.get(&name.name) {
                 Some(decl) => {
                     cx.errors.refs.record(name.span, SymbolKind::Fn, &name.name);
@@ -4234,10 +4857,10 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                                 "bynk.resolve.arity_mismatch",
                                 name.span,
                                 format!(
-                                    "function `{}` expects {} argument(s), but {} were given",
+                                    "function `{}` expects {} argument(s), but {} given",
                                     name.name,
                                     decl.params.len(),
-                                    args.len()
+                                    crate::arity_text::count_given(args.len())
                                 ),
                             )
                             // Finding #46: `decl` is looked up in the
@@ -4260,10 +4883,13 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                     } else if owners.len() > 1 {
                         // #3344: the checker picks the owner from the
                         // expected type, or reports the ambiguity.
-                    } else if let Some(s) = cx.shadowed.get(&name.name) {
+                    } else if let Some(s) = cx.shadowed.get(&name.name)
+                        && !(cx.defer_names && s.local == "agent")
+                    {
                         // #1925: no local function answers the call (one would
                         // have matched above), and the local declaration of
-                        // another kind hides the import.
+                        // another kind hides the import. Not in a handler (#4719): a local
+                        // agent answers its own call there, which the checker settles.
                         cx.errors
                             .push(shadowed_import_error(&name.name, name.span, s));
                     } else if cx.types.contains_key(&name.name) {
@@ -4286,18 +4912,12 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                         // non-function-typed values) lives in the checker's
                         // call dispatch. Silent pass.
                     } else {
-                        cx.errors.push(
-                            CompileError::new(
-                                "bynk.resolve.unknown_function",
-                                name.span,
-                                format!("unknown function `{}`", name.name),
-                            )
-                            .with_note(unknown_function_note(&name.name)),
-                        );
+                        env_refused = report_unknown_call(name, cx);
                     }
                 }
             }
-            for a in args {
+            // #3941: `env(NAME, …)` names a variable bare; it is no reference.
+            for a in args.iter().skip(usize::from(env_refused)) {
                 check_expr_references(a, cx);
             }
         }
@@ -4365,6 +4985,9 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                                 fields,
                                 r,
                                 expr.span,
+                                // A shorthand reads a value binding, so a handler's scope (its
+                                // parameters, `by` binder, store cells) is the checker's too: a miss
+                                // is reported here as in a `fn` (#711), not deferred (#4719).
                                 |n| name_in_scope(n, cx.params, &cx.scopes),
                                 cx.errors.errs,
                             );
@@ -4375,35 +4998,10 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                             }
                         }
                         TypeBody::Opaque { .. } => {
-                            cx.errors.push(
-                            CompileError::new(
-                                "bynk.resolve.opaque_record_construction",
-                                type_name.span,
-                                format!(
-                                    "opaque type `{}` cannot be constructed with record-literal syntax",
-                                    type_name.name
-                                ),
-                            )
-                            // Finding #46: cross-file table lookup — see resolver.rs:1029.
-                            .with_note("type declared here")
-                            .with_note(
-                                "construct opaque values via `T.of(value)` (validated) or `T.unsafe(value)` (inside the defining commons)",
-                            ),
-                        );
+                            cx.errors.push(opaque_record_construction_error(type_name));
                         }
                         _ => {
-                            cx.errors.push(
-                            CompileError::new(
-                                "bynk.resolve.not_a_record_type",
-                                type_name.span,
-                                format!(
-                                    "`{}` is not a record type — only record types can be constructed with `{{ ... }}`",
-                                    type_name.name
-                                ),
-                            )
-                            // Finding #46: cross-file table lookup — see resolver.rs:1029.
-                            .with_note("type declared here"),
-                        );
+                            cx.errors.push(not_a_record_type_error(type_name));
                         }
                     }
                 }
@@ -4416,7 +5014,8 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                 && !name_in_scope(&id.name, cx.params, &cx.scopes)
                 && id.name == "HttpResult"
             {
-                if http_variant(&field.name).is_none() {
+                // In a handler the checker reports it (see `check_http_result_call`).
+                if http_variant(&field.name).is_none() && !cx.defer_names {
                     cx.errors.push(CompileError::new(
                         "bynk.resolve.unknown_static_member",
                         field.span,
@@ -4479,6 +5078,9 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                 cx.errors.refs.record(id.span, SymbolKind::Type, &id.name);
                 let known_variant = match &decl.body {
                     TypeBody::Sum(s) => s.variants.iter().any(|v| v.name.name == field.name),
+                    // #3446: `Cookies.sid.cookie(v)` in a handler names a cookie by a record's field;
+                    // the checker types it, and reports one that is no cookie record or no field.
+                    TypeBody::Record(_) if cx.defer_names => true,
                     _ => false,
                 };
                 if !known_variant {
@@ -4549,54 +5151,10 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                 )
                 && !cx.types.contains_key(&id.name)
             {
-                let allowed: &[&str] = match id.name.as_str() {
-                    "List" => &["empty"],
-                    // K6a (#2596): `Set.empty()` and `Set.of(xs)`; #3961: `Map.of(entries)`.
-                    "Map" | "Set" => &["empty", "of"],
-                    // P4c (#2628): `decodeSql`, `decode` with SQLite's `0`/`1` flags.
-                    "Json" => &["encode", "encodePlain", "decode", "decodeSql"],
-                    // #3214: decode only; there is no `Yaml.encode`.
-                    "Yaml" => &["decode"],
-                    // #3276: the form codec.
-                    "Form" => &["decode", "encode"],
-                    // v0.86 (ADR 0112): `Duration.millis(n)`.
-                    "Duration" => &["millis"],
-                    // v0.90 (ADR 0114): `Instant.fromEpochMillis(n)`; K3
-                    // (#2592): `Instant.fromIso(s)`.
-                    "Instant" => &["fromEpochMillis", "fromIso"],
-                    // v0.100: `Stream.of(xs)`.
-                    "Stream" => &["of"],
-                    // v0.110 (ADR 0142): `Bytes.fromUtf8(s)`/`fromBase64(s)`/`empty()`;
-                    // #2016: `fromHex(s)`/`fromBase64Url(s)`.
-                    "Bytes" => &[
-                        "fromUtf8",
-                        "fromBase64",
-                        "fromHex",
-                        "fromBase64Url",
-                        "empty",
-                    ],
-                    // #2622: `Decimal.parse(s)` and `Decimal.fromInt(n)`.
-                    "Decimal" => &["parse", "fromInt"],
-                    // #2341 (L4): the test-side constructors.
-                    "RequestHeaders" => &["of", "empty"],
-                    "RequestQuery" => &["of", "empty"],
-                    "RequestCookies" => &["of", "empty"],
-                    // #2380 (L5): the test-side constructor.
-                    "TokenClaims" => &["of"],
-                    // K6b (#2598): the two constants beside `parse`.
-                    "Float" => &["parse", "pi", "e"],
-                    _ => &["parse"],
-                };
-                let only = allowed.join("`/`");
+                let allowed: &[&str] = builtin_static_methods(&id.name).unwrap_or(&[]);
                 if !allowed.contains(&method.name.as_str()) {
-                    cx.errors.push(CompileError::new(
-                        "bynk.resolve.unknown_static_member",
-                        method.span,
-                        format!(
-                            "the built-in `{}` type has no static method named `{}` — the statics are `{only}`",
-                            id.name, method.name
-                        ),
-                    ));
+                    cx.errors
+                        .push(unknown_builtin_static_error(&id.name, method, allowed));
                 }
                 for a in args {
                     check_expr_references(a, cx);
@@ -4621,10 +5179,7 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                     );
                 let is_unsafe_constructor =
                     method.name == "unsafe" && matches!(decl.body, TypeBody::Opaque { .. });
-                let is_variant = match &decl.body {
-                    TypeBody::Sum(s) => s.variants.iter().any(|v| v.name.name == method.name),
-                    _ => false,
-                };
+                let is_variant = sum_static_member(decl, &method.name);
                 if !(is_static_method || is_of_constructor || is_unsafe_constructor || is_variant) {
                     cx.errors.push(
                         CompileError::new(
@@ -4700,28 +5255,33 @@ fn collect_is_pattern_binding_names(pattern: &Pattern, into: &mut HashMap<String
     match pattern {
         Pattern::Variant { bindings, .. } => {
             for b in bindings {
-                if let Pattern::Binding(name) = b.pattern() {
+                if let Some(name) = b.pattern().flat_binder() {
                     into.insert(name.name.clone(), ());
                 }
             }
         }
+        // #3971: an `as` name binds the whole value, then what its pattern binds.
+        Pattern::As { inner, name, .. } => {
+            into.insert(name.name.clone(), ());
+            collect_is_pattern_binding_names(inner, into);
+        }
         Pattern::Record { fields, .. } => {
             for (name, sub) in fields {
-                match sub {
+                match sub.as_ref().map(Pattern::flat_binder) {
                     None => {
                         into.insert(name.name.clone(), ());
                     }
-                    Some(Pattern::Binding(n)) => {
+                    Some(Some(n)) => {
                         into.insert(n.name.clone(), ());
                     }
-                    Some(_) => {}
+                    Some(None) => {}
                 }
             }
         }
         // #2680: a list pattern's elements that are bare names, and its `..rest`.
         Pattern::List { elems, rest, .. } => {
             for e in elems {
-                if let Pattern::Binding(n) = e {
+                if let Some(n) = e.flat_binder() {
                     into.insert(n.name.clone(), ());
                 }
             }
@@ -5018,5 +5578,151 @@ mod consumes_position_tests {
     fn a_header_not_followed_by_a_brace_gets_no_position() {
         let src = "suite s as unit\n\ncase \"c\" { }\n";
         assert!(insert(src, None, "as unit", true).is_none());
+    }
+}
+
+/// #4181: the unknown-type error tells a capability's name from a type's.
+#[cfg(test)]
+mod unknown_type_note_tests {
+    use super::unknown_type_error;
+    use bynk_syntax::ast::Ident;
+    use bynk_syntax::span::Span;
+
+    fn ident(name: &str) -> Ident {
+        Ident {
+            name: name.to_string(),
+            span: Span::default(),
+        }
+    }
+
+    #[test]
+    fn a_capability_name_gets_the_capability_note_and_a_type_name_does_not() {
+        let cap = unknown_type_error(&ident("Clock"));
+        assert!(
+            cap.notes
+                .iter()
+                .any(|n| n.contains("`Clock` is a capability, not a type")),
+            "{:?}",
+            cap.notes
+        );
+        let ty = unknown_type_error(&ident("Nope"));
+        assert!(
+            ty.notes.iter().all(|n| !n.contains("is a capability")),
+            "{:?}",
+            ty.notes
+        );
+    }
+}
+
+#[cfg(test)]
+mod own_of_tests {
+    use bynk_syntax::{lexer, parser};
+
+    fn codes(source: &str) -> Vec<String> {
+        let tokens = lexer::tokenize(source).expect("lex");
+        let (commons, _) = parser::parse_with_warnings(&tokens, source).expect("parse");
+        super::resolve(commons)
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| e.category.to_string())
+            .collect()
+    }
+
+    /// #3927: a single-file commons cannot declare a refined type's `of` either.
+    #[test]
+    fn a_refined_types_own_of_is_refused_in_single_file_mode() {
+        let src = "commons demo\n\ntype Slug = String where NonEmpty\n\nfn Slug.of(s: String) -> Option[Slug] {\n\tNone\n}\n";
+        assert_eq!(codes(src), vec!["bynk.types.refined_own_of".to_string()]);
+        let src = "commons demo\n\ntype Slug = String where NonEmpty\n\nfn Slug.parse(s: String) -> Option[Slug] {\n\tNone\n}\n";
+        assert!(codes(src).is_empty());
+    }
+}
+
+/// #4719: the resolver walks a handler's body as it walks a `fn` body, so the same expression is
+/// reported with the same code in either, and once.
+#[cfg(test)]
+mod handler_body_walk_tests {
+    use crate::testkit::analyse;
+
+    const DECLS: &str = "type S = | A | B\n\ntype Tok = opaque String\n\ntype Cnt = { n: Int }\n\n";
+
+    /// The error codes of `body` as the right-hand side of a `let` in a `fn`, a service handler, an
+    /// agent handler and a provider operation. The agent is left out when `agent` is false: `self`
+    /// is legitimate there.
+    fn codes_in_each(expr: &str, agent: bool) -> Vec<(&'static str, Vec<&'static str>)> {
+        let unit = |items: String| {
+            let src = format!("context app\n\n{DECLS}{items}");
+            analyse(&[("app/main.bynk", &src)]).error_categories()
+        };
+        let mut all = vec![
+            (
+                "fn",
+                unit(format!("fn f() -> Int {{\n  let x = {expr}\n  1\n}}\n")),
+            ),
+            (
+                "service",
+                unit(format!(
+                    "service s {{\n  on call() -> Effect[Int] by Caller {{\n    let x = {expr}\n    Effect.pure(1)\n  }}\n}}\n"
+                )),
+            ),
+            (
+                "provider",
+                unit(format!(
+                    "capability Cap {{\n  fn go() -> Effect[Int]\n}}\n\nprovides Cap = Impl {{\n  fn go() -> Effect[Int] {{\n    let x = {expr}\n    Effect.pure(1)\n  }}\n}}\n"
+                )),
+            ),
+        ];
+        if agent {
+            all.push((
+                "agent",
+                unit(format!(
+                    "agent a {{\n  key id: String\n\n  store hits: Cell[Int]\n\n  on call go() -> Effect[Int] {{\n    let x = {expr}\n    Effect.pure(1)\n  }}\n}}\n"
+                )),
+            ));
+        }
+        all
+    }
+
+    #[test]
+    fn the_same_expression_gives_the_same_codes_in_a_fn_and_in_every_handler() {
+        for (expr, agent, want) in [
+            // (a) `S.C` on a sum with no variant `C`.
+            ("S.C", true, vec!["bynk.resolve.unknown_static_member"]),
+            // (b) `self` outside a method.
+            ("self", false, vec!["bynk.resolve.self_outside_method"]),
+            // A record shorthand with no binding of that name in scope.
+            ("Cnt { n }", true, vec!["bynk.resolve.unknown_name"]),
+            // (c) a record literal of a type that is unknown, not a record, or opaque.
+            ("Json { a: 1 }", true, vec!["bynk.resolve.unknown_type"]),
+            ("S { a: 1 }", true, vec!["bynk.resolve.not_a_record_type"]),
+            (
+                "Tok { v: \"a\" }",
+                true,
+                vec!["bynk.resolve.opaque_record_construction"],
+            ),
+        ] {
+            for (place, got) in codes_in_each(expr, agent) {
+                assert_eq!(got, want, "`{expr}` in a {place} reports {want:?}, once");
+            }
+        }
+    }
+
+    /// A handler's own names are in scope: its parameters, the `by` binder, an agent's `self` and
+    /// store fields, and a WebSocket handler's `connection`.
+    #[test]
+    fn a_handlers_own_names_are_in_scope() {
+        let src = "context app\n\n\
+            type Msg = { text: String }\n\n\
+            actor Who { auth = Bearer(secret = \"S\"), identity = String }\n\n\
+            service web from http {\n  on GET(\"/x\") (q: String) -> Effect[HttpResult[String]] by w: Who {\n    let a = q\n    let b = w.identity\n    Ok(a)\n  }\n}\n\n\
+            type Count = { hits: Int }\n\n\
+            agent room {\n  key id: String\n\n  store hits: Cell[Int]\n\n  on call go(n: Int) -> Effect[Int] {\n    let a = self.id\n    let b = hits\n    let c = Count { hits }\n    Effect.pure(n)\n  }\n}\n";
+        let r = analyse(&[("app/main.bynk", src)]);
+        let errors = r.error_categories();
+        assert!(
+            errors.iter().all(|c| !c.starts_with("bynk.resolve.")),
+            "{errors:?}"
+        );
     }
 }

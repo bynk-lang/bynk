@@ -1,0 +1,1 @@
+bynk.resolve.self_outside_method

@@ -50,6 +50,8 @@ pub(super) struct EmitUnitCtx {
     /// the pre-rewrite table is an intermediate of computing it, not exposed
     /// separately.
     imported_decl_paths_emit: HashMap<String, HashMap<String, PathBuf>>,
+    /// #3807: the consumed contexts whose declarations span several files.
+    split_consumed_contexts: HashSet<String>,
     exports_for_consumed: HashMap<String, HashMap<String, Visibility>>,
     file_decl_index: FileDeclIndex,
     /// #1820: a context split across files, built for Workers. Each file is
@@ -223,9 +225,21 @@ fn build_emit_unit_ctx(
             .for_each(module);
     }
 
+    let split_consumed_contexts = info
+        .consumes
+        .iter()
+        .filter(|t| {
+            unit_info
+                .get(*t)
+                .is_some_and(|i| i.kind == UnitKind::Context && i.files.len() > 1)
+        })
+        .cloned()
+        .collect();
+
     EmitUnitCtx {
         imported_methods,
         imported_decl_paths_emit,
+        split_consumed_contexts,
         exports_for_consumed,
         file_decl_index,
         split_worker,
@@ -321,6 +335,7 @@ pub(super) fn emit_unit(
     contracts: bool,
     trace_requests: bool,
     inspect_agents: bool,
+    typed_capability_calls: bool,
     agent_deps_plan: Option<&AgentDepsPlan>,
     compiled: &mut Vec<StagedFile>,
     errors: &mut ErrorSink,
@@ -428,6 +443,13 @@ pub(super) fn emit_unit(
         emitter::agent_cross_context_targets(&info.table, |c| cross_context_info.resolve_prefix(c))
             .into_iter()
             .collect();
+    push_use_qualifier_imports(
+        &mut extra_imports,
+        &info.table,
+        unit_ctx,
+        &emit_source_path,
+        import_ext,
+    );
     let mut emit_ctx = EmitProjectCtx {
         source_path: emit_source_path,
         identity_path: pf.identity_path().to_string_lossy().into_owned(),
@@ -436,12 +458,8 @@ pub(super) fn emit_unit(
         imported_from: imported_from.clone(),
         imported_from_kind: imported_from_kind.clone(),
         imported_decl_paths: unit_ctx.imported_decl_paths_emit.clone(),
-        consumed_type_aliases: info
-            .table
-            .consumed_type_aliases
-            .iter()
-            .map(|(alias, a)| (alias.clone(), a.original.clone()))
-            .collect(),
+        split_consumed_contexts: unit_ctx.split_consumed_contexts.clone(),
+        consumed_type_aliases: emitted_type_aliases(&info.table),
         unit_kind: kind,
         owning_context: owning_context_for_emit.clone(),
         exports_for_consumed: unit_ctx.exports_for_consumed.clone(),
@@ -534,6 +552,7 @@ pub(super) fn emit_unit(
             rel_path: pf.identity_path().to_string_lossy().into_owned(),
         }),
         inspect_agents,
+        typed_capability_calls,
         history_target_agents: history_target_agents.clone(),
         asset_served: asset_served.clone(),
         embed_text: embed_text.clone(),
@@ -635,6 +654,7 @@ pub(super) fn check_unit_files(
     contracts: bool,
     trace_requests: bool,
     inspect_agents: bool,
+    typed_capability_calls: bool,
     agent_deps_plan: Option<&AgentDepsPlan>,
     history_target_agents: &HashSet<String>,
     asset_served: &BTreeMap<String, String>,
@@ -775,6 +795,10 @@ pub(super) fn check_unit_files(
                     }
                     // #3879: a send to a queue, for the producer check.
                     c if bynk_check::queue_producers::is_queue_send(c) => true,
+                    // #4105: a typed Analytics write, for the schema lock's column mappings.
+                    bynk_check::checker::Callee::AnalyticsWrite { .. } => true,
+                    // #3927: an `Html.unsafe` call, for `bynk check --unsafe-html`.
+                    bynk_check::checker::Callee::HtmlUnsafe(_) => true,
                     // `Events.emit`: whether the bundle has a composition
                     // root (`project_model::phase_bundle_composition_unprovided`),
                     // which `bynk check` decides as the build does.
@@ -820,6 +844,8 @@ pub(super) fn check_unit_files(
         unit_callees.extend(program.program().callees.iter().filter_map(|(id, c)| {
             let keep = match c {
                 bynk_check::checker::Callee::Cross { .. } => true,
+                // #4105: a typed Analytics write, for the schema lock's column mappings.
+                bynk_check::checker::Callee::AnalyticsWrite { .. } => true,
                 bynk_check::checker::Callee::Capability {
                     op, first_party, ..
                 } => {
@@ -863,6 +889,7 @@ pub(super) fn check_unit_files(
             contracts,
             trace_requests,
             inspect_agents,
+            typed_capability_calls,
             agent_deps_plan,
             compiled,
             errors,
@@ -880,5 +907,74 @@ pub(super) fn check_unit_files(
             layout,
         );
         compiled.push(barrel);
+    }
+}
+
+/// #4045: each qualifier (`Y`, `lib.y`) the unit's `uses` views file a name
+/// under, with the commons it qualifies, in a stable order.
+fn use_qualifiers(table: &bynk_check::symbols::UnitTable) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (target, view) in &table.use_views {
+        let keys = view
+            .types
+            .keys()
+            .chain(view.fns.keys())
+            .chain(view.consts.keys())
+            .chain(view.assets.keys())
+            .chain(view.embeds.keys());
+        for key in keys {
+            if let Some((qualifier, _)) = key.rsplit_once('.')
+                && !out.iter().any(|(q, _)| q == qualifier)
+            {
+                out.push((qualifier.to_string(), target.clone()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// #2887, #4045: the names this unit imports under another spelling than the one
+/// their module declares them by, alias → declared name. A type renamed with
+/// `consumes U { T as Alias }` is one; a name a `uses` clause renames
+/// (`uses lib.y { Status as YStatus }`) is the same, imported by what its commons
+/// declares and bound to the spelling used here.
+fn emitted_type_aliases(table: &bynk_check::symbols::UnitTable) -> HashMap<String, String> {
+    table
+        .consumed_type_aliases
+        .iter()
+        .map(|(alias, a)| (alias.clone(), a.original.clone()))
+        .chain(
+            table
+                .use_views
+                .values()
+                .flat_map(|v| v.use_origin.iter().map(|(k, o)| (k.clone(), o.clone()))),
+        )
+        .collect()
+}
+
+/// #4045: a qualifier a `uses` clause introduces (`Y`, `lib.y`) is imported where
+/// the unit reads a name through it.
+fn push_use_qualifier_imports(
+    extra_imports: &mut Vec<ExtraImport>,
+    table: &bynk_check::symbols::UnitTable,
+    unit_ctx: &EmitUnitCtx,
+    emit_source_path: &std::path::Path,
+    import_ext: ImportExt,
+) {
+    for (qualifier, used) in use_qualifiers(table) {
+        let path = unit_ctx
+            .imported_decl_paths_emit
+            .get(&used)
+            .and_then(|m| m.values().min().cloned())
+            .unwrap_or_else(|| EmitProjectCtx::commons_path(&used));
+        extra_imports.push(ExtraImport::Qualifier {
+            qualifier,
+            from: emitter::cross_commons_import_specifier_for_path(
+                emit_source_path,
+                &path,
+                import_ext,
+            ),
+        });
     }
 }

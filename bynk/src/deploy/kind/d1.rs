@@ -18,10 +18,11 @@ pub(crate) struct D1Table;
 
 impl D1Record {
     /// The record of database `name` with id `id`, with nothing superseded yet.
-    pub(crate) fn of(name: &str, id: &str) -> Self {
+    pub(crate) fn of(name: &str, id: &str, jurisdiction: Option<&str>) -> Self {
         D1Record {
             name: name.to_string(),
             id: id.to_string(),
+            jurisdiction: jurisdiction.map(str::to_string),
             superseded: Vec::new(),
         }
     }
@@ -121,6 +122,7 @@ impl ResourceKind for D1 {
             action: step.action(),
             database: step.database,
             migrations: &db.migrations,
+            jurisdiction: db.jurisdiction.as_deref(),
         }
     }
 
@@ -144,9 +146,13 @@ impl ResourceKind for D1 {
     /// bound and before the push.
     fn short_line(d1: &PlanD1<'_>, out: &mut String) {
         out.push_str(&format!(
-            "d1 {} {} ({})\n",
+            "d1 {} {} ({})",
             d1.action, d1.database, d1.binding
         ));
+        if let Some(jurisdiction) = d1.jurisdiction {
+            out.push_str(&format!(" in jurisdiction {jurisdiction}"));
+        }
+        out.push('\n');
         if !d1.migrations.is_empty() {
             let n = d1.migrations.len();
             out.push_str(&format!(
@@ -166,9 +172,22 @@ impl ResourceKind for D1 {
         d1: &mut PlanD1<'_>,
         _shown_worker: &str,
         on: &on_account::OnAccount,
-        _notes: &mut Vec<String>,
+        notes: &mut Vec<String>,
     ) {
-        d1.action = held_verb(d1.action, on.holds(Self::ID, None, &d1.database));
+        let held = on.holds(Self::ID, None, &d1.database);
+        // #3820: a database already on the account that the ledger does not hold would be
+        // adopted, and it was not created in the jurisdiction the source names: say so, and do
+        // not call it `reuse`.
+        if let (Some(jurisdiction), Some(true), "create" | "create or reuse") =
+            (d1.jurisdiction, held, d1.action)
+        {
+            notes.push(format!(
+                "d1 {} already exists on the account and the ledger does not hold it; its jurisdiction cannot be confirmed, so the deploy will refuse to adopt it as `{jurisdiction}`",
+                d1.database
+            ));
+            return;
+        }
+        d1.action = held_verb(d1.action, held);
     }
 
     fn name_problem(cx: &ProjectCx<'_>) -> Option<String> {
@@ -243,16 +262,30 @@ impl ResourceKind for D1 {
         if let Some(id) = &step.recorded {
             return Ok(Applied::bound(&db.binding, (physical, id.clone())));
         }
-        let id = create_d1(cx.tools.api, &physical).map_err(|e| {
-            DeployFailure::driver(format!(
-                "could not create the D1 database `{physical}` for `{worker}`'s `{}`: {e}",
+        let (id, adopted) = create_d1(cx.tools.api, &physical, db.jurisdiction.as_deref())
+            .map_err(|e| {
+                DeployFailure::driver(format!(
+                    "could not create the D1 database `{physical}` for `{worker}`'s `{}`: {e}",
+                    db.binding
+                ))
+            })?;
+        // #3820: a database that was already there was not created in the jurisdiction, and
+        // Cloudflare does not say which it has, so the ledger is never told it is pinned.
+        if let (true, Some(jurisdiction)) = (adopted, db.jurisdiction.as_deref()) {
+            return Err(DeployFailure::driver(format!(
+                "the D1 database `{physical}` for `{worker}`'s `{}` already exists on the account, so it was not created in jurisdiction `{jurisdiction}`, and Bynk cannot read the jurisdiction of an existing database back; it will not record one it did not apply. Check the database in the Cloudflare dashboard, then either remove `@jurisdiction` to adopt it as it is, or delete it so the next deploy creates it in `{jurisdiction}`",
                 db.binding
-            ))
-        })?;
+            )));
+        }
+        let done = if adopted {
+            format!("adopted the D1 database `{physical}` already on the account")
+        } else {
+            format!("created the D1 database `{physical}`")
+        };
         let record = cx.recording(
             &db.binding,
-            D1Record::of(&physical, &id),
-            &format!("created the D1 database `{physical}`"),
+            D1Record::of(&physical, &id, db.jurisdiction.as_deref()),
+            &done,
         );
         Ok(Applied::bound(&db.binding, (physical, id)).with(record))
     }
@@ -295,6 +328,9 @@ pub(crate) struct PlanD1<'a> {
     pub(crate) action: &'static str,
     /// The database's account-facing name, [`d1_database_name`]d.
     pub(crate) database: String,
+    /// #3820: the jurisdiction the database is created in, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) jurisdiction: Option<&'a str>,
     /// P4b (#2608): its migration files. `bynk deploy` applies the ones the
     /// database hasn't recorded before the push; the plan does not read the
     /// databases, so it can't say which those are.
@@ -318,6 +354,23 @@ pub(crate) fn d1_database_problem(
     for (worker, declared) in resources {
         for db in &declared.d1_databases {
             let name = d1_database_name(environment, &db.name);
+            // #3820: a database's jurisdiction is fixed when it is made. A source that now names
+            // another is refused, never recreated: the database holds data.
+            let provisioned = ledger
+                .recorded::<D1>(worker, &db.binding)
+                .filter(|recorded| recorded.name == name);
+            if let Some(recorded) = provisioned.filter(|r| r.jurisdiction != db.jurisdiction) {
+                let shown = |j: &Option<String>| match j {
+                    Some(j) => format!("jurisdiction `{j}`"),
+                    None => "no jurisdiction".to_string(),
+                };
+                return Some(format!(
+                    "`{}` of `{worker}` is the D1 database `{name}`, which was created with {}; the source now asks for {}. A database's jurisdiction is fixed when it is created, and `bynk deploy` will not recreate a database that holds data. Restore the `@jurisdiction` the database was created with, or create a new `D1` capability, move the data across, and remove this one",
+                    db.binding,
+                    shown(&recorded.jurisdiction),
+                    shown(&db.jurisdiction)
+                ));
+            }
             if let Some((other_worker, other_binding)) =
                 seen.insert(name.clone(), (worker, &db.binding))
             {
@@ -366,43 +419,33 @@ pub(crate) fn apply_d1_migrations(
         .map_err(CloudflareError::from)
 }
 
-/// Create the D1 database `name` and return its `database_id`, or adopt the
-/// one already there under that name (P4a, #2602). Run from the project root,
-/// as KV and buckets are.
-pub(crate) fn create_d1(api: &dyn CloudflareApi, name: &str) -> Result<String, CloudflareError> {
-    let e = match api.d1_create(name) {
-        Ok(id) => return Ok(id),
+/// Create the D1 database `name` and return its `database_id` and whether it was adopted (not
+/// created), the one already there under that name (P4a, #2602).
+///
+/// Since 1D.4b (#4056) the adoption is read from the account, not from an error code: Cloudflare's
+/// reference documents no "already exists" code for D1. A create that Cloudflare refused
+/// ([`CloudflareError::is_refusal`]) is followed by a lookup of that exact name, and the database
+/// is adopted only when it is found; otherwise the create's own error stands.
+pub(crate) fn create_d1(
+    api: &dyn CloudflareApi,
+    name: &str,
+    jurisdiction: Option<&str>,
+) -> Result<(String, bool), CloudflareError> {
+    let e = match api.d1_create(name, jurisdiction) {
+        Ok(id) => return Ok((id, false)),
         Err(e) => e,
     };
-    if !e.already_exists() {
-        return Err(e.into());
+    if !e.is_refusal() {
+        return Err(e);
     }
-    let listed = api.d1_list().map_err(|e| -> CloudflareError {
-        if e.ran_and_failed() {
-            format!("it already exists, and listing the account's databases failed: {e}").into()
-        } else {
-            e.into()
-        }
-    })?;
-    parse_d1_listed_id(&listed, name)
-        .ok_or_else(|| "it already exists, but `wrangler d1 list` does not show it".into())
-}
-
-/// The `uuid` of database `name` in `wrangler d1 list --json`'s array.
-fn parse_d1_listed_id(json: &str, name: &str) -> Option<String> {
-    // From the first line starting with `[` that the rest parses from, so a
-    // bracketed banner line (`[WARNING] …`) before the array is skipped.
-    let listed: Vec<serde_json::Value> = std::iter::once(0)
-        .chain(json.match_indices('\n').map(|(i, _)| i + 1))
-        .map(|i| json[i..].trim_start())
-        .filter(|rest| rest.starts_with('['))
-        .find_map(|rest| serde_json::from_str(rest).ok())?;
-    listed
-        .iter()
-        .find(|db| db.get("name").and_then(|n| n.as_str()) == Some(name))?
-        .get("uuid")?
-        .as_str()
-        .map(str::to_string)
+    match api.d1_find(name) {
+        Ok(Some(id)) => Ok((id, true)),
+        Ok(None) => Err(e),
+        Err(lookup) => Err(format!(
+            "{e} (looking the database up by name to adopt it also failed: {lookup})"
+        )
+        .into()),
+    }
 }
 
 /// One D1 database's step (1D.2b): the declaration, its name in this environment, and the id the
@@ -441,39 +484,162 @@ fn d1_step<'r>(cx: &PlanCx<'_>, db: &'r D1Decl) -> D1Step<'r> {
     }
 }
 
+/// Whether this run's D1 steps call the account (#4056 Decision E): a database in `cx.order` the
+/// ledger does not record under this environment's name, which is created (or adopted). A
+/// recorded database is reused with no call; its migrations still run through wrangler, which a
+/// `wrangler login` session covers.
+pub(crate) fn d1_calls_the_account(cx: &ProjectCx<'_>) -> bool {
+    cx.order.iter().any(|worker| {
+        let plan = PlanCx {
+            ledger: cx.ledger,
+            worker,
+        };
+        cx.resources[worker]
+            .d1_databases
+            .iter()
+            .any(|db| d1_step(&plan, db).recorded.is_none())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// 1D.4b (#4056 Decision E): an unrecorded bucket or database needs the credentials and is
+    /// refused without them, the first kind in order reporting; a redeploy with everything
+    /// recorded asks for nothing, whatever it migrates.
     #[test]
-    fn the_d1_id_is_read_from_either_snippet_format() {
-        let exists = |stderr: &str| {
-            crate::cloudflare::fake::failed(
-                &crate::cloudflare::Op::D1Create { name: "d" },
-                "",
-                stderr,
-            )
-            .already_exists()
-        };
-        assert!(exists("✘ [ERROR] A database with that name already exists"));
-        assert!(!exists("✘ [ERROR] Authentication error"));
-        assert_eq!(
-            parse_d1_listed_id(
-                "[{\"uuid\": \"u-1\", \"name\": \"a\"}, {\"uuid\": \"u-2\", \"name\": \"b\"}]",
-                "b"
-            )
-            .as_deref(),
-            Some("u-2")
+    fn the_pre_flight_refuses_an_unrecorded_bucket_or_database_without_credentials() {
+        use crate::cloudflare::CloudflareError;
+        use crate::cloudflare::rest::Purpose;
+        use crate::deploy::config::tests::project;
+        let mut recorded = DeployLock::default();
+        recorded.record::<D1>(
+            "default",
+            "shop",
+            "D1_ORDERS",
+            D1Record::of("shop-orders", "id-1", None),
         );
-        assert_eq!(parse_d1_listed_id("[]", "b"), None);
-        // A bracketed banner before the array is skipped.
-        assert_eq!(
-            parse_d1_listed_id(
-                "[WARNING] a newer wrangler is available\n[\n  {\"uuid\": \"u-3\", \"name\": \"c\"}\n]\n",
-                "c"
+        recorded.record::<R2>(
+            "default",
+            "shop",
+            "R2_FILES",
+            R2Bucket::of("shop-files", None),
+        );
+        let mut declared = Resources::default()
+            .d1_databases(&[("D1_ORDERS", "shop-orders")])
+            .r2_buckets(&[("R2_FILES", "shop-files", None)]);
+        declared.d1_databases[0].migrations = vec!["0001_init.sql".to_string()];
+        let resources = project(vec![("shop", declared)]);
+        let order = vec!["shop".to_string()];
+        let asked = std::cell::RefCell::new(Vec::new());
+        let missing = |purpose: Purpose| -> Result<(), CloudflareError> {
+            asked.borrow_mut().push(purpose);
+            Err(CloudflareError::Credentials(format!(
+                "set CLOUDFLARE_API_TOKEN to {}: {} and the account it belongs to",
+                purpose.doing(),
+                purpose.needs()
+            )))
+        };
+        let run = |lock: &DeployLock| {
+            crate::deploy::gates::resource_credentials(
+                &ProjectCx {
+                    ledger: LedgerView::of(lock, "default"),
+                    resources: &resources,
+                    order: &order,
+                },
+                &[],
+                &[],
+                &[],
+                false,
+                missing,
             )
-            .as_deref(),
-            Some("u-3")
+        };
+        assert_eq!(run(&recorded), Ok(()));
+        assert!(
+            asked.borrow().is_empty(),
+            "everything recorded: nothing asked"
+        );
+        // Nothing recorded: R2 comes before D1 and reports.
+        let refusal = run(&DeployLock::default()).unwrap_err();
+        assert_eq!(
+            refusal,
+            "set CLOUDFLARE_API_TOKEN to create the account's R2 buckets: an API token with \"Workers R2 Storage: Edit\" (a `wrangler login` session is not enough: the deploy calls Cloudflare's API directly) and the account it belongs to"
+        );
+        assert_eq!(asked.borrow().as_slice(), [Purpose::R2]);
+        // Only the database unrecorded: D1 reports, naming its own permission.
+        let mut bucket_only = DeployLock::default();
+        bucket_only.record::<R2>(
+            "default",
+            "shop",
+            "R2_FILES",
+            R2Bucket::of("shop-files", None),
+        );
+        let refusal = run(&bucket_only).unwrap_err();
+        assert!(
+            refusal.contains("to create the account's D1 databases")
+                && refusal.contains("\"D1: Edit\""),
+            "{refusal}"
+        );
+    }
+
+    /// 1D.4b (#4056): a refused create adopts only the database the account holds under exactly
+    /// that name, whatever code the refusal carried; a denied or failed create is never followed
+    /// by a lookup.
+    #[test]
+    fn a_refused_create_adopts_by_exact_name_whatever_the_code() {
+        use crate::cloudflare::fake::Recording;
+        use crate::cloudflare::{CloudflareError, Op, RestError};
+        let run = |create: (u16, &'static str), found: &'static str| {
+            let api = Recording::new(move |op| -> Result<String, CloudflareError> {
+                match op {
+                    Op::D1Create { .. } => {
+                        Err(RestError::answered("POST", "/d1/database", create.0, create.1).into())
+                    }
+                    Op::D1List => Ok(found.to_string()),
+                    _ => Ok(String::new()),
+                }
+            });
+            (create_d1(&api, "shop-orders", None), api.calls())
+        };
+        // What Cloudflare answered for a taken name (400 `7502`, #4056's sandbox check, #4600), a
+        // 409 and a plain 400 adopt alike when the name is found: adoption reads the account.
+        for refusal in [
+            (
+                400,
+                r#"[{"code":7502,"message":"A database with that name already exists"}]"#,
+            ),
+            (409, "[]"),
+            (400, "[]"),
+        ] {
+            let (got, calls) = run(refusal, "u-1");
+            assert_eq!(got.unwrap(), ("u-1".to_string(), true));
+            assert_eq!(calls, ["d1 create shop-orders", "d1 list --json"]);
+        }
+        // Not found: the create's own error stands.
+        let (got, _) = run((400, r#"[{"code":7502}]"#), "");
+        assert_eq!(
+            got.unwrap_err().to_string(),
+            r#"POST /d1/database: Cloudflare answered 400 [{"code":7502}]"#
+        );
+        // A denied token or a server error is never answered by a lookup.
+        for failure in [(403, r#"[{"code":10000}]"#), (500, "[]")] {
+            let (got, calls) = run(failure, "u-1");
+            assert!(got.is_err());
+            assert_eq!(calls, ["d1 create shop-orders"]);
+        }
+        // A lookup that fails says so, after the create's own error.
+        let api = Recording::new(|op| -> Result<String, CloudflareError> {
+            match op {
+                Op::D1Create { .. } => {
+                    Err(RestError::answered("POST", "/d1/database", 400, "[]").into())
+                }
+                _ => Err(RestError::answered("GET", "/d1/database?name=x", 500, "[]").into()),
+            }
+        });
+        assert_eq!(
+            create_d1(&api, "x", None).unwrap_err().to_string(),
+            "POST /d1/database: Cloudflare answered 400 [] (looking the database up by name to adopt it also failed: GET /d1/database?name=x: Cloudflare answered 500 [])"
         );
     }
 
@@ -488,20 +654,20 @@ mod tests {
             &mut env,
             "shop",
             "D1_ORDERS",
-            D1Record::of("shop-orders", "id-1"),
+            D1Record::of("shop-orders", "id-1", None),
         );
         D1Table::insert(
             &mut env,
             "shop",
             "D1_ORDERS",
-            D1Record::of("shop-orders", "id-1"),
+            D1Record::of("shop-orders", "id-1", None),
         );
         assert!(env.d1_instances["shop"]["D1_ORDERS"].superseded.is_empty());
         D1Table::insert(
             &mut env,
             "shop",
             "D1_ORDERS",
-            D1Record::of("shop-orders-v2", "id-2"),
+            D1Record::of("shop-orders-v2", "id-2", None),
         );
         let record = D1Table::get(&env, "shop", "D1_ORDERS").expect("recorded");
         assert_eq!(
@@ -526,7 +692,7 @@ mod tests {
             "default",
             "shop",
             "D1_ORDERS",
-            D1Record::of("shop-orders", "id-1"),
+            D1Record::of("shop-orders", "id-1", None),
         );
         let mut declared = Resources::default()
             .d1_databases(&[("D1_NEW", "shop-new"), ("D1_ORDERS", "shop-orders")]);
@@ -579,6 +745,7 @@ mod tests {
             binding: "D1_NEW",
             action: "create",
             database: "shop-new".to_string(),
+            jurisdiction: None,
             migrations: &[],
         };
         D1::checked_against(&mut line, "shop", &on, &mut Vec::new());
@@ -599,19 +766,19 @@ mod tests {
             "default",
             "shop",
             "D1_ORDERS",
-            D1Record::of("shop-orders", "id-1"),
+            D1Record::of("shop-orders", "id-1", None),
         );
         lock.record::<D1>(
             "default",
             "shop",
             "D1_ORDERS",
-            D1Record::of("shop-orders-v2", "id-2"),
+            D1Record::of("shop-orders-v2", "id-2", None),
         );
         lock.record::<D1>(
             "default",
             "shop",
             "D1_OLD",
-            D1Record::of("shop-old", "id-3"),
+            D1Record::of("shop-old", "id-3", None),
         );
         let declared = || Resources::default().d1_databases(&[("D1_ORDERS", "shop-orders-v2")]);
         let resources = project(vec![("shop", declared())]);
@@ -649,7 +816,7 @@ mod tests {
             "default",
             "shop",
             "D1_ORDERS",
-            D1Record::of("shop-orders", "id-1"),
+            D1Record::of("shop-orders", "id-1", None),
         );
         let provenance = Provenance::Path("/nonexistent/wrangler".into());
         let project = BTreeMap::new();
@@ -657,6 +824,7 @@ mod tests {
             binding: "D1_ORDERS".to_string(),
             name: "shop-orders".to_string(),
             migrations: Vec::new(),
+            jurisdiction: None,
         };
         let step = d1_step(
             &PlanCx {
@@ -674,8 +842,12 @@ mod tests {
                 lock: &lock,
                 live: (),
                 tools: Tools {
-                    api: &Wrangler::new(&provenance, Path::new("/nonexistent")),
+                    api: &crate::cloudflare::Account::new(Wrangler::new(
+                        &provenance,
+                        Path::new("/nonexistent"),
+                    )),
                     project_root: Path::new("/nonexistent"),
+                    visibility: crate::deploy::visible::VISIBILITY_PACING,
                 },
             },
             &step,
@@ -689,6 +861,139 @@ mod tests {
             )]
         );
         assert!(done.commits.is_empty(), "nothing to record");
+    }
+
+    #[test]
+    fn a_database_is_created_in_its_jurisdiction_and_the_plan_says_so() {
+        // #3820: the `--jurisdiction` argument is what pins it; whether Cloudflare honours it
+        // needs a live account, so this covers the argument, the record and the plan line.
+        let api = crate::cloudflare::fake::Recording::new(|_| {
+            Ok::<_, crate::cloudflare::WranglerError>("id-9".to_string())
+        });
+        assert_eq!(
+            create_d1(&api, "shop-orders", Some("eu")).unwrap(),
+            ("id-9".to_string(), false)
+        );
+        assert_eq!(
+            create_d1(&api, "shop-audit", None).unwrap(),
+            ("id-9".to_string(), false)
+        );
+        assert_eq!(
+            api.calls(),
+            [
+                "d1 create shop-orders --jurisdiction eu",
+                "d1 create shop-audit"
+            ]
+        );
+        let record = D1Record::of("shop-orders", "id-9", Some("eu"));
+        assert_eq!(record.jurisdiction.as_deref(), Some("eu"));
+        let toml = toml::to_string(&record).unwrap();
+        assert!(toml.contains("jurisdiction = \"eu\""), "{toml}");
+        assert!(
+            !toml::to_string(&D1Record::of("shop-audit", "id-9", None))
+                .unwrap()
+                .contains("jurisdiction")
+        );
+        let mut out = String::new();
+        D1::short_line(
+            &PlanD1 {
+                binding: "D1_ORDERS",
+                action: "create",
+                database: "shop-orders".to_string(),
+                jurisdiction: Some("eu"),
+                migrations: &[],
+            },
+            &mut out,
+        );
+        assert_eq!(
+            out,
+            "d1 create shop-orders (D1_ORDERS) in jurisdiction eu\n"
+        );
+    }
+
+    #[test]
+    fn an_adopted_database_is_never_recorded_as_pinned() {
+        // #3820: `d1 create` says it already exists, so nothing was created in the jurisdiction.
+        let adopting = || {
+            crate::cloudflare::fake::Recording::new(|op| match op {
+                crate::cloudflare::Op::D1Create { .. } => {
+                    Err(crate::cloudflare::CloudflareError::from(
+                        crate::cloudflare::RestError::answered("POST", "/d1/database", 400, "[]"),
+                    ))
+                }
+                _ => Ok("u-1".to_string()),
+            })
+        };
+        assert_eq!(
+            create_d1(&adopting(), "shop-orders", Some("eu")).unwrap(),
+            ("u-1".to_string(), true)
+        );
+        let lock = DeployLock::default();
+        let project = BTreeMap::new();
+        let api = adopting();
+        let cx = StepCx {
+            environment: "default",
+            worker: "shop",
+            project: &project,
+            lock: &lock,
+            live: (),
+            tools: Tools {
+                api: &api,
+                project_root: Path::new("/nonexistent"),
+                visibility: crate::deploy::visible::VISIBILITY_PACING,
+            },
+        };
+        let pinned = D1Decl {
+            binding: "D1_ORDERS".to_string(),
+            name: "shop-orders".to_string(),
+            migrations: Vec::new(),
+            jurisdiction: Some("eu".to_string()),
+        };
+        let unpinned = D1Decl {
+            jurisdiction: None,
+            ..pinned.clone()
+        };
+        let step = |db: &'static D1Decl| D1Step {
+            db,
+            database: "shop-orders".to_string(),
+            recorded: None,
+        };
+        let (pinned, unpinned): (&'static D1Decl, &'static D1Decl) =
+            (Box::leak(Box::new(pinned)), Box::leak(Box::new(unpinned)));
+        let refused = match D1::apply(&cx, &step(pinned)) {
+            Ok(_) => panic!("an adopted database must not be recorded as pinned"),
+            Err(e) => e.message,
+        };
+        assert!(
+            refused.contains("cannot read the jurisdiction"),
+            "{refused}"
+        );
+        // Without a jurisdiction it is adopted as before, and recorded with none.
+        let done = D1::apply(&cx, &step(unpinned)).expect("adopted");
+        assert!(done.commits.len() == 1);
+        // The plan says the same, and does not call it `reuse`.
+        struct Holds;
+        impl on_account::Listings for Holds {
+            fn names(
+                &self,
+                _: KindId,
+                _: Option<&str>,
+            ) -> Result<BTreeSet<String>, crate::cloudflare::CloudflareError> {
+                Ok(BTreeSet::from(["shop-orders".to_string()]))
+            }
+        }
+        let on = on_account::OnAccount::read(&BTreeSet::from([(KindId::D1, None)]), &Holds);
+        let mut line = PlanD1 {
+            binding: "D1_ORDERS",
+            action: "create",
+            database: "shop-orders".to_string(),
+            jurisdiction: Some("eu"),
+            migrations: &[],
+        };
+        let mut notes = Vec::new();
+        D1::checked_against(&mut line, "shop", &on, &mut notes);
+        assert_eq!(line.action, "create");
+        assert!(notes[0].contains("cannot be confirmed"), "{notes:?}");
     }
 
     #[test]

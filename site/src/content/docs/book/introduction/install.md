@@ -140,7 +140,7 @@ installs the toolchain for you. Add it, with the official Node feature, to your
 ```
 
 The feature installs `bynk` and `bynk-lsp` from one GitHub Release
-(checked against that release's `SHA256SUMS`), then `wrangler@4` and
+(checked against that release's `SHA256SUMS`), then `wrangler@4.169.1` and
 TypeScript 7 with npm. In the finished container `bynk doctor --strict` is all
 green. The feature also lists the VS Code extension (`bynk-lang.bynk-vscode`),
 so VS Code installs it from the Marketplace into the container. It uses the
@@ -151,7 +151,7 @@ The feature's options:
 | Option       | Default  | Meaning                                                                         |
 |--------------|----------|---------------------------------------------------------------------------------|
 | `version`    | `latest` | The release to install, such as `v0.330.4`. Pin it for a reproducible image.    |
-| `wrangler`   | `true`   | Install `wrangler@4` globally, for `bynk dev` and deploys. Needs Node.          |
+| `wrangler`   | `true`   | Install `wrangler@4.169.1` globally, for `bynk dev` and deploys. Needs Node.          |
 | `typescript` | `true`   | Install TypeScript globally, the `tsc` that `bynk test` type-checks with. Needs Node. |
 
 The feature does not install Node itself. It installs after the Node feature,

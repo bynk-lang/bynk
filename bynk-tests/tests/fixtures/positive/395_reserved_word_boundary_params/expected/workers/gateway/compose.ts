@@ -5,6 +5,7 @@ import { __wireRefusal } from "../../__bynk_runtime/boundary.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 import { __serialiseAgentKey } from "../../__bynk_runtime/agent.js";
 import { __verifyBearerJwtHs256, __verifyOidcJwt, __tokenClaims } from "../../__bynk_runtime/auth.js";
+import { __webSocketBearerOffer, __webSocketBearerRefusal } from "../../__bynk_runtime/connection.js";
 import * as handlers from "./handlers.js";
 
 export interface Env {
@@ -18,21 +19,22 @@ export function compose(env: Env) {
   return {
     async ws_ChatGateway_open(request: globalThis.Request, __id_export: string) {
       if (request.headers.get("Upgrade") !== "websocket") return new globalThis.Response("Expected a WebSocket upgrade", { status: 426 });
-      const __proto = request.headers.get("Sec-WebSocket-Protocol");
-      if (__proto === null) return new globalThis.Response("Unauthorized", { status: 401 });
-      const __token = __proto.split(",")[0].trim();
+      const __offer = __webSocketBearerOffer(request.headers.get("Sec-WebSocket-Protocol"));
+      if (__offer.tag === "Legacy") return __webSocketBearerRefusal();
+      if (__offer.tag !== "Token") return new globalThis.Response("Unauthorized", { status: 401 });
+      const __token = __offer.token;
       const __secret = (env as unknown as globalThis.Record<string, unknown>)["AUTH_SECRET"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["AUTH_SECRET"];
       if (typeof __secret !== "string") return new globalThis.Response("Unauthorized", { status: 401 });
       const __claims = await __verifyBearerJwtHs256(__token, __secret);
       if (__claims.tag === "Err") return new globalThis.Response("Unauthorized", { status: 401 });
-      const __id = handlers.UserId.of(__claims.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return new globalThis.Response("Unauthorized", { status: 401 });
-      const __r_export = handlers.RoomId.of(__id_export);
+      const __r_export = handlers.RoomId.__bynkCheck(__id_export);
       if (__r_export.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "param.export", violation: __r_export.error })), { status: 400, headers: { "content-type": "application/json" } });
       const __ns = deps.env.ROOM;
       const __stub = __ns.get(__ns.idFromName(__serialiseAgentKey(__r_export.value)));
       const __fwd = new globalThis.Headers(request.headers);
-      __fwd.set("X-Bynk-Ws-Open", globalThis.JSON.stringify({ args: [__r_export.value], identity: __id.value }));
+      __fwd.set("X-Bynk-Ws-Open", globalThis.JSON.stringify({ args: [__r_export.value], identity: __id.value, exp: __claims.value.claims.exp }));
       return __stub.fetch(new globalThis.Request("https://_bynk/_bynk/ws/open/ChatGateway", { method: request.method, headers: __fwd }));
     },
     async http_GET_lookup_Param_class(__id_class: string) {
@@ -48,16 +50,16 @@ export function compose(env: Env) {
       if (typeof __secret !== "string") return HttpResult.Unauthorized;
       const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__claims.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
-      return handlers.api.http_GET_bearer_Param_delete(__id_delete, { ...deps, identity: __id.value });
+      return handlers.api.http_GET_bearer_Param_delete(__id_delete, { ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
     async http_GET_oidc_Param_function(request: globalThis.Request, __id_function: string) {
       const __authz = request.headers.get("Authorization");
       if (__authz === null || !__authz.startsWith("Bearer ")) return HttpResult.Unauthorized;
       const __claims = await __verifyOidcJwt(__authz.slice(7), "https://issuer.example.com", "api", "https://issuer.example.com/.well-known/jwks.json");
       if (__claims.tag === "Err") return HttpResult.Unauthorized;
-      const __id = handlers.UserId.of(__claims.value.sub);
+      const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.api.http_GET_oidc_Param_function(__id_function, { ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
@@ -70,8 +72,8 @@ export function compose(env: Env) {
           if (typeof __secret === "string") {
             const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
             if (__claims.tag === "Ok") {
-              const __id = handlers.UserId.of(__claims.value.sub);
-              if (__id.tag === "Ok") __who = { tag: "Member", identity: __id.value };
+              const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
+              if (__id.tag === "Ok") __who = { tag: "Member", identity: __id.value, claims: __tokenClaims(__claims.value.claims) };
             }
           }
         }

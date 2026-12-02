@@ -51,10 +51,13 @@
 // Pipeline-driving types (`diagnostics`'s `Mode`/`ErrorSink`/
 // `ProjectAnalysis`/`ProjectFailure`) stay here too.
 mod agent_deps;
+mod computed_csp;
+pub mod csp_blocked;
 mod diagnostics;
 mod entry;
 #[cfg(test)]
 mod entry_scope_tests;
+mod env_report;
 mod in_memory;
 mod options;
 mod output;
@@ -64,6 +67,7 @@ mod schema_registry;
 #[cfg(test)]
 mod tests;
 mod unit;
+pub mod unsafe_html;
 mod worker_bindings;
 
 pub use agent_deps::AgentDepsPlan;
@@ -73,8 +77,10 @@ pub use bynk_emit::emit_model::{
     node_wasm_shim, sibling_path, wasm_shim_path, worker_assets_dir,
 };
 pub use entry::{
-    D1SqlRef, EmailForward, ProjectCheck, check_project, compile_project, parse_own_units,
+    D1SqlRef, EmailForward, ProjectCheck, check_project, checked_callees, compile_project,
+    parse_own_units,
 };
+pub use env_report::env_const_report;
 pub use in_memory::{
     InMemoryAnalysis, InMemoryProjectAnalysis, analyse_in_memory, analyse_in_memory_project,
     analyse_in_memory_with_types, compile_files_in_memory, compile_files_in_memory_locked,

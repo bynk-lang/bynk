@@ -96,7 +96,7 @@ pub(super) fn lower_interp_str(parts: &[InterpPart], cx: &mut LowerCtx) -> Lower
     // an empty chunk between adjacent holes.
     let mut chunks: Vec<String> = vec![String::new()];
     let mut holes: Vec<bynk_ts::TsExpr> = Vec::new();
-    let mut decimal_holes: Vec<bool> = Vec::new();
+    let mut wrappers: Vec<&str> = Vec::new();
     for part in parts {
         match part {
             InterpPart::Chunk(text) => {
@@ -105,37 +105,48 @@ pub(super) fn lower_interp_str(parts: &[InterpPart], cx: &mut LowerCtx) -> Lower
                 }
             }
             InterpPart::Hole(hole) => {
-                holes.push(pre.lower_node(hole, cx));
+                let lowered = pre.lower_node(hole, cx);
+                // #3976: a `DecodeErrorKind` is a `{ tag }` value; it prints as its tag.
+                let is_kind = cx.commons().expr_types.get(&hole.id).is_some_and(|te| {
+                    matches!(&*cx.commons().tys().get(te.ty),
+                        bynk_check::checker::Ty::Named { name, .. } if name == "DecodeErrorKind")
+                });
+                holes.push(if is_kind {
+                    bynk_ts::TsExpr::Member {
+                        object: Box::new(lowered),
+                        property: "tag".to_string(),
+                    }
+                } else {
+                    lowered
+                });
                 // #2622: a `Decimal` prints as its canonical text, not as the
-                // host's `[object Object]`.
-                let decimal = cx
+                // host's `[object Object]`. #3977: an `Instant` and a `Duration` print as
+                // their `toString()` does.
+                let base = cx
                     .commons()
                     .expr_types
                     .get(&hole.id)
-                    .and_then(|te| te.ty.base(cx.commons().tys()))
-                    == Some(BaseType::Decimal);
-                if decimal {
+                    .and_then(|te| te.ty.base(cx.commons().tys()));
+                if base == Some(BaseType::Decimal) {
                     cx.note_decimal("__bynkDecimalToString");
                 }
-                decimal_holes.push(decimal);
+                wrappers.push(match base {
+                    Some(BaseType::Decimal) => "__bynkDecimalToString",
+                    Some(BaseType::Instant) => "__bynkInstantToIso",
+                    Some(BaseType::Duration) => "__bynkDurationToString",
+                    _ => "String",
+                });
                 chunks.push(String::new());
             }
         }
     }
-    let wrapper = |decimal: bool| {
-        if decimal {
-            "__bynkDecimalToString"
-        } else {
-            "String"
-        }
-    };
     let built = {
         let nodes = holes;
         let exprs = nodes
             .into_iter()
-            .zip(&decimal_holes)
-            .map(|(hole, d)| bynk_ts::TsExpr::Call {
-                callee: Box::new(ident(wrapper(*d))),
+            .zip(&wrappers)
+            .map(|(hole, w)| bynk_ts::TsExpr::Call {
+                callee: Box::new(ident(*w)),
                 args: vec![hole],
             })
             .collect();
@@ -147,7 +158,7 @@ pub(super) fn lower_interp_str(parts: &[InterpPart], cx: &mut LowerCtx) -> Lower
 /// Escape a literal chunk for a TS template-literal context: backslash,
 /// backtick, and `$` (to neutralise `${`), plus the control-char escapes
 /// [`escape_ts_string`] applies. (v0.43.)
-fn escape_ts_template(s: &str) -> String {
+pub(crate) fn escape_ts_template(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -265,7 +276,8 @@ pub(super) fn lower_record_construction(
     // `default_value_node`) so it needs nothing imported into this module. The checker has
     // already required every field without a default, and rejected any default that has no
     // such value. A default is a node (1A.31, #3732), so a record that takes one stays one.
-    let types = &cx.commons().types;
+    // #4626: read in the declaring unit's scope where this unit shadows a type a default names.
+    let types = cx.commons().default_scope(&type_name.name);
     if let Some(decl) = types.get(&type_name.name)
         && let TypeBody::Record(r) = &decl.body
     {
@@ -279,8 +291,8 @@ pub(super) fn lower_record_construction(
             match bynk_check::wire_default::field_default_value(init, &declared.type_ref, types) {
                 Ok(v) => {
                     slots.push(FieldSlot::Prop(declared.name.name.clone()));
-                    // #3759: a refined value in it is cast to its position's type.
-                    let slot = match v.holds_refined() {
+                    // #3759, #3842: a refined or opaque value in it is cast to its position's type.
+                    let slot = match v.holds_branded() {
                         true => default_slot(e, type_name, &declared.name.name, cx),
                         false => Slot::Unbranded,
                     };

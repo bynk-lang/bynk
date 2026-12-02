@@ -14,6 +14,7 @@ export type Line = __CommonsLine & { readonly __ctxBrand?: "ev.client" };
 export type Page<T> = __CommonsPage<T> & { readonly __ctxBrand?: "ev.client" };
 export type Qty = __CommonsQty & { readonly __ctxBrand?: "ev.client" };
 export const Qty = {
+  __bynkCheck(value: number): Result<Qty, ValidationError> { return __CommonsQty.__bynkCheck(value); },
   of(value: number): Result<Qty, ValidationError> { return __CommonsQty.of(value); },
 };
 
@@ -101,6 +102,9 @@ export function __serialise_Map_String_Line(value: ReadonlyMap<string, __Commons
 }
 
 export function __deserialise_Map_String_Line(json: __JsonValue, path: string = "$"): Result<ReadonlyMap<string, __CommonsLine>, __BoundaryError> {
+  if (typeof json === "object" && json !== null && !globalThis.Array.isArray(json)) {
+    return __deserialise_Map_String_Line(globalThis.Object.entries(json as { [k: string]: __JsonValue }) as __JsonValue, path);
+  }
   if (!globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
   }

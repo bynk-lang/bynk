@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 7): an `Href` is not data: a JSON data block cannot take it (C9, a fragment)
+commons t.page
+
+uses bynk.html
+
+fn show(h: Href) -> Html {
+	html"<script type=\"application/json\">\(h)</script>"
+}

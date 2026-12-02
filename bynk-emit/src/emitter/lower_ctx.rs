@@ -62,6 +62,13 @@ pub(crate) struct LowerCtx<'a> {
     /// #3981: whether a statement-form `expect … is P(x)` declares `x` for the statements after
     /// it: a case body, not a `property` body (mirrors the checker's `expect_is_bindings`).
     pub(crate) expect_is_bindings: bool,
+    /// #3776: a `bynk eval` snippet's `expect` records its outcome and goes on, instead of ending
+    /// the case at the first failure (`lower_stmt::soften_expect`).
+    pub(crate) soft_expect: bool,
+    /// #3775, #4520: reads TypeScript has narrowed to a literal here (an earlier `expect`, or an
+    /// enclosing `if` condition or literal `match` arm, scoped to it); a comparison of one is widened
+    /// to its base type (`expect_narrowing::widen_narrowed`), so it is not TS2367.
+    pub(crate) narrowed_reads: HashSet<String>,
     /// #2024: identifiers the generated scaffold around this body already
     /// binds in the body's own JS scope — a test runner's `deps`, `__obs`, and
     /// the target's destructured services, agents, functions and assets. A
@@ -115,7 +122,7 @@ pub(crate) struct LowerCtx<'a> {
     /// #2135: the call-site principal is `by Forged` or `by Stale` — drive a
     /// `Signature` route with a signature its seam refuses (`"forged"` /
     /// `"stale"`, the driver's name). `None` for any other principal.
-    pub call_site_bad_signature: Option<&'static str>,
+    pub call_site_bad_signature: Option<super::lower_call::test_calls::BadDriver>,
     /// Slice 1 (ADR 0103): the source-map builder for the file being emitted, if
     /// any. The deep lowering chain records `(generated offset → source span)`
     /// checkpoints here; `emit_project` owns the `RefCell` and threads a shared
@@ -189,6 +196,8 @@ impl<'a> LowerCtx<'a> {
             shadow_scopes: vec![HashMap::new()],
             scrutinee_frames: Vec::new(),
             expect_is_bindings: false,
+            soft_expect: false,
+            narrowed_reads: HashSet::new(),
             harness_bound: HashSet::new(),
             is_receiver_temps: HashMap::new(),
             is_temp_hoist: None,
@@ -379,6 +388,12 @@ impl<'a> LowerCtx<'a> {
             .consumed_type_declared
             .get(alias)
             .map(String::as_str)
+    }
+
+    /// #3945: whether a call to a generic capability operation also passes its type arguments'
+    /// identity (a test build; see `CompileOptions::typed_capability_calls`).
+    pub(crate) fn typed_capability_calls(&self) -> bool {
+        self.module.typed_capability_calls
     }
 
     /// #2045: whether `name` is a consumed context's type on `workers`.
@@ -749,7 +764,7 @@ impl<'a> LowerCtx<'a> {
 
     /// v0.81: the mutable working-state variable a `store`-agent handler stages
     /// its writes into. `__state` is the name every real site uses; the fallback
-    /// keeps the (defensive) non-store paths rendering as they did before.
+    /// serves a body lowered outside an agent handler.
     pub(crate) fn agent_store_var(&self) -> &str {
         self.agent_store().map_or("__state", |s| s.state.0.as_str())
     }
@@ -805,6 +820,21 @@ impl<'a> LowerCtx<'a> {
     pub(crate) fn is_agent_held_map(&self, name: &str) -> bool {
         self.agent_store()
             .is_some_and(|s| s.held_maps.contains_key(name))
+    }
+
+    /// #4037: whether the `Map`, `Set` or `Cache` field `name` has a key that is not a scalar,
+    /// and is keyed by the canonical encoding.
+    pub(crate) fn agent_store_key_is_composite(&self, name: &str) -> bool {
+        self.agent_store()
+            .is_some_and(|s| s.composite_keys.contains(name))
+    }
+
+    /// #4037: whether the `@indexed(by: field)` index of `map` is over a non-scalar field.
+    pub(crate) fn agent_store_index_is_composite(&self, map: &str, field: &str) -> bool {
+        self.agent_store().is_some_and(|s| {
+            s.composite_indexes
+                .contains(&(map.to_string(), field.to_string()))
+        })
     }
 
     /// 1A.33: whether the plain `store Map` field `name` holds `Connection` values, by its
@@ -1001,12 +1031,12 @@ impl<'a> LowerCtx<'a> {
         }
     }
 
-    /// #2380 (L5): whether the addressed http handler binds an `Oidc` actor,
+    /// #2380 (L5), #3937: whether the addressed http handler binds an `Oidc` or `Bearer` actor,
     /// so an in-process call passes it `deps.claims`.
-    pub(crate) fn is_oidc_handler(&self, service: &str, key: &str) -> bool {
+    pub(crate) fn is_claims_handler(&self, service: &str, key: &str) -> bool {
         match &self.mode {
             BodyMode::TestCase { sum_handlers, .. } => {
-                sum_handlers.contains(&(service.to_string(), format!("oidc:{key}")))
+                sum_handlers.contains(&(service.to_string(), format!("claims:{key}")))
             }
             BodyMode::Method
             | BodyMode::FreeFn
@@ -1122,6 +1152,12 @@ impl<'a> LowerCtx<'a> {
             | BodyMode::PredicateScaffold { .. }
             | BodyMode::TestCase { .. } => None,
         }
+    }
+
+    /// #3899: whether the queue service `service` admits only signed messages, so its driver
+    /// takes the foreign actor a case acts as.
+    pub(crate) fn system_queue_signed(&self, service: &str) -> bool {
+        matches!(&self.mode, BodyMode::IntegrationCase { system_jobs, .. } if system_jobs.signed_queue.contains(service))
     }
 
     /// #2136: the `__sysdrive_message_<q>` driver for a queue address
@@ -1241,8 +1277,23 @@ impl<'a> LowerCtx<'a> {
                     .unwrap_or_else(|| bynk_ts::TsExpr::array(vec![]));
                 Some({
                     let c = vec![lines];
-                    call(ident("__bynkOidcClaims"), c)
+                    call(ident("__bynkClaimLines"), c)
                 })
+            }
+            // #3937: a `Bearer` route whose binder reads `.claims` signs the principal's own lines
+            // beside a refinement's witness claims (which the lines override), or just the witness
+            // claims, or none, when it gives no lines.
+            BodyMode::IntegrationCase {
+                system_http_claims, ..
+            } if system_http_claims.bearer_claim_routes.contains(route) => {
+                let witness = system_http_claims.witness_on(route, self.call_site_actor.as_ref());
+                let presented = self.call_site_claim_lines.clone().map(|lines| {
+                    let c = vec![lines];
+                    call(ident("__bynkClaimLines"), c)
+                });
+                Some(super::claim_predicate::bearer_claims_node(
+                    witness, presented,
+                ))
             }
             BodyMode::IntegrationCase {
                 system_http_claims, ..
@@ -1253,7 +1304,7 @@ impl<'a> LowerCtx<'a> {
                     .and_then(|a| system_http_claims.actors.get(a))
                 {
                     // The actor's witness claims, as `{ "name": value, … }`.
-                    Some(witness) => witness_claims_node(witness),
+                    Some(witness) => super::claim_predicate::witness_claims_node(witness),
                     None => bynk_ts::TsExpr::object(vec![]),
                 },
             ),
@@ -1273,13 +1324,14 @@ impl<'a> LowerCtx<'a> {
         }
     }
 
-    /// #3052: whether this body is a `system` case on a target with an
-    /// `Oidc` route, whose calls mint their claims from `TokenClaims.of` lines.
-    pub(crate) fn is_system_oidc_body(&self) -> bool {
+    /// #3052, #3937: whether this body is a `system` case on a target with a route that mints
+    /// its token's claims from `TokenClaims.of` lines (`Oidc`, or a `Bearer` whose binder reads them).
+    pub(crate) fn is_system_claims_body(&self) -> bool {
         matches!(
             &self.mode,
             BodyMode::IntegrationCase { system_http_claims, .. }
                 if !system_http_claims.oidc_routes.is_empty()
+                    || !system_http_claims.bearer_claim_routes.is_empty()
         )
     }
 
@@ -1720,7 +1772,8 @@ impl<'a> LowerCtx<'a> {
         // carried in the `identity` field of the tagged object.
         let disc_node = discriminant_ty.map(|t| tys.get(t));
         if let Some(Ty::ActorSum(_)) = disc_node.as_deref() {
-            return "identity".to_string();
+            // #4344: a `Bearer` arm's second binder reads its verified claims.
+            return if idx == 1 { "claims" } else { "identity" }.to_string();
         }
         // #1934: the payloads a case binds from a queue verdict and a
         // boundary rejection, named as `queue.ts` and `http.ts` name them.
@@ -1756,20 +1809,10 @@ impl<'a> LowerCtx<'a> {
         // checking, which is still lowered and its output discarded.
         if matches!(
             disc_node.as_deref(),
-            None | Some(Ty::HttpResult(_)) | Some(Ty::Error)
+            None | Some(Ty::HttpResult(_, _)) | Some(Ty::Error)
         ) && let Some(v) = bynk_syntax::ast::http_variant(variant)
         {
-            use bynk_syntax::ast::HttpVariantPayload as P;
-            let fields: &[&str] = match v.payload {
-                P::None => &[],
-                P::Value => &["value"],
-                P::Message => &["message"],
-                P::Location => &["location"],
-                P::Streamed => &["stream"],
-                P::Raw | P::RawStreamed => &["body", "contentType"],
-                P::RawTagged => &["body", "contentType", "etag"],
-                P::RawError => &["status", "body", "contentType"],
-            };
+            let fields = v.payload.field_names();
             if let Some(field) = fields.get(idx) {
                 return (*field).to_string();
             }
@@ -1795,12 +1838,12 @@ impl<'a> LowerCtx<'a> {
                 ("Err", 0) => Some(*e),
                 _ => None,
             },
-            Some(Ty::HttpResult(t)) if variant == "Ok" && idx == 0 => Some(*t),
+            Some(Ty::HttpResult(t, _)) if variant == "Ok" && idx == 0 => Some(*t),
             // #1934: `Handled(Created(i))` resolves `i`'s field through the
             // `HttpResult` it carries.
             Some(Ty::HttpOutcome(t)) if idx == 0 => match variant {
                 "Rejected" => Some(tys.intern(Ty::BoundaryRejection)),
-                "Handled" => Some(tys.intern(Ty::HttpResult(*t))),
+                "Handled" => Some(tys.intern(Ty::HttpResult(*t, None))),
                 _ => None,
             },
             Some(Ty::Option(t)) if variant == "Some" && idx == 0 => Some(*t),
@@ -1832,27 +1875,6 @@ impl<'a> LowerCtx<'a> {
             _ => None,
         }
     }
-}
-
-/// An actor's witness claims as an object literal: each claim a quoted key, so a name that is not
-/// an identifier reads the same, and `true` or its string value.
-fn witness_claims_node(witness: &[(String, bynk_check::actors::WitnessValue)]) -> bynk_ts::TsExpr {
-    use bynk_check::actors::WitnessValue;
-    bynk_ts::TsExpr::object_entries(
-        witness
-            .iter()
-            .map(|(name, value)| {
-                let value = match value {
-                    WitnessValue::True => bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Bool(true)),
-                    WitnessValue::Str(v) => bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(v.clone())),
-                };
-                bynk_ts::TsObjectEntry::prop(
-                    format!("\"{}\"", bynk_ts::escape_ts_literal(name)),
-                    value,
-                )
-            })
-            .collect(),
-    )
 }
 
 // ---- #4034: `size()` of a `store` collection inside a predicate ---------------

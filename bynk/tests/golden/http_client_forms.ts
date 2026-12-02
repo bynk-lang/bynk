@@ -159,6 +159,44 @@ export function __bynkBytesFromBase64Url(s: string): Option<Uint8Array> {
   return decoded;
 }
 
+// #3939: the one constant-time comparison of two byte strings. `bynk.crypto`'s `Crypto.equal` (and
+// its password check) and the `ApiKey` key store both call it, so there is one implementation.
+// `native` is the platform's own constant-time primitive where there is one (`crypto.subtle.
+// timingSafeEqual` on Workers, `node:crypto`'s `timingSafeEqual` on Node); without it, both values
+// are HMACed under a fresh random key and compared with `subtle.verify`, whose comparison is
+// constant time. The length is not a secret, so unequal lengths are unequal at once.
+export type TimingSafeEqual = (a: Uint8Array, b: Uint8Array) => boolean;
+
+export async function constantTimeEqualBytes(
+  a: Uint8Array,
+  b: Uint8Array,
+  native: TimingSafeEqual | undefined,
+): Promise<boolean> {
+  if (a.length !== b.length) {
+    return false;
+  }
+  if (native) {
+    return native(a, b);
+  }
+  const s = globalThis.crypto.subtle;
+  const key = await s.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  const mac = await s.sign("HMAC", key, a as BufferSource);
+  return s.verify("HMAC", key, mac, b as BufferSource);
+}
+
+// The platform's constant-time primitive, where the running platform has one: Workers' `crypto.
+// subtle.timingSafeEqual`, else Node's `node:crypto` (through `process.getBuiltinModule`, so no
+// import of a Node module), else none, and `constantTimeEqualBytes` uses the double HMAC.
+export function platformTimingSafeEqualBytes(): TimingSafeEqual | undefined {
+  const s = (globalThis as { crypto?: { subtle?: { timingSafeEqual?: (a: BufferSource, b: BufferSource) => boolean } } })
+    .crypto?.subtle;
+  const workers = s?.timingSafeEqual;
+  if (workers) return (a, b) => workers.call(s, a as BufferSource, b as BufferSource);
+  const proc = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process;
+  const node = proc?.getBuiltinModule?.("node:crypto") as { timingSafeEqual?: TimingSafeEqual } | undefined;
+  return node?.timingSafeEqual ? (a, b) => node.timingSafeEqual!(a, b) : undefined;
+}
+
 // String measures that the language defines independently of the host's UTF-16
 // representation (#3949).
 
@@ -244,11 +282,66 @@ export type JsonValue =
   | JsonValue[]
   | { [k: string]: JsonValue };
 
+/** The numeric argument of a rule, of whichever base the refined type has. A `Decimal` is `{ coefficient, scale }`, a `Duration` its milliseconds. */
+export type ValidationBound =
+  | { readonly tag: "IntBound"; readonly value: number }
+  | { readonly tag: "FloatBound"; readonly value: number }
+  | { readonly tag: "DecimalBound"; readonly value: { readonly coefficient: bigint; readonly scale: number } }
+  | { readonly tag: "DurationBound"; readonly value: number };
+
+/** The predicate a refinement check enforces, with its argument; `WellFormed` is a value that is not a valid member of its base type at all. */
+export type ValidationRule =
+  | { readonly tag: "NonNegative" }
+  | { readonly tag: "Positive" }
+  | { readonly tag: "InRange"; readonly lo: ValidationBound; readonly hi: ValidationBound }
+  | { readonly tag: "AtLeast"; readonly bound: ValidationBound }
+  | { readonly tag: "AtMost"; readonly bound: ValidationBound }
+  | { readonly tag: "NonEmpty" }
+  | { readonly tag: "MinLength"; readonly limit: number }
+  | { readonly tag: "MaxLength"; readonly limit: number }
+  | { readonly tag: "Length"; readonly limit: number }
+  | { readonly tag: "Matches"; readonly pattern: string }
+  | { readonly tag: "IsoDate" }
+  | { readonly tag: "Cron" }
+  | { readonly tag: "WellFormed" };
+
 /** A refinement a value broke. */
 export interface ValidationError {
   readonly field: string;
   readonly message: string;
+  readonly rule: ValidationRule;
   readonly value: unknown;
+}
+
+/** A rule as the server's `400` writes it: `kind` where the in-memory form has `tag`, a `Decimal` bound as its text. */
+export interface WireValidationRule {
+  readonly kind: string;
+  readonly [field: string]: unknown;
+}
+
+/** A violation as the server's `400` carries it: the field, the message and the rule, never the value. */
+export interface WireViolation {
+  readonly field: string;
+  readonly message: string;
+  readonly rule: WireValidationRule;
+}
+
+/**
+ * An error answered as RFC 9457 problem details (a service with `errors { format: problem }`): an error
+ * variant has `type` `about:blank`; a router rejection has a `https://bynk-lang.org/problems/<kind>` type
+ * and its own members: `kind`, `path`, a structural mismatch's `expected` and `actual`, and a refinement's
+ * `violation`.
+ */
+export interface Problem {
+  readonly type: string;
+  readonly title: string;
+  readonly status: number;
+  readonly detail?: string;
+  readonly kind?: string;
+  readonly path?: string;
+  readonly expected?: string;
+  readonly actual?: string;
+  readonly violation?: WireViolation;
 }
 
 /** What a boundary refuses a value with: the server's `400` body, and what the client reports for a value it refuses to send. */
@@ -263,7 +356,7 @@ export type BoundaryError =
   | {
       readonly kind: "RefinementViolation";
       readonly path: string;
-      readonly violation: ValidationError;
+      readonly violation: ValidationError | WireViolation;
     }
   | { readonly kind: "Transport"; readonly status: number; readonly details: string };
 
@@ -271,7 +364,7 @@ export type BoundaryError =
 export type __BoundaryError = BoundaryError;
 export type __JsonValue = JsonValue;
 
-/** Why a call returned no response of the route's own. Returned, never thrown. */
+/** Why a call returned no response of the route's own. Returned, never thrown (but see `CleartextCredential`). */
 export type CallFailure =
   /** A value failed a refinement (or did not fit its type) before anything was sent. */
   | { readonly kind: "Invalid"; readonly error: BoundaryError }
@@ -314,7 +407,27 @@ export interface ClientOptions {
    * A server-side call has no preflight and can turn it on freely.
    */
   readonly sendContract?: boolean;
+  /**
+   * The API keys of the service's `ApiKey` actors, by actor name: a key, or a function read per call. A
+   * route guarded by such an actor sends the key where the actor reads it: `Authorization: Bearer <key>`,
+   * or the actor's named `header`. The key is a credential: it is never sent over cleartext `http:` to a
+   * host that is not this machine (`CleartextCredential`), and a key that cannot be a header value is
+   * refused as `Invalid` without being printed. An API key belongs on a server, never in a browser bundle.
+   */
+  readonly apiKeys?: Readonly<Record<string, string | (() => string | globalThis.Promise<string>)>>;
+  /**
+   * The `WebSocket` constructor a `connect` opens. Default: the global one (browsers, Workers, Node 22+).
+   * Pass another to add what the standard one cannot, such as a Node client's `Cookie` and `Origin`
+   * headers.
+   */
+  readonly webSocket?: typeof globalThis.WebSocket;
 }
+
+/**
+ * The `fetch`es [`viaBinding`] made. A call through one never reaches the network, so the cleartext check
+ * (#4610) skips it. A private registry, not an option: nothing a caller sets can switch the check off.
+ */
+const __bindingFetches = new globalThis.WeakSet<object>();
 
 /**
  * A Cloudflare Service Binding (`env.API`), or anything with a `fetch` method that takes
@@ -338,14 +451,17 @@ export function viaBinding(
   binding: FetchBinding,
   baseUrl: string = "https://bynk.invalid",
 ): { readonly baseUrl: string; readonly fetch: typeof globalThis.fetch; readonly sendContract: true } {
-  return { baseUrl, sendContract: true, fetch: ((input, init) => binding.fetch(input, init)) as typeof globalThis.fetch };
+  const send = ((input, init) => binding.fetch(input, init)) as typeof globalThis.fetch;
+  // #4610: nothing leaves the Worker, whatever `baseUrl` says, so a credential on it is not exposed.
+  __bindingFetches.add(send);
+  return { baseUrl, sendContract: true, fetch: send };
 }
 
 /** What one reply of a route is. */
 export interface __Reply {
   readonly kind: string;
-  /** What its body carries: a decoded value, `{ error: string }`, a `Location` header, a boundary error, or nothing. */
-  readonly body: "value" | "message" | "location" | "boundary" | "raw" | "events" | "none";
+  /** What its body carries: a decoded value, `{ error: string }`, a `Location` header, a boundary error, problem details, or nothing. */
+  readonly body: "value" | "message" | "location" | "boundary" | "problem" | "problem-rejection" | "raw" | "events" | "none";
   /** A `raw` reply's `ETag`: `maybe` when the server may leave it out, `required` when it always sends one. */
   readonly etag?: "maybe" | "required";
   readonly decode?: (json: JsonValue) => Result<unknown, BoundaryError>;
@@ -357,6 +473,8 @@ export interface __Route {
   readonly path: string;
   /** The hash of what this client acts on for the route (see `API_CONTRACTS`). */
   readonly contract?: string;
+  /** The `ApiKey` actors that guard the route, in declared order: the first one given a key is sent. */
+  readonly apiKeys?: readonly { readonly actor: string; readonly header?: string }[];
   readonly replies: { readonly [status: number]: readonly __Reply[] };
   /**
    * How a raw or streamed answer is read: set (to `__streamed`) only on a route that can
@@ -428,13 +546,17 @@ export function __queryString(wire: JsonValue, fields: readonly __QueryField[]):
     if (typeof v === "object" && !globalThis.Array.isArray(v)) {
       if (v.kind === "None") return undefined;
       if (v.kind === "Some") return leaf(v.value ?? null);
-      return typeof v.kind === "string" ? v.kind : undefined;
+      // A payload-less sum's one value is its variant's wire name, under whatever key its
+      // `@discriminator` gave it.
+      const first = globalThis.Object.values(v)[0];
+      return typeof first === "string" ? first : undefined;
     }
     return globalThis.String(v);
   };
   if (typeof wire === "object" && wire !== null && !globalThis.Array.isArray(wire)) {
     for (const f of fields) {
-      const value = wire[f.name];
+      // The wire form is keyed by wire name.
+      const value = wire[f.wire ?? f.name];
       if (value === undefined) continue;
       for (const item of globalThis.Array.isArray(value) ? value : [value]) {
         const text = leaf(item);
@@ -480,7 +602,8 @@ export function __cookieString(wire: JsonValue, fields: readonly __QueryField[])
         kind: "StructuralMismatch",
         path: `cookies.${name}`,
         expected: "an RFC 6265 cookie name and value (no `;`, `,`, space, quote, backslash or control character)",
-        actual: value,
+        // #4647: what was wrong, never the value: a cookie is a session credential, and a refusal gets logged.
+        actual: __COOKIE_NAME.test(name) ? "an invalid cookie value" : "an invalid cookie name",
       });
     }
     pairs.push(`${name}=${value}`);
@@ -498,16 +621,17 @@ export function __headerRecord(wire: JsonValue, fields: readonly __QueryField[])
   // A field is a list when its wire value is an array.
   const record = (typeof wire === "object" && wire !== null && !globalThis.Array.isArray(wire) ? wire : {}) as { [k: string]: JsonValue };
   const lists = new globalThis.Set(
-    fields.filter((f) => globalThis.Array.isArray(record[f.name])).map((f) => f.wire ?? f.name),
+    fields.filter((f) => globalThis.Array.isArray(record[f.wire ?? f.name])).map((f) => f.wire ?? f.name),
   );
   new globalThis.URLSearchParams(__queryString(wire, fields).slice(1)).forEach((value, name) => {
-    const bad = (expected: string): never => {
-      throw new __Refusal({ kind: "StructuralMismatch", path: `headers.${name}`, expected, actual: value });
+    // #4647: `actual` says what was wrong, never the value (a header may be a bearer token or an API key).
+    const bad = (expected: string, actual: string): never => {
+      throw new __Refusal({ kind: "StructuralMismatch", path: `headers.${name}`, expected, actual });
     };
-    if (/[\x00-\x08\x0A-\x1F\x7F]/.test(value)) bad("header text with no control character");
+    if (/[\x00-\x08\x0A-\x1F\x7F]/.test(value)) bad("header text with no control character", "an invalid header value");
     // A list's items are joined with `, ` and split again by the router at commas outside quotes, so an
     // item holding a comma or a quote would not arrive as one item: it is refused, not sent as two.
-    if (lists.has(name) && /[,"]/.test(value)) bad("a list item with no comma or double quote");
+    if (lists.has(name) && /[,"]/.test(value)) bad("a list item with no comma or double quote", "an invalid header list item");
     out[name] = name in out ? `${out[name]}, ${value}` : value;
   });
   return out;
@@ -528,13 +652,73 @@ export function __fileName(part: globalThis.Blob): string {
 }
 
 /** A value that broke a boundary on its way out, as the `Invalid` failure it is. */
-function __invalid(e: unknown): CallFailure {
+export function __invalid(e: unknown): CallFailure {
   if (e instanceof __Refusal) return { kind: "Invalid", error: e.boundary };
-  const details = e instanceof globalThis.Error ? e.message : globalThis.String(e);
+  // #4647: the kind of failure, never its text, which can quote the request that failed.
+  const actual = e instanceof globalThis.Error ? e.name : typeof e;
   return {
     kind: "Invalid",
-    error: { kind: "StructuralMismatch", path: "$", expected: "a value the wire can carry", actual: details },
+    error: { kind: "StructuralMismatch", path: "$", expected: "a value the wire can carry", actual },
   };
+}
+
+/**
+ * #4610: a call that carries a credential is refused over cleartext. A bearer or OIDC token
+ * sent over `http:` or `ws:` to a host that is not this machine crosses the network readable,
+ * and anyone on the path can replay it until it expires. `__call` and the WebSocket client
+ * share this one test and one error, so the rule cannot differ between them.
+ */
+export class CleartextCredential extends globalThis.Error {
+  /** The URL without its userinfo, query or fragment: what the message prints. See [`__redactedUrl`]. */
+  readonly url: string;
+  constructor(url: string) {
+    const shown = __redactedUrl(url);
+    super(`refusing to send a credential over cleartext to ${shown}: use an \`https://\` (or \`wss://\`) base URL. Plain \`http://\` and \`ws://\` are allowed only to localhost, a *.localhost name, 127.0.0.0/8 or [::1]`);
+    this.name = "CleartextCredential";
+    this.url = shown;
+  }
+}
+
+/**
+ * `url` as an error may print it: scheme, host, port and path only. Userinfo (`user:pass@`) and a query or
+ * fragment can hold a secret (`?api_key=`, a WebSocket's route parameters), and an error is logged.
+ */
+function __redactedUrl(url: string): string {
+  const origin = (globalThis as { readonly location?: { readonly origin?: string } }).location?.origin;
+  try {
+    const parsed = origin === undefined || origin === "null" ? new globalThis.URL(url) : new globalThis.URL(url, origin);
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+  } catch {
+    return "an unparseable URL";
+  }
+}
+
+/** `hostname` (a parsed URL's, so already lower-cased and with an IPv4 address in dotted form) is this machine. */
+function __isLoopbackHost(hostname: string): boolean {
+  // One trailing dot names the same host (`localhost.`).
+  const host = hostname.endsWith(".") ? hostname.slice(0, -1) : hostname;
+  if (host === "localhost" || host.endsWith(".localhost") || host === "[::1]") return true;
+  // A parsed hostname holds an IPv4 address as four decimal parts, whatever form it was written in.
+  const v4 = /^(\d{1,3})\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.exec(host);
+  return v4 !== null && v4[1] === "127";
+}
+
+/**
+ * Whether `url` (as a call will use it: the base URL resolved against `location.origin` when
+ * relative) is `http:` or `ws:` to a host that is not loopback. Decided on the parsed URL's
+ * hostname, never by a prefix, so `http://localhost.evil.com` and `http://127.0.0.1.evil.com` are
+ * remote. A URL that does not parse is left to `fetch` to reject.
+ */
+export function __cleartextRemote(url: string): boolean {
+  const origin = (globalThis as { readonly location?: { readonly origin?: string } }).location?.origin;
+  let parsed: globalThis.URL;
+  try {
+    parsed = origin === undefined || origin === "null" ? new globalThis.URL(url) : new globalThis.URL(url, origin);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "ws:") return false;
+  return !__isLoopbackHost(parsed.hostname);
 }
 
 function __url(options: ClientOptions, route: __Route, request: __Request): string {
@@ -545,6 +729,42 @@ function __url(options: ClientOptions, route: __Route, request: __Request): stri
     .join("/");
   const base = (options.baseUrl ?? "").replace(/\/+$/, "");
   return base + path + (request.query ?? "");
+}
+
+/** A configured API key that cannot be sent. Carries the actor's name, never the key. */
+class __BadApiKey extends globalThis.Error {
+  readonly actor: string;
+  constructor(actor: string) {
+    super("an API key that cannot be a header value");
+    this.name = "BadApiKey";
+    this.actor = actor;
+  }
+}
+
+/** The header names a route's `ApiKey` actors read: credentials, like `Authorization`. */
+function __apiKeyHeaders(route: __Route): readonly string[] {
+  return (route.apiKeys ?? []).map((a) => (a.header ?? "authorization").toLowerCase());
+}
+
+/**
+ * Sets the key of the first of the route's `ApiKey` actors that `options.apiKeys` names, unless the caller
+ * already set that header. A key is visible
+ * ASCII with no space (every base62 key is); anything else is refused before it reaches `Headers`, whose
+ * own error would quote it.
+ */
+async function __setApiKey(options: ClientOptions, route: __Route, headers: globalThis.Headers): Promise<void> {
+  for (const actor of route.apiKeys ?? []) {
+    const source = options.apiKeys?.[actor.actor];
+    if (source === undefined) continue;
+    // A header the caller set (options, `init` or a typed record) wins, as any per-call setting does: a
+    // sum route's `Authorization` may be a user's token, which the key must not replace.
+    if ((headers.get(actor.header ?? "authorization") ?? "") !== "") return;
+    const key = typeof source === "function" ? await source() : source;
+    if (typeof key !== "string" || !/^[\x21-\x7e]+$/.test(key)) throw new __BadApiKey(actor.actor);
+    if (actor.header === undefined) headers.set("authorization", `Bearer ${key}`);
+    else headers.set(actor.header, key);
+    return;
+  }
 }
 
 async function __headers(
@@ -572,6 +792,7 @@ async function __headers(
   }
   // Typed headers are the call's own: they replace a header of the same name the caller configured.
   for (const [name, value] of globalThis.Object.entries(request.headers ?? {})) headers.set(name, value);
+  await __setApiKey(options, route, headers);
   if (options.origin !== undefined) headers.set("origin", options.origin);
   if (options.sendContract === true && route.contract !== undefined) headers.set("x-bynk-contract", route.contract);
   return headers;
@@ -579,6 +800,11 @@ async function __headers(
 
 function __isObject(v: JsonValue): v is { [k: string]: JsonValue } {
   return typeof v === "object" && v !== null && !globalThis.Array.isArray(v);
+}
+
+/** RFC 9457 problem details as the interface promises them: a string `type` and `title` and a numeric `status`. */
+function __isProblem(v: JsonValue): v is { [k: string]: JsonValue } {
+  return __isObject(v) && typeof v.type === "string" && typeof v.title === "string" && typeof v.status === "number";
 }
 
 /** The reply of `route` that `response` is, or why it is none. */
@@ -616,6 +842,15 @@ function __classify(route: __Route, response: globalThis.Response, text: string)
           return { status, kind: reply.kind, error: json };
         }
         break;
+      // An error variant's problem has no `kind` (its `type` is `about:blank`); a router rejection's has a
+      // string `kind`. Both can answer at one status (a handler's `BadRequest` beside the boundary's `400`), so
+      // the two body kinds are told apart by it.
+      case "problem":
+        if (parsed && __isProblem(json) && json.kind === undefined) return { status, kind: reply.kind, problem: json };
+        break;
+      case "problem-rejection":
+        if (parsed && __isProblem(json) && typeof json.kind === "string") return { status, kind: reply.kind, problem: json };
+        break;
       case "value": {
         if (!parsed) break;
         const decoded = reply.decode === undefined ? Ok(json) : reply.decode(json);
@@ -630,8 +865,8 @@ function __classify(route: __Route, response: globalThis.Response, text: string)
 
 /**
  * What iterating a call's `events` throws when the stream fails after its status was
- * sent (a dropped connection, an abort): the one place the client throws, because by
- * then there is no `CallFailure` left to return. `reason` is what the body rejected with.
+ * sent (a dropped connection, an abort): the only throw once a request is sent, because by
+ * then there is no `CallFailure` left to return. (A `CleartextCredential` is thrown before one is.) `reason` is what the body rejected with.
  */
 export class StreamFailure extends globalThis.Error {
   readonly reason: unknown;
@@ -735,6 +970,72 @@ export function __streamed(route: __Route, response: globalThis.Response): unkno
   return reply;
 }
 
+/**
+ * #3918: a `Streaming` route read through the browser's own `EventSource`, which reconnects by
+ * itself and sends the last event's `id` back as `Last-Event-ID`. The arguments are encoded as for a
+ * call, and the URL is the one a call would fetch. An `EventSource` can send no header of its
+ * own, so no `Authorization`, no `x-bynk-contract` and no typed `headers`: a route that needs
+ * one is read through the call's `events` instead. `credentials: "include"` makes it send cookies
+ * to another origin. Returns the `EventSource`, or the `CallFailure` that stopped it being made.
+ */
+export function __eventSource(
+  options: ClientOptions,
+  route: __Route,
+  build: () => Result<__Request, BoundaryError>,
+): unknown {
+  let request: __Request;
+  try {
+    const built = build();
+    if (built.tag === "Err") return { kind: "Invalid", error: built.error } satisfies CallFailure;
+    request = built.value;
+  } catch (e) {
+    return __invalid(e);
+  }
+  for (const [name, value] of globalThis.Object.entries(request.params ?? {})) {
+    if (value === "." || value === "..") {
+      return {
+        kind: "Invalid",
+        error: { kind: "StructuralMismatch", path: `path.${name}`, expected: "a path segment", actual: "an invalid path segment" },
+      } satisfies CallFailure;
+    }
+  }
+  // A header the caller set cannot reach the wire through an `EventSource`; refuse it rather than drop it.
+  const headerNames = globalThis.Object.keys(request.headers ?? {});
+  if (headerNames.length > 0) {
+    return {
+      kind: "Invalid",
+      error: {
+        kind: "StructuralMismatch",
+        path: `headers.${headerNames[0]}`,
+        expected: "no typed headers: an EventSource sends none (read the route through `events` instead)",
+        actual: "a typed header",
+      },
+    } satisfies CallFailure;
+  }
+  // A browser sends its own cookies and an `EventSource` cannot add to them: refuse typed cookies as a
+  // call does, never lose them silently.
+  if (request.cookies !== undefined && request.cookies !== "") {
+    return {
+      kind: "Invalid",
+      error: {
+        kind: "StructuralMismatch",
+        path: "cookies",
+        expected: "no typed cookies: an EventSource sends the browser's own (pass `credentials: \"include\"`)",
+        actual: "typed cookies",
+      },
+    } satisfies CallFailure;
+  }
+  const make = (globalThis as { readonly EventSource?: typeof globalThis.EventSource }).EventSource;
+  if (make === undefined) {
+    return { kind: "Transport", cause: new globalThis.Error("this environment has no EventSource") } satisfies CallFailure;
+  }
+  try {
+    return new make(__url(options, route, request), { withCredentials: options.credentials === "include" });
+  } catch (cause) {
+    return { kind: "Transport", cause } satisfies CallFailure;
+  }
+}
+
 /** Make one call: encode, send, classify. Returns the route's reply, or the `CallFailure`. */
 export async function __call(
   options: ClientOptions,
@@ -764,7 +1065,7 @@ export async function __call(
         kind: "StructuralMismatch",
         path: "cookies",
         expected: "no typed cookies in a browser: it sets its own (pass `credentials: \"include\"`)",
-        actual: request.cookies,
+        actual: "typed cookies",
       },
     } satisfies CallFailure;
   }
@@ -775,7 +1076,7 @@ export async function __call(
     if (value === "." || value === "..") {
       return {
         kind: "Invalid",
-        error: { kind: "StructuralMismatch", path: `path.${name}`, expected: "a path segment", actual: value },
+        error: { kind: "StructuralMismatch", path: `path.${name}`, expected: "a path segment", actual: "an invalid path segment" },
       } satisfies CallFailure;
     }
   }
@@ -785,6 +1086,19 @@ export async function __call(
   let streamed: unknown;
   try {
     const headers = await __headers(options, init, request, route);
+    // #4610, #4631: the credential is an `Authorization` header or an explicitly set `Cookie` one, from the
+    // options, the init, a typed record or typed cookies. A browser's own cookie jar sets no header here, so a
+    // page's cookie-credentialed call (`credentials: "include"`) is not affected.
+    const url = __url(options, route, request);
+    if (
+      ((headers.get("authorization") ?? "") !== "" ||
+        (headers.get("cookie") ?? "") !== "" ||
+        __apiKeyHeaders(route).some((name) => (headers.get(name) ?? "") !== "")) &&
+      !(options.fetch !== undefined && __bindingFetches.has(options.fetch)) &&
+      __cleartextRemote(url)
+    ) {
+      throw new CleartextCredential(url);
+    }
     const sent: globalThis.RequestInit & { duplex?: "half" } = { ...init, method: route.method, headers };
     if (options.credentials !== undefined && sent.credentials === undefined) sent.credentials = options.credentials;
     if (request.body !== undefined) sent.body = globalThis.JSON.stringify(request.body);
@@ -795,10 +1109,24 @@ export async function __call(
       // A streamed upload needs `duplex: "half"`, and only some browsers can make one.
       if (request.raw instanceof globalThis.ReadableStream) sent.duplex = "half";
     }
-    response = await send(__url(options, route, request), sent);
+    response = await send(url, sent);
     streamed = route.streamed?.(route, response);
     text = streamed === undefined ? await response.text() : "";
   } catch (cause) {
+    // The one refusal that is thrown: nothing was sent, and no `Transport` failure would say why.
+    if (cause instanceof CleartextCredential) throw cause;
+    // #4647: the actor's name, never the key.
+    if (cause instanceof __BadApiKey) {
+      return {
+        kind: "Invalid",
+        error: {
+          kind: "StructuralMismatch",
+          path: `apiKeys.${cause.actor}`,
+          expected: "a key of visible ASCII characters with no space",
+          actual: "an unusable key",
+        },
+      } satisfies CallFailure;
+    }
     return { kind: "Transport", cause } satisfies CallFailure;
   }
   return streamed !== undefined ? streamed : __classify(route, response, text);
@@ -959,7 +1287,7 @@ export function __deserialise_Note(json: __JsonValue, path: string = "$"): Resul
 export function __serialise_Prefs(value: __Wire_Prefs): __JsonValue {
   return {
     theme: value.theme as __JsonValue,
-    lang: __serialise_Option_String(value.lang),
+    "lang-pref": __serialise_Option_String(value.lang),
     visits: ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(value.visits),
   };
 }
@@ -973,7 +1301,7 @@ export function __deserialise_Prefs(json: __JsonValue, path: string = "$"): Resu
     return Err({ kind: "StructuralMismatch", path: `${path}.theme`, expected: "string", actual: typeof obj["theme"] });
   }
   const __theme = obj["theme"];
-  const __r_lang = __deserialise_Option_String(obj["lang"], `${path}.lang`);
+  const __r_lang = __deserialise_Option_String(obj["lang-pref"], `${path}.lang-pref`);
   if (__r_lang.tag === "Err") return __r_lang;
   const __lang = __r_lang.value;
   const __d_visits: __JsonValue = "visits" in obj ? obj["visits"] : 1;
@@ -981,7 +1309,7 @@ export function __deserialise_Prefs(json: __JsonValue, path: string = "$"): Resu
     return Err({ kind: "StructuralMismatch", path: `${path}.visits`, expected: "number", actual: typeof __d_visits });
   }
   if (!globalThis.Number.isSafeInteger(__d_visits)) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.visits`, expected: "safe integer", actual: String(__d_visits) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.visits`, expected: "safe integer", actual: globalThis.Number.isInteger(__d_visits) ? "integer outside the safe range" : "non-integer number" });
   }
   const __visits = __d_visits;
   return Ok({ theme: __theme, lang: __lang, visits: __visits } as __Wire_Prefs);
@@ -996,10 +1324,10 @@ export function __deserialise_Title(json: __JsonValue, path: string = "$"): Resu
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
   if (!(__bynkCodePointLength(json) > 0)) {
-    return Err({ kind: "RefinementViolation", path, violation: { field: "Title", message: "must be non-empty", value: json } });
+    return Err({ kind: "RefinementViolation", path, violation: { field: "Title", message: "must be non-empty", rule: { tag: "NonEmpty" }, value: json } });
   }
   if (!(__bynkCodePointLength(json) <= 40)) {
-    return Err({ kind: "RefinementViolation", path, violation: { field: "Title", message: "length must be at most 40", value: json } });
+    return Err({ kind: "RefinementViolation", path, violation: { field: "Title", message: "length must be at most 40", rule: { tag: "MaxLength", limit: 40 }, value: json } });
   }
   return Ok(json as unknown as __Wire_Title);
 }
@@ -1108,7 +1436,7 @@ function __option_value_Int(raw: __JsonValue, at: string): Result<unknown, __Bou
     return Err({ kind: "StructuralMismatch", path: at, expected: "number", actual: typeof raw });
   }
   if (!globalThis.Number.isSafeInteger(raw)) {
-    return Err({ kind: "StructuralMismatch", path: at, expected: "safe integer", actual: String(raw) });
+    return Err({ kind: "StructuralMismatch", path: at, expected: "safe integer", actual: globalThis.Number.isInteger(raw) ? "integer outside the safe range" : "non-integer number" });
   }
   const __v = raw;
   return Ok(__v);
@@ -1228,7 +1556,7 @@ const __route_api_postUpload: __Route = {
 const __route_api_getPrefs: __Route = {
   method: "GET",
   path: "/prefs",
-  contract: "0ddac1a6cd1ffcba",
+  contract: "90a57762833ca81a",
   replies: {
     200: [{ kind: "Ok", body: "value", decode: (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j) }],
     400: [{ kind: "StructuralMismatch", body: "boundary" }],
@@ -1253,11 +1581,11 @@ const __route_api_getOrigin: __Route = {
  */
 export const API_CONTRACTS = {
   api: {
-    service: "6a3327eeb1bf5aa5",
+    service: "7bc2f70e9a2b3dac",
     routes: {
       postNotes: "4b821cfe592cf4a2",
       postUpload: "f97755165e28a732",
-      getPrefs: "0ddac1a6cd1ffcba",
+      getPrefs: "90a57762833ca81a",
       getOrigin: "9b5bc1bd95601bb9",
     },
   },
@@ -1300,7 +1628,7 @@ export function createClient(options: ClientOptions = {}) {
       getPrefs: (cookies: GetPrefsCookies, init?: globalThis.RequestInit): globalThis.Promise<GetPrefsResponse | CallFailure> => __call(options, init, __route_api_getPrefs, () => {
         const __w_cookies: { [k: string]: JsonValue } = {};
         __w_cookies["theme"] = cookies.theme as __JsonValue;
-        if (cookies.lang !== undefined) __w_cookies["lang"] = __serialise_Option_String(__nullToOpt(cookies.lang, (x0) => x0));
+        if (cookies.lang !== undefined) __w_cookies["lang-pref"] = __serialise_Option_String(__nullToOpt(cookies.lang, (x0) => x0));
         if (cookies.visits !== undefined) __w_cookies["visits"] = ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(cookies.visits);
         const __c_cookies = __checked(__w_cookies, __deserialise_Prefs, "cookies");
         if (__c_cookies.tag === "Err") return __c_cookies;

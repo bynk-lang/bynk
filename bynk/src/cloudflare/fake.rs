@@ -5,14 +5,18 @@
 //! log asserted against a stand-in reads the same against this.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::api::{CloudflareApi, Op, PushCall, PushRun, VectorizeOp};
-use super::error::{Exit, Failure, WranglerError};
+use super::error::{CloudflareError, Exit, Failure, WranglerError};
+use super::rest::vectorize::IndexConfig;
 
-/// What the fake answers a call with: what the operation returns on success (an id, or the
-/// printed JSON; ignored by the methods that return `()`), or its error.
-pub(crate) type Reply = Result<String, WranglerError>;
+/// What the fake answers a call with: what the operation returns on success (an id, the printed
+/// JSON, or for `kv_list` the ids separated by whitespace; ignored by the methods that return
+/// `()`), or its error: a [`WranglerError`] for a wrangler operation, a REST failure for a moved
+/// one (KV, 1D.4a).
+pub(crate) type Reply = Result<String, CloudflareError>;
 
 type Answer = Box<dyn FnMut(&Op<'_>) -> Reply>;
 
@@ -24,12 +28,15 @@ pub(crate) struct Recording {
 }
 
 impl Recording {
-    /// A fake that answers every call with `answer`.
-    pub(crate) fn new(answer: impl FnMut(&Op<'_>) -> Reply + 'static) -> Self {
+    /// A fake that answers every call with `answer`, whose error is a [`WranglerError`] when
+    /// the test answers only wrangler operations, or any [`CloudflareError`].
+    pub(crate) fn new<E: Into<CloudflareError>>(
+        mut answer: impl FnMut(&Op<'_>) -> Result<String, E> + 'static,
+    ) -> Self {
         Recording {
             calls: RefCell::new(Vec::new()),
             stdin: RefCell::new(Vec::new()),
-            answer: RefCell::new(Box::new(answer)),
+            answer: RefCell::new(Box::new(move |op: &Op<'_>| answer(op).map_err(Into::into))),
         }
     }
 
@@ -43,9 +50,18 @@ impl Recording {
         self.stdin.borrow().clone()
     }
 
-    fn call(&self, op: Op<'_>) -> Reply {
+    /// A REST operation's call: the reply as it is.
+    fn rest(&self, op: Op<'_>) -> Reply {
         self.calls.borrow_mut().push(op.line());
         (self.answer.borrow_mut())(&op)
+    }
+
+    /// A wrangler operation's call: its reply's error must be wrangler's.
+    fn call(&self, op: Op<'_>) -> Result<String, WranglerError> {
+        self.rest(op).map_err(|e| match e {
+            CloudflareError::Wrangler(e) => e,
+            other => panic!("a wrangler operation answered with a non-wrangler failure: {other}"),
+        })
     }
 }
 
@@ -55,28 +71,104 @@ pub(crate) fn failed(op: &Op<'_>, stdout: &str, stderr: &str) -> WranglerError {
 }
 
 impl CloudflareApi for Recording {
-    fn queue_create(&self, name: &str) -> Result<(), WranglerError> {
-        self.call(Op::QueueCreate { name }).map(drop)
+    fn queue_create(&self, name: &str) -> Result<(), CloudflareError> {
+        self.rest(Op::QueueCreate { name }).map(drop)
     }
 
-    fn queue_info(&self, name: &str) -> Result<(), WranglerError> {
-        self.call(Op::QueueInfo { name }).map(drop)
+    fn event_queue_create(
+        &self,
+        name: &str,
+        retention_seconds: u64,
+    ) -> Result<(), CloudflareError> {
+        self.rest(Op::EventQueueCreate {
+            name,
+            retention_seconds,
+        })
+        .map(drop)
     }
 
-    fn queue_delete(&self, name: &str) -> Result<(), WranglerError> {
-        self.call(Op::QueueDelete { name }).map(drop)
+    /// Logged as the `queues info` it replaced. A reply of `Ok` finds the queue (with the reply
+    /// as its id, or `id-<name>` when empty); the reply `"absent"` finds none.
+    fn queue_find(&self, name: &str) -> Result<Option<String>, CloudflareError> {
+        let reply = self.rest(Op::QueueInfo { name })?;
+        Ok(match reply.trim() {
+            "absent" => None,
+            "" => Some(format!("id-{name}")),
+            id => Some(id.to_string()),
+        })
     }
 
-    fn kv_create(&self, title: &str) -> Result<String, WranglerError> {
-        self.call(Op::KvCreate { title })
+    /// The reply `"absent"` finds no queue; otherwise each word is a consumer: `id=script` for a
+    /// Worker, `id=pull` for an HTTP pull consumer (an empty reply: no consumers).
+    fn queue_consumers(
+        &self,
+        name: &str,
+    ) -> Result<Option<Vec<crate::cloudflare::rest::queues::Consumer>>, CloudflareError> {
+        let reply = self.rest(Op::QueueConsumers { name })?;
+        if reply.trim() == "absent" {
+            return Ok(None);
+        }
+        Ok(Some(
+            reply
+                .split_whitespace()
+                .map(|word| {
+                    let (id, of) = word.split_once('=').unwrap_or((word, ""));
+                    crate::cloudflare::rest::queues::Consumer {
+                        id: id.to_string(),
+                        script: (of != "pull" && !of.is_empty()).then(|| of.to_string()),
+                        pull: of == "pull",
+                    }
+                })
+                .collect(),
+        ))
     }
 
-    fn kv_list(&self) -> Result<String, WranglerError> {
-        self.call(Op::KvList)
+    /// The reply `"absent"` finds no queue; otherwise `messages bytes` (an empty reply: nothing
+    /// waited).
+    fn queue_backlog(
+        &self,
+        name: &str,
+    ) -> Result<Option<crate::cloudflare::rest::queues::Backlog>, CloudflareError> {
+        let reply = self.rest(Op::QueueBacklog { name })?;
+        if reply.trim() == "absent" {
+            return Ok(None);
+        }
+        let mut numbers = reply
+            .split_whitespace()
+            .map(|w| w.parse::<f64>().unwrap_or(0.0));
+        Ok(Some(crate::cloudflare::rest::queues::Backlog {
+            messages: numbers.next().unwrap_or(0.0),
+            bytes: numbers.next().unwrap_or(0.0),
+        }))
     }
 
-    fn kv_delete(&self, id: &str) -> Result<(), WranglerError> {
-        self.call(Op::KvDelete { id }).map(drop)
+    /// The reply `"detached"` detached the consumer; any other reply (an empty one included)
+    /// found nothing to detach.
+    fn queue_detach(&self, name: &str, script: &str) -> Result<bool, CloudflareError> {
+        Ok(self.rest(Op::QueueDetach { name, script })?.trim() == "detached")
+    }
+
+    /// A reply of `Ok` deletes; the reply `"absent"` finds no queue to delete. `detach` is the
+    /// real account's to check ([`super::Account`]); the fake logs only the delete.
+    fn queue_delete(
+        &self,
+        name: &str,
+        _detach: &BTreeSet<String>,
+    ) -> Result<bool, CloudflareError> {
+        Ok(self.rest(Op::QueueDelete { name })?.trim() != "absent")
+    }
+
+    fn kv_create(&self, title: &str) -> Result<String, CloudflareError> {
+        self.rest(Op::KvCreate { title })
+    }
+
+    fn kv_list(&self) -> Result<BTreeSet<String>, CloudflareError> {
+        let ids = self.rest(Op::KvList)?;
+        Ok(ids.split_whitespace().map(str::to_string).collect())
+    }
+
+    fn kv_delete(&self, id: &str) -> Result<(), CloudflareError> {
+        self.rest(Op::KvDelete { id }).map(drop)
     }
 
     fn d1_migrations_apply(
@@ -92,20 +184,80 @@ impl CloudflareApi for Recording {
         .map(drop)
     }
 
-    fn d1_create(&self, name: &str) -> Result<String, WranglerError> {
-        self.call(Op::D1Create { name })
+    fn d1_create(&self, name: &str, jurisdiction: Option<&str>) -> Result<String, CloudflareError> {
+        self.rest(Op::D1Create { name, jurisdiction })
     }
 
-    fn d1_list(&self) -> Result<String, WranglerError> {
-        self.call(Op::D1List)
+    /// Logged as the `d1 list --json` it replaced; the reply is the id found, or empty for none.
+    fn d1_find(&self, _name: &str) -> Result<Option<String>, CloudflareError> {
+        let id = self.rest(Op::D1List)?;
+        Ok(Some(id.trim().to_string()).filter(|id| !id.is_empty()))
     }
 
-    fn r2_create(&self, name: &str, jurisdiction: Option<&str>) -> Result<(), WranglerError> {
-        self.call(Op::R2Create { name, jurisdiction }).map(drop)
+    fn r2_create(&self, name: &str, jurisdiction: Option<&str>) -> Result<(), CloudflareError> {
+        self.rest(Op::R2Create { name, jurisdiction }).map(drop)
     }
 
-    fn vectorize(&self, op: VectorizeOp<'_>) -> Result<String, WranglerError> {
-        self.call(Op::Vectorize(op))
+    /// The reply `"owned"` is a bucket this account holds; any other `Ok` is one it does not.
+    fn r2_owned(&self, name: &str, jurisdiction: Option<&str>) -> Result<bool, CloudflareError> {
+        Ok(self.rest(Op::R2Owned { name, jurisdiction })? == "owned")
+    }
+
+    fn vectorize_names(&self) -> Result<Vec<String>, CloudflareError> {
+        let reply = self.rest(Op::Vectorize(VectorizeOp::List))?;
+        super::rest::vectorize::listed(&result(&reply))
+            .map(|(names, _)| names)
+            .ok_or_else(|| unreadable("the list of index names"))
+    }
+
+    fn vectorize_config(&self, name: &str) -> Result<IndexConfig, CloudflareError> {
+        let reply = self.rest(Op::Vectorize(VectorizeOp::Get { name }))?;
+        super::rest::vectorize::config(&result(&reply))
+            .ok_or_else(|| unreadable("the dimensions and metric"))
+    }
+
+    fn vectorize_create(
+        &self,
+        name: &str,
+        dimensions: i64,
+        metric: &str,
+    ) -> Result<(), CloudflareError> {
+        self.rest(Op::Vectorize(VectorizeOp::Create {
+            name,
+            dimensions,
+            metric,
+        }))
+        .map(drop)
+    }
+
+    /// A reply that is a bare array is taken as the `metadataIndexes` list.
+    fn vectorize_metadata_indexes(&self, name: &str) -> Result<Vec<String>, CloudflareError> {
+        let reply = self.rest(Op::Vectorize(VectorizeOp::ListMetadataIndex { name }))?;
+        let mut body = result(&reply);
+        if body["result"].is_array() {
+            body = serde_json::json!({ "result": { "metadataIndexes": body["result"].take() } });
+        }
+        super::rest::vectorize::metadata(&body)
+            .ok_or_else(|| unreadable("the list of metadata indexes"))
+    }
+
+    fn vectorize_create_metadata_index(
+        &self,
+        name: &str,
+        property: &str,
+        ty: &str,
+    ) -> Result<(), CloudflareError> {
+        self.rest(Op::Vectorize(VectorizeOp::CreateMetadataIndex {
+            name,
+            property,
+            ty,
+        }))
+        .map(drop)
+    }
+
+    fn vectorize_delete(&self, name: &str) -> Result<(), CloudflareError> {
+        self.rest(Op::Vectorize(VectorizeOp::Delete { name }))
+            .map(drop)
     }
 
     /// A reply of `Ok` is a push that exited 0; a failed exit is a push that ran and failed,
@@ -198,4 +350,15 @@ impl CloudflareApi for Recording {
     ) -> Result<String, WranglerError> {
         self.call(Op::SecretsStoreListLocal { store, persist })
     }
+}
+
+/// A reply as the body of a REST answer: the reply's JSON as its `result` (`null` when the
+/// reply is not JSON).
+fn result(reply: &str) -> serde_json::Value {
+    serde_json::json!({ "result": serde_json::from_str::<serde_json::Value>(reply).unwrap_or_default() })
+}
+
+/// A fake reply that holds no `what`, as the account renders an unreadable answer.
+fn unreadable(what: &str) -> CloudflareError {
+    CloudflareError::Other(format!("Cloudflare's answer has no {what}"))
 }

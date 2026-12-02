@@ -25,13 +25,16 @@ use bynk_ts::{
 mod admin;
 mod call;
 mod email;
+mod event_queue;
 mod events;
 mod field_specs;
 mod http;
 mod http_policy;
+mod pass_through;
 mod queue;
 mod respond;
 mod scheduled;
+pub(crate) mod trace_scope;
 mod websocket;
 mod wire;
 
@@ -39,11 +42,14 @@ pub(crate) use admin::INSPECT_PREFIX;
 use admin::{admin_routes, inspect_registry_export};
 use call::{FOREIGN_CALLERS, call_dispatch};
 use events::events_delivery_route;
+pub(crate) use field_specs::{
+    cookies_record_names, enum_wire_names, query_leaf_kind, record_field_specs,
+};
 pub use field_specs::{
     field_spec_source, form_body_specs, renamed_specs_source, table_has_plain_json,
 };
-pub(crate) use field_specs::{query_leaf_kind, record_field_specs};
 use http::{collect_http_routes, emit_http_route_dispatch};
+pub use http_policy::framing_sources;
 use http_policy::{
     CorsService, PathMethods, SecurityService, build_cors_services, build_path_method_table,
     build_security_services, cors_preflight, method_fall_through,
@@ -60,6 +66,12 @@ pub(crate) use wire::{deserialise_call, wire_ident};
 
 /// What `fetch`'s catch does with a fault (#1825): log it, report it, and answer
 /// the bare 500. #3580: a traced build also hands the fault to the request's record.
+/// #3790: whether and at what rate the entry records requests, and each subscriber's event owner.
+type TraceAndOwners<'a> = (
+    (bool, Option<u32>),
+    &'a std::collections::BTreeMap<String, String>,
+);
+
 fn fault_handler(context: &str, trace: bool) -> Vec<TsStmt> {
     // #3932: `AgentBusy` is load, not a fault: it answers `503` with `Retry-After` and is neither
     // logged here (the queue logged it where it gave up) nor reported as a fault.
@@ -68,9 +80,13 @@ fn fault_handler(context: &str, trace: bool) -> Vec<TsStmt> {
         ident("globalThis.console"),
         "error",
         vec![
-            TsExpr::template_lit(
-                vec![format!("{context} "), " faulted".to_string()],
-                vec![ident("__route")],
+            // #3895: inside a trace the line names it.
+            call(
+                ident("__withTrace"),
+                vec![TsExpr::template_lit(
+                    vec![format!("{context} "), " faulted".to_string()],
+                    vec![ident("__route")],
+                )],
             ),
             fault_detail("e"),
         ],
@@ -91,7 +107,7 @@ fn fault_handler(context: &str, trace: bool) -> Vec<TsStmt> {
 /// prints one `__bynk_trace:` line as the response is ready. Returns `fetch`'s
 /// new body.
 fn traced_fetch(
-    context: &str,
+    (context, trace_sample): (&str, Option<u32>),
     header_decls: &mut Vec<TsStmt>,
     fetch_params: &[TsParam],
     fetch_return: &Option<TsType>,
@@ -109,16 +125,19 @@ fn traced_fetch(
         },
         None,
     ));
-    vec![return_(Some(call(
-        ident("__traceFetch"),
-        vec![
-            str_lit(context.to_string()),
-            ident("__bynkTracedFetch"),
-            ident("request"),
-            ident("env"),
-            ident("ctx"),
-        ],
-    )))]
+    let mut args = vec![
+        str_lit(context.to_string()),
+        ident("__bynkTracedFetch"),
+        ident("request"),
+        ident("env"),
+        ident("ctx"),
+    ];
+    // #3790: a deployed Worker records a sample of its requests, the rate in parts per million; `bynk dev`
+    // (no rate) records every one, as it always has.
+    if let Some(ppm) = trace_sample {
+        args.push(crate::ts_build::num_lit(ppm));
+    }
+    vec![return_(Some(call(ident("__traceFetch"), args)))]
 }
 
 /// #3386: the cookie a route's `SignedCookie` seam reads, if it has one.
@@ -126,6 +145,16 @@ fn signed_cookie_name(
     h: &bynk_syntax::ast::Handler,
     actors: &std::collections::HashMap<String, bynk_syntax::ast::ActorDecl>,
 ) -> Option<String> {
+    if let Some(members) = bynk_check::actors::sum_members_for(h, actors) {
+        // #3936: a sum's cookie arm (a sum has at most one, as peers differ by scheme).
+        return members.into_iter().find_map(|m| {
+            if let bynk_check::actors::SumMemberSeam::SignedCookie(s) = m.seam {
+                Some(s.cookie)
+            } else {
+                None
+            }
+        });
+    }
     bynk_check::actors::signed_cookie_seam_for(h, actors).map(|s| s.cookie)
 }
 
@@ -137,33 +166,10 @@ fn consumed_credential_headers(
     h: &bynk_syntax::ast::Handler,
     actors: &std::collections::HashMap<String, bynk_syntax::ast::ActorDecl>,
 ) -> Vec<String> {
-    use bynk_check::actors::SumMemberSeam;
-    let mut out: Vec<String> = Vec::new();
-    let mut hide = |name: &str| {
-        let name = name.to_ascii_lowercase();
-        if !out.contains(&name) {
-            out.push(name);
-        }
-    };
-    if let Some(members) = bynk_check::actors::sum_members_for(h, actors) {
-        for m in &members {
-            match &m.seam {
-                SumMemberSeam::Bearer { .. } => hide("authorization"),
-                SumMemberSeam::Signature(s) => hide(&s.header),
-                SumMemberSeam::None => {}
-            }
-        }
-        return out;
-    }
-    if bynk_check::actors::bearer_seam_for(h, actors).is_some()
-        || bynk_check::actors::oidc_seam_for(h, actors).is_some()
-    {
-        hide("authorization");
-    }
-    if let Some(s) = bynk_check::actors::signature_seam_for(h, actors) {
-        hide(&s.header);
-    }
-    out
+    bynk_check::actors::consumed_credential_headers(h, actors)
+        .into_iter()
+        .map(|(header, _)| header)
+        .collect()
 }
 
 /// #3477: each container's Durable Object class lives in `containers.ts`
@@ -219,26 +225,6 @@ pub(super) fn edge_cache_return(member_mode: bool) -> Vec<TsStmt> {
     ]
 }
 
-/// Events track, slice 0 (spine #936, ADR 0284): the re-export of the fan-out DO,
-/// which lives in its own file (`events_fanout.ts`, not `handlers.ts`; a fan-out
-/// DO has no backing `AgentDecl` for `emit_agent` to emit it from). A group's one
-/// fan-out is exported by the group's entry, not a member's (#3562).
-fn fanout_reexport(
-    context: &str,
-    layout: &bynk_project::worker_layout::WorkerLayout,
-    wanted: bool,
-) -> Option<TsStmt> {
-    wanted.then(|| {
-        TsStmt::decl(
-            TsDecl::ReExport {
-                names: vec![crate::emitter::wrangler::EVENTS_FANOUT_CLASS_NAME.to_string()],
-                from: layout.own_module_specifier(context, "events_fanout.ts"),
-            },
-            None,
-        )
-    })
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn emit_worker_entry(
     context: &str,
@@ -255,9 +241,6 @@ pub fn emit_worker_entry(
     // `scheduled`/`queue`, so the two entry points need distinct compose
     // calls, not one shared string.
     needs_locale_request: bool,
-    // #1187's slice 6 plumbing — see `emit_worker_compose`'s own matching
-    // parameter (`emitter/workers.rs`) for the full grounding.
-    uses_emit: bool,
     // #2136 (ADR DECISION B): the test build of a context a `system` case
     // drives. Its `scheduled` entry stores each cron handler's `Result` on the
     // execution-context double the harness supplies, so the case's
@@ -279,10 +262,12 @@ pub fn emit_worker_entry(
     // query field typed by an imported refined type or enum resolves to its real
     // wire kind rather than falling through to `string`.
     visible_types: &std::collections::HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
-    // #3580: wrap `fetch` in the request recorder (`bynk dev --trace-events` only).
-    trace: bool,
+    // #3580: wrap `fetch` in the request recorder (`bynk dev --trace-events` only); #3898: each subscriber's event owner.
+    ((trace, trace_sample), event_owners): TraceAndOwners<'_>,
     // #3581: the dev inspect route's agent classes (else empty), and if this member lists them.
     inspect: (&[String], bool),
+    // #3927 (§12): the inline scripts and styles of this context's pages, for `csp: computed`.
+    inline_code: &bynk_check::html_template::InlineCode,
 ) -> TsProgram {
     let member_mode = layout.is_member(context);
     let mut program = TsProgram::new();
@@ -393,7 +378,7 @@ pub fn emit_worker_entry(
     // stamps the defaults. Its responses (and the synthesised preflight / `405` /
     // `304`) carry `applySecurityHeaders`, composing with `applyCors`.
     let security_services: Vec<SecurityService> =
-        build_security_services(&service_names, table, &http_routes);
+        build_security_services(&service_names, table, &http_routes, inline_code);
 
     // v0.139 (ADR 0162): the per-path method table driving the method-aware
     // router fall-through — a wrong method to a live path is a `405 + Allow`, a
@@ -454,7 +439,6 @@ pub fn emit_worker_entry(
             None,
         ));
     }
-    header_decls.extend(fanout_reexport(context, layout, uses_emit && !member_mode));
 
     header_decls.extend(container_class_reexport(table, member_mode));
     header_decls.extend(inspect_registry_export(inspect.0));
@@ -545,7 +529,7 @@ pub fn emit_worker_entry(
         table,
         &service_names,
         (own_contracts, accepted_contracts),
-        has_foreign,
+        (has_foreign, trace),
         &runtime_use,
     ));
     try_body.push(TsStmt::blank(None));
@@ -569,7 +553,7 @@ pub fn emit_worker_entry(
 
     // v0.131 (ADR 0159): CORS preflight, one branch per CORS-enabled service.
     for cs in &cors_services {
-        try_body.push(cors_preflight(cs, &security_services));
+        try_body.push(cors_preflight(cs, &security_services, &http_routes));
     }
 
     // 2. External HTTP routes.
@@ -656,7 +640,7 @@ pub fn emit_worker_entry(
     };
     let fetch_body = if trace {
         traced_fetch(
-            context,
+            (context, trace_sample),
             &mut header_decls,
             &fetch_params,
             &fetch_return,
@@ -687,7 +671,7 @@ pub fn emit_worker_entry(
 
     // v0.10b: the queue (consumer) entry point; #3328: the email entry point.
     push_message_entries(
-        table,
+        (table, layout, context, event_owners),
         &queue_routes,
         &fault_exec_params,
         &other_compose_args,
@@ -705,11 +689,11 @@ pub fn emit_worker_entry(
     }
     // 1A.38: fixed authored snippet, no interpolation
     program.push(TsStmt::raw_using(
-        fault_helpers(!cron_routes.is_empty(), !queue_routes.is_empty()),
+        fault_helpers(!cron_routes.is_empty(), &queue_routes),
         &[],
     ));
     program.push(TsStmt::decl(
-        TsDecl::ExportDefault(TsExpr::multiline_object_entries(default_entries)),
+        TsDecl::ExportDefault(trace_scope::export_default(default_entries)),
         None,
     ));
 

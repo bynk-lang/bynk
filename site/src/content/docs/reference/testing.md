@@ -25,7 +25,7 @@ the declared handler and checked for arity and argument types:
 | service | address |
 |---|---|
 | `on call` | `svc.call(args)` |
-| `from http` | `svc.GET("/path")`, `svc.POST("/path", body)` — the path is the route **pattern**, then the handler's params (path params, then body); a `system` case may add a trailing [`RequestHeaders`](#request-headers) when the route declares no `headers:` |
+| `from http` | `svc.GET("/path")`, `svc.POST("/path", body)` — the path is the route **pattern**, then the handler's params (path params, a [rest](/reference/http/#rest-segments) as the raw rest of the path, `files.GET("/files/*key", "/a/b.png")`, which is `""` or starts with `/` and holds no `?`, `#` or dot segment (`bynk.test.rest_argument`), then body); a `system` case may add a trailing [`RequestHeaders`](#request-headers) when the route declares no `headers:`. A [pass-through route](/reference/http/#pass-through-routes) (`on ANY`) is addressed by the method sent, below `system`: [Testing a pass-through route](#pass-through) |
 | `from cron` | `svc.schedule("<expr>", at)` — matched to the handler with that schedule; `at` is an `Instant` when the handler declares it |
 | `from queue` | `svc.message(msg)` |
 | `from Events(E)` | `svc.event(e)`, `svc.event(e, env)` — [one delivered event](#event-address) |
@@ -108,6 +108,7 @@ With no envelope, the case supplies one as an emission would mint it:
 | `publisherId` | the context that publishes `E` to the target: the target itself, or the one context it consumes that declares `E` |
 | `emittedAt` | the test clock's reading, `Instant.fromEpochMillis(0)`; the clock is not called |
 | `schemaVersion` | the event's current version, the one an emission embeds |
+| `trace` | `None`: a test emission happens outside any trace |
 
 The payload must be the event the service subscribes to. Another event is
 `bynk.test.event_not_subscribed`, and any other wrong payload or envelope is
@@ -117,10 +118,30 @@ another protocol is `bynk.test.service_bad_address`. When two consumed contexts
 both declare `E`, a default envelope has no single publisher, so the case must
 pass its own (`bynk.test.event_publisher_ambiguous`).
 
-The address works at `unit` and `integration`. A `system` case can't use it
-(`bynk.test.event_needs_in_process`). There, an event reaches a subscriber only
-through its publisher's fan-out, so a `system` case calls the handler that
-emits it.
+At `unit` and `integration` the address calls the generated handler directly. No
+queue is involved and no deduplication runs: the case is a test of the handler.
+
+At `system` the event travels the way its publisher will send it once delivery
+is durable ([#3898](https://github.com/bynk-lang/bynk/issues/3898)). The case builds
+the signed queue message the event's owner would send: the
+[signed queue message](/reference/wire-format/#signed-queue-messages) format, signed under the owner's
+edge key, for the subscriber's own event queue, with the envelope's `eventId` as
+its id. It then drives the subscriber Worker's real `queue` entry with a
+one-message batch, as `q.message(m)` does for a queue consumer. The entry
+verifies the message, claims its `eventId`, decodes it, and runs the guard and the
+handler. So, at `system`:
+
+- the same `env` delivered twice runs the handler once. The second delivery is a
+  replay of an `eventId` the subscriber already handled, and it is acknowledged
+  without running any handler code;
+- with no `env`, each call is a fresh emission, with a new `eventId`;
+- an event the guard excludes is acknowledged, and runs no handler code;
+- a handler that faults is not acknowledged. Its delivery is retried after the
+  retry delay (10 seconds times the attempt), so the case fails with an error that
+  names the retry, as a faulting handler fails a `unit` case.
+
+The address yields `()` at every tier. A run against a deployment (`--against`)
+can't deliver to a queue, so it refuses the case (`bynk.test.remote_unsupported_queue`).
 
 ### Driving a WebSocket service — `svc.open(tc, …)` {#websocket-address}
 
@@ -148,7 +169,49 @@ suite chat {
 |---|---|
 | `svc.open(tc, route…) by A(…)` | runs `on open` with `tc` as the `connection`, the handler's route values and the principal |
 | `svc.message(tc, frame)` | runs `on message` with one decoded `in` frame |
-| `svc.close(tc)` | runs `on close`: the client went away |
+| `svc.close(tc)` | runs `on close`: the client went away, closing normally (`CloseInfo { code: 1000, reason: "", clean: true }`) |
+| `svc.close(tc, info)` | the same, with the `CloseInfo` the handler's `close: CloseInfo` parameter receives |
+
+#### WebSocket at `system` {#websocket-system}
+
+In a `suite … as system` the same case runs unchanged, but `open` performs a **real upgrade** through the
+participant's deployable Worker and its Durable Object, as a browser would: the route values in the upgrade
+URL's query string and the credential the actor reads as `Sec-WebSocket-Protocol: bynk.bearer, <token>`. So the handshake, the Worker-side authentication, the routing to the
+object, the socket's attachment and the decoding of every frame are exercised, and `tc.sent()` holds the frames
+the server actually wrote, in the order they arrived, read after the exchange has gone quiet.
+
+```bynk,fragment
+suite chat as system {
+	case "a joiner is welcomed and then hears the broadcast" {
+		let alice = TestConnection[ServerFrame]()
+		let _ <- ChatGateway.open(alice, "r1") by Participant("alice")
+		expect alice.sent() == [ServerFrame { text: "welcome" }]
+	}
+}
+```
+
+- **`by A(…)` mints the credential** as an HTTP `system` call does (a `Bearer` token signed with the actor's
+  secret, with its declared `iss` and `aud`), and the [failure principals](#failure-principals) apply:
+  `by Nobody` offers no credential, `by Forged` signs with the wrong key, `by Expired` presents an expired token,
+  and `by WrongIssuer` and `by WrongAudience` present a token for another party. The Worker refuses each at the
+  upgrade; no connection exists.
+- **A refused upgrade** makes `open` complete with no connection, and the case reads what happened with
+  `tc.refusedWith()`: an `Option[Int]`, the status the Worker answered with (`Some(401)`, `Some(403)`,
+  `Some(400)`), and `None` when the upgrade was accepted. `message` or `close` on a refused connection fails the
+  case, naming the status, rather than writing on a socket that does not exist.
+- **`refusedWith()` below `system`** is `bynk.test.ws_refusal_needs_system`: a `unit` or `integration`
+  connection is never refused, so the read would be `None` whatever the case did, and an assertion on it would
+  fail misleadingly or pass vacuously. Assert a refusal in a `suite … as system`.
+- **`svc.close(tc)` is a client close frame**, and the case waits for the object's `on close` to finish, so a
+  following address sees its effects. The client going away does not set `closed()`; the server closing does,
+  with `closeCode()` and `closeReason()`, as at `unit`.
+- **Frames cross the wire form**: the case's frame is written by the `in` type's codec and the server's frames are
+  read by the `out` type's, so a frame the server's own type would refuse fails the case. A service with
+  `in: Bytes` or `out: Bytes` sends and reads binary messages.
+- **An actor a `system` case cannot present yet** (`Oidc`, `SignedCookie`, an actor sum) fails the case at `open`
+  with a message saying so; drive that service at `unit` or `integration`.
+- A target whose only service is `from websocket` has a serialisation edge, so `suite … as system` needs
+  nothing else (`bynk.tier.system_needs_wire`).
 
 - **The connection remembers `open`.** `message` and `close` take neither route
   values nor `by`. The connection carries both from `open`, as the platform
@@ -157,18 +220,23 @@ suite chat {
   principal, open a new `TestConnection`. A `message` or `close` on a connection
   that was never opened fails the case.
 - **Reading the connection.** `tc.sent()` is the frames the server wrote, in
-  order (`List[F]`), and `tc.closed()` is `true` once the server closed it. The
-  client going away (`svc.close(tc)`) does not set `closed()`. Both are plain
+  order (`List[F]`), `tc.closed()` is `true` once the server closed it, and
+  `tc.closeCode()` and `tc.closeReason()` are the code and reason it closed with
+  (`Option[Int]` and `Option[String]`; `None` when it gave none). The client
+  going away (`svc.close(tc)`) does not set `closed()`. All are plain
   reads, not effects. `message` takes a decoded frame of the service's `in`
   type; there is no raw-text form.
 - **Handing a connection to an agent.** `tc.connection()` gives the owned
   `Connection[F]` an agent's handler takes, so a case can drive the agent
   without the service: `Room(r).join(u, tc.connection())`. A `TestConnection`
   gives up one connection; asking again fails the case.
-- **Tiers.** The address works at `unit` and `integration`. A `system` case
-  can't use it (`bynk.test.ws_needs_in_process`): a deployed WebSocket is a real
-  upgrade through the Worker and a Durable Object, which a `system` case does
-  not drive.
+- **Frame limits.** `svc.open(tc, …)` hands the `TestConnection` the service's `limits { maxFrame }`, so a
+  `connection.send` of a frame over it faults the send, as in production; a `TestConnection` given to an agent
+  directly is not bounded. A service with `in: Bytes` takes a `Bytes` frame in `message`.
+- **Tiers.** The address works at every tier, and the same case keeps its
+  meaning when it is promoted: see [WebSocket at `system`](#websocket-system).
+  `tc.refusedWith()` is the one read that only a `system` case has an answer
+  for.
 - `svc.message` is the WebSocket address on a `from websocket` service and the
   queue address on a `from queue` service. `TestConnection` can be named only
   in a `suite`.
@@ -202,7 +270,7 @@ handler route would receive for an asset's path still goes to the Worker; only
 
 ### Passing token claims — `by Workload("id", TokenClaims.of([…]))` {#token-claims}
 
-A handler guarded by an [`Oidc` actor](/reference/actors/#reading-claims)
+A handler guarded by an [`Oidc` or `Bearer` actor](/reference/actors/#reading-claims)
 reads its token's claims through its binder. At `unit` and `integration` a case
 supplies them as the principal's second argument, from `"name: value"` lines;
 with none, the handler sees no claims:
@@ -216,10 +284,11 @@ suite ci.release {
 }
 ```
 
-Each line is a string claim. Only an `Oidc` actor's principal takes claims
+Each line is a string claim. Only an `Oidc` or `Bearer` actor's principal takes claims
 (`bynk.test.principal_claims_not_oidc`). A `system` case mints the token itself:
 the [driver is the issuer](#failure-principals), signing a token whose `sub` is
-the identity and whose claims are those lines, and the Worker's real seam
+the identity and whose claims are those lines (for a refinement of a `Bearer` actor, beside the
+claims its predicate needs, which the principal's own override), and the Worker's real seam
 verifies it. There the claims must be written as a literal `TokenClaims.of([…])`
 in the principal (`bynk.test.system_claims_need_literal`), because the driver
 writes the lines into the token.
@@ -245,6 +314,8 @@ suite reg.api {
 ```
 
 A line with no colon is ignored, and names are case-insensitive, as on the wire.
+A name given twice is one header, its values joined with `", "`, except `Cookie`,
+whose lines are joined with `"; "` into one cookie-string, as a browser sends it.
 At the `unit` and `integration` tiers the value reaches the handler directly; at
 `system` the driver sends the lines as the request's headers, beside the ones it
 sets itself (`content-type`, and the credential of an actor's `by`), which win.
@@ -559,7 +630,7 @@ The same `system` cases can run against Workers that are already deployed:
 from a target named under `[test.targets]` in `bynk.toml`, signing with
 secrets read from the environment. Only the public `http` routes are
 reachable there, so a case that moves the clock, addresses an `on call`
-service, delivers a queue message, runs a cron handler, or fetches an asset is refused (`bynk.test.remote_unsupported_*`), or skipped under
+service, delivers a queue message or an event, runs a cron handler, or fetches an asset is refused (`bynk.test.remote_unsupported_*`), or skipped under
 `--skip-unsupported`. A case that reads a participant's database with
 [`D1.peek`](#peek-a-database) is refused the same way
 (`bynk.test.remote_unsupported_peek`), and skipped, naming why, under
@@ -627,6 +698,7 @@ BoundaryRejection = RefinementViolation(detail: String)
                   | UnsupportedMediaType(detail: String)
                   | MalformedForm(detail: String)
                   | MalformedPath(detail: String)
+                  | RateLimited(detail: String)
 ```
 
 `Rejected` means the request was refused before the handler ran. `Handled`
@@ -679,7 +751,7 @@ segment only: on a queue, cron, `on call` or event address it is
 `bynk.test.wire_http_only`, and a queue message is passed as a typed value. No refined value is ever built
 from it: the router validates the raw string, which is the whole point.
 
-### Testing the auth seam with `by Nobody`, `by Forged`, `by Stale`, `by Expired`, `by WrongIssuer`, `by WrongAudience`, `by WrongAlgorithm` and `by NoSubject` {#failure-principals}
+### Testing the auth seam with `by Nobody`, `by Forged`, `by Stale`, `by Expired`, `by WrongIssuer`, `by WrongAudience`, `by WrongAlgorithm`, `by NoSubject`, `by Revoked`, `by Malformed` and `by Unknown` {#failure-principals}
 
 `by User("bob")` presents a valid, framework-signed credential the real seam
 verifies. To test the *rejection* — an unauthenticated request — a `system`-tier
@@ -701,36 +773,80 @@ the bytes it sends (the serialised JSON of a typed call, the raw string of a
 [`env`](#env) entry for the actor's `secret`, else a fixed test secret. Below
 `system` nothing changes: the handler runs in process and the seam is skipped.
 
-Eight reserved principals drive the failures. Each yields the same
+On a route an **`ApiKey`** actor guards, `by Client("acct-7")` at `system` presents a real key:
+the harness mints one for the identity into the participant's in-process key store, under the
+suite's [`env`](#env) entry for the actor's pepper (else a fixed test pepper), once per identity
+per run, so the real seam verifies it. Below `system` the identity is given, as for every actor.
+A case that revokes that identity's keys (`revokeAll`, or `revoke` of the one key) then presents
+the same key again, so the seam refuses it: that is how a case checks a revoked key is refused on
+the next request.
+
+Eleven reserved principals drive the failures. Each yields the same
 [`HttpOutcome[T]`](#httpoutcome) as a `Wire` call, with the seam's `401` as
 `Rejected(Unauthorized)`:
 
 | Principal | What the `system` driver sends | Legal on |
 |---|---|---|
-| `by Nobody` | no credential: no `Authorization` header, no session cookie, or no signature headers | a route with a Bearer, `Oidc`, `SignedCookie` or `Signature` actor |
-| `by Forged` | on a `Signature` route, a signature made with a secret the seam does not hold; on a Bearer route, a well-formed token (a valid `sub`, a future `exp`) signed with a secret the seam does not hold; on a `SignedCookie` route, a well-formed cookie signed with a key the seam does not hold; on an `Oidc` route, the same, signed by a key the test JWKS does not publish | a route with a `Signature`, Bearer, `SignedCookie` or `Oidc` actor |
+| `by Nobody` | no credential: no `Authorization` header, no session cookie, no API key, or no signature headers | a route with a Bearer, `Oidc`, `SignedCookie`, `ApiKey` or `Signature` actor |
+| `by Forged` | on a `Signature` route, a signature made with a secret the seam does not hold; on a Bearer route, a well-formed token (a valid `sub`, a future `exp`) signed with a secret the seam does not hold; on a `SignedCookie` route, a well-formed cookie signed with a key the seam does not hold; on an `Oidc` route, the same, signed by a key the test JWKS does not publish; on an `ApiKey` route, a real key's id with a secret its store does not hold | a route with a `Signature`, Bearer, `SignedCookie`, `Oidc` or `ApiKey` actor |
 | `by Stale` | a correct signature, timestamped `tolerance + 60` seconds in the past | a route with a `Signature` actor that declares `timestamp` and `tolerance` |
-| `by Expired` | a Bearer or `Oidc` token, or a `SignedCookie` cookie, with a valid `sub`, correctly signed, whose lifetime ended an hour before the test clock | a route with a Bearer, `SignedCookie` or `Oidc` actor |
-| `by WrongIssuer` | an `Oidc` token correctly signed and unexpired, whose `iss` is not the actor's issuer | a route with an `Oidc` actor |
-| `by WrongAudience` | an `Oidc` token correctly signed and unexpired, whose `aud` is not the actor's audience | a route with an `Oidc` actor |
+| `by Expired` | a Bearer or `Oidc` token, or a `SignedCookie` cookie, with a valid `sub`, correctly signed, whose lifetime ended an hour before the test clock; on an `ApiKey` route, a real key minted the actor's `ttl` and an hour before the harness clock | a route with a Bearer, `SignedCookie` or `Oidc` actor, or an `ApiKey` actor with a `ttl` |
+| `by WrongIssuer` | an `Oidc` or `Bearer` token correctly signed and unexpired, whose `iss` is not the actor's issuer | a route with an `Oidc` actor, or a single `Bearer` actor that declares an `issuer` |
+| `by WrongAudience` | an `Oidc` or `Bearer` token correctly signed and unexpired, whose `aud` is not the actor's audience | a route with an `Oidc` actor, or a single `Bearer` actor that declares an `audience` |
 | `by WrongAlgorithm` | two otherwise valid `Oidc` tokens under an algorithm the seam must refuse: one with `alg: none` (no signature), and one `HS256`-signed with the JWKS public key as the HMAC secret (algorithm confusion) | a route with an `Oidc` actor |
 | `by NoSubject` | two correctly signed, unexpired `Oidc` tokens with a `sub` the seam must refuse: one empty, one absent | a route with an `Oidc` actor |
+| `by Revoked` | a `SignedCookie` cookie correctly signed and unexpired, for a session that was issued and then revoked in the actor's session agent (`revokeAll`); on an `ApiKey` route, a key minted and then revoked (`revoke`) | a route with a single `SignedCookie` actor declared with `sessions = true`, or a single `ApiKey` actor |
+| `by Malformed` | a key with the actor's prefix and a bad checksum, which the seam refuses before any lookup | a route with an `ApiKey` actor |
+| `by Unknown` | two well-formed keys that were never minted: a key number its store never held, and a handle no store holds (on an actor sum, the first) | a route with an `ApiKey` actor |
 
-On an [actor sum](/book/guides/actors/multiple-callers/) the actor may be one
-member: `by Forged` and `by Stale` sign as the sum's first `Signature` member,
-and a sum with no `Signature` member, `by Forged` and `by Expired` mint the token
-for its first Bearer member. A sum that admits `Visitor` (`by who: Processor |
-Visitor`) never answers `401`: a request with a missing or bad credential
-resolves as `Visitor`. So none of them is legal there.
+On an `ApiKey` route the driver also counts the key store's comparisons, and fails the case unless
+the seam did the work its contract says: none for `by Malformed`, one against a fixed dummy hash for
+each `by Unknown` key and for `by Revoked` (revoking deletes the record), and one against the record
+for `by Forged` and `by Expired` (expiry is checked after the compare). So "an unknown key costs the
+same as a wrong one" is pinned by every run, not by timing. `Malformed`, `Unknown`, `Forged`,
+`Revoked` and `Expired` get byte-identical responses.
 
-All eight are `system`-tier only: below it the seam is skipped and the identity
+An `ApiKey` key's expiry and last use are stamped by `mint` with the program's `Clock`, so at
+`system` they follow the harness clock: `advance Clock by 91.days` expires a key whose actor has
+`ttl = 90.days`, and `advance Clock by 1.hours` lets the next admission record its use again. (A JWT
+`exp` or a `Signature` tolerance stays on wall-clock time, as below.)
+
+On an [actor sum](/book/guides/actors/multiple-callers/) a bad credential is presented to
+one member's seam, so the principal names the member in parentheses:
+`by Forged(Browser)`, `by Expired(Machine)`, `by Stale(Hook)`. The name is a bare member
+of the handler's `by` sum, resolved against it and never evaluated (an actor's identity is a
+value, `by Browser("ada")`; a bad credential carries none). Each member is tested with the
+credential its own scheme checks: a `SignedCookie` member gets a forged or expired session
+cookie, a Bearer or `Oidc` member a forged or expired token, a `Signature` member a forged
+or stale signature, and an `ApiKey` member a malformed, unknown, forged or (with a `ttl`)
+expired key of its own prefix: `by Malformed(Client)`. A sum is not driven `by Revoked` at an
+`ApiKey` member. On a sum, the driver does not count the key store's comparisons; the
+[seam's contract](/reference/actors/#api-keys-in-an-actor-sum) is pinned by the compiler's own
+tests. A member whose seam cannot refuse the credential (`by Stale(Browser)`)
+is refused with the principal's own error, and a name that is not a member is
+`bynk.test.principal_identity_mismatch`.
+
+Without a name, `by Forged`, `by Expired`, `by Stale`, `by Revoked`, `by Malformed` or `by Unknown` still reaches the one
+member that can refuse it, whatever its scheme, when there is exactly one (`by Expired` on
+`Browser | Hook` presents the expired cookie to `Browser`). When more than one member could
+refuse it, the principal must name one (`bynk.test.bad_principal_needs_arm`). A sum that admits
+`Visitor` (`by who: Processor | Visitor`) never answers `401`: a request with a missing or bad
+credential resolves as `Visitor`. So none of them is legal there. `by WrongIssuer`,
+`by WrongAudience`, `by WrongAlgorithm` and `by NoSubject` are not offered on a sum: they take
+no member name and reach the sum's `Oidc` member.
+
+All eleven are `system`-tier only: below it the seam is skipped and the identity
 is given, so there is no credential to forge (`bynk.test.forged_needs_system`).
 `by Expired` on any other route is `bynk.test.expired_needs_bearer_route`, and
 `by WrongIssuer`, `by WrongAudience`, `by WrongAlgorithm` or `by NoSubject` on a
 route with no `Oidc` actor is `bynk.test.wrong_issuer_needs_oidc_route`,
 `bynk.test.wrong_audience_needs_oidc_route`,
 `bynk.test.wrong_algorithm_needs_oidc_route` or
-`bynk.test.no_subject_needs_oidc_route`.
+`bynk.test.no_subject_needs_oidc_route`. `by Revoked` on a route without a `sessions = true`
+`SignedCookie` actor or an `ApiKey` actor is `bynk.test.revoked_needs_sessions_route`. `by Malformed` or `by Unknown`
+on a route without an `ApiKey` actor is `bynk.test.key_principal_needs_api_key_route`, and
+`by Expired` on an `ApiKey` route whose actor has no `ttl` is `bynk.test.expired_needs_bearer_route`,
+since its keys do not expire.
 
 ```bynk,fragment
 case "unsigned, forged and stale notices are refused" as system {
@@ -816,6 +932,49 @@ the compiler's own tests). Against a [remote target](/reference/testing/)
 the deployed Worker fetches its own JWKS, which the driver cannot answer, so a
 call that mints an `Oidc` token fails with a message saying so; `by Nobody` still
 works there.
+
+### Testing a pass-through route — a stub of `exchange` {#pass-through}
+
+A [pass-through route](/reference/http/#pass-through-routes) (`on ANY`) is addressed by the
+method the client sends, then the pattern and its parameters, as any route is:
+`proxy.GET("/blog/*path", "/posts/x")`. Any of the seven methods it forwards works, `HEAD` and
+`OPTIONS` among them, which address only an `ANY` route (`bynk.test.service_bad_address` on
+an ordinary one, where the router answers them itself). The handler's `request` is built from
+the method and what the case gives after the route's own parameters, in any order and each at
+most once: a [`RequestHeaders`](#request-headers), which may hold a `cookie` or `authorization`
+so a case can show they are never sent on, a [`RequestQuery`](#request-query) and a
+`Stream[Bytes]` body (not on `GET` or `HEAD`). The client's address is read from a
+`cf-connecting-ip` header, as on Workers. The result is the handler's `PassThrough`.
+
+An `Upstream` instance in a suite runs the real `forward`, its path and origin checks
+included, and only the network step beneath them is the suite's: the instance's `exchange`.
+Stub it for what the upstream answers, with `Forwarded.of(status, headerLines, body)`, and
+observe it for what the policy sent, an `UpstreamRequest` named `sent`:
+
+```bynk,ignore
+suite demo {
+  consumes bynk { Forwarded, PassThrough, UpstreamRequest }
+
+  case "no inbound cookie is sent" {
+    stub Pages.exchange(_) returns Ok(Forwarded.of(200, ["content-type: text/html"], Stream.of([Bytes.fromUtf8("<h1>hi</h1>")])))
+    let r <- proxy.GET("/blog/*path", "/posts/x", RequestHeaders.of(["cookie: session=s1"])) by Visitor
+    expect r is Forward(_)
+    expect Pages.exchange called once with sent.url == "https://upstream.example/posts/x" && sent.headers.get("cookie") == None
+  }
+
+  case "a dot segment is never sent" {
+    stub Pages.exchange(_) returns Ok(Forwarded.of(200, [], Stream.of([Bytes.fromUtf8("x")])))
+    let r <- proxy.GET("/blog/*path", "/a/%252e%252e%252fadmin") by Visitor
+    expect Pages.exchange called 0 times
+  }
+}
+```
+
+An unstubbed `exchange` faults: a test never reaches an upstream. Stub `forward` instead
+(`stub Pages.forward(_, _) returns Err(Timeout)`) to test only the handler's own branches; that
+replaces the policy too, so such a case says nothing about it. A `system` case can't address a
+pass-through route (`bynk.test.pass_through_system_address`): the deployed Worker has no
+upstream to reach.
 
 ### Testing the wrong method — the `405` fall-through {#wrong-method}
 
@@ -935,14 +1094,34 @@ and a failed `_ => expect false` arm [reports the value it matched](#expect).
 ### `?` in a case {#question-in-case}
 
 A `case` body returns no `Result`, so `?` has nowhere to propagate to. Instead,
-`?` on a `Result` whose error is a `ValidationError` (what a refined type's `.of`
-returns) **fails the case** when the operand is `Err`: the failure reports the
-`?` expression, the error value and the `?`'s `file:line:col`, as a failed
-`expect` does. On `Ok` it yields the value. This holds anywhere in the case,
-including inside `if` and `match` arms; a `?` inside a lambda keeps its normal
-meaning (it returns from the lambda). Any other error type is
-`bynk.types.question_error_mismatch`, and an `Option` operand is refused as it is
-outside a handler.
+`?` **fails the case**: on a `Result`, when the operand is `Err`, whatever its error
+type; on an `Option`, when it is `None`. On `Ok` or `Some` it yields the value. The
+failure reports the `?` expression, what the operand was and the `?`'s
+`file:line:col`, as a failed `expect` does; an `Err` shows its error value (a string as itself, anything else as tagged JSON), and
+a `None` reports `the operand was None`.
+
+```bynk,fragment
+case "an order round-trips" {
+  let o = Order.from(draft)?            // Result[Order, OrderError]
+  let saved <- place.call(o)
+  let id = saved?                       // Result[OrderId, PlaceError]
+  let line = o.lines.first()?           // Option[Line]
+  expect line.qty > 0
+}
+```
+
+```text
+✗ an order round-trips
+    saved?
+  the operand was Err: {"tag":"OutOfStock","sku":"w","left":0}
+  at tests/orders.test.bynk:4:12
+```
+
+This holds anywhere in the case, including inside `if` and `match` arms, and in a
+`property` body, where it fails the property for that input and the shrinker treats
+it as it treats a failed `expect`. Two things keep their ordinary meaning: a `?`
+inside a **lambda** returns from the lambda, by the lambda's own return type, and a
+`?` in a suite's **helper `fn`** follows that function's return type.
 
 ### Claiming a fault — `expect <call> faults` {#faults}
 
@@ -1006,6 +1185,46 @@ case "the store recovers" {
 }
 ```
 
+### Claiming a refused commit — `expect <call> violates <name>` {#violates}
+
+`expect <call> faults` holds for any fault, so a case meant to prove that
+`paid_has_payment_ref` refuses a bad state also passes when a stub fails or a
+different invariant refuses the commit. `violates` names what refused it:
+
+```bynk,fragment
+case "an unpaid order can't become paid without a reference" {
+  expect Order(Val[OrderId]).markPaid() violates paid_has_payment_ref
+}
+
+case "a paid order can't go back" {
+  do Order(o).pay(ref)
+  expect Order(o).reopen() violates paid_is_terminal
+}
+```
+
+The claim awaits the call and holds only when the commit was refused by the named
+[invariant or transition](/reference/agent-invariants/) of an agent the suite reaches.
+It fails with what happened instead:
+
+| What happened | The failure says |
+|---|---|
+| The call returned | `the call returned without faulting` |
+| Another fault | `the call faulted, but not with a refusal: <kind>` |
+| Another declaration refused the commit | `the commit was refused by invariant few_lines, not paid_has_payment_ref` |
+
+- **The name is one declaration.** An invariant or a transition is named by its own
+  name. A `@unique` constraint is named by its field and key: `violates customers.email`
+  for `store customers: Map[…] @unique(by: email)`. An unknown name is
+  `bynk.expect.unknown_invariant`, which lists the reachable names. When several
+  declarations would refuse the commit at once, the runtime reports the first in
+  declaration order, and the claim matches that one.
+- **Two agents with one name need the agent.** If two agents the suite reaches declare
+  the same name, write `Agent.name`; the bare name is `bynk.expect.ambiguous_invariant`.
+- **It needs an in-process call**, as `faults` does: at `system` a refused commit is a
+  `500` with no payload, so a `system`-tier case cannot claim one
+  (`bynk.test.violates_needs_in_process`).
+- **It takes a call-site `by` clause** between the call and `violates`, as `faults` does.
+
 ### Snapshotting a value — `expect <value> matches snapshot "<name>"` {#snapshots}
 
 Asserting a large structured value field by field is unreviewable when it is big and
@@ -1025,6 +1244,12 @@ case "an issues delivery reads whole" {
   their tagged form, and an `Err` is a value like any other. A value that
   mentions an instant or a random id is not stable; stub `Clock` and `Random`
   (already deterministic under test) so it is.
+- **A page is snapshotted as text.** `Html` and `Href` are not `Codable` (typed HTML, experimental
+  behind `bynk.html.typed`), so `expect page matches snapshot "home"` on one is
+  `bynk.test.snapshot_not_codable`, with a note that says so. Snapshot its markup instead:
+  `expect page.toString() matches snapshot "home"`. A short page is as easily pinned with
+  `expect page.toString() == "…"`, or `contains` for one part of it. There is no structural
+  assertion, because the output is deterministic text and the runtime holds no HTML parser.
 - **The name is a string literal**, unique within its case
   (`bynk.test.snapshot_name_not_literal`, `bynk.test.snapshot_duplicate_name`), so
   the compiler knows every snapshot a suite takes. `matches` and `snapshot` are
@@ -1164,6 +1389,14 @@ triad: `consumes` *declares* a seam, `given` *requires* it, and `stub`
 *substitutes* it under test (its own keyword since #548; formerly a pun on the
 production `provides`).
 
+A [generic operation](/reference/capabilities/#generic-operations) is stubbed at a
+type argument, written as at a call site: `stub Idempotency.dedup[Int](_) returns
+Some(7)`. The clause is typed against the operation with the type argument
+substituted, and it answers only calls made at that type argument, so
+`dedup[Int]` and `dedup[String]` carry separate stubs. The test build passes the
+call's type arguments as a trailing marker argument that the real binding
+ignores; the code the compiler emits for a production build is unchanged.
+
 - **The left is `Cap.method(<pattern>, …)`** — the capability, the method, and an
   **argument pattern** per parameter. A pattern is the [one predicate
   surface](/reference/testing/#expect): a literal (`"GBP"`, `1000`), `_`
@@ -1264,6 +1497,51 @@ suite shop.orders {
   accepted inside `returns each`. A plain call to such a stub, written without
   `.outcome`, faults as a real failed call does.
 
+### Stubbing an agent operation {#stub-agents}
+
+An agent call goes through the agent's own factory, not through `deps`, so nothing else makes an
+agent busy or fault on demand at `unit`. `stub <Agent>.<op>(<args>)` with `faulted` or
+`unreachable` (#4215) makes the calls it matches end as that outcome:
+
+```bynk,fragment
+suite shop.basket {
+	stub Basket.add(_) unreachable  // every call to `add`, whatever the key, is busy
+
+	case "a busy basket is undone" {
+		let r <- place.call("a", 2)  // `Basket(id).add.outcome(n)` is `Unreachable(None)`
+		expect r is Err("busy")
+	}
+
+	case "a faulting basket is undone" {
+		stub Basket.add(7) faulted  // case-scoped, and only for the argument `7`
+		let r <- place.call("a", 7)
+		expect r is Err("faulted")
+	}
+}
+```
+
+- **The address matches every instance.** `stub Basket.add(_)` is about the operation, not a key.
+  Argument patterns are the usual ones: `_`, or a value the argument must equal, and the first
+  matching clause wins, a case's before the suite's. A call no clause matches runs the real agent,
+  as does every operation no clause names.
+  A handler's call to its own instance (`Basket`'s `add` calling its sibling) runs the real
+  operation, since that call goes to the instance itself, not through the agent's queue.
+- **The words:** `unreachable` is what `Basket(id).add.outcome(…)` reports for a busy agent,
+  `Unreachable(None)`, and `faulted` is `Faulted`. A plain call to a stubbed operation, written
+  without `.outcome`, faults, as a busy or faulting agent would. A `faulted` call is logged once
+  as `AgentFaulted <Agent>.<op>`, as a real fault is.
+- **There is no `returns <value>`:** a stubbed answer would bypass the agent's state and its
+  invariants. Test those through the real agent.
+- **Only an agent of the context under test, and only at `unit`.** Another context's agents are
+  reached through its services, which [stub](#stub-services) as any service does. An agent stub
+  in an `integration` case or suite, which runs the real agent, is refused, as one at `system` is
+  (`bynk.stub.at_system`). Both, an agent of another context, and a word other than `faulted` and
+  `unreachable`, are `bynk.stub.agent_stub`. An operation the agent does not declare is
+  `bynk.stub.unknown_op`.
+- **A stub lasts one case.** The agent registries are reset before each case, and the stubs with
+  them. A `History[…]` property keeps them across its driven sequences, so a suite-scoped stub
+  applies in each.
+
 ### Sequenced `stub` — `returns each`
 
 A single value cannot express a collaborator whose successive calls differ — an
@@ -1359,9 +1637,12 @@ case "an issue event is recorded" {
   test module alone. The deployable output is the same with or without it, and a
   helper adds nothing to the target's surface. So a helper may use what a test
   body may, such as [`Val[T]`](#val), `RequestHeaders.of`, `RequestQuery.of` and `TokenClaims.of`.
-- **Pure.** A helper returns a value. One that returns an `Effect` is
+- **Pure, or effectful with `given`.** A helper returns a value. One that returns
+  an `Effect` declares the capabilities it uses, as a context function does:
+  `fn seed() -> Effect[()] given Stock { … }`. Without `given` it is
   `bynk.suite.fn_effectful`: build the value in the helper and run the effect in
-  the `case`. A method (`fn Type.name`) is `bynk.suite.fn_method`.
+  the `case`. A method (`fn Type.name`) is `bynk.suite.fn_method`. See
+  [Effectful helpers](#helpers-effectful).
 - **Private to its suite.** Another suite, even one targeting the same unit,
   cannot call it, and may declare a helper of the same name. A suite split across
   files is, as for [`stub`](#stub) and [`env`](#env), one suite per file.
@@ -1369,7 +1650,45 @@ case "an issue event is recorded" {
   type, constant, embed, asset, service or agent of the target or of a commons
   it `uses`) is `bynk.suite.fn_name_clash`. Two helpers of one suite with one
   name are `bynk.suite.duplicate_fn`.
-- **Not exported.** There is no way to share helpers across suites.
+- **Not exported.** A suite's helpers are private to it; to share them across suites,
+  put them in a [test-only commons](#test-only-commons).
+
+### Effectful helpers {#helpers-effectful}
+
+Setup that runs effects (create a table, seed rows, open a session) is a helper
+that declares `given`:
+
+```bynk,fragment
+suite shop.stock
+
+fn freshTable() -> Effect[()] given Stock {
+	let _ <- Stock.run("CREATE TABLE items (id TEXT, qty INTEGER)", [])
+	Effect.pure(())
+}
+
+case "an empty table counts zero" {
+	do freshTable()
+	let rows <- Stock.select[Counted]("FROM (SELECT count(*) AS n FROM items)", [])
+	expect rows == Ok([Counted { n: 0 }])
+}
+```
+
+- **Where it is called.** From a `case` or `property` body and from another
+  helper, which declares the capabilities it passes on, as a context function
+  does (`bynk.given.missing_for_call`). Each case calls its setup by name, so the
+  dependency is visible where it is used. A `stub … returns` value cannot call
+  one: a stub supplies a value and never runs logic
+  (`bynk.given.missing_for_call`).
+- **Capabilities.** `given` names the target's capabilities (its own, and those
+  of the adapters it consumes; a consumed service is not a capability). A case already has them, so it does
+  not declare them to call the helper. The case's `stub`s and call recording
+  apply inside the helper, so `expect Stock.run called` sees the helper's calls.
+- **Tiers.** At `unit` and `integration` a helper may declare `given`. A `system`
+  case names no capability, so a `given` helper in a `system` suite is
+  `bynk.test.helper_given_at_system`.
+- **Faults and `expect`.** A fault in a helper fails the case as it would inline.
+  `expect` stays case-only (`bynk.expect.outside_case`): a helper returns values
+  for the case to check.
 
 ## Types and constants in a suite {#suite-types-consts}
 
@@ -1414,6 +1733,47 @@ case "a count reads back as a typed row" {
   `stub … returns` may name the suite's types and constants, whether the stub is
   written before or after them (the order of a suite's items does not matter), and
   for a stub of a consumed service as for one of a capability.
+
+
+## Sharing between suites {#test-only-commons}
+
+A commons marked **`for tests`** holds what several suites share: helpers, types,
+constants, and test-only values such as `Val[T]` and `RequestHeaders.of`.
+
+```bynk,fragment
+commons shop.testkit for tests
+
+fn gh(event: String, delivery: String) -> RequestHeaders {
+	RequestHeaders.of(["X-GitHub-Event: \(event)", "X-GitHub-Delivery: \(delivery)"])
+}
+
+const Repo: String = "bynk-lang/bynk"
+```
+
+```bynk,fragment
+suite hooks.github
+
+uses shop.testkit
+
+case "an issue event is recorded" {
+	let r <- github.POST("/github", gh("issues", "d-1"), Bytes.fromUtf8("{}")) by GitHub
+	expect r is Ok("accepted")
+}
+```
+
+- **Marker.** `for tests` is a contextual suffix on the commons header. It is part of
+  the file, so moving the file does not change what it means.
+- **Who may use it.** A suite and another test-only commons. A context, a production
+  commons or an adapter that `uses` one is `bynk.uses.test_only_commons`. A
+  test-only commons may itself `uses` production commons.
+- **What it holds.** What a commons holds: helpers, types and constants, checked as a
+  suite's are, with the test-only forms allowed. It has no services, agents,
+  providers or `stub`s. A helper that declares `given` is not available in it (a
+  commons has no one capability set), so keep effectful setup in the suite.
+- **Build.** A deployable build leaves a test-only commons out, as it does a suite;
+  `bynk test` emits it, and `bynk check` checks it. Its names are in scope in a suite only when that suite
+  `uses` it, as for any commons; another suite of the same target that does not is
+  `bynk.resolve.unknown_name`.
 
 ## What a suite consumes — `consumes` {#suite-consumes}
 
@@ -1502,8 +1862,8 @@ suite shop.orders as system {
 - **Every tier.** At `system` the entries go on each participant's Worker `env`,
   as Wrangler would put them there, so `Secrets.get` (and anything else that
   reads `env`) sees them. At `unit` and `integration` they are what the
-  [`Secrets` double](#platform-doubles) answers: `Some(value)` for a name an
-  entry gives, `None` for any other. The same body with the same `env` runs at
+  [`Secrets` double](#platform-doubles) answers: `Some(secret)`, a [`Secret`](/reference/bynk-capabilities/#the-secret-type) wrapping the
+  entry, for a name an entry gives, `None` for any other. The same body with the same `env` runs at
   every tier.
 - **Not a `stub`.** `env` sets the environment and replaces no seam, so it is
   legal at `system`, where a [`stub`](#stub) is not.
@@ -1546,7 +1906,7 @@ fresh for each case:
 |---|---|
 | `Clock` | `now()` reads the case's [harness clock](#time-in-tests): the epoch (`Instant.fromEpochMillis(0)`) plus what the case has advanced |
 | `Random` | `uuid()` counts up (`00000000-0000-4000-8000-000000000001`, `…002`, …); `int(lo, hi)` draws from a fixed seed |
-| `Secrets` | `get(name)` is the [`env`](#env) entry for `name`, else `None` |
+| `Secrets` | `get(name)` is the [`env`](#env) entry for `name` as a `Secret`, else `None` |
 | `Locale` | `current()` is `"en"` |
 | `Logger` | records every level (`log` too), prints nothing |
 | `Events` | records, delivers nothing |
@@ -1557,7 +1917,7 @@ fresh for each case:
 | `Queue` | each instance accepts every send, checking each body is JSON and a delay is in range; nothing is delivered — at `integration` and `system` each Worker binds a recorder |
 | `Analytics` | each instance accepts every write within the platform's limits (20 blobs totalling 16 KB, 20 finite doubles, a 96-byte index) and faults on one over them — at `integration` and `system` each Worker binds a recorder |
 | `Version` | `current()` is a fixed version: id `"test"`, no tag, `deployed` at the epoch — at `system` each Worker binds version `"integration"` |
-| `StoredSecret` | each instance's `get()` **faults** until stubbed: a test never reads the Secrets Store, and the stubbed value is never printed |
+| `StoredSecret` | each instance's `get()` **faults** until stubbed: a test never reads the Secrets Store, and the stubbed `Secret` is never printed; stub one with `Secret.of("…")` |
 | `Email` | each instance is the binding's own provider over an in-memory outbox: a send needs no stub, is recorded (`expect Mail.send called with …`), answers `"test-message-N"`, and faults on 51 recipients, 33 attachments, 25 MiB, neither `text` nor `html`, and a reserved or line-broken header — at `integration` and `system` each Worker binds an outbox |
 | `Postgres` | each instance's `all(_, _)`, `first(_, _)`, `run(_, _)` and `transaction(_)` **fault** until stubbed: a test never reaches a database — at `integration` each Worker's `env.HYPERDRIVE_<NAME>` faults on its connection string until the instance is stubbed. With `[test] postgres = "pglite"` each instance is instead the binding's own provider over a real in-memory Postgres ([PGlite](#postgres-under-test)): statements run for real, on a database that starts each case from `schema.sql` |
 | `MySql` | each instance's `all(_, _)`, `first(_, _)`, `run(_, _)` and `transaction(_)` **fault** until stubbed: a test never reaches a database, and there is no in-memory double — at `integration` each Worker's `env.HYPERDRIVE_<NAME>` faults on its connection until the instance is stubbed |
@@ -1594,7 +1954,7 @@ what a single connection cannot make happen:
 - **`PgSerialization` (SQLSTATE `40001`) cannot arise.** It needs two concurrent
   transactions, and the double has one session. Stub the operation to test a retry.
 - **`PgConnection` cannot arise** for the same reason: there is no network.
-- The server is PGlite's PostgreSQL (PGlite 0.5 runs PostgreSQL 18), which is
+- The server is PGlite's PostgreSQL (PGlite 0.6 runs PostgreSQL 19), which is
   not the version your database runs. A behaviour that changed between the two
   versions differs, and so do extensions: the managed service's may be missing
   here.
@@ -1664,7 +2024,9 @@ case "a hold older than fifteen minutes has expired" {
 - **It governs the first-party `Clock` only.** A context's own `provides Clock`
   is untouched. So are the runtime's own clocks: JWT `exp`, the `Signature`
   tolerance and Durable Object alarms keep reading wall-clock time, so a test
-  token never expires because a case advanced the clock.
+  token never expires because a case advanced the clock. An `ApiKey` key's
+  expiry and last use are the exception: `mint` stamps them with the `Clock`,
+  so the seam reads the same clock.
 - **The scheduled time isn't defaulted.** A cron address still takes its
   scheduled time explicitly when the handler declares it
   ([Cron and queue at `system`](#cron-queue-system)).
@@ -1734,6 +2096,8 @@ case "placing an order stores it" {
 | `String where MinLength(k)` / `Length(k)` | a string of length `k` |
 | `String where Matches(…)` / `IsoDate` | its `@example` ([below](#val-example)); **error** without one — must pin (`bynk.val.needs_pin`) |
 | sum | the first variant (payloads recursively fabricated) |
+| `List[T]`, `Set[T]`, `Map[K, V]` | the empty collection (#4120) |
+| `Option[T]` | `None` (#4120) |
 | record | every field fabricated, an inline `where` on a field narrowing it as a refined type's does (`qty: Int where Positive` is `1`; a field `where Matches(…)` takes its `@example`, or must pin) |
 | opaque | `.unsafe(<base zero>)` |
 
@@ -1820,6 +2184,9 @@ Generation draws from `T`'s **refinement domain** and includes boundary values:
 | `String where Matches(…)` | members of the pattern's language, drawn by a random walk of the pattern that includes the shortest member and members at each repeat's bounds (`{3,8}` gives 3- and 8-character runs); shrinks to shorter members, then to earlier characters. Length predicates bound the walk; any other predicate (a second `Matches`, `IsoDate`) filters the draws, and a draw budget that runs out fails the property naming the combination. Every draw is re-checked against the pattern, so a disagreement fails loudly. A pattern the walk cannot honour (a lookaround, a backreference, a word boundary or an anchor inside the pattern, a Unicode property escape, a negated class under `(?i)`) is `bynk.val.needs_pin`, naming the construct |
 | `String where IsoDate` | real calendar dates across 0000 to 9999, mostly the present era, biased to leap days, month ends and the first and last years; shrinks toward `0000-01-01` |
 | sum | each variant |
+| `List[T]`, `Set[T]` | up to eight elements, each drawn from `T`: the empty and the one-element collection lead, and a `Set` keeps distinct members. Nested collections share a size budget, so a `List[List[T]]` stays small. Shrinks by dropping elements (all, each half, one at a time) and then shrinking those left (#4120) |
+| `Map[K, V]` | as a `Set[K]`, each key with a value drawn from `V` (#4120) |
+| `Option[T]` | `None` or `Some` of a `T`; shrinks to `None`, then shrinks its payload (#4120) |
 | record | each field generated; under `for all`, a field with an inline `where` (`qty: Int where Positive`) draws from that refinement, as the rows above |
 | opaque | over the base type |
 | plain `Bool` | `true` and `false` |
@@ -1847,6 +2214,11 @@ is led by its all-default value and is not shrunk. A refined `Decimal`, `Float` 
 
 Widening the draws changed which counterexamples a given seed finds, so a seed
 recorded from an earlier version may now reproduce a different failure (or none).
+
+Records and sums containing these types are generable too, including a type that recurses through one (`Tree = { children: List[Tree] }`): the empty collection and `None` end the recursion. A counterexample prints as it is
+written (`[0,0,0]`, `Some(0)`, `Set.of([…])`, `Map.of([…])`). When a binding cannot be generated,
+`bynk.val.needs_pin` names the path to the part that cannot, for example
+``Order.lines`: `Slug`: `Matches("…")` uses a lookahead``.
 
 A type must be **refinement-generable** to appear in `for all` (or `Val`): a
 `String where Matches(re)` whose pattern the walk cannot honour, and a `Cron`
@@ -2066,6 +2438,10 @@ The subject is a **`Cap.op` reference** — the capability and one of its operat
 | `expect Cap.op called <n> times with <pred>` | exactly `<n>` calls, and they match |
 | `expect A.op before B.op` | both occurred, and the first `A.op` precedes the first `B.op` |
 
+A generic operation is observed per type argument: `expect Idempotency.dedup[Int]
+called once` counts only the calls made at `Int`. Without the type argument an
+observation counts the calls at every type argument.
+
 `before` compares the order calls were **issued** in, not the order they finished.
 Inside a [`par` block](/reference/capabilities/#par) the first call of each
 binding is issued in source order, so between two bindings' first calls it is
@@ -2094,6 +2470,10 @@ record's fields are the operation's parameters (`{ msg: String }` for `Logger.lo
 — so it is asserted with the `List` surface you already know (`length()`, `all` /
 `any`, indexing). There is no test-only iteration construct: "for every recorded
 call …" is `calls.all((c) => …)`.
+
+A parameter that is a [`Secret` or an `Authorization`](/reference/bynk-capabilities/#the-secret-type) is
+not recorded: its field is simply absent from the record, so a case that traces a call sees every
+other argument and never the secret.
 
 Recording is emitted **only** under `bynk test`; the deploy build calls the seam
 directly, so observation adds no production cost. Observation is *scenario-specific*

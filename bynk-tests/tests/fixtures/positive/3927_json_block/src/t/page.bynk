@@ -1,0 +1,39 @@
+// #3927 (typed HTML, slice 7): a JSON data block (C9) takes one value with a JSON codec as the whole
+// body of a `<script type="application/json">` or `application/ld+json`, written as JSON with the
+// markup characters escaped, so a string cannot end the block.
+commons t.page
+
+uses bynk.html
+
+type Product = {
+	name: String,
+	price: Int,
+	tags: List[String],
+}
+
+type DataFields = {
+	product: Product,
+	note: String,
+}
+
+template data: DataFields = "embeds/data.html"
+
+fn render(name: String, note: String) -> String {
+	data.fill(DataFields { product: Product { name: name, price: 3, tags: ["a&b"] }, note: note }).toString()
+}
+
+fn fragment(p: Product) -> Html {
+	html"<script type=\"application/json\" id=\"p\">\(p)</script>"
+}
+
+fn fragmentList(xs: List[Int]) -> Html {
+	html"""
+	<script type="application/ld+json">
+		\(xs)
+	</script>
+	"""
+}
+
+fn product(name: String) -> Product {
+	Product { name: name, price: 1, tags: [] }
+}

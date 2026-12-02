@@ -2,12 +2,15 @@
 // context app
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
+import { __currentTraceId } from "../../__bynk_runtime/traceparent.js";
 import { __invariantViolation } from "../../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
-import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult, __dispatchToEventsFanout } from "../../__bynk_runtime/agent.js";
+import { __bynkMeasureEvent } from "../../__bynk_runtime/queue_signing.js";
+import { type __OutboxStage, __bynkOutboxStage, __bynkAgentAlarm, __bynkFlushAfterReply } from "../../__bynk_runtime/outbox.js";
+import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult } from "../../__bynk_runtime/agent.js";
 
 export interface Bumped {
   readonly n: number;
@@ -27,7 +30,7 @@ const __entryFieldsOfCounter = [] as const;
 
 function __rehydrateCounterState(s: CounterState, stored: CounterState): void {
   if (globalThis.Object.prototype.hasOwnProperty.call(stored, "n")) {
-    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "n", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "n", expected: "safe integer", actual: String(__v) } as __BoundaryError))((s.n as unknown as __JsonValue));
+    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "n", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "n", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))((s.n as unknown as __JsonValue));
     if (__r.tag === "Err") throw __rehydrationViolation("Counter", __r.error);
     (s as { -readonly [K in keyof typeof s]: (typeof s)[K] }).n = __r.value as unknown as (typeof s)["n"];
   }
@@ -57,28 +60,30 @@ export class Counter {
     return __merged;
   }
 
-  private async commitState(s: CounterState): globalThis.Promise<void> {
+  private async commitState(s: CounterState, __outbox?: __OutboxStage): globalThis.Promise<void> {
     if (!(s.n <= 1)) {
       globalThis.console.error("InvariantViolation Counter.small", { agent: "Counter", invariant: "small" });
       throw __invariantViolation("Counter", "small", "invariant", "src/app.bynk:15:13");
     }
-    await __commitStored(this, this.state.storage, __encodeCounterState(s), __entryFieldsOfCounter, s);
+    await __commitStored(this, this.state.storage, __encodeCounterState(s), __entryFieldsOfCounter, s, __outbox);
   }
 
-  async bump(deps: { __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number } }>) => globalThis.Promise<void> }): globalThis.Promise<void> {
+  async bump(deps: {}): globalThis.Promise<void> {
     const __state = { ...(await this.loadState()) };
-    const __events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number } }> = [];
+    const __events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }> = [];
     const __result = await (async () => {
       const __r0 = await (() => {
         __state.n = ((v: number) => v + 1)(__state.n);
         return undefined;
       })();
       return (async () => {
-        __events.push({ type: "Bumped", payload: { n: 1 }, envelope: { eventId: globalThis.crypto.randomUUID(), publisherId: "app", emittedAt: globalThis.Date.now(), schemaVersion: 1 } });
+        __events.push(__bynkMeasureEvent({ type: "Bumped", payload: __serialise_Bumped({ n: 1 }), envelope: { eventId: globalThis.crypto.randomUUID(), publisherId: "app", emittedAt: globalThis.Date.now(), schemaVersion: 1, trace: __currentTraceId() } }));
       })();
     })();
-    await this.commitState(__state);
-    if (__events.length > 0) { await deps.__eventsDispatch(__events); }
+    await this.commitState(__state, __bynkOutboxStage(this.__env, __events));
+    if (__events.length > 0) {
+      __bynkFlushAfterReply(this.state, this.__env, __events);
+    }
     return __result;
   }
 
@@ -87,12 +92,14 @@ export class Counter {
     if (url.pathname.startsWith("/_bynk/agent/")) {
       const methodName = url.pathname.slice("/_bynk/agent/".length);
       const { args, deps } = (await request.json()) as { args: unknown[]; deps: unknown };
-      const env = this.__env as unknown as globalThis.Record<string, unknown>;
-      const __eventsDeps = { __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number } }>) => __dispatchToEventsFanout(env.___EVENTS_FANOUT as __DurableObjectNamespace, events) };
-      const result = await (this as unknown as globalThis.Record<string, (...bynkArgs: unknown[]) => unknown>)[methodName](...__decodeAgentArgs(__CounterWire, methodName, args), { ...((deps ?? {}) as globalThis.Record<string, unknown>), ...__eventsDeps });
+      const result = await (this as unknown as globalThis.Record<string, (...bynkArgs: unknown[]) => unknown>)[methodName](...__decodeAgentArgs(__CounterWire, methodName, args), deps);
       return new globalThis.Response(globalThis.JSON.stringify(__encodeAgentResult(__CounterWire, methodName, result)), { headers: { "content-type": "application/json" } });
     }
     return new globalThis.Response("Not Found", { status: 404 });
+  }
+
+  async alarm(): globalThis.Promise<void> {
+    await __bynkAgentAlarm(this.state.storage, this.__env);
   }
 }
 
@@ -105,15 +112,15 @@ export function __makeCounter(key: string, env?: { COUNTER?: __DurableObjectName
 }
 
 export const api = {
-  async http_POST_bump(deps: { env: { COUNTER: __DurableObjectNamespace }; __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number } }>) => globalThis.Promise<void> }): globalThis.Promise<HttpResult<void>> {
+  async http_POST_bump(deps: { env: { COUNTER: __DurableObjectNamespace } }): globalThis.Promise<HttpResult<void>> {
     const __r0 = await __makeCounter("c", deps.env).bump(deps);
     return HttpResult.Ok(undefined);
   },
-  async http_POST_note(deps: { __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number } }>) => globalThis.Promise<void> }): globalThis.Promise<HttpResult<void>> {
-    const __events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number } }> = [];
+  async http_POST_note(deps: { __eventsDispatch: (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => globalThis.Promise<void> }): globalThis.Promise<HttpResult<void>> {
+    const __events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }> = [];
     const __result = await (async () => {
       const __r0 = await (async () => {
-        __events.push({ type: "Bumped", payload: { n: 0 }, envelope: { eventId: globalThis.crypto.randomUUID(), publisherId: "app", emittedAt: globalThis.Date.now(), schemaVersion: 1 } });
+        __events.push(__bynkMeasureEvent({ type: "Bumped", payload: __serialise_Bumped({ n: 0 }), envelope: { eventId: globalThis.crypto.randomUUID(), publisherId: "app", emittedAt: globalThis.Date.now(), schemaVersion: 1, trace: __currentTraceId() } }));
       })();
       return HttpResult.Ok(undefined);
     })();
@@ -127,3 +134,25 @@ export const api = {
 export function __resetAgents(): void {
   __CounterRegistry.reset();
 }
+
+export function __serialise_Bumped(value: Bumped): __JsonValue {
+  return {
+    n: ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(value.n),
+  };
+}
+
+export function __deserialise_Bumped(json: __JsonValue, path: string = "$"): Result<Bumped, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  if (typeof obj["n"] !== "number") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.n`, expected: "number", actual: typeof obj["n"] });
+  }
+  if (!globalThis.Number.isSafeInteger(obj["n"])) {
+    return Err({ kind: "StructuralMismatch", path: `${path}.n`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["n"]) ? "integer outside the safe range" : "non-integer number" });
+  }
+  const __n = obj["n"];
+  return Ok({ n: __n } as Bumped);
+}
+

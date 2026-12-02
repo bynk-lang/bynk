@@ -148,6 +148,84 @@ pub(crate) fn absent_dependencies_refusal(
     )
 }
 
+/// #3898 (4a): the refusal of a `--context` deploy of a publisher that sends its events to its
+/// subscribers' queues while a subscriber has no consumer. Pure, so the wording is goldened.
+pub(crate) fn event_subscribers_not_ready_refusal(
+    environment: &str,
+    worker: &str,
+    unready: &[String],
+) -> String {
+    format!(
+        "bynk: error: `{}` sends its events to the queues of {}, which {} no recorded consumer in this environment.\n  An event sent before its consumer exists is deleted when the queue's retention ends (14 days on Workers Paid, 24 hours on Workers Free), without trace.\n  Deploy each subscriber first: {}; or the whole project (`{}`). `--force` sends anyway.\n",
+        deployed_worker_name(environment, worker),
+        unready
+            .iter()
+            .map(|a| format!("`{}`", deployed_worker_name(environment, a)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        if unready.len() == 1 { "has" } else { "have" },
+        unready
+            .iter()
+            .map(|a| format!("`{} --context {a}`", deploy_command(environment)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        deploy_command(environment)
+    )
+}
+
+/// #3898 (D6, slice 6): the warning of a `--context` deploy of a subscriber whose pattern or
+/// `via schema` guard differs from the one its publishers were compiled with. Pure, so the
+/// wording is goldened.
+pub(crate) fn event_guard_stale_warning(environment: &str, stale: &[(String, String)]) -> String {
+    let names = |pick: fn(&(String, String)) -> &String| {
+        let mut v: Vec<&str> = stale.iter().map(|pair| pick(pair).as_str()).collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+    let quoted = |v: &[&str]| {
+        v.iter()
+            .map(|n| format!("`{}`", deployed_worker_name(environment, n)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let (subscribers, publishers) = (names(|(_, s)| s), names(|(p, _)| p));
+    format!(
+        "bynk: warning: {} declares an event pattern or `via schema` guard that differs from the one {} {} compiled with. A publisher filters by the guard it was built with, so until {} deployed again an event the new guard accepts, and the old one excludes, is not sent to the subscriber.\n  Deploy {} again: {}.\n",
+        quoted(&subscribers),
+        quoted(&publishers),
+        if publishers.len() == 1 { "was" } else { "were" },
+        if publishers.len() == 1 {
+            "it is"
+        } else {
+            "they are"
+        },
+        if publishers.len() == 1 { "it" } else { "each" },
+        publishers
+            .iter()
+            .map(|p| format!("`{} --context {p}`", deploy_command(environment)))
+            .collect::<Vec<_>>()
+            .join(", "),
+    )
+}
+
+/// #3898 (4a): what `--force` prints in its place.
+pub(crate) fn event_subscribers_forced_note(
+    environment: &str,
+    worker: &str,
+    unready: &[String],
+) -> String {
+    format!(
+        "bynk: warning: `{}` sends events to {} with no recorded consumer (`--force`). Deploy them within the queue's retention (14 days on Workers Paid, 24 hours on Workers Free) or the messages are deleted.\n",
+        deployed_worker_name(environment, worker),
+        unready
+            .iter()
+            .map(|a| format!("`{}`", deployed_worker_name(environment, a)))
+            .collect::<Vec<_>>()
+            .join(", "),
+    )
+}
+
 /// What the run did **not** get to, once a context failed. `rest` is the order
 /// *beyond* the failure, so the last context failing reports nothing — there was
 /// nothing left to withhold, and the failure itself has already been named.

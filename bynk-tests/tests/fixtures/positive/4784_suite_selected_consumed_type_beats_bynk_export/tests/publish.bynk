@@ -1,0 +1,12 @@
+suite registry.store
+
+consumes registry.admission { Refusal }
+
+case "describes a consumed refusal" {
+  let r = Refusal { code: "taken", message: "x" }
+  expect describe(r) == "taken"
+}
+
+case "builds one through the target" {
+  expect describe(refuse("x")) == "taken"
+}

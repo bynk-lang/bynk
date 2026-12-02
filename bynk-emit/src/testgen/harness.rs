@@ -91,37 +91,12 @@ pub(super) fn emit_integration_harness<'a>(
             ident("__bynkClock"),
             None,
         ));
-        // I2 (#1971): every participant holds the local key for each edge it
-        // is on, as under `bynk dev`: from the test cases' caller, from each
-        // participant that binds to it (a caller or an event publisher), and
-        // to each participant it binds to.
-        let callers = std::iter::once(HARNESS_CALLER).chain(
-            participants
-                .iter()
-                .filter(|q| {
-                    bindings_of(q).iter().any(
-                        |b| matches!(&b.source, BindingSource::Service { context } if context == p),
-                    )
-                })
-                .map(String::as_str),
-        );
-        let callees = bindings_of(p).iter().filter_map(|b| {
-            let BindingSource::Service { context } = &b.source else {
-                return None;
-            };
-            participants.contains(context).then_some(context.as_str())
-        });
-        for key in callers
-            .filter_map(wire_format::edge_key_from)
-            .chain(callees.filter_map(wire_format::edge_key_to))
-            .chain(foreign_secrets(p))
-        {
-            body.push(TsStmt::assign(
-                member(ident(env.clone()), &key),
-                str_lit(crate::LOCAL_CALL_KEY),
-                None,
-            ));
-        }
+        body.extend(local_edge_and_route_stmts(
+            (p, &env),
+            participants,
+            bindings_of,
+            foreign_secrets,
+        ));
         for binding in bindings_of(p) {
             let value = match &binding.source {
                 // #1856: a context that is no participant has no Worker here.
@@ -163,6 +138,18 @@ pub(super) fn emit_integration_harness<'a>(
                 // delivered to a consumer participant.
                 BindingSource::QueueProducer { .. } | BindingSource::QueueDeadLetter { .. } => {
                     call(ident("__makeIntegrationQueue"), vec![])
+                }
+                // #3898 (4b): a publisher's producer to a subscriber's event queue delivers each
+                // message, as the platform would, to the subscriber's real `queue` entry (a
+                // subscriber that is no participant has no Worker here: a recorder).
+                BindingSource::EventQueueProducer {
+                    queue, signs_to, ..
+                } => {
+                    if participants.contains(signs_to) {
+                        event_queue_double(queue, signs_to)
+                    } else {
+                        call(ident("__makeIntegrationQueue"), vec![])
+                    }
                 }
                 // P3b (#2582): each instance its own fresh recorder.
                 BindingSource::AnalyticsDataset { .. } => {
@@ -260,16 +247,9 @@ pub(super) fn emit_integration_harness<'a>(
                 BindingSource::ForeignService { worker, .. } => {
                     foreign_service_double(&binding.name, worker)
                 }
-                BindingSource::Agent { class_name } => call(
+                BindingSource::Agent { class_name, .. } => call(
                     ident("__makeIntegrationDoNamespace"),
                     vec![member(ident(ns.clone()), class_name), ident(env.clone())],
-                ),
-                BindingSource::EventsFanout { class_name } => call(
-                    ident("__makeIntegrationDoNamespace"),
-                    vec![
-                        member(ident(fanout_alias(&ns)), class_name),
-                        ident(env.clone()),
-                    ],
                 ),
             };
             body.push(TsStmt::assign(
@@ -330,6 +310,104 @@ pub(super) fn emit_integration_harness<'a>(
     let mut stmts = vec![build];
     stmts.extend(harness_memo());
     stmts
+}
+
+/// What a participant's `env` holds before its bindings: the routing table of the events it
+/// publishes (#3898, 4b: as its `wrangler.toml` carries it in `vars`), and the local key for each
+/// edge it is on (I2, #1971: as under `bynk dev`, from the test cases' caller, from each participant
+/// that binds to it (a caller or an event publisher), and to each participant it binds to).
+fn local_edge_and_route_stmts<'a>(
+    (p, env): (&String, &String),
+    participants: &[String],
+    bindings_of: &dyn Fn(&String) -> &'a Vec<WorkerBinding>,
+    foreign_secrets: &dyn Fn(&String) -> Vec<String>,
+) -> Vec<TsStmt> {
+    let mut out = Vec::new();
+    // #3898 (4b): a publisher's routing table, as its `wrangler.toml` carries it in `vars`.
+    if let Some(routes) = crate::emitter::event_queues::event_routes_json(bindings_of(p)) {
+        out.push(TsStmt::assign(
+            member(
+                ident(env.clone()),
+                crate::emitter::event_queues::EVENT_ROUTES_VAR,
+            ),
+            str_lit(routes),
+            None,
+        ));
+    }
+    // I2 (#1971): every participant holds the local key for each edge it
+    // is on, as under `bynk dev`: from the test cases' caller, from each
+    // participant that binds to it (a caller or an event publisher), and
+    // to each participant it binds to.
+    // #3898 (4b): an event publisher signs for the subscriber's queue under the edge key to the
+    // subscriber's context, which the subscriber verifies under as from the publisher: both
+    // ends hold the local key, as the two ends of a call do.
+    let callers = std::iter::once(HARNESS_CALLER).chain(
+        participants
+            .iter()
+            .filter(|q| {
+                bindings_of(q).iter().any(|b| {
+                    matches!(&b.source, BindingSource::Service { context } if context == p)
+                        || matches!(
+                            &b.source,
+                            BindingSource::EventQueueProducer { signs_to, .. } if signs_to == p
+                        )
+                })
+            })
+            .map(String::as_str),
+    );
+    let callees = bindings_of(p).iter().filter_map(|b| {
+        let (BindingSource::Service { context }
+        | BindingSource::EventQueueProducer {
+            signs_to: context, ..
+        }) = &b.source
+        else {
+            return None;
+        };
+        participants.contains(context).then_some(context.as_str())
+    });
+    for key in callers
+        .filter_map(wire_format::edge_key_from)
+        .chain(callees.filter_map(wire_format::edge_key_to))
+        .chain(foreign_secrets(p))
+    {
+        out.push(TsStmt::assign(
+            member(ident(env.clone()), &key),
+            str_lit(crate::LOCAL_CALL_KEY),
+            None,
+        ));
+    }
+    out
+}
+
+/// #3898 (4b): `__makeIntegrationEventQueue("<queue>", (batch, exec) => Reflect.apply(worker_<sub>.queue, worker_<sub>, [batch, env_<sub>, exec]))`:
+/// the publisher's producer to a subscriber's event queue, delivering each message to the
+/// subscriber's own Worker.
+fn event_queue_double(queue: &str, subscriber: &str) -> TsExpr {
+    let ns = test_ns(subscriber);
+    // `Reflect.apply(worker.queue, worker, [batch, env, exec])`: the entry is called with the
+    // arguments it was given, whether or not it takes `exec` (which depends on the subscriber's own
+    // handlers, which the publisher's harness does not read), with no cast to `any`.
+    let worker = ident(worker_binding_name(&ns));
+    call(
+        ident("__makeIntegrationEventQueue"),
+        vec![
+            crate::ts_build::str_lit(queue.to_string()),
+            crate::ts_build::arrow(
+                vec![
+                    bynk_ts::TsParam::new("batch".to_string(), None),
+                    bynk_ts::TsParam::new("exec".to_string(), None),
+                ],
+                call(
+                    ident("globalThis.Reflect.apply"),
+                    vec![
+                        crate::ts_build::member(worker.clone(), "queue"),
+                        worker,
+                        TsExpr::array(vec![ident("batch"), ident(env_binding(&ns)), ident("exec")]),
+                    ],
+                ),
+            ),
+        ],
+    )
 }
 
 /// #2134: the module-level `__bynkEnv`, the running case's `env` entries, under `comment` (which
@@ -445,6 +523,7 @@ pub(super) fn integration_typed_commons(
     } = view.clone();
     checker::TypedCommons {
         commons: Arc::new(Commons {
+            test_only: false,
             name: QualifiedName {
                 parts: vec![Ident {
                     name: HARNESS_CALLER.to_string(),
@@ -454,6 +533,7 @@ pub(super) fn integration_typed_commons(
             },
             items: Vec::new(),
             uses: Vec::new(),
+            consumes: Vec::new(),
             documentation: None,
             form: CommonsForm::Brace,
             span: Span::default(),
@@ -482,6 +562,7 @@ pub(super) fn integration_typed_commons(
         unselected_types: Default::default(),
         stability: Default::default(),
         exec_plan: Default::default(),
+        default_scopes: HashMap::new(),
     }
 }
 
@@ -644,6 +725,13 @@ pub(super) fn target_sum_handlers(table: Option<&UnitTable>) -> HashSet<(String,
                 {
                     crate::emitter::http_handler_method_name_ir(method, &path)
                 }
+                // #3899: a queue consumer's sum of `Foreign` senders, keyed by its handler method.
+                bynk_model::IrHandlerKind::Message
+                    if bynk_check::actors::queue_admission_for(h, &decl.protocol, &t.actors)
+                        .is_some_and(|a| a.sum.is_some()) =>
+                {
+                    crate::emitter::queue_handler_method_name(name, 0)
+                }
                 bynk_model::IrHandlerKind::Call
                 | bynk_model::IrHandlerKind::Http { .. }
                 | bynk_model::IrHandlerKind::Cron { .. }
@@ -675,21 +763,32 @@ pub(super) fn target_sum_handlers(table: Option<&UnitTable>) -> HashSet<(String,
                 ));
             }
         }
-        // #2380 (L5): an `Oidc` route that binds its actor, recorded under an
-        // `oidc:` key, so an in-process call gives it `deps.claims`.
+        // #2380 (L5), #3937: an `Oidc` or `Bearer` route that binds its actor, recorded under a
+        // `claims:` key, so an in-process call gives it `deps.claims`.
         for h in &decl.handlers {
             if let bynk_model::IrHandlerKind::Http { method, path } =
                 bynk_model::lower_handler_kind_ir(&h.kind)
-                && bynk_check::actors::oidc_seam_for(h, &t.actors)
-                    .is_some_and(|s| s.binder.is_some())
+                && bynk_check::actors::claims_binder_for(h, &t.actors).is_some()
             {
                 out.insert((
                     name.clone(),
                     format!(
-                        "oidc:{}",
+                        "claims:{}",
                         crate::emitter::http_handler_method_name_ir(method, &path)
                     ),
                 ));
+            }
+        }
+        // #4344: a `Bearer` arm of an http actor sum, recorded under a `claimsarm:` key (route,
+        // then actor), so an in-process call gives that arm `claims` beside its identity.
+        for h in &decl.handlers {
+            if let bynk_model::IrHandlerKind::Http { method, path } =
+                bynk_model::lower_handler_kind_ir(&h.kind)
+            {
+                let route = crate::emitter::http_handler_method_name_ir(method, &path);
+                for arm in bynk_check::actors::claims_sum_arms_for(h, &t.actors) {
+                    out.insert((name.clone(), ["claimsarm", &route, &arm].join(":")));
+                }
             }
         }
     }
@@ -794,7 +893,7 @@ pub(super) fn numeric_or_scalar_base(
         | checker::Ty::Result(..)
         | checker::Ty::Option(_)
         | checker::Ty::Effect(_)
-        | checker::Ty::HttpResult(_)
+        | checker::Ty::HttpResult(_, _)
         | checker::Ty::QueueResult
         | checker::Ty::HttpOutcome(_)
         | checker::Ty::BoundaryRejection

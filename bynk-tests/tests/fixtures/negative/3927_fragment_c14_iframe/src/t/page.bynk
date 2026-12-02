@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 3): C14: a hole inside `<iframe>` is refused (a fragment)
+commons t.page
+
+uses bynk.html
+
+fn tag(s: String) -> Html {
+	html"<iframe>\(s)</iframe>"
+}

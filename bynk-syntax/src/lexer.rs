@@ -346,6 +346,11 @@ pub enum TokenKind {
     // the logos lexer — like [`TokenKind::DocBlock`]/[`TokenKind::Comment`].
     // The span covers the whole `"…"`; the parser splits chunks from holes.
     InterpStr,
+    // A typed-HTML fragment `html"…"` / `html"""…"""` (typed-HTML track, slice 3). Hand-scanned
+    // like [`TokenKind::InterpStr`], whose scanner it shares: the span covers the `html` prefix and
+    // the whole literal, and every such literal is one token whether or not it holds a hole,
+    // because its value is `Html`, not a `String`.
+    HtmlStr,
 
     // Multi-char operators
     #[token("->")]
@@ -514,6 +519,7 @@ impl TokenKind {
             DecimalLit => "decimal literal",
             StrLit => "string literal",
             InterpStr => "interpolated string",
+            HtmlStr => "html fragment",
             Arrow => "`->`",
             EqEq => "`==`",
             BangEq => "`!=`",
@@ -553,6 +559,18 @@ impl TokenKind {
 pub struct Token {
     pub kind: TokenKind,
     pub span: Span,
+}
+
+impl Token {
+    /// The span of the string literal itself: the token's span, less the `html` prefix of a
+    /// typed-HTML fragment, so `split_interp` and the string scanners see the opening quote.
+    pub fn string_span(&self) -> Span {
+        if self.kind == TokenKind::HtmlStr {
+            Span::new_in(self.span.file, self.span.start + HTML_PREFIX, self.span.end)
+        } else {
+            self.span
+        }
+    }
 }
 
 /// Tokenise a source string with no real file identity — every span's
@@ -831,6 +849,25 @@ fn tokenize_mode_recovering(
             pos += 1;
             continue;
         }
+        // A typed-HTML fragment: the prefix `html` immediately followed by a `"` (a spaced
+        // `html "x"` is an identifier and a string, as before). Identifiers lex whole, so the
+        // prefix is never the tail of a longer name.
+        if let Some(open) = html_open(bytes, pos) {
+            let (end, _) = match lex_string(source, open, 0, file) {
+                Ok(lexed) => lexed,
+                Err(e) => {
+                    pos = string_error_resume(bytes, open, &e);
+                    errors.push(e);
+                    continue;
+                }
+            };
+            tokens.push(Token {
+                kind: TokenKind::HtmlStr,
+                span: Span::new_in(file, pos, end),
+            });
+            pos = end;
+            continue;
+        }
         // A string literal in any of its forms (#2619): plain, raw, or
         // multi-line. One hand-scanner validates and decodes the literal; a
         // literal holding a `\(` hole lexes as `InterpStr`, any other as
@@ -1056,11 +1093,11 @@ pub fn tokenize_expanding_holes_in(source: &str, file: FileId) -> Result<Vec<Tok
 /// Push `tok` onto `out`, expanding it into its holes' tokens if it is an
 /// `InterpStr` (see [`tokenize_expanding_holes`]); otherwise push it as-is.
 fn expand_hole_token(source: &str, file: FileId, tok: Token, out: &mut Vec<Token>) {
-    if tok.kind != TokenKind::InterpStr {
+    if !matches!(tok.kind, TokenKind::InterpStr | TokenKind::HtmlStr) {
         out.push(tok);
         return;
     }
-    let Ok(segments) = split_interp(source, tok.span) else {
+    let Ok(segments) = split_interp(source, tok.string_span()) else {
         out.push(tok); // malformed interpolation — keep the opaque token
         return;
     };
@@ -1121,6 +1158,21 @@ fn string_open(bytes: &[u8], start: usize) -> Option<StringOpen> {
         hashes,
         body: if multi { p + 3 } else { p + 1 },
     })
+}
+
+/// The length of the `html` prefix of a typed-HTML fragment.
+pub(crate) const HTML_PREFIX: usize = 4;
+
+/// The offset of the opening quote of an `html"…"` fragment starting at `start`, when one does:
+/// `html` immediately followed by a plain `"` or `"""` (never a raw string).
+pub(crate) fn html_open(bytes: &[u8], start: usize) -> Option<usize> {
+    if !bytes[start..].starts_with(b"html\"") {
+        return None;
+    }
+    if start > 0 && is_ident_byte(bytes[start - 1]) {
+        return None;
+    }
+    Some(start + HTML_PREFIX)
 }
 
 fn unterminated_string(file: FileId, start: usize, end: usize, multi: bool) -> CompileError {
@@ -1682,11 +1734,18 @@ pub fn string_parts(source: &str) -> Vec<(Span, StringPart)> {
 /// [`string_parts`] for one token, recursing into the holes of an
 /// interpolated string (each hole re-lexed and rebased to absolute offsets).
 fn string_parts_of(source: &str, tok: Token, out: &mut Vec<(Span, StringPart)>) {
-    if !matches!(tok.kind, TokenKind::StrLit | TokenKind::InterpStr) {
+    if !matches!(
+        tok.kind,
+        TokenKind::StrLit | TokenKind::InterpStr | TokenKind::HtmlStr
+    ) {
         return;
     }
     let bytes = source.as_bytes();
     let file = tok.span.file;
+    let tok = Token {
+        span: tok.string_span(),
+        ..tok
+    };
     let Some(open) = string_open(bytes, tok.span.start) else {
         return;
     };
@@ -3098,6 +3157,52 @@ mod tests {
         let parse_errors = crate::parser::parse_units_recovering(&tokens, src).errors;
         assert!(!parse_errors.is_empty(), "`a b` is a syntax error");
         assert!(without_lex_echoes(&lex_errors, &tokens, parse_errors).is_empty());
+    }
+
+    /// Typed HTML (#3927, slice 3): `html"…"` and `html"""…"""` are one token each, with the
+    /// prefix in its span, whether or not they hold a hole.
+    #[test]
+    fn html_fragments_lex_as_one_token() {
+        use TokenKind::HtmlStr;
+        assert_eq!(kinds(r#"html"<p>x</p>""#), vec![HtmlStr]);
+        assert_eq!(kinds(r#"html"<p>\(name)</p>""#), vec![HtmlStr]);
+        assert_eq!(kinds(r#"html"a \("b \(c)")""#), vec![HtmlStr]);
+        assert_eq!(kinds("html\"\"\"\n  <p>\\(x)</p>\n  \"\"\""), vec![HtmlStr]);
+        let src = r#"let h = html"<b>\"q\"</b>""#;
+        let toks = tokenize(src).unwrap();
+        let html = toks.last().unwrap();
+        assert_eq!(html.kind, HtmlStr);
+        assert_eq!(&src[html.span.range()], r#"html"<b>\"q\"</b>""#);
+        assert_eq!(&src[html.string_span().range()], r#""<b>\"q\"</b>""#);
+    }
+
+    /// The prefix is `html` immediately followed by the quote; nothing that lexes today changes
+    /// meaning (§14): a spaced `html "x"` stays an identifier and a string, a longer name is not
+    /// the prefix, a raw string is not, and `"""html` stays a language tag (ADR 0739).
+    #[test]
+    fn only_html_directly_before_a_quote_is_the_prefix() {
+        use TokenKind::{HtmlStr, Ident, StrLit};
+        assert_eq!(kinds(r#"html "x""#), vec![Ident, StrLit]);
+        assert_eq!(kinds(r#"xhtml "x""#), vec![Ident, StrLit]);
+        assert_eq!(kinds("\"\"\"html\n<p>x</p>\n\"\"\""), vec![StrLit]);
+        // `htmlx"…"` is an identifier, then a string, which the parser refuses as it always did.
+        assert_eq!(kinds(r#"htmlx"x""#), vec![Ident, StrLit]);
+        // A raw fragment is not a thing: `html` then a raw string is an identifier and a string.
+        assert!(!kinds(r##"html r"x""##).contains(&HtmlStr));
+        assert_eq!(kinds(r#"html"x""#), vec![HtmlStr]);
+    }
+
+    /// A fragment's holes are expanded for the editor's token-based resolution, like a string's.
+    #[test]
+    fn html_fragment_holes_expand_for_the_editor() {
+        let src = r#"html"<a href=\"\(link)\">\(name)</a>""#;
+        let toks = tokenize_expanding_holes(src).unwrap();
+        let idents: Vec<&str> = toks
+            .iter()
+            .filter(|t| t.kind == TokenKind::Ident)
+            .map(|t| &src[t.span.range()])
+            .collect();
+        assert_eq!(idents, vec!["link", "name"]);
     }
 
     fn surviving(src: &str) -> usize {

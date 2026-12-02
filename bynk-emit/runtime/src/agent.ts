@@ -2,7 +2,7 @@ import type { DurableObjectState } from "./storage.ts";
 import { makeTestState } from "./storage.ts";
 import type { BoundaryError, CallOutcome, JsonValue } from "./boundary.ts";
 import { boundaryError } from "./boundary.ts";
-import { LAYOUT_PER_ENTRY } from "./entries.ts";
+import { LAYOUT_PER_ENTRY, uniqueDuplicates } from "./entries.ts";
 import type { Result } from "./result.ts";
 import { None, Ok } from "./result.ts";
 
@@ -25,6 +25,37 @@ export interface DurableObjectStub {
 export interface DurableObjectNamespace {
   idFromName(name: string): unknown;
   get(id: unknown): DurableObjectStub;
+  /** Cloudflare's jurisdiction-restricted view of the namespace (#3819); workerd throws "not implemented". */
+  jurisdiction?(jurisdiction: string): DurableObjectNamespace;
+}
+
+// #3819 (DECISION B): `@jurisdiction("eu")` mints an agent's ids through `namespace.jurisdiction("eu")`, a
+// *different* id from the unrestricted namespace's for the same name. Local `wrangler dev` (workerd)
+// does not implement jurisdictions and throws `Jurisdiction restrictions are not implemented in workerd`,
+// so locally, and only on that message,
+// the unscoped namespace is used, with one warning per isolate. Any other failure throws, so a deployed
+// Worker can never silently lose the restriction.
+let warnedJurisdictionFallback = false;
+const WORKERD_JURISDICTION_UNSUPPORTED = "Jurisdiction restrictions are not implemented in workerd";
+
+export function agentNamespace(binding: DurableObjectNamespace, jurisdiction?: string): DurableObjectNamespace {
+  if (jurisdiction === undefined) return binding;
+  try {
+    if (typeof binding.jurisdiction !== "function") {
+      throw new Error(`the Durable Object namespace has no jurisdiction(): cannot pin it to "${jurisdiction}"`);
+    }
+    return binding.jurisdiction(jurisdiction);
+  } catch (e) {
+    const notImplemented = e instanceof Error && e.message.includes(WORKERD_JURISDICTION_UNSUPPORTED);
+    if (!notImplemented) throw e;
+    if (!warnedJurisdictionFallback) {
+      warnedJurisdictionFallback = true;
+      globalThis.console.warn(
+        `bynk: warning: this runtime does not implement Durable Object jurisdictions, so an agent pinned to "${jurisdiction}" uses the unrestricted namespace here; a deployed Worker is restricted`,
+      );
+    }
+    return binding;
+  }
 }
 
 // Serialise an agent key to a stable string. Two semantically-equal keys must
@@ -62,8 +93,47 @@ export class StateRegistry<K> {
     return state;
   }
 
-  reset(): void {
+  // `keepStubs`: a history property's driver resets a registry before each driven sequence, which
+  // is no case boundary, so its stubs (registered once, by the property's `deps`) stay (#4215).
+  reset(keepStubs = false): void {
     this.states.clear();
+    // #4215: a case's agent stubs end with it, as its agents' state does.
+    if (!keepStubs) agentStubs.clear();
+  }
+}
+
+// #4215: the unit tier's agent stubs (`stub Basket.add(_) faulted | unreachable`), by agent class.
+// The class itself is the key, so an agent of the same name in another context, or a bundler's
+// renamed copy of the class, never picks up a stub meant for this one. A stub is the class the test module emits for the clauses: a method per stubbed operation,
+// which throws the outcome its matched clause stands for, or, when no clause matches the call,
+// an error marked `bynkNoStub`, and the real operation runs. The unit tier's deps factory
+// registers them each case, after the registries are reset, and the integration tier's clears them.
+const agentStubs = new Map<unknown, object>();
+
+export function stubAgents(stubs: ReadonlyArray<readonly [unknown, object]>): void {
+  agentStubs.clear();
+  for (const [agent, stub] of stubs) agentStubs.set(agent, stub);
+}
+
+type AgentStub = Record<string, unknown> & { __applies?: (op: string) => boolean };
+
+// The stub of an agent's operation, if one is registered. Synchronous, so a call nothing stubs
+// enqueues at call time, in the order it was made, as it does with no stub registered.
+function agentStubOf(agent: unknown, op: string): AgentStub | undefined {
+  if (agentStubs.size === 0) return undefined;
+  const stub = agentStubs.get(agent) as AgentStub | undefined;
+  return typeof stub?.[op] === "function" ? stub : undefined;
+}
+
+// Asks the agent's stub about a call before the real operation runs.
+async function applyAgentStub(stub: AgentStub, op: string, args: unknown[]): Promise<void> {
+  const stubbed = stub[op];
+  if (typeof stubbed !== "function") return;
+  if (stub.__applies !== undefined && !stub.__applies(op)) return;
+  try {
+    await Reflect.apply(stubbed, stub, args);
+  } catch (e) {
+    if ((e as { bynkNoStub?: unknown } | null)?.bynkNoStub !== true) throw e;
   }
 }
 
@@ -145,9 +215,26 @@ export function encodeAgentResult(wire: AgentWire, method: string, result: unkno
 // strip covers `env` at any depth, not only the top. The runtime cannot tell a
 // provider from plain data, so one replacer drops every `env` key. Every agent
 // call (handler, service, ws lifecycle body) funnels through here.
-function stripRebuiltDeps(deps: unknown): unknown {
+//
+// #4554: the strip is an allowlist for compose-private entries. Compose puts its
+// own bookkeeping in `deps` under `__`-prefixed keys: `__session` (the signing keys
+// of a context's `SignedCookie` actors), `__exec`, `__eventsDispatch`, and whatever
+// a later feature adds (the API-key pepper's `__apiKey`). A Durable Object rebuilds
+// every one it needs from its own `env`, and never reads the caller's copy, so
+// none of them may ride the request body, where a tail worker or request log can
+// read key material. Every `__`-prefixed key is dropped at any depth unless it is
+// named in `WIRE_SAFE_DEPS_KEYS`, so a new compose-private entry is private by
+// default, and nothing has to be added here to keep a secret off the wire. A key
+// that must cross is added to the list, on purpose, in review.
+export const WIRE_SAFE_DEPS_KEYS: ReadonlySet<string> = new Set<string>();
+
+export function stripRebuiltDeps(deps: unknown): unknown {
   if (typeof deps !== "object" || deps === null) return deps;
-  return JSON.parse(JSON.stringify(deps, (k, v: unknown) => (k === "env" ? undefined : v)));
+  return JSON.parse(
+    JSON.stringify(deps, (k, v: unknown) =>
+      k === "env" || (k.startsWith("__") && !WIRE_SAFE_DEPS_KEYS.has(k)) ? undefined : v,
+    ),
+  );
 }
 
 export async function callDurableObjectMethod(
@@ -183,8 +270,10 @@ export function makeWorkersAgent<C>(
   key: unknown,
   wire?: AgentWire,
   keyCodec?: WireCodec,
+  jurisdiction?: string,
 ): C {
-  const stub = binding.get(binding.idFromName(serialiseAgentKey(key)));
+  const scoped = agentNamespace(binding, jurisdiction);
+  const stub = scoped.get(scoped.idFromName(serialiseAgentKey(key)));
   // Encoded per call, not here, so a key that cannot encode fails at the call,
   // as an argument that cannot encode does.
   const sentKey = (): JsonValue | undefined =>
@@ -221,50 +310,13 @@ export function makeAgent<C>(
   constructBundle: (state: DurableObjectState) => C,
   wire?: AgentWire,
   keyCodec?: WireCodec,
+  jurisdiction?: string,
 ): C {
   if (binding !== undefined) {
-    return makeWorkersAgent<C>(binding, key, wire, keyCodec);
+    return makeWorkersAgent<C>(binding, key, wire, keyCodec, jurisdiction);
   }
   const state = registry.getOrCreate(key);
   return serialiseBundleAgent(state, constructBundle(state));
-}
-
-// Events track, slice 0 (spine #936, ADR 0284): a publishing context's
-// `deps.__eventsDispatch` hands its release-at-commit event batch to this
-// context's own fan-out Durable Object (one namespace per publishing
-// context — `idFromName` is passed a fixed key since the DO instance itself,
-// not the id, is what scopes the fan-out to this publisher and gives it
-// single-threaded per-publisher ordering). A non-`ok` response is logged, not
-// thrown: the publishing handler already committed by the time this runs
-// (release-at-commit), so a fan-out transport failure must not surface as a
-// failure of the handler that emitted.
-export async function dispatchToEventsFanout(
-  binding: DurableObjectNamespace,
-  events: Array<{
-    type: string;
-    payload: unknown;
-    envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number };
-  }>,
-): Promise<void> {
-  // The whole round trip is wrapped, not just the status check: a rejected
-  // `stub.fetch` (a network error, the DO throwing) is exactly as much a
-  // fan-out transport failure as a non-`ok` response, and by this point
-  // `commitState` has already succeeded — letting a rejection propagate
-  // would surface a transport problem as a failure of a handler that, from
-  // the caller's perspective, already completed.
-  try {
-    const stub = binding.get(binding.idFromName("singleton"));
-    const response = await stub.fetch("https://_bynk/_bynk/fanout", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ events }),
-    });
-    if (!response.ok) {
-      console.error("EventsFanout dispatch failed", { status: response.status });
-    }
-  } catch (e) {
-    console.error("EventsFanout dispatch failed", { error: String(e) });
-  }
 }
 
 // State-migrations S4 (#2259 Decision D): `bynk migrate sweep`'s wake.
@@ -345,13 +397,29 @@ export async function wakeForMigration<S>(
   // The storage layout this build writes. `load` upgrades an older record to it
   // (the lazy upgrade), so a record that woke without a fault is in it afterwards.
   layout: number = LAYOUT_PER_ENTRY,
+  // The class's `@unique(by:)` indexes, as `[map, index]` (#4390): a woken instance reports the values more than one
+  // key holds, which a constraint added to a populated `Map` leaves behind.
+  unique: ReadonlyArray<readonly [string, string]> = [],
+  // An agent with an outbox (#3898 slice 5c): the wake flushes it, and reports the rows left as `pending`. The flush
+  // never throws, and a queue that is down never makes the wake a fault: it only leaves rows, counted.
+  flush?: () => Promise<{ readonly remaining: number }>,
 ): Promise<Response> {
   const json = (value: object) =>
     new Response(JSON.stringify(value), {
       status: 200,
       headers: { "content-type": "application/json" },
     });
-  if (stored === undefined || stored === null) return json({ before: null, after: null });
+  const pendingOf = async (): Promise<{ pending?: number }> => {
+    if (flush === undefined) return {};
+    try {
+      const { remaining } = await flush();
+      return remaining > 0 ? { pending: remaining } : {};
+    } catch {
+      return {};
+    }
+  };
+  // An instance with no record (an erased one, or one never written) may still hold outbox rows.
+  if (stored === undefined || stored === null) return json({ before: null, after: null, ...(await pendingOf()) });
   const raw = typeof stored === "object" ? (stored as { readonly __v?: unknown }).__v : undefined;
   const marker = raw === undefined ? 1 : raw;
   const before = typeof marker === "number" ? marker : null;
@@ -372,7 +440,23 @@ export async function wakeForMigration<S>(
     // with no collections has nothing for `load` to write, and the marker is stamped by
     // its commit).
     if (before === null || before < current || layoutBefore !== layout) await commit(state);
-    return json({ before, after: current, layoutBefore, layoutAfter: layout });
+    let duplicates: Awaited<ReturnType<typeof uniqueDuplicates>> = [];
+    if (unique.length > 0) {
+      // Information only (#4390): a report that cannot be read never turns a woken instance into a fault.
+      try {
+        duplicates = await uniqueDuplicates(state as object, unique);
+      } catch {
+        duplicates = [];
+      }
+    }
+    return json({
+      before,
+      after: current,
+      layoutBefore,
+      layoutAfter: layout,
+      ...(duplicates.length > 0 ? { unique: duplicates } : {}),
+      ...(await pendingOf()),
+    });
   } catch (e) {
     return json({ before, layoutBefore, fault: migrationFaultKind(e) });
   }
@@ -525,6 +609,14 @@ export async function callAgentOutcome<R>(call: Promise<R>, target: string): Pro
     if (contention?.kind === "AgentBusy" && (contention.agent === undefined || contention.agent === target.split(".")[0])) {
       return { tag: "Unreachable", status: None };
     }
+    // #4215: a stubbed operation of the called agent stands for the outcome its clause names; one
+    // of another agent, met inside a handler that ran, is a fault of that handler. The agent is
+    // compared by name, as `AgentBusy` is above, so another instance of the called agent, met
+    // inside a handler of it, reads as the called one.
+    const stubbed = (e as { bynkCallStub?: { tag: string; agent?: string } } | null)?.bynkCallStub;
+    if (stubbed?.tag === "Unreachable" && stubbed.agent === target.split(".")[0]) {
+      return { tag: "Unreachable", status: None };
+    }
     if (contention?.kind === "ReentrantAgentCall" || (e as { boundaryError?: unknown } | null)?.boundaryError !== undefined) {
       throw e;
     }
@@ -621,15 +713,19 @@ export function serialiseBundleAgent<C>(
     bundleQueues.set(state, queue);
   }
   const q = queue;
-  const agent = (instance as { constructor: { name: string } }).constructor.name;
+  const ctor = (instance as { constructor: { name: string } }).constructor;
+  const agent = ctor.name;
   const waitMs =
     waitMsOverride ?? busyAfterOf((instance as { constructor: unknown }).constructor) ?? AGENT_QUEUE_WAIT_MS;
   return new Proxy(instance as object, {
     get(target, prop, receiver) {
       const v = Reflect.get(target, prop, receiver) as unknown;
       if (typeof v !== "function" || typeof prop !== "string") return v;
-      return (...args: unknown[]): Promise<unknown> =>
-        q.run(agent, waitMs, async () => Reflect.apply(v, target, args));
+      return async (...args: unknown[]): Promise<unknown> => {
+        const stub = agentStubOf(ctor, prop);
+        if (stub !== undefined) await applyAgentStub(stub, prop, args);
+        return q.run(agent, waitMs, async () => Reflect.apply(v, target, args));
+      };
     },
   }) as C;
 }

@@ -59,10 +59,6 @@ service notify {
     let res <- Fetch.send(Request {
       method: Post,
       url: url,
-      contentType: None,
-      authorization: None,
-      headers: Map.empty(),
-      body: None,
     })
     match res {
       Ok(r) => Effect.pure(r.status)
@@ -148,7 +144,7 @@ sending a request with no stub:
 
 ```sh
 bynk eval --unit shop.orders --expr 'consumes bynk { Fetch, Request, Method, Response }
-let res <- Fetch.send(Request { method: Get, url: "https://example.com", contentType: None, authorization: None, headers: Map.empty(), body: None })
+let res <- Fetch.send(Request { method: Get, url: "https://example.com" })
 res'
 ```
 
@@ -161,7 +157,7 @@ Stub it in the snippet's leading lines, as in a suite, and it answers:
 ```text
 consumes bynk { Fetch, Request, Method, Response }
 stub Fetch.send(_) returns Ok(Response { status: 204, headers: Map.empty(), body: "" })
-let res <- Fetch.send(Request { method: Get, url: "https://example.com", contentType: None, authorization: None, headers: Map.empty(), body: None })
+let res <- Fetch.send(Request { method: Get, url: "https://example.com" })
 res
 ```
 
@@ -200,6 +196,57 @@ The snippet is then built inside that suite, so its `consumes`, `stub`s and `fn`
 apply. A suite whose own file doesn't compile is reported. Without `--suite`, the
 project's suites are left out of the build altogether, so a broken suite elsewhere
 doesn't stop you evaluating.
+
+### What a handler answers
+
+A snippet can drive a handler and end in its answer. `HttpResult`, which has no
+`Json.encode` shape of its own, is reported as its variant, its status and what the
+variant carries:
+
+```sh
+bynk eval --unit shop.orders --expr $'stub Mailer.send(_) returns true\nlet r <- api.POST("/orders", "x") by Visitor\nr'
+```
+
+```json
+{"value":{"variant":"Created","status":201,"payload":"x"},"type":"HttpResult[String]","diagnostics":[]}
+```
+
+A queue handler's `QueueResult` is `{"variant":"Ack"}` or `{"variant":"Retry","reason":"…"}`,
+and `trace(Mailer.send)` lists the calls the stub received, each a record of the operation's
+parameters. The [reference](/reference/tooling/bynk-cli/#bynk-eval) lists every shape.
+
+### Through a route's boundary
+
+A route's refined inputs are enforced at the HTTP boundary, which a unit-tier snippet does not
+pass through. With `--tier system` the snippet is a `system` case, so `Wire(…)` sends a raw body and
+the answer is the router's own refusal:
+
+```sh
+bynk eval --unit shop.orders --tier system --expr $'let r <- api.POST("/discounts", Wire("{\\"name\\":\\"a\\",\\"pct\\":101}")) by Visitor\nr'
+```
+
+```json
+{"value":{"variant":"Rejected","status":400,"rejection":"RefinementViolation","detail":"$.pct: must be in range [0, 100]"},"type":"HttpOutcome[String]","diagnostics":[]}
+```
+
+A valid body reports the handler's answer, `{"variant":"Created","status":201,…}`. The system tier
+builds the project's workers, so it takes longer than the default.
+
+### `expect` in a snippet
+
+A snippet may hold `expect` lines. One run reports the value and the outcome of
+every `expect`, each at its own line in the snippet, passed or failed:
+
+```sh
+bynk eval --unit shop.orders --expr $'let a = total(bulk(5), 10)\nexpect a == 1\nexpect a > 99999\nexpect a == 450\na'
+```
+
+```json
+{"value":450,"type":"Int","diagnostics":[],"expectations":[{"line":2,"col":1,"text":"expect a == 1","passed":false,"expected":"a == 1","actual":"450 == 1"},{"line":3,"col":1,"text":"expect a > 99999","passed":false,"expected":"a > 99999","actual":"450 > 99999"},{"line":4,"col":1,"text":"expect a == 450","passed":true}]}
+```
+
+A failed `expect` does not stop the snippet, as it stops a `case` under `bynk test`.
+The exit code is `1` when any of them failed, though the value is there.
 
 ## 6. Unsaved edits
 

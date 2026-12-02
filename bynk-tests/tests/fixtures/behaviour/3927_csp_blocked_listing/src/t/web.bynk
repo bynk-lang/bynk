@@ -1,0 +1,13 @@
+// A service with a computed policy: what its pages hold that the policy blocks is listed.
+context t.web
+
+uses bynk.html
+uses t.page
+
+service site from http {
+	security { csp: computed }
+
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Page(home())
+	}
+}

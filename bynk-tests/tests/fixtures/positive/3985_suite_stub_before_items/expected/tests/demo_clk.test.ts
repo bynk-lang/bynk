@@ -4,7 +4,7 @@
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
 import type { DecodeError } from "../__bynk_runtime/errors.js";
-import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js";
+import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../__bynk_runtime/boundary.js";
 import * as __ns_demo_clk from "./../demo/clk.js";
 
 <<bynk-shared: testing/expectation>>
@@ -12,6 +12,7 @@ import * as __ns_demo_clk from "./../demo/clk.js";
 
 class __Stub_Clock {
   async label(prefix: string): globalThis.Promise<string> {
+    const __arg_0 = prefix;
     const __pv_1_0 = await (async () => {
       interface Pair {
         readonly a: number;
@@ -32,7 +33,7 @@ class __Stub_Clock {
           return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
         }
         if (!globalThis.Number.isSafeInteger(obj["a"])) {
-          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
         }
         const __a = obj["a"];
         return Ok({ a: __a } as Pair);
@@ -119,7 +120,7 @@ class __Stub_Clock {
           const __e = obj["error"];
           return Ok(Err(__e) as Result<Pair, string>);
         }
-        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
       }
       function encoded(): string {
         const r: Result<Pair, string> = Ok({ a: 5 });
@@ -127,7 +128,7 @@ class __Stub_Clock {
       }
       return Prefix();
     })();
-    if (__bynkEq(prefix, __pv_1_0)) {
+    if (__bynkEq(__arg_0, __pv_1_0)) {
       interface Pair {
         readonly a: number;
       }
@@ -147,7 +148,7 @@ class __Stub_Clock {
           return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
         }
         if (!globalThis.Number.isSafeInteger(obj["a"])) {
-          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
         }
         const __a = obj["a"];
         return Ok({ a: __a } as Pair);
@@ -234,7 +235,7 @@ class __Stub_Clock {
           const __e = obj["error"];
           return Ok(Err(__e) as Result<Pair, string>);
         }
-        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
       }
       function encoded(): string {
         const r: Result<Pair, string> = Ok({ a: 5 });
@@ -262,7 +263,7 @@ class __Stub_Clock {
           return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
         }
         if (!globalThis.Number.isSafeInteger(obj["a"])) {
-          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
         }
         const __a = obj["a"];
         return Ok({ a: __a } as Pair);
@@ -349,7 +350,7 @@ class __Stub_Clock {
           const __e = obj["error"];
           return Ok(Err(__e) as Result<Pair, string>);
         }
-        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
       }
       function encoded(): string {
         const r: Result<Pair, string> = Ok({ a: 5 });
@@ -357,7 +358,7 @@ class __Stub_Clock {
       }
       return "j-";
     })();
-    if (__bynkEq(prefix, __pv_2_0)) {
+    if (__bynkEq(__arg_0, __pv_2_0)) {
       interface Pair {
         readonly a: number;
       }
@@ -377,7 +378,7 @@ class __Stub_Clock {
           return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
         }
         if (!globalThis.Number.isSafeInteger(obj["a"])) {
-          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
         }
         const __a = obj["a"];
         return Ok({ a: __a } as Pair);
@@ -464,7 +465,7 @@ class __Stub_Clock {
           const __e = obj["error"];
           return Ok(Err(__e) as Result<Pair, string>);
         }
-        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
       }
       function encoded(): string {
         const r: Result<Pair, string> = Ok({ a: 5 });
@@ -492,7 +493,7 @@ class __Stub_Clock {
           return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
         }
         if (!globalThis.Number.isSafeInteger(obj["a"])) {
-          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
         }
         const __a = obj["a"];
         return Ok({ a: __a } as Pair);
@@ -579,7 +580,7 @@ class __Stub_Clock {
           const __e = obj["error"];
           return Ok(Err(__e) as Result<Pair, string>);
         }
-        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
       }
       function encoded(): string {
         const r: Result<Pair, string> = Ok({ a: 5 });
@@ -587,7 +588,7 @@ class __Stub_Clock {
       }
       return "d-";
     })();
-    if (__bynkEq(prefix, __pv_3_0)) {
+    if (__bynkEq(__arg_0, __pv_3_0)) {
       interface Pair {
         readonly a: number;
       }
@@ -607,7 +608,7 @@ class __Stub_Clock {
           return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
         }
         if (!globalThis.Number.isSafeInteger(obj["a"])) {
-          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
         }
         const __a = obj["a"];
         return Ok({ a: __a } as Pair);
@@ -694,7 +695,7 @@ class __Stub_Clock {
           const __e = obj["error"];
           return Ok(Err(__e) as Result<Pair, string>);
         }
-        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
       }
       function encoded(): string {
         const r: Result<Pair, string> = Ok({ a: 5 });
@@ -705,12 +706,12 @@ class __Stub_Clock {
         try {
           __j = globalThis.JSON.parse(__s) as __JsonValue;
         } catch (__e) {
-          return Err({ kind: "Malformed", path: "$", message: String(__e) });
+          return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
         }
         const __r = __deserialise_Result_Pair_String(__j, "$");
         if (__r.tag === "Ok") return Ok(__r.value as Result<Pair, string>);
         const __be = __r.error;
-        return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+        return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
       })(encoded());
       switch (__r0.tag) {
         case "Ok": {
@@ -746,7 +747,7 @@ class __Stub_Clock {
           return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
         }
         if (!globalThis.Number.isSafeInteger(obj["a"])) {
-          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+          return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
         }
         const __a = obj["a"];
         return Ok({ a: __a } as Pair);
@@ -833,7 +834,7 @@ class __Stub_Clock {
           const __e = obj["error"];
           return Ok(Err(__e) as Result<Pair, string>);
         }
-        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+        return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
       }
       function encoded(): string {
         const r: Result<Pair, string> = Ok({ a: 5 });
@@ -875,7 +876,7 @@ async function test_a_stub_value_names_a_suite_type_and_constant() {
         return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
       }
       if (!globalThis.Number.isSafeInteger(obj["a"])) {
-        return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+        return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
       }
       const __a = obj["a"];
       return Ok({ a: __a } as Pair);
@@ -966,7 +967,7 @@ async function test_a_stub_value_names_a_suite_type_and_constant() {
         const __e = obj["error"];
         return Ok(Err(__e) as Result<Pair, string>);
       }
-      return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+      return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
     }
     const r = await ping.call(deps);
     if (!(r === 7)) { throw __bynkExpectFailure("tests/demo/clk.bynk:27:9", 727, 733, "expect r == 7\n  expected: r == 7\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((7))); }
@@ -1003,7 +1004,7 @@ async function test_a_stub_argument_pattern_and_value_name_suite_constants() {
         return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
       }
       if (!globalThis.Number.isSafeInteger(obj["a"])) {
-        return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+        return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
       }
       const __a = obj["a"];
       return Ok({ a: __a } as Pair);
@@ -1094,7 +1095,7 @@ async function test_a_stub_argument_pattern_and_value_name_suite_constants() {
         const __e = obj["error"];
         return Ok(Err(__e) as Result<Pair, string>);
       }
-      return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+      return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
     }
     const r = await tag.call("t-", deps);
     if (!(r === "n")) { throw __bynkExpectFailure("tests/demo/clk.bynk:32:9", 834, 842, "expect r == \"n\"\n  expected: r == \"n\"\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow(("n"))); }
@@ -1131,7 +1132,7 @@ async function test_a_suite_type_round_trips_through_Result() {
         return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
       }
       if (!globalThis.Number.isSafeInteger(obj["a"])) {
-        return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+        return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
       }
       const __a = obj["a"];
       return Ok({ a: __a } as Pair);
@@ -1222,7 +1223,7 @@ async function test_a_suite_type_round_trips_through_Result() {
         const __e = obj["error"];
         return Ok(Err(__e) as Result<Pair, string>);
       }
-      return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+      return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
     }
     const r: Result<Pair, string> = Ok({ a: 1 });
     if (!(__bynkEq(((__s: string): Result<Result<Pair, string>, DecodeError> => {
@@ -1230,24 +1231,24 @@ async function test_a_suite_type_round_trips_through_Result() {
       try {
         __j = globalThis.JSON.parse(__s) as __JsonValue;
       } catch (__e) {
-        return Err({ kind: "Malformed", path: "$", message: String(__e) });
+        return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
       }
       const __r = __deserialise_Result_Pair_String(__j, "$");
       if (__r.tag === "Ok") return Ok(__r.value as Result<Pair, string>);
       const __be = __r.error;
-      return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+      return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
     })(globalThis.JSON.stringify(__serialise_Result_Pair_String(r))), Ok(r)))) {
       throw __bynkExpectFailure("tests/demo/clk.bynk:37:9", 952, 1010, "expect Json.decode[Result[Pair, String]](Json.encode(r)) == Ok(r)\n  expected: Json.decode[Result[Pair, String]](Json.encode(r)) == Ok(r)\n  actual:   " + __bynkShow((((__s: string): Result<Result<Pair, string>, DecodeError> => {
         let __j: __JsonValue;
         try {
           __j = globalThis.JSON.parse(__s) as __JsonValue;
         } catch (__e) {
-          return Err({ kind: "Malformed", path: "$", message: String(__e) });
+          return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
         }
         const __r = __deserialise_Result_Pair_String(__j, "$");
         if (__r.tag === "Ok") return Ok(__r.value as Result<Pair, string>);
         const __be = __r.error;
-        return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+        return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
       })(globalThis.JSON.stringify(__serialise_Result_Pair_String(r))))) + " == " + __bynkShow((Ok(r))));
     }
     return { pass: true };
@@ -1283,7 +1284,7 @@ async function test_a_suite_type_round_trips_through_a_nested_generic() {
         return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
       }
       if (!globalThis.Number.isSafeInteger(obj["a"])) {
-        return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+        return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
       }
       const __a = obj["a"];
       return Ok({ a: __a } as Pair);
@@ -1374,7 +1375,7 @@ async function test_a_suite_type_round_trips_through_a_nested_generic() {
         const __e = obj["error"];
         return Ok(Err(__e) as Result<Pair, string>);
       }
-      return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+      return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
     }
     function __serialise_List_Result_Pair_String(value: readonly Result<Pair, string>[]): __JsonValue {
       return value.map((v) => __serialise_Result_Pair_String(v));
@@ -1399,24 +1400,24 @@ async function test_a_suite_type_round_trips_through_a_nested_generic() {
       try {
         __j = globalThis.JSON.parse(__s) as __JsonValue;
       } catch (__e) {
-        return Err({ kind: "Malformed", path: "$", message: String(__e) });
+        return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
       }
       const __r = __deserialise_List_Result_Pair_String(__j, "$");
       if (__r.tag === "Ok") return Ok(__r.value as readonly Result<Pair, string>[]);
       const __be = __r.error;
-      return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+      return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
     })(globalThis.JSON.stringify(__serialise_List_Result_Pair_String(rs))), Ok(rs)))) {
       throw __bynkExpectFailure("tests/demo/clk.bynk:42:9", 1150, 1216, "expect Json.decode[List[Result[Pair, String]]](Json.encode(rs)) == Ok(rs)\n  expected: Json.decode[List[Result[Pair, String]]](Json.encode(rs)) == Ok(rs)\n  actual:   " + __bynkShow((((__s: string): Result<readonly Result<Pair, string>[], DecodeError> => {
         let __j: __JsonValue;
         try {
           __j = globalThis.JSON.parse(__s) as __JsonValue;
         } catch (__e) {
-          return Err({ kind: "Malformed", path: "$", message: String(__e) });
+          return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
         }
         const __r = __deserialise_List_Result_Pair_String(__j, "$");
         if (__r.tag === "Ok") return Ok(__r.value as readonly Result<Pair, string>[]);
         const __be = __r.error;
-        return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+        return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
       })(globalThis.JSON.stringify(__serialise_List_Result_Pair_String(rs))))) + " == " + __bynkShow((Ok(rs))));
     }
     return { pass: true };
@@ -1452,7 +1453,7 @@ async function test_a_suite_type_round_trips_through_Result_at_the_integration_t
         return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
       }
       if (!globalThis.Number.isSafeInteger(obj["a"])) {
-        return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+        return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
       }
       const __a = obj["a"];
       return Ok({ a: __a } as Pair);
@@ -1543,7 +1544,7 @@ async function test_a_suite_type_round_trips_through_Result_at_the_integration_t
         const __e = obj["error"];
         return Ok(Err(__e) as Result<Pair, string>);
       }
-      return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+      return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
     }
     const r: Result<Pair, string> = Ok({ a: 3 });
     if (!(__bynkEq(((__s: string): Result<Result<Pair, string>, DecodeError> => {
@@ -1551,24 +1552,24 @@ async function test_a_suite_type_round_trips_through_Result_at_the_integration_t
       try {
         __j = globalThis.JSON.parse(__s) as __JsonValue;
       } catch (__e) {
-        return Err({ kind: "Malformed", path: "$", message: String(__e) });
+        return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
       }
       const __r = __deserialise_Result_Pair_String(__j, "$");
       if (__r.tag === "Ok") return Ok(__r.value as Result<Pair, string>);
       const __be = __r.error;
-      return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+      return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
     })(globalThis.JSON.stringify(__serialise_Result_Pair_String(r))), Ok(r)))) {
       throw __bynkExpectFailure("tests/demo/clk.bynk:54:9", 1568, 1626, "expect Json.decode[Result[Pair, String]](Json.encode(r)) == Ok(r)\n  expected: Json.decode[Result[Pair, String]](Json.encode(r)) == Ok(r)\n  actual:   " + __bynkShow((((__s: string): Result<Result<Pair, string>, DecodeError> => {
         let __j: __JsonValue;
         try {
           __j = globalThis.JSON.parse(__s) as __JsonValue;
         } catch (__e) {
-          return Err({ kind: "Malformed", path: "$", message: String(__e) });
+          return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
         }
         const __r = __deserialise_Result_Pair_String(__j, "$");
         if (__r.tag === "Ok") return Ok(__r.value as Result<Pair, string>);
         const __be = __r.error;
-        return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+        return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
       })(globalThis.JSON.stringify(__serialise_Result_Pair_String(r))))) + " == " + __bynkShow((Ok(r))));
     }
     const v = await ping.call(deps);
@@ -1606,7 +1607,7 @@ async function test_a_stub_value_reaches_a_suite_type_under_Result_through_a_hel
         return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
       }
       if (!globalThis.Number.isSafeInteger(obj["a"])) {
-        return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+        return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
       }
       const __a = obj["a"];
       return Ok({ a: __a } as Pair);
@@ -1697,7 +1698,7 @@ async function test_a_stub_value_reaches_a_suite_type_under_Result_through_a_hel
         const __e = obj["error"];
         return Ok(Err(__e) as Result<Pair, string>);
       }
-      return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+      return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
     }
     const a = await tag.call("j-", deps);
     if (!(a === encoded())) { throw __bynkExpectFailure("tests/demo/clk.bynk:61:9", 1786, 1800, "expect a == encoded()\n  expected: a == encoded()\n  actual:   " + __bynkShow((a)) + " == " + __bynkShow((encoded()))); }
@@ -1737,7 +1738,7 @@ async function __prop_test_a_suite_type_round_trips_through_Result_in_a_property
       return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "number", actual: typeof obj["a"] });
     }
     if (!globalThis.Number.isSafeInteger(obj["a"])) {
-      return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: String(obj["a"]) });
+      return Err({ kind: "StructuralMismatch", path: `${path}.a`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["a"]) ? "integer outside the safe range" : "non-integer number" });
     }
     const __a = obj["a"];
     return Ok({ a: __a } as Pair);
@@ -1829,7 +1830,7 @@ async function __prop_test_a_suite_type_round_trips_through_Result_in_a_property
       const __e = obj["error"];
       return Ok(Err(__e) as Result<Pair, string>);
     }
-    return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+    return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
   }
   function __serialise_Result_Pair_Int(value: Result<Pair, number>): __JsonValue {
     if (value.tag === "Ok") return { kind: "Ok", value: __serialise_Pair(value.value) };
@@ -1850,12 +1851,12 @@ async function __prop_test_a_suite_type_round_trips_through_Result_in_a_property
         return Err({ kind: "StructuralMismatch", path: `${path}.error`, expected: "number", actual: typeof obj["error"] });
       }
       if (!globalThis.Number.isSafeInteger(obj["error"])) {
-        return Err({ kind: "StructuralMismatch", path: `${path}.error`, expected: "safe integer", actual: String(obj["error"]) });
+        return Err({ kind: "StructuralMismatch", path: `${path}.error`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["error"]) ? "integer outside the safe range" : "non-integer number" });
       }
       const __e = obj["error"];
       return Ok(Err(__e) as Result<Pair, number>);
     }
-    return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: String(obj["kind"]) });
+    return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
   }
   const __body = async (__vals: any[]) => {
     const n = globalThis.Number(__vals[0]);
@@ -1865,24 +1866,24 @@ async function __prop_test_a_suite_type_round_trips_through_Result_in_a_property
       try {
         __j = globalThis.JSON.parse(__s) as __JsonValue;
       } catch (__e) {
-        return Err({ kind: "Malformed", path: "$", message: String(__e) });
+        return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
       }
       const __r = __deserialise_Result_Pair_Int(__j, "$");
       if (__r.tag === "Ok") return Ok(__r.value as Result<Pair, number>);
       const __be = __r.error;
-      return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+      return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
     })(globalThis.JSON.stringify(__serialise_Result_Pair_Int(r))), Ok(r)))) {
       throw __bynkExpectFailure("tests/demo/clk.bynk:48:10", 1361, 1416, "expect Json.decode[Result[Pair, Int]](Json.encode(r)) == Ok(r)\n  expected: Json.decode[Result[Pair, Int]](Json.encode(r)) == Ok(r)\n  actual:   " + __bynkShow((((__s: string): Result<Result<Pair, number>, DecodeError> => {
         let __j: __JsonValue;
         try {
           __j = globalThis.JSON.parse(__s) as __JsonValue;
         } catch (__e) {
-          return Err({ kind: "Malformed", path: "$", message: String(__e) });
+          return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
         }
         const __r = __deserialise_Result_Pair_Int(__j, "$");
         if (__r.tag === "Ok") return Ok(__r.value as Result<Pair, number>);
         const __be = __r.error;
-        return Err({ kind: __be.kind, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+        return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
       })(globalThis.JSON.stringify(__serialise_Result_Pair_Int(r))))) + " == " + __bynkShow((Ok(r))));
     }
   };

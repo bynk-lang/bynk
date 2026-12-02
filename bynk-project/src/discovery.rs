@@ -335,6 +335,9 @@ impl ParsedFile {
         }
         let span = Span::default();
         uses.push(UsesDecl {
+            alias: None,
+            selected: None,
+            qualified_refs: Vec::new(),
             target: QualifiedName {
                 parts: target
                     .split('.')
@@ -345,6 +348,46 @@ impl ParsedFile {
                     .collect(),
                 span,
             },
+            span,
+            trivia: Trivia::default(),
+            blank_before: false,
+        });
+    }
+
+    /// #4181: add `consumes <target> { names }`, a clause the source did not
+    /// write, to a commons that names the `bynk` adapter's transparent types.
+    /// The clause is type-only, so the unit gains no capability and stays pure.
+    /// A no-op for any other unit kind. The declaration carries no source span,
+    /// so nothing reports it.
+    pub fn add_implicit_consumes(&mut self, target: &str, names: &[String]) {
+        use bynk_syntax::ast::{ConsumesItem, Ident, QualifiedName, Trivia};
+        use bynk_syntax::span::Span;
+        let SourceUnit::Commons(c) = &mut self.unit else {
+            return;
+        };
+        if names.is_empty() || c.consumes.iter().any(|d| d.target.joined() == target) {
+            return;
+        }
+        let span = Span::default();
+        let ident = |name: &str| Ident {
+            name: name.to_string(),
+            span,
+        };
+        c.consumes.push(ConsumesDecl {
+            target: QualifiedName {
+                parts: target.split('.').map(ident).collect(),
+                span,
+            },
+            alias: None,
+            selected: Some(
+                names
+                    .iter()
+                    .map(|n| ConsumesItem {
+                        name: ident(n),
+                        alias: None,
+                    })
+                    .collect(),
+            ),
             span,
             trivia: Trivia::default(),
             blank_before: false,
@@ -362,7 +405,7 @@ impl ParsedFile {
 
     pub fn consumes(&self) -> &[ConsumesDecl] {
         match &self.unit {
-            SourceUnit::Commons(_) => &[],
+            SourceUnit::Commons(c) => &c.consumes,
             SourceUnit::Context(c) => &c.consumes,
             // v0.18: adapter-to-adapter capability dependencies (spec §4.5).
             SourceUnit::Adapter(a) => &a.consumes,
@@ -460,9 +503,12 @@ impl ParsedFile {
             ),
         };
         Commons {
+            // #3984: a test-only commons' synthetic commons stays test-only.
+            test_only: matches!(&self.unit, SourceUnit::Commons(c) if c.test_only),
             name,
             items,
             uses,
+            consumes: Vec::new(),
             documentation,
             form,
             span,
@@ -511,6 +557,24 @@ pub fn parse_sources(
     // the warnings ride out to the caller's severity-aware sink.
     let (_file_id, result) = crate::parse_cache::cached_parse(cache_key, &source);
     let (units, warnings) = result.map_err(|errors| (*errors).clone())?;
+    // #3938: a `sessions = true` actor's generated agent is appended to the source and the file
+    // parsed again, so the agent's spans point into the text the files carry.
+    // #3939: and an `ApiKey` actor's two agents, the same way, placed by a parse of the text the
+    // session agents left.
+    let generated = match crate::session_agents::with_session_agents(&source, &units) {
+        Some(text) => {
+            let (_id, result) = crate::parse_cache::cached_parse(cache_key, &text);
+            let (units, _) = result.map_err(|errors| (*errors).clone())?;
+            crate::api_key_agents::with_api_key_agents(&text, &units).or(Some(text))
+        }
+        None => crate::api_key_agents::with_api_key_agents(&source, &units),
+    };
+    if let Some(source) = generated {
+        let (_id, result) = crate::parse_cache::cached_parse(cache_key, &source);
+        let (units, warnings) = result.map_err(|errors| (*errors).clone())?;
+        let files = parsed_files(root, prefix, path, abs_path, &source, units.iter().cloned());
+        return Ok((files, (*warnings).clone()));
+    }
     let files = parsed_files(root, prefix, path, abs_path, &source, units.iter().cloned());
     Ok((files, (*warnings).clone()))
 }

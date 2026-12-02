@@ -37,7 +37,7 @@ compiler: in-process
 ! deploy [warn]
     node — v22.12.0 (path)
     wrangler — provisionable via npx (not installed)
-      ↳ fix: npm install -g wrangler@4, or clear a stale npx cache (~/.npm/_npx)
+      ↳ fix: npm install -g wrangler@4.169.1, or clear a stale npx cache (~/.npm/_npx)
 · editor [note] (optional)
     bynk-lsp — missing
       ↳ fix: install bynk-lsp (or download from releases)
@@ -70,7 +70,7 @@ An installed `wrangler` older than **4.162.0** is a warning too:
 
 ```text
     wrangler — v4.100.0 (path), below 4.162.0, the oldest this Bynk release supports: `bynk dev` may not serve compatibility date 2026-08-11, and agents can't deploy
-      ↳ fix: npm install -g wrangler@4
+      ↳ fix: npm install -g wrangler@4.169.1
 ```
 
 Until v1.0.0 the minimum tracks the newest wrangler at each Bynk release. Every
@@ -80,9 +80,9 @@ would fail. `bynk dev` prints the same warning before it serves. A
 wrangler that `doctor` would fetch with `npx` can't be versioned without running
 it. If `bynk dev` then fails with "This Worker requires
 compatibility date …", the npx cache holds an older wrangler: clear
-`~/.npm/_npx`, or install one with `npm install -g wrangler@4`. (Under pnpm, bun
+`~/.npm/_npx`, or install one with `npm install -g wrangler@4.169.1`. (Under pnpm, bun
 or Yarn, the fix is that tool's install command, such as `pnpm add -g
-wrangler@4`.)
+wrangler@4.169.1`.)
 
 An older wrangler also can't deploy an agent. Every generated `wrangler.toml`
 declares its Durable Object classes in an `exports` map, which wrangler reads
@@ -91,6 +91,26 @@ from 4.107.0, and the generated configuration is untested below the minimum, so
 the version and the fix. A project with no agent still
 deploys, which is why `doctor` keeps this a warning rather than failing
 `--only deploy`.
+
+A project that declares an account resource gets a `cloudflare api` row in
+the `deploy` block. That means a `capability … =` of `Kv`, `R2`, `D1`, `Queue`,
+`Vectorize`, `Postgres`, `MySql`, `StoredSecret`, `AiSearch` or
+`MtlsCertificate`, a `queue(…)` source, or a use of the bare `Kv`. The row says
+whether `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set: `bynk deploy`
+creates, checks and deletes those resources through Cloudflare's API, which a
+`wrangler login` session does not reach.
+
+```text
+    cloudflare api — CLOUDFLARE_ACCOUNT_ID not set
+      ↳ fix: set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID: `bynk deploy` creates, checks and deletes this project's account resources through Cloudflare's API; `wrangler login` covers the push only
+```
+
+It is a warning at most, never a failure. `bynk dev` runs the same gate and
+needs no token, and a redeploy whose resources are all recorded needs none
+either. `bynk deploy` itself refuses, before its confirmation, exactly when a
+step needs one. `--strict` escalates the warning, as it does every warning. The
+row is offline: it reads only whether each variable is set, never its value,
+and makes no call to check the token.
 
 The emitted TypeScript is verified under **TypeScript 7** (what `npm install -g
 typescript` installs), the only supported major. A
@@ -115,7 +135,7 @@ difference.
 
 The runner and the fix lines follow the [package
 manager bynk detects](/reference/tooling/bynk-cli/#installing-npm-packages) for the project (the `package
-manager` row): `pnpm add -g wrangler@4` for a pnpm project, `bun add -g` for bun,
+manager` row): `pnpm add -g wrangler@4.169.1` for a pnpm project, `bun add -g` for bun,
 `yarn global add` for Yarn classic. Yarn classic has no runner, so `doctor` names
 `npx` when it is on `PATH`. A project-local fix uses `pnpm add -D`, `bun add -d`
 or `yarn add -D` the same way.
@@ -150,7 +170,7 @@ bynk doctor --format json     # structured, for CI
 ```text
 compile: ok
 test: ok
-deploy: warn (npm install -g wrangler@4, or clear a stale npx cache (~/.npm/_npx))
+deploy: warn (npm install -g wrangler@4.169.1, or clear a stale npx cache (~/.npm/_npx))
 editor: note (install bynk-lsp (or download from releases))
 ```
 

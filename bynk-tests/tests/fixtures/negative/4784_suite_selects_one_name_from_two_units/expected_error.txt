@@ -1,0 +1,2 @@
+bynk.consumes.name_conflict suite `registry.store` consumes `registry.admission` which exports type `Refusal`, but a type of the same name is already in scope from `bynk`
+# exact

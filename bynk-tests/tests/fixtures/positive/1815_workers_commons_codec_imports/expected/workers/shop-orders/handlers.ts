@@ -17,6 +17,7 @@ import { __serialise_Cents } from "../../shop/values.js";
 
 export type CustomerId = __CommonsCustomerId & { readonly __ctxBrand?: "shop.orders" };
 export const CustomerId = {
+  __bynkCheck(value: string): Result<CustomerId, ValidationError> { return __CommonsCustomerId.__bynkCheck(value); },
   of(value: string): Result<CustomerId, ValidationError> { return __CommonsCustomerId.of(value); },
   unsafe(value: string): CustomerId { return __CommonsCustomerId.unsafe(value); },
 };

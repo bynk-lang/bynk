@@ -10,6 +10,29 @@ use bynk_ts::{TsBinaryOp, TsExpr, TsObjectEntry, TsParam, TsStmt, TsType, TsType
 /// A list of request-init (or header) object entries.
 pub(super) type Entries = Vec<TsObjectEntry>;
 
+/// #3936, #3825: the `Sec-Fetch-Site: same-origin` a driver sends by default, as a browser's own page would:
+/// where a sum has a cookie member, or the handler issues a session, whose route checks the request for
+/// login CSRF. Otherwise `csrf_default`, the lone cookie route's own.
+pub(super) fn default_csrf(
+    csrf_default: Entries,
+    sum: &Option<super::system_sum::SumAuth>,
+    (h, actors): (
+        &bynk_syntax::ast::Handler,
+        &std::collections::HashMap<String, bynk_syntax::ast::ActorDecl>,
+    ),
+) -> Entries {
+    let cookie_arm = sum.as_ref().is_some_and(|s| {
+        s.members
+            .iter()
+            .any(|(_, c)| matches!(c, super::system_sum::SumCredential::Cookie(_)))
+    });
+    if cookie_arm || !bynk_check::actors::issued_cookie_actors(h, actors).is_empty() {
+        vec![header("sec-fetch-site", str_lit("same-origin"))]
+    } else {
+        csrf_default
+    }
+}
+
 /// `"key": value`: a request header, whose key is quoted as the request writes it.
 pub(super) fn header(key: &str, value: TsExpr) -> TsObjectEntry {
     TsObjectEntry::prop(format!("{key:?}"), value)
@@ -70,7 +93,8 @@ pub(super) fn request_init(method: &str, headers: Entries, body: Entries) -> TsE
 }
 
 /// The request URL `https://test<path><query>`: each `:name` segment of `path` is that
-/// parameter's value, and `query` (a query string expression, or none) follows the path.
+/// parameter's value, a final `*name` rest its value as written, and `query` (a query
+/// string expression, or none) follows the path.
 pub(super) fn request_url(path: &str, query: Option<TsExpr>) -> TsExpr {
     request_url_with(path, query, |name| ident(crate::emitter::ts_ident(name)))
 }
@@ -86,8 +110,19 @@ pub(super) fn request_url_with(
     let mut exprs: Vec<TsExpr> = Vec::new();
     let mut current = String::from("https://test");
     let mut any = false;
-    for seg in path.split('/').filter(|x| !x.is_empty()) {
+    let rest = bynk_check::http_rest::rest_name(path);
+    let segs: Vec<&str> = path.split('/').filter(|x| !x.is_empty()).collect();
+    for (i, seg) in segs.iter().enumerate() {
         any = true;
+        // #3752 (D6): a final `*name` rest is the case's value as written, which starts
+        // with `/` unless empty (`files.GET("/files/*key", "/a/b.png")`).
+        if i + 1 == segs.len()
+            && let Some(name) = rest
+        {
+            parts.push(std::mem::take(&mut current));
+            exprs.push(param(name));
+            continue;
+        }
         current.push('/');
         if let Some(name) = seg.strip_prefix(':') {
             parts.push(std::mem::take(&mut current));
@@ -159,6 +194,131 @@ pub(super) fn object_of(entries: Vec<(&str, TsExpr)>) -> TsExpr {
             .map(|(k, v)| (k.to_string(), v))
             .collect(),
     )
+}
+
+/// #3821: how a Bearer actor's test tokens get their `iss` and `aud`: the declared values, and, with
+/// `trustFrom`, the expression that reads the variable the case's `env` (or the process) may set, so a
+/// token passes the seam that reads the same variable.
+#[derive(Clone)]
+pub(super) struct BearerMint {
+    pub(super) claims: bynk_check::actors::BearerClaims,
+    trust: Option<TsExpr>,
+}
+
+impl BearerMint {
+    pub(super) fn of(
+        claims: bynk_check::actors::BearerClaims,
+        secret_read_of: &dyn Fn(&str) -> TsExpr,
+    ) -> Self {
+        let trust = claims.trust_from.as_deref().map(secret_read_of);
+        BearerMint { claims, trust }
+    }
+}
+
+/// #3821: the `iss` and `aud` a token minted for the actor carries, so a valid token passes its seam.
+/// `wrong` (`"iss"` or `"aud"`) names the one claim that instead names another party. An actor that
+/// declares none adds none.
+fn bearer_claim_entries_with(
+    mint: &BearerMint,
+    wrong: Option<&str>,
+) -> Vec<bynk_ts::TsObjectEntry> {
+    let claims = &mint.claims;
+    let Some(read) = &mint.trust else {
+        return [
+            ("iss", &claims.issuer, "iss"),
+            ("aud", &claims.audience, "aud"),
+        ]
+        .into_iter()
+        .filter_map(|(k, v, key)| {
+            let v = v.as_ref()?;
+            let v = if wrong == Some(key) {
+                [v.as_str(), "-not-the-expected"].concat()
+            } else {
+                v.clone()
+            };
+            Some(bynk_ts::TsObjectEntry::prop(k.to_string(), str_lit(v)))
+        })
+        .collect();
+    };
+    let lit = |v: &Option<String>| v.clone().map(str_lit).unwrap_or_else(super::names::absent);
+    let which = wrong.map(str_lit).unwrap_or_else(super::names::absent);
+    vec![bynk_ts::TsObjectEntry::Spread(call(
+        ident("__bynkBearerClaimsOf"),
+        vec![
+            object_of(vec![
+                ("iss", lit(&claims.issuer)),
+                ("aud", lit(&claims.audience)),
+            ]),
+            read.clone(),
+            which,
+        ],
+    ))]
+}
+
+pub(super) fn bearer_claim_entries(mint: &BearerMint) -> Vec<bynk_ts::TsObjectEntry> {
+    bearer_claim_entries_with(mint, None)
+}
+
+/// #3821: the claims of a `by Forged` or `by Expired` Bearer token: a valid `sub`, the `exp` that makes
+/// it expired (or an hour ahead), and the actor's declared `iss`/`aud`, so only the signature or the
+/// expiry is wrong.
+pub(super) fn bearer_bad_claims(exp: TsExpr, mint: &BearerMint) -> TsExpr {
+    TsExpr::object_entries(
+        [
+            bynk_ts::TsObjectEntry::prop("sub".to_string(), str_lit("bynk-test")),
+            bynk_ts::TsObjectEntry::prop("exp".to_string(), exp),
+        ]
+        .into_iter()
+        .chain(bearer_claim_entries(mint))
+        .collect(),
+    )
+}
+
+/// #3821: the claims of a `by WrongIssuer` or `by WrongAudience` Bearer token: correctly signed and
+/// unexpired, with the declared `iss` and `aud` except the one under test, which names another party.
+pub(super) fn bearer_wrong_claims(exp: TsExpr, mint: &BearerMint, wrong_issuer: bool) -> TsExpr {
+    let mut entries = vec![
+        bynk_ts::TsObjectEntry::prop("sub".to_string(), str_lit("bynk-test")),
+        bynk_ts::TsObjectEntry::prop("exp".to_string(), exp),
+    ];
+    entries.extend(bearer_claim_entries_with(
+        mint,
+        Some(if wrong_issuer { "iss" } else { "aud" }),
+    ));
+    TsExpr::object_entries(entries)
+}
+
+/// #2864, #3821: the bad Bearer tokens a route's drivers present, as `(driver, secret, exp sign)`:
+/// `Expired` (the real secret, an `exp` an hour past), `Forged` (a derived wrong secret, unless the route
+/// has a `Signature` seam that takes the name), and, where the actor declares an `issuer` or an `audience`,
+/// `WrongIssuer` and `WrongAudience` (the real secret, a future `exp`, another party's claim).
+pub(super) fn bearer_variants(
+    secret_read: &TsExpr,
+    claims: &bynk_check::actors::BearerClaims,
+    forged: bool,
+) -> Vec<(&'static str, TsExpr, TsBinaryOp)> {
+    let real = || TsExpr::Paren(Box::new(secret_read.clone()));
+    let mut variants = vec![("expired", real(), TsBinaryOp::Sub)];
+    if forged {
+        let wrong = binary(TsBinaryOp::Add, secret_read.clone(), str_lit("!"));
+        variants.push(("forged", TsExpr::Paren(Box::new(wrong)), TsBinaryOp::Add));
+    }
+    if claims.issuer.is_some() {
+        variants.push(("wrongissuer", real(), TsBinaryOp::Add));
+    }
+    if claims.audience.is_some() {
+        variants.push(("wrongaudience", real(), TsBinaryOp::Add));
+    }
+    variants
+}
+
+/// #3821: the claims of the bad Bearer token a driver `name` presents.
+pub(super) fn bearer_variant_claims(name: &str, exp: TsExpr, mint: &BearerMint) -> TsExpr {
+    match name {
+        "wrongissuer" => bearer_wrong_claims(exp, mint, true),
+        "wrongaudience" => bearer_wrong_claims(exp, mint, false),
+        _ => bearer_bad_claims(exp, mint),
+    }
 }
 
 /// `` `Bearer ${await __bynkSignHs256(<claims>, <secret>)}` ``: a signed Bearer token.

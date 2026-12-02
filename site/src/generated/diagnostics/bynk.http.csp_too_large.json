@@ -1,0 +1,10 @@
+{
+  "blurb": "A service with `security { csp: computed }` sends a `Content-Security-Policy` that lists, by SHA-256 hash, every inline `<script>` and `<style>` in the templates and `html\"…\"` fragments of its unit and of the commons it uses. Each distinct text adds about 54 bytes, and a header larger than 8 KiB (about 150 of them) is one a platform may refuse or drop, which would send no policy at all, so a larger policy is a build error. Move code into a file served from the page's own origin (`script-src` and `style-src` allow `'self'`, so a file needs no hash), or share one script between pages, since the same text is listed once.",
+  "category": "HTTP",
+  "categoryAnchor": "http",
+  "code": "bynk.http.csp_too_large",
+  "constructs": [],
+  "example": "service site from http {\n    security { csp: computed }   // ✗ the pages hold more than 8 KiB of hashes\n    on GET(\"/\") () -> Effect[HttpResult[()]] by v: Visitor { … }\n}\n\nservice site from http {\n    security { csp: computed }   // ✓ a few inline scripts, the rest in files\n    on GET(\"/\") () -> Effect[HttpResult[()]] by v: Visitor { … }\n}",
+  "severity": "error",
+  "summary": "A service with `csp: computed` would send a Content-Security-Policy over 8 KiB, listing too many distinct inline scripts and styles."
+}

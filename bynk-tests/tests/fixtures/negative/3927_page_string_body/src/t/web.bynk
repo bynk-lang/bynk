@@ -1,0 +1,11 @@
+context t.web
+
+// #3927 (typed HTML, slice 4): a page's body is `Html`, never a `String`: text does not become
+// markup by being passed to `Page`.
+uses bynk.html
+
+service site from http {
+	on GET("/") () -> Effect[HttpResult[()]] by Visitor {
+		Page("<b>hello</b>")
+	}
+}

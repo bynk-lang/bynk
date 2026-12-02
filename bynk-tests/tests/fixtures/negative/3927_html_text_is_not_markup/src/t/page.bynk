@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 3): `Html.text` takes a `String`, not `Html` (no round trip through `toString` as markup)
+commons t.page
+
+uses bynk.html
+
+fn show(h: Html) -> String {
+	Html.text(h)
+}

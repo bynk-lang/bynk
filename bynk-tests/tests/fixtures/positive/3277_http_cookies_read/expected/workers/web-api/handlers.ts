@@ -10,14 +10,17 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type Token = string & { readonly __brand: "web.api.Token" };
 
 export const Token = {
-  of(value: string): Result<Token, ValidationError> {
+  __bynkCheck(value: string): Result<Token, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "Token", message: "must be non-empty", value });
+      return Err({ field: "Token", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     if (!(__bynkCodePointLength(value) <= 8)) {
-      return Err({ field: "Token", message: "length must be at most 8", value });
+      return Err({ field: "Token", message: "length must be at most 8", rule: { tag: "MaxLength", limit: 8 }, value });
     }
     return Ok(value as Token);
+  },
+  of(value: string): Result<Token, ValidationError> {
+    return Token.__bynkCheck(value);
   },
 };
 
@@ -98,7 +101,7 @@ export function __deserialise_Session(json: __JsonValue, path: string = "$"): Re
     return Err({ kind: "StructuralMismatch", path: `${path}.visits`, expected: "number", actual: typeof __d_visits });
   }
   if (!globalThis.Number.isSafeInteger(__d_visits)) {
-    return Err({ kind: "StructuralMismatch", path: `${path}.visits`, expected: "safe integer", actual: String(__d_visits) });
+    return Err({ kind: "StructuralMismatch", path: `${path}.visits`, expected: "safe integer", actual: globalThis.Number.isInteger(__d_visits) ? "integer outside the safe range" : "non-integer number" });
   }
   const __visits = __d_visits;
   const __d_tags: __JsonValue = "tags" in obj ? obj["tags"] : [];
@@ -118,6 +121,16 @@ export function __serialise_Theme(value: Theme): __JsonValue {
 }
 
 export function __deserialise_Theme(json: __JsonValue, path: string = "$"): Result<Theme, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Light":
+        return Ok({ tag: "Light" } as Theme);
+      case "Dark":
+        return Ok({ tag: "Dark" } as Theme);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -129,7 +142,7 @@ export function __deserialise_Theme(json: __JsonValue, path: string = "$"): Resu
     case "Dark":
       return Ok({ tag: "Dark" } as Theme);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 
@@ -141,9 +154,7 @@ export function __deserialise_Token(json: __JsonValue, path: string = "$"): Resu
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Token as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Token as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Token) as Result<unknown, ValidationError>);
+  const validated = (Token as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

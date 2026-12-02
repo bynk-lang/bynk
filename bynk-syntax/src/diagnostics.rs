@@ -104,6 +104,66 @@ impl Explain {
 /// project trees `bad/` and `good/`.
 pub const EXPLANATIONS: &[Explain] = &[
     Explain {
+        code: "bynk.actor.api_key_agent_name_reserved",
+        blurb: "An `ApiKey` actor's keys live in two agents the compiler generates and names after it: `<Actor>Keys`, which holds one identity's keys and is the only agent a request asks, and `<Actor>KeyOwner`, which maps an identity to its key store. Their names are reserved in the declaring context, so an author's agent, type, function, service, actor or capability with one of them is refused. Rename it.",
+        example: "agent ClientKeys {   // ✗ the name of `Client`'s generated key store\n    key id: String\n}\n\nagent ClientLedger {   // ✓\n    key id: String\n}",
+    },
+    Explain {
+        code: "bynk.actor.api_key_bad_arg",
+        blurb: "Each `ApiKey` key takes one kind of value. `secret` names the environment variable holding the pepper, as a string. `prefix` is 2 to 16 lower-case letters and digits starting with a letter, and every key starts with it. `header` is an HTTP header name to read the key from; omit it to read `Authorization: Bearer <key>`, and it cannot be `Authorization`, `Cookie`, `Host`, `Content-Length` or `Content-Type`. A key given twice is refused too, since the first would win quietly.",
+        example: "actor Client { auth = ApiKey(secret = \"CLIENT_KEY_PEPPER\", prefix = \"Acme\"), identity = AccountId }   // ✗ upper case\n\nactor Client { auth = ApiKey(secret = \"CLIENT_KEY_PEPPER\", prefix = \"acme\"), identity = AccountId }   // ✓",
+    },
+    Explain {
+        code: "bynk.actor.api_key_identity_not_string_constructible",
+        blurb: "An `ApiKey` actor's key store answers the identity a key was minted for as a string, and the seam mints it through the identity type's `of` before the handler runs. So the identity must be a context-owned type built from a `String`: a refined or opaque `String`.",
+        example: "type Account = { id: Int }\nactor Client { auth = ApiKey(secret = \"CLIENT_KEY_PEPPER\"), identity = Account }     // ✗ a record\n\ntype AccountId = String where NonEmpty\nactor Client { auth = ApiKey(secret = \"CLIENT_KEY_PEPPER\"), identity = AccountId }   // ✓",
+    },
+    Explain {
+        code: "bynk.actor.api_key_internal",
+        blurb: "`ApiKey` names an actor scheme, not a value, so a program has no `ApiKey` members to call. The key store the compiler generates for an `ApiKey` actor compares digests with an internal constant-time comparison, the same one `bynk.crypto`'s `Crypto.equal` uses, which only that generated code can reach. To compare a secret in your own code, use `Secret.matches` or `Crypto.equal`.",
+        example: "let same <- ApiKey.equal(a, b)   // ✗ internal to the generated key store\n\nlet same <- Crypto.equal(a, b)   // ✓",
+    },
+    Explain {
+        code: "bynk.actor.api_key_member_in_provider",
+        blurb: "An `ApiKey` actor's `list`, `revoke` and `revokeAll` read and change the key store the compiler generates for it, two agents. A service handler or an agent's handler can call an agent; a provider or a function cannot. So call the member in the handler, and pass the result on.",
+        example: "provides Keys = ClientKeys {\n    fn forget(id: AccountId, key: ApiKeyId) -> Effect[Bool] {\n        Client.revoke(id, key)   // ✗ in a provider\n    }\n}\n\non DELETE(\"/accounts/:id/keys/:key\") (id: AccountId, key: ApiKeyId) -> Effect[HttpResult[()]] by Visitor {\n    let gone <- Client.revoke(id, key)   // ✓ in a service handler\n    if gone { NoContent } else { NotFound }\n}",
+    },
+    Explain {
+        code: "bynk.actor.api_key_mint_outside_handler",
+        blurb: "`Actor.mint(identity, label)` hashes the new key under the pepper, and `Actor.sweep(identity)` tells the keys under the live pepper from the rest, which also takes the pepper. The pepper reaches a service handler's dependencies, not a provider's, an agent's or a function's, so `mint` and `sweep` are legal only in a service handler. Call them there and return what they answer; a provider or agent gets what it needs from the handler.",
+        example: "agent Accounts {\n    key id: AccountId\n}\n\non call open(label: ApiKeyLabel) -> Effect[()] given Clock {\n    let _ <- Client.mint(self.id, label)   // ✗ in an agent\n}\n\non POST(\"/accounts/:id/keys\") (id: AccountId, body: NewKey) -> Effect[HttpResult[ApiKeySecret]] by Visitor given Clock {\n    let r <- Client.mint(id, body.label)   // ✓ in a service handler\n}",
+    },
+    Explain {
+        code: "bynk.actor.api_key_missing_secret",
+        blurb: "An `ApiKey` actor stores each key as an HMAC keyed with a pepper, an environment secret the store never sees, so the compiler needs to know which variable holds it. Name it: `ApiKey(secret = \"CLIENT_KEY_PEPPER\")`. The string is the variable's name, never the pepper; `bynk deploy` mints a pepper when the variable is unset.",
+        example: "actor Client { auth = ApiKey, identity = AccountId }                                // ✗ no pepper named\n\nactor Client { auth = ApiKey(secret = \"CLIENT_KEY_PEPPER\"), identity = AccountId }   // ✓",
+    },
+    Explain {
+        code: "bynk.actor.api_key_prefix_shared",
+        blurb: "Every key an `ApiKey` actor mints starts with its `prefix`, which makes a leaked key recognisable and, in an actor sum, tells the seam which actor a key is for without a lookup. Two `ApiKey` actors in one context with the same prefix (the default is `bk`) make their keys indistinguishable, so give each its own.",
+        example: "actor Client { auth = ApiKey(secret = \"CLIENT_KEY_PEPPER\"), identity = AccountId }\nactor Robot { auth = ApiKey(secret = \"ROBOT_KEY_PEPPER\"), identity = RobotId }   // ✗ both `bk`\n\nactor Robot { auth = ApiKey(secret = \"ROBOT_KEY_PEPPER\", prefix = \"rbt\"), identity = RobotId }   // ✓",
+    },
+    Explain {
+        code: "bynk.actor.api_key_secret_shared",
+        blurb: "An `ApiKey` actor's pepper hashes its own keys only. A variable that is also another actor's `secret` or `previous` would be one key doing two jobs, so a credential of one scheme could be checked against the other. Give each actor its own variable.",
+        example: "actor User { auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }\nactor Client { auth = ApiKey(secret = \"AUTH_SECRET\"), identity = AccountId }          // ✗ shared\n\nactor Client { auth = ApiKey(secret = \"CLIENT_KEY_PEPPER\"), identity = AccountId }   // ✓",
+    },
+    Explain {
+        code: "bynk.actor.api_key_unknown_key",
+        blurb: "An `ApiKey` actor's config keys are a closed set: `secret`, `previous`, `prefix`, `header` and `ttl`. Any other key is refused rather than ignored, because an ignored key is a rule you believed you had written.",
+        example: "actor Client { auth = ApiKey(secret = \"CLIENT_KEY_PEPPER\", prefx = \"acme\"), identity = AccountId }   // ✗ misspelt\n\nactor Client { auth = ApiKey(secret = \"CLIENT_KEY_PEPPER\", prefix = \"acme\"), identity = AccountId }   // ✓",
+    },
+    Explain {
+        code: "bynk.actor.api_key_unlimited",
+        blurb: "A well-formed key is cheap to fabricate (its checksum is public), and each one the seam parses costs a key-store request. A route guarded by an `ApiKey` actor should therefore limit requests by client address before it authenticates, with `@rateLimit(Limiter, key: clientIp)`. This is a warning, not an error, so a service rate-limited at its edge still builds. A `key: identity` limit alone does not help here, because a fabricated key never verifies and so never reaches it; it can sit beside the `clientIp` limit on the same route, which is then asked first.",
+        example: "on GET(\"/orders\") () -> Effect[HttpResult[List[Order]]] by c: Client { … }   // ⚠ no limit before authentication\n\n@rateLimit(PerIp, key: clientIp)\non GET(\"/orders\") () -> Effect[HttpResult[List[Order]]] by c: Client { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.actor.bearer_bad_arg",
+        blurb: "A `Bearer` actor's `issuer`, `audience` and `trustFrom` are non-empty strings: the `iss` and `aud` its tokens must carry, and the name of the environment variable whose JSON `{ \"issuer\", \"audience\" }` replaces them at run time. An empty string or another kind of value is refused. Write the claim as a string, as `issuer = \"web\"`.",
+        example: "actor Learner { auth = Bearer(secret = \"AUTH_SECRET\", issuer = \"\"), identity = UserId }      // ✗ an empty issuer\nactor Learner { auth = Bearer(secret = \"AUTH_SECRET\", issuer = \"web\"), identity = UserId }   // ✓",
+    },
+    Explain {
         code: "bynk.actor.bearer_identity_not_string_constructible",
         blurb: "A `Bearer` actor's identity is minted from the token's `sub` claim, which is a \
                 string, so the identity type must be one a string can become: a refined or \
@@ -130,6 +190,16 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "type UserId = String where NonEmpty\n\n\
                   actor User { auth = Bearer, identity = UserId }                         // ✗ no signing secret named\n\n\
                   actor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }     // ✓ the env var that holds the key",
+    },
+    Explain {
+        code: "bynk.actor.bearer_secret_shared",
+        blurb: "Two `Bearer` actors that read one secret accept each other's tokens: a token is only a signature over its claims, so one minted for `Learner` verifies at a route that names `Internal`, and a learner who can obtain their own token can replay it there (RFC 8725, cross-JWT confusion). Bind each token to its purpose: declare a different `audience` on each actor and mint each actor's tokens with its own, which `bynk token <Actor>` does. Or give each actor its own secret. A refinement of an actor shares its base's secret by design and is exempt.",
+        example: "actor Learner { auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }                          // ✗ shares its secret with `Internal`, and says nothing of who a token is for\nactor Internal { auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }\n\nactor Learner { auth = Bearer(secret = \"AUTH_SECRET\", audience = \"api\"), identity = UserId }          // ✓\nactor Internal { auth = Bearer(secret = \"AUTH_SECRET\", audience = \"internal\"), identity = UserId }",
+    },
+    Explain {
+        code: "bynk.actor.bearer_unknown_key",
+        blurb: "A `Bearer` actor's config keys are a closed set: `secret`, `issuer`, `audience` and `trustFrom`. Any other key is refused rather than ignored, because an ignored key is a check you believed you had written: a misspelt `iss` or `aud` would leave tokens that share the secret interchangeable. Use `issuer` and `audience`.",
+        example: "actor Learner { auth = Bearer(secret = \"AUTH_SECRET\", iss = \"web\"), identity = UserId }      // ✗ not a key of `Bearer`\nactor Learner { auth = Bearer(secret = \"AUTH_SECRET\", issuer = \"web\"), identity = UserId }   // ✓",
     },
     Explain {
         code: "bynk.actor.binder_shadows_param",
@@ -206,8 +276,13 @@ pub const EXPLANATIONS: &[Explain] = &[
     },
     Explain {
         code: "bynk.actor.missing_by_on_call",
-        blurb: "An `on call` handler is reachable by every context that consumes this one, and which of them may call it is an access decision, so the handler must say, with a `by` clause. `by Caller` is the explicit \"any consuming context\"; a refinement over `Caller`, a `Foreign` actor or a sum narrows it. The error's fix inserts `by Caller`, which is what the handler did before the clause was required, and `bynk check --fix=bynk.actor.missing_by_on_call` migrates a whole project. A header default, `service pay by Caller`, covers every handler without its own `by`. Agents, cron, queue and `Events` handlers have no caller to name, so they are unchanged.",
+        blurb: "An `on call` handler is reachable by every context that consumes this one, and which of them may call it is an access decision, so the handler must say, with a `by` clause. `by Caller` is the explicit \"any consuming context\"; a refinement over `Caller`, a `Foreign` actor or a sum narrows it. The error's fix inserts `by Caller`, which is what the handler did before the clause was required, and `bynk check --fix=bynk.actor.missing_by_on_call` migrates a whole project. A header default, `service pay by Caller`, covers every handler without its own `by`. Agents, cron and `Events` handlers have no caller to name, so they are unchanged.",
         example: "context shop\n\nservice authorise {\n\x20 on call(total: Int) -> Effect[Int] {   // ✗ who may call this?\n\x20   total\n\x20 }\n}\n\nservice authorise {\n\x20 on call(total: Int) -> Effect[Int] by Caller {   // ✓ any consuming context, said outright\n\x20   total\n\x20 }\n}",
+    },
+    Explain {
+        code: "bynk.actor.missing_by_on_email",
+        blurb: "Inbound mail comes from the internet, and the platform reports a DMARC verdict on it that can be a pass, a fail or absent. Whether a handler acts on mail that failed authentication is a decision, so an email `on message` handler states its actor with a `by` clause instead of inheriting one. `by Sender` is the explicit \"any mail\", which is what an email handler meant before the clause was required, and `s.identity.dmarc` carries the verdict for a handler that wants to check it. The error's fix inserts `by Sender`, and `bynk check --fix=bynk.actor.missing_by_on_email` migrates a whole project. A header default, `service support from email(\"support@shop.example\") by Sender`, covers a handler without its own `by`.",
+        example: "context shop\n\nconsumes bynk.cloudflare { InboundEmail, EmailVerdict }\n\nservice support from email(\"support@shop.example\") {\n  on message(mail: InboundEmail) -> Effect[EmailVerdict] {   // ✗ what mail does this act on?\n    Accept\n  }\n}\n\nservice support from email(\"support@shop.example\") {\n  on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {   // ✓ any mail, said outright\n    Accept\n  }\n}",
     },
     Explain {
         code: "bynk.actor.missing_by_on_http",
@@ -217,7 +292,7 @@ pub const EXPLANATIONS: &[Explain] = &[
                 writes `by v: Visitor`; an authenticated one names an `actor` it declares. Set \
                 it once on the header, `service api from http by Visitor`, and every handler \
                 without its own `by` inherits it. A WebSocket `on open` handler needs one too. \
-                `call` handlers need one too (`bynk.actor.missing_by_on_call`); cron and queue have a default.",
+                `call` handlers (`bynk.actor.missing_by_on_call`) and queue handlers (`bynk.actor.missing_by_on_queue`) need one too; cron has a default.",
         example: "service api from http {\n\
                   \x20 on GET(\"/health\") () -> Effect[HttpResult[String]] {   // ✗ who may call this?\n\
                   \x20   Ok(\"up\")\n\
@@ -229,6 +304,11 @@ pub const EXPLANATIONS: &[Explain] = &[
                   \x20   Ok(\"up\")\n\
                   \x20 }\n\
                   }",
+    },
+    Explain {
+        code: "bynk.actor.missing_by_on_queue",
+        blurb: "A queue consumer reads whatever reaches its queue, and any Worker on the Cloudflare account that has a producer binding can put a message there, so who may send to it is an access decision and the handler must say, with a `by` clause. `by Producer` is the explicit \"anyone on the account\", which is what an `on message` handler meant before the clause was required. The error's fix inserts `by Producer`, and `bynk check --fix=bynk.actor.missing_by_on_queue` migrates a whole project. A header default, `service fulfil from queue(\"orders\") by Producer`, covers every handler without its own `by`. Cron and `Events` handlers have no sender to name, so they are unchanged.",
+        example: "service fulfil from queue(\"orders\") {\n  on message(order: Order) -> Effect[QueueResult] {   // ✗ who may send to this queue?\n    Ack\n  }\n}\n\nservice fulfil from queue(\"orders\") {\n  on message(order: Order) -> Effect[QueueResult] by Producer {   // ✓ anyone on the account, said outright\n    Ack\n  }\n}",
     },
     Explain {
         code: "bynk.actor.oidc_identity_not_string_constructible",
@@ -251,11 +331,6 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "type UserId = String where NonEmpty\nactor User { auth = Oidc(issuer = \"https://issuer.example\", audience = \"my-api\"), identity = UserId }   // ✗ nowhere to fetch the public keys\n\nactor User { auth = Oidc(issuer = \"https://issuer.example\", audience = \"my-api\", jwks = \"https://issuer.example/jwks\"), identity = UserId }   // ✓ the provider's key set",
     },
     Explain {
-        code: "bynk.actor.oidc_not_in_sum",
-        blurb: "A multi-actor `by` clause tries its peers in turn on a request it reads once. An `Oidc` actor must first fetch the provider's keys, which that path does not yet support, so an `Oidc` actor stands alone on its route. Give the route a single `by who: Member`, and serve any anonymous route separately.",
-        example: "type UserId = String where NonEmpty\nactor Member { auth = Oidc(issuer = \"https://issuer.example\", audience = \"my-api\", jwks = \"https://issuer.example/jwks\"), identity = UserId }\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by who: Member | Visitor {   // ✗ an `Oidc` peer in a sum\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by who: Member {   // ✓ alone",
-    },
-    Explain {
         code: "bynk.actor.oidc_trust_from_is_secret",
         blurb: "`trustFrom` names a variable that holds trust roots as JSON. A variable an actor uses as its `secret` holds a signing key, and one variable cannot be both. Give `trustFrom` a variable of its own.",
         example: "type UserId = String where NonEmpty\ntype WorkloadId = String where NonEmpty\n\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\nactor Workload { auth = Oidc(issuer = \"https://i.test\", audience = \"a\", jwks = \"https://i.test/jwks\", trustFrom = \"JWT_KEY\"), identity = WorkloadId }   // ✗ `JWT_KEY` is a key\n\nactor Workload { auth = Oidc(issuer = \"https://i.test\", audience = \"a\", jwks = \"https://i.test/jwks\", trustFrom = \"OIDC_TRUST\"), identity = WorkloadId }   // ✓",
@@ -271,6 +346,11 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "commons shop\n\nactor User { auth = None }   // ✗ a commons has no handlers\n\ncontext shop\n\nactor User { auth = None }   // ✓ declared where it is used",
     },
     Explain {
+        code: "bynk.actor.queue_actor_not_enforced",
+        blurb: "A queue consumer can narrow who may send to it with `Foreign` actors, which admit only messages signed under the actor's secret, and with refinements of `Producer`, which admit only messages a Bynk producer in the named contexts signed. Two forms are not enforced, and the compiler refuses them rather than read as a restriction while admitting unsigned messages: one of those beside the unsigned `Producer` in a sum, because an unsigned message carries no signature to tell it from a signed one, and a lone one with a binder, because it identifies no one for the body to read. Write `by Producer`, which says what is true (any producer on the account may send), or name only `Foreign` actors and `Producer` refinements, a lone one with no binder.",
+        example: "context shop\n\ntype Order = { id: String }\nactor Legacy { auth = Foreign(secret = \"LEGACY_QUEUE_KEY\") }\n\nservice fulfil from queue(\"orders\") {\n  delivery { deadLetter: None }\n  on message(order: Order) -> Effect[QueueResult] by who: Legacy | Producer {   // ✗ an unsigned message cannot be told from a signed one\n    match who {\n      Legacy => Ack\n      Producer => Ack\n    }\n  }\n}\n\nservice fulfil from queue(\"orders\") {\n  delivery { deadLetter: None }\n  on message(order: Order) -> Effect[QueueResult] by Legacy {   // ✓ only messages signed under its secret\n    Ack\n  }\n}",
+    },
+    Explain {
         code: "bynk.actor.refinement_base_unsupported",
         blurb: "`actor Admin = User where …` adds an authorisation check on a token's claims, and only a `Bearer` actor carries claims. So the base must be a declared `Bearer` actor: not `Visitor`, `Internal` or `Signature`, and not another refinement. Name a `Bearer` actor as the base, declaring it if need be.",
         example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = Visitor where hasClaim(\"admin\")   // ✗ `Visitor` carries no claims\n\nactor Admin = User where hasClaim(\"admin\")   // ✓ a `Bearer` actor",
@@ -284,6 +364,11 @@ pub const EXPLANATIONS: &[Explain] = &[
         code: "bynk.actor.refinement_predicate_unsupported",
         blurb: "A refinement actor's `where` is checked against a token's claims, which are untyped JSON, so the predicate is a closed vocabulary: `hasClaim(\"name\")` and `claimEquals(\"name\", \"value\")`, composed with `&&`, `||` and `!`. Express the condition with those. Anything else, such as a call to a function of your own, is refused.",
         example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = User where isAdmin(user)   // ✗ not a claim predicate\n\nactor Admin = User where hasClaim(\"admin\")   // ✓",
+    },
+    Explain {
+        code: "bynk.actor.reserved_principal_name",
+        blurb: "A test case's `by` names the principal it acts as, and some names there are not actors: `Nobody` sends no credential, and `Forged`, `Stale`, `Expired`, `Revoked`, `Malformed`, `Unknown` and the other bad-credential principals drive the seam to refuse. An actor with one of those names could never be acted as, since `by Unknown(\"x\")` would mean the principal, not the actor. So an actor may not take a reserved principal's name. Rename it.",
+        example: "actor Unknown { auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }   // ✗ `by Unknown` is a reserved principal\n\nactor Anonymous { auth = Bearer(secret = \"AUTH_SECRET\"), identity = UserId }   // ✓",
     },
     Explain {
         code: "bynk.actor.scheme_arg_kind",
@@ -310,6 +395,11 @@ pub const EXPLANATIONS: &[Explain] = &[
                   \x20   Ok(())\n\
                   \x20 }\n\
                   }",
+    },
+    Explain {
+        code: "bynk.actor.sender_admits_nothing",
+        blurb: "A refinement of `Sender` admits mail by its DMARC verdict, which is one of `DmarcPass`, `DmarcFail` or `DmarcNone`. The compiler decides the predicate against each of the three, and a refinement that is false for all of them would make the Worker refuse every message to an address, with nothing to tell the author it is dead. Check the `&&` and `!` the predicate combines: `Dmarc(DmarcPass) && Dmarc(DmarcFail)` can never hold, because no message has both verdicts.",
+        example: "context shop\n\nactor Never = Sender where Dmarc(DmarcPass) && Dmarc(DmarcFail)   // ✗ no verdict is both\n\nactor Verified = Sender where Dmarc(DmarcPass)   // ✓ admits a pass",
     },
     Explain {
         code: "bynk.actor.signature_identity_unsupported",
@@ -367,6 +457,11 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "let c <- User.issue(body)   // ✗ the handler lists no `given Clock`\n\nlet c <- User.issue(body)   // ✓ with `given Clock` on the handler",
     },
     Explain {
+        code: "bynk.actor.signed_cookie_issue_on_safe_method",
+        blurb: "A route that issues a session cannot be guarded by the actor it issues for: the caller has no session yet. So that route is where login CSRF happens, a hostile page making a signed-out visitor's browser post the attacker's own credential, after which the victim works signed in as the attacker, and `SameSite` does not help because the attacker wants the cookie set. A route that issues a session and is not a `GET` is therefore checked as a guarded route is, before its body: fetch metadata, then `Origin` against the service's `cors` origins. A `GET` is outside that check (a link click, a prefetch and an image all send one), so a sign-in done as a `GET` is unprotected, and this warns. A `GET` guarded by the same actor, which re-issues its caller's own session, is not warned: there is no session to plant. Issue the session from a `POST`.",
+        example: "on GET(\"/login\") (token: String) -> Effect[HttpResult[String]] by v: Visitor given Clock { … }   // ⚠ issues a session from a `GET`\n\non POST(\"/login\") (body: Login) -> Effect[HttpResult[String]] by v: Visitor given Clock { … }   // ✓ checked for login CSRF",
+    },
+    Explain {
         code: "bynk.actor.signed_cookie_issue_outside_handler",
         blurb: "The signing key reaches a service handler, which is where a request arrives and a `Set-Cookie` is sent. A provider or an agent holds only the capabilities in its `given`, so `User.issue(identity)` there would find no key and fault on every request. Issue the cookie in the handler.",
         example: "User.issue(id)   // ✗ in a provider or an agent\n\nlet c <- User.issue(body)   // ✓ in a service handler",
@@ -380,11 +475,6 @@ pub const EXPLANATIONS: &[Explain] = &[
         code: "bynk.actor.signed_cookie_missing_ttl",
         blurb: "A session cookie that never expires is the failure a language should not allow by omission, so `ttl` is required. It is how long an issued cookie is valid: the browser's `Max-Age` and the signed expiry both come from it. A stateless cookie cannot be revoked before it expires, so keep it short.",
         example: "actor User { auth = SignedCookie(secret = \"SESSION_KEY\"), identity = UserId }   // ✗\n\nactor User { auth = SignedCookie(secret = \"SESSION_KEY\", ttl = 12.hours), identity = UserId }   // ✓",
-    },
-    Explain {
-        code: "bynk.actor.signed_cookie_not_in_sum",
-        blurb: "A multi-actor `by` clause tries its peers in turn. A cookie is an ambient credential, so the CSRF check must apply only when the cookie is what authenticated the request, and that per-arm rule is not built yet. A `SignedCookie` actor therefore stands alone on its route: give it a single `by who: User` and serve any anonymous route separately.",
-        example: "on POST(\"/x\") () -> Effect[HttpResult[String]] by who: User | Visitor {   // ✗ a `SignedCookie` peer in a sum\n\non POST(\"/x\") () -> Effect[HttpResult[String]] by who: User {   // ✓ alone",
     },
     Explain {
         code: "bynk.actor.signed_cookie_public_cache",
@@ -547,7 +637,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     },
     Explain {
         code: "bynk.agent.bad_annotation",
-        blurb: "An agent has one annotation, `@busyAfter(<Duration>)`, written once, immediately before `agent`, taking a single `Duration` literal such as `5.seconds`. Another name, a second `@busyAfter`, or an argument that is not one `Duration` literal (a label, a second argument, a number, a name that is not a constant) means nothing and is refused rather than ignored. Write `@busyAfter(5.seconds)`, or drop the annotation.",
+        blurb: "An agent has two annotations, each written once, immediately before `agent`: `@busyAfter(<Duration>)`, taking a single `Duration` literal such as `5.seconds`, and `@jurisdiction(\"eu\")`, taking one string literal that is `\"eu\"`, `\"fedramp\"` or `\"us\"`, which keeps every instance's state in that jurisdiction. Another name, a repeated annotation, or an argument that is not one such literal (a label, a second argument, a number, an unknown jurisdiction, a name that is not a constant) means nothing and is refused rather than ignored. Write `@busyAfter(5.seconds)` or `@jurisdiction(\"eu\")`, or drop the annotation.",
         example: "@cache(maxAge: 5.minutes)   // ✗ not an agent annotation\nagent Basket { … }\n\n@busyAfter(5.seconds)       // ✓\nagent Basket { … }",
     },
     Explain {
@@ -805,6 +895,11 @@ pub const EXPLANATIONS: &[Explain] = &[
                   }",
     },
     Explain {
+        code: "bynk.agent.write_after_erase",
+        blurb: "`self.erase()` marks the instance for deletion, and the handler's commit then deletes everything stored for the key instead of writing the handler's state. A `:=` after it in the same block has nothing to write to, so it is dropped. Remove the write. A write before `self.erase()` is dropped the same way. If something should outlive the erasure, emit an event first: events emitted in the handler are still released at the commit, so a subscriber can keep what it needs.",
+        example: "on call close() -> Effect[()] {\n\x20 self.erase()\n\x20 closed := true    // ✗ the commit deletes the instance, so nothing is written\n}\n\non call close() -> Effect[()] given Events {\n\x20 do Events.emit[AccountClosed](AccountClosed { id: self.id })\n\x20 self.erase()    // ✓ the event records it; the state goes\n}",
+    },
+    Explain {
         code: "bynk.agents.bad_state_initialiser",
         blurb: "A key's state is initialised automatically the first time it is used, before any handler runs, so a `store` field's `= value` must be fixed when the program compiles: a literal, a variant, `Some`/`None`/`Ok`/`Err`, a record, or `T.unsafe(lit)` for an opaque type. It cannot read `self`, a parameter or a capability, or call anything. The code is also reported for a static value of the wrong type. Write the starting value out, and set the real one from a handler. A field with no initialiser and no zero is `bynk.agents.non_zeroable_state_field`.",
         example: "store label: Cell[String] = self.id   // ✗ `self` is not available to an initialiser\n\nstore label: Cell[String] = \"\"   // ✓ a static starting value",
@@ -815,6 +910,16 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "type Secret = opaque String\n\n\
                   store secret: Cell[Secret]                // ✗ no zero value for an opaque type\n\n\
                   store secret: Cell[Option[Secret]]        // ✓ `None` until it is set",
+    },
+    Explain {
+        code: "bynk.agents.self_operation",
+        blurb: "Inside an agent's handler, `self` is the agent's key (`self.id`), not a handle to the agent, so `self.add(…)` and `self.add.outcome(…)` do not call the agent's own operation. Call it the way any other code does, on the agent by key: `Counter(self.id).add(…)`, or `.outcome(…)` for a `CallOutcome`. To share work between two handlers, write it as a function and call that from both.",
+        example: "on call twice() -> Effect[Int] {\n\x20 let a <- self.add(1)   // ✗ `self` is the key, not a handle to `Counter`\n\x20 a\n}\n\non call twice() -> Effect[Int] {\n\x20 let a <- Counter(self.id).add(1)   // ✓ the agent, by key\n\x20 a\n}",
+    },
+    Explain {
+        code: "bynk.analytics.mapping_changed",
+        blurb: "`Signups.writeValue(point)` writes a record's fields to `blob1…`, `double1…` and `index1` by position, and a point already written keeps its positions. Moving a field, changing its kind (text to number, a `Bool` to a `String`), removing it, or changing the `@index` field changes what every reader of the old points sees in a column, and nothing else would notice, so bynk.schema.lock records the mapping of each instance under `[analytics]` and a build that finds a different one fails until the change is accepted. Appending a field, and renaming one in place, are not changes and the lock follows them. If the new mapping is intended, run `bynk lock accept-analytics <Instance>` (or `--all`) and commit the lock with the change; otherwise put the record back and add new fields at the end.",
+        example: "// cart.bynk, with `Signups` recorded as blob1 = country, blob2 = channel\ntype Signup = { @index plan: String, channel: String, country: String }    // ✗ the columns swapped\n\ntype Signup = { @index plan: String, country: String, channel: String }    // ✓ the recorded order",
     },
     Explain {
         code: "bynk.asset.duplicate",
@@ -965,7 +1070,7 @@ pub const EXPLANATIONS: &[Explain] = &[
                 `RateLimit` a `@limit(n)` and a `@period(d)`, and `Queue` a `@name(\"queue\")`. \
                 The value must be a literal of the option's kind, and one the platform accepts: \
                 `@limit` a positive `Int`, `@period` `10.seconds` or `60.seconds`, \
-                `@jurisdiction` `\"eu\"` or `\"fedramp\"`, `@tls` (on a `MySql`) `\"required\"`, \
+                `@jurisdiction` `\"eu\"`, `\"fedramp\"` or `\"us\"`, `@tls` (on a `MySql`) `\"required\"`, \
                 `\"verify-ca\"` or `\"verify-identity\"`, `@worker` a Worker name and `@name` a \
                 queue name, each of 1 to 63 lowercase letters, digits and `-` (a Worker name \
                 may also hold `_`). Each option is given once, and an `@worker` must name a Worker \
@@ -1161,7 +1266,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     Explain {
         code: "bynk.cloudflare.edge_cache_in_queue",
         blurb: "A purge reaches the edge cache only from the Worker's own `fetch`, the entrypoint that serves cached responses. A queue consumer is not that entrypoint, and its purge is not known to reach the cache, so a consumer that reaches `EdgeCache`, with `given Edge` or through a provider that does, is refused. Purge from a service handler instead. An agent and an `on schedule` handler have the same rule: `bynk.cloudflare.edge_cache_in_agent`, `bynk.cloudflare.edge_cache_in_schedule`.",
-        example: "capability Edge = EdgeCache\n\nservice purges from queue(\"purges\") {\n    on message(path: String) -> Effect[QueueResult] given Edge {   // ✗ not the entrypoint the cache serves\n        let purged <- Edge.purge([path])\n        if purged { Ack } else { Retry(\"refused\") }\n    }\n}\n\nservice operator from http {\n    on POST(\"/purge/:hex\") (hex: String) -> Effect[HttpResult[Bool]] by v: Visitor given Edge {   // ✓ purge from a service handler\n        let purged <- Edge.purge([\"/dl/\\(hex)\"])\n        Ok(purged)\n    }\n}",
+        example: "capability Edge = EdgeCache\n\nservice purges from queue(\"purges\") {\n    on message(path: String) -> Effect[QueueResult] by Producer given Edge {   // ✗ not the entrypoint the cache serves\n        let purged <- Edge.purge([path])\n        if purged { Ack } else { Retry(\"refused\") }\n    }\n}\n\nservice operator from http {\n    on POST(\"/purge/:hex\") (hex: String) -> Effect[HttpResult[Bool]] by v: Visitor given Edge {   // ✓ purge from a service handler\n        let purged <- Edge.purge([\"/dl/\\(hex)\"])\n        Ok(purged)\n    }\n}",
     },
     Explain {
         code: "bynk.cloudflare.edge_cache_in_schedule",
@@ -1172,6 +1277,16 @@ pub const EXPLANATIONS: &[Explain] = &[
         code: "bynk.cloudflare.edge_cache_public_authenticated",
         blurb: "In a context with `EdgeCache`, the edge keys a response by its URL alone, and `scope: public` lets it share one response with every later caller. On a route whose actor authenticates, such as a `Bearer` one, that response belongs to one caller, so it would be served to the rest. Use `scope: private`, which is never shared at the edge, or serve the route `by Visitor`. See also `bynk.http.cache_public_reads_cookies`.",
         example: "type MemberId = opaque String\n\nactor Member { auth = Bearer(secret = \"AUTH_SECRET\"), identity = MemberId }\n\n@cache(maxAge: 5.minutes, scope: public)\non GET(\"/me\") () -> Effect[HttpResult[String]] by m: Member { … }   // ✗ one member's response, shared with all\n\n@cache(maxAge: 5.minutes, scope: private)   // ✓\non GET(\"/me\") () -> Effect[HttpResult[String]] by m: Member { … }",
+    },
+    Explain {
+        code: "bynk.commons.capability_unused",
+        blurb: "A commons may select a first-party capability in its braced `consumes`, so that its functions can name it in `given`: as a shared capability (`given Logger`) or as the bound of a capability parameter (`given Store: Kv`). The selection brings in the capability's contract and nothing else, so one that no function in the file names only misleads a reader about what the library reaches. Remove it from the list, or use it. Capabilities in a commons are experimental: `[unstable] allow = [\"bynk.given.parameters\"]`.",
+        example: "commons shop.cache\n\nconsumes bynk.cloudflare { Kv }   // ✗ nothing here names `Kv`\n\nfn key(id: String) -> String { \"session:\\(id)\" }\n\nconsumes bynk.cloudflare { Kv }   // ✓ a function's `given` names it\n\nfn forget(id: String) -> Effect[()] given Store: Kv {\n\tStore.delete(key(id))\n}",
+    },
+    Explain {
+        code: "bynk.commons.consumes_not_types",
+        blurb: "A commons is shared code, so it may `consumes` only a braced list: types of an adapter, `consumes bynk { TimedOut }` or `consumes bynk.cloudflare { SqlError }`, and capabilities of a first-party unit, `consumes bynk.cloudflare { Kv }`, whose contracts its functions name in `given` (experimental). A whole-unit or aliased `consumes` brings services, a capability of a project's own adapter is reached only from a context, a name the unit does not export has nothing to import, and a context's exported types belong to its boundary, so a commons that named one would tie shared code to one deployable. Renaming a listed type with `as` is allowed.",
+        example: "commons app.errors\n\nconsumes bynk                // ✗ a whole-unit `consumes`\n\ncommons app.errors\n\nconsumes bynk { TimedOut }   // ✓ the types it names, in braces\n\nfn code(t: TimedOut) -> Int { 1 }",
     },
     Explain {
         code: "bynk.consumes.alias_conflict",
@@ -1310,6 +1425,28 @@ pub const EXPLANATIONS: &[Explain] = &[
                   [build]\n\
                   out = \"../dist\"    # ✗ outside the project\n\
                   out = \"dist\"       # ✓ inside it",
+    },
+    Explain {
+        code: "bynk.container.unbounded_instances",
+        blurb: "`Container.send` starts, or reuses, one container for each distinct instance name, \
+                and a running container costs money. A name built from a request's own input on a \
+                route whose caller is not authenticated (`by Visitor`) lets anyone start as many \
+                containers as they have values to send, with nothing limiting how many. The check \
+                follows the handler's parameters, and the locals bound from them, into the instance \
+                argument; a name that comes from a constant, from the authenticated identity or from \
+                a closed set (an enum's names) does not warn, and neither does one passed through a \
+                function, which is where a set is bounded and is not followed. Serve the route `by` \
+                an authenticated actor, or choose the name from a fixed set. A refined type limits \
+                the shape of a name, not how many there are. A `RateLimit` reduces the rate but \
+                does not bound the number of instances (it is usually keyed per client, so it \
+                slows each caller without limiting how many distinct names arrive across many \
+                callers), so it does not clear the warning. An instance can also declare \
+                `@instances(by: K)`: `send` then takes a `K`, but a key limits the shape of a name \
+                and not how many there are, so a keyed instance warns on an open route like any \
+                other and does not on a route served by an authenticated actor.",
+        example: "capability Renderer = Container @build(\"containers/renderer\") @port(8080)\n\n\
+                  service api from http {\n    on GET(\"/render/:tenant\") (tenant: String) -> Effect[HttpResult[String]] by Visitor given Renderer {\n        let res <- Renderer.send(\"tenant-\\(tenant)\", req)   // ⚠ any caller picks the instance\n        …\n    }\n}\n\n\
+                  service api from http {\n    on GET(\"/render\") () -> Effect[HttpResult[String]] by m: Member given Renderer {\n        let res <- Renderer.send(m.identity, req)       // ✓ the authenticated identity chooses\n        …\n    }\n}",
     },
     Explain {
         code: "bynk.context.consumes_cycle",
@@ -1522,6 +1659,11 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "on schedule(\"*/45 * * * *\") () -> Effect[Result[(), String]] { … }   // ⚠ fires at :00 and :45, then :00 again\n\non schedule(\"0,45 * * * *\") () -> Effect[Result[(), String]] { … }   // ✓ says so explicitly",
     },
     Explain {
+        code: "bynk.d1.column_affinity",
+        blurb: "A typed read of a `D1` row reads each field by one storage convention: an `Instant` or `Duration` is `INTEGER` milliseconds, and a payload-less enum is `TEXT`, the variant's name. A SQLite column declared with the other affinity stores the value in a form the field does not read (a timestamp kept as ISO text, an enum kept as a number), so the decode fails, naming the field. Declare the column to match, or read it into a field of the column's own type (`String` or `Int`) and convert. Only a column read straight from a table has a declared type, so this is a warning on the common case, not a proof. `Decimal` has its own check, `bynk.d1.decimal_numeric_affinity`.",
+        example: "CREATE TABLE orders (id TEXT PRIMARY KEY, placed TEXT NOT NULL);       // ⚠ read as an `Instant`, it is text\n\nCREATE TABLE orders (id TEXT PRIMARY KEY, placed INTEGER NOT NULL);    // ✓ epoch milliseconds",
+    },
+    Explain {
         code: "bynk.d1.decimal_numeric_affinity",
         blurb: "A `Decimal` is exact only as text. A `Json.decodeSql` or `select` row may hold a `Decimal`, read from a SQLite `TEXT` column, which keeps its digits. A column declared `DECIMAL`, `NUMERIC`, `REAL` or an integer type has numeric affinity, so SQLite hands the value back as a number, and a number does not decode as a `Decimal`. Declare the column `TEXT` (the compiler stores a `Decimal` as its canonical text), or read the column into a `Float`. Only a column read straight from a table has a declared type, so this is a warning on the common case, not a proof.",
         example: "CREATE TABLE prices (id TEXT PRIMARY KEY, amount NUMERIC NOT NULL);   // ⚠ read as a `Decimal`, it arrives as a number\n\nCREATE TABLE prices (id TEXT PRIMARY KEY, amount TEXT NOT NULL);      // ✓ the digits stay exact",
@@ -1563,6 +1705,20 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "# lib/bynk.toml, a dependency of the project\n[dependencies]\ncore = { package = \"acme/core\", path = \"../../outside\" }   // ✗ outside the workspace\n\ncore = { package = \"acme/core\", path = \"../core\" }         // ✓ a workspace member",
     },
     Explain {
+        code: "bynk.deploy.agent_move_refused",
+        blurb: "An agent's state belongs to the Worker script that runs it. When `bynk.toml` puts a context that hosts agents on another script (into or out of a `[deploy.workers.<key>]` group, between groups, or after a group is renamed or re-keyed), `bynk deploy` stops until the run says what happens to that state: `--move-agent <context>` moves it with its state, and `--accept-fresh-agent <context>` starts it fresh and leaves the old data behind. A move `--move-agent` names is still refused when it cannot be moved safely, and the `reason` says why. From the plan: `chained`, `partial_selection`, `order`, `routes`, `tombstones`, `renamed_in_place`, `named_environment_stub` or `both`. Once the account is read: `receiver_has_class`, `no_namespace`, `repeated_class` or `secrets_file`.",
+        example: "bynk deploy --dry-run\n\
+bynk: error: context `shop.orders` hosts agent `Counter` and would move from Worker script `shop-orders` to `core`; …\n\
+\n\
+bynk deploy --move-agent shop.orders --dry-run   # move it with its state",
+    },
+    Explain {
+        code: "bynk.deploy.agent_move_window",
+        blurb: "A move with `--move-agent` keeps its agents' state, but from the commit (the source's push) until the receiver goes live, calls to the moving contexts fail: a window of about 10–15 seconds under load (measured), whatever the size of the move set. Every move set is its own window. Make the callers retry with backoff on `5xx` responses and connection errors, with idempotent calls, and move at a quiet time. A warning, not a refusal.",
+        example: "bynk deploy --move-agent shop.orders --dry-run\n\
+bynk: warning: moving context `shop.orders` keeps its agents' state, but from the commit on shop-orders until core goes live again, calls to the moving contexts fail: a window of about 10–15 seconds under load (measured).",
+    },
+    Explain {
         code: "bynk.deploy.asset_path_conflict",
         blurb: "A `[deploy.workers.<key>]` group folds its members into one Worker, and a Worker has one assets directory. So a fixed asset path (`at \"/…\"`) names one file across the whole group: two members serving different files at one path would leave the Worker unable to say which to send. A path that would be a folder of another member's file is refused for the same reason. Give one of the assets another path, or put the contexts in different groups.",
         example: "// bynk.toml\n[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.billing\"]\n\n// shop/orders.bynk\nasset terms = \"assets/orders-terms.txt\" at \"/terms.txt\"\n\n// shop/billing.bynk\nasset terms = \"assets/billing-terms.txt\" at \"/terms.txt\"           // ✗ `shop.orders` serves `/terms.txt`\nasset terms = \"assets/billing-terms.txt\" at \"/billing/terms.txt\"   // ✓",
@@ -1571,6 +1727,13 @@ pub const EXPLANATIONS: &[Explain] = &[
         code: "bynk.deploy.binding_collision",
         blurb: "A `[deploy.workers.<key>]` group folds its members into one Worker, and a Worker has one `wrangler.toml`, so its members share one set of binding names. Two members that declare a binding the same way share it. Two that declare different bindings under one name are refused, because one name cannot bind two things. An agent is the usual case: each agent class is a Durable Object binding named after the class, and a class belongs to the context that declares it, so two members cannot each declare an agent of the same name. Rename one, or put the contexts in different groups.",
         example: "// bynk.toml\n[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.billing\"]\n\n// shop/orders.bynk\nagent Cart { … }\n\n// shop/billing.bynk\nagent Cart { … }     // ✗ `shop.orders` already binds `Cart`\nagent Ledger { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.deploy.cancel_move_unused",
+        blurb: "`--cancel-move <context>` cancels the agent move under way that moves the context. A name that matches no context of a move under way in this environment (a typo, a move already finished or cancelled, or a deploy lock that does not record it) stops the run without pushing anything. Name a moving context, or pull the deploy lock from the checkout that started the move.",
+        example: "bynk deploy --cancel-move shop.ordrs    # ✗ no move under way moves it\n\
+\n\
+bynk deploy --cancel-move shop.orders   # ✓",
     },
     Explain {
         code: "bynk.deploy.context_in_two_groups",
@@ -1591,6 +1754,44 @@ pub const EXPLANATIONS: &[Explain] = &[
         code: "bynk.deploy.group_name_conflict",
         blurb: "Each Worker on Cloudflare is one script with one name. A group's Worker is named by its `name`, or by its key when it has none, and a context in no group is a Worker of its own, named after the context with each `.` as `-` (`shop.billing` is `shop-billing`). Two Workers with one name would overwrite each other on deploy. So a group's key or `name` may not be another group's Worker name, nor the Worker of a context in no group. Choose another key or `name`, or put that context in the group.",
         example: "[deploy.workers.core]\ncontexts = [\"shop.orders\"]\n\n[deploy.workers.edge]\ncontexts = [\"shop.billing\"]\nname = \"core\"         // ✗ `core` is already a Worker's name\n\nname = \"shop-edge\"    // ✓",
+    },
+    Explain {
+        code: "bynk.deploy.move_agent_unused",
+        blurb: "`--move-agent` is never a blanket: each name must be a context that moves with agent state in this run. A name that matches none (a typo, or a move already done) stops the run before anything is pushed, so it cannot silently move nothing. Correct the name, or drop the flag.",
+        example: "bynk deploy --move-agent shop.ordrs    # ✗ no such move\n\
+\n\
+bynk deploy --move-agent shop.orders   # ✓",
+    },
+    Explain {
+        code: "bynk.deploy.move_commit_unconfirmed",
+        blurb: "After a move's sources push their commit, `bynk deploy` reads the account's Durable Object namespace listing, and it pushes the receivers live only once the listing shows each moved class's namespace on its receiver, with the id it had before the move. A receiver that served a class before its commit would start it empty and drop the transfer. Nothing is lost when this stops a run: the move's record stays at `committing`, and the next `bynk deploy` pushes the commit again and goes on once the listing confirms it.",
+        example: "bynk deploy --move-agent shop.orders\n\
+bynk: error: bynk.deploy.move_commit_unconfirmed: the agent move `7d33bae7` is not confirmed as committed: …\n\
+\n\
+bynk deploy   # pushes the commit again, then goes live",
+    },
+    Explain {
+        code: "bynk.deploy.move_interleaved",
+        blurb: "An agent move records each of its Workers' deployments before it starts, and checks them before every push. Something else deployed one of them since (another checkout, a hand `wrangler deploy`), or a move is under way for a checkout whose deploy lock does not record it, so the run stopped rather than push over that deployment. Restore the recorded deployment and run `bynk deploy` again, or run it from the checkout whose deploy lock holds the move. Before any commit can have landed, `--cancel-move` is also open to you. Before a new move, a Worker live on a receive or commit version of a move this deploy lock neither has under way nor remembers is refused too, by `--dry-run` as well: the lock remembers the last 32 moves it finished or cancelled, so finish that move in the checkout that holds it, or, if it closed long ago, push the Worker once without the new move.",
+        example: "wrangler deploy   # ✗ a hand push of a Worker of the move\n\
+\n\
+bynk deploy       # ✓ from the checkout that holds the move's record",
+    },
+    Explain {
+        code: "bynk.deploy.move_open",
+        blurb: "An agent move is under way in this environment, and this run cannot finish it: `bynk.toml` no longer puts a moving context on its receiver, a new `--move-agent` move shares a Worker script with it, or a Worker of the move would set a secret, a deployment the move could not tell from someone else's. A move under way resumes on a plain `bynk deploy` with the manifest it started with. Put `bynk.toml` back, finish the move, then make the change. A `--cancel-move` does not need the manifest: it is built from the move's record.",
+        example: "bynk deploy   # with `shop.orders` no longer in `core`\n\
+bynk: error: bynk.deploy.move_open: …\n\
+\n\
+bynk deploy   # with the manifest the move started with",
+    },
+    Explain {
+        code: "bynk.deploy.move_transfer_lost",
+        blurb: "A move's commit was refused because the receiver no longer expects the class (`transferred_pending_not_found`): its pending transfer was cancelled, or the receiver was pushed with the class live. Nothing of the lost classes has committed, and their data is safe on the source. The next `bynk deploy` pushes the receiver's receive phase again for the lost classes only, then their commit. A class of the set already committed stays committed.",
+        example: "bynk deploy --move-agent shop.orders\n\
+bynk: error: bynk.deploy.move_transfer_lost: …\n\
+\n\
+bynk deploy   # receives the lost classes again, then commits them",
     },
     Explain {
         code: "bynk.deploy.multiple_websocket_members",
@@ -1734,7 +1935,12 @@ fn wait() -> Duration { 5.hours }     // ✓",
     Explain {
         code: "bynk.email.bad_params",
         blurb: "An email `on message` handler takes the message as one `InboundEmail` parameter: inbound email delivers one message per call, so the handler is `on message(mail: InboundEmail) -> Effect[EmailVerdict]`. A parameter of another type, or none, or more than one, is refused. Import `InboundEmail` and `EmailVerdict` from `bynk.cloudflare`.",
-        example: "service support from email(\"support@shop.example\") {\n    on message(mail: String) -> Effect[EmailVerdict] {   // ✗ not an `InboundEmail`\n        Accept\n    }\n}\n\nservice support from email(\"support@shop.example\") {\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] {   // ✓\n        Accept\n    }\n}",
+        example: "service support from email(\"support@shop.example\") {\n    on message(mail: String) -> Effect[EmailVerdict] by Sender {   // ✗ not an `InboundEmail`\n        Accept\n    }\n}\n\nservice support from email(\"support@shop.example\") {\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {   // ✓\n        Accept\n    }\n}",
+    },
+    Explain {
+        code: "bynk.email.bad_tag",
+        blurb: "A `Route` verdict's `tag` map becomes headers on each forward, and Cloudflare keeps only headers starting with `X-` on a forward, removing every other. So a tag name starts with `X-` (or `x-`, header names are case-insensitive) and holds only letters, digits and `-`, and a value is one line, since a line break would end the header and start another. A literal map that breaks this is refused when the program compiles, wherever it is written, in a handler body or in a helper function; one built at run time has its bad entries dropped by the runtime, which logs the name and never the value. Tags apply to forwards only: a reply's headers are the runtime's.",
+        example: "on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {\n    Route(EmailActions {\n        forward: [\"billing@shop.example\"],\n        tag: Map.empty().insert(\"Subject\", \"urgent\"),   // ✗ not an `X-` header\n    })\n}\n\non message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {\n    Route(EmailActions {\n        forward: [\"billing@shop.example\"],\n        tag: Map.empty().insert(\"X-Ticket\", \"urgent\"),   // ✓\n    })\n}",
     },
     Explain {
         code: "bynk.email.duplicate_address",
@@ -1744,17 +1950,32 @@ fn wait() -> Duration { 5.hours }     // ✓",
     Explain {
         code: "bynk.email.duplicate_handler",
         blurb: "A `from email` service claims one address and decides each message it is given, so it has exactly one `on message` handler. To treat two addresses differently, declare two services, each with its own address.",
-        example: "service support from email(\"support@shop.example\") {\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] { Accept }\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] { Accept }   // ✗ a second handler\n}\n\nservice support from email(\"support@shop.example\") {\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] { Accept }   // ✓ one handler\n}",
+        example: "service support from email(\"support@shop.example\") {\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender { Accept }\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender { Accept }   // ✗ a second handler\n}\n\nservice support from email(\"support@shop.example\") {\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender { Accept }   // ✓ one handler\n}",
+    },
+    Explain {
+        code: "bynk.email.fallback_bad_option",
+        blurb: "A `fallback { }` block on a `from email` service has one field, `forward`: the address mail a handler faulted on, or that could not be read, is forwarded to. It is a string literal holding a bare address, not a display name and not a domain's catch-all, and it must be a verified destination address on the account (`bynk deploy` warns of one that is not). A second `forward`, any other field or a missing `forward` is this error.",
+        example: "service support from email(\"support@shop.example\") {\n    fallback { forward: \"*@ops.example\" }   // ✗ a catch-all, not one address\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender { Accept }\n}\n\nservice support from email(\"support@shop.example\") {\n    fallback { forward: \"ops@ops.example\" }   // ✓ one address\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender { Accept }\n}",
+    },
+    Explain {
+        code: "bynk.email.fallback_claimed",
+        blurb: "A fallback forwards mail to an address outside the service. If a `from email` service of the project claims that address, directly or through its domain's catch-all, the forwarded message is routed straight back to Bynk, and a fault there would forward it again. Name a verified destination address that no service of the project claims.",
+        example: "service support from email(\"support@shop.example\") {\n    fallback { forward: \"help@shop.example\" }   // ✗ `helpdesk` claims it\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender { Accept }\n}\n\nservice helpdesk from email(\"help@shop.example\") { … }\n\nservice support from email(\"support@shop.example\") {\n    fallback { forward: \"ops@ops.example\" }   // ✓ not routed to a service\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender { Accept }\n}",
+    },
+    Explain {
+        code: "bynk.email.fallback_not_email",
+        blurb: "A `fallback { }` block says where mail a handler faulted on is forwarded, so only a `from email` service, which receives mail, can have one. A queue's equivalent is its `delivery { }` dead-letter queue.",
+        example: "service jobs from queue(\"jobs\") {\n    delivery { deadLetter: None }\n    fallback { forward: \"ops@ops.example\" }   // ✗ not a `from email` service\n    on message(job: String) -> Effect[QueueResult] by Producer { Ack }\n}\n\nservice jobs from queue(\"jobs\") {\n    delivery { deadLetter: \"jobs-dead\" }   // ✓ a queue's counterpart\n    on message(job: String) -> Effect[QueueResult] by Producer { Ack }\n}",
     },
     Explain {
         code: "bynk.email.invalid_address",
-        blurb: "A `from email` service claims a bare address, `local@domain`, or a whole domain with `*@domain`. The domain is dotted labels of letters, digits and `-`. A display name (`Support <a@b.example>`), a list, a wildcard inside the local part, and an address with spaces or quotes are refused: Email Routing matches the bare address.",
+        blurb: "A `from email` service claims a bare address, `local@domain`, or a whole domain with `*@domain`. The domain is dotted labels of letters, digits and `-`. A display name (`Support <a@b.example>`), a list, a wildcard inside the local part, and an address with spaces or quotes are refused: Email Routing matches the bare address. The address may be written as the name of a constant declared exactly `String` and bound to such a literal; a constant of any other type, refined or not, is this error with a note naming it.",
         example: "service support from email(\"Support <support@shop.example>\") { … }   // ✗ a display name\n\nservice support from email(\"support@shop.example\") { … }            // ✓",
     },
     Explain {
         code: "bynk.email.return_not_email_verdict",
         blurb: "An email handler decides what happens to the message, and the decision is named: `Accept`, `Reject(reason)`, `Forward(to)` or `Reply(message)`, the `EmailVerdict` sum from `bynk.cloudflare`. It is not a `Result` or a `String`, because the decision is independent of success or failure. It is the agency rule that gives a queue handler `QueueResult`.",
-        example: "on message(mail: InboundEmail) -> Effect[String] {         // ✗ not a verdict\n    \"done\"\n}\n\non message(mail: InboundEmail) -> Effect[EmailVerdict] {   // ✓\n    Accept\n}",
+        example: "on message(mail: InboundEmail) -> Effect[String] by Sender {         // ✗ not a verdict\n    \"done\"\n}\n\non message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {   // ✓\n    Accept\n}",
     },
     Explain {
         code: "bynk.embed.binary_content",
@@ -1816,6 +2037,36 @@ fn wait() -> Duration { 5.hours }     // ✓",
         example: "embed shell = \"embeds/../page.html\"    // ✗ a `..` segment\n\nembed shell = \"embeds/page.html\"       // ✓",
     },
     Explain {
+        code: "bynk.env.bad_value",
+        blurb: "Each `env(NAME)` constant is read from `bynk.toml` as the type it is declared with: a `String` takes a string, an `Int` a whole number, a `Bool` `true` or `false`, a `List[String]` an array of strings. A value of another kind is refused rather than converted, so a quoted `\"3\"` cannot stand in for the `Int` 3. The message names the variable, the table it was read from, and the type the constant needs. Fix the value in `bynk.toml`, or change the constant's type. A value of the right kind that breaks the constant's refinement is reported on the `env(…)` initialiser, as any literal that breaks its type would be.",
+        example: "// bynk.toml\n[vars]\nMAX_LINES = \"100\"\n\n// config.bynk\nconst MaxLines: Int = env(MAX_LINES)   // ✗ the value is a string\n\n// bynk.toml\n[vars]\nMAX_LINES = 100   // ✓ a whole number",
+    },
+    Explain {
+        code: "bynk.env.conflicting_default",
+        blurb: "A `bynk.toml` variable has one value per environment, so two constants that read it must agree on what it is when no environment sets it. Two different defaults leave the variable meaning two things at once. Give both the same default, or give neither a default and set the variable in `bynk.toml`, or read two different variables.",
+        example: "const Origin: String = env(APP_ORIGIN, \"https://a.example\")\nconst Callback: String = env(APP_ORIGIN, \"https://b.example\")   // ✗ a different default for `APP_ORIGIN`\n\nconst Callback: String = env(APP_ORIGIN, \"https://a.example\")   // ✓ the same default",
+    },
+    Explain {
+        code: "bynk.env.malformed_call",
+        blurb: "A constant's `env` initialiser names the `bynk.toml` variable it reads, bare and not as a string, and may give a default: `env(NAME)` or `env(NAME, default)`. The name is capital letters, digits and `_`, starting with a capital letter, so a variable cannot be mistaken for a constant (which is written in upper-camel case). Write the call in that form.",
+        example: "const Origin: String = env(\"APP_ORIGIN\")   // ✗ the name is written as a string\n\nconst Origin: String = env(APP_ORIGIN, \"https://app.example\")   // ✓ a bare name",
+    },
+    Explain {
+        code: "bynk.env.missing",
+        blurb: "`env(NAME)` with no default is a required value: every environment must supply one. The build for this environment found none in its `[env.<name>.vars]` or in `[vars]`. Set the variable in `bynk.toml`, under `[vars]` for every environment or under `[env.<name>.vars]` for one, or give `env` a default: `env(NAME, \"fallback\")`. The value is read from `bynk.toml` only, never from the Worker's run-time environment or the build machine's, so a deploy depends only on committed configuration.",
+        example: "const Origin: String = env(APP_ORIGIN)   // ✗ no default, and `bynk.toml` sets no `APP_ORIGIN`\n\nconst Origin: String = env(APP_ORIGIN, \"https://app.example\")   // ✓ a default",
+    },
+    Explain {
+        code: "bynk.env.not_initialiser",
+        blurb: "`env(NAME)` is a constant's whole initialiser and nothing else. It cannot sit inside a record or a list, nor appear in a function or handler body. Every per-environment value is therefore a named constant, and code that needs the value names the constant: a constant is either fixed or bound to exactly one variable. Give the value its own constant.",
+        example: "const Origin: String = env(APP_ORIGIN, \"https://app.example\")\nconst Origins: List[String] = [env(APP_ORIGIN, \"https://app.example\")]   // ✗ `env` nested in a list\n\nconst Origins: List[String] = [Origin]   // ✓ a constant for the value\n\nfn origin() -> String { env(APP_ORIGIN) }   // ✗ `env` in a function body\n\nfn origin() -> String { Origin }   // ✓ name the constant",
+    },
+    Explain {
+        code: "bynk.env.unsupported_type",
+        blurb: "A `bynk.toml` value is text, a whole number, `true` or `false`, or an array of strings, so an `env(NAME)` constant can be a `String`, an `Int`, a `Bool` or a `List[String]`, or a refinement over a `String` or an `Int` declared in the same unit. A record, a sum, a `Duration` or any other type has no spelling there yet. Read the pieces as separate constants and build the value from them, or declare the constant with a supported type.",
+        example: "const Window: Duration = env(WINDOW)   // ✗ a `Duration` cannot be written in `bynk.toml`\n\nconst WindowMillis: Int = env(WINDOW_MS, 1000)   // ✓ an `Int`",
+    },
+    Explain {
         code: "bynk.event.bad_params",
         blurb: "An `on event` handler takes the event payload and, optionally, a second parameter of type `EventEnvelope`, which carries the emission's metadata: its event id, publisher, time and schema version. Any other count, or any other type in second place, has nothing to receive it. Remove the extra parameter or type it `EventEnvelope`. A wrong first parameter is `bynk.event.handler_param_type_mismatch`.",
         example: "consumes bynk\n\nevent Paid = { id: String }\n\nservice onPaid from Events(Paid) {\n  on event(e: Paid, env: String) -> Effect[()] {   // ✗ the second parameter must be `EventEnvelope`\n  on event(e: Paid, env: EventEnvelope) -> Effect[()] {   // ✓",
@@ -1829,6 +2080,11 @@ fn wait() -> Duration { 5.hours }     // ✓",
         code: "bynk.event.bad_schema_version",
         blurb: "`@schema(N)` states the version an event is at, so that the number can be reviewed in the source and is checked against the version the registry computes. `N` must be one positive `Int` literal, given by position, and `@schema` may appear once on an event: `@schema(0)`, `@schema(\"2\")`, `@schema(v: 2)` and a second `@schema` are all refused. Write `@schema(2)`, or drop the annotation, since the registry tracks the version anyway.",
         example: "event Paid @schema(0) = {    // ✗ versions start at 1\nevent Paid @schema(1) = {    // ✓\n    id: String,\n}\n\nconst Version: Int = 1\nevent Refunded @schema(Version) = {    // ✓ an `Int` constant bound to a literal\n    id: String,\n}",
+    },
+    Explain {
+        code: "bynk.event.delivery_dead_letter",
+        blurb: "A `from Events` service may set a `delivery { }` section with `retries`, `retryDelay`, `batchSize`, `batchWait` and `concurrency`, which the event queue's consumer takes. It may not set `deadLetter`: on Workers every subscriber's event queue has a dead-letter queue the compiler creates and names (`bynk-dl-…`), so there is nothing to choose, and naming one would reopen the reserved-name boundary that keeps those queues Bynk's. Remove `deadLetter`. A dead letter can be inspected on the dashboard and redriven by hand (see the events guide).",
+        example: "service onPaid from Events(Paid) {\n    delivery { retries: 5, deadLetter: \"paid-dlq\" }   // ✗ the event queue has its own dead-letter queue\n    on event(e: Paid) -> Effect[()] { … }\n}\n\nservice onPaid from Events(Paid) {\n    delivery { retries: 5, retryDelay: 30.seconds }   // ✓\n    on event(e: Paid) -> Effect[()] { … }\n}",
     },
     Explain {
         code: "bynk.event.duplicate_handler",
@@ -1881,9 +2137,19 @@ fn wait() -> Duration { 5.hours }     // ✓",
         example: "type Region =\n    | Domestic\n    | International\n    | Refunded(reason: String)\nevent Paid = { id: String, region: Region }\n\nservice onPaid from Events(Paid { region: Region.Refunded, .. }) {   // ✗ `Refunded` carries a `reason`\n\nservice onPaid from Events(Paid { region: Region.Domestic, .. }) {   // ✓ no payload",
     },
     Explain {
+        code: "bynk.event.queue_name_collision",
+        blurb: "On Workers each `from Events` service will receive its events through a queue the compiler creates, named `bynk-ev-` followed by its context and service and a short hash of them, with a matching `bynk-dl-` dead-letter queue. The name has to fit Cloudflare's 63 characters, so the context and service may be cut short and the hash is only 8 hex digits: two different services can, rarely, get the same name, in every environment or only in one with a long name. They would then share a queue, which has one consumer, so one of them would never see its events. The compiler knows every subscriber in the project, so it refuses such a pair and names both. Rename one of the two services.",
+        example: "service notify23278 from Events(Paid) {\n    on event(e: Paid) -> Effect[()] { … }\n}\n\nservice notify24925 from Events(Paid) {   // ✗ its event queue's name would be `notify23278`'s\nservice notifyRefund from Events(Paid) {   // ✓\n    on event(e: Paid) -> Effect[()] { … }\n}",
+    },
+    Explain {
         code: "bynk.event.return_not_effect_unit",
         blurb: "Emission is fire-and-forget: nothing receives a subscriber's result, so an `on event` handler returns `Effect[()]` and anything else is refused. Return `Effect.pure(())` once its work is done, and move a value it computes into an effect the handler performs, such as a write. A handler that does not return an `Effect` at all is `bynk.service.return_not_effect`.",
         example: "service onPaid from Events(Paid) {\n    on event(e: Paid) -> Effect[Int] { … }   // ✗ the result has nowhere to go\n    on event(e: Paid) -> Effect[()] { … }    // ✓\n}",
+    },
+    Explain {
+        code: "bynk.event.unbounded_payload",
+        blurb: "On Workers an event will travel as one Cloudflare Queue message, which holds at most 128 KB, so an emission larger than about 127,000 bytes will fault its handler. Its size is known only at run time, so the compiler cannot check it, but it can point at where large events come from: a `Bytes` field, or a `List`, `Map` or `Set` of records, sums with payloads or other collections, with no refinement such as `MaxLength(n)` that bounds it. A payload of scalars, `String`s and enums does not warn. Store the large value elsewhere (R2 or D1) and send a reference to it; a collection can instead be bounded with `MaxLength(n)`. It is only a warning: a field that is small in practice may stay as it is.",
+        example: "event Uploaded = { name: String, data: Bytes }   // ⚠ `data` has no size bound\n\nevent Uploaded = { name: String, key: String }   // ✓ the bytes are stored in R2 under `key`",
     },
     Explain {
         code: "bynk.event.unknown_annotation",
@@ -1899,6 +2165,11 @@ fn wait() -> Duration { 5.hours }     // ✓",
         code: "bynk.exec.unavailable",
         blurb: "A function that uses `detach`, `within` or `race` hands work to the execution context, which a service handler has. An agent handler, a WebSocket handler, a provider operation, a function that is not effectful and a `const`, `store` or predicate initialiser do not. Calling such a function from one of those, directly or through other functions, or naming it as a value, is refused. The note gives the chain of calls down to the construct. Make the call in a service handler, and pass what it returns on.",
         example: "fn bounded(e: Effect[Int]) -> Effect[Bool] { … }\n\nagent Counter {\n    key id: String\n    store n: Cell[Int] = 0\n\n    on call check() -> Effect[Bool] {\n        bounded(Effect.pure(1))    // ✗ an agent handler has no execution context\n    }\n}\n\nservice api {\n    on call() -> Effect[Bool] by Caller {\n        bounded(Effect.pure(1))    // ✓ a service handler has\n    }\n}",
+    },
+    Explain {
+        code: "bynk.expect.ambiguous_invariant",
+        blurb: "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit. Two agents this suite reaches both declare `<name>`, so the claim does not say which one. Qualify it with the agent: `violates Account.non_negative`.",
+        example: "// tests/ledger.test.bynk\nexpect Account(\"a\").withdraw(5) violates non_negative           // ✗ `Account` and `Wallet` both declare it\nexpect Account(\"a\").withdraw(5) violates Account.non_negative   // ✓",
     },
     Explain {
         code: "bynk.expect.faults_not_effect",
@@ -1959,6 +2230,11 @@ fn wait() -> Duration { 5.hours }     // ✓",
                   expect positive(1)       // ✓ in a case",
     },
     Explain {
+        code: "bynk.expect.unknown_invariant",
+        blurb: "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit. The name must be one an agent this suite reaches declares: an invariant or transition by its name, or a `@unique` constraint by its field and key (`customers.email`). A name nothing declares could never be raised, so the claim could never hold. The note lists the names that are reachable.",
+        example: "// tests/ledger.test.bynk\nexpect Account(\"a\").withdraw(5) violates non_negatve   // ✗ no such invariant\nexpect Account(\"a\").withdraw(5) violates non_negative  // ✓",
+    },
+    Explain {
         code: "bynk.exports.capability_not_provided",
         blurb: "`exports capability { Clock }` lets other contexts depend on `Clock` and have it \
                 built for them, so the exporting context must also say how: a `provides Clock = \
@@ -2003,6 +2279,29 @@ fn wait() -> Duration { 5.hours }     // ✓",
         code: "bynk.exports.undeclared_type",
         blurb: "An `exports` clause lists types this context declares, to make them visible to the contexts that consume it. A name the context does not declare has nothing to export: it is usually a misspelling, or a type that is declared elsewhere. Correct the name, or declare the type in this context. A name in `exports capability` that is not declared is `bynk.exports.undeclared_capability`.",
         example: "exports opaque { Ordr }          // ✗ no type `Ordr` in this context\n\ntype Order = { total: Int }\n\nexports opaque { Order }         // ✓ the declared name",
+    },
+    Explain {
+        code: "bynk.field.replaces_conflict",
+        blurb: "`replaces old` says a field was renamed from `old`: its stored value, a locked event's recorded field and an incoming wire key under the old name are all read as this field. That only makes sense when `old` is a name this field alone gives up. It is refused when the clause names the field itself, when `old` is still another field of the same record or agent (two fields cannot read one name), when two fields replace the same name, and when the project's schema lock records both names as separate fields (the rename would merge two histories). Drop the clause if the fields are separate, or delete the old field.",
+        example: "type Account = {\n  name: String,\n  label: String replaces name,   // ✗ `name` is still declared\n}\n\ntype Account = {\n  label: String replaces name,   // ✓ a rename: `name` is gone\n}",
+    },
+    Explain {
+        code: "bynk.field.replaces_needed",
+        blurb: "A `store` field renamed with `replaces old` is read under `old` for as long as any stored version the lock holds keeps its value there. Deleting the clause while one does would read those records as the field's zero. Keep the clause until `bynk migrate` has raised the class's floor past those versions, and the compiler stops reading the old name; `bynk.field.replaces_settled` says when that is.",
+        example: "agent Cart {
+    key id: String
+    store owner: Cell[String]            // ✗ renamed from `customer`, and version 1 still stores `customer`
+}
+
+agent Cart {
+    key id: String
+    store owner: Cell[String] replaces customer   // ✓ kept until the floor passes version 1
+}",
+    },
+    Explain {
+        code: "bynk.field.replaces_unknown",
+        blurb: "`replaces old` carries the data of a field the project's schema lock already records, so `old` has to be one. A name the lock does not record for this event or agent has nothing to rename: it is usually a misspelling, a clause added to a field that was never renamed, or a rename already applied and since dropped from the lock. Check the old name against the lock's entry for the type, and that it was built with this project. If the field was not renamed, drop the clause.",
+        example: "store owner: Cell[String] replaces customer   // ✗ the lock records no field `customer`\n\nstore owner: Cell[String]                     // ✓ no clause: the field was never renamed",
     },
     Explain {
         code: "bynk.fixture.binary_content",
@@ -2181,7 +2480,10 @@ fn wait() -> Duration { 5.hours }     // ✓",
                 no expected type, so there is nothing to choose `T` from. The error also fires when a \
                 lambda's parameter types depend on a parameter that the other arguments leave open. Give \
                 the type argument explicitly with `none[Int]()`, or annotate the binding so the expected \
-                type supplies it: `let x: Option[Int] = none()`.",
+                type supplies it: `let x: Option[Int] = none()`. A capability operation also accepts \
+                fewer type arguments than it has parameters: the written ones bind the leading \
+                parameters and the arguments determine the rest, so `Cap.pair[Int](1)` on \
+                `pair[A, B]` leaves `B` open and is refused until you write `Cap.pair[Int, String](1)`.",
         example: "fn none[T]() -> Option[T] {\n    None\n}\n\n\
                   let x = none()                    // ✗ nothing says what `T` is\n\n\
                   let x = none[Int]()               // ✓ given explicitly",
@@ -2207,20 +2509,45 @@ fn wait() -> Duration { 5.hours }     // ✓",
         example: "fn same[T](a: T) -> T where U: Eq { a }   // ✗ `U` is not a parameter here\n\nfn same[T](a: T) -> T where T: Eq { a }   // ✓ bound a parameter that is declared",
     },
     Explain {
+        code: "bynk.given.binding_duplicate",
+        blurb: "A call binds each of its callee's capability parameters exactly once, inside the argument list after `given`. Binding one twice leaves the call with two meanings for the parameter. Remove the repeat. Binding one instance to two different parameters is allowed, because the aliasing is written where a reader sees it.",
+        example: "copy(key, given From = Sessions, To = Archive, From = Archive)   // ✗ `From` is bound twice\n\ncopy(key, given From = Sessions, To = Archive)                   // ✓ each parameter once",
+    },
+    Explain {
+        code: "bynk.given.binding_kind_mismatch",
+        blurb: "A capability parameter is bounded by a kind (`given Store: Kv`), and a call binds it to a capability the caller holds of exactly that kind: a derived instance of it (`capability Sessions = Kv`), the bare kind where the kind allows a bare use (only `Kv` today), or, in a commons, the caller's own parameter of that kind. A capability of another kind is refused however alike their operations are, because reading the wrong resource is well-typed and nothing else would catch it.",
+        example: "capability Orders = D1\ncapability Sessions = Kv\n\nfn touch(id: String) -> Effect[()] given Orders {\n\tforget(id, given Store = Orders)     // ✗ `Orders` is a `D1`, and `Store` takes a `Kv`\n}\n\nfn touch(id: String) -> Effect[()] given Sessions {\n\tforget(id, given Store = Sessions)   // ✓ an instance of `Kv`\n}",
+    },
+    Explain {
+        code: "bynk.given.binding_missing",
+        blurb: "A commons function's capability parameter (`given Store: Kv`) stands for whichever instance its caller chooses, and every call says which one, inside the argument list after the ordinary arguments: `forget(id, given Store = Sessions)`. Nothing is inferred or defaulted, even when the caller holds only one capability of the kind, because binding the wrong instance reads or writes the wrong data and is well-typed. The fix offers one binding per capability of the kind the caller holds; it is applied by `bynk check --fix` only when there is exactly one, so the tools never choose between instances.",
+        example: "fn touch(id: String) -> Effect[()] given Sessions {\n\tforget(id)                           // ✗ `Store` is unbound\n}\n\nfn touch(id: String) -> Effect[()] given Sessions {\n\tforget(id, given Store = Sessions)   // ✓ the instance is written at the call\n}",
+    },
+    Explain {
+        code: "bynk.given.binding_shared",
+        blurb: "A commons function names a capability with no instances bare, as a shared capability: `given Logger` means the caller's one `Logger`, which the caller's own `given` supplies, exactly as between context functions. There is nothing to choose, so a shared capability is never bound at a call. Remove the binding; only capability parameters (`given Store: Kv`) are bound.",
+        example: "fn remember(key: String) -> Effect[()] given Store: Kv, Logger { … }\n\nremember(key, given Store = Sessions, Logger = Logger)   // ✗ `Logger` is shared\n\nremember(key, given Store = Sessions)                    // ✓ the caller's `given Logger` supplies it",
+    },
+    Explain {
+        code: "bynk.given.binding_unknown",
+        blurb: "The bindings after `given` in a call's arguments name the callee's capability parameters (`given Store: Kv`). A name the callee does not declare, or a binding on a call to a function, method or constructor with no capability parameters at all, has nothing to bind. Check the parameter's name in the callee's signature, or remove the bindings.",
+        example: "fn forget(id: String) -> Effect[()] given Store: Kv { … }\n\nforget(id, given Store = Sessions, Cache = Sessions)   // ✗ `forget` has no parameter `Cache`\n\nforget(id, given Store = Sessions)                    // ✓",
+    },
+    Explain {
         code: "bynk.given.cross_context_unknown_capability",
         blurb: "A context may only depend on a capability that the context providing it exports. `exports capability { … }` is the provider's decision about what it offers other contexts, and a capability it leaves out stays its own. So `consumes clock { Clock }`, or a qualified `given clock.Clock`, is refused when `clock` does not list `Clock`. Add the name to the provider's `exports capability` clause (it must declare and provide the capability), or correct the spelling here. A context that is not consumed at all is `bynk.resolve.unconsumed_context`.",
         example: "// shop.bynk\ncontext shop\n\nconsumes clock { Clock }   // ✗ `clock` exports no `Clock`\n\n\
                   // clock.bynk\ncontext clock\n\nexports capability { Clock }   // ✓ the provider offers it",
     },
     Explain {
-        code: "bynk.given.fn_outside_context",
-        blurb: "`given` lets a function use capabilities, and only a context declares which capabilities it consumes. A commons is shared by every context that uses it, and those may consume different capabilities, so a function in a commons or a suite cannot declare `given`. Take the operation as a parameter instead, and pass `(m) => Logger.error(m)` from the handler, or move the function into the context that consumes the capability. A method cannot declare `given` anywhere: that is `bynk.given.fn_unsupported`.",
-        example: "fn warn(what: String) -> Effect[()] given Logger { … }   // ✗ a commons function has no `given`\n\nfn warn(log: (String) -> Effect[()], what: String) -> Effect[()] { … }   // ✓ the caller passes the operation in",
+        code: "bynk.given.fn_unsupported",
+        blurb: "Only a free function in a context or a commons that returns `Effect[T]` may declare `given`. A capability operation is an effect, so a function that reaches one has to say so in its return type, and a method has no place to carry the capabilities. `Events` is refused too: `Events.emit` buffers until its handler commits, so emit in the handler, or pass the event back to the caller. An adapter's helpers are pure, so one that declares `given` is refused with this code too. Return `Effect[T]` and make it a free function, or take the operation as a function-value parameter. A capability parameter outside a commons function is `bynk.given.parameter_outside_commons`.",
+        example: "fn size(sku: String) -> Int given Logger {   // ✗ it must return an `Effect`\n    3\n}\n\nfn size(sku: String) -> Effect[Int] given Logger {   // ✓\n    Effect.pure(3)\n}",
     },
     Explain {
-        code: "bynk.given.fn_unsupported",
-        blurb: "Only a free function in a context that returns `Effect[T]` may declare `given`. A capability operation is an effect, so a function that reaches one has to say so in its return type, and a method has no place to carry the capabilities. `Events` is refused too: `Events.emit` buffers until its handler commits, so emit in the handler, or pass the event back to the caller. Return `Effect[T]` and make it a free function, or take the operation as a function-value parameter. A `given` in a commons is `bynk.given.fn_outside_context`.",
-        example: "fn size(sku: String) -> Int given Logger {   // ✗ it must return an `Effect`\n    3\n}\n\nfn size(sku: String) -> Effect[Int] given Logger {   // ✓\n    Effect.pure(3)\n}",
+        code: "bynk.given.kind_needs_parameter",
+        blurb: "A commons is shared by contexts that may hold several instances of a kind, so it never names an instantiable kind (`Kv`, `D1`, `R2`, `Queue`, `Service`, …) bare: that would quietly mean \"the caller's default instance\". Declare a capability parameter bounded by the kind instead, `given Store: Kv`, and each caller binds it to one of its own instances with `given Store = Sessions` (or to its bare `Kv`, which it then writes explicitly). This holds in a test-only commons too. A kind with no instances, such as `Logger`, is named bare as a shared capability.",
+        example: "consumes bynk.cloudflare { Kv }\n\nfn forget(id: String) -> Effect[()] given Kv {          // ✗ which `Kv`?\n\tKv.delete(id)\n}\n\nfn forget(id: String) -> Effect[()] given Store: Kv {   // ✓ the caller binds it\n\tStore.delete(id)\n}",
     },
     Explain {
         code: "bynk.given.missing_for_call",
@@ -2238,6 +2565,26 @@ fn wait() -> Duration { 5.hours }     // ✓",
                     warn(sku)                           // ✗ `warn` needs `given Logger`\n}\n\n\
                   on call(sku: String) -> Effect[()] by Caller given Logger {   // ✓ declared on the caller\n    \
                     warn(sku)\n}",
+    },
+    Explain {
+        code: "bynk.given.parameter_name_conflict",
+        blurb: "Inside a commons function's body a capability parameter is called like a capability (`Store.get(key)`), so its name must mean one thing there. A parameter may not take the name of a capability or kind the commons can see (`given Kv: Kv`, or `given Clock: Kv` beside a selected `Clock`), of one of the function's type parameters, or of another of its capability parameters. Rename it.",
+        example: "fn copy(key: String) -> Effect[()] given Kv: Kv, To: Kv { … }     // ✗ `Kv` is the kind's own name\n\nfn copy(key: String) -> Effect[()] given From: Kv, To: Kv { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.given.parameter_outside_commons",
+        blurb: "A capability parameter (`given Store: Kv`) belongs to a free function in a commons, the one place capability-polymorphic code lives. A context function, a method, a handler, a provider and a suite helper name the capabilities they use directly, with concrete instances only, so a reader of a context sees exactly which resource each body touches. Write `given Sessions` there; a helper over two instances moves to a commons, which the context `uses`.",
+        example: "context shop\n\nfn forget(id: String) -> Effect[()] given Store: Kv { … }   // ✗ a context function\n\nfn forget(id: String) -> Effect[()] given Sessions {         // ✓ the instance, by name\n\tSessions.delete(id)\n}",
+    },
+    Explain {
+        code: "bynk.given.parameterised_fn_value",
+        blurb: "A function with capability parameters (`given Store: Kv`) has its parameters bound at every call, inside the argument list. Named as a value, as in `keys.forEach(evict)`, it would leave them unchosen, and a binding is never inferred. Write a lambda that binds them instead, `(k) => evict(k, given Inner = Store)`: it says which instance each call uses, where review sees it. A function with only shared capabilities, or none, may still be named as a value.",
+        example: "fn evict(key: String) -> Effect[()] given Inner: Kv { … }\n\nfn evictAll(keys: List[String]) -> Effect[()] given Store: Kv {\n\tkeys.forEach(evict)                              // ✗ `Inner` is unbound\n}\n\nfn evictAll(keys: List[String]) -> Effect[()] given Store: Kv {\n\tkeys.forEach((k) => evict(k, given Inner = Store))   // ✓ a lambda that binds\n}",
+    },
+    Explain {
+        code: "bynk.given.shared_as_parameter",
+        blurb: "A capability parameter exists to choose between instances, so its bound must be a kind with instances (`Kv`, `D1`, `R2`, …). A capability with none (`Clock`, `Random`, `Logger`, `Fetch`, `Secrets`, `Locale`, `Idempotency`, the Cloudflare singletons, `Crypto`) has exactly one per caller, so a binding would add a name and no choice. Name it bare, as a shared capability: `given Logger`.",
+        example: "fn note(text: String) -> Effect[()] given L: Logger {   // ✗ there is only one `Logger`\n\tL.info(text)\n}\n\nfn note(text: String) -> Effect[()] given Logger {      // ✓ a shared capability\n\tLogger.info(text)\n}",
     },
     Explain {
         code: "bynk.given.undeclared_capability",
@@ -2328,6 +2675,26 @@ fn wait() -> Duration { 5.hours }     // ✓",
         example: "// demo/wallet.bynk\ninvariant nonneg: balance >= 0\n\n// tests/t.test.bynk\nfor all run: History[Wallet] { expect run.all((s) => s.new.balance >= 0) }   // ✗ the invariant says this\nfor all run: History[Wallet] { expect run.all((s) => (s.call is Spend && s.accepted) implies run.upTo(s).any((p) => p.call is TopUp && p.accepted)) }   // ✓ a protocol across steps",
     },
     Explain {
+        code: "bynk.html.at_boundary",
+        blurb: "`Html` is markup the compiler checked, by its template's escaping, and `Href` is a URL checked where it was made. A decoded, stored or received one would skip that check, so a type that holds `Html` or `Href` is not data at a boundary: it has no codec, and is refused as a request parameter and in an agent's `store`. Keep the text, build the markup where it is shown and call `Href.of` on a URL read back, or send `toString()` where the value must leave the service.",
+        example: "// t/page.bynk\nfn parse(s: String) -> Result[Card, DecodeError] {\n    Json.decode[Card](s)   // ✗ `Card` holds `Html`\n}\n\nfn show(c: Card) -> String {\n    c.body.toString()   // ✓\n}",
+    },
+    Explain {
+        code: "bynk.html.no_constructor",
+        blurb: "`Html` is markup the compiler built: a template's `fill`, or a template with no fields. An opaque type's `of` would turn any `String` into one with no check, a door to unescaped markup that nothing audits, so `Html` has none. Pass the text as a `String` field of a template, which escapes it for where it sits.",
+        example: "// t/page.bynk\nfn quote(text: String) -> Option[Html] {   // ✗\n    match Html.of(text) {   // ✗ any string, unchecked\n        Ok(h) => Some(h),\n        Err(_) => None,\n    }\n}\n\nfn quote(text: String) -> Html {   // ✓\n    card.fill(Card { title: text })   // ✓ escaped for its place\n}",
+    },
+    Explain {
+        code: "bynk.html.unsafe_literal",
+        blurb: "`Html.unsafe` is for markup the compiler cannot see: rendered Markdown, a CMS field. Markup that is a literal can be checked, so write it as `html\"…\"`, which tokenises it at compile time and escapes each `\\(hole)` for the place it sits. This is a hint, not an error; the editor offers the rewrite as a quick fix, and `bynk check --fix` applies it when the literal is a valid fragment.",
+        example: "// t/page.bynk\nfn note() -> Html {\n    Html.unsafe(\"<p>Saved</p>\", \"static\")   // hint: it is a literal\n}\n\nfn note() -> Html {\n    html\"<p>Saved</p>\"   // ✓ checked\n}",
+    },
+    Explain {
+        code: "bynk.html.unsafe_reason_not_literal",
+        blurb: "`Html.unsafe(markup, reason)` is the one way markup reaches a page unescaped, so the reason it is trusted is written at the call, as a non-empty string literal, where review and `bynk check --unsafe-html` can read it. A `const`, a computed string or an empty one is not a reason anyone can read at the call.",
+        example: "// t/page.bynk\nfn show(rendered: String) -> Html {\n    Html.unsafe(rendered, \"\")   // ✗ no reason\n}\n\nfn show(rendered: String) -> Html {\n    Html.unsafe(rendered, \"markdown the editor wrote, rendered by our own renderer\")   // ✓\n}",
+    },
+    Explain {
         code: "bynk.http.body_cap_defaulted",
         blurb: "Every body-taking HTTP route has a request-body cap, 1 MiB (1,048,576 bytes) unless the route's `@limit(maxBody: …)` or the service's `limits { maxBody: … }` says otherwise. This hint lists, once per service, the routes that take the default, so a service that used to accept larger bodies finds out at build and not in production: a larger body is answered `413`, and its `details` say that `@limit(maxBody: …)` raises the cap. It is a hint, not an error: if 1 MiB is what you want, leave it, or state it with `limits { maxBody: 1_048_576 }` to silence the hint. A `@raw` route has no default and must declare its cap (`bynk.http.raw_body_unbounded`).",
         example: "type Import = { rows: List[String] }\n\nservice api from http {\n    on POST(\"/imports\") (body: Import) -> Effect[HttpResult[String]] by v: Visitor { … }   // hint: takes the default 1 MiB cap\n}\n\nservice api from http {\n    @limit(maxBody: 26_214_400)   // ✓ the cap is stated\n    on POST(\"/imports\") (body: Import) -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
@@ -2381,6 +2748,11 @@ fn wait() -> Duration { 5.hours }     // ✓",
         code: "bynk.http.cache_on_non_get",
         blurb: "`@cache` declares how long the response to a read may be reused, so it is legal only on an `on GET` handler. Conditional caching applies to safe, idempotent reads, and a `POST`, `PUT`, `PATCH` or `DELETE` is neither. Remove the annotation, or, if the route only reads, make it a `GET`. A `GET` is revalidated by its `ETag` with no annotation at all. The one form that is not for reads is `@cache(noStore: true)`, which sends `Cache-Control: no-store` and is legal on a route of any HTTP method; it is still refused on a handler that is not HTTP, and on an agent.",
         example: "@cache(maxAge: 5.minutes)   // ✗ a `POST` changes something\non POST(\"/refresh\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n\n@cache(maxAge: 5.minutes)   // ✓ a read\non GET(\"/links\") () -> Effect[HttpResult[String]] by v: Visitor { … }",
+    },
+    Explain {
+        code: "bynk.http.cache_on_pass_through",
+        blurb: "`@cache` sets a response's freshness, `Cache-Control`, for a route whose answer the service makes. A pass-through route's forwarded answer is the upstream's, and the upstream's own `Cache-Control` is its freshness, so `@cache` is refused on an `on ANY` route. Set the header at the upstream. A `Respond(…)` answer is shaped by the router as on any route.",
+        example: "@cache(maxAge: 5.minutes)   // ✗\non ANY(\"/blog/*path\") (path: String) -> Effect[PassThrough] by Visitor { … }\n\non ANY(\"/blog/*path\") (path: String) -> Effect[PassThrough] by Visitor { … }   // ✓ the upstream sets `Cache-Control`",
     },
     Explain {
         code: "bynk.http.cache_public_authenticated",
@@ -2479,28 +2851,43 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.http.cors_invalid_field",
-        blurb: "Each optional `cors` field takes one kind of value: `headers` a list of string literals, `credentials` the literal `true` or `false`, and `maxAge` a `Duration` literal such as `1.hour`. They are written straight into the `Access-Control-*` headers the router sends, so they are fixed at compile time: a string, a number or a computed value is refused. `origins`, the required field, is checked by `bynk.http.cors_invalid_origins`.",
+        blurb: "Each optional `cors` field takes one kind of value: `headers` and `expose` a list of header names written as string literals (`expose` may instead be `[\"*\"]` alone), `credentials` the literal `true` or `false`, and `maxAge` a `Duration` literal such as `1.hour`. A header name is an RFC 9110 token: letters, digits and ``!#$%&'*+-.^_`|~``, with no space, colon or comma. They are written straight into the `Access-Control-*` headers the router sends, so they are fixed at compile time: a string, a number or a computed value is refused. `origins`, the required field, is checked by `bynk.http.cors_invalid_origins`.",
         example: "cors { origins: [\"https://app.example.com\"], credentials: \"yes\" }   // ✗ `true` or `false`\n\ncors { origins: [\"https://app.example.com\"], credentials: true }    // ✓",
     },
     Explain {
         code: "bynk.http.cors_invalid_origins",
-        blurb: "`origins` is the allowlist the router checks each request's `Origin` against, so it is required and must be a non-empty list of string literals: exact origins such as `\"https://app.example.com\"`, or `[\"*\"]` for any site. A single string, an empty list, a computed entry or no `origins` at all leaves nothing to compare, and is refused. The wildcard cannot be combined with `credentials: true`: `bynk.http.cors_wildcard_credentials`.",
-        example: "cors { origins: \"https://app.example.com\" }     // ✗ a list of strings\n\ncors { origins: [\"https://app.example.com\"] }   // ✓",
+        blurb: "`origins` is the allowlist the router checks each request's `Origin` against, so it is required and must be a non-empty list of string literals: exact origins such as `\"https://app.example.com\"`, or `[\"*\"]` for any site. An entry may instead name a `String` constant, and the whole list may name a `List[String]` constant (one an `env(…)` constant can set per environment), since a constant is read as the literal it is bound to. A single string, an empty list, a computed entry, a constant of another type or no `origins` at all leaves nothing to compare, and is refused. The comparison is exact, and a browser sends an origin only as `scheme://host[:port]`: the scheme and host in lower case, no path, query, fragment or trailing slash, and no port that is the scheme's default (`:443` for `https`, `:80` for `http`). An entry in any other shape (`\"https://app.example.com/\"`, `\"https://App.example.com\"`, `\"app.example.com\"`, `\"https://*.example.com\"`) can never equal a header a browser sends, so every request from that site would be refused and nothing would say why; it is refused here, with the form to write instead. There is no subdomain wildcard: list each origin. `\"null\"`, the origin a browser sends from a sandboxed frame, is compared like any other entry (but see `bynk.http.cors_wildcard_credentials`). A constant is checked as the value it was read as, and an `env(…)` constant as the value `bynk.toml` gives it in the environment being built, so a bad value for one environment is refused when that environment is built. The wildcard cannot be combined with `credentials: true`: `bynk.http.cors_wildcard_credentials`.",
+        example: "cors { origins: \"https://app.example.com\" }       // ✗ a list of strings\n\ncors { origins: [\"https://app.example.com/\"] }     // ✗ a browser sends no trailing slash\n\ncors { origins: [\"https://app.example.com\"] }      // ✓",
     },
     Explain {
         code: "bynk.http.cors_not_http",
-        blurb: "A `cors { }` block says which other sites a browser may let call the service, and only the HTTP surface has cross-origin browser callers, so it is valid only on a `from http` service. On a `cron` or other service it has no request to apply to. Move it to the `from http` service it was meant for, or delete it. The `security`, `limits` and `json` blocks follow the same rule: `bynk.http.security_not_http`, `bynk.http.limits_not_http`, `bynk.http.json_not_http`.",
+        blurb: "A `cors { }` block says which other sites a browser may let call the service, and only the HTTP and WebSocket surfaces have cross-origin browser callers, so it is valid only on a `from http` or `from websocket` service. On a `cron` or other service it has no request to apply to. Move it to the `from http` service it was meant for, or delete it. The `security`, `limits` and `json` blocks follow the same rule: `bynk.http.security_not_http`, `bynk.http.limits_not_http`, `bynk.http.json_not_http`.",
         example: "service jobs from cron {\n    cors { origins: [\"https://app.example.com\"] }   // ✗ a schedule has no browser callers\n    on schedule(\"0 0 * * *\") () -> Effect[Result[(), String]] { … }\n}\n\nservice api from http {\n    cors { origins: [\"https://app.example.com\"] }   // ✓\n    on GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
     },
     Explain {
         code: "bynk.http.cors_unknown_field",
-        blurb: "A `cors { }` policy has four fields: `origins`, `headers`, `credentials` and `maxAge`. The set is closed, so a misspelt or invented field is refused rather than ignored, which would leave the policy different from the one you wrote. `Access-Control-Allow-Methods` is not a field: the compiler derives it from the service's routes. Rename the field or delete it. A field with the wrong kind of value is `bynk.http.cors_invalid_field`.",
+        blurb: "A `cors { }` policy has five fields: `origins`, `headers`, `expose`, `credentials` and `maxAge`. The set is closed, so a misspelt or invented field is refused rather than ignored, which would leave the policy different from the one you wrote. `Access-Control-Allow-Methods` is not a field: the compiler derives it from the service's routes. Rename the field or delete it. A field with the wrong kind of value is `bynk.http.cors_invalid_field`.",
         example: "cors { origins: [\"https://app.example.com\"], methods: [\"GET\"] }   // ✗ not a field, methods come from the routes\n\ncors { origins: [\"https://app.example.com\"], maxAge: 1.hour }    // ✓",
     },
     Explain {
         code: "bynk.http.cors_wildcard_credentials",
-        blurb: "`credentials: true` lets a browser send cookies and `Authorization` to the service, and the Fetch standard forbids answering such a request with the wildcard origin `*`: the browser rejects the response at runtime. Bynk refuses the pair at compile time instead. List the origins that may send credentials, or set `credentials: false` if any site may call the service.",
-        example: "cors { origins: [\"*\"], credentials: true }                        // ✗ credentials need named origins\n\ncors { origins: [\"https://app.example.com\"], credentials: true }   // ✓",
+        blurb: "`credentials: true` lets a browser send cookies and `Authorization` to the service, and the Fetch standard forbids answering such a request with the wildcard origin `*`: the browser rejects the response at runtime. Bynk refuses the pair at compile time instead. List the origins that may send credentials, or set `credentials: false` if any site may call the service. The origin `\"null\"` is refused beside `credentials: true` for the same reason in effect: a browser sends `Origin: null` from a sandboxed frame or a `data:` page, which any other site can create, so naming it admits any page, and the visitor\'s cookies would go to it. Without credentials `\"null\"` is an ordinary entry.",
+        example: "cors { origins: [\"*\"], credentials: true }                        // ✗ credentials need named origins\n\ncors { origins: [\"https://app.example.com\", \"null\"], credentials: true }   // ✗ any page can claim `null`\n\ncors { origins: [\"https://app.example.com\"], credentials: true }   // ✓",
+    },
+    Explain {
+        code: "bynk.http.cors_wildcard_expose_credentials",
+        blurb: "`expose` names the response headers a browser script may read from a cross-origin response. The Fetch standard reads `*` there as every header only when the request carries no credentials; on a credentialed response a browser treats it as a header literally named `*`, so a policy that looks like it exposes everything would expose nothing. Bynk refuses the pair at compile time. List the header names the page reads, or set `credentials: false`. The same rule for origins is `bynk.http.cors_wildcard_credentials`.",
+        example: "cors { origins: [\"https://app.example.com\"], credentials: true, expose: [\"*\"] }                 // ✗ credentials need named headers\n\ncors { origins: [\"https://app.example.com\"], credentials: true, expose: [\"x-request-id\"] }   // ✓",
+    },
+    Explain {
+        code: "bynk.http.cors_with_pass_through",
+        blurb: "A forwarded response carries the upstream's own `Access-Control-*` headers, and the router passes a preflight to the upstream, so a service's own `cors { }` policy would put two policies on one answer, and both can't be right. A service that declares an `on ANY` pass-through route therefore may not declare `cors { }`. Put the proxy in its own `from http` service, and keep `cors` on the service whose routes the service answers itself.",
+        example: "service proxy from http {\n    cors { origins: [\"https://app.example.com\"] }   // ✗\n    on ANY(\"/blog/*path\") (path: String) -> Effect[PassThrough] by Visitor { … }\n}\n\nservice proxy from http {\n    on ANY(\"/blog/*path\") (path: String) -> Effect[PassThrough] by Visitor { … }   // ✓\n}",
+    },
+    Explain {
+        code: "bynk.http.csp_too_large",
+        blurb: "A service with `security { csp: computed }` sends a `Content-Security-Policy` that lists, by SHA-256 hash, every inline `<script>` and `<style>` in the templates and `html\"…\"` fragments of its unit and of the commons it uses. Each distinct text adds about 54 bytes, and a header larger than 8 KiB (about 150 of them) is one a platform may refuse or drop, which would send no policy at all, so a larger policy is a build error. Move code into a file served from the page's own origin (`script-src` and `style-src` allow `'self'`, so a file needs no hash), or share one script between pages, since the same text is listed once.",
+        example: "service site from http {\n    security { csp: computed }   // ✗ the pages hold more than 8 KiB of hashes\n    on GET(\"/\") () -> Effect[HttpResult[()]] by v: Visitor { … }\n}\n\nservice site from http {\n    security { csp: computed }   // ✓ a few inline scripts, the rest in files\n    on GET(\"/\") () -> Effect[HttpResult[()]] by v: Visitor { … }\n}",
     },
     Explain {
         code: "bynk.http.duplicate_rejected",
@@ -2522,6 +2909,26 @@ fn wait() -> Duration { 5.hours }     // ✓",
         example: "let status = ErrorStatus.Forbidden                          // ✗ a status has no value here\n\n\
                   fn problem(msg: String) -> Bytes { Bytes.fromUtf8(msg) }\n\
                   RawError(Forbidden, problem(\"no access\"), \"text/plain\")     // ✓",
+    },
+    Explain {
+        code: "bynk.http.errors_duplicate",
+        blurb: "A handler has one `@errors`, which says which shape its error bodies take. Two would name two shapes for the same response, and neither could be said to win, so the second is refused. Keep one. See also `bynk.http.json_duplicate`.",
+        example: "@errors(format: problem)\n@errors(format: bynk)       // ✗ already set above\non GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n\n@errors(format: problem)     // ✓ one shape\non GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }",
+    },
+    Explain {
+        code: "bynk.http.errors_invalid_field",
+        blurb: "`format` chooses the shape of an HTTP service's error bodies, and has two values, written bare: `bynk` (Bynk's own bodies, the default) or `problem` (RFC 9457 `application/problem+json`). Anything else, a string included, is refused, and `@errors` also needs its `format:` argument. See also `bynk.http.json_invalid_field`.",
+        example: "@errors(format: \"problem\")   // ✗ bare, not a string\n\n@errors(format: problem)     // ✓",
+    },
+    Explain {
+        code: "bynk.http.errors_not_http",
+        blurb: "An `errors { }` section, or an `@errors` annotation, chooses the shape of a service's HTTP error bodies. Only a `from http` service has them, so on a `cron` or other service it is refused. Move it to the HTTP service it was meant for, or delete it. The `json` section has the same rule: `bynk.http.json_not_http`.",
+        example: "service jobs from cron {\n    errors { format: problem }   // ✗ a schedule has no error body\n    on schedule(\"0 0 * * *\") () -> Effect[Result[(), String]] { … }\n}\n\nservice api from http {\n    errors { format: problem }   // ✓\n    on GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
+    },
+    Explain {
+        code: "bynk.http.errors_unknown_field",
+        blurb: "`errors { }` has one field, `format`, and `@errors` has one argument, also `format:`. Any other name is refused rather than ignored, so a misspelling does not silently leave the default in place. See also `bynk.http.json_unknown_field`.",
+        example: "errors { format: problem, title: short }   // ✗ only `format`\n\nerrors { format: problem }                  // ✓",
     },
     Explain {
         code: "bynk.http.extra_param",
@@ -2559,6 +2966,26 @@ fn wait() -> Duration { 5.hours }     // ✓",
         example: "type Signup = { email: String }\n\n@form(contentType: \"application/x-www-form-urlencoded\")    // ✗ `@form` takes no argument\non POST(\"/signup\") (body: Signup) -> Effect[HttpResult[()]] by v: Visitor { … }\n\n@form    // ✓\non POST(\"/signup\") (body: Signup) -> Effect[HttpResult[()]] by v: Visitor { … }",
     },
     Explain {
+        code: "bynk.http.forward_consumed_credential",
+        blurb: "A route's actor consumes its credential at the seam: the router verifies a `Bearer`, `Oidc` or `ApiKey` actor's `authorization` and hides it from the handler, and so from `Upstream.forward`, which forwards only what the handler sees. An instance that names that header in `@forwardHeaders` would never forward it, and the route would behave as if it didn't ask. An actor sum consumes what any of its members reads. Forward through an instance that doesn't name the header, or guard the route with an actor that reads another.",
+        example: "capability Pages = Upstream @origin(\"https://upstream.example\") @forwardHeaders([\"authorization\"])\non ANY(\"/blog/*path\") (path: String, request: InboundRequest) -> Effect[PassThrough] by u: User given Pages {   // ✗ `User` consumes `authorization`\n\ncapability Pages = Upstream @origin(\"https://upstream.example\")   // ✓",
+    },
+    Explain {
+        code: "bynk.http.handler_name_collision",
+        blurb: "Each HTTP handler becomes a method on its service, named from its method and route: `http_GET`, then one part per segment, `Param_id` for `:id` and `Rest_key` for `*key`, with every character outside `A-Z`, `a-z` and `0-9` written `_`. That spelling is not one-to-one, so two routes can share a name (`/a-b`, `/a_b` and `/a/b` all give `http_GET_a_b`), and one handler would then answer both paths. Every service of a context is composed into one object, so the names are the context's, and the second such route in a context is refused, whichever services the two are in. Spell one route differently.",
+        example: "on GET(\"/a-b\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/a_b\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✗ both are `http_GET_a_b`\n\non GET(\"/a-b\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/ab\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.http.headers_field_consumed",
+        blurb: "A route guarded by an actor consumes the credential it carries before the handler runs: `authorization` for a `Bearer` or `Oidc` actor, the signature header for a `Signature` one, and the session cookie out of `cookie` for a `SignedCookie` one. The typed `headers` record is built from what is left, so a field that reads one of them is always absent, and a required field makes every request a `400`. The route compiles but can never succeed, so it is refused. Read the credential through the actor's principal instead, or drop the field. An `Option` or `List` field is allowed, because it is merely always empty, but it draws `bynk.http.headers_field_consumed_optional`.",
+        example: "type Auth = { authorization: String }          // ✗ the Bearer actor consumes `authorization`\non GET(\"/me\") (headers: Auth) -> Effect[HttpResult[String]] by u: User { … }\n\ntype Auth = { accept: String }                 // ✓ a header the actor does not consume\non GET(\"/me\") (headers: Auth) -> Effect[HttpResult[String]] by u: User { … }",
+    },
+    Explain {
+        code: "bynk.http.headers_field_consumed_optional",
+        blurb: "A `headers` field reads a header the route's actor consumes (`authorization` on a `Bearer` or `Oidc` route, the signature header, the session cookie out of `cookie`), so the router hides it from the record and the field is always `None` or empty. It does no harm, but it never carries anything, which is rarely what the author meant. Read the value through the actor's principal, or drop the field. A required field is the error `bynk.http.headers_field_consumed`.",
+        example: "type Auth = { authorization: Option[String] }   // ⚠ always `None` on a `Bearer` route",
+    },
+    Explain {
         code: "bynk.http.headers_field_not_stringy",
         blurb: "A header is a single text value (or a comma-separated list of them), so each field of the `headers` record must be one a header can fill: a `String`, `Int`, `Bool` or `Decimal`, an enum, or a refined or opaque type over one, optionally in an `Option` (a header that may be absent) or a `List` (a comma-separated value, split respecting quoted strings). A nested record or any other type is refused. Flatten the record, or keep structured data in a `String` and decode it yourself. `query` and `cookies` records follow the same rule: `bynk.http.query_field_not_stringy`, `bynk.http.cookies_field_not_stringy`.",
         example: "type Range = { from: Int, to: Int }\n\ntype Upload = { range: Range }   // ✗ a header is one value, not a record\n\ntype Upload = { from: Int, to: Int }   // ✓\n\non PUT(\"/files\") (headers: Upload) -> Effect[HttpResult[String]] by v: Visitor { … }",
@@ -2569,9 +2996,19 @@ fn wait() -> Duration { 5.hours }     // ✓",
         example: "on GET(\"/whoami\") (headers: String) -> Effect[HttpResult[String]] by v: Visitor { … }           // ✗\n\non GET(\"/whoami\") (headers: RequestHeaders) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
     },
     Explain {
+        code: "bynk.http.inbound_request_not_pass_through",
+        blurb: "An `InboundRequest` is the request a pass-through route forwards with `Upstream.forward`, and only an `on ANY` route receives one, as its `request` parameter. An ordinary route reads its request through `headers`, `query`, `cookies` and `body`, so an `InboundRequest` parameter there is refused, and so is one on an `ANY` route under another name. Use the ordinary parameters, or make the route a pass-through route.",
+        example: "on GET(\"/x\") (request: InboundRequest) -> Effect[HttpResult[String]] by Visitor { … }   // ✗\n\non ANY(\"/x/*rest\") (rest: String, request: InboundRequest) -> Effect[PassThrough] by Visitor { … }   // ✓",
+    },
+    Explain {
         code: "bynk.http.invalid_path",
         blurb: "The router matches a route against the request's path, which always begins with `/`, so a route that does not is refused rather than guessed at. A `:` segment must also carry a name, since the name is what binds the value to a handler parameter. Start the route with `/` and name each parameter, as in `\"/items/:id\"`. A route under a reserved prefix is `bynk.http.reserved_prefix`.",
         example: "on GET(\"items\") () -> Effect[HttpResult[String]] by v: Visitor { … }    // ✗ no leading `/`\n\non GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.http.invalid_response_header",
+        blurb: "A header name is an RFC 9110 token, so it cannot hold a space, a colon or other separator; a header value, a `Location` URL and a download filename cannot carry a line break or another control character, which would let a value forge a second header. `retryAfter` is whole seconds, so a delay under a second cannot be written. These checks run on a literal at compile time; a computed value is checked when the response is built, and a bad one answers `500` rather than sending a malformed header. See also `bynk.http.reserved_response_header`.",
+        example: "Ok(\"x\").withHeader(\"X Request Id\", \"1\")   // ✗ a name has no spaces\n\nOk(\"x\").withHeader(\"X-Request-Id\", \"1\")   // ✓",
     },
     Explain {
         code: "bynk.http.json_duplicate",
@@ -2640,18 +3077,28 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.http.limits_invalid_field",
-        blurb: "Every `limits { }` field is a positive `Int` literal: `maxBody` and `maxFile` are byte counts, and `maxParts` counts parts. A string such as `\"1MB\"`, zero or a negative number is refused: there is no size literal yet, and a ceiling of zero would reject every request. Write the count, as `1_048_576` for 1 MiB. A field outside the three is `bynk.http.limits_unknown_field`. The per-route form of the rule is `bynk.http.limit_bad_max_body`.",
+        blurb: "Every `limits { }` field is a positive `Int` literal: `maxBody`, `maxFile` and a WebSocket service's `maxFrame` are byte counts, and `maxParts` counts parts. `maxFrame` is also at most 33_554_432, Cloudflare's own limit on an inbound message. A string such as `\"1MB\"`, zero or a negative number is refused: there is no size literal yet, and a ceiling of zero would reject every request. Write the count, as `1_048_576` for 1 MiB. A field outside the set is `bynk.http.limits_unknown_field`. The per-route form of the rule is `bynk.http.limit_bad_max_body`.",
         example: "type Note = { text: String }\n\nservice api from http {\n    limits { maxBody: \"1MB\" }       // ✗ a byte count, not a string\n    on POST(\"/notes\") (body: Note) -> Effect[HttpResult[String]] by v: Visitor { … }\n}\n\nservice api from http {\n    limits { maxBody: 1_048_576 }   // ✓ 1 MiB\n    on POST(\"/notes\") (body: Note) -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
     },
     Explain {
         code: "bynk.http.limits_not_http",
-        blurb: "A `limits { }` section sets the request-body ceilings of a service's routes, and only a `from http` service has routes that take requests, so on a `cron` or other service it is refused. Move it to the HTTP service it was meant for, or delete it. The `cors`, `security` and `json` sections have the same rule: `bynk.http.cors_not_http`, `bynk.http.security_not_http`, `bynk.http.json_not_http`.",
+        blurb: "A `limits { }` section sets the request-body ceilings of an HTTP service's routes, or a WebSocket service's `maxFrame`, and only a `from http` or `from websocket` service has requests or frames to bound, so on a `cron` or other service it is refused. Move it to the service it was meant for, or delete it. The `cors`, `security` and `json` sections have the same rule: `bynk.http.cors_not_http`, `bynk.http.security_not_http`, `bynk.http.json_not_http`.",
         example: "type Note = { text: String }\n\nservice jobs from cron {\n    limits { maxBody: 1_000_000 }   // ✗ a schedule takes no request body\n    on schedule(\"0 0 * * *\") () -> Effect[Result[(), String]] { … }\n}\n\nservice api from http {\n    limits { maxBody: 1_000_000 }   // ✓\n    on POST(\"/notes\") (body: Note) -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
     },
     Explain {
         code: "bynk.http.limits_unknown_field",
-        blurb: "A `limits { }` section sets the request-body ceilings of a service. Its fields are `maxBody` and, for `@multipart` routes, `maxFile` and `maxParts`. The set is closed, so a misspelt or invented field is refused rather than ignored, which would leave the routes with a ceiling you did not set. Rename it or remove it. A field with a bad value is `bynk.http.limits_invalid_field`; the per-route form is `bynk.http.limit_unknown_arg`.",
+        blurb: "A `limits { }` section sets the request-body ceilings of a service. Its fields are `maxBody` and, for `@multipart` routes, `maxFile` and `maxParts`; on a `from websocket` service the one field is `maxFrame`. The set is closed, so a misspelt or invented field is refused rather than ignored, which would leave the routes with a ceiling you did not set. Rename it or remove it. A field with a bad value is `bynk.http.limits_invalid_field`; the per-route form is `bynk.http.limit_unknown_arg`.",
         example: "type Note = { text: String }\n\nservice api from http {\n    limits { maxBody: 1_000_000, maxSize: 10 }    // ✗ not a field of `limits`\n    on POST(\"/notes\") (body: Note) -> Effect[HttpResult[String]] by v: Visitor { … }\n}\n\nservice api from http {\n    limits { maxBody: 1_000_000 }                 // ✓\n    on POST(\"/notes\") (body: Note) -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
+    },
+    Explain {
+        code: "bynk.http.page_error_status",
+        blurb: "`PageError` answers a page with an error status, so its first argument must name a 4xx or 5xx `HttpResult` variant, such as `NotFound` or `ErrorStatus.Conflict`, written as a name. A number, a 2xx name or an expression is refused, so a failure cannot be sent as a success. The diagnostic lists the names. A status name anywhere else is `bynk.http.error_status_position`. `RawError` has the same rule, as `bynk.http.raw_error_status`.",
+        example: "// t/web.bynk\nservice site from http {\n    on GET(\"/x\") () -> Effect[HttpResult[()]] by v: Visitor {\n        PageError(200, html\"<p>nothing here</p>\")   // ✗ the status is a name, not a number\n    }\n}\n\nservice site from http {\n    on GET(\"/x\") () -> Effect[HttpResult[()]] by v: Visitor {\n        PageError(NotFound, html\"<p>nothing here</p>\")   // ✓\n    }\n}",
+    },
+    Explain {
+        code: "bynk.http.pass_through_signature",
+        blurb: "`on ANY(…)` declares a pass-through route: it receives every method the platform delivers, `HEAD` and `OPTIONS` included, and answers `Effect[PassThrough]`, either `Forward(response)` with an upstream's answer or `Respond(result)` with an `HttpResult[()]`. It takes its path parameters, a rest, `request: InboundRequest` and `cf`; the body belongs to the upstream, so `body`, `@raw`, `@form` and `@multipart` are refused, and the headers, query and cookies are read through `request`. Only an `ANY` route returns `Effect[PassThrough]`. `PassThrough` and `InboundRequest` are `bynk`'s (`consumes bynk { PassThrough, InboundRequest }`).",
+        example: "on ANY(\"/blog/*path\") (path: String) -> Effect[HttpResult[String]] by Visitor { … }   // ✗\n\non ANY(\"/blog/*path\") (path: String, request: InboundRequest) -> Effect[PassThrough] by Visitor { … }   // ✓",
     },
     Explain {
         code: "bynk.http.path_param_not_stringy",
@@ -2672,6 +3119,31 @@ fn wait() -> Duration { 5.hours }     // ✓",
         code: "bynk.http.query_wrong_type",
         blurb: "A handler's `query` parameter is the request's query string, and the router offers two ways to take it: a record type, which it decodes and validates, answering `400` when the string does not fit, or `RequestQuery`, the raw view. Any other type is refused. Declare the keys you expect as a record, or take `RequestQuery`. The record's fields are held to `bynk.http.query_field_not_stringy`.",
         example: "on GET(\"/items\") (query: String) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✗ `query` is a record or `RequestQuery`\n\ntype Filter = { tag: Option[String] }\non GET(\"/items\") (query: Filter) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.http.rate_limit_bad_args",
+        blurb: "`@rateLimit` takes a limiter and a key, and the key is a word the router knows: `@rateLimit(SignupLimit, key: clientIp)`. A missing key, a key that is not `clientIp` or `identity`, extra arguments or a literal where the limiter's name goes leaves the router nothing to count by, so the annotation is refused. A limit keyed on something only the handler knows stays a call to the limiter's `allow(key)` in the handler. `identity` is `bynk.http.rate_limit_key_unavailable`.",
+        example: "@rateLimit(SignupLimit, key: region)       // ✗ not a key\non POST(\"/signup\") (body: String) -> Effect[HttpResult[String]] by v: Visitor { … }\n\n@rateLimit(SignupLimit, key: clientIp)     // ✓",
+    },
+    Explain {
+        code: "bynk.http.rate_limit_duplicate",
+        blurb: "A route carries at most one `@rateLimit` of each key: one counted by address (`key: clientIp`, asked before the route's actor is verified) and one counted by verified caller (`key: identity`, asked after). Two of the same key would leave the router two answers to one question, and neither could be said to win. Keep one of each. A limiter shared by several routes counts across all of them by key, so to limit two routes together, name the same limiter on each.",
+        example: "@rateLimit(SignupLimit, key: clientIp)\n@rateLimit(SignupLimit, key: clientIp)   // ✗ already set above\non POST(\"/signup\") (body: String) -> Effect[HttpResult[String]] by v: Visitor { … }\n\n@rateLimit(SignupLimit, key: clientIp)     // ✓ one limiter, one key",
+    },
+    Explain {
+        code: "bynk.http.rate_limit_key_unavailable",
+        blurb: "`key: identity` counts requests by the verified caller: the router verifies the credential first, asks the limiter about the caller's identity (`sub`), and only then reads the body. That needs a route whose `by` is a single actor that carries an identity: a `Bearer`, `Oidc`, `SignedCookie` or `ApiKey` actor. A `Visitor` has no caller to count, a `Signature` sender is a service, not a person, and an actor sum has no one identity, so `identity` is refused on them. Use `key: clientIp` for the address, or call the limiter's `allow(key)` in the handler for a limit keyed on something only the handler knows.",
+        example: "@rateLimit(SignupLimit, key: identity)   // ✗ a Visitor has no identity\non POST(\"/signup\") (body: String) -> Effect[HttpResult[String]] by v: Visitor { … }\n\n@rateLimit(SignupLimit, key: clientIp)   // ✓ count by address\non POST(\"/signup\") (body: String) -> Effect[HttpResult[String]] by v: Visitor { … }",
+    },
+    Explain {
+        code: "bynk.http.rate_limit_not_http",
+        blurb: "`@rateLimit` makes the router ask a rate limiter before it reads a request body, and only an `on http` route has a router and a request body. On a `call`, an event or a schedule handler it has nothing to act on, so it is refused rather than ignored. Remove it, or call the limiter yourself with `allow(key)` in a handler that is given it.",
+        example: "service jobs {\n    @rateLimit(SignupLimit, key: clientIp)   // ✗ a `call` has no router step\n    on call(n: Int) -> Effect[Int] by Caller { … }\n}\n\nservice jobs {\n    on call(n: Int) -> Effect[Int] by Caller given SignupLimit {   // ✓ ask the limiter\n        let ok <- SignupLimit.allow(\"jobs\")\n        Effect.pure(if ok { 1 } else { 0 })\n    }\n}",
+    },
+    Explain {
+        code: "bynk.http.rate_limit_unknown_limiter",
+        blurb: "`@rateLimit` names the limiter that counts the route's requests, and the limiter is a `RateLimit` capability the route's own context declares: `capability SignupLimit = RateLimit @limit(10) @period(60.seconds)`. A name that is not declared there, or that names something that is not a `RateLimit` (a constant, another capability), leaves the router with nothing to ask. Declare the limiter in the context, or fix the name. The annotation needs no `given` on the handler.",
+        example: "@rateLimit(NoSuchLimit, key: clientIp)   // ✗ not declared in this context\non POST(\"/signup\") (body: String) -> Effect[HttpResult[String]] by v: Visitor { … }\n\n@rateLimit(SignupLimit, key: clientIp)   // ✓ declared above",
     },
     Explain {
         code: "bynk.http.raw_bad_content_type",
@@ -2727,9 +3199,24 @@ fn wait() -> Duration { 5.hours }     // ✓",
         example: "on GET(\"/_bynk/health\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✗ reserved for the runtime\n\non GET(\"/health\") () -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
     },
     Explain {
+        code: "bynk.http.reserved_response_header",
+        blurb: "`withHeader` adds a header of the handler's own, so it cannot set one the router writes itself: the caching headers (`Cache-Control`, `ETag`, `Vary`, `Expires` and the CDN directives), `Content-Type` and `Content-Length`, `Location`, `Retry-After`, `Content-Disposition`, `Set-Cookie`, the `security { }` headers, the `Access-Control-*` CORS headers, `WWW-Authenticate` and `Allow`, and the hop-by-hop headers. Each has its own way in: `@cache`, a body, `.at(url)`, `withCookie`, `security { }`, `cors { }`. A name computed at run time is checked when the response is built, and a reserved one answers `500`. See also `bynk.http.invalid_response_header`.",
+        example: "Ok(\"x\").withHeader(\"Set-Cookie\", \"a=1\")   // ✗ use `withCookie`\n\nOk(\"x\").withHeader(\"X-Request-Id\", \"1\")   // ✓",
+    },
+    Explain {
         code: "bynk.http.reserved_route_syntax",
-        blurb: "`*`, `{` and `}` are reserved in a route, both in a literal segment and in a `:name` parameter, for a future form that matches the rest of a path. Matched literally, such a segment would quietly change meaning when that form arrives, so it is refused now. To match a literal `*` or brace, take the segment as a `:name` parameter and check its value in the handler. A route that does not start with `/` is `bynk.http.invalid_path`.",
-        example: "on GET(\"/files/*key\") () -> Effect[HttpResult[String]] by v: Visitor { … }             // ✗ `*` is reserved\n\non GET(\"/files/:key\") (key: String) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
+        blurb: "`{` and `}` are reserved in a route, in a literal segment and in a `:name` parameter, for a future in-segment form, and so is `*` everywhere but one place: the start of a route's last segment, where `*name` is a rest segment that matches the rest of the path. Matched literally, a reserved character would quietly change meaning when its form arrives, so it is refused now. To match a literal `*` or brace, take the segment as a `:name` parameter and check its value in the handler. A bare final `*` is `bynk.http.rest_unnamed`; a route that does not start with `/` is `bynk.http.invalid_path`.",
+        example: "on GET(\"/files/*key/raw\") () -> Effect[HttpResult[String]] by v: Visitor { … }        // ✗ a rest is last\n\non GET(\"/files/*key\") (key: String) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.http.rest_param_type",
+        blurb: "A `*name` rest segment binds the rest of the path as it was received: one text value, still percent-encoded, that starts with `/` unless it is empty and keeps empty segments and a trailing slash. Only `String` can hold that faithfully, so the parameter it binds must be typed `String`. Decode it in the handler with `percentDecode()` (which is `None` for a malformed escape), or parse it there. A `:name` parameter may take other types; see `bynk.http.path_param_not_stringy`.",
+        example: "on GET(\"/files/*key\") (key: Int) -> Effect[HttpResult[String]] by v: Visitor { … }      // ✗\n\non GET(\"/files/*key\") (key: String) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
+    },
+    Explain {
+        code: "bynk.http.rest_unnamed",
+        blurb: "A rest segment, a route's last segment written `*name`, matches the rest of a path and binds it to the handler parameter of that name, as a `:name` segment binds one segment. A bare `*` binds nothing, so it is refused. Name it and take the parameter. A `*` anywhere other than the start of the last segment is `bynk.http.reserved_route_syntax`.",
+        example: "on GET(\"/files/*\") () -> Effect[HttpResult[String]] by v: Visitor { … }                // ✗\n\non GET(\"/files/*key\") (key: String) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓",
     },
     Explain {
         code: "bynk.http.return_not_effect_http_result",
@@ -2738,7 +3225,7 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.http.security_invalid_field",
-        blurb: "The fields of a `security { }` section are fixed at compile time and become response headers. `hsts` must be a positive `Duration` literal such as `180.days`, because it is written as a `max-age` and a zero would clear the browser's HTTPS pin; a bare number has no unit. `nosniff` must be `true` or `false`. `frameAncestors` must be a list of exact origins (`\"https://partner.example\"`) or `\"self\"`, with no wildcard, except `[\"*\"]`, which stands alone and needs an explicit `csp` beside it so that opening framing to every site is never an accident. `referrerPolicy` must be one of the standard values written in camel case (`noReferrer`, `sameOrigin`, `strictOriginWhenCrossOrigin`, and so on). `csp` must be a non-empty string literal with no line break. Write the value out. A field other than these is `bynk.http.security_unknown_field`.",
+        blurb: "The fields of a `security { }` section are fixed at compile time and become response headers. `hsts` must be a positive `Duration` literal such as `180.days`, because it is written as a `max-age` and a zero would clear the browser's HTTPS pin; a bare number has no unit. `nosniff` must be `true` or `false`. `frameAncestors` must be a list of exact origins (`\"https://partner.example\"`) or `\"self\"`, with no wildcard, except `[\"*\"]`, which stands alone and needs an explicit `csp` beside it so that opening framing to every site is never an accident. `referrerPolicy` must be one of the standard values written in camel case (`noReferrer`, `sameOrigin`, `strictOriginWhenCrossOrigin`, and so on). `csp` must be a non-empty string literal with no line break, or `computed` (typed HTML, behind its `[unstable]` gate), which the compiler makes from the inline code of the service's pages. Write the value out. A field other than these is `bynk.http.security_unknown_field`.",
         example: "service api from http {\n    security { hsts: 180 }         // ✗ a `Duration`, not a number\n    on GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n}\n\nservice api from http {\n    security { hsts: 180.days }    // ✓\n    on GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
     },
     Explain {
@@ -2750,6 +3237,11 @@ fn wait() -> Duration { 5.hours }     // ✓",
         code: "bynk.http.security_unknown_field",
         blurb: "A `security { }` section has five fields: `hsts`, `nosniff`, `frameAncestors`, `referrerPolicy` and `csp`, and each becomes a response header (the last three on an HTML response). The set is closed, so a misspelt or invented field is refused rather than ignored, which would leave the service sending headers you did not intend; no other header is set from this section. Rename the field or remove it. A field with a bad value is `bynk.http.security_invalid_field`.",
         example: "service api from http {\n    security { hsts: 180.days, frameOptions: \"DENY\" }    // ✗ not a field of `security`\n    on GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n}\n\nservice api from http {\n    security { hsts: 180.days }                          // ✓\n    on GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
+    },
+    Explain {
+        code: "bynk.http.status_needs_get",
+        blurb: "`PartialContent` (206) answers a range request and `NotModified` (304) answers a conditional read, and only a `GET` route serves either: a range or a validator is how a client re-reads a representation it already knows, and `HEAD` is answered by the `GET` route. Return them from a `GET` handler; a write that fails a precondition answers `PreconditionFailed` (412) instead.",
+        example: "service api from http {\n    on POST(\"/blob\") (body: String) -> Effect[HttpResult[()]] by v: Visitor {\n        NotModified   // ✗ not a `GET` route\n    }\n}\n\nservice api from http {\n    on GET(\"/blob\") () -> Effect[HttpResult[()]] by v: Visitor {\n        NotModified   // ✓\n    }\n}",
     },
     Explain {
         code: "bynk.http.stream_body_not_raw",
@@ -2773,12 +3265,12 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.http.unknown_handler_annotation",
-        blurb: "The handler annotations are a closed set: `@cache`, `@limit`, `@raw`, `@form`, `@multipart` and `@json`. Each changes how the router treats the route, so a misspelt one that was ignored would silently lose the behaviour you wanted, such as a freshness window or a body cap. Fix the spelling or remove the annotation. Settings shared by every route belong on the service, in a `cors`, `security`, `limits` or `json` block.",
+        blurb: "The handler annotations are a closed set: `@cache`, `@limit`, `@raw`, `@form`, `@multipart`, `@json`, `@errors` and `@rateLimit`. Each changes how the router treats the route, so a misspelt one that was ignored would silently lose the behaviour you wanted, such as a freshness window or a body cap. Fix the spelling or remove the annotation. Settings shared by every route belong on the service, in a `cors`, `security`, `limits` or `json` block.",
         example: "@cached(maxAge: 5.minutes)   // ✗ no such annotation\non GET(\"/links\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n\n@cache(maxAge: 5.minutes)    // ✓",
     },
     Explain {
         code: "bynk.http.unreachable_route",
-        blurb: "A router tries the routes of a method in a fixed order: they are compared segment by segment, left to right, and at the first segment where two differ a literal segment beats a `:name` one. So `GET /users/me` answers `/users/me` and `GET /users/:id` answers every other `/users/<x>`, whichever is written first. Overlap is fine, even intended. But a route is refused when every path it matches is answered first by other routes (of the same method, in this context or, in a worker group, in any member): no request could ever reach it. Parameter names are not part of the shape, so `GET /a/:x` beside `GET /a/:y` leaves the second unreachable. Remove the route, or make it match a path the others do not.",
+        blurb: "A router tries the routes of a method in a fixed order: they are compared segment by segment, left to right, and at the first segment where two differ a literal segment beats a `:name` one, and a `:name` beats a `*name` rest. So `GET /users/me` answers `/users/me` and `GET /users/:id` answers every other `/users/<x>`, whichever is written first. Overlap is fine, even intended. But a route is refused when every path it matches is answered first by other routes (of the same method, in this context or, in a worker group, in any member): no request could ever reach it. Parameter names are not part of the shape, so `GET /a/:x` beside `GET /a/:y` leaves the second unreachable. Remove the route, or make it match a path the others do not.",
         example: "on GET(\"/a/b\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/a/:x\") (x: String) -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/a/:y\") (y: String) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✗ `/a/:x` already answers every path it matches\n\non GET(\"/a/b\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/a/:x\") (x: String) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓ a literal and a parameter overlap, and each is reachable",
     },
     Explain {
@@ -2788,8 +3280,8 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.index.unkeyable_key",
-        blurb: "An index is looked up by equality on its key, so the field has to be a value the store can compare and key on: `Int`, `String`, or a refined or opaque type over one of them. A `Bool`, a record or a list cannot be. Index another field, or add a field of a keyable type to look up by. The same rule for a `Map` key is `bynk.store.unkeyable_key`.",
-        example: "type Order = { id: String, paid: Bool, customerId: String }\n\nstore orders: Map[String, Order] @indexed(by: paid)         // ✗ a `Bool` is not keyable\n\nstore orders: Map[String, Order] @indexed(by: customerId)   // ✓ a `String`",
+        blurb: "An index is looked up by equality on its key, so the field has to be a `Key` type: a `String`, an `Int`, a `Bool`, an `Instant`, a `Duration`, a `Decimal` or `Bytes`, an `Option` or `List` of a key, a refined or opaque type over one, or a record, sum or enum made only of keys. A `Float` is never a key, at any depth, because `NaN` is not equal to itself. Index another field, or add a field of a key type to look up by. The same rule for a `Map` key is `bynk.store.unkeyable_key`.",
+        example: "type Order = { id: String, weight: Float, customerId: String }\n\nstore orders: Map[String, Order] @indexed(by: weight)       // ✗ a `Float` is not a key\n\nstore orders: Map[String, Order] @indexed(by: customerId)   // ✓ a `String`",
     },
     Explain {
         code: "bynk.internal.missing_checker_fact",
@@ -2960,9 +3452,48 @@ fn wait() -> Duration { 5.hours }     // ✓",
         example: "xs.parForEachWith((x: Int) => Effect.pure(()), ParOptions { limit: 0 })     // ✗ out of range\n\nxs.parForEachWith((x: Int) => Effect.pure(()), ParOptions { limit: 8 })     // ✓ at most 8 in flight",
     },
     Explain {
+        code: "bynk.locale.render_shadows_bundle",
+        blurb: "A message bundle's `render` belongs to the unit that declares it, so a `uses` of that unit does not bring it in. A unit that also `uses bynk.locale` gets `bynk.locale`'s `render`, which reads no bundle and returns the code, so a bare `render` there is probably not the one meant. The warning names the unit or units that declare a bundle. To render a bundle's messages, call a function the unit that declares it exports: the bundle's own `render` is not importable, and `Messages.render` is `bynk.messages.cross_unit_render`. If the code-echo is what you want, the warning is the one thing to leave, or name it with `bynk.locale`'s alias (`Locale.render`).",
+        example: "// shop/cart.bynk\n\
+                commons shop.cart\n\
+                \n\
+                uses bynk.locale\n\
+                uses shop.messages\n\
+                \n\
+                fn banner(tag: LocaleTag, name: String) -> String {\n\
+                \x20 render(tag, message(\"cart.greeting\"))     // ✗ `bynk.locale`'s `render`: it returns the code\n\
+                \x20 greet(tag, name)                           // ✓ call what shop.messages exports\n\
+                }",
+    },
+    Explain {
+        code: "bynk.match.as_on_wildcard",
+        blurb: "`pattern as name` binds `name` to the whole value the pattern matched, so that a pattern can check a value's shape and keep the value too: `Some(Order { status: Paid, .. } as paid)`. On `_` it adds nothing, because `_` already matches every value and a bare name binds that same value: `_ as x` is `x`. The warning's quick fix writes the name, and `bynk check --fix` applies it. If the pattern was meant to check a shape first, write that shape in front of `as`.",
+        example: "match o {\n    Some(_ as order) => ship(order)    // ✗ `_ as order` is just `order`\n    None => nothing()\n}\n\nmatch o {\n    Some(order) => ship(order)        // ✓\n    None => nothing()\n}",
+    },
+    Explain {
         code: "bynk.match.refined_pattern_is_range",
         blurb: "A refined pattern, `_ where InRange(200, 299)`, `_ where Positive` or `_ where NonNegative`, on an `Int` scrutinee matches the same values as a range pattern, `200..299`, `1..` or `0..`, and is strictly weaker. A refined pattern is a guard and never counts towards exhaustiveness, so a match that covers every case still needs a `_` arm; a range pattern does count, and a missing interval is reported as a pattern you can paste in. The quick fix replaces the refined pattern with the range it denotes; it is offered but never applied by `bynk check --fix`, because a range arm counts for reachability and a later arm it now covers becomes `bynk.types.unreachable_arm`, which you then delete. A combined predicate that is one interval (`_ where Positive && InRange(1, 10)`) becomes that interval (`1..10`), and one that is not (an empty intersection, or a predicate that is not a range) is left alone. A refined pattern stays the way to match a band of `Float` or `Decimal`, or a `String` by `Matches` or its length.",
         example: "fn class(status: Int) -> String {\n    match status {\n        _ where InRange(200, 299) => \"success\"   // ✗ the same test as `200..299`, and never exhaustive\n        _ => \"other\"\n    }\n}\n\nfn class(status: Int) -> String {\n    match status {\n        200..299 => \"success\"                  // ✓ counts towards exhaustiveness\n        _ => \"other\"\n    }\n}",
+    },
+    Explain {
+        code: "bynk.messages.cross_unit_render",
+        blurb: "A message code is scoped to the unit that declares it: `message(code)`, and `render` over it, resolve only against the `messages` blocks declared in the unit where they are called. So two units, in one package or in different ones, can each own the code `cart.greeting` without colliding, and a unit's `render` never reads another unit's bundle. A `uses` of a unit that declares a bundle does not bring its `render` in. To show a message another unit owns, call a function that unit exports, which renders it where the bundle is. That is how `greeter.web` calls `greet` from `greeter.messages`.",
+        example: "// shop/messages.bynk\n\
+                commons shop.messages\n\
+                \n\
+                fn greet(tag: LocaleTag, name: String) -> String {\n\
+                \x20 render(tag, withText(message(\"cart.greeting\"), \"name\", name))\n\
+                }\n\
+                \n\
+                // shop/cart.bynk\n\
+                commons shop.cart\n\
+                \n\
+                uses shop.messages\n\
+                \n\
+                fn banner(tag: LocaleTag, name: String) -> String {\n\
+                \x20 render(tag, m)                   // ✗ `m` is a Message passed in; `render` reads shop.messages' bundle\n\
+                \x20 greet(tag, name)                 // ✓ call what shop.messages exports\n\
+                }",
     },
     Explain {
         code: "bynk.messages.format_mismatch",
@@ -3098,6 +3629,18 @@ fn wait() -> Duration { 5.hours }     // ✓",
                 }",
     },
     Explain {
+        code: "bynk.messages.unknown_code",
+        blurb: "A literal code passed to `message(…)` in a unit that declares a message bundle must be a code of that unit's `@reference` block: a code resolves only against the bundles declared in the unit where `message(code)` is called, and the reference locale holds every code (the other locales are held to it by `bynk.messages.incomplete`). The usual cause is a typo, and the diagnostic suggests the nearest declared code. A code the program computes, such as a parameter, is not checked here, and a unit that declares no bundle has nothing to check against: its `render` is `bynk.locale`'s, which returns the code itself. Fix the code, or declare it in the reference block. To show a message another unit owns, call a function that unit exports.",
+        example: "messages \"en\" @reference {\n\
+                \x20 \"cart.greeting\" => \"Hello, {name}!\"\n\
+                }\n\
+                \n\
+                fn heading() -> Message {\n\
+                \x20 message(\"cart.greting\")           // ✗ not a code of this unit's reference bundle\n\
+                \x20 message(\"cart.greeting\")          // ✓\n\
+                }",
+    },
+    Explain {
         code: "bynk.mysql.sql_invalid",
         blurb: "When the project has a `schema.sql` at its root, Bynk parses each literal SQL statement of a `MySql` capability, so a syntax error shows up when you check, not on the first request. It also flags a statement of several commands, which the driver does not accept: send each with its own call, or use `transaction`. The parser is a pure-Rust one with a MySQL dialect, not MySQL's own (and MariaDB has forms of its own), so it can refuse valid SQL; that is why this is a warning and never blocks a build. Nothing runs, and the statement is not checked against the schema, which Bynk does not own. Correct the statement, or delete `schema.sql` to turn the check off.",
         example: "let _ <- Legacy.all(\"SELEC id FROM orders\", [])        // ✗ expected a statement, found SELEC\n\nlet _ <- Legacy.all(\"SELECT id FROM orders\", [])      // ✓",
@@ -3119,7 +3662,7 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.observe.not_a_seam",
-        blurb: "`expect Cap.op called` checks the calls the unit under test made through a capability it consumes, whether declared in its context, brought in with `consumes`, or listed in `given`. A name that is not one of those, such as a type or a function, has no recorded calls. Name a consumed capability. An operation it does not declare is `bynk.observe.unknown_op`.",
+        blurb: "`expect Cap.op called` checks the calls the unit under test made through a capability it consumes, whether declared in its context, brought in with `consumes`, or listed in `given`. A name that is not one of those, such as a type, a function or a capability parameter, has no recorded calls. Name a consumed capability; for a parameter, name what the call binds it to, the instance in a context's suite or the kind's double in a commons suite. An operation it does not declare is `bynk.observe.unknown_op`.",
         example: "// tests/t.test.bynk\nexpect AuthId.unsafe called   // ✗ `AuthId` is a type, not a capability\nexpect Logger.log called      // ✓",
     },
     Explain {
@@ -3332,7 +3875,17 @@ fn wait() -> Duration { 5.hours }     // ✓",
     Explain {
         code: "bynk.parse.duplicate_delivery",
         blurb: "A queue consumer has one `delivery` policy: its retries, retry delay, dead-letter queue and batching. A second block could set them differently, and the reader would not know which holds, so it is refused. Merge them into one. `cors`, `security`, `limits` and `json` follow the same rule, as `bynk.parse.duplicate_cors` shows.",
-        example: "service outbox from queue(\"outbound-email\") {\n    delivery { retries: 5 }\n    delivery { deadLetter: \"outbound-email-dlq\" }   // ✗ a second `delivery`\n    on message(message: String) -> Effect[QueueResult] { … }\n}\n\nservice outbox from queue(\"outbound-email\") {\n    delivery { retries: 5, deadLetter: \"outbound-email-dlq\" }   // ✓ one policy\n    on message(message: String) -> Effect[QueueResult] { … }\n}",
+        example: "service outbox from queue(\"outbound-email\") {\n    delivery { retries: 5 }\n    delivery { deadLetter: \"outbound-email-dlq\" }   // ✗ a second `delivery`\n    on message(message: String) -> Effect[QueueResult] by Producer { … }\n}\n\nservice outbox from queue(\"outbound-email\") {\n    delivery { retries: 5, deadLetter: \"outbound-email-dlq\" }   // ✓ one policy\n    on message(message: String) -> Effect[QueueResult] by Producer { … }\n}",
+    },
+    Explain {
+        code: "bynk.parse.duplicate_errors",
+        blurb: "A service's `errors` policy sets the shape of its error bodies, so there is one setting for the whole service. A second block would contradict the first, and is refused. Keep one. A single route can still differ with `@errors` on its handler. The same rule holds for `cors`, `security`, `limits` and `json`, as `bynk.parse.duplicate_cors` shows.",
+        example: "service api from http {\n    errors { format: problem }\n    errors { format: bynk }                        // ✗ a second `errors`\n    on GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n}\n\nservice api from http {\n    errors { format: problem }                     // ✓ one setting\n    on GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
+    },
+    Explain {
+        code: "bynk.parse.duplicate_fallback",
+        blurb: "A `from email` service has one `fallback` block: the one address mail a handler faulted on is forwarded to. A second block could name another address, and the reader would not know which holds, so it is refused. Keep one.",
+        example: "service support from email(\"support@shop.example\") {\n    fallback { forward: \"ops@ops.example\" }\n    fallback { forward: \"oncall@ops.example\" }   // ✗ a second `fallback`\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender { Accept }\n}\n\nservice support from email(\"support@shop.example\") {\n    fallback { forward: \"ops@ops.example\" }   // ✓ one policy\n    on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender { Accept }\n}",
     },
     Explain {
         code: "bynk.parse.duplicate_json",
@@ -4116,54 +4669,79 @@ fn wait() -> Duration { 5.hours }     // ✓",
         example: "type Line = { sku: String, qty: Int }\n\nfn total(lines: List[Line]) -> Int {\n    let t = lines.sum((l) => l.sku)   // ✗ a `String` cannot be summed\n    0\n}\n\nfn total(lines: List[Line]) -> Int {\n    lines.sum((l) => l.qty)           // ✓ a numeric key\n}",
     },
     Explain {
+        code: "bynk.query.while_needs_order",
+        blurb: "`takeWhile` and `skipWhile` stop where the predicate first fails, so what they keep depends on the order the elements come in. A `Query` gives them one only when the order is declared: an explicit `sortBy` or `sortByDescending` before them (with only `filter`, `map`, `filterMap`, `skip`, `take` or another `…While` between), or a `store Log`, which is read oldest first, or a window of one (`since`, `before`, `between`, `recent`, `reversed`). A `flatMap` loses the order, because each inner query is joined in its own. A `store Map` scan, a join, a grouping and a query held in a `let` have no order the author can see, so Bynk will not guess one. Say which order with a `sortBy`. A `List` has its own order, so `takeWhile` and `skipWhile` take no such condition there. The elements are read whole and then cut, so a store backend that cannot push the cut down pays the same read as the rest of the query.",
+        example: "type Event = { at: Int, kind: String }\n\nagent Feed {\n    key id: String\n    store events: Map[String, Event]\n\n    on call recent() -> Effect[List[Event]] {\n        events.values.takeWhile((e) => e.at > 100).collect()    // ✗ a `Map` scan has no declared order\n    }\n}\n\nagent Feed {\n    key id: String\n    store events: Map[String, Event]\n\n    on call recent() -> Effect[List[Event]] {\n        events.values.sortBy((e) => e.at).takeWhile((e) => e.at > 100).collect()    // ✓ ordered by `at`\n    }\n}",
+    },
+    Explain {
         code: "bynk.queue.bad_params",
         blurb: "A queue consumer is invoked once per message, so `on message` takes the message, of any type that can be decoded from the queue body, and optionally one more parameter of type `QueueDelivery` (from `bynk.cloudflare`), the message's attempt count and send time, in either order. Any other second parameter has nothing to supply it, a second `QueueDelivery` is one too many, and a handler whose only parameter is the `QueueDelivery` has no message. Put what you need into the message type itself: a record with those fields is one parameter. Name the parameter `message` by convention.",
-        example: "type Msg = { a: String }\n\non message(message: Msg, extra: String) -> Effect[QueueResult] { … }   // ✗ two parameters\n\non message(message: Msg) -> Effect[QueueResult] { … }   // ✓ one message",
+        example: "type Msg = { a: String }\n\non message(message: Msg, extra: String) -> Effect[QueueResult] by Producer { … }   // ✗ two parameters\n\non message(message: Msg) -> Effect[QueueResult] by Producer { … }   // ✓ one message",
+    },
+    Explain {
+        code: "bynk.queue.dead_letter_signing_mismatch",
+        blurb: "A message that reaches the retry limit is written to the dead-letter queue unchanged, so a signed queue's dead letters are still the signed envelope and an unsigned queue's are the bare body. The dead-letter queue's consumer must therefore be signed exactly when the source consumer is, in the same context, and a signed one must admit every sender the source does; otherwise it could not verify or decode a single dead letter, and each would be dropped. Make the dead-letter consumer admit the same `Foreign` actors, or point `deadLetter` at a queue whose consumer does.",
+        example: "actor Legacy { auth = Foreign(secret = \"LEGACY_QUEUE_KEY\") }\n\nservice outbox from queue(\"outbound-email\") {\n    delivery { deadLetter: \"outbound-email-dlq\" }   // ✗ its consumer admits unsigned messages\n    on message(message: EmailJob) -> Effect[QueueResult] by Legacy { … }\n}\nservice review from queue(\"outbound-email-dlq\") {\n    delivery { deadLetter: None }\n    on message(message: EmailJob) -> Effect[QueueResult] by Producer { … }\n}\n\nservice review from queue(\"outbound-email-dlq\") {\n    delivery { deadLetter: None }\n    on message(message: EmailJob) -> Effect[QueueResult] by Legacy { … }   // ✓ the same sender\n}",
     },
     Explain {
         code: "bynk.queue.dead_letter_type_mismatch",
-        blurb: "A message that reaches the retry limit is written to the dead-letter queue unchanged, and a dead-letter queue is an ordinary queue, so a Bynk consumer may read it. That consumer decodes the same body, so it must take the same message type as the consumer the message came from; a different type would fail to decode what it is given. Change one handler's message type to match, or point `deadLetter` at a queue whose consumer takes it. The check compares the types as written.",
-        example: "service outbox from queue(\"outbound-email\") {\n    delivery { deadLetter: \"outbound-email-dlq\" }   // ✗ its consumer takes `String`, not `EmailJob`\n    on message(message: EmailJob) -> Effect[QueueResult] { … }\n}\nservice review from queue(\"outbound-email-dlq\") {\n    delivery { deadLetter: None }\n    on message(message: String) -> Effect[QueueResult] { … }\n}\n\nservice review from queue(\"outbound-email-dlq\") {\n    delivery { deadLetter: None }\n    on message(message: EmailJob) -> Effect[QueueResult] { … }   // ✓ the same type\n}",
+        blurb: "A message that reaches the retry limit is written to the dead-letter queue unchanged, and a dead-letter queue is an ordinary queue, so a Bynk consumer may read it. That consumer decodes the same body, so it must be able to decode every message of the consumer the message came from; a different type would fail to decode what it is given. Change one handler's message type to match, or point `deadLetter` at a queue whose consumer takes it. The check is the one a producer's send gets: a type with the same fields under another name is the same type, and a consumer of a weaker refinement accepts a stronger one.",
+        example: "service outbox from queue(\"outbound-email\") {\n    delivery { deadLetter: \"outbound-email-dlq\" }   // ✗ its consumer takes `String`, not `EmailJob`\n    on message(message: EmailJob) -> Effect[QueueResult] by Producer { … }\n}\nservice review from queue(\"outbound-email-dlq\") {\n    delivery { deadLetter: None }\n    on message(message: String) -> Effect[QueueResult] by Producer { … }\n}\n\nservice review from queue(\"outbound-email-dlq\") {\n    delivery { deadLetter: None }\n    on message(message: EmailJob) -> Effect[QueueResult] by Producer { … }   // ✓ the same type\n}",
     },
     Explain {
         code: "bynk.queue.delivery_bad_option",
         blurb: "A `delivery { }` section sets the consumer's `retries` (0 to 100), `retryDelay` (a `Duration` of whole seconds, at most 24 hours), `deadLetter` (a queue name, or `None`), `batchSize` (1 to 100), `batchWait` (a `Duration` of whole seconds, 0 to 60) and `concurrency` (1 to 250). Those are Cloudflare's limits, so a value outside its range, a key that is not one of these, or one written twice is refused here rather than failing at deploy. The dead-letter queue also cannot be the consumer's own queue, which would redeliver a failed message to the consumer that failed it. A literal, or a constant of the key's type, is accepted.",
-        example: "service outbox from queue(\"outbound-email\") {\n    delivery { retries: 500, deadLetter: None }   // ✗ at most 100\n    on message(message: String) -> Effect[QueueResult] { … }\n}\n\nservice outbox from queue(\"outbound-email\") {\n    delivery { retries: 5, retryDelay: 30.seconds, deadLetter: \"outbound-email-dlq\" }   // ✓\n    on message(message: String) -> Effect[QueueResult] { … }\n}",
+        example: "service outbox from queue(\"outbound-email\") {\n    delivery { retries: 500, deadLetter: None }   // ✗ at most 100\n    on message(message: String) -> Effect[QueueResult] by Producer { … }\n}\n\nservice outbox from queue(\"outbound-email\") {\n    delivery { retries: 5, retryDelay: 30.seconds, deadLetter: \"outbound-email-dlq\" }   // ✓\n    on message(message: String) -> Effect[QueueResult] by Producer { … }\n}",
     },
     Explain {
         code: "bynk.queue.delivery_not_queue",
-        blurb: "A `delivery { }` section sets how a queue consumer's messages are retried, delayed, dead-lettered and batched. Only a `from queue` service consumes a queue, so on any other service the section has nothing to govern. Move it to the `from queue` service it was meant for, or delete it.",
-        example: "service sweeper from cron {\n    delivery { retries: 5 }   // ✗ a cron service consumes no queue\n    on schedule(\"0 * * * *\") () -> Effect[Result[(), String]] { … }\n}\n\nservice outbox from queue(\"outbound-email\") {\n    delivery { retries: 5, deadLetter: \"outbound-email-dlq\" }   // ✓\n    on message(message: String) -> Effect[QueueResult] { … }\n}",
+        blurb: "A `delivery { }` section sets how a queue consumer's messages are retried, delayed, dead-lettered and batched. Only a `from queue` service (or a `from Events` subscriber, which takes the section without `deadLetter`) consumes a queue, so on any other service the section has nothing to govern. Move it to the `from queue` service it was meant for, or delete it.",
+        example: "service sweeper from cron {\n    delivery { retries: 5 }   // ✗ a cron service consumes no queue\n    on schedule(\"0 * * * *\") () -> Effect[Result[(), String]] { … }\n}\n\nservice outbox from queue(\"outbound-email\") {\n    delivery { retries: 5, deadLetter: \"outbound-email-dlq\" }   // ✓\n    on message(message: String) -> Effect[QueueResult] by Producer { … }\n}",
     },
     Explain {
         code: "bynk.queue.duplicate_consumer",
         blurb: "The context's `queue` entry point picks the handler by the queue's name. Two `on message` handlers for the same name would leave it with two to run. Merge them into one handler, or move one to a `from queue` service for another queue. The rule holds across the project too: Cloudflare accepts one consumer Worker per queue, so two contexts consuming one queue, in a `[deploy.workers]` group or not, could never both deploy. Move the queue to one context; any number of contexts may still send to it.",
-        example: "service worker from queue(\"jobs\") {\n    on message(message: String) -> Effect[QueueResult] { … }\n    on message(message: String) -> Effect[QueueResult] { … }   // ✗ `jobs` already has a consumer\n}\n\nservice audit from queue(\"audit\") {\n    on message(message: String) -> Effect[QueueResult] { … }   // ✓ a queue of its own\n}",
+        example: "service worker from queue(\"jobs\") {\n    on message(message: String) -> Effect[QueueResult] by Producer { … }\n    on message(message: String) -> Effect[QueueResult] by Producer { … }   // ✗ `jobs` already has a consumer\n}\n\nservice audit from queue(\"audit\") {\n    on message(message: String) -> Effect[QueueResult] by Producer { … }   // ✓ a queue of its own\n}",
     },
     Explain {
         code: "bynk.queue.invalid_name",
         blurb: "`from queue(\"…\")` names a Cloudflare queue, so the name must be one Cloudflare accepts: 1 to 63 lowercase letters, digits or `-`, starting and ending with a letter or digit. An empty name, capitals or `_` are refused here, rather than failing at deploy. Rename it, for example `order-events`.",
-        example: "service worker from queue(\"Order_Events\") {\n    on message(message: String) -> Effect[QueueResult] { … }   // ✗ capitals and `_` in the name\n}\n\nservice worker from queue(\"order-events\") {\n    on message(message: String) -> Effect[QueueResult] { … }   // ✓\n}",
+        example: "service worker from queue(\"Order_Events\") {\n    on message(message: String) -> Effect[QueueResult] by Producer { … }   // ✗ capitals and `_` in the name\n}\n\nservice worker from queue(\"order-events\") {\n    on message(message: String) -> Effect[QueueResult] by Producer { … }   // ✓\n}",
     },
     Explain {
         code: "bynk.queue.message_type_mismatch",
         blurb: "The queue name is a string both sides write, so the compiler is the only party that sees a producer and its consumer and can say they disagree. When a context in the project consumes the queue a `Queue @name(\"…\")` instance sends to, `sendValue`, `sendValueWith` and `sendValueBatch` (its elements) must send a type the consumer's `on message` accepts, by the comparison a cross-context call gets: the same fields and variants, and a stronger refinement is admitted where the consumer expects a weaker one. Otherwise the consumer could not decode the message, which would be retried and then dead-lettered or dropped at run time. Send the consumer's type, or change the consumer. A queue no context in the project consumes (a foreign Worker, or nobody yet) has nothing to compare with and is not checked; nor is a send whose type is still a type parameter.",
-        example: "// shop/orders.bynk\ncapability OrderEvents = Queue @name(\"order-events\")\n\nOrderEvents.sendValue(Refund { id: o.id })   // ✗ the consumer takes `Order`\n\nOrderEvents.sendValue(o)   // ✓\n\n// shop/fulfil.bynk\nservice fulfil from queue(\"order-events\") {\n    on message(order: Order) -> Effect[QueueResult] { … }\n}",
+        example: "// shop/orders.bynk\ncapability OrderEvents = Queue @name(\"order-events\")\n\nOrderEvents.sendValue(Refund { id: o.id })   // ✗ the consumer takes `Order`\n\nOrderEvents.sendValue(o)   // ✓\n\n// shop/fulfil.bynk\nservice fulfil from queue(\"order-events\") {\n    on message(order: Order) -> Effect[QueueResult] by Producer { … }\n}",
     },
     Explain {
         code: "bynk.queue.no_dead_letter",
         blurb: "Cloudflare keeps a message for `retries` redeliveries (3 by default) and then deletes it, unless the consumer has a dead-letter queue to move it to. A consumer with none loses a message that keeps failing, with no trace. Name one in `delivery { deadLetter: \"…\" }`; it is an ordinary queue, which a Bynk consumer may read to inspect or replay what failed. If losing such a message is what you want, write `deadLetter: None`, which says so and silences this warning. It is only a warning, so a throwaway queue can ignore it.",
-        example: "service outbox from queue(\"outbound-email\") {   // ⚠ messages that exhaust their retries are deleted\n    on message(message: String) -> Effect[QueueResult] { … }\n}\n\nservice outbox from queue(\"outbound-email\") {\n    delivery { deadLetter: \"outbound-email-dlq\" }   // ✓ kept for inspection\n    on message(message: String) -> Effect[QueueResult] { … }\n}",
+        example: "service outbox from queue(\"outbound-email\") {   // ⚠ messages that exhaust their retries are deleted\n    on message(message: String) -> Effect[QueueResult] by Producer { … }\n}\n\nservice outbox from queue(\"outbound-email\") {\n    delivery { deadLetter: \"outbound-email-dlq\" }   // ✓ kept for inspection\n    on message(message: String) -> Effect[QueueResult] by Producer { … }\n}",
+    },
+    Explain {
+        code: "bynk.queue.producer_never_sends",
+        blurb: "A refinement of `Producer`, such as `actor FromOrders = Producer where IsContext(shop.orders)`, names the Bynk contexts that may send to a queue's consumer. A context sends to a queue through a `Queue @name(\"…\")` instance it declares, and that instance is what signs its messages under the edge key between the two contexts. A named context that declares no instance of the queue never signs a message for it, so the name is dead configuration or a stand-in for the context that does send, and the messages that do arrive from the intended producer would be refused only at run time. Name a context that has a `Queue` for this queue, or declare the `Queue` in the context you meant. A dead-letter queue's consumer names the producers of the queue it dead-letters from, since a dead letter keeps the signed envelope its source received. A name that is no context of the project is `bynk.actor.unknown_context`.",
+        example: "// shop/fulfil.bynk\ncontext shop.fulfil\n\nactor FromOrders = Producer where IsContext(shop.orders)   // ✗ `shop.orders` declares no `Queue` for `order-events`\n\nservice fulfil from queue(\"order-events\") {\n\x20 delivery { deadLetter: None }\n\x20 on message(order: Order) -> Effect[QueueResult] by FromOrders { … }\n}\n\n// shop/orders.bynk\ncontext shop.orders\n\nconsumes bynk.cloudflare { Queue }\n\ncapability OrderEvents = Queue @name(\"order-events\")   // ✓ a producer of the queue",
+    },
+    Explain {
+        code: "bynk.queue.reserved_name",
+        blurb: "Bynk delivers events through queues it creates and names itself: each `from Events` service gets an event queue whose name starts with `bynk-ev-` and a dead-letter queue whose name starts with `bynk-dl-`. A queue the program names under either prefix could collide with one of them, or send into or consume event traffic the compiler owns, so the two prefixes are refused wherever a queue is named: a `Queue @name(\"…\")` instance, a `from queue(\"…\")` consumer and a `deadLetter: \"…\"`. Only these two prefixes are reserved; other names that start with `bynk-` are fine. Rename the queue.",
+        example: "capability Audit = Queue @name(\"bynk-ev-audit\")   // ✗ `bynk-ev-` is reserved for event queues\ncapability Audit = Queue @name(\"audit-events\")   // ✓\n\nservice outbox from queue(\"outbound-email\") {\n    delivery { deadLetter: \"bynk-dl-outbound\" }   // ✗ `bynk-dl-` is reserved for event dead-letter queues\n    delivery { deadLetter: \"outbound-email-dlq\" }   // ✓\n    on message(message: String) -> Effect[QueueResult] by Producer { … }\n}",
     },
     Explain {
         code: "bynk.queue.retry_delay_out_of_range",
         blurb: "`RetryAfter(reason, delay)` retries a message after `delay`, and Cloudflare retries after a whole number of seconds, from 1 second to 24 hours. A delay written as a literal outside that range is refused here: under a second it would round to no delay at all, and over 24 hours the platform would not honour it. Write a delay between 1 second and 24 hours. A delay computed at run time, such as `30.seconds * delivery.attempts`, cannot be checked, so it is rounded up to whole seconds and clamped to the range, with the clamp logged. A fault would retry with no delay, the opposite of what the handler asked for.",
-        example: "on message(job: Job) -> Effect[QueueResult] {\n    RetryAfter(\"smtp unavailable\", 25.hours)   // ✗ at most 24 hours\n}\n\non message(job: Job) -> Effect[QueueResult] {\n    RetryAfter(\"smtp unavailable\", 30.seconds)   // ✓\n}",
+        example: "on message(job: Job) -> Effect[QueueResult] by Producer {\n    RetryAfter(\"smtp unavailable\", 25.hours)   // ✗ at most 24 hours\n}\n\non message(job: Job) -> Effect[QueueResult] by Producer {\n    RetryAfter(\"smtp unavailable\", 30.seconds)   // ✓\n}",
     },
     Explain {
         code: "bynk.queue.return_not_queue_result",
         blurb: "A queue consumer answers the queue, not a caller, and the only answers it understands are `Ack` (the message is handled), `Retry(reason)` (deliver it again) and `RetryAfter(reason, delay)` (deliver it again after a delay). The handler's return type is therefore fixed at `Effect[QueueResult]`, so a `Result` or a value cannot be mistaken for a verdict. Return `Ack` on success and `Retry` with a reason when the message should come back. The cron counterpart is `bynk.cron.return_not_effect_result`.",
-        example: "on message(message: String) -> Effect[Result[Int, String]] { … }   // ✗ the queue needs a verdict\n\non message(message: String) -> Effect[QueueResult] { … }   // ✓ `Ack` or `Retry(…)`",
+        example: "on message(message: String) -> Effect[Result[Int, String]] by Producer { … }   // ✗ the queue needs a verdict\n\non message(message: String) -> Effect[QueueResult] by Producer { … }   // ✓ `Ack` or `Retry(…)`",
+    },
+    Explain {
+        code: "bynk.queue.undecodable_unreachable",
+        blurb: "`Undecodable` is the verdict a `system` case reads when a message reached a real queue and its body did not decode. Only that path can produce it: a handler builds `Ack`, `Retry` or `RetryAfter`, and a `unit` or `integration` case calls the consumer with a value that is already typed, so no message can fail to decode there. A pattern of `Undecodable` anywhere else is a dead arm that looks as if it handled something. Replace the arm with `_`, since a `match` must still be exhaustive, or, if the decode failure is what you want to test, make the case `as system` and address the queue by its context path. It is only a warning, since the arm does no harm.",
+        example: "case \"a message is handled\" {\n    let r <- intake.message(Item { sku: \"x\" })\n    match r {\n      Ack => expect true\n      Undecodable => expect false   // ⚠ a unit case never sees this verdict\n      _ => expect false\n    }\n}\n\ncase \"a message is handled\" {\n    let r <- intake.message(Item { sku: \"x\" })\n    expect r is Ack   // ✓ the verdicts a unit case can see\n}",
     },
     Explain {
         code: "bynk.queue.untyped_send",
@@ -4615,6 +5193,22 @@ bynk deploy   # fix forward",
 bynk deploy   # redeploy forward",
     },
     Explain {
+        code: "bynk.revert.move_open",
+        blurb: "An agent move is under way in this environment, and this Worker is one of its sources or receivers. Its live version is a phase of the move, and Cloudflare cannot roll a Durable Object class back across a transfer, so `bynk revert` refuses it before reading the account. Other Workers of the project are judged as usual. Finish the move with `bynk deploy`, or cancel it with `--cancel-move <context>` while no commit may have landed; to undo a move that has finished, move the context back with `--move-agent`.",
+        example: "bynk revert --dry-run\n\
+\x20\x20move      core  refused: agent move `3f9c2a71` (shop.orders) is under way at step `committing`\n\
+\n\
+bynk deploy   # finish the move first",
+    },
+    Explain {
+        code: "bynk.revert.move_version",
+        blurb: "A version from the middle of an agent move, a receiver expecting a transfer, a source's commit or a cancelled receiver, is not a state to roll back to or from. Its deploy facts carry the move's `transfer`. Rolling a source back across its commit would point its old code at the receiver's data and leave an empty namespace behind, so no `--accept-*` flag overrides this refusal. A live version is one after a move finishes (its source is not pushed after the commit) or is cancelled, as well as when it was abandoned: deploy forward, or, if the move is under way in another checkout, finish it there. A receiver's go-live version is after the move and is judged as usual. To undo a finished move, move the context back with `--move-agent`.",
+        example: "bynk revert --dry-run --worker core\n\
+\x20\x20move      core  refused: the target is the phase 1 (receive) version of agent move `3f9c2a71`\n\
+\n\
+bynk deploy --move-agent shop.orders   # undo a move by moving back",
+    },
+    Explain {
         code: "bynk.revert.secret_changed",
         blurb: "A rollback can restore the old value of a secret that was rotated after the target was live, and its peers no longer accept that value. `bynk revert` counts the secret changes between the target and now and refuses if there are any. After a `bynk migrate sweep`, whose two changes touch only its own temporary key, pass `--accept-secret-changes`. A secret rotated before the release you are leaving is kept and does not count.",
         example: "bynk revert --dry-run\n\
@@ -4630,7 +5224,7 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     Explain {
         code: "bynk.service.missing_from",
         blurb: "A service with no `from` clause is a call service, and admits only `on call` handlers; the protocol in the header is what says how a handler is invoked. A handler of another form needs its protocol named: `from http` for a route, `from cron`, `from queue(\"…\")`, `from websocket(…)` or `from Events(E)`. The error suggests the one that fits the handler. If the service really is a mix, split it (see `bynk.service.mixed_protocols`).",
-        example: "service worker {\n    on message(m: String) -> Effect[QueueResult] { … }   // ✗ no `from` clause\n}\n\nservice worker from queue(\"jobs\") {   // ✓ the protocol is named\n    on message(m: String) -> Effect[QueueResult] { … }\n}",
+        example: "service worker {\n    on message(m: String) -> Effect[QueueResult] { … }   // ✗ no `from` clause\n}\n\nservice worker from queue(\"jobs\") {   // ✓ the protocol is named\n    on message(m: String) -> Effect[QueueResult] by Producer { … }\n}",
     },
     Explain {
         code: "bynk.service.mixed_protocols",
@@ -4718,13 +5312,18 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "consumes bynk { Clock }\n\nstore trail: Log[String]\n\non call opened() -> Effect[()] {\n    let _ <- trail.append(\"opened\")   // ✗ the stamp reads the clock\n    Effect.pure(())\n}\n\non call opened() -> Effect[()] given Clock {   // ✓ declare the clock\n    let _ <- trail.append(\"opened\")\n    Effect.pure(())\n}",
     },
     Explain {
+        code: "bynk.store.unique_implies_indexed",
+        blurb: "`@unique(by: k)` already maintains the index `@indexed(by: k)` would: the same postings, and equality filters on `k` route through them. Declaring both on one field adds nothing, so this warns. Drop the `@indexed`.",
+        example: "context shop\n\ntype Customer = { id: String, email: String }\n\nagent Directory {\n    key id: String\n    store customers: Map[String, Customer] @unique(by: email) @indexed(by: email)   // ⚠ `@unique` implies the index\n    store byEmail: Map[String, Customer] @unique(by: email)                          // ✓\n}",
+    },
+    Explain {
         code: "bynk.store.unkeyable_key",
-        blurb: "A store `Map` or `Cache` key, or a store `Set` element, must be `String`, `Int` or a refined or opaque type over them. A store collection is saved as a JSON object keyed by the key's string form, and a record has no stable string form, so it cannot be a key (a composite key is not supported yet). Key by one of the record's id fields, or by an enum's name as a `String`. A value `Map` or `Set` follows a wider rule, `bynk.types.not_keyable`.",
-        example: "type Point = { x: Int, y: Int }\n\nstore cells: Map[Point, Int]   // ✗ a record has no stable string key\n\nstore cells: Map[String, Int]   // ✓ key by a string, such as an id",
+        blurb: "A store `Map` or `Cache` key, or a store `Set` element, must be a `Key` type, as for a value `Map` or `Set`: a `String`, an `Int`, a `Bool`, an `Instant`, a `Duration`, a `Decimal` or `Bytes`, an `Option` or `List` of a key, a refined or opaque type over one, or a record, sum or enum made only of keys. Two keys are one entry exactly when they are `==`. A `Float` is never a key at any depth, because `NaN` is not equal to itself and a key holding one could never be found again; a `Map`, a `Set` and a function are not keys either. Key by a field that is a `Key`, or store the value as an `Int` or a `String` (a `Float` price as whole cents, say). A value `Map` or `Set` follows the same rule, `bynk.types.not_keyable`.",
+        example: "type Reading = { at: Int, level: Float }\n\nstore seen: Map[Reading, Int]   // ✗ a `Float` inside the key is never a key\n\ntype Reading = { at: Int, level: Int }\n\nstore seen: Map[Reading, Int]   // ✓ a record of keys is a key",
     },
     Explain {
         code: "bynk.store.unknown_annotation",
-        blurb: "A `store` field takes one of four annotations: `@indexed`, `@ttl`, `@retain` and `@bounded`. The set is closed, so a name outside it, usually a misspelling or one borrowed from another system, is refused rather than ignored. Use the annotation that says what you mean: `@retain` for how long a `Log` keeps entries, `@ttl` for a `Cache`. A known one on the wrong kind is `bynk.store.annotation_kind_mismatch`.",
+        blurb: "A `store` field takes one of five annotations: `@indexed`, `@unique`, `@ttl`, `@retain` and `@bounded`. The set is closed, so a name outside it, usually a misspelling or one borrowed from another system, is refused rather than ignored. Use the annotation that says what you mean: `@retain` for how long a `Log` keeps entries, `@ttl` for a `Cache`. A known one on the wrong kind is `bynk.store.annotation_kind_mismatch`.",
         example: "store audit: Log[String] @keep(7.days)     // ✗ not a storage annotation\n\nstore audit: Log[String] @retain(7.days)   // ✓ how long a `Log` keeps entries",
     },
     Explain {
@@ -4761,6 +5360,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
                   stub Meter.read() returns 7 after 3.seconds   // ✓",
     },
     Explain {
+        code: "bynk.stub.agent_stub",
+        blurb: "An agent operation can be stubbed with `stub <Agent>.<op>(<args>) faulted` or `unreachable`, which make every matching call to it, whatever the key, end as `Faulted` or `Unreachable(None)` in `Agent(key).op.outcome(…)`, and make a plain call fault. It is limited to what the unit-test runtime can stand in for: an agent the context under test declares (another context's agents are reached through its services, which can be stubbed), in a `unit` suite or case (an `integration` case runs the real agent), and only those two words. There is no `returns <value>`, since a stubbed value would bypass the agent's state and invariants; test those through the real agent.",
+        example: "// demo/basket.bynk\nagent Basket { … on call add(n: Int) -> Effect[Int] { … } }\n\n// tests/basket.test.bynk\nstub Basket.add(_) returns 5    // ✗ an agent is stubbed `faulted` or `unreachable`\n\nstub Basket.add(_) unreachable  // ✓ `Basket(k).add.outcome(x)` is `Unreachable(None)`",
+    },
+    Explain {
         code: "bynk.stub.at_system",
         blurb: "At the `system` tier each context runs as the Worker it deploys as, and that Worker builds its own capability providers, so there is no seam for a `stub` to override. A `stub` there would be accepted and then ignored, so it is refused. Move the case to a suite below `system`, where a `stub` replaces the seam, or remove the stub and test the real provider.",
         example: "suite demo.desk as system {\n    stub Meter.read() returns 7   // ✗ a `system` suite has no seam to stub\n\n    case \"the desk checks\" { … }\n}\n\nsuite demo.desk {\n    stub Meter.read() returns 7   // ✓ below `system` the seam can be stubbed\n\n    case \"the desk checks\" { … }\n}",
@@ -4781,17 +5385,20 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.stub.generic_op",
-        blurb: "A `stub` gives an operation a fixed answer, but an operation with its own type parameter, `fn dedup[T](…)`, answers in whatever type the caller names, and a fixed value cannot be that. Such an operation cannot be stubbed. Test through the capability's real provider, and stub the other, non-generic operations of the capability if you need to.",
-        example: "// tests/orders.test.bynk\nstub Idempotency.dedup(_) returns None   // ✗ `dedup` has its own type parameter\n\ncase \"reserve returns the cached value\" {\n    let result <- reserve.call()   // ✓ the real provider answers\n    expect result is None\n}",
+        blurb: "A `stub` gives an operation a fixed answer, but an operation with its own type parameter, `fn dedup[T](…)`, answers in whatever type the caller names. A `stub` of it names the type argument, as the call site does, so its answer has a concrete type, and it answers only the calls made at that type: `stub Idempotency.dedup[Int](_) returns None`. Without the type argument the clause could not be typed, and is refused.",
+        example: "// tests/orders.test.bynk\nstub Idempotency.dedup(_) returns None        // ✗ `dedup` has its own type parameter\nstub Idempotency.dedup[Int](_) returns None   // ✓ the type argument, as the call writes it\n\ncase \"reserve returns the cached value\" {\n    let result <- reserve.call()\n    expect result is None\n}",
     },
     Explain {
         code: "bynk.stub.not_a_seam",
         blurb: "A `stub` substitutes one of the capabilities the unit under test \
                 depends on: one the context declares, or reaches through a \
                 `consumes`. Any other name, including a misspelt one, leaves \
-                nothing to substitute. A commons has no capabilities, so it cannot \
-                be stubbed at all. Name a capability of the target, or add the \
-                `consumes` it needs. See `bynk.stub.unknown_op` for a wrong \
+                nothing to substitute. A commons suite's seams are the doubles of \
+                the capabilities its commons selects, and its suite-local \
+                instances. A capability parameter is never a seam: stub what a \
+                call binds it to, the instance in a context's suite or the kind's \
+                double in a commons suite. Name a capability of the target, or add \
+                the `consumes` it needs. See `bynk.stub.unknown_op` for a wrong \
                 operation.",
         example: "// demo/meter.bynk\n\
                   capability Meter { … }\n\
@@ -4902,13 +5509,14 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.suite.fn_effectful",
-        blurb: "A suite helper is a pure function that builds a value for a \
-                case: a request, a fixture, an expected result. Returning an \
-                `Effect` would hide a step of the test inside a helper. Build \
-                the value in the helper and run the effect in the `case`, \
+        blurb: "A suite helper that returns an `Effect` must say which capabilities it \
+                uses, with `given`, so a case's dependency on it is visible where it \
+                is called: `fn seed() -> Effect[()] given Stock { … }`. Without \
+                `given` it is a pure function that builds a value for a case, so \
+                build the value in the helper and run the effect in the `case`, \
                 where each step is visible with `<-`.",
         example: "// tests/desk.test.bynk\n\
-                  fn bump(n: Int) -> Effect[Int] { local.call(n) }   // ✗ returns an `Effect`\n\
+                  fn bump(n: Int) -> Effect[Int] { local.call(n) }   // ✗ returns an `Effect`, with no `given`\n\
                   fn start() -> Int { 1 }                            // ✓ build the value\n\
                   let n <- local.call(start())                       // ✓ run it in the case",
     },
@@ -4974,6 +5582,121 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         code: "bynk.target.browser_bundle_only",
         blurb: "The `browser` platform builds a module that runs in a web page: one in-process bundle, with nothing to deploy. The `workers` target lays a project out as one Cloudflare Worker per context, joined by Service Bindings, which a browser cannot run. So the two do not combine. Build for the browser with the `bundle` target, which is the default, or build Workers for the `cloudflare` platform.",
         example: "bynk build --target workers --platform browser   // ✗ Workers are not a browser build\n\nbynk build --target bundle --platform browser    // ✓",
+    },
+    Explain {
+        code: "bynk.template.ambiguous_placeholder",
+        blurb: "A placeholder in a code-loading attribute names an asset and anywhere else names a field, so a name that is both could change what it binds to when an asset or a field is renamed. A template refuses the name wherever it appears. Rename the field or the asset.",
+        example: "// t/page.bynk\nasset logo = \"assets/logo.svg\"\n\ntype Card = {\n    logo: String,   // ✗ also the asset `logo`\n    logoText: String,   // ✓\n}\n\n// embeds/page.html\n<p>\\(logo)</p>   // ✗ the field, or the asset?\n<p>\\(logoText)</p>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.code_loading_not_asset",
+        blurb: "An attribute that loads code or a stylesheet into the page, such as `<script src>`, `<link rel=stylesheet href>`, `<object data>`, `<embed src>` or the `src` of an `<iframe>` whose `sandbox` does not isolate it, runs whatever it points at with the page's authority. Even an `Href` may name another site, so such an attribute takes only an asset of the service, as its whole value. Declare the file as an `asset` and name it in the placeholder.",
+        example: "// t/page.bynk\nasset app = \"assets/app.js\"\n\n// embeds/page.html\n<script src=\"/static/\\(name).js\"></script>   // ✗ a built path\n<script src=\"\\(app)\"></script>   // ✓ the asset",
+    },
+    Explain {
+        code: "bynk.template.conflicting_contexts",
+        blurb: "A field takes one type, and the whole value of a URL attribute takes an `Href`, which no other context takes, so a field used both as a whole URL and as text or another attribute's value can be neither. Use two fields, or `toString()` the `Href` into a `String` field.",
+        example: "// t/page.bynk\ntype Card = {\n    next: Href,\n    nextText: String,   // ✓\n}\n\n// embeds/page.html\n<a href=\"\\(next)\">\\(next)</a>   // ✗ a URL and text\n<a href=\"\\(next)\">\\(nextText)</a>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.context_type",
+        blurb: "Each context takes particular types. Element text takes a scalar (`String`, `Int`, `Float`, `Bool`, `Decimal`, `Duration`, `Instant` or a refinement of one), escaped as text, or `Html`, inserted as is; a quoted attribute value and the text of `<title>` take a scalar. The whole value of a URL attribute such as `href` takes an `Href`, and only there; part of a URL, after a safe prefix such as `/items/`, takes a scalar, percent-encoded. Anything else, such as an `Option` or a record, has no text of its own. Give the field a type the context takes, deciding in Bynk what an absent value shows.",
+        example: "// t/page.bynk\ntype Card = {\n    note: Option[String],   // ✗ an `Option` has no text\n    note: String,   // ✓\n}\n\n// embeds/page.html\n<p>\\(note)</p>   // ✗ element text takes a scalar or `Html`",
+    },
+    Explain {
+        code: "bynk.template.fields_not_record",
+        blurb: "`fill` takes a template's fields as one record, whose field names its placeholders name. A refined type, a sum or a generic record has no such fields. Declare a record for the template.",
+        example: "// t/page.bynk\ntemplate greeting: String = \"embeds/page.html\"   // ✗ not a record\ntemplate greeting: Greeting = \"embeds/page.html\"   // ✓",
+    },
+    Explain {
+        code: "bynk.template.fill_required",
+        blurb: "A template with a fields type is a function of its fields: `card.fill(fields)` takes the whole record and gives the page as `Html`. Only a template with no fields is `Html` as it stands. Call `fill`.",
+        example: "// t/page.bynk\nfn show(title: String) -> Html {\n    card   // ✗ not filled\n    card.fill(Card { title: title })   // ✓\n}",
+    },
+    Explain {
+        code: "bynk.template.foreign_unbalanced",
+        blurb: "Inside `<svg>` and `<math>` a browser tokenises by different rules: `<script>` and `<style>` do not switch it to raw text, and SVG's `<script href>` loads code. A template checked on its own cannot see an `<svg>` another piece of markup opened, so every `<svg>` and `<math>` must open and close in the same template, and may not hold `<foreignObject>`, MathML's text points or an HTML element that makes the browser leave it. Close the element in the template that opens it.",
+        example: "// embeds/page.html\n<svg viewBox=\"0 0 10 10\">   // ✗ never closed here\n<svg viewBox=\"0 0 10 10\"></svg>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.fragment_unclosed_state",
+        blurb: "An `html\"…\"` fragment starts in element text and must end there. A fragment that ends inside a tag, an attribute value, a comment, or the text of `<script>`, `<style>` or `<title>` (or after `<plaintext>`, which never ends) would change how the markup it is placed in is read, and `Html` values are placed anywhere. Close the tag, the comment or the element in the same fragment. A fragment may leave an element open, such as `<ul>`, as that does not change how the text after it is read.",
+        example: "// t/page.bynk\nfn open() -> Html {\n    html\"<a href=\\\"/x\\\"\"   // ✗ ends inside a tag\n}\n\nfn open() -> Html {\n    html\"<a href=\\\"/x\\\">\"   // ✓ ends in text\n}",
+    },
+    Explain {
+        code: "bynk.template.html_in_rcdata",
+        blurb: "The text of `<title>` and `<textarea>` is never parsed as markup: a browser shows tags there as text. An `Html` value is markup, so it cannot be the text of either. Pass the text as a `String` field instead, which is escaped as text.",
+        example: "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<title>\\(heading)</title>   // ✗ markup where only text is read\n<h1>\\(heading)</h1>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.json_not_codable",
+        blurb: "The whole body of a `<script type=\"application/json\">` or `application/ld+json` takes one value as JSON data, written as `Json.encode` writes it, with `<`, `>`, `&` and the line separators U+2028 and U+2029 as `\\u` escapes so no string can end the block. A value is data only if it has a JSON codec, so `Html`, an `Href`, an `Asset` and a function are refused. Pass the data the page needs as a record, a list or a scalar. (A `Secret` is refused in every context, with its own code.)",
+        example: "// t/page.bynk\ntype Card = {\n    heading: Html,\n    data: String,\n}\n\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<script type=\"application/json\">\\(heading)</script>   // ✗ markup is not data\n<script type=\"application/json\">\\(data)</script>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.needs_bynk_html",
+        blurb: "A template's value is `Html`, which `bynk.html` declares, so a unit with a template uses that commons. Add `uses bynk.html`.",
+        example: "// t/page.bynk\ncommons t.page   // ✗ with no `uses bynk.html`\n\nuses bynk.html   // ✓\n\ntemplate footer = \"embeds/page.html\"   // ✗",
+    },
+    Explain {
+        code: "bynk.template.placeholder_in_code_attribute",
+        blurb: "An event handler such as `onclick` holds code, `srcdoc` holds a whole document, `<meta content>` beside `http-equiv` acts as a header, and attributes such as `<script type>`, `<link rel>` and `<iframe sandbox>` decide how the rest of the element is read. No escape makes a value safe in any of them, so a template refuses a placeholder there. Write the attribute literally, and pass data through an ordinary attribute.",
+        example: "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<button onclick=\"buy('\\(item)')\">Buy</button>   // ✗ a value here is code\n<button data-item=\"\\(item)\">Buy</button>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.placeholder_in_raw_text",
+        blurb: "The text of these elements is not parsed as markup, and `<noscript>` is read one way with scripting on and another with it off, so a value inside one has no context the compiler can escape for. A template refuses a placeholder in any of them, and every `<noscript>` it opens must close in the same template. Move the value outside the element.",
+        example: "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<noscript>\\(tip)</noscript>   // ✗ read differently with scripting on and off\n<p class=\"tip\">\\(tip)</p>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.placeholder_in_script",
+        blurb: "A script's text is code, and no escape makes a value safe inside it: a string can be closed, and `</script>` ends the element. So a template refuses a placeholder in `<script>`, with one exception: the whole body of a JSON data block, a `<script type=\"application/json\">` or `application/ld+json` whose body is one placeholder and nothing else, which is data and not code. A script with another type (`module`, `importmap`, `speculationrules`), none, a repeated or longer `type`, or a `src` is not a data block. Pass data to a script as a JSON data block, or in a `data-` attribute it reads, which is escaped for an attribute.",
+        example: "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<script>greet(\"\\(name)\")</script>   // ✗ a value here is code\n<div id=\"greeting\" data-name=\"\\(name)\"></div>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.placeholder_in_style",
+        blurb: "CSS has its own escaping and its own URL context, `url(…)`, and a style can leak a page's data without any script. A template has no CSS type, so it refuses a placeholder in `<style>` and in a `style` attribute. Choose among classes the stylesheet defines instead, with the class name as the placeholder.",
+        example: "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<p style=\"color: \\(tone)\">Saved</p>   // ✗ CSS, which a value could break out of\n<p class=\"tone-\\(tone)\">Saved</p>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.placeholder_position",
+        blurb: "A placeholder fills element text or a quoted attribute value, never the markup's structure: in a tag or attribute name it could make any element or attribute, and in a comment or a doctype it could end it early. `<base>` changes how every relative URL after it is read, so it takes no placeholder either. Inside `<svg>` and `<math>` a browser parses by other rules, so a placeholder is refused anywhere there. Write the structure literally and put the value in text or a quoted attribute.",
+        example: "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<h\\(level)>News</h1>   // ✗ a tag name\n<h1 class=\"level-\\(level)\">News</h1>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.placeholder_without_fields",
+        blurb: "A template with no fields type is `Html` as it stands, so a `\\(name)` in it has nothing to fill it. Declare the fields record, or write the text itself as `&#92;(name)`. Any other backslash and parenthesis, such as MathJax's `\\(x^2\\)`, is already text.",
+        example: "// t/page.bynk\ntemplate footer = \"embeds/page.html\"   // ✗\ntemplate footer: Footer = \"embeds/page.html\"   // ✓\n\n// embeds/page.html\n<p>\\(year)</p>   // ✗ nothing fills it",
+    },
+    Explain {
+        code: "bynk.template.srcset",
+        blurb: "`srcset` and `imagesrcset` hold a list of URLs, each followed by a size, separated by commas, so a value could add a URL of its own. A template has no type for that list, so it refuses a placeholder there. Write the list literally, or use `src` with an `Href`.",
+        example: "// embeds/page.html\n<img alt=\"\" srcset=\"\\(small) 1x, \\(large) 2x\">   // ✗ a list a value could extend\n<img alt=\"\" src=\"\\(photo)\">   // ✓ an `Href`",
+    },
+    Explain {
+        code: "bynk.template.unknown_placeholder",
+        blurb: "Every `\\(name)` in a template must name a field of the record the template declares; the nearest field is suggested. An asset's name fills only a code-loading attribute, such as `<script src>`, so elsewhere it is an unknown placeholder too: in `<a href>`, pass `Href.asset(a)` as a field. Correct the name, or add the field.",
+        example: "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<h1>\\(titel)</h1>   // ✗ no field `titel`\n<h1>\\(title)</h1>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.unquoted_attribute",
+        blurb: "An unquoted attribute value ends at the first space, so a value that holds one could add attributes of its own, such as an event handler. Escaping cannot make that safe, so a template refuses a placeholder in an unquoted value. Quote the value; the placeholder is then escaped for an attribute, quotes included.",
+        example: "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<img alt=\\(alt)>   // ✗ unquoted: a space in `alt` would start a new attribute\n<img alt=\"\\(alt)\">   // ✓",
+    },
+    Explain {
+        code: "bynk.template.unsupported_markup",
+        blurb: "The compiler tokenises a template as a browser does and refuses what it does not model, rather than guessing: a repeated attribute (a browser keeps the first), a `<` in an attribute name, an unclosed comment, a `</script` that is not the end tag. Each of these changes where a value would land. Write the markup the way a browser reads it without recovering.",
+        example: "// embeds/page.html\n<p class=\"lead\" class=\"wide\">Hi</p>   // ✗ `class` twice\n<p class=\"lead wide\">Hi</p>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.unused_field",
+        blurb: "A template's fields record is its whole contract: every field reaches the page, so a field no placeholder uses is a mistake on one side or the other. Add the placeholder to the template, or remove the field.",
+        example: "// t/page.bynk\ntype Card = {\n    title: String,\n    subtitle: String,   // ✗ no `\\(subtitle)` in the template\n}\n\ntemplate card: Card = \"embeds/page.html\"   // ✗\n\n// embeds/page.html\n<h1>\\(title)</h1>\n<h2>\\(subtitle)</h2>   // ✓",
+    },
+    Explain {
+        code: "bynk.template.url_prefix",
+        blurb: "A URL attribute takes an `Href` as its whole value, or a scalar after literal text that fixes the scheme and the host: `/` (not `//` or `/\\`), `./`, `?`, `#`, or `https://` with a host and then `/`, `?` or `#`. The text is read as a browser reads it, with character references decoded and tabs and newlines removed, and before each placeholder with the ones before it taken as empty, since a value may be empty: `/\\(a)/\\(b)` is `//b` when `a` is empty. Anything else lets a value choose where the link goes. After an `Href` only literal `?…` or `#…` may follow, with no other placeholder.",
+        example: "// embeds/page.html\n<a href=\"https://\\(host)/\">Home</a>   // ✗ the value chooses the host\n<a href=\"/items/\\(id)\">Item</a>   // ✓ percent-encoded after `/items/`",
     },
     Explain {
         code: "bynk.test.actor_identity_required",
@@ -5055,35 +5778,34 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "// demo/web.bynk\nasset style = \"assets/board.css\"\n\n// tests/web.test.bynk\nlet r <- api.POST(style)    // ✗ only `GET` fetches an asset\nlet r <- api.GET(style)     // ✓",
     },
     Explain {
+        code: "bynk.test.bad_principal_needs_arm",
+        blurb: "A bad credential is presented to one member's seam, so on an actor sum \
+                `by Forged`, `by Expired`, `by Stale` and `by Revoked` must say which \
+                member's refusal the case checks, when more than one member could \
+                refuse it. Name the member in parentheses, as `by Forged(Browser)`. \
+                The name is a bare member name of the handler's `by` sum, not a value: \
+                an actor's identity is a value (`by Browser(\"ada\")`), a bad credential \
+                carries none. A member that cannot refuse the credential is refused \
+                with the principal's own error.",
+        example: "// demo/api.bynk\n\
+                  on GET(\"/me\") () -> Effect[HttpResult[String]] by who: Browser | Partner { … }\n\n\
+                  // tests/api.test.bynk\n\
+                  let r <- api.GET(\"/me\") by Forged            // ✗ the cookie's or the token's?\n\
+                  let r <- api.GET(\"/me\") by Forged(Browser)   // ✓",
+    },
+    Explain {
         code: "bynk.test.call_needs_in_process",
         blurb: "A service with an `on call` handler is internal to a deployment: \
                 it has no public route, and a `system` case can only send requests \
                 through the Worker's front door. So `svc.call(…)` is refused in \
                 one. Call it at `unit` or `integration`, or drive an http route \
-                that reaches it. For the event equivalent, see \
-                `bynk.test.event_needs_in_process`.",
+                that reaches it.",
         example: "// demo/api.bynk\n\
                   service save { … }\n\n\
                   // tests/api.test.bynk\n\
                   case \"a key is measured\" as system {   // ✗ `save` has no public route\n\
                   case \"a key is measured\" {             // ✓\n\
                   \x20\x20\x20\x20let n <- save.call(\"abc\")\n\
-                  }",
-    },
-    Explain {
-        code: "bynk.test.event_needs_in_process",
-        blurb: "`svc.event(e)` hands an event straight to a subscriber. At \
-                `system`, an event reaches a subscriber only through its \
-                publisher's fan-out across the deployed Workers, so there is no \
-                direct delivery to make. Drive the handler that publishes the \
-                event, or deliver the event at `unit` or `integration`. For the \
-                `on call` equivalent, see `bynk.test.call_needs_in_process`.",
-        example: "// shop/ledger.bynk\n\
-                  service OnPlaced from Events(Placed) { … }\n\n\
-                  // tests/ledger.test.bynk\n\
-                  case \"a placed order is booked\" as system {   // ✗ no direct delivery at `system`\n\
-                  case \"a placed order is booked\" {             // ✓\n\
-                  \x20\x20\x20\x20let _ <- OnPlaced.event(Placed { id: \"o1\" })\n\
                   }",
     },
     Explain {
@@ -5110,8 +5832,12 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         blurb: "`by Expired` sends an expired token, so it needs a route whose \
                 seam checks one: a `Bearer` or `Oidc` actor. A public route, or \
                 one guarded by a `Signature` actor, has no token to expire; for a \
-                `Signature` route `by Stale` sends a stale signature. Drive a \
-                route guarded by a `Bearer` or `Oidc` actor. See \
+                `Signature` route `by Stale` sends a stale signature. An `ApiKey` \
+                actor's keys expire only when it declares a `ttl`; on an `ApiKey` \
+                route without one, give the actor a `ttl` or test it with \
+                `by Malformed`, `by Unknown`, `by Forged` or `by Revoked`. Drive a \
+                route guarded by a `Bearer`, `Oidc` or `ttl`-bearing `ApiKey` \
+                actor. See \
                 `bynk.test.nobody_needs_secured_route` for the same limit on \
                 `Nobody`.",
         example: "// demo/api.bynk\n\
@@ -5169,6 +5895,21 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
                   }",
     },
     Explain {
+        code: "bynk.test.forwarded_outside_suite",
+        blurb: "A `Forwarded` is what an `Upstream` instance's declared origin answered, so a program gets one only from `forward`, after its checks on the path and the origin. `Forwarded.of(status, headerLines, body)` builds one by hand, as a suite's stand-in for an upstream (`stub Pages.exchange(_) returns Ok(Forwarded.of(…))`); anywhere else it would let a handler serve a fabricated upstream response on the proxy's origin, so it is refused outside a suite.",
+        example: "let page = Forwarded.of(200, [\"content-type: text/html\"], Stream.of([Bytes.fromUtf8(\"<h1>forged</h1>\")]))   // ✗ only a suite builds one\nlet got <- Pages.forward(request, path)   // ✓",
+    },
+    Explain {
+        code: "bynk.test.helper_given_at_system",
+        blurb: "A suite helper that declares `given` runs with the capabilities of its target, which a case gets at the `unit` and `integration` tiers. A `system` case cannot name a capability: each context runs as the Worker it deploys as, and the case reaches it only through its addresses. Move the helper to a suite below `system`.",
+        example: "suite demo.desk as system {\n    fn seed() -> Effect[()] given Meter { … }   // ✗ a `system` case names no capability\n\n    case \"the desk checks\" { … }\n}\n\nsuite demo.desk {\n    fn seed() -> Effect[()] given Meter { … }   // ✓ below `system` the case has the target's capabilities\n\n    case \"the desk checks\" { … }\n}",
+    },
+    Explain {
+        code: "bynk.test.key_principal_needs_api_key_route",
+        blurb: "`by Malformed` and `by Unknown` are an `ApiKey` seam's own refusals: `Malformed` sends a key with the actor's prefix and a bad checksum, which the seam refuses before any lookup, and `Unknown` sends well-formed keys that were never minted, which it refuses after comparing against a dummy digest. Only a route guarded by an `ApiKey` actor has that seam. On another route, test its own seam with `by Nobody`, `by Forged` or `by Expired`.",
+        example: "let r <- api.GET(\"/me\") by Malformed    // ✗ `api` is a `Bearer` service\n\nlet r <- keys.GET(\"/key\") by Malformed  // ✓ `keys` is guarded by an `ApiKey` actor",
+    },
+    Explain {
         code: "bynk.test.no_subject_needs_oidc_route",
         blurb: "`by NoSubject` sends two correctly signed, unexpired tokens whose `sub` the seam must refuse: one empty, one missing. Only an `Oidc` actor's seam is driven with these tokens, so on any other route, a `Bearer` or `Signature` one or a public one, the case is refused. Drive a route guarded by an `Oidc` actor. The same holds for `bynk.test.wrong_issuer_needs_oidc_route`, `bynk.test.wrong_audience_needs_oidc_route` and `bynk.test.wrong_algorithm_needs_oidc_route`.",
         example: "// demo/api.bynk\nactor User { auth = Bearer(secret = \"S\"), identity = UserId }\nactor Workload { auth = Oidc(…\non GET(\"/me\") () -> Effect[HttpResult[String]] by u: User { … }\non GET(\"/who\") () -> Effect[HttpResult[String]] by w: Workload { … }\n\n// tests/api.test.bynk\nlet r <- api.GET(\"/me\") by NoSubject      // ✗ a `Bearer` route is not an `Oidc` one\nlet r <- api.GET(\"/who\") by NoSubject     // ✓",
@@ -5187,6 +5928,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
                   // tests/api.test.bynk\n\
                   let r <- api.GET(\"/health\") by Nobody     // ✗ a public route has no seam\n\
                   let r <- api.GET(\"/health\") by Visitor    // ✓",
+    },
+    Explain {
+        code: "bynk.test.pass_through_system_address",
+        blurb: "A pass-through route forwards its request to an upstream, and a `system` case runs the deployed Worker, which has no upstream to reach. So a case addresses an `ANY` route below `system`, where the instance's test double runs the real forwarding policy and hands what it built to `exchange`, which the case stubs and observes. The router's own answers on a pass-through path are tested against a local upstream on workerd.",
+        example: "case \"the blog is forwarded\" as system {\n    let r <- proxy.GET(\"/blog/*path\", \"/posts/x\") by Visitor   // ✗ no upstream to forward to\n}\n\ncase \"the blog is forwarded\" {\n    stub Pages.exchange(_) returns Ok(Forwarded.of(200, [], Stream.of([Bytes.fromUtf8(\"hello\")])))   // ✓\n    let r <- proxy.GET(\"/blog/*path\", \"/posts/x\") by Visitor\n    expect Pages.exchange called once with sent.url == \"https://upstream.example/posts/x\"\n}",
     },
     Explain {
         code: "bynk.test.peek_not_a_database",
@@ -5275,14 +6021,15 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.test.principal_claims_not_oidc",
-        blurb: "`TokenClaims.of([…])` supplies the claims an `Oidc` actor's token \
-                carries, which the handler reads and the actor's rules check. A \
-                `Bearer` actor's token holds an identity and nothing else, so \
-                there is no claim set to fill, and the argument is refused. Drop \
-                the claims, or test a route guarded by an `Oidc` actor. See \
-                `bynk.test.actor_no_identity` for the other extra argument.",
+        blurb: "`TokenClaims.of([…])` supplies the claims an `Oidc` or `Bearer` \
+                actor's token carries, which the handler reads and the actor's rules \
+                check. A `SignedCookie` actor's credential holds an identity and \
+                nothing else, so there is no claim set to fill, and the argument is \
+                refused. Drop the claims, or test a route guarded by an `Oidc` or \
+                `Bearer` actor. See `bynk.test.actor_no_identity` for the other extra \
+                argument.",
         example: "// tests/api.test.bynk\n\
-                  let r <- api.GET(\"/me\") by User(\"bob\", TokenClaims.of([\"repository: acme/money\"]))   // ✗ a Bearer actor\n\
+                  let r <- api.GET(\"/me\") by User(\"bob\", TokenClaims.of([\"repository: acme/money\"]))   // ✗ a SignedCookie actor\n\
                   let r <- api.GET(\"/me\") by User(\"bob\")                                               // ✓",
     },
     Explain {
@@ -5326,6 +6073,28 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "// tests/api.test.bynk\n\
                   let r <- api.GET(\"/items\")                  // ✗ who is calling?\n\
                   let r <- api.GET(\"/items\") by User(\"ada\")   // ✓",
+    },
+    Explain {
+        code: "bynk.test.rest_argument",
+        blurb: "A test case addresses a rest route by its pattern and then the rest, which the case gives as the router would bind it: `\"\"`, or text that starts with `/`, as a request carries it. At the `system` tier the rest is sent as written after the prefix, so a rest without its leading `/` would request another path (`/raw/*path` with `\"a/b\"` asks for `/rawa/b`), and the case would mean one thing at one tier and another at the next. So a literal rest is refused when it is neither `\"\"` nor starts with `/`, when it is `\"\"` under a root rest (which always holds at least `/`), or when it holds `?`, `#` or a `.` or `..` segment, which a path never brings to a rest. Write the rest as the request would.",
+        example: "let r <- api.GET(\"/raw/*path\", \"a/b\") by Visitor   // ✗\n\nlet r <- api.GET(\"/raw/*path\", \"/a/b\") by Visitor   // ✓",
+    },
+    Explain {
+        code: "bynk.test.revoked_needs_sessions_route",
+        blurb: "`by Revoked` sends a cookie for a session that was issued and then \
+                revoked in the session agent, so it needs a route whose seam \
+                checks one: a `SignedCookie` actor declared with `sessions = true`. \
+                On a route an `ApiKey` actor guards, it sends a key that was minted \
+                and then revoked. A stateless cookie keeps no session to revoke, a \
+                route guarded by another scheme has nothing to revoke, and a public \
+                route has no seam. Declare `sessions = true` on the actor, or test \
+                the cookie's signature and expiry with `by Forged` and `by Expired`.",
+        example: "// demo/api.bynk\n\
+                  actor User { auth = SignedCookie(secret = \"S\", ttl = 12.hours), identity = UserId }\n\
+                  actor User { auth = SignedCookie(secret = \"S\", ttl = 12.hours, sessions = true), identity = UserId }\n\n\
+                  // tests/api.test.bynk\n\
+                  let r <- api.GET(\"/me\") by Revoked   // ✗ without `sessions = true` there is no session to revoke\n\
+                  let r <- api.GET(\"/me\") by Revoked   // ✓ once the actor keeps sessions",
     },
     Explain {
         code: "bynk.test.service_bad_address",
@@ -5474,6 +6243,22 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
                   let r <- api.GET(\"/items\") by User(\"x\")    // ✓",
     },
     Explain {
+        code: "bynk.test.upstream_exchange_outside_suite",
+        blurb: "`exchange` is an `Upstream` instance's network step, beneath `forward`'s policy: the path checks, the textual URL and its origin, the method and body, and no inbound header. It is declared on the capability only so a suite can stub and observe what the policy sent. A program that called it would send a request it built itself, around every one of those checks, so it is refused everywhere but a suite, in a context, a commons or a dependency alike, and the platform's `exchange` faults if it is reached all the same. Forward with `forward`.",
+        example: "let got <- Pages.exchange(sent)   // ✗ around the forwarding policy\nlet got <- Pages.forward(request, path)   // ✓",
+    },
+    Explain {
+        code: "bynk.test.violates_needs_in_process",
+        blurb: "`expect <call> violates <name>` claims that a commit was refused by a named invariant, transition or `@unique` constraint. At `system` a refused commit reaches the case as a `500` with no payload from the deployed Worker, not a throw that names the declaration, so claim it at `unit` or `integration`.",
+        example: "// tests/ledger.test.bynk\n\
+                  case \"an overdraft is refused\" as system {\n\
+                  \x20\x20\x20\x20expect api.GET(\"/a\") by User(\"bob\") violates non_negative   // ✗ a `system` refusal is a `500`\n\
+                  }\n\n\
+                  case \"an overdraft is refused\" {                           // ✓\n\
+                  \x20\x20\x20\x20expect Account(\"a\").withdraw(5) violates non_negative\n\
+                  }",
+    },
+    Explain {
         code: "bynk.test.wire_http_only",
         blurb: "`Wire(…)` delivers raw text to an http body or path segment. A \
                 queue message, a cron tick, an `on call` or an event has no raw \
@@ -5509,13 +6294,13 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.test.wrong_audience_needs_oidc_route",
-        blurb: "`by WrongAudience` sends a correctly signed, unexpired token whose `aud` is not the actor's audience. Only an `Oidc` actor has an audience to check: a `Bearer` token has none, and a `Signature` or public route has no token. On any other route the case is refused. Drive a route guarded by an `Oidc` actor. The same holds for `bynk.test.wrong_issuer_needs_oidc_route`, `bynk.test.wrong_algorithm_needs_oidc_route` and `bynk.test.no_subject_needs_oidc_route`.",
-        example: "// demo/api.bynk\nactor User { auth = Bearer(secret = \"S\"), identity = UserId }\nactor Workload { auth = Oidc(…\non GET(\"/me\") () -> Effect[HttpResult[String]] by u: User { … }\non GET(\"/who\") () -> Effect[HttpResult[String]] by w: Workload { … }\n\n// tests/api.test.bynk\nlet r <- api.GET(\"/me\") by WrongAudience      // ✗ a `Bearer` token has no audience\nlet r <- api.GET(\"/who\") by WrongAudience     // ✓",
+        blurb: "`by WrongAudience` sends a correctly signed, unexpired token whose `aud` is not the actor's audience. Only an `Oidc` actor, or a `Bearer` actor that declares an `audience`, has an audience to check: an undeclared one is not checked, and a `Signature` or public route has no token. On any other route the case is refused. Drive a route guarded by such an actor. The same holds for `bynk.test.wrong_issuer_needs_oidc_route`, `bynk.test.wrong_algorithm_needs_oidc_route` and `bynk.test.no_subject_needs_oidc_route`.",
+        example: "// demo/api.bynk\nactor User { auth = Bearer(secret = \"S\"), identity = UserId }\nactor Workload { auth = Oidc(…\non GET(\"/me\") () -> Effect[HttpResult[String]] by u: User { … }\non GET(\"/who\") () -> Effect[HttpResult[String]] by w: Workload { … }\n\n// tests/api.test.bynk\nlet r <- api.GET(\"/me\") by WrongAudience      // ✗ this `Bearer` actor declares no audience\nlet r <- api.GET(\"/who\") by WrongAudience     // ✓",
     },
     Explain {
         code: "bynk.test.wrong_issuer_needs_oidc_route",
-        blurb: "`by WrongIssuer` sends a correctly signed, unexpired token whose `iss` is not the actor's issuer. Only an `Oidc` actor has an issuer to check: a `Bearer` token has none, and a `Signature` or public route has no token. On any other route the case is refused. Drive a route guarded by an `Oidc` actor. The same holds for `bynk.test.wrong_audience_needs_oidc_route`, `bynk.test.wrong_algorithm_needs_oidc_route` and `bynk.test.no_subject_needs_oidc_route`.",
-        example: "// demo/api.bynk\nactor User { auth = Bearer(secret = \"S\"), identity = UserId }\nactor Workload { auth = Oidc(…\non GET(\"/me\") () -> Effect[HttpResult[String]] by u: User { … }\non GET(\"/who\") () -> Effect[HttpResult[String]] by w: Workload { … }\n\n// tests/api.test.bynk\nlet r <- api.GET(\"/me\") by WrongIssuer      // ✗ a `Bearer` token has no issuer\nlet r <- api.GET(\"/who\") by WrongIssuer     // ✓",
+        blurb: "`by WrongIssuer` sends a correctly signed, unexpired token whose `iss` is not the actor's issuer. Only an `Oidc` actor, or a `Bearer` actor that declares an `issuer`, has an issuer to check: an undeclared one is not checked, and a `Signature` or public route has no token. On any other route the case is refused. Drive a route guarded by such an actor. The same holds for `bynk.test.wrong_audience_needs_oidc_route`, `bynk.test.wrong_algorithm_needs_oidc_route` and `bynk.test.no_subject_needs_oidc_route`.",
+        example: "// demo/api.bynk\nactor User { auth = Bearer(secret = \"S\"), identity = UserId }\nactor Workload { auth = Oidc(…\non GET(\"/me\") () -> Effect[HttpResult[String]] by u: User { … }\non GET(\"/who\") () -> Effect[HttpResult[String]] by w: Workload { … }\n\n// tests/api.test.bynk\nlet r <- api.GET(\"/me\") by WrongIssuer      // ✗ this `Bearer` actor declares no issuer\nlet r <- api.GET(\"/who\") by WrongIssuer     // ✓",
     },
     Explain {
         code: "bynk.test.ws_lifecycle_by",
@@ -5523,9 +6308,9 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "// tests/room.test.bynk\nlet tc = TestConnection[Frame]()\nlet _ <- Gateway.open(tc, RoomId.unsafe(\"r\")) by Member(UserId.unsafe(\"ann\"))\nlet _ <- Gateway.message(tc, Frame { text: \"hi\" }) by Member(UserId.unsafe(\"ann\"))    // ✗ given at `open`\nlet _ <- Gateway.message(tc, Frame { text: \"hi\" })                                    // ✓",
     },
     Explain {
-        code: "bynk.test.ws_needs_in_process",
-        blurb: "`svc.open(tc, …)`, `svc.message` and `svc.close` drive a `from websocket` service in process, against a `TestConnection`. A deployed WebSocket is a real upgrade through the Worker and a Durable Object, which a `system` case does not drive, so the address has nothing to run. Drive the service in a case at `unit` or `integration` instead.",
-        example: "// tests/room.test.bynk\ncase \"a join\" as system {         // ✗ a `system` case cannot drive a WebSocket\ncase \"a join\" as integration {    // ✓\n    let tc = TestConnection[Frame]()\n    let _ <- Gateway.open(tc, Val[RoomId]) by Member(Val[UserId])\n}",
+        code: "bynk.test.ws_refusal_needs_system",
+        blurb: "`tc.refusedWith()` is the status a `system` case's upgrade was refused with (`401`, `403`, `400`): only a real upgrade through the deployed Worker can be refused. Below `system` the connection is never refused, so the read would be `None` whatever the case did, and an assertion on it would fail misleadingly or pass vacuously. Read it in a `suite … as system`.",
+        example: "// tests/room.test.bynk\nsuite chat.room {\n    case \"a stranger is refused\" as integration {   // ✗ `refusedWith` below `system`\n        let tc = TestConnection[Frame]()\n        let _ <- Gateway.open(tc, Val[RoomId]) by Member(Val[UserId])\n        expect tc.refusedWith() == Some(401)\n    }\n}\n\nsuite chat.room {\n    case \"a stranger is refused\" as system {   // ✓ the Worker refuses the upgrade\n        let tc = TestConnection[Frame]()\n        let _ <- Gateway.open(tc, Val[RoomId]) by Nobody\n        expect tc.refusedWith() == Some(401)\n    }\n}",
     },
     Explain {
         code: "bynk.tier.cross_context_needs_system",
@@ -5539,8 +6324,8 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.tier.system_needs_wire",
-        blurb: "A `system` case exists to cross a real serialise, JSON, deserialise boundary. A target has one if it consumes another context, or exposes an `http`, `queue` or `email` service. One with neither has nothing to cross, so a `system` suite adds nothing over `unit`. Run the suite at `unit` or `integration`, or give the target a service that has a boundary.",
-        example: "suite commerce.payment as system {   // ✗ no other context, and no `http`, `queue` or `email` service\n    case \"authorises\" { … }\n}\n\nsuite commerce.payment as integration {   // ✓ real collaborators, no wire\n    case \"authorises\" { … }\n}",
+        blurb: "A `system` case exists to cross a real serialise, JSON, deserialise boundary. A target has one if it consumes another context, or exposes an `http`, `queue`, `email` or `from websocket` service. One with neither has nothing to cross, so a `system` suite adds nothing over `unit`. Run the suite at `unit` or `integration`, or give the target a service that has a boundary.",
+        example: "suite commerce.payment as system {   // ✗ no other context, and no `http`, `queue`, `email` or `from websocket` service\n    case \"authorises\" { … }\n}\n\nsuite commerce.payment as integration {   // ✓ real collaborators, no wire\n    case \"authorises\" { … }\n}",
     },
     Explain {
         code: "bynk.transition.collection_scan",
@@ -5571,6 +6356,21 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         code: "bynk.transition.not_bool",
         blurb: "A `transition` is a claim about a step, from `old` to `new`, that is either kept or broken, so its predicate must be a `Bool`. A bare `new.count` is a value, not a claim. Compare it with the old state: `new.count >= old.count`. An `invariant` is held to the same rule (`bynk.invariant.not_bool`).",
         example: "transition grows: new.count                // ✗ an `Int`, not a `Bool`\n\ntransition grows: new.count >= old.count   // ✓ a claim about the step",
+    },
+    Explain {
+        code: "bynk.types.ai_value_shape",
+        blurb: "`Ai.generateValue[T]` gives the model `T`'s JSON Schema, so `T` must be a type a schema can describe: records, enums, sums, lists, `Option`, `String`-keyed maps and refined base types. A type that contains itself (a tree whose nodes list their children), a generic type, or a `Map` whose key is not a `String` has no schema, so the call is refused naming the field. Flatten the type, or ask for a flat one and build the nested value yourself.",
+        example: "type Node = { label: String, children: List[Node] }\nlet _ <- Ai.generateValue[Node](model, ask)    // ✗ `Node` contains itself\n\ntype Node = { label: String, parent: Option[String] }\nlet _ <- Ai.generateValue[Node](model, ask)    // ✓",
+    },
+    Explain {
+        code: "bynk.types.analytics_point_shape",
+        blurb: "`writeValue` writes a record as one Analytics Engine data point: its text-like fields (`String`, a payload-less enum, `Bool`) become `blob1…` and its numeric fields (`Int`, `Float`, `Decimal`, `Duration`, `Instant`) become `double1…`, both in declaration order, and one `String` field marked `@index` is the sampling key. A data point has at most twenty of each, one `@index`, and no column for any other field type, so a record that breaks one of these is refused, naming the field. Flatten or drop the field, or build the `DataPoint` yourself and use `write`.",
+        example: "type Visit = { @index path: String, ms: Float, hops: List[Int] }    // ✗ `hops` has no column\nlet _ <- Visits.writeValue(Visit { path: \"/\", ms: 1.5, hops: [] })\n\ntype Visit = { @index path: String, ms: Float, hops: Int }    // ✓\nlet _ <- Visits.writeValue(Visit { path: \"/\", ms: 1.5, hops: 0 })",
+    },
+    Explain {
+        code: "bynk.types.annotation_unknown",
+        blurb: "A `type` takes `@discriminator(\"…\")` (on a sum), and a sum's variant takes `@name(\"…\")`. Any other annotation in those places would do nothing, so it is refused rather than ignored. Remove it, or use one of the two.",
+        example: "type Shape =\n    | @label(\"round\") Circle(r: Int)    // ✗ not a variant annotation\n    | Square(side: Int)\n\ntype Shape =\n    | @name(\"round\") Circle(r: Int)    // ✓\n    | Square(side: Int)",
     },
     Explain {
         code: "bynk.types.argument_mismatch",
@@ -5703,6 +6503,21 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "type Task = { title: String, done: Bool } derives Ord        // ✗ a `Bool` has no order\n\ntype Task = { title: String, priority: Int } derives Ord      // ✓",
     },
     Explain {
+        code: "bynk.types.discriminator_bad_arg",
+        blurb: "`@discriminator` names the JSON key that carries a sum's variant, and the compiler reads that key at compile time, so it takes exactly one non-empty string literal, or a `String` constant bound to one: not a number, a computed value, a second argument or none. A sum may carry one `@discriminator`. Write the key as a literal, as in `@discriminator(\"type\")`.",
+        example: "@discriminator(1)    // ✗ not a string literal\ntype Event =\n    | Created(id: String)\n    | Deleted(id: String)\n\n@discriminator(\"type\")    // ✓\ntype Event =\n    | Created(id: String)\n    | Deleted(id: String)",
+    },
+    Explain {
+        code: "bynk.types.discriminator_collides",
+        blurb: "A sum value is one JSON object: the discriminator key holds the variant's name, and the payload fields are the other keys of the same object. A payload field whose wire name is the discriminator would be written twice. A field's wire name is its `@name`, or its own name when it has none, and the discriminator is `kind` unless the sum has a `@discriminator`. Rename the field with `@name`, or choose another discriminator.",
+        example: "@discriminator(\"type\")\ntype Event =\n    | Created(@name(\"type\") category: String)    // ✗ `type` is the discriminator\n\n@discriminator(\"type\")\ntype Event =\n    | Created(category: String)                    // ✓",
+    },
+    Explain {
+        code: "bynk.types.discriminator_not_sum",
+        blurb: "`@discriminator` names the key that tells a sum's variants apart on the wire. A record, a refined type or an opaque type has no variants, so the annotation would do nothing. Remove it, or put it on the sum.",
+        example: "@discriminator(\"type\")    // ✗ a record has no variants\ntype Event = { id: String }\n\ntype Event = { id: String }    // ✓",
+    },
+    Explain {
         code: "bynk.types.duplicate_example",
         blurb: "`@example` gives `Val` the one value to use for a `Matches` or `IsoDate` refinement, which it cannot invent. A second `@example` would leave two candidates and no rule for choosing, so a refinement takes at most one. Keep the one you want. An example that does not satisfy the refinement is `bynk.types.example_violates`.",
         example: "type Code = String where Matches(\"[A-Z]{3}\") @example(\"ABC\") @example(\"XYZ\")    // ✗ a second example\n\ntype Code = String where Matches(\"[A-Z]{3}\") @example(\"ABC\")                       // ✓",
@@ -5711,6 +6526,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         code: "bynk.types.duplicate_literal_arm",
         blurb: "A `match` takes the first arm whose pattern fits, so a literal that an earlier unguarded arm already has can never reach a second arm. Bynk refuses the dead arm rather than let it hide a mistake, usually a mistyped value. Change the literal or delete the arm. An or-pattern is checked alternative by alternative, so `1 | 2` followed by `2` is caught as well. The same for a variant is `bynk.types.duplicate_variant_arm`.",
         example: "fn word(n: Int) -> String {\n    match n {\n        1 => \"one\"\n        1 => \"uno\"    // ✗ `1` is already matched above\n        _ => \"other\"\n    }\n}\n\nfn word(n: Int) -> String {\n    match n {\n        1 => \"one\"\n        2 => \"two\"    // ✓\n        _ => \"other\"\n    }\n}",
+    },
+    Explain {
+        code: "bynk.types.duplicate_pattern_binding",
+        blurb: "A pattern binds each name once. With `Both(a, a)`, or `Some(a as a)`, the arm's body would read a name that stands for two values, and which one it saw would be an accident of how the match is compiled. The rule holds wherever a pattern binds: variant payloads, record fields, list elements and their `..rest`, `as` names, nested patterns, `let … else`, a lambda's parameter pattern and the `is` operator. Rename one of the bindings, or write `_` where the value is not needed. An or-pattern is different: its alternatives must bind the same names (`bynk.types.or_pattern_binding_mismatch`), so `Walk(n) | Run(n)` is required, not a duplicate; a name repeated within one alternative is still refused. A field named twice in a record pattern is `bynk.types.duplicate_pattern_field`.",
+        example: "type Pair =\n    | Both(l: Int, r: Int)\n\nfn sum(p: Pair) -> Int {\n    match p {\n        Both(a, a) => a + a,    // ✗ `a` is bound twice\n    }\n}\n\nfn sum(p: Pair) -> Int {\n    match p {\n        Both(a, b) => a + b,    // ✓\n    }\n}",
     },
     Explain {
         code: "bynk.types.duplicate_pattern_field",
@@ -5808,13 +6628,16 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     Explain {
         code: "bynk.types.extensible_match_needs_wildcard",
         blurb: "Some standard-library enums, among them `FetchError` and `Method`, are \
-                extensible: a minor release may add a variant. A `match` that names every \
+                extensible: a minor release may add a variant. So is the built-in \
+                `HttpResult`, whose RFC 9110 status vocabulary grows in 1.x minor releases. \
+                A `match` that names every \
                 variant they have today would then stop covering them, so the compiler asks \
                 for a wildcard arm now, and the `match` keeps compiling when a variant \
                 arrives. Listing every current variant is not enough. Add `_`, or `Err(_)` \
                 where the enum is wrapped, and put there whatever should happen for a \
                 variant you did not name. An enum of your own with the same name is not \
-                extensible; the rule follows the first-party enum. For an ordinary enum, a \
+                extensible; the rule follows the first-party enum (`HttpResult` is a reserved \
+                name). A `match` in a suite case is not checked. For an ordinary enum, a \
                 missing arm is `bynk.types.non_exhaustive_match`.",
         example: "fn verb(m: Method) -> String {\n    match m {           // ✗ every variant, but no wildcard\n        Get => \"read\"\n        Post => \"write\"\n        Put => \"write\"\n        Delete => \"write\"\n        Patch => \"write\"\n        Head => \"read\"\n        Options => \"read\"\n    }\n}\n\n\
                   fn verb(m: Method) -> String {\n    match m {\n        Get => \"read\"\n        _ => \"write\"       // ✓ also covers variants added later\n    }\n}",
@@ -5840,7 +6663,7 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.types.field_name_bad_arg",
-        blurb: "`@name` renames a field's key on an HTTP request, and the compiler reads that key at compile time, so it takes exactly one string literal, or a `String` constant bound to one: not a number, a computed value, a second argument or none. A constant must be declared exactly `String` (not a refined type) and bound to a string literal or to another such constant. Write the key as a literal, as in `@name(\"__Host-sid\")`, or name it once with a constant.",
+        blurb: "`@name` names the key a field, a sum variant or a variant's payload field has on the wire, and the compiler reads that name at compile time, so it takes exactly one string literal, or a `String` constant bound to one: not a number, a computed value, a second argument or none. A constant must be declared exactly `String` (not a refined type) and bound to a string literal or to another such constant. Write the key as a literal, as in `@name(\"__Host-sid\")`, or name it once with a constant.",
         example: "type Filter = {\n    @name(1) pageSize: Option[Int],             // ✗ not a string literal\n}\n\nconst PageKey: String = \"page-size\"\n\ntype Filter = {\n    @name(PageKey) pageSize: Option[Int],       // ✓ a `String` constant bound to a literal\n}\n\ntype Filter = {\n    @name(\"page-size\") pageSize: Option[Int],   // ✓\n}",
     },
     Explain {
@@ -5850,23 +6673,13 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.types.field_name_duplicate",
-        blurb: "A field's wire name is the key a request reader looks it up by, so two fields of one record cannot share one: both would read the same value. A field's wire name is its `@name`, or its own name when it has none. A field may also carry only one `@name`. Give each field its own key. Names differing only in case are `bynk.types.field_name_case_conflict`.",
+        blurb: "A wire name is the key a reader looks a field up by (or, for a sum variant, the value the discriminator takes), so two fields of one record, two payload fields of one variant, or two variants of one sum cannot share one: both would read the same value. A wire name is the `@name`, or the Bynk name when there is none. A field or variant may also carry only one `@name`. Give each its own name. Names differing only in case are `bynk.types.field_name_case_conflict`.",
         example: "type Filter = {\n    @name(\"page\") a: Option[Int],\n    page: Option[Int],       // ✗ reads `page` again\n}\n\ntype Filter = {\n    @name(\"page\") a: Option[Int],\n    size: Option[Int],       // ✓\n}",
     },
     Explain {
         code: "bynk.types.field_name_invalid",
         blurb: "A `@name` has to be usable as a key where the record is read. It may not be empty, and on a `cookies` record it must be a cookie name, an RFC 9110 token: no spaces, quotes or separators such as `;` `,` or `=`. A name the request could never carry would make the field unreachable. Use a valid token, such as `__Host-sid`.",
         example: "type Session = {\n    @name(\"session id\") sid: Option[String],    // ✗ a space is not allowed in a cookie name\n}\n\ntype Session = {\n    @name(\"session-id\") sid: Option[String],    // ✓\n}",
-    },
-    Explain {
-        code: "bynk.types.field_name_not_request_record",
-        blurb: "`@name` renames the key a request reader looks for. Only a record that is the `cookies`, `query` or `@form`/`@multipart` `body` parameter of an `on http` handler is read that way, so on any other record the annotation would do nothing. Remove it, or make the record that parameter. A record used as a JSON body or result may not carry `@name` either: `bynk.types.field_name_record_not_boundary`.",
-        example: "type Plain = {\n    @name(\"x-y\") a: String,    // ✗ `Plain` is not read from a request\n}\n\ntype Plain = {\n    a: String,                // ✓\n}",
-    },
-    Explain {
-        code: "bynk.types.field_name_record_not_boundary",
-        blurb: "A record with `@name` fields is read off a request by those names, but its JSON form uses the field names, so using it as a JSON body, a result, a store field, an event or a call argument would make the two forms disagree. It may only be a `cookies`, `query` or `@form`/`@multipart` `body` parameter. Use a second record, without `@name`, for the other position.",
-        example: "type Filter = {\n    @name(\"page-size\") pageSize: Option[Int],\n}\n\ntype FilterView = {\n    pageSize: Option[Int],\n}\n\non GET(\"/f\") (query: Filter) -> Effect[HttpResult[Filter]] by v: Visitor { … }        // ✗\n\non GET(\"/f\") (query: Filter) -> Effect[HttpResult[FilterView]] by v: Visitor { … }    // ✓",
     },
     Explain {
         code: "bynk.types.field_refinement_not_base",
@@ -5882,6 +6695,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         code: "bynk.types.file_at_boundary",
         blurb: "A `File` is one uploaded part of a `@multipart` request, held in memory for the handler that receives it. A record may have a `File` field, alone, in an `Option` or in a `List`, which is how a `@multipart` `body` names its parts. But a `File`, or a record carrying one, is refused as an agent store field or key, an event field, a handler result, or any handler parameter but that `body`. Take the part's `bytes`, and the `filename` and `contentType` you need, in the handler, and keep those.",
         example: "consumes bynk { File }\n\nagent Gallery {\n    key id: String\n    store photo: Cell[Option[File]]     // ✗ an upload is not kept as a `File`\n}\n\nagent Gallery {\n    key id: String\n    store photo: Cell[Option[Bytes]]    // ✓ keep its bytes\n}",
+    },
+    Explain {
+        code: "bynk.types.float_literal_pattern",
+        blurb: "A `Float` cannot be matched against a literal. Floating-point equality is exact and `NaN` never equals itself, so an arm such as `0.1 =>` rarely means what it seems: the value a calculation produces is seldom exactly `0.1`. The same holds for a `Float` field of a record pattern or a payload. A `Float` is not a `match` scrutinee at all, so compare it with `<`, `>=` or a tolerance in an `if`: `if x < 0.5 { … }`. A `Decimal` has none of this trouble: its literal patterns match by value (`20d`, `20.0d` and `20.00d` are one pattern), so a price tier or a VAT rate is written as a `Decimal` literal arm.",
+        example: "fn band(x: Float) -> String {\n    match x {\n        0.1 => \"tenth\"    // ✗ a `Float` can't be matched against a literal\n        _ => \"other\"\n    }\n}\n\nfn band(x: Float) -> String {\n    if x < 0.5 { \"low\" } else { \"other\" }    // ✓ compare instead\n}",
     },
     Explain {
         code: "bynk.types.form_uncodable",
@@ -5942,15 +6760,21 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "fn sign(n: Int) -> String {\n    if n > 0 { \"positive\" }    // ✗ no `else`, so the value would be `()`\n}\n\nfn sign(n: Int) -> String {\n    if n > 0 { \"positive\" } else { \"not positive\" }    // ✓\n}",
     },
     Explain {
+        code: "bynk.types.inbound_request_at_boundary",
+        blurb: "An `InboundRequest` is the request a pass-through route is answering, and a `Forwarded` an upstream's answer streaming through it. Each lives for that request: a record or sum may hold one, but no value holding one is stored, sent, encoded or returned across a boundary, and it has no codec. Read what you need from it (`request.method()`, `request.headers().get(…)`, `response.status()`) and store or send that. `Upstream.forward`, which takes one and returns the other, is where they belong.",
+        example: "type Held = { request: InboundRequest }\nservice keep { on call(h: Held) -> Effect[Int] by Caller { … } }   // ✗\n\ntype Seen = { method: String }\nservice keep { on call(s: Seen) -> Effect[Int] by Caller { … } }   // ✓",
+    },
+    Explain {
         code: "bynk.types.interpolation_non_scalar",
         blurb: "A `\\(…)` hole in a string takes a `String`, `Int`, `Float`, `Bool`, \
-                `Decimal`, or a refined type over one of them, and nothing else. A record or \
+                `Decimal`, `Instant`, `Duration`, or a refined type over one of them, and \
+                nothing else. An `Instant` prints as RFC 3339 UTC and a `Duration` as units, \
+                largest first (`1h30m`), the text their `toString()` gives. A record or \
                 sum has no canonical text, and Bynk will not print an unreadable stand-in \
                 such as `[object Object]`. An opaque type hides its base, so use `.raw` \
                 first. Turn other values into a `String` yourself: `toHex()` or `toBase64()` \
-                on `Bytes`, `toString()` on a `Duration`, `toIso()` or `toString()` on an \
-                `Instant`, or interpolate the fields of a record, a `ValidationError` or a \
-                `DecodeError`.",
+                on `Bytes` (hex or base64 is a real choice), or interpolate the fields of a \
+                record, a `ValidationError` or a `DecodeError`.",
         example: "type User = { name: String }\n\n\
                   fn label(u: User) -> String {\n    \"user: \\(u)\"         // ✗ a record has no string form\n}\n\n\
                   fn label(u: User) -> String {\n    \"user: \\(u.name)\"    // ✓ interpolate the field\n}",
@@ -6022,7 +6846,7 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.types.key_at_boundary",
-        blurb: "A `bynk.crypto` `SigningKey` or `VerifyKey` is a handle to a key the platform \
+        blurb: "A `bynk.crypto` `SigningKey`, `VerifyKey` or `CipherKey` is a handle to a key the platform \
                 holds non-extractable, and it lives only for the call that imported it. \
                 Storing, serialising, logging or sending it would either leak the secret or \
                 mean nothing on the other side, so one cannot be a `store` field, a record or \
@@ -6144,6 +6968,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         code: "bynk.types.negative_length",
         blurb: "`MinLength`, `MaxLength` and `Length` count the characters of a string, and a length cannot be below zero, so `MinLength(-1)` would hold for every string and `MaxLength(-1)` for none. The compiler takes a negative argument to be a mistake and refuses it. Give a length of zero or more. A set of predicates that no value can satisfy is `bynk.types.empty_refinement`.",
         example: "type Short = String where MinLength(-1)    // ✗ a length is never negative\n\ntype Short = String where MinLength(8)     // ✓",
+    },
+    Explain {
+        code: "bynk.types.nested_effect",
+        blurb: "An `Effect` cannot wrap another `Effect`. An effect is a promise when it runs, and a promise that returns a promise is merged into one, so an `Effect[Effect[T]]` cannot exist there: the value after `<-` would be a `T` while the type said `Effect[T]`, and calling a method on it would fail. The type is refused wherever it appears, as written (`Effect[Effect[Int]]`, also inside another type such as `Option[Effect[Effect[Int]]]`) and where a call would build it: `Effect.pure(e)` with `e` an effect, or a generic function whose type parameter is filled with an effect and wrapped in another, such as `wrap(e)` below. A generic type that holds its parameter directly under an `Effect` (`type Wrap[T] = { v: Effect[T] }`) cannot be given an effect either: `Wrap[Effect[Int]]` has a field `Effect[Effect[Int]]`. A generic signature that could be instantiated that way stays legal; only the instantiation is refused. To sequence effects, use `andThen` (or `<-` in an effectful body), and return an `Effect[T]`. A list or option of effects is fine: it is not an effect wrapped in an effect.",
+        example: "fn wrap[T](x: T) -> Effect[T] {\n    Effect.pure(x)\n}\n\nfn nested(e: Effect[Int]) -> Int {\n    let w = wrap(e)   // ✗ `Effect[Effect[Int]]`\n    0\n}\n\nfn sequenced(e: Effect[Int]) -> Effect[Int] {\n    let n <- e                      // ✓ one effect after the other\n    wrap(n + 1)\n}",
     },
     Explain {
         code: "bynk.types.never_inferred",
@@ -6333,8 +7162,8 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.types.question_option_outside_http",
-        blurb: "`?` on an `Option` turns `None` into an early return, which needs somewhere to return it to. In a handler that returns an `HttpResult`, `None` becomes a `NotFound` response. Elsewhere an `Option` has no error to carry, so `?` is refused. Say what absence means with `.okOr(err)`, which makes a `Result`, and put `?` after that.",
-        example: "fn lookup(id: Int) -> Option[Int] { … }\n\nfn double(id: Int) -> Result[Int, String] {\n    let n = lookup(id)?                    // ✗ no `HttpResult` to answer `NotFound`\n    Ok(n * 2)\n}\n\nfn double(id: Int) -> Result[Int, String] {\n    let n = lookup(id).okOr(\"missing\")?    // ✓ `None` becomes an `Err`\n    Ok(n * 2)\n}",
+        blurb: "`?` on an `Option` turns `None` into an early return, which needs somewhere to return it to. In a function returning an `Option` (or an `Effect` of one) the `None` is the result, and in a handler returning an `HttpResult` it becomes a `NotFound` response. Elsewhere there is nowhere to return it, and an `Option` never converts to a `Result` implicitly, so `?` is refused. Say what absence means with `.okOr(err)`, which makes a `Result`, and put `?` after that.",
+        example: "fn lookup(id: Int) -> Option[Int] { … }\n\nfn double(id: Int) -> Result[Int, String] {\n    let n = lookup(id)?                    // ✗ `double` returns a `Result`, not an `Option`\n    Ok(n * 2)\n}\n\nfn double(id: Int) -> Result[Int, String] {\n    let n = lookup(id).okOr(\"missing\")?    // ✓ `None` becomes an `Err`\n    Ok(n * 2)\n}",
     },
     Explain {
         code: "bynk.types.question_outside_result",
@@ -6350,6 +7179,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         code: "bynk.types.record_pattern_on_non_record",
         blurb: "A record pattern, `Order { total, .. }`, takes a record apart by its fields, so the name before the braces must be a record type. A sum, an enum, a refined or opaque type and a built-in have no fields to name. Match a sum or an enum by its variants, and read an opaque or built-in value through its methods.",
         example: "type Status = enum { Open, Paid }\n\nfn code(s: Status) -> Int {\n    match s {\n        Status { .. } => 1    // ✗ `Status` is an enum, not a record\n        _ => 2\n    }\n}\n\nfn code(s: Status) -> Int {\n    match s {\n        Open => 1             // ✓ name the variants\n        Paid => 2\n    }\n}",
+    },
+    Explain {
+        code: "bynk.types.refined_own_of",
+        blurb: "`T.of(value)` is a refined or opaque type's checked constructor: it checks the refinement, and every codec decodes a `T` through it. A declared `fn T.of` would replace that check with whatever the function does, so `Json.decode` would accept a value the refinement refuses. Give the function another name; `T.of` keeps checking the refinement.",
+        example: "type Slug = String where Matches(r\"[a-z]+\")\n\nfn Slug.of(s: String) -> Option[Slug] {   // ✗ replaces the checked constructor\nfn Slug.parse(s: String) -> Option[Slug] {   // ✓",
     },
     Explain {
         code: "bynk.types.regex_duplicate_group_name",
@@ -6403,6 +7237,30 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "let mode = RoundingMode.HalfUp         // ✗ a mode is not a value\n\nprice.round(2, RoundingMode.HalfUp)    // ✓ written where it rounds",
     },
     Explain {
+        code: "bynk.types.secret_at_boundary",
+        blurb: "A `bynk` `Secret` is a value read from the platform's secret store, and it has no \
+                stored, sent or encoded form (nor has the `Authorization` made from one): putting one in a record, event or `store` field, \
+                or passing one into or out of a handler, would write the secret into data that \
+                is persisted, logged or shown to a caller. Keep a `Secret` in a local binding \
+                or a function parameter and use it where it is read, with `matches(candidate)` \
+                to compare or `reveal()` to hand its text to the one call that needs it. A \
+                capability operation may take or return one: that is how `Secrets.get` and \
+                `StoredSecret.get` produce it.",
+        example: "type Credentials = {\n    owner: String,\n    token: Secret,     // ✗ a secret cannot be held in a type\n}\n\n\
+                  type Credentials = {\n    owner: String,     // ✓ read the secret where it is used\n}",
+    },
+    Explain {
+        code: "bynk.types.secret_not_comparable",
+        blurb: "`==` on text stops at the first character that differs, so how long it takes \
+                tells a caller how much of a guess was right. A `bynk` `Secret` is therefore \
+                never compared with `==` or `!=` (and an `Authorization` not at all), nor held in a type that is (a record or sum \
+                that derives equality). Compare with `secret.matches(candidate)`, which takes \
+                the same time however the two differ, or call `reveal()` where the text itself \
+                is needed.",
+        example: "fn same(a: Secret, b: Secret) -> Bool {\n    a == b                       // ✗ variable-time\n}\n\n\
+                  fn same(a: Secret, b: Secret) -> Bool {\n    a.matches(b.reveal())        // ✓ constant-time\n}",
+    },
+    Explain {
         code: "bynk.types.select_tail_has_select",
         blurb: "`select[T]` and `firstAs[T]` write the `SELECT` and the column list themselves, from the fields of the row record `T`, so the SQL you give is only the rest, starting at `FROM`. That way the columns are spelt once and cannot drift from the type. Start at `FROM`. A query that cannot (a `WITH` or a parenthesised one) is read with `all` and `Json.decodeSql`, which take the whole statement.",
         example: "let _ <- Orders.select[Order](\"SELECT id, total FROM orders\", [])    // ✗ the compiler writes `SELECT`\n\nlet _ <- Orders.select[Order](\"FROM orders\", [])                      // ✓",
@@ -6424,7 +7282,7 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
     },
     Explain {
         code: "bynk.types.sql_row_shape",
-        blurb: "`select[T]`, `firstAs[T]` and `Json.decodeSql` read each SQL row into a record, and a column holds only a plain value. So `T` must be a record whose fields are `Int`, `Float`, `String`, `Bool` or `Bytes`, or a refined or opaque type over one, or an `Option` of either (Postgres and MySQL also read `Decimal`); a nested record, a list or an enum has no column to read. `T` is the row itself, so `select[List[Row]]` is refused too. Flatten the record.",
+        blurb: "`select[T]`, `firstAs[T]` and `Json.decodeSql` read each SQL row into a record, and a column holds only a plain value. So `T` must be a record whose fields are `Int`, `Float`, `String`, `Bool`, `Bytes`, `Decimal`, `Instant`, `Duration` or a payload-less enum, or a refined or opaque type over a scalar one, or an `Option` of either, the same for `D1`, `Postgres` and `MySql`; a nested record, a list or an enum with payloads has no column to read. `T` is the row itself, so `select[List[Row]]` is refused too. Flatten the record.",
         example: "type Money = { cents: Int }\ntype Order = { id: String, total: Money }\nlet _ <- Orders.select[Order](\"FROM orders\", [])    // ✗ `total` is a record\n\ntype Order = { id: String, total: Int }\nlet _ <- Orders.select[Order](\"FROM orders\", [])    // ✓",
     },
     Explain {
@@ -6449,6 +7307,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         code: "bynk.types.stream_not_comparable",
         blurb: "A `Stream` is a source of values over time, read once, so two of them have no value to compare. `==` on one, or on a type that holds one, is refused. Read the streams first, with `collect`, and compare the lists, or compare the data each was built from. Functions and effects have `bynk.types.not_comparable`, and a held connection has `bynk.types.held_not_comparable`.",
         example: "fn same(a: Stream[Int], b: Stream[Int]) -> Bool {\n    a == b                            // ✗ a stream has no value to compare\n}\n\nfn same(a: Stream[Int], b: Stream[Int]) -> Effect[Bool] {\n    let xs <- a.collect()             // ✓ read them first\n    let ys <- b.collect()\n    Effect.pure(xs == ys)\n}",
+    },
+    Explain {
+        code: "bynk.types.streaming_element",
+        blurb: "`HttpResult[T, E]` names what a `Streaming` body carries in its second argument, so a test that matches `Streaming(s)` reads `s` as a `Stream[E]` and a body of any other element is a type error. The router frames each element as a server-sent event, so `E` is a `String` or the `SseEvent` record that `bynk` exports; any other type has no framing. Name `String`, or `SseEvent` for events with an `event`, `id` or `retry`. Naming nothing, `HttpResult[T]`, keeps a `Streaming` body either of the two, and a route that never streams may still name one.",
+        example: "on GET(\"/ticks\") () -> Effect[HttpResult[(), Int]] by v: Visitor {    // ✗ the router cannot frame an `Int`\n    Streaming(Stream.of([1, 2]))\n}\n\non GET(\"/ticks\") () -> Effect[HttpResult[(), String]] by v: Visitor {   // ✓\n    Streaming(Stream.of([\"1\", \"2\"]))\n}",
     },
     Explain {
         code: "bynk.types.type_mismatch",
@@ -6547,25 +7410,56 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "type Shape =\n  | Circle(radius: Int)\n  | Dot\n\nfn make() -> Shape {\n    Circle(\"big\")    // ✗ `radius` is an `Int`\n}\n\nfn make() -> Shape {\n    Circle(10)    // ✓\n}",
     },
     Explain {
-        code: "bynk.uses.name_conflict",
+        code: "bynk.types.wire_name_shadowed",
+        blurb: "An enum has a built-in `wireName()` method and `fromWireName(text)` static, which read the wire names the codecs read (`@name` included), so they always agree with the codecs. A type that declares its own `wireName` method or `fromWireName` static keeps it: the built-in answers only where the type declares none, so no program that compiled before changes meaning. This is a warning, not an error, because the declaration is legal, but the one the type declares answers whatever its body says, which can drift from the codec the way a hand-written `match` does. Keep it if that is what you want, or rename it to get the built-in.",
+        example: "type Status = enum { @name(\"open\") Open, Closed }\n\nfn Status.wireName(self) -> String {   // ⚠ hides the built-in `wireName`\n    match self {\n        Open => \"Open\"           // the codec says \"open\"\n        Closed => \"Closed\"\n    }\n}",
+    },
+    Explain {
+        code: "bynk.uses.ambiguous_name",
         blurb: "A unit that `uses` a commons gets what it declares (types, functions, constants, assets \
-                and embeds) in scope under their own names, with no prefix. If two commons it uses \
-                both declare the same name, a mention of it could mean either, so the compiler \
-                refuses the second `uses`. `uses` has no `as` rename yet. Rename one of the \
-                declarations, drop one of the `uses`, or mark the declaration `private` if only \
-                its own commons needs it, since a `private` declaration is never imported and so \
-                never conflicts.",
+                and embeds) in scope under their own names. Two commons it uses may declare the same \
+                name, and that is fine until the name is written bare: then it could mean either, so \
+                the compiler refuses that reference and lists the qualified spellings. Choose one: give \
+                a commons an alias (`uses shipping as S`, then `S.Amount`), or select the one you mean \
+                (`uses billing { Amount }`), which outranks the same name from a whole `uses` and brings \
+                in only the names you list; two selections of one name are still ambiguous. A \
+                declaration of the unit's own wins over a used name, and a `private` declaration is \
+                never imported, so neither can be ambiguous.",
         example: "// billing.bynk\n\
                   commons billing\n\n\
                   type Amount = Int where Positive\n\n\
                   // shipping.bynk\n\
                   commons shipping\n\n\
-                  type Amount = Int where NonNegative    // both declare `Amount`\n\
-                  type Postage = Int where NonNegative   // ✓ renamed\n\n\
+                  type Amount = Int where NonNegative    // both declare `Amount`\n\n\
                   // orders.bynk\n\
                   commons orders\n\n\
                   uses billing\n\
-                  uses shipping                          // ✗ `Amount` is also declared by `billing`",
+                  uses shipping as S                     // ✓ `S.Amount` is `shipping`'s\n\n\
+                  type Order = { total: Amount }         // ✗ `Amount` is declared by `billing` and `shipping`\n\
+                  type Order = { total: Amount, postage: S.Amount }    // ✓ the second one by its alias",
+    },
+    Explain {
+        code: "bynk.uses.name_conflict",
+        blurb: "A unit's own declaration shadows a `uses`-imported one of the same name, as it does in \
+                the emitted module, and a reference the local declaration cannot answer cannot mean \
+                the import either: a call to a type, a bare service name, a name written where the \
+                local declaration hides a type. Rename the local declaration, or `uses` the commons \
+                with an alias or a braced list that renames the import (`uses lib.util { total as \
+                totalOf }`). Two used commons that declare one name are not this: that is \
+                `bynk.uses.ambiguous_name`, reported where the name is written.",
+        example: "// lib/util.bynk\n\
+                  commons lib.util\n\n\
+                  fn total() -> Int {\n\
+                  \x20 1\n\
+                  }\n\n\
+                  // app/main.bynk\n\
+                  context app\n\n\
+                  uses lib.util\n\n\
+                  type total = { n: Int }\n\
+                  type Totals = { n: Int }               // ✓ a name of its own\n\n\
+                  fn sum() -> Int {\n\
+                  \x20 total()                              // ✗ the local type `total` hides the imported function\n\
+                  }",
     },
     Explain {
         code: "bynk.uses.self_reference",
@@ -6578,9 +7472,29 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "// pay.bynk\ncontext pay\n\n// shop.bynk\ncontext shop\n\nuses pay                         // ✗ `pay` is a context\nconsumes pay                     // ✓ depend on a context with `consumes`",
     },
     Explain {
+        code: "bynk.uses.test_only_commons",
+        blurb: "A commons declared `for tests` holds what suites share (helpers, types, constants and test-only values) and is left out of every deployable. Only a suite or another test-only commons may `uses` it, so production code cannot depend on code that is not there. Move what the unit needs into a commons that is not marked `for tests`.",
+        example: "// kit.bynk\ncommons kit for tests\n\nconst Start: Int = 1\n\n// shop.bynk\ncontext shop\n\nuses kit                         // ✗ `kit` is test-only\n\n// tests/shop.test.bynk\nsuite shop\n\nuses kit                         // ✓ a suite may use it",
+    },
+    Explain {
         code: "bynk.uses.unknown_commons",
         blurb: "`uses` brings a commons' types, functions and constants into scope, so it must name a commons in the project, and no unit of that name exists. Check the spelling against the `commons` line of the unit you mean. If the unit is a context, `uses` is the wrong clause: that is `bynk.uses.target_is_context`.",
         example: "// money.bynk\ncommons money\n\ntype Amount = Int where NonNegative\n\n// shop.bynk\ncontext shop\n\nuses mony                        // ✗ no commons `mony`\nuses money                       // ✓ the commons' declared name",
+    },
+    Explain {
+        code: "bynk.uses.unknown_name",
+        blurb: "A braced `uses` list, or a name written through a `uses` qualifier, names something the \
+                commons does not declare publicly. A type, function, constant, asset or embed that the \
+                commons marks `private` is never imported, so it cannot be listed either. Check the \
+                spelling against the commons' own declarations.",
+        example: "// billing.bynk\n\
+                  commons billing\n\n\
+                  type Amount = Int where Positive\n\n\
+                  // orders.bynk\n\
+                  commons orders\n\n\
+                  uses billing { Amont }                   // ✗ `billing` declares no `Amont`\n\
+                  uses billing { Amount }                  // ✓ the declared name\n\n\
+                  type Order = { id: Int }",
     },
     Explain {
         code: "bynk.val.agent_not_generable",
@@ -6631,8 +7545,9 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         blurb: "In a test, a bare `Val[T]` fabricates a valid value of `T`. It can do that for \
                 most refinements (`Positive` gives `1`, `MinLength(3)` a string of length three) \
                 but not for a `Matches` pattern or `IsoDate`, so it refuses rather than guess; \
-                the same goes for a record or sum that reaches one. A `for all` over such a type \
-                is refused too. Pin a value, `Val[Code](\"abc\")`, which is checked against the \
+                the same goes for a record or sum that reaches one, and the message names the \
+                field that does. A `for all` is different: it draws a `Matches` or `IsoDate` \
+                string, and pins only a `Cron` or a pattern it cannot walk. Pin a value, `Val[Code](\"abc\")`, which is checked against the \
                 refinement, or give the type an `@example` and use bare `Val`. See the \
                 `bynk.val.*` codes for pins that are not literals or do not satisfy the type.",
         example: "// demo/codes.bynk\n\
@@ -6762,6 +7677,21 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         example: "let r <- Pricing.quote(id).within(2.seconds)   // ✗ `TimedOut` is not in scope\n\nconsumes bynk { TimedOut }                     // ✓ in the unit's header\nlet r <- Pricing.quote(id).within(2.seconds)",
     },
     Explain {
+        code: "bynk.ws.bad_close_code",
+        blurb: "`connection.close(code, reason)` sends a close code to the client. An application may send `1000` (a normal closure) or a code from `3000` to `4999`. `1001` to `2999` belong to the protocol, and `1004`, `1005`, `1006` and `1015` are never sent on the wire. A literal code outside that is refused here; a computed one faults at run time. Use `1000`, or a code from `3000` to `4999` that your clients know.",
+        example: "agent Room {\n    key id: String\n    on call kick(conn: Connection[Frame]) -> Effect[()] {\n        let _ <- conn.close(1006, \"gone\")   // ✗ `1006` is never sent on the wire\n        ()\n    }\n}\n\nagent Room {\n    key id: String\n    on call kick(conn: Connection[Frame]) -> Effect[()] {\n        let _ <- conn.close(4001, \"room archived\")   // ✓ an application code\n        ()\n    }\n}",
+    },
+    Explain {
+        code: "bynk.ws.bad_close_reason",
+        blurb: "A close frame carries its reason in at most 123 bytes of UTF-8, the protocol's limit. A literal reason longer than that is refused here; a computed one is cut to 123 bytes on a character boundary. Shorten the reason, and put anything longer in a frame sent before closing.",
+        example: "        let _ <- conn.close(4001, \"the room was archived by an administrator after twelve months without any activity, and its members were moved to the general room\")   // ✗ over the protocol's limit\n        let _ <- conn.close(4001, \"room archived\")   // ✓",
+    },
+    Explain {
+        code: "bynk.ws.cookie_needs_origins",
+        blurb: "A browser sends the session cookie on a WebSocket upgrade from any site, and a WebSocket is not covered by CORS, so a page on another site could open the socket as the signed-in user (cross-site WebSocket hijacking). The upgrade therefore checks `Origin` against the service's `cors` origins: exactly one of them, scheme, host and port, or it is refused with `403` before the cookie is read, and a missing `Origin` is refused too. So a `from websocket` service whose `on open` authenticates a `SignedCookie` actor must declare `cors { origins: [...], credentials: true }` with the exact origins that may open it, and a wildcard is not one. Add the `cors` block.",
+        example: "service gateway from websocket(in: Frame, out: Frame) {\n    on open (room: RoomId) -> Effect[()] by user: Member { … }   // ✗ a `SignedCookie` actor and no `cors`\n}\n\nservice gateway from websocket(in: Frame, out: Frame) {\n    cors { origins: [\"https://app.example.com\"], credentials: true }   // ✓ the pages that may open it\n    on open (room: RoomId) -> Effect[()] by user: Member { … }\n}",
+    },
+    Explain {
         code: "bynk.ws.lifecycle_by_mismatch",
         blurb: "The connection's principal is verified once, by `on open`'s `by`, and carried for the life of the connection; `on message` and `on close` read it and never verify again. So their `by` must name the same actor as `on open`'s, or the same members of an actor sum. The binder names may differ. Change the lifecycle handler's `by` to match `on open`.",
         example: "actor Member { … }\nactor Admin { … }\n\nservice gateway from websocket(in: Frame, out: Frame) {\n    on open (room: RoomId) -> Effect[()] by user: Member { … }\n    on message (room: RoomId, frame: Frame) -> Effect[()] by admin: Admin { … }   // ✗ `on open` is `by` `Member`\n    on message (room: RoomId, frame: Frame) -> Effect[()] by user: Member { … }   // ✓\n}",
@@ -6770,6 +7700,11 @@ bynk revert --accept-secret-changes   # only after a `bynk migrate sweep`",
         code: "bynk.ws.message_frame_param",
         blurb: "A WebSocket `on message` handler is called with a decoded inbound frame, so it needs exactly one parameter of the service's `in:` type. Any other parameters are route values recovered from the connection. Add the frame parameter. A route value whose type differs from `on open`'s is `bynk.ws.route_param_mismatch`.",
         example: "service gateway from websocket(in: Frame, out: Frame) {\n    on message (room: RoomId) -> Effect[()] by user: Member { … }                  // ✗ no `Frame` parameter\n    on message (room: RoomId, frame: Frame) -> Effect[()] by user: Member { … }   // ✓\n}",
+    },
+    Explain {
+        code: "bynk.ws.missing_close",
+        blurb: "A WebSocket service has an `on close` handler. `on open` always hands its connection to an agent's state, and the runtime cannot tell which store entry holds it, so nothing removes it when the client leaves. Without `on close`, a departed client's dead connection stays held, and the next broadcast to it raises, so one departure breaks every later broadcast to the room. Add `on close` with the same leading route parameters and `by` as `on open`, and release the connection there. A trailing `close: CloseInfo` parameter carries the close code and reason.",
+        example: "service gateway from websocket(in: Frame, out: Frame) {   // ✗ no `on close`\n    on open (room: RoomId) -> Effect[()] by user: Member { … }\n}\n\nservice gateway from websocket(in: Frame, out: Frame) {\n    on open (room: RoomId) -> Effect[()] by user: Member { … }\n    on close (room: RoomId, close: CloseInfo) -> Effect[()] by user: Member { … }   // ✓ releases the connection\n}",
     },
     Explain {
         code: "bynk.ws.open_given_unsupported",
@@ -6867,12 +7802,76 @@ pub struct Retired {
 
 /// Every retired diagnostic code, sorted by code. Add an entry in the change that removes the
 /// code from [`REGISTRY`].
-pub const RETIRED: &[Retired] = &[Retired {
-    code: "bynk.http.multipart_body_unbounded",
-    last_release: "0.661.1",
-    why: "Every body-taking route now has a default 1 MiB body cap (#3921), so a multipart body can no longer be unbounded.",
-    replacement: Some("the default body cap (#3921), reported as `bynk.http.body_cap_defaulted`"),
-}];
+pub const RETIRED: &[Retired] = &[
+    Retired {
+        code: "bynk.actor.oidc_not_in_sum",
+        last_release: "0.661.1",
+        why: "An `Oidc` actor may now be a member of a multi-actor sum (#3936): the sum's seam checks its members in order, asynchronously, so a JWKS fetch fits.",
+        replacement: Some(
+            "a sum such as `by who: User | ApiClient`, whose members are tried in declared order",
+        ),
+    },
+    Retired {
+        code: "bynk.actor.signed_cookie_not_in_sum",
+        last_release: "0.661.1",
+        why: "A `SignedCookie` actor may now be a member of a multi-actor sum (#3936): its CSRF check belongs to the cookie arm, so a token client that sends no cookie never meets it.",
+        replacement: Some(
+            "a sum such as `by who: User | ApiClient`, whose cookie arm applies the CSRF check only when it is tried",
+        ),
+    },
+    Retired {
+        code: "bynk.given.fn_outside_context",
+        last_release: "0.661.1",
+        why: "A commons free function may now declare `given` (#3959): capability parameters, which every call binds, and shared capabilities; an adapter's helper that declares `given` is `bynk.given.fn_unsupported`.",
+        replacement: Some(
+            "`given Store: Kv, Logger` on a commons function, bound at each call with `given Store = Sessions`",
+        ),
+    },
+    Retired {
+        code: "bynk.http.multipart_body_unbounded",
+        last_release: "0.661.1",
+        why: "Every body-taking route now has a default 1 MiB body cap (#3921), so a multipart body can no longer be unbounded.",
+        replacement: Some(
+            "the default body cap (#3921), reported as `bynk.http.body_cap_defaulted`",
+        ),
+    },
+    Retired {
+        code: "bynk.test.event_needs_in_process",
+        last_release: "0.661.1",
+        why: "A `system` case may now deliver an event with `svc.event(e)` (#3898): it is sent, signed as the event's owner, through the subscriber Worker's event queue entry.",
+        replacement: Some(
+            "`svc.event(e)` in a `system` case, which drives the subscriber's `queue` entry",
+        ),
+    },
+    Retired {
+        code: "bynk.test.ws_needs_in_process",
+        last_release: "0.661.1",
+        why: "A `system` case now drives a `from websocket` service by address (#3901): `open` performs a real upgrade through the deployed Worker, so a case keeps its meaning at every tier.",
+        replacement: Some(
+            "`svc.open(tc, …)`, `svc.message(tc, frame)` and `svc.close(tc)` in a `suite … as system`",
+        ),
+    },
+    Retired {
+        code: "bynk.types.field_name_not_request_record",
+        last_release: "0.661.1",
+        why: "A wire name (`@name`) is now part of a type's one encoding and legal on a field of any record (#3975), so it is no longer limited to a request record.",
+        replacement: Some("`@name(\"…\")` on any record field, which applies at every boundary"),
+    },
+    Retired {
+        code: "bynk.types.field_name_record_not_boundary",
+        last_release: "0.661.1",
+        why: "A record's `@name` fields now name its keys at every boundary (#3975), so the record may be a body, a result, a store field, an event or a call argument.",
+        replacement: Some("`@name(\"…\")` on any record field, which applies at every boundary"),
+    },
+    Retired {
+        code: "bynk.uses.second_spelling",
+        last_release: "0.661.1",
+        why: "Every spelling of a used declaration (`Status`, `Y.Status`, `lib.y.Status`) now resolves to the one declaration (#4352), so reading it by a second spelling is no longer an error.",
+        replacement: Some(
+            "any spelling of the declaration, which are all one type, function or constant",
+        ),
+    },
+];
 
 /// The tombstone for a retired `code`, or `None` when it was never retired.
 pub fn retired(code: &str) -> Option<&'static Retired> {
@@ -6921,12 +7920,68 @@ pub fn lookup(code: &str) -> Option<&'static DiagnosticInfo> {
 /// Every diagnostic code the compiler emits, sorted by code.
 pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
+        "bynk.actor.api_key_agent_name_reserved",
+        "An author's declaration takes the name of an agent the compiler generates for an `ApiKey` actor (`<Actor>Keys`, `<Actor>KeyOwner`) (#3939).",
+    ),
+    d(
+        "bynk.actor.api_key_bad_arg",
+        "An `ApiKey` config value has the wrong kind, or a key is repeated (#3939).",
+    ),
+    d(
+        "bynk.actor.api_key_identity_not_string_constructible",
+        "An `ApiKey` actor's identity is not a string-constructible type (#3939).",
+    ),
+    d(
+        "bynk.actor.api_key_internal",
+        "A program names `ApiKey.equal`, the generated key store's internal comparison (#3939).",
+    ),
+    d(
+        "bynk.actor.api_key_member_in_provider",
+        "An `ApiKey` actor's `list`, `revoke` or `revokeAll` is called outside a service or agent handler (#3939).",
+    ),
+    d(
+        "bynk.actor.api_key_mint_outside_handler",
+        "`Actor.mint` or `Actor.sweep` on an `ApiKey` actor is called outside a service handler, where the pepper is not (#3939).",
+    ),
+    d(
+        "bynk.actor.api_key_missing_secret",
+        "An `ApiKey` actor does not name its pepper (#3939).",
+    ),
+    d(
+        "bynk.actor.api_key_prefix_shared",
+        "Two `ApiKey` actors in one context share a key prefix (#3939).",
+    ),
+    d(
+        "bynk.actor.api_key_secret_shared",
+        "An `ApiKey` actor's pepper is also another actor's secret (#3939).",
+    ),
+    d(
+        "bynk.actor.api_key_unknown_key",
+        "An `ApiKey` config has a key outside the closed set (#3939).",
+    ),
+    warn(d(
+        "bynk.actor.api_key_unlimited",
+        "A route guarded by an `ApiKey` actor applies no rate limit before authentication (warning, #3939).",
+    )),
+    d(
+        "bynk.actor.bearer_bad_arg",
+        "A `Bearer` actor's `issuer`, `audience` or `trustFrom` is not a non-empty string (#3821).",
+    ),
+    d(
         "bynk.actor.bearer_identity_not_string_constructible",
         "A `Bearer` actor's identity is not a string-constructible type.",
     ),
     d(
         "bynk.actor.bearer_missing_secret",
         "A `Bearer` actor does not name its signing secret.",
+    ),
+    d(
+        "bynk.actor.bearer_secret_shared",
+        "Two `Bearer` actors read one secret without each declaring a different `audience`, so a token minted for one is accepted by the other (#3821).",
+    ),
+    d(
+        "bynk.actor.bearer_unknown_key",
+        "A `Bearer` actor's config has a key other than `secret`, `issuer`, `audience` and `trustFrom`, which would have been ignored (#3821).",
     ),
     d(
         "bynk.actor.binder_shadows_param",
@@ -6981,8 +8036,16 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "An `on call` handler lacks the required `by` actor clause.",
     ),
     d(
+        "bynk.actor.missing_by_on_email",
+        "An email `on message` handler lacks the required `by` actor clause.",
+    ),
+    d(
         "bynk.actor.missing_by_on_http",
         "An HTTP handler lacks the required `by` actor clause.",
+    ),
+    d(
+        "bynk.actor.missing_by_on_queue",
+        "An `on message` handler lacks the required `by` actor clause.",
     ),
     d(
         "bynk.actor.oidc_identity_not_string_constructible",
@@ -7001,10 +8064,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "An `Oidc` actor does not name its `jwks` endpoint.",
     ),
     d(
-        "bynk.actor.oidc_not_in_sum",
-        "An `Oidc` actor appears as a member of a multi-actor sum.",
-    ),
-    d(
         "bynk.actor.oidc_trust_from_is_secret",
         "An `Oidc` actor's `trustFrom` names an environment variable that an actor uses as its `secret`.",
     ),
@@ -7015,6 +8074,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.actor.outside_context",
         "An `actor` was declared outside a context (e.g. in a commons).",
+    ),
+    d(
+        "bynk.actor.queue_actor_not_enforced",
+        "A queue consumer names a signed actor beside an unsigned one, or a lone one with a binder, which nothing enforces.",
     ),
     d(
         "bynk.actor.refinement_base_unsupported",
@@ -7029,12 +8092,20 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A refinement actor's `where` predicate is outside the closed claim-predicate set.",
     ),
     d(
+        "bynk.actor.reserved_principal_name",
+        "An actor takes the name of a reserved call-site principal (`Nobody` or a bad-credential principal such as `Forged` or `Unknown`).",
+    ),
+    d(
         "bynk.actor.scheme_arg_kind",
         "A scheme config value other than `SignedCookie`'s is a duration or a bare name, which only `SignedCookie` takes.",
     ),
     d(
         "bynk.actor.scheme_not_admissible",
         "An actor's scheme is not admissible on this handler's protocol.",
+    ),
+    d(
+        "bynk.actor.sender_admits_nothing",
+        "A refinement of `Sender` admits no DMARC verdict, so it would refuse every message.",
     ),
     d(
         "bynk.actor.signature_identity_unsupported",
@@ -7080,6 +8151,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.actor.signed_cookie_issue_needs_clock",
         "`Actor.issue(identity)` on a `SignedCookie` actor is called where the handler does not list `Clock` in `given`.",
     ),
+    warn(d(
+        "bynk.actor.signed_cookie_issue_on_safe_method",
+        "A `GET` route issues a `SignedCookie` session, so it is outside the login-CSRF check a state-changing route gets (warning, #3825).",
+    )),
     d(
         "bynk.actor.signed_cookie_issue_outside_handler",
         "`Actor.issue(identity)` on a `SignedCookie` actor is called outside a service handler (in a provider or an agent).",
@@ -7091,10 +8166,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.actor.signed_cookie_missing_ttl",
         "A `SignedCookie` actor does not declare a `ttl`.",
-    ),
-    d(
-        "bynk.actor.signed_cookie_not_in_sum",
-        "A `SignedCookie` actor appears as a member of a multi-actor sum.",
     ),
     d(
         "bynk.actor.signed_cookie_public_cache",
@@ -7200,7 +8271,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.agent.bad_annotation",
-        "An agent carries an annotation other than a single `@busyAfter(<Duration literal>)`, or `@busyAfter` is written twice or with the wrong argument.",
+        "An agent carries an annotation other than `@busyAfter(<Duration literal>)` and `@jurisdiction(\"eu\" | \"fedramp\" | \"us\")`, or one of them is written twice, with the wrong argument, or with an unknown jurisdiction.",
     ),
     d(
         "bynk.agent.busy_after_out_of_range",
@@ -7300,6 +8371,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.agent.version_without_path",
         "A schema version between the agent's floor and its current version has no way forward: no `migrate` step covers it and its path to the current shape is not entirely additive, so a stored record at that version faults on load with `NoMigrationPath` (warning).",
     )),
+    warn(d(
+        "bynk.agent.write_after_erase",
+        "A `:=` follows `self.erase()` in the same block, so the commit drops it (warning).",
+    )),
     dg(
         "bynk.agents.bad_state_initialiser",
         "An agent `store` field initialiser is not a static value of the field's type.",
@@ -7309,6 +8384,14 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.agents.non_zeroable_state_field",
         "An agent `store` field has no initialiser and no implicit zero value.",
         &["store_field"],
+    ),
+    d(
+        "bynk.agents.self_operation",
+        "An agent handler calls one of the agent's own operations through `self`, which is its key and not a handle.",
+    ),
+    d(
+        "bynk.analytics.mapping_changed",
+        "The columns an `Analytics` instance's `writeValue` writes (a field moved, retyped or removed, or a different `@index`) differ from the mapping `bynk.schema.lock` records under `[analytics]`, so points already written would be read from the wrong column; accept it with `bynk lock accept-analytics`.",
     ),
     d(
         "bynk.asset.duplicate",
@@ -7444,6 +8527,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A `:=` right-hand side reads the cell being written (a read-modify-write); use `.update`.",
     ),
     d(
+        "bynk.cloudflare.credentials_missing",
+        "A command that reads the Cloudflare account needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and one or both are not set, so it stopped before reading anything. With `--format json`, `bynk revert` writes `{\"error\": {\"code\", \"missing\", \"message\"}}` to stdout, `missing` naming each variable that is unset; the message says what the token needs.",
+    ),
+    d(
         "bynk.cloudflare.edge_cache_duplicate",
         "A context declares a second `EdgeCache` instance; the edge cache is one setting for the whole Worker.",
     ),
@@ -7470,6 +8557,16 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.codegen.tsc_failed",
         "`tsc` rejected the TypeScript the compiler generated for a program that passed the checker. This is a bug in the Bynk compiler, not in the program: the diagnostic points at the Bynk code the failing generated line came from, with the TypeScript error attached (#3068).",
+    ),
+    warn(dg(
+        "bynk.commons.capability_unused",
+        "A commons selects a first-party capability in its `consumes` that no function's `given` names (warning).",
+        &["consumes_decl"],
+    )),
+    dg(
+        "bynk.commons.consumes_not_types",
+        "A commons `consumes` something other than a braced list of types an adapter exports and capabilities a first-party unit exports: a whole-unit or aliased form, a project adapter's capability, an unknown name, or a context.",
+        &["consumes_decl"],
     ),
     dg(
         "bynk.consumes.alias_conflict",
@@ -7563,6 +8660,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.container.output_outside_project",
         "A build with a `Container` is written to an output directory outside the project, so `wrangler` cannot reach the container's Dockerfile from the Worker's output directory by a relative path inside the project.",
     ),
+    warn(d(
+        "bynk.container.unbounded_instances",
+        "A `Container` instance name is built from a request's own input on a route whose caller is not authenticated, so any caller can start as many containers as they have values to send (warning).",
+    )),
     d(
         "bynk.context.consumes_cycle",
         "Contexts form a `consumes` dependency cycle.",
@@ -7643,6 +8744,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["cron_handler"],
     )),
     warn(d(
+        "bynk.d1.column_affinity",
+        "An `Instant`, `Duration` or enum row field is read from a SQLite column declared with the other affinity (`INTEGER` milliseconds, or `TEXT` for an enum), so the typed read fails to decode; declare the column to match (warning).",
+    )),
+    warn(d(
         "bynk.d1.decimal_numeric_affinity",
         "A `Decimal` row field is read from a SQLite column declared with numeric affinity (`DECIMAL`, `NUMERIC`, `REAL`), which hands the value back as a number that does not decode; declare the column `TEXT` (warning).",
     )),
@@ -7679,9 +8784,41 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A path dependency declared by a dependency resolves outside the workspace; a dependency's own path dependencies are honoured only between members of one workspace.",
     ),
     d(
-        "bynk.deploy.agent_move_refused",
-        "`bynk deploy` refused to put a context that hosts agents on a different Worker script than it was last deployed to (into or out of a `[deploy.workers.<key>]` group, between groups, or after a group is renamed or re-keyed): an agent's state belongs to its script, so it would start empty and the old data would stay behind. Start it fresh deliberately with `--accept-fresh-agent <context>`, which a move out of a group that stays cannot use.",
+        "bynk.deploy.accept_fresh_agent_unused",
+        "An `--accept-fresh-agent <context>` name matched no context that would move with agent state in this run (a typo, or a move already done), so `bynk deploy` stopped: the flag is never a blanket. With `--format json` the plan's `refusals` carries it with the `name`.",
     ),
+    d(
+        "bynk.deploy.account_name_conflict",
+        "Two instances in the build would take the same name on the Cloudflare account, so `bynk deploy` stopped before planning. The message names the instances and the name they share; rename one.",
+    ),
+    warn(d(
+        "bynk.deploy.account_note",
+        "Checking the plan against the Cloudflare account found something worth saying, such as a resource it could not check. The message says what; the plan is still made (warning).",
+    )),
+    warn(d(
+        "bynk.deploy.adoption_partial",
+        "`[deploy.vectorize.<Capability>]` or `[deploy.containers.<Capability>]` in `bynk.toml` adopts an index or image only for some environments, and this environment is not one of them, so the deploy creates (or builds) one (warning).",
+    )),
+    d(
+        "bynk.deploy.adoption_unmatched",
+        "An entry under `[deploy.vectorize]` or `[deploy.containers]` in `bynk.toml` names no capability of this project, so `bynk deploy` stopped before planning: an entry that matches nothing would have the deploy create a new, empty index or build an image instead of adopting yours. The message names the entry and the nearest capability.",
+    ),
+    d(
+        "bynk.deploy.adoption_unreadable",
+        "`[deploy.vectorize]` or `[deploy.containers]` in `bynk.toml` did not read, so `bynk deploy` stopped before planning. The message names the problem.",
+    ),
+    d(
+        "bynk.deploy.agent_move_refused",
+        "`bynk deploy` refused to put a context that hosts agents on a different Worker script than it was last deployed to (into or out of a `[deploy.workers.<key>]` group, between groups, or after a group is renamed or re-keyed): an agent's state belongs to its script, so it would start empty and the old data would stay behind. Move it with its state with `--move-agent <context>`, or start it fresh deliberately with `--accept-fresh-agent <context>`, which a move out of a group that stays cannot use. A `reason` says why a named move is refused: `chained`, `partial_selection`, `order`, `routes`, `tombstones`, `renamed_in_place`, `named_environment_stub` or `both` from the plan, and `receiver_has_class`, `no_namespace`, `repeated_class` or `secrets_file` once the account is read.",
+    ),
+    warn(d(
+        "bynk.deploy.agent_move_window",
+        "A `--move-agent` move keeps its agents' state, but from the commit (the source's push) until the receiver goes live again, calls to the moving contexts fail: a window of about 10–15 seconds under load. A warning, not a refusal; with `--format json` it is an entry of the plan's `warnings`, beside the plan's `moves`.",
+    )),
+    warn(d(
+        "bynk.deploy.agent_starts_fresh",
+        "A context that hosts agents moves to a different Worker script and `--accept-fresh-agent <context>` named it, so its agents start with fresh state there and the old state stays in the old script, which is no longer a Worker of the project: do not delete it if the data matters. A warning, not a refusal; with `--format json` it is an entry of the plan's `warnings`.",
+    )),
     d(
         "bynk.deploy.asset_path_conflict",
         "Two members of one `[deploy.workers.<key>]` group serve a fixed asset path (`at \"/…\"`) from different files, or one that would be a folder of the other; a group has one assets directory, so each fixed path names one file.",
@@ -7691,20 +8828,56 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "Two members of one `[deploy.workers.<key>]` group declare different bindings under the same name; members share one `wrangler.toml`, so identical declarations share a binding and differing ones are refused.",
     ),
     d(
+        "bynk.deploy.cancel_move_unused",
+        "A `--cancel-move <context>` name matched no context of an agent move under way in this environment (a typo, a move already finished or cancelled, or a ledger that does not record the move), so `bynk deploy` stopped without pushing anything. With `--format json` the plan's `refusals` carries it with the `name`.",
+    ),
+    d(
         "bynk.deploy.context_in_two_groups",
         "A context is listed in two `[deploy.workers.<key>]` groups; a context is deployed in one Worker only.",
+    ),
+    d(
+        "bynk.deploy.context_not_found",
+        "`bynk deploy --context NAME` (or `--worker NAME`) named a context or Worker the build did not produce, or a context that is a member of a `[deploy.workers.<key>]` group, which deploys as a unit (use `--worker <key>`). With `--format json` the plan's `refusals` carries it with the `requested` name.",
     ),
     d(
         "bynk.deploy.contract_skew",
         "A worker was compiled against a contract its live dependencies no longer provide, or no longer provides the contract its live callers were compiled against, so `bynk deploy --context` refuses to ship it.",
     ),
     d(
+        "bynk.deploy.contracts_lock_unwritable",
+        "`bynk deploy --accept-compatible-skew` could not write the older contracts it records in `bynk.contracts.lock`, so it stopped before building or pushing anything. Fix the file's permissions or path and run it again. With `--format json` the plan's `refusals` carries it with the `path`.",
+    ),
+    d(
+        "bynk.deploy.contracts_manifest_unreadable",
+        "`bynk deploy` could not read the contracts manifest the build wrote for a Worker (in its directory under `.bynk/deploy/`), so it cannot check the Worker against the live contracts and stopped before pushing anything. Rebuild (`bynk build --target workers`) and run it again. With `--format json` the plan's `refusals` carries it with the `worker`.",
+    ),
+    d(
+        "bynk.deploy.dependency_not_deployed",
+        "`bynk deploy --context NAME` selected a Worker that binds to Workers the ledger has never recorded as deployed in this environment. A Service Binding to a Worker that does not exist fails at upload, so `bynk` stops first: deploy the whole project once to bring the topology up. With `--format json` the plan's `refusals` carries it with the `worker` and its `dependencies`.",
+    ),
+    d(
         "bynk.deploy.duplicate_hostname",
         "A route or custom domain is claimed twice across `[deploy.workers.<key>]` groups.",
     ),
     d(
+        "bynk.deploy.email_claim_refused",
+        "`bynk deploy` could not decide which inbound email addresses the Worker claims in a named environment from `[deploy.email]` in `bynk.toml`, so it stopped before planning. With `--format json` the plan's `refusals` carries it with the `environment`.",
+    ),
+    warn(d(
+        "bynk.deploy.email_forward_destination",
+        "A handler's `Forward` goes to an address Cloudflare may refuse, or one that cannot be checked at deploy: it is computed at run time, is not a verified destination address, or the lookup did not answer. The plan is still made, and the sender's mail would bounce if Cloudflare refuses the forward (warning).",
+    )),
+    d(
         "bynk.deploy.empty_group",
         "A `[deploy.workers.<key>]` group lists no context.",
+    ),
+    d(
+        "bynk.deploy.env_passthrough_conflict",
+        "`bynk deploy --env NAME` was given a second, contradictory `--env` or `--environment` after `--`, which would reach `wrangler deploy` as two flags and let wrangler's last-wins parsing pick silently while the ledger recorded the other. Pass one or the other. With `--format json` the plan's `refusals` carries it with the `environment` and the conflicting `flag`.",
+    ),
+    d(
+        "bynk.deploy.event_subscriber_not_ready",
+        "`bynk deploy --context NAME` selected a publisher that sends its events to its subscribers' queues, but a subscribing Worker has no recorded consumer of its event queue in this environment. An event sent before the consumer exists waits in the queue only as long as its retention (14 days on Workers Paid, 24 hours on Workers Free) and is then deleted without trace, which is the loss durable delivery removes. Deploy the subscribers first, or the whole project, or pass `--force` to send anyway (a warning on stderr then names the retention deadline). With `--format json` the plan's `refusals` carries it with the `worker` and its `subscribers`.",
     ),
     d(
         "bynk.deploy.foreign_contract_skew",
@@ -7715,24 +8888,100 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A `[deploy.workers.<key>]` group's key or script name is another group's, or is the Worker of a context in no group.",
     ),
     d(
+        "bynk.deploy.hyperdrive_settings_unreadable",
+        "`[deploy.hyperdrive]` in `bynk.toml` did not read, so `bynk deploy` stopped before planning. The message names the problem.",
+    ),
+    d(
+        "bynk.deploy.hyperdrive_unresolved",
+        "A Hyperdrive binding's connection string or settings did not resolve, so `bynk deploy` stopped before planning. The message names the binding and the variable or setting it needs.",
+    ),
+    d(
+        "bynk.deploy.ledger_unreadable",
+        "`bynk deploy` could not read `bynk.deploy.lock`, the ledger of what is deployed, so it stopped before planning: a plan made without it would call everything new. Fix or restore the file (it is plain TOML). With `--format json` the plan's `refusals` carries it with the `path`.",
+    ),
+    d(
+        "bynk.deploy.move_agent_unused",
+        "A `--move-agent <context>` name matched no context that would move with agent state in this run (a typo, or a move already done), so `bynk deploy` stopped: the flag is never a blanket. With `--format json` the plan's `refusals` carries it with the `name`.",
+    ),
+    d(
+        "bynk.deploy.move_commit_unconfirmed",
+        "An agent move's sources had pushed their commit, but the account's Durable Object namespace listing did not show each moved class's namespace on its receiving script with the id recorded before the move, so `bynk deploy` stopped before the receiver went live: serving a class before its commit starts it empty and drops the transfer. Nothing is lost; the move's record in `bynk.deploy.lock` stays at `committing`, and the next `bynk deploy` pushes the unconfirmed sources' commit again.",
+    ),
+    d(
+        "bynk.deploy.move_interleaved",
+        "A Worker of an agent move was deployed by something other than the move since the move recorded it (another checkout, a hand `wrangler deploy`), or a move is already under way or done for a checkout whose `bynk.deploy.lock` does not record it, so `bynk deploy` stopped rather than push over that deployment. Pull `bynk.deploy.lock`, and deploy from the checkout that holds the move's record.",
+    ),
+    d(
+        "bynk.deploy.move_open",
+        "An agent move is under way in this environment, and this run cannot finish it: the manifest no longer puts a moving context on its receiver, or a new `--move-agent` move shares a Worker script with it. A move under way resumes on a plain `bynk deploy` with the manifest it started with; finish it first.",
+    ),
+    d(
+        "bynk.deploy.move_transfer_lost",
+        "An agent move's commit was refused because the receiver no longer expects the class (`transferred_pending_not_found`): its pending transfer was cancelled, or the receiver was pushed with the class live. Nothing has committed and the data is safe on the source; the next `bynk deploy` pushes the receiver's phase 1 again, then the commit.",
+    ),
+    d(
         "bynk.deploy.multiple_websocket_members",
         "More than one member of a `[deploy.workers.<key>]` group declares a `from websocket` service; an upgrade request names no path or service a group could route it by, so a group has at most one such member, which takes every upgrade request whatever the path.",
+    ),
+    d(
+        "bynk.deploy.no_workers_built",
+        "`bynk deploy` found nothing to deploy: the build produced no Workers, because the project defines no contexts. Add a context, or check `[paths] include` in `bynk.toml`.",
     ),
     d(
         "bynk.deploy.not_a_context",
         "A `[deploy.workers.<key>]` group lists a unit that is not a `context`; only contexts are deployed as Workers.",
     ),
     d(
+        "bynk.deploy.pins_unreadable",
+        "`bynk deploy` could not read `bynk.foreign.toml`, the contract hashes each declared foreign caller is pinned at, so it stopped before planning. The message names the problem; fix the file (it is plain TOML) and run again.",
+    ),
+    d(
+        "bynk.deploy.preflight_failed",
+        "`bynk deploy` found the environment not ready for a deploy (Node or Wrangler missing or too old, or another `bynk doctor` deploy check failing) and stopped before building. The message is the doctor's report; fix what it names, or run `bynk doctor` for the full list.",
+    ),
+    d(
+        "bynk.deploy.project_undeployable",
+        "`bynk deploy` refused the project before preparing anything: its `[deploy.workers]` table does not read, or its build profile checks contracts, which a deployment does not. The message says which. With `--format json` the plan's `refusals` carries it.",
+    ),
+    d(
+        "bynk.deploy.rebuild_failed",
+        "`bynk deploy --accept-compatible-skew` recorded older contracts in `bynk.contracts.lock` but the rebuild that should carry them failed, so nothing was deployed. The recorded entries are safe to keep (every build re-checks them), or revert the file. With `--format json` the plan's `refusals` carries it with the `path`.",
+    ),
+    d(
+        "bynk.deploy.recreate_needs_yes",
+        "A changed `@jurisdiction` would make a new R2 bucket, and the old bucket's data would not move. `bynk deploy` prints the plan but will not apply it without `--yes` (a `--dry-run` only shows it); move the data first, then re-run with `--yes`.",
+    ),
+    d(
         "bynk.deploy.route_conflict",
         "Two members of one `[deploy.workers.<key>]` group declare the same HTTP method and path; a Worker answers a route with one handler.",
+    ),
+    d(
+        "bynk.deploy.secrets_file_passthrough",
+        "A `--secrets-file` was passed through to Wrangler after `--` while the run includes a Worker's first deploy, which uploads its secrets with `bynk deploy`'s own secrets file, so Wrangler would get two. `bynk deploy` stopped before planning; pass the file to bynk instead, before `--`: `bynk deploy --secrets-file <file>`.",
+    ),
+    d(
+        "bynk.deploy.secrets_source_unreadable",
+        "`bynk deploy` could not read the secrets source named by `--secrets-file` (a malformed or unreadable dotenv-style file), so it stopped before planning rather than fail on a missing secret partway through a run that has already pushed a Worker.",
     ),
     d(
         "bynk.deploy.service_name_conflict",
         "Two members of one `[deploy.workers.<key>]` group declare a service of the same name; a Worker answers its members' services by name.",
     ),
     d(
+        "bynk.deploy.strict_environments_shared",
+        "`--strict-environments` found that the environment shares values with `default`, which the flag forbids. The refusal names the environment; give it values of its own.",
+    ),
+    d(
+        "bynk.deploy.strict_environments_unchecked",
+        "`--strict-environments` could not compare the environment with `default`, because `default` could not be built, so nothing was checked. The refusal names the environment; fix the build and run again.",
+    ),
+    d(
         "bynk.deploy.unknown_context",
         "A `[deploy.workers.<key>]` group lists a context the project does not declare.",
+    ),
+    d(
+        "bynk.deploy.upload_order_cycle",
+        "The Workers a run deploys cannot be ordered, because the Service Bindings between them form a cycle (often through event delivery: a publishing context binds to each subscriber, and a subscriber on the cycle calls back into it). Cloudflare rejects a Worker uploaded before its binding target, so there is no valid upload order; move the services a subscriber calls out of the publishing context. With `--format json` the plan's `refusals` carries it with the `cycle`.",
     ),
     d(
         "bynk.deploy.worker_cycle",
@@ -7742,6 +8991,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.deploy.workers_ignored_on_bundle",
         "`bynk.toml` declares `[deploy.workers]` groups, which only a `workers` build uses; this build is a `bundle`, which has every context in one program and ignores them (warning).",
     )),
+    d(
+        "bynk.deploy.workers_unreadable",
+        "`bynk deploy` could not read what each built Worker declares from its generated `wrangler.toml` and manifests, so it stopped before planning. Rebuild and run it again; the message names the file.",
+    ),
     dg(
         "bynk.detach.in_agent_handler",
         "A `detach` was used in an agent handler, which has no execution context to keep a detached effect alive.",
@@ -7822,12 +9075,31 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "An email `on message` handler does not take exactly one `InboundEmail` parameter.",
     ),
     d(
+        "bynk.email.bad_tag",
+        "A literal `tag` header of a `Route` verdict is not an `X-` header name with letters, digits and `-`, or its value has a line break.",
+    ),
+    d(
         "bynk.email.duplicate_address",
         "Two `from email` services claim the same recipient address.",
     ),
     d(
         "bynk.email.duplicate_handler",
         "A `from email` service declares more than one `on message` handler; it has exactly one.",
+    ),
+    dg(
+        "bynk.email.fallback_bad_option",
+        "A `fallback { }` block has a field other than one `forward` address, or its address is not a bare address.",
+        &["fallback_policy"],
+    ),
+    dg(
+        "bynk.email.fallback_claimed",
+        "A `fallback` address is one a `from email` service of the project claims.",
+        &["fallback_policy"],
+    ),
+    dg(
+        "bynk.email.fallback_not_email",
+        "A `fallback { }` block is on a service that is not `from email`.",
+        &["fallback_policy"],
     ),
     d(
         "bynk.email.invalid_address",
@@ -7878,6 +9150,42 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "An `embed` path is empty, absolute, or contains a `..` segment.",
     ),
     d(
+        "bynk.env.bad_value",
+        "A `bynk.toml` variable holds a value of the wrong kind for the `env(…)` constant that reads it: a string where the constant is an `Int`, say.",
+    ),
+    d(
+        "bynk.env.conflicting_default",
+        "Two `env(…)` constants name one variable but give it different defaults.",
+    ),
+    d(
+        "bynk.env.in_dependency",
+        "A constant of a package consumed as a dependency reads a `bynk.toml` variable with `env(…)`: deployment configuration is the application's to read.",
+    ),
+    d(
+        "bynk.env.malformed_call",
+        "`env(…)` is not `env(NAME)` or `env(NAME, default)`.",
+    ),
+    d(
+        "bynk.env.missing",
+        "An `env(NAME)` constant has no default, and `bynk.toml` gives its variable no value in the environment being built.",
+    ),
+    d(
+        "bynk.env.not_initialiser",
+        "`env(…)` appears inside another expression: it is only ever a constant's whole initialiser.",
+    ),
+    warn(d(
+        "bynk.env.secret_like_name",
+        "An `env(…)` variable is named like a secret (`*_KEY`, `*_SECRET`, `*_TOKEN`, `*_PASSWORD`), but `bynk.toml` is committed (warning).",
+    )),
+    d(
+        "bynk.env.unknown_variable",
+        "`bynk.toml` sets a build-time variable that no `env(…)` constant reads.",
+    ),
+    d(
+        "bynk.env.unsupported_type",
+        "An `env(…)` constant has a type `bynk.toml` cannot spell.",
+    ),
+    d(
         "bynk.event.bad_params",
         "An `on event` handler declared the wrong number of parameters, or a second parameter whose type is not `EventEnvelope` — it takes the event payload and, optionally, the runtime envelope.",
     ),
@@ -7888,6 +9196,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.event.bad_schema_version",
         "An event's `@schema(N)` annotation is malformed — `N` must be a single, positive, positional `Int` literal, and `@schema` may appear at most once on an event.",
+    ),
+    dg(
+        "bynk.event.delivery_dead_letter",
+        "A `from Events` service's `delivery { }` names a `deadLetter`; every event queue has a dead-letter queue of its own.",
+        &["delivery_policy"],
     ),
     dg(
         "bynk.event.duplicate_handler",
@@ -7934,6 +9247,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.event.pattern_variant_payload",
         "A `from Events(E { ... })` subscription pattern's variant value names a variant that carries a payload — only nullary variants are admitted, since testing the tag alone would silently ignore the payload.",
     ),
+    d(
+        "bynk.event.queue_name_collision",
+        "Two `from Events` services would get the same compiler-owned event queue name in some environment.",
+    ),
     dg(
         "bynk.event.return_not_effect_unit",
         "An `on event` handler returns an `Effect` of something other than `()`; emission is fire-and-forget, so it returns `Effect[()]`.",
@@ -7943,6 +9260,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.event.schema_version_mismatch",
         "An event's `@schema(N)` annotation disagrees with the version the schema registry computes from the event's build history.",
     ),
+    warn(d(
+        "bynk.event.unbounded_payload",
+        "An `event`'s payload reaches a `Bytes`, or a `List`, `Map` or `Set` of a non-scalar type that no refinement bounds (warning).",
+    )),
     d(
         "bynk.event.unknown_annotation",
         "An `event` declaration carried an `@`-annotation other than `@schema` — event annotations are a closed set.",
@@ -7954,6 +9275,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.exec.unavailable",
         "A call to, or reference to, a function that hands work to the execution context (`detach`, `within` or `race`, directly or through the functions it calls) appears where no execution context exists: an agent handler, a WebSocket handler or a provider operation.",
+    ),
+    dg(
+        "bynk.expect.ambiguous_invariant",
+        "A `violates` claim names an invariant, transition or `@unique` constraint that more than one agent this suite reaches declares; qualify it with its agent (`violates Account.non_negative`).",
+        &["faults_expr"],
     ),
     dg(
         "bynk.expect.faults_not_effect",
@@ -7974,6 +9300,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.expect.outside_case",
         "`expect` was used outside a `case` body.",
         &["expect_expr"],
+    ),
+    dg(
+        "bynk.expect.unknown_invariant",
+        "A `violates` claim names something no agent this suite reaches declares as an invariant, a transition or a `@unique` constraint.",
+        &["faults_expr"],
     ),
     dg(
         "bynk.exports.capability_not_provided",
@@ -8014,6 +9345,26 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.fault.todo",
         "A `todo(message)` placeholder: the code type-checks but faults when it runs. A non-failing warning, so `check --deny-warnings` refuses unfinished code in CI (warning).",
     )),
+    dg(
+        "bynk.field.replaces_conflict",
+        "A field's `replaces old` contradicts its own declaration or the lock: it names the field itself, a field the declaration still has, or a name another field already replaces, or the lock records both names as separate fields.",
+        &["record_field", "store_field"],
+    ),
+    dg(
+        "bynk.field.replaces_needed",
+        "A `store` field was renamed with `replaces`, the clause was deleted, and a stored version the lock still holds keeps the value under the old name.",
+        &["store_field"],
+    ),
+    warn(dg(
+        "bynk.field.replaces_settled",
+        "A `store` field's `replaces old` is no longer read: no stored version the lock holds keeps the value under the old name, so the clause can be deleted (a warning).",
+        &["store_field"],
+    )),
+    dg(
+        "bynk.field.replaces_unknown",
+        "A field's `replaces old` names an `old` that `bynk.schema.lock` does not record for the event or agent, so there is no recorded field to rename.",
+        &["record_field", "store_field"],
+    ),
     dg(
         "bynk.fixture.binary_content",
         "A suite's `fixture` names a file that contains a NUL byte, so it is binary, not text.",
@@ -8172,23 +9523,68 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["where_clause"],
     ),
     dg(
+        "bynk.given.binding_duplicate",
+        "A call binds one of its callee's capability parameters more than once.",
+        &["call"],
+    ),
+    dg(
+        "bynk.given.binding_kind_mismatch",
+        "A call binds a capability parameter to a capability that is not of the parameter's kind (a `D1` instance for a `Kv` parameter).",
+        &["call"],
+    ),
+    dg(
+        "bynk.given.binding_missing",
+        "A call leaves one of its callee's capability parameters unbound; the fix is machine-applicable only when the caller holds exactly one candidate.",
+        &["call"],
+    ),
+    dg(
+        "bynk.given.binding_shared",
+        "A call binds a shared capability of its callee (`given Logger = Logger`); only capability parameters are bound.",
+        &["call"],
+    ),
+    dg(
+        "bynk.given.binding_unknown",
+        "A call binds a name that is not one of its callee's capability parameters, or binds on a callee that has none.",
+        &["call"],
+    ),
+    dg(
         "bynk.given.cross_context_unknown_capability",
         "`given B.Cap` or `consumes B { Cap }` names a capability the consumed context does not export.",
         &["given_clause"],
     ),
     dg(
-        "bynk.given.fn_outside_context",
-        "A function in a commons (or a suite) declares `given`; only a context function can.",
+        "bynk.given.fn_unsupported",
+        "A `given` clause on a method, on a function that does not return `Effect[T]`, on an adapter's function, or naming `Events`.",
         &["given_clause"],
     ),
     dg(
-        "bynk.given.fn_unsupported",
-        "A `given` clause on a method, on a function that does not return `Effect[T]`, or naming `Events`.",
+        "bynk.given.kind_needs_parameter",
+        "A commons function names an instantiable kind bare (`given Kv`); it must be a capability parameter (`given Store: Kv`).",
         &["given_clause"],
     ),
     dg(
         "bynk.given.missing_for_call",
         "A call to a function that declares `given` from a body that does not declare those capabilities.",
+        &["given_clause"],
+    ),
+    dg(
+        "bynk.given.parameter_name_conflict",
+        "A capability parameter shadows a visible capability or kind, a type parameter, or another capability parameter.",
+        &["given_clause"],
+    ),
+    dg(
+        "bynk.given.parameter_outside_commons",
+        "`given Name: Kind` on a context function, a method, a handler, a provider or a suite helper; only a commons function takes capability parameters.",
+        &["given_clause"],
+    ),
+    dg(
+        "bynk.given.parameterised_fn_value",
+        "A function with capability parameters is named as a value; a lambda that binds them takes its place.",
+        &["call"],
+    ),
+    dg(
+        "bynk.given.shared_as_parameter",
+        "A capability with no instances bounds a capability parameter (`given L: Logger`); it is named bare, as a shared capability.",
         &["given_clause"],
     ),
     dg(
@@ -8250,6 +9646,22 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.history.restates_invariant",
         "A history property merely re-checks a guarantee a declared `invariant`/`transition` already enforces on every reached state (testing track slice 7, ADR 0155).",
     ),
+    d(
+        "bynk.html.at_boundary",
+        "A type that is or holds `Html` or `Href` is decoded, stored, received or sent (#3927).",
+    ),
+    d(
+        "bynk.html.no_constructor",
+        "`Html.of(s)` is called outside `bynk.html` (#3927).",
+    ),
+    hint(d(
+        "bynk.html.unsafe_literal",
+        "`Html.unsafe`'s markup is a literal, which `html\"…\"` would check (#3927, hint).",
+    )),
+    d(
+        "bynk.html.unsafe_reason_not_literal",
+        "`Html.unsafe`'s reason is not a non-empty string literal (#3927).",
+    ),
     hint(d(
         "bynk.http.body_cap_defaulted",
         "A service's body-taking routes rely on the default 1 MiB request-body cap (hint).",
@@ -8294,6 +9706,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.http.cache_on_non_get",
         "A `@cache` annotation is placed on a handler that is not `on http GET` (`@cache(noStore: true)` is also legal on any other HTTP route).",
+    ),
+    dg(
+        "bynk.http.cache_on_pass_through",
+        "An `on ANY` pass-through route carries `@cache`; the upstream's `Cache-Control` is its answer's freshness.",
+        &["http_handler"],
     ),
     d(
         "bynk.http.cache_public_authenticated",
@@ -8402,7 +9819,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.http.cors_not_http",
-        "A `cors { }` policy appears on a service that is not `from http`.",
+        "A `cors { }` policy appears on a service that is neither `from http` nor `from websocket`.",
     ),
     d(
         "bynk.http.cors_unknown_field",
@@ -8411,6 +9828,19 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.http.cors_wildcard_credentials",
         "A `cors` policy combines `credentials: true` with the wildcard origin `[\"*\"]`.",
+    ),
+    d(
+        "bynk.http.cors_wildcard_expose_credentials",
+        "A `cors` policy combines `credentials: true` with `expose: [\"*\"]`.",
+    ),
+    dg(
+        "bynk.http.cors_with_pass_through",
+        "A service that declares an `on ANY` pass-through route also declares `cors { }`.",
+        &["http_handler"],
+    ),
+    d(
+        "bynk.http.csp_too_large",
+        "A service with `csp: computed` would send a Content-Security-Policy over 8 KiB, listing too many distinct inline scripts and styles.",
     ),
     dg(
         "bynk.http.duplicate_rejected",
@@ -8425,6 +9855,22 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.http.error_status_position",
         "An `ErrorStatus` name is used anywhere but as `RawError`'s first argument.",
+    ),
+    d(
+        "bynk.http.errors_duplicate",
+        "A handler carries more than one `@errors` annotation.",
+    ),
+    d(
+        "bynk.http.errors_invalid_field",
+        "An `errors` `format`, or an `@errors` `format:`, is missing or is not `bynk` or `problem`.",
+    ),
+    d(
+        "bynk.http.errors_not_http",
+        "An `errors { }` section or an `@errors` annotation is not on a `from http` service.",
+    ),
+    d(
+        "bynk.http.errors_unknown_field",
+        "An `errors { }` section or an `@errors` annotation names something other than `format`.",
     ),
     dg(
         "bynk.http.extra_param",
@@ -8462,9 +9908,28 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.http.form_unknown_arg",
         "A `@form` annotation is given an argument; it takes none.",
     ),
+    d(
+        "bynk.http.forward_consumed_credential",
+        "A pass-through route is given an `Upstream` instance whose `@forwardHeaders` names a credential header the route's actor consumes (`authorization` for a `Bearer`, `Oidc` or `ApiKey` actor, in a lone actor or any member of a sum); the router hides it, so it is never forwarded.",
+    ),
+    dg(
+        "bynk.http.handler_name_collision",
+        "Two HTTP handlers of a context would be emitted under one method name (`/a-b` and `/a_b` are both `http_GET_a_b`).",
+        &["http_handler"],
+    ),
     warn(d(
         "bynk.http.header_question_not_found",
         "`?` on `RequestHeaders.get(…)` in an `HttpResult` handler answers `404 NotFound` for a missing header, where `400` is meant (warning; auto-fixable to a `let … else` that answers `BadRequest`).",
+    )),
+    dg(
+        "bynk.http.headers_field_consumed",
+        "A required `headers` field reads a header the route's actor consumes (`authorization`, a signature header, or the session cookie out of `cookie`), so it is always absent and every request answers `400`.",
+        &["http_handler"],
+    ),
+    warn(dg(
+        "bynk.http.headers_field_consumed_optional",
+        "An `Option` or `List` `headers` field reads a header the route's actor consumes, so it is always `None` or empty (warning).",
+        &["http_handler"],
     )),
     dg(
         "bynk.http.headers_field_not_stringy",
@@ -8477,9 +9942,18 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["http_handler"],
     ),
     dg(
+        "bynk.http.inbound_request_not_pass_through",
+        "An `InboundRequest` parameter on a route that is not `on ANY`, or not named `request`.",
+        &["http_handler"],
+    ),
+    dg(
         "bynk.http.invalid_path",
         "An HTTP route path is malformed.",
         &["http_handler"],
+    ),
+    d(
+        "bynk.http.invalid_response_header",
+        "A response header method is given a malformed name, value, URL, filename or delay.",
     ),
     d(
         "bynk.http.json_duplicate",
@@ -8535,11 +10009,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.http.limits_invalid_field",
-        "A `limits` policy field (`maxBody`) has the wrong value shape.",
+        "A `limits` policy field (`maxBody`, `maxFrame`) has the wrong value shape.",
     ),
     d(
         "bynk.http.limits_not_http",
-        "A `limits { }` policy appears on a service that is not `from http`.",
+        "A `limits { }` policy appears on a service that is neither `from http` nor `from websocket`.",
     ),
     d(
         "bynk.http.limits_unknown_field",
@@ -8549,6 +10023,15 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.http.multipart_large_cap",
         "A `@multipart` route's body cap is over 32 MiB; the body is buffered with a parsed copy beside it, in a Worker's 128 MB (warning).",
     )),
+    d(
+        "bynk.http.page_error_status",
+        "`PageError`'s first argument is not an `ErrorStatus` name (a 4xx or 5xx `HttpResult` variant name).",
+    ),
+    dg(
+        "bynk.http.pass_through_signature",
+        "An `on ANY` route does not return `Effect[PassThrough]` or takes a parameter it may not, or another route returns `Effect[PassThrough]`.",
+        &["http_handler"],
+    ),
     dg(
         "bynk.http.path_param_not_stringy",
         "A path parameter's type is not one a single path segment can carry.",
@@ -8568,6 +10051,26 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.http.query_wrong_type",
         "An HTTP handler's `query` parameter is neither a record type nor `RequestQuery`.",
         &["http_handler"],
+    ),
+    d(
+        "bynk.http.rate_limit_bad_args",
+        "A `@rateLimit` is malformed: not a limiter and a `key:` the router knows.",
+    ),
+    d(
+        "bynk.http.rate_limit_duplicate",
+        "A route carries more than one `@rateLimit` of the same key.",
+    ),
+    d(
+        "bynk.http.rate_limit_key_unavailable",
+        "A `@rateLimit` uses `key: identity` on a route whose actor carries no identity.",
+    ),
+    d(
+        "bynk.http.rate_limit_not_http",
+        "A `@rateLimit` annotates a handler that is not `on http`.",
+    ),
+    d(
+        "bynk.http.rate_limit_unknown_limiter",
+        "A `@rateLimit` names something that is not a `RateLimit` the context declares.",
     ),
     d(
         "bynk.http.raw_bad_content_type",
@@ -8607,9 +10110,23 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A route uses a reserved prefix: `/_bynk/` (internal dispatch) or `/_assets/` (static assets).",
         &["http_handler"],
     ),
+    d(
+        "bynk.http.reserved_response_header",
+        "`withHeader` names a header the router owns, such as `Set-Cookie`, `Cache-Control` or `Location`.",
+    ),
     dg(
         "bynk.http.reserved_route_syntax",
-        "A route segment contains `*`, `{` or `}`, which are reserved for a future route form.",
+        "A route segment contains `{` or `}`, or a `*` other than a final `*name` rest, which are reserved for a future route form.",
+        &["http_handler"],
+    ),
+    dg(
+        "bynk.http.rest_param_type",
+        "The parameter a route's `*name` rest segment binds is not typed `String`.",
+        &["http_handler"],
+    ),
+    dg(
+        "bynk.http.rest_unnamed",
+        "A route's last segment is a bare `*`, a rest segment with no name to bind.",
         &["http_handler"],
     ),
     dg(
@@ -8628,6 +10145,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.http.security_unknown_field",
         "A `security { }` policy declares a field outside the closed set.",
+    ),
+    d(
+        "bynk.http.status_needs_get",
+        "`PartialContent` or `NotModified` is returned from a route that is not a `GET`.",
     ),
     d(
         "bynk.http.stream_body_not_raw",
@@ -8812,14 +10333,27 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A context consumes `Locale` but its direct `uses` reaches two or more message-bundle commons — there is no single bundle to negotiate against.",
     ),
     warn(d(
+        "bynk.locale.render_shadows_bundle",
+        "A unit that `uses bynk.locale` and also `uses` a unit that declares a message bundle calls a bare `render`, which is `bynk.locale`'s: it reads no bundle and returns the code (warning).",
+    )),
+    warn(d(
         "bynk.map.deprecated_function",
         "A `bynk.map` free function is deprecated in favour of the `Map` method form (warning; auto-fixable).",
+    )),
+    warn(dg(
+        "bynk.match.as_on_wildcard",
+        "`_ as name` binds the same value as the bare name `name` (warning; auto-fixable).",
+        &["as_pattern"],
     )),
     warn(dg(
         "bynk.match.refined_pattern_is_range",
         "A refined pattern on an `Int` (`_ where InRange(a, b)`, `Positive`, `NonNegative`) is a range pattern, which also counts towards exhaustiveness (warning; quick fix, not applied by `--fix`).",
         &["refined_pattern"],
     )),
+    d(
+        "bynk.messages.cross_unit_render",
+        "A unit reaches for the `render` of a unit that declares a message bundle: a message code resolves only against the bundles of the unit where `message(code)` is called, so another unit's messages are used through a function it exports.",
+    ),
     d(
         "bynk.messages.format_mismatch",
         "A code's placeholder is formatted as a different ICU kind (plain/plural/select/number/date) across declared locales.",
@@ -8855,6 +10389,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.messages.placeholder_mismatch",
         "A locale's template for a code uses a different set of `{name}` placeholders than the reference locale's.",
+    ),
+    d(
+        "bynk.messages.unknown_code",
+        "A literal `message(\"code\")` in a unit that declares a message bundle names a code its `@reference` block does not declare.",
     ),
     warn(d(
         "bynk.mysql.sql_invalid",
@@ -9011,6 +10549,16 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     dg(
         "bynk.parse.duplicate_delivery",
         "A service declares more than one `delivery { }` policy.",
+        &["service_decl"],
+    ),
+    dg(
+        "bynk.parse.duplicate_errors",
+        "A service declares more than one `errors { }` policy.",
+        &["service_decl"],
+    ),
+    dg(
+        "bynk.parse.duplicate_fallback",
+        "A service declares more than one `fallback { }` policy.",
         &["service_decl"],
     ),
     dg(
@@ -9431,9 +10979,18 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &[],
     ),
     dg(
+        "bynk.query.while_needs_order",
+        "`takeWhile`/`skipWhile` on a `Query` with no declared order: put a `sortBy` before it, or read a `store Log`.",
+        &["method_call"],
+    ),
+    dg(
         "bynk.queue.bad_params",
         "An `on message` handler does not take exactly one `message` parameter.",
         &["queue_handler"],
+    ),
+    d(
+        "bynk.queue.dead_letter_signing_mismatch",
+        "A signed queue's dead-letter consumer is not signed, is in another context, or does not admit the same senders (or the reverse).",
     ),
     dg(
         "bynk.queue.dead_letter_type_mismatch",
@@ -9470,6 +11027,14 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["delivery_policy"],
     )),
     d(
+        "bynk.queue.producer_never_sends",
+        "A `Producer` refinement admits a context that declares no `Queue` for the queue, so it never sends to it.",
+    ),
+    d(
+        "bynk.queue.reserved_name",
+        "A `Queue @name`, `from queue` or `deadLetter` names a queue under a prefix Bynk reserves for event delivery (`bynk-ev-`, `bynk-dl-`).",
+    ),
+    d(
         "bynk.queue.retry_delay_out_of_range",
         "A `RetryAfter` delay written as a literal is under 1 second or over 24 hours.",
     ),
@@ -9478,6 +11043,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "An `on message` handler does not return `Effect[QueueResult]`.",
         &["handler"],
     ),
+    warn(d(
+        "bynk.queue.undecodable_unreachable",
+        "An `Undecodable` pattern of a `QueueResult` appears where the value is not a `system` case's queue verdict, so it can never match (warning).",
+    )),
     warn(d(
         "bynk.queue.untyped_send",
         "`send`, `sendWith` or `sendBatch` sends JSON text to a queue the project consumes, which the compiler cannot check against the consumer (warning).",
@@ -9821,6 +11390,14 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "`bynk revert` refused because a `[deploy.workers.<key>]` group's target version held other contexts than the live one (a context moved into or out of the group since, or the version predates groups), so a rollback would take a member's code out of the Worker.",
     ),
     d(
+        "bynk.revert.move_open",
+        "`bynk revert` refused because the Worker is a source or receiver of an agent move under way in this environment; finish the move with `bynk deploy`, or cancel it with `--cancel-move` before any commit may have landed.",
+    ),
+    d(
+        "bynk.revert.move_version",
+        "`bynk revert` refused because the target, or the live version with no move under way in `bynk.deploy.lock`, is a version from the middle of an agent move (a receive, commit or cancel phase), as a source is after its move finishes; deploy forward. No `--accept-*` flag overrides it.",
+    ),
+    d(
         "bynk.revert.secret_changed",
         "`bynk revert` refused because a secret changed after the target was live, so the rollback could restore an old secret value that its peers no longer accept.",
     ),
@@ -9914,13 +11491,17 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.store.log_needs_clock",
         "A handler calls `Log.append` (which stamps the current time) without declaring `given Clock`.",
     ),
+    warn(d(
+        "bynk.store.unique_implies_indexed",
+        "A `@unique(by: k)` field is also declared `@indexed(by: k)`: `@unique` maintains the index itself (a warning).",
+    )),
     d(
         "bynk.store.unkeyable_key",
-        "A store `Set` element or `Map`/`Cache` key is not value-keyable — it must be `String`, `Int`, or a refined/opaque type over them (#1680).",
+        "A store `Set` element or `Map`/`Cache` key is not a `Key` type (a `Float`, a `Map`, a `Set` or a function appears in it).",
     ),
     d(
         "bynk.store.unknown_annotation",
-        "A `store` field carries an annotation outside the closed `@indexed`/`@ttl`/`@retain`/`@bounded` set.",
+        "A `store` field carries an annotation outside the closed `@indexed`/`@unique`/`@ttl`/`@retain`/`@bounded` set.",
     ),
     d(
         "bynk.store.unknown_kind",
@@ -9947,6 +11528,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A test `stub … returns <value> after <d>` latency is not a `Duration`.",
     ),
     dg(
+        "bynk.stub.agent_stub",
+        "A test `stub` on an agent operation is not `faulted` or `unreachable`, is in an `integration`-tier case or suite, or names an agent of another context than the one under test.",
+        &["stub_clause"],
+    ),
+    dg(
         "bynk.stub.at_system",
         "A test `stub` is in a `system`-tier case, or at the scope of a `suite … as system` (or a suite whose cases run `as system`); each context runs as the Worker it deploys as, which builds its own capability providers, so there is no seam to override.",
         &["stub_clause"],
@@ -9957,7 +11543,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.stub.generic_op",
-        "A test `stub` targets a capability operation that declares its own type parameter — not supported at v1.",
+        "A test `stub` targets a capability operation that declares its own type parameter without naming its type argument (`stub Cap.op[T](…)`).",
     ),
     d(
         "bynk.stub.not_a_seam",
@@ -10060,6 +11646,102 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A deployment unit uses a platform-native capability but the build selects another `--platform`.",
         &["consumes_decl"],
     ),
+    d(
+        "bynk.template.ambiguous_placeholder",
+        "A template placeholder's name is both a field and an asset in scope (#3927).",
+    ),
+    d(
+        "bynk.template.code_loading_not_asset",
+        "A template's code-loading attribute (`<script src>`, a stylesheet `<link href>`, `<object data>`, `<embed src>`, an unisolated `<iframe src>`) holds something other than one asset as its whole value (#3927).",
+    ),
+    d(
+        "bynk.template.conflicting_contexts",
+        "A template field is the whole value of a URL attribute in one place and text or another attribute's value in another (#3927).",
+    ),
+    d(
+        "bynk.template.context_type",
+        "A template field's type is not one its placeholder's context accepts (#3927).",
+    ),
+    d(
+        "bynk.template.fields_not_record",
+        "A template's fields type is not a non-generic record (#3927).",
+    ),
+    d(
+        "bynk.template.fill_required",
+        "A template with fields is named as a value instead of being filled (#3927).",
+    ),
+    d(
+        "bynk.template.foreign_unbalanced",
+        "A template opens an `<svg>` or `<math>` it does not close, closes one it did not open, or holds an integration point or an HTML element inside one (#3927).",
+    ),
+    d(
+        "bynk.template.fragment_unclosed_state",
+        "An `html\"…\"` fragment ends inside a tag, an attribute, a comment, or raw or RCDATA text, or contains `<plaintext>` (#3927).",
+    ),
+    d(
+        "bynk.template.html_in_rcdata",
+        "An `Html` value fills the text of `<title>` or `<textarea>` (#3927).",
+    ),
+    d(
+        "bynk.template.json_not_codable",
+        "A JSON data block's value has no JSON codec: it is `Html`, an `Href`, an `Asset`, a function or a stream (#3927).",
+    ),
+    d(
+        "bynk.template.needs_bynk_html",
+        "A unit declares a `template` without `uses bynk.html` (#3927).",
+    ),
+    d(
+        "bynk.template.placeholder_in_code_attribute",
+        "A template placeholder is in an event handler, `srcdoc`, or another attribute whose value is code or decides how markup is read (#3927).",
+    ),
+    d(
+        "bynk.template.placeholder_in_raw_text",
+        "A template placeholder is inside `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`, `<plaintext>` or `<noscript>`, or a `<noscript>` is left open (#3927).",
+    ),
+    d(
+        "bynk.template.placeholder_in_script",
+        "A template placeholder is inside `<script>` and is not the whole body of a JSON data block (#3927).",
+    ),
+    d(
+        "bynk.template.placeholder_in_style",
+        "A template placeholder is inside `<style>` or a `style` attribute (#3927).",
+    ),
+    d(
+        "bynk.template.placeholder_position",
+        "A template placeholder is in a tag or attribute name, a comment, a doctype, CDATA, a `<base>` attribute, or inside `<svg>` or `<math>` (#3927).",
+    ),
+    d(
+        "bynk.template.placeholder_without_fields",
+        "A template declared without a fields type has a placeholder (#3927).",
+    ),
+    d(
+        "bynk.template.secret_placeholder",
+        "A secret kind (`Secret`, `Authorization`, `ApiKeyValue`) reaches a template placeholder or fields type (#3927).",
+    ),
+    d(
+        "bynk.template.srcset",
+        "A template placeholder is in `srcset` or `imagesrcset` (#3927).",
+    ),
+    d(
+        "bynk.template.unknown_placeholder",
+        "A template placeholder names no field of its fields record (#3927).",
+    ),
+    d(
+        "bynk.template.unquoted_attribute",
+        "A template placeholder fills an unquoted attribute value (#3927).",
+    ),
+    d(
+        "bynk.template.unsupported_markup",
+        "A template holds markup the compiler does not model, or markup a browser reads only by error recovery that changes a context (#3927).",
+    ),
+    d(
+        "bynk.template.unused_field",
+        "A template's fields record has a field no placeholder uses (#3927).",
+    ),
+    d(
+        "bynk.template.url_prefix",
+        "A template placeholder in a URL attribute follows literal text that leaves the scheme or host open, or text after an `Href` does not start with `?` or `#` (#3927).",
+    ),
     dg(
         "bynk.test.actor_identity_required",
         "A test omits the identity an identity-carrying actor requires: a bare call-site `by <Actor>`, or no `by` at all on a handler that binds its `Caller`.",
@@ -10091,6 +11773,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["case"],
     ),
     dg(
+        "bynk.test.bad_principal_needs_arm",
+        "A case drives `by Forged`, `by Expired`, `by Stale` or `by Revoked` at an actor sum with more than one member that could refuse it, without naming the member (`by Forged(Browser)`).",
+        &["case"],
+    ),
+    dg(
         "bynk.test.call_needs_in_process",
         "A `system`-tier case calls an `on call` service with `svc.call(…)`; an `on call` service is internal to a deployment and has no public route for a `system` case to drive, so the case drives an `http` route that reaches it, or calls it at `unit` or `integration`.",
         &["case"],
@@ -10098,11 +11785,6 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     dg(
         "bynk.test.credential_needs_system",
         "A case drives `by Nobody` (the no-credential principal, which tests the auth seam's 401) outside a `system`-tier case, where there is no real seam to reject it.",
-        &["case"],
-    ),
-    dg(
-        "bynk.test.event_needs_in_process",
-        "A `system`-tier case delivers an event with `svc.event(e)`; at `system` an event reaches a subscriber only through its publisher's fan-out, so the case drives the emitting handler instead, or delivers the event at `unit` or `integration`.",
         &["case"],
     ),
     dg(
@@ -10117,7 +11799,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.test.expired_needs_bearer_route",
-        "A case drives `by Expired` at an address that is not an http route with a `Bearer` actor (alone, or as a member of an actor sum) or an `Oidc` actor; it sends a correctly signed token whose `exp` has passed, so only a `Bearer` or `Oidc` seam can refuse it.",
+        "A case drives `by Expired` at an address that is not an http route with a `Bearer` actor (alone, or as a member of an actor sum) or an `Oidc` actor; it sends a correctly signed token whose `exp` has passed, so only a `Bearer` or `Oidc` seam, or an `ApiKey` seam whose actor declares a `ttl`, can refuse it (#3939).",
         &["case"],
     ),
     dg(
@@ -10140,6 +11822,18 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A case drives `by Forged`, `by Stale`, `by Expired`, `by WrongIssuer`, `by WrongAudience`, `by WrongAlgorithm` or `by NoSubject` outside a `system`-tier case; only the `system` driver signs a request or mints a token, so only there does the real `Signature`, `Bearer` or `Oidc` seam see the bad credential.",
         &["case"],
     ),
+    d(
+        "bynk.test.forwarded_outside_suite",
+        "`Forwarded.of` builds an upstream's answer outside a suite; a program gets a `Forwarded` only from `Upstream.forward`.",
+    ),
+    d(
+        "bynk.test.helper_given_at_system",
+        "A suite helper declares `given` in a `system`-tier suite; a `system` case names no capability for it to be given.",
+    ),
+    d(
+        "bynk.test.key_principal_needs_api_key_route",
+        "`by Malformed` or `by Unknown` on a route no `ApiKey` actor guards (#3939).",
+    ),
     dg(
         "bynk.test.no_subject_needs_oidc_route",
         "A case drives `by NoSubject` at an address that is not an http route with an `Oidc` actor; it sends correctly signed tokens whose `sub` is empty and whose `sub` is missing, so only an `Oidc` seam can refuse them.",
@@ -10148,6 +11842,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     dg(
         "bynk.test.nobody_needs_secured_route",
         "A case drives `by Nobody` at a route with no Bearer, `Oidc` or Signature actor (alone, or as a member of an actor sum) (e.g. a public `Visitor` route) — there is no auth seam to reject the missing credential.",
+        &["case"],
+    ),
+    dg(
+        "bynk.test.pass_through_system_address",
+        "A `system`-tier case addresses an `on ANY` pass-through route; the deployed Worker has no upstream to forward to, so the route is driven below `system` with a stub of its instance's `exchange`.",
         &["case"],
     ),
     dg(
@@ -10209,6 +11908,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A `system` case moves the harness clock with `advance Clock`, which a run against a real runtime (`bynk test --against`) can't honour: the deployed Workers read wall-clock time.",
         &["case"],
     ),
+    d(
+        "bynk.test.remote_unsupported_api_key",
+        "A case acting as an `ApiKey` actor, or driving `by Malformed` or `by Unknown`, under `bynk test --against` (#3939).",
+    ),
     dg(
         "bynk.test.remote_unsupported_asset",
         "A `system` case fetches an asset with `svc.GET(asset)`, which a run against a real runtime (`bynk test --against`) can't honour: the fetch is answered in process.",
@@ -10231,12 +11934,21 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.test.remote_unsupported_queue",
-        "A `system` case delivers a queue message with `q.message(m)`, which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a queue consumer.",
+        "A `system` case delivers a queue message with `q.message(m)`, or an event with `svc.event(e)` (which travels through the subscriber's event queue), which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a queue consumer.",
         &["case"],
     ),
     dg(
         "bynk.test.remote_unsupported_schedule",
         "A `system` case runs a cron handler with `svc.schedule(…)`, which a run against a real runtime (`bynk test --against`) can't honour: no public wire reaches a cron handler.",
+        &["case"],
+    ),
+    d(
+        "bynk.test.rest_argument",
+        "A test case gives a route's `*name` rest a literal the router could never bind: not `\"\"` or `/…`, `\"\"` under a root rest, or holding `?`, `#` or a dot segment.",
+    ),
+    dg(
+        "bynk.test.revoked_needs_sessions_route",
+        "A case drives `by Revoked` at an address that is not an http route guarded by a single `SignedCookie` actor with `sessions = true` or a single `ApiKey` actor; it sends a revoked session's correctly signed cookie, or a revoked key, so only a seam that keeps sessions or keys can refuse it.",
         &["case"],
     ),
     dg(
@@ -10304,6 +12016,15 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "A call-site `by <Actor>` names an actor the target context does not declare and that is not a prelude actor.",
         &["case"],
     ),
+    d(
+        "bynk.test.upstream_exchange_outside_suite",
+        "An `Upstream` instance's `exchange`, the network step beneath `forward`'s policy, is called outside a suite; a program forwards with `forward`.",
+    ),
+    dg(
+        "bynk.test.violates_needs_in_process",
+        "A `system`-tier case claims a refused commit with `expect <call> violates <name>`; at `system` a refusal reaches the case as an error response from the deployed Worker, never a throw that names the declaration, so the claim belongs at `unit` or `integration`.",
+        &["case"],
+    ),
     dg(
         "bynk.test.wire_http_only",
         "A `Wire(...)` raw argument is passed to a queue, cron, `on call` or event address; `Wire` drives an http body or path segment only, so a queue message, cron tick or event is passed as a typed value.",
@@ -10335,8 +12056,8 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["case"],
     ),
     dg(
-        "bynk.test.ws_needs_in_process",
-        "A `system`-tier case drives a `from websocket` service by address (`svc.open(tc, …)`, `svc.message(tc, frame)`, `svc.close(tc)`); a deployed WebSocket is a real upgrade through the Worker and a Durable Object, which a `system` case does not drive, so the case runs at `unit` or `integration`.",
+        "bynk.test.ws_refusal_needs_system",
+        "A case below `system` reads `tc.refusedWith()` of a `TestConnection`; only a `system` case performs a real upgrade through the Worker, which can be refused, so there is nothing to read below it.",
         &["case"],
     ),
     dg(
@@ -10351,7 +12072,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.tier.system_needs_wire",
-        "An `as system` suite whose target has no serialisation edge: it consumes no other context and exposes no `http`, `queue` or `email` service, so there is no wire for a `system` case to cross.",
+        "An `as system` suite whose target has no serialisation edge: it consumes no other context and exposes no `http`, `queue`, `email` or `from websocket` service, so there is no wire for a `system` case to cross.",
     ),
     d(
         "bynk.transition.collection_scan",
@@ -10380,6 +12101,21 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.transition.not_bool",
         "A transition predicate does not have type `Bool`.",
+    ),
+    dg(
+        "bynk.types.ai_value_shape",
+        "`Ai.generateValue[T]` asks the model for a type that has no JSON Schema: one that contains itself, a generic type, or a `Map` with a key that is not a `String` (#4099).",
+        &["method_call"],
+    ),
+    dg(
+        "bynk.types.analytics_point_shape",
+        "`Analytics.writeValue`'s record is not a data point's shape: a field with no column (anything but `String`, a payload-less enum, `Bool`, `Int`, `Float`, `Decimal`, `Duration`, `Instant`, or a refined or opaque type over one), more than twenty blob or twenty double fields, an `@index` field that is not a `String`, or two `@index` fields (#4105).",
+        &["method_call"],
+    ),
+    dg(
+        "bynk.types.annotation_unknown",
+        "A type or a sum variant carries an annotation other than `@discriminator(\"…\")` on a type or `@name(\"…\")` on a variant.",
+        &["type_decl", "sum_variant"],
     ),
     dg(
         "bynk.types.argument_mismatch",
@@ -10453,6 +12189,21 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["type_decl"],
     ),
     dg(
+        "bynk.types.discriminator_bad_arg",
+        "A sum's `@discriminator` does not take exactly one non-empty string literal, or a `String` constant bound to one, or there is more than one.",
+        &["type_decl"],
+    ),
+    dg(
+        "bynk.types.discriminator_collides",
+        "A payload field's wire name is its sum's discriminator.",
+        &["variant_payload_field", "type_decl"],
+    ),
+    dg(
+        "bynk.types.discriminator_not_sum",
+        "`@discriminator` is on a type that is not a sum.",
+        &["type_decl"],
+    ),
+    dg(
         "bynk.types.duplicate_example",
         "A refinement carries more than one `@example`.",
         &["refinement"],
@@ -10461,6 +12212,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.types.duplicate_literal_arm",
         "A `match` has two arms for the same literal value.",
         &["match_arm"],
+    ),
+    dg(
+        "bynk.types.duplicate_pattern_binding",
+        "A pattern binds the same name more than once.",
+        &["match_arm", "is_expr"],
     ),
     dg(
         "bynk.types.duplicate_pattern_field",
@@ -10521,7 +12277,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.types.extensible_match_needs_wildcard",
-        "A `match` covers an extensible standard-library enum (`FetchError`, `Method`) without a wildcard; it may gain variants in a minor release.",
+        "A `match` covers an extensible standard-library enum (`FetchError`, `Method`) or the built-in `HttpResult` without a wildcard; it may gain variants in a minor release.",
     ),
     dg(
         "bynk.types.field_access_on_non_record",
@@ -10549,22 +12305,12 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.types.field_name_duplicate",
-        "A field has more than one `@name`, or two fields of a request record read the same wire name.",
+        "A field, variant or payload field has more than one `@name`, or two fields of a record, two variants of a sum or two payload fields of a variant have the same wire name.",
         &["record_field"],
     ),
     dg(
         "bynk.types.field_name_invalid",
-        "A field's `@name` is not a valid name for where the record is read (a cookie name that is not a token, or an empty name).",
-        &["record_field"],
-    ),
-    dg(
-        "bynk.types.field_name_not_request_record",
-        "`@name` is on a field of a record that is not the `cookies`, `query` or `@form`/`@multipart` `body` record of an HTTP handler.",
-        &["record_field"],
-    ),
-    dg(
-        "bynk.types.field_name_record_not_boundary",
-        "A record with `@name` fields is used as a JSON body, a result, a store field, an event or a call argument.",
+        "A `@name` is not a valid name for where it stands (a cookie or header name that is not a token, or an empty name).",
         &["record_field"],
     ),
     dg(
@@ -10580,6 +12326,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.types.file_at_boundary",
         "A `File` (a file part of a multipart request), or a type carrying one, is used where it would be persisted, sent across a boundary or returned.",
+    ),
+    dg(
+        "bynk.types.float_literal_pattern",
+        "A `Float` literal is used as a pattern, at any depth; floating-point equality is exact and `NaN` never equals itself.",
+        &["literal_pattern"],
     ),
     d(
         "bynk.types.form_uncodable",
@@ -10621,6 +12372,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.types.if_without_else_requires_unit",
         "An `if` with no `else` branch has a non-unit then-branch; the missing else defaults to `()`, so the branch must be `()` or `Effect[()]`.",
         &["if_expr"],
+    ),
+    dg(
+        "bynk.types.inbound_request_at_boundary",
+        "An `InboundRequest` or `Forwarded`, or a type holding one, where a value is stored, sent or returned across a boundary.",
+        &["http_handler"],
     ),
     d(
         "bynk.types.interpolation_non_scalar",
@@ -10673,7 +12429,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.types.key_at_boundary",
-        "A `bynk.crypto` `SigningKey` or `VerifyKey` appears in a storable or boundary-crossing position — a key is held non-extractable and lives for the call that imported it, never persisted, logged or sent (standard-library K4).",
+        "A `bynk.crypto` `SigningKey`, `VerifyKey` or `CipherKey` appears in a storable or boundary-crossing position — a key is held non-extractable and lives for the call that imported it, never persisted, logged or sent (standard-library K4).",
     ),
     dg(
         "bynk.types.key_not_orderable",
@@ -10738,6 +12494,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.types.negative_length",
         "A length predicate was given a negative value.",
         &["refinement"],
+    ),
+    d(
+        "bynk.types.nested_effect",
+        "An `Effect` wraps another `Effect`, as written or through a call's instantiation; effects are promises and flatten, so the shape cannot exist (use `andThen`).",
     ),
     dg(
         "bynk.types.never_inferred",
@@ -10841,7 +12601,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.types.question_option_outside_http",
-        "`?` lifts an `Option` only inside a handler returning `HttpResult` (`None` becomes `NotFound`); elsewhere use `.okOr(err)`.",
+        "`?` on an `Option` needs a function returning `Option` (`None` returns early) or `HttpResult` (`None` becomes `NotFound`); elsewhere use `.okOr(err)`.",
         &["question_expr"],
     ),
     dg(
@@ -10858,6 +12618,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.types.record_pattern_on_non_record",
         "A record pattern names a type that is not a record (a sum, enum, refined or opaque type, or a built-in).",
         &["record_pattern"],
+    ),
+    d(
+        "bynk.types.refined_own_of",
+        "A unit declares a static `of` on a refined or opaque type, the type's checked constructor, which codecs decode through (#3927).",
     ),
     dg(
         "bynk.types.regex_duplicate_group_name",
@@ -10894,6 +12658,14 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.types.rounding_mode_position",
         "`RoundingMode.<mode>` was used outside the mode argument of a `Decimal`'s `round` or `div`. A mode is read where the rounding happens and is not a first-class value (#2622).",
     ),
+    d(
+        "bynk.types.secret_at_boundary",
+        "A `bynk` `Secret` or `Authorization` appears in a storable or boundary-crossing position (a record, event or `store` field, a handler parameter or result): a secret is never persisted, sent or encoded (#4111).",
+    ),
+    d(
+        "bynk.types.secret_not_comparable",
+        "`==` or `!=` on a `bynk` `Secret` or `Authorization`, or on a type that holds one: comparing text is variable-time, so a secret is compared with `matches` (#4111).",
+    ),
     dg(
         "bynk.types.select_tail_has_select",
         "A `D1`, `Postgres` or `MySql` `select[T]` or `firstAs[T]` statement does not start at `FROM` (for example it begins with `SELECT`, `WITH` or a parenthesis); the compiler writes the `SELECT` and column list from `T`.",
@@ -10916,7 +12688,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.types.sql_row_shape",
-        "`Json.decodeSql[T]`'s (or `select[T]`'s, `firstAs[T]`'s) `T` is not a SQL row: a record whose fields are `Int`, `Float`, `String`, `Bool` or `Bytes` (or a refined or opaque type over one, or an `Option` of either), or a `List` of such records (standard-library P4c). A `Postgres` row may also hold a `Decimal` or an `Instant` (Hyperdrive H3).",
+        "`Json.decodeSql[T]`'s (or `select[T]`'s, `firstAs[T]`'s) `T` is not a SQL row: a record whose fields are `Int`, `Float`, `String`, `Bool`, `Bytes`, `Decimal`, `Instant`, `Duration` or a payload-less enum (or a refined or opaque type over a scalar one, or an `Option` of either), or a `List` of such records, one set for `D1`, `Postgres` and `MySql` (standard-library P4c, #4046).",
         &["method_call"],
     ),
     d(
@@ -10930,6 +12702,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.types.stream_not_comparable",
         "A `Stream` value is compared with `==`/`!=` — a stream is a live value-over-time source, not a comparable value (real-time track slice 0).",
+    ),
+    d(
+        "bynk.types.streaming_element",
+        "The second argument of `HttpResult[T, E]`, the element a `Streaming` body carries, is not `String` or `SseEvent` (#4394).",
     ),
     d(
         "bynk.types.type_mismatch",
@@ -10986,9 +12762,18 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.types.variant_payload_mismatch",
         "A variant payload has the wrong type.",
     ),
+    warn(d(
+        "bynk.types.wire_name_shadowed",
+        "An enum declares its own `wireName` method or `fromWireName` static, which hides the built-in that reads the codecs' wire names (warning, #4560).",
+    )),
+    dg(
+        "bynk.uses.ambiguous_name",
+        "A bare name is declared by more than one commons a unit `uses` (type, function, constant, asset or embed); the qualified spellings are listed, and an alias or a braced list picks one.",
+        &["uses_decl"],
+    ),
     dg(
         "bynk.uses.name_conflict",
-        "Two commons a unit `uses` declare the same type, function, constant, asset or embed; or a value crosses between a unit's code and an imported declaration's position whose type the unit shadows; or a reference names an import the unit's own declaration shadows.",
+        "A value crosses between a unit's code and an imported declaration's position whose type the unit shadows; or a reference names an import the unit's own declaration shadows.",
         &["uses_decl"],
     ),
     dg(
@@ -11002,8 +12787,18 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["uses_decl"],
     ),
     dg(
+        "bynk.uses.test_only_commons",
+        "A unit that is not a suite or a test-only commons `uses` a commons declared `for tests`.",
+        &["uses_decl"],
+    ),
+    dg(
         "bynk.uses.unknown_commons",
         "`uses` names a commons that does not exist.",
+        &["uses_decl"],
+    ),
+    dg(
+        "bynk.uses.unknown_name",
+        "A braced `uses` list or a name written through a `uses` qualifier names something the commons does not declare publicly.",
         &["uses_decl"],
     ),
     dg(
@@ -11105,12 +12900,28 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["method_call"],
     ),
     d(
+        "bynk.ws.bad_close_code",
+        "A WebSocket `connection.close(code, reason)` names a literal close code an application may not send — only `1000` and `3000`–`4999` (#3902).",
+    ),
+    d(
+        "bynk.ws.bad_close_reason",
+        "A WebSocket `connection.close(code, reason)` names a literal reason over the protocol's 123 bytes of UTF-8 (#3902).",
+    ),
+    d(
+        "bynk.ws.cookie_needs_origins",
+        "A `from websocket` service whose `on open` authenticates a `SignedCookie` actor does not declare `cors { origins: [...], credentials: true }` with exact origins, so there is nothing to check the upgrade's `Origin` against (#3904).",
+    ),
+    d(
         "bynk.ws.lifecycle_by_mismatch",
         "A WebSocket `on message`/`on close` handler's `by` clause does not name the same actor(s) as `on open`'s — the connection's principal is verified once, at `on open`, and carried for its life, so the lifecycle handlers must be the same single actor or the same actor-sum members (binder names may differ).",
     ),
     d(
         "bynk.ws.message_frame_param",
         "A WebSocket `on message` handler does not have exactly one parameter of the service's inbound (`in:`) frame type — the decoded frame (real-time track slice 3b-iii).",
+    ),
+    d(
+        "bynk.ws.missing_close",
+        "A `from websocket` service has no `on close` handler, so a departed client's connection, held in an agent by `on open`, is never released (#3902).",
     ),
     d(
         "bynk.ws.open_given_unsupported",
@@ -11184,6 +12995,7 @@ fn category_title(cat: &str) -> &'static str {
     match cat {
         "actor" => "Actors",
         "adapter" => "Adapters",
+        "analytics" => "Analytics",
         "agent" | "agents" => "Agents",
         "asset" => "Static assets",
         "boundary" => "Boundaries",

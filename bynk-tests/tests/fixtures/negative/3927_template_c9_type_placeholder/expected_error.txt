@@ -1,0 +1,3 @@
+# exact
+bynk.template.placeholder_in_code_attribute a placeholder cannot be in `<script type>`
+bynk.template.placeholder_in_script a placeholder cannot be inside `<script>`

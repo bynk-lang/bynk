@@ -26,6 +26,16 @@ export function __serialise_LibCode(value: lib.Code): __JsonValue {
 }
 
 export function __deserialise_LibCode(json: __JsonValue, path: string = "$"): Result<lib.Code, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Alpha":
+        return Ok({ tag: "Alpha" } as lib.Code);
+      case "Beta":
+        return Ok({ tag: "Beta" } as lib.Code);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -37,7 +47,7 @@ export function __deserialise_LibCode(json: __JsonValue, path: string = "$"): Re
     case "Beta":
       return Ok({ tag: "Beta" } as lib.Code);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }
 

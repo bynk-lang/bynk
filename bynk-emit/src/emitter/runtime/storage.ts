@@ -27,6 +27,11 @@ export interface DurableObjectTransaction {
   delete(keys: readonly string[]): Promise<number>;
   list<T>(options?: DurableObjectListOptions): Promise<Map<string, T>>;
   rollback(): void;
+  // The object's alarm, read and written as part of the transaction: committed with its writes,
+  // discarded with a rollback (#3898 slice 5a: the outbox's alarm is set with its rows).
+  getAlarm(): Promise<number | null>;
+  setAlarm(scheduledTime: number): Promise<void>;
+  deleteAlarm(): Promise<void>;
 }
 
 export interface DurableObjectStorage {
@@ -37,6 +42,8 @@ export interface DurableObjectStorage {
   delete(key: string): Promise<boolean>;
   delete(keys: readonly string[]): Promise<number>;
   list<T>(options?: DurableObjectListOptions): Promise<Map<string, T>>;
+  // Deletes every key of this object's storage (#3931: `self.erase()`).
+  deleteAll(): Promise<void>;
   // Runs `closure` as one atomic unit: every write commits together when it
   // returns, none when it throws or calls `rollback()`.
   transaction<T>(closure: (txn: DurableObjectTransaction) => Promise<T>): Promise<T>;
@@ -48,6 +55,8 @@ export const STORAGE_BATCH_LIMIT = 128;
 export interface DurableObjectState {
   readonly storage: DurableObjectStorage;
   readonly id: { readonly name: string };
+  /** The platform's: keeps the object running for `promise`. The test doubles collect it, to be drained. */
+  waitUntil?(promise: Promise<unknown>): void;
 }
 
 /**
@@ -175,6 +184,30 @@ export class InMemoryStorage implements DurableObjectStorage {
     return n;
   }
 
+  async deleteAll(): Promise<void> {
+    if (this.inTransaction) throw new Error("InMemoryStorage: deleteAll cannot run inside a transaction");
+    this.stats.writes += 1;
+    this.stats.keysWritten += this.data.size;
+    this.data.clear();
+    // On the compatibility date Bynk emits (2026-02-24 or later), `deleteAll` also deletes the alarm.
+    this.alarm = null;
+  }
+
+  // The Durable Object alarm: one per object, as a time in milliseconds (#3898 slice 5's outbox).
+  private alarm: number | null = null;
+
+  async getAlarm(): Promise<number | null> {
+    return this.alarm;
+  }
+
+  async setAlarm(scheduledTime: number): Promise<void> {
+    this.alarm = scheduledTime;
+  }
+
+  async deleteAlarm(): Promise<void> {
+    this.alarm = null;
+  }
+
   async list<T>(options?: DurableObjectListOptions): Promise<Map<string, T>> {
     this.stats.lists += 1;
     const out = listFrom<T>(this.data, options);
@@ -193,6 +226,7 @@ export class InMemoryStorage implements DurableObjectStorage {
     this.stats.transactions += 1;
     const staged = new Map<string, unknown>(); // a value, or `undefined` for a delete
     let rolledBack = false;
+    let stagedAlarm: number | null | undefined; // `undefined`: the transaction has not touched it
     const view = (): Map<string, unknown> => {
       const v = new Map(this.data);
       for (const [k, x] of staged) {
@@ -241,6 +275,13 @@ export class InMemoryStorage implements DurableObjectStorage {
       rollback: () => {
         rolledBack = true;
       },
+      getAlarm: async () => (stagedAlarm === undefined ? this.alarm : stagedAlarm),
+      setAlarm: async (scheduledTime: number) => {
+        stagedAlarm = scheduledTime;
+      },
+      deleteAlarm: async () => {
+        stagedAlarm = null;
+      },
     };
     try {
       const result = await closure(txn);
@@ -253,6 +294,7 @@ export class InMemoryStorage implements DurableObjectStorage {
         }
         this.stats.writes += 1;
         this.stats.keysWritten += written;
+        if (stagedAlarm !== undefined) this.alarm = stagedAlarm;
       }
       return result;
     } finally {
@@ -313,10 +355,30 @@ function listFrom<T>(data: ReadonlyMap<string, unknown>, options?: DurableObject
 }
 
 export function makeTestState(name: string): DurableObjectState {
-  return {
+  const pending = new Set<Promise<unknown>>();
+  const state: DurableObjectState = {
     storage: new InMemoryStorage(),
     id: { name },
+    // The platform keeps the object running for the promise; a test double collects it, so a call can wait
+    // for what the handler left running after its reply (`settleAfterReply`) and a case stays deterministic.
+    waitUntil(promise: Promise<unknown>): void {
+      pending.add(promise);
+      void promise.then(
+        () => pending.delete(promise),
+        () => pending.delete(promise),
+      );
+    },
   };
+  pendingOf.set(state, pending);
+  return state;
+}
+
+const pendingOf = new WeakMap<object, Set<Promise<unknown>>>();
+
+/** Wait for everything a test state's object was asked to keep running (`waitUntil`), including what that spawns. */
+export async function settleAfterReply(state: object): Promise<void> {
+  const pending = pendingOf.get(state);
+  while (pending !== undefined && pending.size > 0) await Promise.allSettled([...pending]);
 }
 
 export interface KVNamespace {
@@ -361,6 +423,18 @@ export interface R2ObjectMeta {
 export interface R2ObjectBody extends R2ObjectMeta {
   readonly body: ReadableStream<Uint8Array>;
   arrayBuffer(): Promise<ArrayBuffer>;
+  /** The bytes the body holds, when the read asked for a range (#4049). */
+  readonly range?: { offset: number; length: number };
+}
+
+/**
+ * #4049: a read's options, as Cloudflare's `get` takes them. A `range` is `{ offset, length? }` or
+ * `{ suffix }`; `onlyIf` gates the read on the etag. A read whose `onlyIf` does not hold resolves the
+ * object's metadata with no `body`, not `null`.
+ */
+export interface R2GetOptions {
+  range?: { offset: number; length?: number } | { suffix: number };
+  onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string };
 }
 
 export interface R2PutOptions {
@@ -384,6 +458,8 @@ export interface R2MultipartUpload {
 
 export interface R2Bucket {
   get(key: string): Promise<R2ObjectBody | null>;
+  // #4049: a ranged or conditional read. A condition that does not hold resolves the metadata alone.
+  get(key: string, options: R2GetOptions): Promise<R2ObjectBody | R2ObjectMeta | null>;
   head(key: string): Promise<R2ObjectMeta | null>;
   // P5b (#2626): a stream is written whole; on Workers it must have a known
   // length (the readable half of a `FixedLengthStream`).
@@ -393,8 +469,9 @@ export interface R2Bucket {
     prefix?: string;
     cursor?: string;
     limit?: number;
+    delimiter?: string;
     include?: ("httpMetadata" | "customMetadata")[];
-  }): Promise<{ objects: R2ObjectMeta[]; truncated: boolean; cursor?: string }>;
+  }): Promise<{ objects: R2ObjectMeta[]; truncated: boolean; cursor?: string; delimitedPrefixes?: string[] }>;
   createMultipartUpload(
     key: string,
     options?: { httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> },

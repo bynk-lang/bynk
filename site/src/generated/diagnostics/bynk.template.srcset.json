@@ -1,0 +1,10 @@
+{
+  "blurb": "`srcset` and `imagesrcset` hold a list of URLs, each followed by a size, separated by commas, so a value could add a URL of its own. A template has no type for that list, so it refuses a placeholder there. Write the list literally, or use `src` with an `Href`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.template.srcset",
+  "constructs": [],
+  "example": "// embeds/page.html\n<img alt=\"\" srcset=\"\\(small) 1x, \\(large) 2x\">   // ✗ a list a value could extend\n<img alt=\"\" src=\"\\(photo)\">   // ✓ an `Href`",
+  "severity": "error",
+  "summary": "A template placeholder is in `srcset` or `imagesrcset` (#3927)."
+}

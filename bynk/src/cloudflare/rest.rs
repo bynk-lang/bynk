@@ -17,6 +17,12 @@ use std::time::Duration;
 use super::error::CloudflareError;
 use super::retry::{Idempotent, Policy};
 
+pub(crate) mod d1;
+pub(crate) mod kv;
+pub(crate) mod queues;
+pub(crate) mod r2;
+pub(crate) mod vectorize;
+
 pub(crate) const API: &str = "https://api.cloudflare.com/client/v4";
 
 /// The credentials the REST calls need, from the variables Wrangler itself reads in CI.
@@ -49,19 +55,36 @@ pub(crate) struct MissingCredentials {
 }
 
 impl MissingCredentials {
-    /// `set X [and Y] to {doing}: {needs} and the account it belongs to`: what each purpose has
-    /// always said.
-    pub(crate) fn message(self, doing: &str, needs: &str) -> String {
-        let missing: Vec<&str> = [
+    /// The unset variables, in the order the message names them.
+    pub(crate) fn names(self) -> Vec<&'static str> {
+        [
             self.token.then_some("CLOUDFLARE_API_TOKEN"),
             self.account.then_some("CLOUDFLARE_ACCOUNT_ID"),
         ]
         .into_iter()
         .flatten()
-        .collect();
+        .collect()
+    }
+
+    /// #3797: the structured error a `--format json` run writes to stdout when it stops for these:
+    /// `{"error": {"code", "missing", "message"}}`, `missing` the unset variables.
+    pub(crate) fn error_document(self, message: &str) -> String {
+        serde_json::to_string_pretty(&serde_json::json!({
+            "error": {
+                "code": "bynk.cloudflare.credentials_missing",
+                "missing": self.names(),
+                "message": message,
+            }
+        }))
+        .expect("a JSON value serialises")
+    }
+
+    /// `set X [and Y] to {doing}: {needs} and the account it belongs to`: what each purpose has
+    /// always said.
+    pub(crate) fn message(self, doing: &str, needs: &str) -> String {
         format!(
             "set {} to {doing}: {needs} and the account it belongs to",
-            missing.join(" and ")
+            self.names().join(" and ")
         )
     }
 }
@@ -135,10 +158,21 @@ fn walk(
     }
 }
 
+/// The credentials the run is missing, if it is missing any.
+pub(crate) fn missing_credentials() -> Option<MissingCredentials> {
+    shared().credentials.clone().err()
+}
+
 /// The run's REST client, for a purpose that says what it is `doing` and what token it `needs`
 /// (both in the message when a credential is missing). The credentials are read and the agent
 /// built the first time any purpose asks; a purpose asking later reuses them.
 pub(crate) fn for_purpose(doing: &str, needs: &str) -> Result<Rest, CloudflareError> {
+    // #3565 (slice 4c): a test's fake account, on its own thread only. There is no override
+    // outside a test: a run's token goes to Cloudflare and nowhere else.
+    #[cfg(test)]
+    if let Some(base) = seam::base() {
+        return Ok(tests::rest(base));
+    }
     let shared = shared();
     let credentials = shared
         .credentials
@@ -155,6 +189,80 @@ pub(crate) fn for_purpose(doing: &str, needs: &str) -> Result<Rest, CloudflareEr
         base: API.to_string(),
         policy: Policy::RULED,
     })
+}
+
+/// A resource kind whose account operations run over REST (1D.4, #4056 Decision E): what its
+/// missing-credential message says the run is doing, and the permission its token needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    Kv,
+    R2,
+    D1,
+    Vectorize,
+    Queues,
+    /// #4680: the GraphQL Analytics API, read for an event queue's backlog.
+    Analytics,
+}
+
+impl Purpose {
+    /// What the run is doing, in the message's `set X to {doing}: …`.
+    pub(crate) fn doing(self) -> &'static str {
+        match self {
+            Purpose::Kv => "create or delete the account's KV namespaces",
+            Purpose::R2 => "create the account's R2 buckets",
+            Purpose::D1 => "create the account's D1 databases",
+            Purpose::Vectorize => "check, create or delete the account's Vectorize indexes",
+            Purpose::Queues => "check, create or delete the account's queues",
+            Purpose::Analytics => "read an orphaned queue's backlog before it is deleted",
+        }
+    }
+
+    /// The permission the token needs, as Cloudflare's dashboard names it.
+    pub(crate) fn permission(self) -> &'static str {
+        match self {
+            Purpose::Kv => "Workers KV Storage: Edit",
+            Purpose::R2 => "Workers R2 Storage: Edit",
+            Purpose::D1 => "D1: Edit",
+            Purpose::Vectorize => "Vectorize: Edit",
+            Purpose::Queues => "Queues: Edit",
+            Purpose::Analytics => "Account Analytics: Read",
+        }
+    }
+
+    /// What the message says the run needs: the permission, and why a `wrangler login` session
+    /// will not do (the wording Hyperdrive and the linked kinds already use).
+    pub(crate) fn needs(self) -> String {
+        format!(
+            "an API token with \"{}\" (a `wrangler login` session is not enough: the deploy calls Cloudflare's API directly)",
+            self.permission()
+        )
+    }
+}
+
+/// The run's REST client for a resource kind's operations ([`for_purpose`] in its words).
+pub(crate) fn for_kind(purpose: Purpose) -> Result<Rest, CloudflareError> {
+    for_purpose(purpose.doing(), &purpose.needs())
+}
+
+/// How a [`Request`] is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Method {
+    Get,
+    Post,
+    Delete,
+}
+
+/// One account call as data (#4056 Decision C): the method, the path under the account, the
+/// JSON body, and whether it may be sent again. A kind's request module builds these and decodes
+/// the answers; [`Rest::request`] sends them.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Request {
+    pub(crate) method: Method,
+    pub(crate) path: String,
+    pub(crate) body: Option<serde_json::Value>,
+    /// One more request header (an R2 call's `cf-r2-jurisdiction`).
+    pub(crate) header: Option<(&'static str, String)>,
+    pub(crate) idempotent: Idempotent,
 }
 
 /// Cloudflare's REST API, over the run's agent: cheap to clone (the agent is shared).
@@ -385,6 +493,28 @@ impl Rest {
         self.send("POST", path, Some(body), idempotent)
     }
 
+    /// #4680: a query to the GraphQL Analytics API (`POST {API}/graphql`, outside the account's
+    /// path). It reads only, so it may be retried. GraphQL answers `data` and `errors` and no
+    /// `success`, so a reply with any `errors`, or without `data`, is a failure.
+    pub(crate) fn graphql(
+        &self,
+        query: &str,
+        variables: &serde_json::Value,
+    ) -> Result<serde_json::Value, RestError> {
+        let url = format!("{}/graphql", self.base);
+        let auth = format!("Bearer {}", self.credentials.token);
+        let body = serde_json::json!({ "query": query, "variables": variables });
+        self.policy.run(Idempotent::Yes, || {
+            let response = self
+                .agent
+                .post(&url)
+                .header("Authorization", &auth)
+                .header("Content-Type", "application/json")
+                .send(body.to_string());
+            answered_graphql(response)
+        })
+    }
+
     /// A `PUT` with a JSON body, answered as [`Rest::get`] is (#3319: replacing a Hyperdrive
     /// config).
     pub(crate) fn put(
@@ -400,6 +530,26 @@ impl Rest {
         self.send("DELETE", path, None, Idempotent::Yes)
     }
 
+    /// Send `request`, answered as [`Rest::get`] is.
+    pub(crate) fn request(&self, request: &Request) -> Result<serde_json::Value, RestError> {
+        let path = &request.path;
+        let header = request.header.as_ref().map(|(n, v)| (*n, v.as_str()));
+        match request.method {
+            Method::Get => match header {
+                Some(header) => self.get_with_header(path, header),
+                None => self.get(path),
+            },
+            Method::Post => self.send_with(
+                "POST",
+                path,
+                Some(request.body.as_ref().unwrap_or(&serde_json::Value::Null)),
+                request.idempotent,
+                header,
+            ),
+            Method::Delete => self.send_with("DELETE", path, None, Idempotent::Yes, header),
+        }
+    }
+
     /// A write to an account path. Errors name the method and path and what Cloudflare
     /// answered, never the request body: a body can carry a secret.
     fn send(
@@ -409,31 +559,87 @@ impl Rest {
         body: Option<&serde_json::Value>,
         idempotent: Idempotent,
     ) -> Result<serde_json::Value, RestError> {
+        self.send_with(method, path, body, idempotent, None)
+    }
+
+    /// [`Rest::send`] with one more request header on a `POST` or `DELETE`.
+    fn send_with(
+        &self,
+        method: &'static str,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        idempotent: Idempotent,
+        header: Option<(&str, &str)>,
+    ) -> Result<serde_json::Value, RestError> {
         let url = format!("{}/accounts/{}{path}", self.base, self.credentials.account);
         let auth = format!("Bearer {}", self.credentials.token);
+        let (extra, value) = header.unwrap_or(("", ""));
         self.policy.run(idempotent, || {
             let response = match (method, body) {
-                ("POST", Some(b)) => self
-                    .agent
-                    .post(&url)
-                    .header("Authorization", &auth)
-                    .header("Content-Type", "application/json")
-                    .send(b.to_string()),
+                ("POST", Some(b)) => {
+                    let mut request = self
+                        .agent
+                        .post(&url)
+                        .header("Authorization", &auth)
+                        .header("Content-Type", "application/json");
+                    if !extra.is_empty() {
+                        request = request.header(extra, value);
+                    }
+                    request.send(b.to_string())
+                }
                 ("PUT", Some(b)) => self
                     .agent
                     .put(&url)
                     .header("Authorization", &auth)
                     .header("Content-Type", "application/json")
                     .send(b.to_string()),
-                _ => self
-                    .agent
-                    .delete(&url)
-                    .header("Authorization", &auth)
-                    .call(),
+                _ => {
+                    let mut request = self.agent.delete(&url).header("Authorization", &auth);
+                    if !extra.is_empty() {
+                        request = request.header(extra, value);
+                    }
+                    request.call()
+                }
             };
             answered(method, path, response)
         })
     }
+}
+
+/// [`answered`] for GraphQL: the JSON when it has `data` and no `errors`.
+fn answered_graphql(
+    response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> Result<serde_json::Value, RestError> {
+    let fail = |failure| RestError {
+        method: "POST",
+        path: "/graphql".to_string(),
+        failure,
+    };
+    let mut response = response.map_err(|e| fail(RestFailure::Transport(e.to_string())))?;
+    let status = response.status().as_u16();
+    let retry_after = response
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse().ok());
+    let text = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| fail(RestFailure::Transport(e.to_string())))?;
+    let body: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| fail(RestFailure::Unreadable(e.to_string())))?;
+    let errors = body.get("errors").filter(|e| !e.is_null());
+    if !(200..300).contains(&status)
+        || errors.is_some()
+        || body.get("data").is_none_or(|d| d.is_null())
+    {
+        return Err(fail(RestFailure::Answered {
+            status,
+            errors: errors.map(serde_json::Value::to_string).unwrap_or_default(),
+            retry_after,
+        }));
+    }
+    Ok(body)
 }
 
 /// What a response means: its JSON when Cloudflare says it succeeded, else the failure.
@@ -460,7 +666,9 @@ fn answered(
         .map_err(|e| fail(RestFailure::Transport(e.to_string())))?;
     let body: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| fail(RestFailure::Unreadable(e.to_string())))?;
-    if status != 200 || body.get("success") != Some(&serde_json::Value::Bool(true)) {
+    // Any 2xx: Vectorize's index create answers 201 Created (#4056, found on the sandbox).
+    if !(200..300).contains(&status) || body.get("success") != Some(&serde_json::Value::Bool(true))
+    {
         let errors = body
             .get("errors")
             .map(serde_json::Value::to_string)
@@ -472,6 +680,37 @@ fn answered(
         }));
     }
     Ok(body)
+}
+
+/// #3565 (slice 4c): a test's local fake Cloudflare API, for [`for_purpose`] on this thread.
+#[cfg(test)]
+pub(crate) mod seam {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static BASE: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    /// Run `f` with [`super::for_purpose`] answering from the fake at `base`, on this thread
+    /// only: a client made on another thread is not the fake's. A move run makes its client on
+    /// the calling thread (`plan/run.rs:move_account`) before any push thread starts, and
+    /// `move_e2e_tests` fails on any request the fake does not know.
+    pub(crate) fn with<T>(base: String, f: impl FnOnce() -> T) -> T {
+        /// Clears the base even if `f` panics, so the thread is never left on the fake.
+        struct Clear;
+        impl Drop for Clear {
+            fn drop(&mut self) {
+                BASE.with(|b| *b.borrow_mut() = None);
+            }
+        }
+        BASE.with(|b| *b.borrow_mut() = Some(base));
+        let _clear = Clear;
+        f()
+    }
+
+    pub(super) fn base() -> Option<String> {
+        BASE.with(|b| b.borrow().clone())
+    }
 }
 
 #[cfg(test)]
@@ -566,7 +805,7 @@ pub(crate) mod tests {
     }
 
     /// A stub that answers each request with the next of `answers` and counts what it was sent.
-    fn answering_in_turn(
+    pub(crate) fn answering_in_turn(
         answers: &'static [(u16, &'static str)],
     ) -> (String, std::thread::JoinHandle<Vec<String>>) {
         use std::io::{BufRead, BufReader, Read, Write};
@@ -608,6 +847,72 @@ pub(crate) mod tests {
             seen
         });
         (base, seen)
+    }
+
+    /// #4680: a GraphQL answer is an error unless it has `data` and no `errors`. GraphQL reports a
+    /// token without the permission as HTTP 200 with `errors`, and that must not read as "no rows".
+    #[test]
+    fn a_graphql_answer_with_errors_or_without_data_is_an_error() {
+        let (base, seen) = answering_in_turn(&[
+            (
+                200,
+                r#"{"data":null,"errors":[{"message":"not authorized"}]}"#,
+            ),
+            (
+                200,
+                r#"{"data":{"viewer":{}},"errors":[{"message":"partial"}]}"#,
+            ),
+            (200, r#"{"data":null,"errors":null}"#),
+            (200, r#"{"errors":null}"#),
+            (403, r#"{"data":{"viewer":{}},"errors":null}"#),
+            (200, r#"{"data":{"viewer":{"accounts":[]}},"errors":null}"#),
+            (200, r#"{"data":{"viewer":{"accounts":[]}}}"#),
+        ]);
+        let client = rest(base);
+        let ask = || {
+            client.graphql(
+                "query { viewer { accounts { x } } }",
+                &serde_json::json!({}),
+            )
+        };
+        let denied = ask().unwrap_err();
+        assert!(denied.to_string().contains("not authorized"), "{denied}");
+        assert!(ask().is_err(), "a 200 with errors, even beside data");
+        assert!(ask().is_err(), "data: null");
+        assert!(ask().is_err(), "no data");
+        assert!(ask().is_err(), "a non-2xx status");
+        assert!(
+            ask().unwrap().to_string().contains("accounts"),
+            "errors: null is clean"
+        );
+        assert!(ask().is_ok(), "no errors key at all is clean");
+        assert_eq!(seen.join().unwrap()[0], "POST /graphql");
+    }
+
+    /// A create answered `201 Created` with `success: true` (Vectorize's index create, #4056)
+    /// succeeded; a 2xx whose body says it failed still did not.
+    #[test]
+    fn a_created_answer_is_a_success() {
+        let (base, _) = answering_in_turn(&[
+            (
+                201,
+                r#"{"success":true,"errors":[],"result":{"name":"docs"}}"#,
+            ),
+            (202, r#"{"success":false,"errors":[{"code":1}]}"#),
+        ]);
+        let client = rest(base);
+        let got = client.post(
+            "/vectorize/v2/indexes",
+            &serde_json::json!({}),
+            Idempotent::No,
+        );
+        assert!(got.unwrap().to_string().contains("docs"));
+        let got = client.post(
+            "/vectorize/v2/indexes",
+            &serde_json::json!({}),
+            Idempotent::No,
+        );
+        assert_eq!(got.unwrap_err().status(), Some(202));
     }
 
     fn no_wait(_: std::time::Duration) {}

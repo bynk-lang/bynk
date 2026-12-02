@@ -51,6 +51,8 @@ mod integration {
     mod by_on_agent;
     #[path = "call_hierarchy_index.rs"]
     mod call_hierarchy_index;
+    #[path = "capability_binding_fix.rs"]
+    mod capability_binding_fix;
     #[path = "capability_paths.rs"]
     mod capability_paths;
     #[path = "carrier_source_map.rs"]
@@ -67,6 +69,8 @@ mod integration {
     mod contract_hash;
     #[path = "contracts_lock.rs"]
     mod contracts_lock;
+    #[path = "cors_origin_shapes.rs"]
+    mod cors_origin_shapes;
     #[path = "cross_context_nodes.rs"]
     mod cross_context_nodes;
     #[path = "debug_metadata.rs"]
@@ -111,6 +115,8 @@ mod integration {
     mod host_globals_qualified;
     #[path = "ident_audit.rs"]
     mod ident_audit;
+    #[path = "identity_verify_guard.rs"]
+    mod identity_verify_guard;
     #[path = "implementation_index.rs"]
     mod implementation_index;
     #[path = "import_closure.rs"]
@@ -309,18 +315,26 @@ mod system {
     mod accepted_contracts_behaviour;
     #[path = "adapter_flattened_capability_stub_behaviour.rs"]
     mod adapter_flattened_capability_stub_behaviour;
-    #[path = "agent_serialise_workerd.rs"]
-    mod agent_serialise_workerd;
+    #[path = "agent_move_forward_workerd.rs"]
+    mod agent_move_forward_workerd;
+    #[path = "agent_outbox_behaviour.rs"]
+    mod agent_outbox_behaviour;
     #[path = "agent_state_schema_lock.rs"]
     mod agent_state_schema_lock;
     #[path = "alias_service_workerd.rs"]
     mod alias_service_workerd;
     #[path = "analyse_mode_corpus.rs"]
     mod analyse_mode_corpus;
+    #[path = "analytics_mapping_lock.rs"]
+    mod analytics_mapping_lock;
+    #[path = "api_key_seam.rs"]
+    mod api_key_seam;
     #[path = "asset_check_behaviour.rs"]
     mod asset_check_behaviour;
     #[path = "bearer_auth.rs"]
     mod bearer_auth;
+    #[path = "bearer_claims_seam.rs"]
+    mod bearer_claims_seam;
     #[path = "behaviour_fixtures.rs"]
     mod behaviour_fixtures;
     #[path = "binding_behaviour.rs"]
@@ -343,6 +357,8 @@ mod system {
     mod check_warning_reporting_behaviour;
     #[path = "cli_rooting.rs"]
     mod cli_rooting;
+    #[path = "collection_rename_workerd.rs"]
+    mod collection_rename_workerd;
     #[path = "commons_type_in_capability_behaviour.rs"]
     mod commons_type_in_capability_behaviour;
     #[path = "compatibility_flags_cli.rs"]
@@ -353,6 +369,10 @@ mod system {
     mod compile_sources_stdin;
     #[path = "compile_strips_suites.rs"]
     mod compile_strips_suites;
+    #[path = "computed_csp.rs"]
+    mod computed_csp;
+    #[path = "computed_csp_browser.rs"]
+    mod computed_csp_browser;
     #[path = "consumed_construction_workers.rs"]
     mod consumed_construction_workers;
     #[path = "container_workerd.rs"]
@@ -371,6 +391,8 @@ mod system {
     mod cross_file_label_behaviour;
     #[path = "debug_inspect.rs"]
     mod debug_inspect;
+    #[path = "deploy_email_environment.rs"]
+    mod deploy_email_environment;
     #[path = "deploy_worker_groups.rs"]
     mod deploy_worker_groups;
     #[path = "detach_workerd.rs"]
@@ -391,8 +413,6 @@ mod system {
     mod events_boundary_workerd;
     #[path = "events_envelope_behaviour.rs"]
     mod events_envelope_behaviour;
-    #[path = "events_ordering_workerd.rs"]
-    mod events_ordering_workerd;
     #[path = "events_pattern_behaviour.rs"]
     mod events_pattern_behaviour;
     #[path = "events_schema_dispatch_behaviour.rs"]
@@ -407,18 +427,28 @@ mod system {
     mod examples;
     #[path = "expect_is_narrowing_behaviour.rs"]
     mod expect_is_narrowing_behaviour;
+    #[path = "expect_literal_narrowing_behaviour.rs"]
+    mod expect_literal_narrowing_behaviour;
     #[path = "expect_was_behaviour.rs"]
     mod expect_was_behaviour;
     #[path = "failure_explanation_behaviour.rs"]
     mod failure_explanation_behaviour;
     #[path = "fetch_headers.rs"]
     mod fetch_headers;
+    #[path = "field_rename_behaviour.rs"]
+    mod field_rename_behaviour;
+    #[path = "field_rename_lock.rs"]
+    mod field_rename_lock;
+    #[path = "field_rename_workerd.rs"]
+    mod field_rename_workerd;
     #[path = "float_codec_behaviour.rs"]
     mod float_codec_behaviour;
     #[path = "header_question_lint.rs"]
     mod header_question_lint;
     #[path = "history_behaviour.rs"]
     mod history_behaviour;
+    #[path = "href_whatwg.rs"]
+    mod href_whatwg;
     #[path = "http_authenticated_cache.rs"]
     mod http_authenticated_cache;
     #[path = "http_caching_behaviour.rs"]
@@ -437,16 +467,24 @@ mod system {
     mod http_option_body_behaviour;
     #[path = "http_plain_json_behaviour.rs"]
     mod http_plain_json_behaviour;
+    #[path = "http_problem_details.rs"]
+    mod http_problem_details;
     #[path = "http_raw_body_behaviour.rs"]
     mod http_raw_body_behaviour;
     #[path = "http_raw_caching_behaviour.rs"]
     mod http_raw_caching_behaviour;
     #[path = "http_recursive_body_behaviour.rs"]
     mod http_recursive_body_behaviour;
+    #[path = "http_response_headers.rs"]
+    mod http_response_headers;
+    #[path = "http_rest_segment_behaviour.rs"]
+    mod http_rest_segment_behaviour;
     #[path = "http_security_behaviour.rs"]
     mod http_security_behaviour;
     #[path = "idempotency_workerd.rs"]
     mod idempotency_workerd;
+    #[path = "if_match_narrowing_behaviour.rs"]
+    mod if_match_narrowing_behaviour;
     #[path = "inline_value_names.rs"]
     mod inline_value_names;
     #[path = "int_binding_arithmetic_behaviour.rs"]
@@ -461,6 +499,8 @@ mod system {
     mod large_suite_behaviour;
     #[path = "let_else_staircase.rs"]
     mod let_else_staircase;
+    #[path = "login_csrf_seam.rs"]
+    mod login_csrf_seam;
     #[path = "malformed_project_config_behaviour.rs"]
     mod malformed_project_config_behaviour;
     #[path = "multi_actor_sum.rs"]
@@ -485,6 +525,10 @@ mod system {
     mod par_gate_workerd;
     #[path = "par_traverse_behaviour.rs"]
     mod par_traverse_behaviour;
+    #[path = "pass_through_check_behaviour.rs"]
+    mod pass_through_check_behaviour;
+    #[path = "pass_through_workerd.rs"]
+    mod pass_through_workerd;
     #[path = "property_behaviour.rs"]
     mod property_behaviour;
     #[path = "question_in_case_behaviour.rs"]
@@ -519,6 +563,8 @@ mod system {
     mod signed_cookie_loop_workerd;
     #[path = "snapshot_behaviour.rs"]
     mod snapshot_behaviour;
+    #[path = "sse_browser.rs"]
+    mod sse_browser;
     #[path = "stale_workers_output_behaviour.rs"]
     mod stale_workers_output_behaviour;
     #[path = "store_behaviour.rs"]
@@ -533,10 +579,14 @@ mod system {
     mod suite_filter;
     #[path = "system_suite_heading_behaviour.rs"]
     mod system_suite_heading_behaviour;
+    #[path = "template_workerd.rs"]
+    mod template_workerd;
     #[path = "test_json.rs"]
     mod test_json;
     #[path = "test_runner_resolution.rs"]
     mod test_runner_resolution;
+    #[path = "trace_propagation_workerd.rs"]
+    mod trace_propagation_workerd;
     #[path = "trace_requests_workerd.rs"]
     mod trace_requests_workerd;
     #[path = "tsc_failure_diagnostic.rs"]
@@ -547,6 +597,8 @@ mod system {
     mod typescript_client;
     #[path = "typescript_client_workerd.rs"]
     mod typescript_client_workerd;
+    #[path = "unsafe_html_listing.rs"]
+    mod unsafe_html_listing;
     #[path = "unstable_opt_in.rs"]
     mod unstable_opt_in;
     #[path = "wire_reference.rs"]
@@ -563,6 +615,8 @@ mod system {
     mod workers_runtime_smoke;
     #[path = "wrangler_prewarm.rs"]
     mod wrangler_prewarm;
+    #[path = "ws_bearer_handshake.rs"]
+    mod ws_bearer_handshake;
     #[path = "ws_behaviour.rs"]
     mod ws_behaviour;
 }

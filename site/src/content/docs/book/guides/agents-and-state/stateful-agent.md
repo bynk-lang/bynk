@@ -262,6 +262,18 @@ agent Cart {
   such a record lacks takes the default declared on the old type
   (`note: String = "n/a"`), or its type's zero.
 
+In the editor you don't have to write the step from scratch. On the
+`bynk.agent.non_additive_state_change` diagnostic, the code action **Add migration
+from version N** reads version N from `bynk.schema.lock` and writes the step for
+you: the `CartV1` type below the agent, and a `migrate from N` step after its
+`store` fields (or after the migrations already there). A field that didn't
+change is left out, since it is carried over. A retyped or new field gets
+`field := _` with a comment, a removed field is listed in a comment to read or
+`drop`, and a `Set`, `Log` or `Cache` field that changed gets its `drop`. The
+step isn't finished until you replace each `_` (it doesn't parse before) and read or
+`drop` each removed field, because the action never invents a value. It checks once
+you have.
+
 A stored record is migrated when it next loads, and written back in the new shape
 the next time a handler changes it. A version that no step covers and that can't be
 read forward warns with `bynk.agent.version_without_path`; a record at that version

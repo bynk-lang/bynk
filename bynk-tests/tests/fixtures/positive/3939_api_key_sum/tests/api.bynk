@@ -1,0 +1,80 @@
+// #3939 (slice 4, track §14): an actor sum with a `Bearer`, a `SignedCookie` and two `ApiKey` members.
+suite shop.api as system {
+	// §16 Q8: each arm resolves.
+	case "a key with the acme prefix resolves the Client arm" {
+		let r <- api.GET("/whoami") by Client("acct-1")
+		expect r is Ok("client acct-1")
+	}
+
+	case "a key in X-Api-Key with the beta prefix resolves the Robot arm" {
+		let r <- api.GET("/whoami") by Robot("bot-1")
+		expect r is Ok("robot bot-1")
+	}
+
+	case "a Bearer token resolves the Partner arm" {
+		let r <- api.GET("/whoami") by Partner("p1")
+		expect r is Ok("partner p1")
+	}
+
+	case "a session cookie resolves the Browser arm" {
+		let r <- api.GET("/whoami") by Browser("ada")
+		expect r is Ok("browser ada")
+	}
+
+	// §10, §13: each `ApiKey` member's refusals, named by member (#4385).
+	case "a malformed acme key is refused" {
+		let r <- api.GET("/whoami") by Malformed(Client)
+		expect r is Rejected(Unauthorized)
+	}
+
+	case "an unknown acme key is refused" {
+		let r <- api.GET("/whoami") by Unknown(Client)
+		expect r is Rejected(Unauthorized)
+	}
+
+	case "a forged acme key is refused, and never reaches the Bearer arm" {
+		let r <- api.GET("/whoami") by Forged(Client)
+		expect r is Rejected(Unauthorized)
+	}
+
+	case "an expired acme key is refused" {
+		let r <- api.GET("/whoami") by Expired(Client)
+		expect r is Rejected(Unauthorized)
+	}
+
+	case "a malformed beta key is refused" {
+		let r <- api.GET("/whoami") by Malformed(Robot)
+		expect r is Rejected(Unauthorized)
+	}
+
+	case "a forged beta key is refused" {
+		let r <- api.GET("/whoami") by Forged(Robot)
+		expect r is Rejected(Unauthorized)
+	}
+
+	case "a forged Bearer token is refused" {
+		let r <- api.GET("/whoami") by Forged(Partner)
+		expect r is Rejected(Unauthorized)
+	}
+
+	case "no credential is refused" {
+		let r <- api.GET("/whoami") by Nobody
+		expect r is Rejected(Unauthorized)
+	}
+
+	// §8 step 6: the keys' headers are hidden from the handler.
+	case "the Client arm's handler sees no key header" {
+		let r <- api.GET("/headers", RequestHeaders.of([])) by Client("acct-1")
+		expect r is Ok("none none")
+	}
+
+	case "the Robot arm's handler sees no key header" {
+		let r <- api.GET("/headers", RequestHeaders.of([])) by Robot("bot-1")
+		expect r is Ok("none none")
+	}
+
+	case "the Partner arm's handler sees no Authorization either" {
+		let r <- api.GET("/headers", RequestHeaders.of([])) by Partner("p1")
+		expect r is Ok("none none")
+	}
+}

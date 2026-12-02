@@ -212,8 +212,26 @@ pub(super) fn run_driver(fixture_dir: &str, driver: &str) {
     }
 
     // Compile the limits fixture (workers) in-process.
-    let fixture: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("tests/fixtures/positive/{fixture_dir}/src"));
+    let fixture_root: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("tests/fixtures/positive/{fixture_dir}"));
+    // A fixture with a `bynk.toml` (an `[unstable] allow`) is compiled as a one-tree project
+    // with the manifest at its root, so the opt-in is read as a real build reads it.
+    let staged = fixture_root.join("bynk.toml").is_file().then(|| {
+        let stage = std::env::temp_dir().join(format!(
+            "bynk-http-stage-{fixture_dir}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&stage);
+        copy_tree(&fixture_root.join("src"), &stage);
+        let manifest = fs::read_to_string(fixture_root.join("bynk.toml")).unwrap();
+        fs::write(
+            stage.join("bynk.toml"),
+            format!("{manifest}\n[paths]\ninclude = [\".\"]\n"),
+        )
+        .unwrap();
+        stage
+    });
+    let fixture = staged.clone().unwrap_or_else(|| fixture_root.join("src"));
     let out = bynk_driver::project::compile_project(
         &bynk_testkit::compile_options_single(fixture)
             .target(bynk_driver::project::BuildTarget::Workers),
@@ -221,13 +239,31 @@ pub(super) fn run_driver(fixture_dir: &str, driver: &str) {
     .map_err(bynk_driver::project::ProjectFailure::flatten)
     .expect("the limits fixture must compile");
 
-    let tmp = std::env::temp_dir().join(format!(
-        "bynk-http-limits-{fixture_dir}-{}",
-        std::process::id()
-    ));
+    let docs = out
+        .artefacts
+        .docs
+        .iter()
+        .map(|(path, doc)| (path.clone(), doc.text().to_string()));
+    run_built(fixture_dir, docs, &runner, driver);
+
+    if let Some(stage) = staged {
+        let _ = fs::remove_dir_all(stage);
+    }
+}
+
+/// The tail of [`run_driver`], for a caller that builds its own project: writes `docs` (a build's
+/// files) under a scratch directory with `driver.ts`, type-checks the tree with `runner` and runs the
+/// driver under Node, which must print `ALL OK`.
+pub(super) fn run_built(
+    tag: &str,
+    docs: impl Iterator<Item = (PathBuf, String)>,
+    runner: &(String, Vec<String>),
+    driver: &str,
+) {
+    let tmp = std::env::temp_dir().join(format!("bynk-http-limits-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).unwrap();
-    for (path, doc) in &out.artefacts.docs {
+    for (path, text) in docs {
         if path.to_string_lossy() == "tsconfig.json" {
             continue;
         }
@@ -235,7 +271,7 @@ pub(super) fn run_driver(fixture_dir: &str, driver: &str) {
         if let Some(parent) = target_path.parent() {
             fs::create_dir_all(parent).unwrap();
         }
-        fs::write(&target_path, doc.text()).unwrap();
+        fs::write(&target_path, text).unwrap();
     }
     fs::write(tmp.join("driver.ts"), driver).unwrap();
     fs::write(tmp.join("tsconfig.json"), TSCONFIG_JSON).unwrap();
@@ -250,6 +286,35 @@ pub(super) fn run_driver(fixture_dir: &str, driver: &str) {
     );
 
     let _ = fs::remove_dir_all(&tmp);
+}
+
+/// The TypeScript runner, or `None` (loudly, or a panic under `BYNK_REQUIRE_TSC`) when there is no
+/// toolchain to run a driver with.
+pub(super) fn toolchain() -> Option<(String, Vec<String>)> {
+    let runner = discover_tsc();
+    if runner.is_none() || !tool_exists("node") {
+        eprintln!(
+            "\n!!! HTTP BEHAVIOUR VERIFICATION SKIPPED !!!\nno tsc runner or `node` on PATH.\n"
+        );
+        if std::env::var(REQUIRE_ENV).is_ok() {
+            panic!("{REQUIRE_ENV} is set but no tsc runner and `node` were found");
+        }
+        return None;
+    }
+    runner
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
 }
 
 #[test]

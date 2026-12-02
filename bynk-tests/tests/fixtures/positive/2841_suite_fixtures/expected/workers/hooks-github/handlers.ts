@@ -9,19 +9,22 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 export type Retries = number & { readonly __brand: "hooks.github.Retries" };
 
 export const Retries = {
-  of(value: number): Result<Retries, ValidationError> {
+  __bynkCheck(value: number): Result<Retries, ValidationError> {
     if (!globalThis.Number.isSafeInteger(value)) {
-      return Err({ field: "Retries", message: "must be a safe integer", value });
+      return Err({ field: "Retries", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
     }
     if (!(value >= 0)) {
-      return Err({ field: "Retries", message: "must be non-negative", value });
+      return Err({ field: "Retries", message: "must be non-negative", rule: { tag: "NonNegative" }, value });
     }
     return Ok(value as Retries);
+  },
+  of(value: number): Result<Retries, ValidationError> {
+    return Retries.__bynkCheck(value);
   },
 };
 
 export const github = {
-  async http_POST_github(headers: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } }, body: globalThis.Uint8Array, deps: {}): globalThis.Promise<HttpResult<string>> {
+  async http_POST_github(headers: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> }, body: globalThis.Uint8Array, deps: {}): globalThis.Promise<HttpResult<string>> {
     const __letElse625 = headers.get("X-GitHub-Event");
     switch (__letElse625.tag) {
       case "Some": {
@@ -34,7 +37,7 @@ export const github = {
     }
     throw new globalThis.Error("non-exhaustive match");
   },
-  async http_POST_echo(body: globalThis.Uint8Array, headers: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" } }, deps: {}): globalThis.Promise<HttpResult<string>> {
+  async http_POST_echo(body: globalThis.Uint8Array, headers: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> }, deps: {}): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok(`${String(((__o: Option<string>, __d: string) => __o.tag === "Some" ? __o.value : __d)(headers.get("x-trace"), "-"))} ${String(__bynkBytesToBase64(body))}`);
   },
 };

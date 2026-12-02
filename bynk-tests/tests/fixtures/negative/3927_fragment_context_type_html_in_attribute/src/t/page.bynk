@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 3): An `Html` value cannot be an attribute value (a fragment)
+commons t.page
+
+uses bynk.html
+
+fn show(h: Html) -> Html {
+	html"<p title=\"\(h)\">x</p>"
+}

@@ -159,7 +159,7 @@ commons demo {
 
 service intake from queue("orders") {
   delivery { deadLetter: None }
-  on message(item: String) -> Effect[QueueResult] {
+  on message(item: String) -> Effect[QueueResult] by Producer {
     if item == "" { Retry("empty") } else { Ack }
   }
 }
@@ -227,7 +227,8 @@ fn every_static_operation_round_trips_and_names_its_namespace() {
         RequestHeadersStatic => RequestHeaders, RequestHeaders;
         RequestQueryStatic => RequestQuery, RequestQuery;
         RequestCookiesStatic => RequestCookies, RequestCookies;
-        StreamStatic => Stream, Stream; JsonStatic => Json, Json; YamlStatic => Yaml, Yaml;
+        StreamStatic => Stream, Stream; ForwardedStatic => Forwarded, Forwarded;
+        JsonStatic => Json, Json; YamlStatic => Yaml, Yaml;
         FormStatic => Form, Form; TestConnectionStatic => TestConnection, TestConnection;
         TestRunStatic => TestRun, TestRun;
     }
@@ -587,7 +588,7 @@ service worker from cron {
 
 service deliveries from queue("deliveries") {
   delivery { deadLetter: None }
-  on message(d: Delivery) -> Effect[QueueResult] {
+  on message(d: Delivery) -> Effect[QueueResult] by Producer {
     Ack
   }
 }
@@ -653,6 +654,7 @@ fn each_test_service_address_records_its_typed_form() {
         HandlerAddress::Http {
             verb: HttpMethod::Get,
             path: Some("/count".to_string()),
+            request: None,
         },
     );
     has(
@@ -660,6 +662,7 @@ fn each_test_service_address_records_its_typed_form() {
         HandlerAddress::Http {
             verb: HttpMethod::Post,
             path: Some("/items".to_string()),
+            request: None,
         },
     );
 }
@@ -797,7 +800,13 @@ fn a_websocket_lifecycle_address_records_its_typed_form() {
             }),
         },
     );
-    has("Gateway ws close", WsAddress::Close { params: Some(1) });
+    has(
+        "Gateway ws close",
+        WsAddress::Close {
+            params: Some(1),
+            info: false,
+        },
+    );
 }
 
 /// `run.id`, a test run's identity, is its own intrinsic.
@@ -847,6 +856,9 @@ fn every_call_site_principal_is_recorded_once_and_an_actor_is_not_reserved() {
         "WrongAudience",
         "WrongAlgorithm",
         "NoSubject",
+        "Revoked",
+        "Malformed",
+        "Unknown",
     ] {
         cases.push_str(&format!(
             "  case \"{who}\" {{\n    let r <- api.GET(\"/count\") by {who}\n    expect true\n  }}\n"

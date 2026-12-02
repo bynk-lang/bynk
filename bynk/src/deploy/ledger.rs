@@ -1,7 +1,7 @@
 use super::*;
 use bynk_driver::emsg;
 
-#[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 pub(crate) struct DeployLock {
     // No serde `default`: a ledger with no `version` is not a fresh project, it
     // is corruption (a truncated write), and must fail the read rather than
@@ -37,6 +37,12 @@ pub(crate) type Expects = BTreeMap<String, BTreeMap<String, String>>;
 fn lock_version() -> u32 {
     1
 }
+
+/// #3565 (D5): the version a ledger is written as while an agent move is open in any
+/// environment. A bynk that predates moves refuses it ("unsupported deploy lock version"),
+/// rather than reading past the open record it does not know and pushing the half-moved
+/// classes as plain live ones.
+const LOCK_VERSION_MOVING: u32 = 2;
 
 #[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Environment {
@@ -145,6 +151,24 @@ pub(crate) struct Environment {
     /// reads and a project without rate limiting writes the same file.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) ratelimit_instances: BTreeMap<String, BTreeMap<String, RateLimitNamespace>>,
+    /// #4526: per callee Worker, the edge-key slot a rotation is retiring, by the name of the
+    /// edge's first slot (`BYNK_CALL_FROM_<S>`): which slot, and the instant after which the runtime
+    /// refuses it. It holds no key, only a slot number and a time, so it commits safely (ADR 0195
+    /// D1). Set when a rotation's callee is pushed, and cleared when the slot is cleaned up or a
+    /// later rotation or revoke replaces it. Kept on the environment, not on the Worker's record,
+    /// which every push rebuilds. Additive and `default`ed, so an older ledger still reads.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) retiring_edge_keys:
+        BTreeMap<String, BTreeMap<String, crate::deploy::edge_slots::Retiring>>,
+    /// #4700: per Worker, the Worker each of its edge keys was last keyed against, by key name
+    /// (`BYNK_CALL_TO_<S>` on a caller holds its callee's Worker, `BYNK_CALL_FROM_<S>` on a callee
+    /// its caller's). An edge key's name is the context's, not the Worker's, so an agent move
+    /// leaves the name on both Workers while the key it holds is one the other end no longer
+    /// shares; this is what tells a plain deploy the pair changed. Names only, no key
+    /// (ADR 0195 D1). A record outlives the Worker it describes, on purpose (#4713; see
+    /// `edge_keyed::record`). Additive and `default`ed, so an older ledger still reads.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) edge_keyed: BTreeMap<String, BTreeMap<String, String>>,
     /// Slice 2: which Workers this project has ever pushed. Additive and
     /// `default`ed, so a slice-0 ledger still reads.
     ///
@@ -178,6 +202,35 @@ pub(crate) struct Environment {
     /// `default`ed, so an older ledger still reads.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(crate) reused_queues: BTreeSet<String>,
+    /// #3898 (3c): the compiler-owned event queues and event dead-letter queues Bynk provisioned
+    /// in this environment, by `default` name (`bynk-ev-…`, `bynk-dl-…`). Always Bynk's, made or
+    /// adopted, since no one else may use a reserved name; `--prune` may delete one no subscriber
+    /// names any more. Additive and `default`ed, so an older ledger still reads.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) event_queues: BTreeSet<String>,
+    /// #4679: the message retention, in seconds, each event queue this project made was made
+    /// with, by `default` name: 14 days, or the 1 day Workers Free allows. A queue adopted from
+    /// the account has none, its retention unknown. Additive and `default`ed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) event_queue_retention: BTreeMap<String, u64>,
+    /// #3898 (4a): per Worker, the event queues (by `default` name) its last successful push
+    /// consumed, so a message a publisher sends to one is taken. The cut-over's refusal reads it
+    /// queue by queue: a Worker that gains a second subscribing service is not ready for that
+    /// service's queue until it is pushed. A `--context` deploy of a publisher that no longer
+    /// delivers through the fan-out is refused while a queue it sends to has no record, since a
+    /// message waits only as long as the queue's retention. A record of what was pushed, never a
+    /// claim about the account. Additive and `default`ed, so an older ledger still reads (a Worker
+    /// it does not list has no consumer).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) event_consumers: BTreeMap<String, BTreeSet<String>>,
+    /// #3898 (D6, slice 6): per publishing Worker, the guard it was compiled to evaluate for each
+    /// subscriber event queue (by `default` name) at its last successful push, `None` for a
+    /// subscription that filters nothing. The routing table is fixed at the publisher's build, so
+    /// a `--context` deploy of a subscriber whose pattern changed leaves the publisher on the old
+    /// guard: the plan compares this record with the guard the source now compiles to and warns.
+    /// A record of what was pushed, never a claim about the account. Additive and `default`ed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) event_routes: BTreeMap<String, BTreeMap<String, Option<String>>>,
     /// State-migrations S3 (#2248, #2253 review): per Worker, the agent classes
     /// whose `deleted` tombstone a successful push carried in this
     /// environment. A `removed agent` declaration stays in source (and its
@@ -197,6 +250,17 @@ pub(crate) struct Environment {
     /// `default`ed, so an older ledger still reads.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     renamed_classes: BTreeMap<String, BTreeMap<String, String>>,
+    /// #3819: per Worker, each agent class its last successful push hosted, with the
+    /// `@jurisdiction` its Durable Object ids were minted under (`"none"` for an agent with
+    /// none: the unrestricted namespace). An id minted under another jurisdiction is a
+    /// different id for the same name, so a changed value would orphan every instance, and the
+    /// next plan compares against this record and asks to confirm the change. Replaced on every
+    /// push of the Worker, so a class that is later removed leaves nothing behind. A record of
+    /// what was pushed, never a claim about the namespace, which Cloudflare owns. Additive and
+    /// `default`ed, so an older ledger still reads (a class it does not list reads as
+    /// unrestricted, which is what every agent was before `@jurisdiction`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    agent_jurisdictions: BTreeMap<String, BTreeMap<String, String>>,
     /// #3328: per Worker, the Email Routing `addresses` its last successful push
     /// carried in this environment. Wrangler deletes the rule of an address no
     /// longer listed, so mail to it would bounce: the next deploy compares the
@@ -206,7 +270,91 @@ pub(crate) struct Environment {
     /// Worker; additive and `default`ed, so an older ledger still reads.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     email_addresses: BTreeMap<String, BTreeSet<String>>,
+    /// #3565: per Worker, the agent classes whose `transferred` tombstone (class → the script
+    /// it was transferred to) a successful push carried in this environment, beside
+    /// [`Environment::deleted_classes`] and for the same reason: a record of what was pushed,
+    /// never a claim about the namespace. Additive and `default`ed, so an older ledger still
+    /// reads.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    transferred_classes: BTreeMap<String, BTreeMap<String, String>>,
+    /// #3565: the agent moves under way in this environment, one record per move set
+    /// (`design/tracks/agent-context-moves.md` §3, §4.1). A record is written before a move's
+    /// first push and removed when its last push lands, so it is empty except mid-move; while
+    /// any environment has one, the ledger is written as version 2 ([`LOCK_VERSION_MOVING`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) agent_moves: Vec<AgentMoveRecord>,
+    /// #4681: the ids of the agent moves this environment finished or cancelled, oldest first,
+    /// at most [`CLOSED_MOVES`]. A finished move's source stays live on its phase 2 version, and
+    /// a cancelled move's receiver on its phase 4 one, until their next ordinary push: this is
+    /// what tells such a version from one of a move under way in another checkout, so a later
+    /// move (or a revert) over that Worker is not refused. Additive and `default`ed, so an older
+    /// ledger still reads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) closed_moves: Vec<String>,
 }
+
+/// #4681: how many closed move ids an environment keeps. A Worker still live on the phase
+/// version of an older move is refused as one of a move under way, and is pushed normally first.
+pub(crate) const CLOSED_MOVES: usize = 32;
+
+/// #3565: one move set under way (`design/tracks/agent-context-moves.md` §3.3): every move
+/// of a run that shares a source or a receiver, moved as one unit.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct AgentMoveRecord {
+    /// A random id, also carried in each phase version's deploy facts, so a resume can tell
+    /// its own unrecorded push from anything else's.
+    #[serde(rename = "move")]
+    pub(crate) move_id: String,
+    pub(crate) step: MoveStep,
+    /// RFC 3339: when the move's first push was about to start.
+    pub(crate) started: String,
+    /// The bynk version that started the move.
+    pub(crate) bynk: String,
+    /// The Workers whose push for the current step has landed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) done: Vec<String>,
+    pub(crate) moves: Vec<AgentMoveEntry>,
+    /// Each Worker of the set → the deployment id it was last seen at, or `"none"` for
+    /// a receiver that did not exist before the move.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) deployments: BTreeMap<String, String>,
+    /// Each moved class → the id of its namespace, as the account's listing gave it just before
+    /// phase 1 (§4.1). Only the baseline the commit confirmation compares the listing against
+    /// (§3.4): the listing, never this, says where the data is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) namespaces: BTreeMap<String, String>,
+    /// The moved classes whose commit the listing has confirmed while others of the set have not
+    /// committed (a fan-in where one transfer was lost): they are not received or committed again,
+    /// so only the lost ones go back (§3.4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) committed: Vec<String>,
+}
+
+/// #3565: where a move set had got to (`design/tracks/agent-context-moves.md` §3.3).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MoveStep {
+    Receiving,
+    Received,
+    Committing,
+    Committed,
+    GoingLive,
+}
+
+/// #3565: one context of a move set, with the classes it takes from one script to another.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct AgentMoveEntry {
+    pub(crate) context: String,
+    pub(crate) classes: Vec<String>,
+    pub(crate) from_worker: String,
+    pub(crate) from_script: String,
+    pub(crate) to_worker: String,
+    pub(crate) to_script: String,
+}
+
+/// #3819: what the ledger records for an agent class whose ids come from the unrestricted
+/// namespace. Not a jurisdiction name, so it cannot be mistaken for one.
+pub(crate) const UNRESTRICTED_AGENT: &str = "none";
 
 /// P3 (#2342): the `namespace_id` this project allocated for one rate limiter.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -259,6 +407,10 @@ pub(crate) struct D1Record {
     pub(crate) name: String,
     /// Cloudflare's `database_id` for it.
     pub(crate) id: String,
+    /// #3820: the jurisdiction it was created in, if any. A database's jurisdiction is fixed when
+    /// it is made, so a source that now names another is refused, not recreated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) jurisdiction: Option<String>,
     /// Databases this binding used to have, under a name it no longer
     /// derives. They hold data, so they stay recorded (and are reported as
     /// orphans) until their entry is removed by hand, as R2's are.
@@ -439,9 +591,125 @@ struct WorkerRecord {
     /// Recorded so an orphan report never calls the script empty. Omitted when none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     fresh_agents: BTreeMap<String, Vec<String>>,
+    /// #4683: the queues (by logical name) this Worker consumed as of the push that recorded it,
+    /// so the next push of a Worker that stops consuming one detaches it first: Cloudflare refuses
+    /// a version without a queue handler while the queue still lists the Worker as its consumer
+    /// (`11001`). `None` means **no record** (a Worker pushed before this field), which the deploy
+    /// answers by asking the account once ([`crate::deploy::apply`]). Additive and `default`ed,
+    /// so an older ledger still reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    consumes: Option<BTreeSet<String>>,
+}
+
+/// #3565 (D5): the ledger is written with the version its content needs, never the one it
+/// was read with, so the version cannot drift from whether a move is open.
+impl Serialize for DeployLock {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Written<'a> {
+            version: u32,
+            environments: &'a BTreeMap<String, Environment>,
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            contract_shapes: &'a Vec<ContractShape>,
+        }
+        // Destructured, so a field added to the ledger fails to compile here until it is
+        // written too.
+        let DeployLock {
+            version: _,
+            environments,
+            contract_shapes,
+        } = self;
+        Written {
+            version: self.written_version(),
+            environments,
+            contract_shapes,
+        }
+        .serialize(serializer)
+    }
 }
 
 impl DeployLock {
+    /// #3565: whether any environment has an agent move under way.
+    pub(crate) fn has_open_move(&self) -> bool {
+        self.environments
+            .values()
+            .any(|env| !env.agent_moves.is_empty())
+    }
+
+    /// #3565: record that a push of `worker` gave up `classes` (class → the script it was
+    /// transferred to), beside [`Environment::deleted_classes`].
+    pub(crate) fn record_transferred(
+        &mut self,
+        environment: &str,
+        worker: &str,
+        classes: BTreeMap<String, String>,
+    ) {
+        self.environments
+            .entry(environment.to_string())
+            .or_default()
+            .transferred_classes
+            .entry(worker.to_string())
+            .or_default()
+            .extend(classes);
+    }
+
+    /// #3565: the agent moves under way in `environment`.
+    pub(crate) fn open_moves(&self, environment: &str) -> &[AgentMoveRecord] {
+        self.environments
+            .get(environment)
+            .map_or(&[], |env| env.agent_moves.as_slice())
+    }
+
+    /// #3565: the move `move_id` under way in `environment`, to change.
+    pub(crate) fn open_move_mut(
+        &mut self,
+        environment: &str,
+        move_id: &str,
+    ) -> Option<&mut AgentMoveRecord> {
+        self.environments
+            .get_mut(environment)?
+            .agent_moves
+            .iter_mut()
+            .find(|r| r.move_id == move_id)
+    }
+
+    /// #3565: open a move's record in `environment` (before its first push).
+    pub(crate) fn open_move(&mut self, environment: &str, record: AgentMoveRecord) {
+        self.environments
+            .entry(environment.to_string())
+            .or_default()
+            .agent_moves
+            .push(record);
+    }
+
+    /// #3565: close the move `move_id` in `environment` (its last push has landed, or it was
+    /// cancelled), and remember its id among the closed ones (#4681).
+    pub(crate) fn close_move(&mut self, environment: &str, move_id: &str) {
+        if let Some(env) = self.environments.get_mut(environment) {
+            env.agent_moves.retain(|r| r.move_id != move_id);
+            env.closed_moves.retain(|id| id != move_id);
+            env.closed_moves.push(move_id.to_string());
+            let excess = env.closed_moves.len().saturating_sub(CLOSED_MOVES);
+            env.closed_moves.drain(..excess);
+        }
+    }
+
+    /// #4681: whether `move_id` is a move `environment` finished or cancelled.
+    pub(crate) fn move_closed(&self, environment: &str, move_id: &str) -> bool {
+        self.environments
+            .get(environment)
+            .is_some_and(|env| env.closed_moves.iter().any(|id| id == move_id))
+    }
+
+    /// #3565 (D5): the version this ledger is written as.
+    fn written_version(&self) -> u32 {
+        if self.has_open_move() {
+            LOCK_VERSION_MOVING
+        } else {
+            lock_version()
+        }
+    }
+
     /// #3112: move any per-Worker shapes an older ledger carries into the
     /// hash-keyed table, so none is lost when the file is next written.
     fn fold_legacy_shapes(&mut self) {
@@ -578,6 +846,128 @@ impl DeployLock {
             .is_some_and(|recorded| recorded == to)
     }
 
+    /// #3819: the jurisdiction `class` of `worker` was last pushed under in `environment`:
+    /// [`UNRESTRICTED_AGENT`] for an agent with none. `None` when the ledger does not record the
+    /// class (a ledger from before `@jurisdiction`, or a class never pushed), which callers read
+    /// as unrestricted for a Worker that has been deployed, and as new otherwise.
+    pub(crate) fn recorded_agent_jurisdiction(
+        &self,
+        environment: &str,
+        worker: &str,
+        class: &str,
+    ) -> Option<&str> {
+        self.environments
+            .get(environment)
+            .and_then(|env| env.agent_jurisdictions.get(worker))
+            .and_then(|classes| classes.get(class))
+            .map(String::as_str)
+    }
+
+    /// #3898 (4a): whether `worker`'s last successful push in `environment` consumed the event
+    /// queue `queue` (its `default` name).
+    pub(crate) fn consumes_event_queue(
+        &self,
+        environment: &str,
+        worker: &str,
+        queue: &str,
+    ) -> bool {
+        self.environments
+            .get(environment)
+            .and_then(|env| env.event_consumers.get(worker))
+            .is_some_and(|queues| queues.contains(queue))
+    }
+
+    /// #3898 (D6): the guard `worker`'s last successful push in `environment` was compiled to
+    /// evaluate for the event queue `queue`: `None` when it has no record of that queue, and
+    /// `Some(None)` when it sends there unfiltered.
+    pub(crate) fn recorded_event_guard(
+        &self,
+        environment: &str,
+        worker: &str,
+        queue: &str,
+    ) -> Option<Option<&str>> {
+        self.environments
+            .get(environment)?
+            .event_routes
+            .get(worker)?
+            .get(queue)
+            .map(Option::as_deref)
+    }
+
+    /// #3898 (D6): record the guards a successful push of the publisher `worker` carried,
+    /// replacing what was recorded for it.
+    pub(crate) fn record_event_routes(
+        &mut self,
+        environment: &str,
+        worker: &str,
+        routes: BTreeMap<String, Option<String>>,
+    ) {
+        let env = self
+            .environments
+            .entry(environment.to_string())
+            .or_default();
+        if routes.is_empty() {
+            env.event_routes.remove(worker);
+        } else {
+            env.event_routes.insert(worker.to_string(), routes);
+        }
+    }
+
+    /// #3898 (4a): record the event queues a successful push of `worker` consumed, replacing what
+    /// was recorded for it.
+    pub(crate) fn record_event_consumer(
+        &mut self,
+        environment: &str,
+        worker: &str,
+        queues: BTreeSet<String>,
+    ) {
+        let env = self
+            .environments
+            .entry(environment.to_string())
+            .or_default();
+        if queues.is_empty() {
+            env.event_consumers.remove(worker);
+        } else {
+            env.event_consumers.insert(worker.to_string(), queues);
+        }
+    }
+
+    /// #3898 (4b): whether `worker`'s last successful push in `environment` hosted the Durable
+    /// Object class `class` (recorded with each class's jurisdiction).
+    pub(crate) fn hosted_class(&self, environment: &str, worker: &str, class: &str) -> bool {
+        self.environments
+            .get(environment)
+            .and_then(|env| env.agent_jurisdictions.get(worker))
+            .is_some_and(|classes| classes.contains_key(class))
+    }
+
+    /// #3819: whether the ledger holds a record of `worker`'s classes at all, which a push after
+    /// `@jurisdiction` writes. A Worker deployed without one was last pushed by an older toolchain.
+    pub(crate) fn has_agent_jurisdictions(&self, environment: &str, worker: &str) -> bool {
+        self.environments
+            .get(environment)
+            .is_some_and(|env| env.agent_jurisdictions.contains_key(worker))
+    }
+
+    /// #3819: record the classes a successful push of `worker` hosted, and the jurisdiction each
+    /// one's ids were minted under, replacing what was recorded for it.
+    pub(crate) fn record_agent_jurisdictions(
+        &mut self,
+        environment: &str,
+        worker: &str,
+        classes: BTreeMap<String, String>,
+    ) {
+        let env = self
+            .environments
+            .entry(environment.to_string())
+            .or_default();
+        if classes.is_empty() {
+            env.agent_jurisdictions.remove(worker);
+        } else {
+            env.agent_jurisdictions.insert(worker.to_string(), classes);
+        }
+    }
+
     /// #2276 Decision D: record the `renamed` tombstones a successful push of
     /// `worker` carried, replacing what was recorded for it.
     pub(crate) fn record_renamed_classes(
@@ -619,6 +1009,7 @@ impl DeployLock {
                     contexts: Vec::new(),
                     script: None,
                     fresh_agents: BTreeMap::new(),
+                    consumes: None,
                 },
             );
     }
@@ -898,7 +1289,7 @@ impl DeployLock {
 /// independently too — the `kv` line is prunable, the `workers` line is
 /// report-only (a whole-Worker delete is a materially larger blast radius
 /// than a namespace or a queue, and out of this slice's scope).
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Orphans {
     pub(crate) kv: Vec<OrphanKv>,
     /// P5 (#2323): recorded R2 buckets the build no longer declares. Reported
@@ -934,6 +1325,14 @@ pub(crate) struct Orphans {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) worker_agent_state: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     pub(crate) queues: Vec<String>,
+    /// #4601: the project's own Workers each orphaned queue's prune detaches first, by ledger
+    /// name, read from the account just before `--prune` asks ([`super::kind::vet_orphan_queues`]).
+    /// Empty in the plan: the plan never calls Cloudflare.
+    #[serde(skip)]
+    pub(crate) queue_detaching: BTreeMap<String, Vec<String>>,
+    /// #3898 (3c): recorded event queues no subscribing service names any more, by `default` name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) event_queues: Vec<String>,
 }
 
 impl Orphans {
@@ -983,15 +1382,51 @@ impl Orphans {
                 })
                 .collect(),
             worker_scripts: BTreeMap::new(),
+            queue_detaching: self.queue_detaching.clone(),
             worker_agent_state: self
                 .worker_agent_state
                 .iter()
                 .map(|(worker, state)| (self.shown_worker(environment, worker), state.clone()))
                 .collect(),
             queues: Vec::new(),
+            event_queues: Vec::new(),
         };
         show_kind_orphans(self, environment, &mut shown);
         shown
+    }
+}
+
+impl Environment {
+    /// #4683: the queues `worker` consumed as of its last push, or `None` when the ledger has no
+    /// record of it (a Worker never pushed, or pushed before the record existed).
+    pub(crate) fn consumed_by(&self, worker: &str) -> Option<&BTreeSet<String>> {
+        self.workers.get(worker)?.consumes.as_ref()
+    }
+
+    /// #4683: record the queues `worker` consumes as of the push that just succeeded.
+    pub(crate) fn record_consumes(&mut self, worker: &str, queues: BTreeSet<String>) {
+        if let Some(record) = self.workers.get_mut(worker) {
+            record.consumes = Some(queues);
+        }
+    }
+
+    /// #4683: the script `worker` was last pushed under in `environment`, as it is named on the
+    /// account (the [`Environment::worker_scripts`] entry for that one Worker).
+    pub(crate) fn worker_script(&self, environment: &str, worker: &str) -> Option<String> {
+        let record = self.workers.get(worker)?;
+        Some(env_qualify(
+            environment,
+            record.script.as_deref().unwrap_or(worker),
+        ))
+    }
+
+    /// #4601: the script name, on Cloudflare in `environment`, of every Worker this ledger records
+    /// for it: the project's own Workers, the only queue consumers `--prune` detaches.
+    pub(crate) fn worker_scripts(&self, environment: &str) -> BTreeSet<String> {
+        self.workers
+            .iter()
+            .map(|(key, record)| env_qualify(environment, record.script.as_deref().unwrap_or(key)))
+            .collect()
     }
 }
 
@@ -1016,6 +1451,7 @@ pub(crate) fn find_orphans(
         return Orphans::default();
     };
     let mut orphans = Orphans {
+        event_queues: Vec::new(),
         r2: Vec::new(),
         vectorize: Vec::new(),
         d1: Vec::new(),
@@ -1050,6 +1486,7 @@ pub(crate) fn find_orphans(
             .map(|(worker, record)| (worker.clone(), record.fresh_agents.clone()))
             .collect(),
         queues: Vec::new(),
+        queue_detaching: BTreeMap::new(),
     };
     // 1D.1 (#3929): each converted kind's orphans.
     find_kind_orphans(&OrphanCx { env, resources }, &mut orphans);
@@ -1085,7 +1522,13 @@ pub(crate) fn read_lock(path: &Path) -> Result<DeployLock, String> {
             path.display()
         )
     })?;
-    if lock.version != lock_version() {
+    if lock.version == LOCK_VERSION_MOVING && !lock.has_open_move() {
+        return Err(format!(
+            "deploy ledger `{}` says version {LOCK_VERSION_MOVING}, which only a ledger with an agent move under way has, but it records no move — it is corrupt; restore it from version control",
+            path.display()
+        ));
+    }
+    if lock.version != lock_version() && lock.version != LOCK_VERSION_MOVING {
         return Err(format!("unsupported deploy lock version {}", lock.version));
     }
     lock.fold_legacy_shapes();
@@ -1641,9 +2084,19 @@ pub(crate) mod tests {
             environments: BTreeMap::from([(
                 "default".into(),
                 Environment {
+                    event_queues: BTreeSet::new(),
+                    event_queue_retention: BTreeMap::new(),
+                    event_consumers: BTreeMap::new(),
+                    event_routes: BTreeMap::new(),
+                    retiring_edge_keys: BTreeMap::new(),
+                    edge_keyed: BTreeMap::new(),
                     deleted_classes: BTreeMap::new(),
                     renamed_classes: BTreeMap::new(),
+                    agent_jurisdictions: BTreeMap::new(),
                     email_addresses: BTreeMap::new(),
+                    transferred_classes: BTreeMap::new(),
+                    agent_moves: Vec::new(),
+                    closed_moves: Vec::new(),
                     kv: BTreeMap::from([("api".into(), KvNamespace { id: "abc".into() })]),
                     kv_instances: BTreeMap::from([(
                         "api".into(),
@@ -1681,6 +2134,7 @@ pub(crate) mod tests {
                             D1Record {
                                 name: "api-orders".into(),
                                 id: "0d1d0000-0000-4000-8000-000000000001".into(),
+                                jurisdiction: None,
                                 superseded: vec![D1Past {
                                     name: "api-orders-old".into(),
                                     id: "0d1d0000-0000-4000-8000-000000000000".into(),
@@ -1720,6 +2174,7 @@ pub(crate) mod tests {
                             contexts: Vec::new(),
                             script: None,
                             fresh_agents: BTreeMap::new(),
+                            consumes: None,
                         },
                     )]),
                     queues: BTreeSet::from(["intake".to_string()]),
@@ -2632,13 +3087,13 @@ pub(crate) mod tests {
             "default",
             "shop",
             "D1_ORDERS",
-            D1Record::of("shop-orders", "id-1"),
+            D1Record::of("shop-orders", "id-1", None),
         );
         lock.record::<D1>(
             "default",
             "shop",
             "D1_OLD",
-            D1Record::of("shop-old", "id-2"),
+            D1Record::of("shop-old", "id-2", None),
         );
         let resources = BTreeMap::from([(
             "shop".to_string(),
@@ -2663,13 +3118,13 @@ pub(crate) mod tests {
             "default",
             "shop",
             "D1_ORDERS",
-            D1Record::of("shop-orders", "id-1"),
+            D1Record::of("shop-orders", "id-1", None),
         );
         lock.record::<D1>(
             "default",
             "shop",
             "D1_ORDERS",
-            D1Record::of("shop-orders-v2", "id-3"),
+            D1Record::of("shop-orders-v2", "id-3", None),
         );
         let orphans = find_orphans(&lock, "default", &resources);
         assert!(
@@ -2819,7 +3274,7 @@ pub(crate) mod tests {
             "staging",
             "shop",
             "D1_ORDERS",
-            D1Record::of("shop-orders-staging", "id-7"),
+            D1Record::of("shop-orders-staging", "id-7", None),
         );
         let (root, config) = r2_project("d1-staging", D1_CONFIG, &lock);
         assert_eq!(
@@ -3061,6 +3516,34 @@ pub(crate) mod tests {
         assert_eq!(orphans.queues, names(&["ours", "theirs"]));
     }
 
+    /// #4683: what a Worker consumed round-trips; a Worker recorded before the field reads as
+    /// no record, and one whose record is unset writes no key, so an older ledger is unchanged.
+    #[test]
+    fn what_a_worker_consumes_round_trips_and_an_older_record_reads_as_none() {
+        let mut lock = DeployLock {
+            version: 1,
+            ..Default::default()
+        };
+        lock.record_deployed("default", "shop", None);
+        let unset = toml::to_string_pretty(&lock).unwrap();
+        assert!(!unset.contains("consumes"), "{unset}");
+        let env = lock.environments.get_mut("default").unwrap();
+        assert_eq!(env.consumed_by("shop"), None);
+        env.record_consumes("shop", BTreeSet::from(["jobs".to_string()]));
+        let text = toml::to_string_pretty(&lock).unwrap();
+        assert!(text.contains("consumes = [\"jobs\"]"), "{text}");
+        let read = toml::from_str::<DeployLock>(&text).unwrap();
+        assert_eq!(read, lock);
+        assert_eq!(
+            read.environments["default"].consumed_by("shop"),
+            Some(&BTreeSet::from(["jobs".to_string()]))
+        );
+        // An empty record is a record: it consumed nothing.
+        let env = lock.environments.get_mut("default").unwrap();
+        env.record_consumes("shop", BTreeSet::new());
+        assert_eq!(env.consumed_by("shop"), Some(&BTreeSet::new()));
+    }
+
     #[test]
     fn a_ledger_with_reused_queues_round_trips() {
         let mut lock = DeployLock {
@@ -3162,6 +3645,155 @@ pub(crate) mod tests {
             );
         write_lock(&path, &lock).unwrap();
         assert_eq!(read_lock(&path).unwrap(), lock);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// #3565: the fan-in move set of `design/tracks/agent-context-moves.md` §4.1, part-way
+    /// through phase 2.
+    fn fan_in_move() -> AgentMoveRecord {
+        let entry = |context: &str, class: &str, from: &str| AgentMoveEntry {
+            context: context.into(),
+            classes: vec![class.into()],
+            from_worker: from.into(),
+            from_script: from.into(),
+            to_worker: "core".into(),
+            to_script: "core".into(),
+        };
+        AgentMoveRecord {
+            move_id: "3f9c2a71".into(),
+            step: MoveStep::Committing,
+            started: "2026-11-27T10:15:02Z".into(),
+            bynk: "0.0.0".into(),
+            done: vec!["shop-orders".into()],
+            moves: vec![
+                entry("shop.orders", "Cart", "shop-orders"),
+                entry("shop.billing", "Ledger", "shop-billing"),
+            ],
+            deployments: BTreeMap::from([
+                ("core".into(), "none".into()),
+                ("shop-billing".into(), "d-2".into()),
+                ("shop-orders".into(), "d-1".into()),
+            ]),
+            namespaces: BTreeMap::from([
+                ("Cart".into(), "ns-cart".into()),
+                ("Ledger".into(), "ns-ledger".into()),
+            ]),
+            committed: Vec::new(),
+        }
+    }
+
+    /// #3565 (D5): a ledger with a move under way is written as version 2 and reads back with
+    /// the record intact; once the last move closes it is version 1 again, as before moves.
+    #[test]
+    fn an_open_move_is_written_as_version_2_and_round_trips() {
+        let path = scratch_lock_path("open-move");
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        let env = lock.environments.entry("default".into()).or_default();
+        env.agent_moves.push(fan_in_move());
+        env.transferred_classes.insert(
+            "shop-orders".into(),
+            BTreeMap::from([("Cart".into(), "core".into())]),
+        );
+        write_lock(&path, &lock).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("version = 2\n"), "{text}");
+        assert!(
+            text.contains("[[environments.default.agent_moves]]")
+                && text.contains("move = \"3f9c2a71\"")
+                && text.contains("step = \"committing\"")
+                && text.contains("core = \"none\"")
+                && text.contains("[environments.default.agent_moves.namespaces]")
+                && text.contains("Cart = \"ns-cart\""),
+            "{text}"
+        );
+        // A bynk from before moves accepts only version 1 (`read_lock`'s check before #3565),
+        // so it refuses this file instead of reading past the record.
+        let written: toml::Value = toml::from_str(&text).unwrap();
+        assert_ne!(written["version"].as_integer(), Some(lock_version().into()));
+        let read = read_lock(&path).unwrap();
+        assert_eq!(read.environments, lock.environments);
+        assert!(read.has_open_move());
+
+        let mut closed = read;
+        closed
+            .environments
+            .get_mut("default")
+            .unwrap()
+            .agent_moves
+            .clear();
+        write_lock(&path, &closed).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("version = 1\n"), "{text}");
+        assert!(!text.contains("agent_moves"), "{text}");
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// #4681: closing a move, finished or cancelled, remembers its id, written in the version 1
+    /// ledger and read back; the list keeps only the newest [`CLOSED_MOVES`].
+    #[test]
+    fn a_closed_move_is_remembered_and_the_list_is_capped() {
+        let path = scratch_lock_path("closed-moves");
+        let mut lock: DeployLock = toml::from_str("version = 1\n").unwrap();
+        lock.open_move("default", fan_in_move());
+        lock.close_move("default", "3f9c2a71");
+        assert!(lock.move_closed("default", "3f9c2a71"));
+        assert!(!lock.move_closed("default", "00000000"));
+        assert!(!lock.move_closed("staging", "3f9c2a71"));
+        write_lock(&path, &lock).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("version = 1\n"), "{text}");
+        assert!(text.contains("closed_moves = [\"3f9c2a71\"]"), "{text}");
+        let read = read_lock(&path).unwrap();
+        assert!(read.move_closed("default", "3f9c2a71"));
+        let _ = std::fs::remove_file(path);
+
+        for n in 0..CLOSED_MOVES + 3 {
+            let id = format!("{n:08x}");
+            lock.open_move(
+                "default",
+                AgentMoveRecord {
+                    move_id: id.clone(),
+                    ..fan_in_move()
+                },
+            );
+            lock.close_move("default", &id);
+        }
+        let closed = &lock.environments["default"].closed_moves;
+        assert_eq!(closed.len(), CLOSED_MOVES);
+        assert_eq!(closed.first().map(String::as_str), Some("00000003"));
+        assert!(!lock.move_closed("default", "3f9c2a71"));
+        assert!(lock.move_closed("default", &format!("{:08x}", CLOSED_MOVES + 2)));
+    }
+
+    /// #3565: a ledger with no move writes neither new field, so it is the file it was.
+    #[test]
+    fn a_ledger_without_a_move_is_written_as_before() {
+        let path = scratch_lock_path("no-move");
+        // (`kv` is always written, as it was before moves.)
+        let before = "version = 1\n\n[environments.default]\nqueues = [\"jobs\"]\n\n[environments.default.kv]\n";
+        std::fs::write(&path, before).unwrap();
+        let lock = read_lock(&path).unwrap();
+        write_lock(&path, &lock).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// #3565 (D5): version 2 belongs to a ledger mid-move, so one that records no move is
+    /// corrupt, said with its own message; any other version is still unsupported.
+    #[test]
+    fn a_version_2_ledger_with_no_move_is_corrupt() {
+        let path = scratch_lock_path("v2-no-move");
+        std::fs::write(&path, "version = 2\n").unwrap();
+        let e = read_lock(&path).unwrap_err();
+        assert!(
+            e.contains("says version 2") && e.contains("records no move") && e.contains("corrupt"),
+            "{e}"
+        );
+        std::fs::write(&path, "version = 3\n").unwrap();
+        assert_eq!(
+            read_lock(&path).unwrap_err(),
+            "unsupported deploy lock version 3"
+        );
         let _ = std::fs::remove_file(path);
     }
 

@@ -1,0 +1,10 @@
+// #3927 (typed HTML, slice 2): `<link rel=stylesheet>` loads code, so its `href` takes only an asset (C7)
+commons t.page
+
+uses bynk.html
+
+type F = {
+	v: Href,
+}
+
+template shell: F = "embeds/page.html"

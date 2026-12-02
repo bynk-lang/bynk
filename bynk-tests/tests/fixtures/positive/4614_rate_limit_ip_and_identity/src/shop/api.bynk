@@ -1,0 +1,31 @@
+context shop.api
+
+// #4614: one `@rateLimit` counted before authentication (`clientIp`) beside one counted after it
+// (`identity`). The address limit bounds what a flood of bad keys costs; the caller limit bounds
+// each client's use. Either order in the source runs the same way: by address first, then the key
+// is verified, then by caller.
+
+consumes bynk.cloudflare { RateLimit }
+
+type AccountId = String where NonEmpty && MaxLength(64)
+
+actor Client { auth = ApiKey(secret = "CLIENT_KEY_PEPPER", prefix = "shop"), identity = AccountId }
+
+capability PerIp = RateLimit @limit(4) @period(10.seconds)
+
+capability PerClient = RateLimit @limit(2) @period(60.seconds)
+
+service api from http {
+  @rateLimit(PerIp, key: clientIp)
+  @rateLimit(PerClient, key: identity)
+  on POST("/usage") (body: String) -> Effect[HttpResult[String]] by c: Client {
+    Ok("usage for \(c.identity)")
+  }
+
+  // The same pair, written the other way round: the order of the annotations does not matter.
+  @rateLimit(PerClient, key: identity)
+  @rateLimit(PerIp, key: clientIp)
+  on POST("/reports") (body: String) -> Effect[HttpResult[String]] by c: Client {
+    Ok("report for \(c.identity)")
+  }
+}

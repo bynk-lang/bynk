@@ -4,6 +4,7 @@
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
 import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js";
+import { __stubAgents } from "../__bynk_runtime/agent.js";
 import * as __ns_shop_orders from "./../shop/orders.js";
 import * as __ns_shop_pay from "./../shop/pay.js";
 import * as __ns_shop_stock from "./../shop/stock.js";
@@ -32,6 +33,7 @@ class __Stub_Pay {
     const { PaymentError, Receipt } = __ns_shop_pay;
     type PaymentError = __ns_shop_pay.PaymentError;
     type Receipt = __ns_shop_pay.Receipt;
+    const __arg_0 = total;
     if (this.__case === "an order is placed when payment succeeds") {
       return Ok({ id: "r1" });
     }
@@ -53,7 +55,7 @@ class __Stub_Pay {
     const __pv_3_0 = await (async () => {
       return 5;
     })();
-    if (this.__case === "the first matching pattern answers" && __bynkEq(total, __pv_3_0)) {
+    if (this.__case === "the first matching pattern answers" && __bynkEq(__arg_0, __pv_3_0)) {
       return Err(PaymentError.Declined);
     }
     if (this.__case === "the first matching pattern answers") {
@@ -89,10 +91,11 @@ class __Stub_shop_stock {
   }
 
   async reserve(sku: string): globalThis.Promise<Result<void, string>> {
+    const __arg_0 = sku;
     const __pv_0_0 = await (async () => {
       return "gone";
     })();
-    if (this.__case === "an unreserved sku never reaches payment" && __bynkEq(sku, __pv_0_0)) {
+    if (this.__case === "an unreserved sku never reaches payment" && __bynkEq(__arg_0, __pv_0_0)) {
       return Err("sold out");
     }
     if (this.__suite === 0) {
@@ -115,7 +118,8 @@ function __makeTestDeps(__case?: string, __suite?: number) {
   return { Pay: __svc_Pay, stock: __svc_stock, surface: { Pay: __svc_Pay, stock: __svc_stock } };
 }
 function __makeIntegrationDeps(__case?: string, __suite?: number) {
-  const __svc_Pay = __bynkWireStub(__bynkOverlay(undefined as unknown as globalThis.ReturnType<typeof __ns_shop_pay.__makeSurface>, new __Stub_Pay(__case), "Pay") as globalThis.ReturnType<typeof __ns_shop_pay.__makeSurface>, { authorise: { args: [[(__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: String(__v) } as __BoundaryError))(__j)]], ret: [shop_pay__wire.__serialise_Result_Receipt_PaymentError, shop_pay__wire.__deserialise_Result_Receipt_PaymentError] } });
+  __stubAgents([]);
+  const __svc_Pay = __bynkWireStub(__bynkOverlay(undefined as unknown as globalThis.ReturnType<typeof __ns_shop_pay.__makeSurface>, new __Stub_Pay(__case), "Pay") as globalThis.ReturnType<typeof __ns_shop_pay.__makeSurface>, { authorise: { args: [[(__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j)]], ret: [shop_pay__wire.__serialise_Result_Receipt_PaymentError, shop_pay__wire.__deserialise_Result_Receipt_PaymentError] } });
   const __svc_stock = __bynkWireStub(__bynkOverlay(undefined as unknown as globalThis.ReturnType<typeof __ns_shop_stock.__makeSurface>, new __Stub_shop_stock(__case, __suite), "shop.stock") as globalThis.ReturnType<typeof __ns_shop_stock.__makeSurface>, { reserve: { args: [[(__v: string) => __v as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j)]], ret: [shop_stock__wire.__serialise_Result_Unit_String, shop_stock__wire.__deserialise_Result_Unit_String] } });
   return { Pay: __svc_Pay, stock: __svc_stock, surface: { Pay: __svc_Pay, stock: __svc_stock } };
 }

@@ -1,0 +1,8 @@
+// #3927 (typed HTML, slice 3): The three-fragment `<svg>` case: each fragment is refused on its own
+commons t.page
+
+uses bynk.html
+
+fn icon(h: Href) -> Html {
+	Html.join([html"<svg>", html"<script href=\"\(h)\"></script>", html"</svg>"])
+}

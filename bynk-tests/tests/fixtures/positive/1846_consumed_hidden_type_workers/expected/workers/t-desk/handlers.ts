@@ -12,11 +12,14 @@ import { __serialise_Money, __deserialise_Money } from "../../t/money.js";
 export type Code = string & { readonly __brand: "t.desk.Code" };
 
 export const Code = {
-  of(value: string): Result<Code, ValidationError> {
+  __bynkCheck(value: string): Result<Code, ValidationError> {
     if (!(__bynkCodePointLength(value) > 0)) {
-      return Err({ field: "Code", message: "must be non-empty", value });
+      return Err({ field: "Code", message: "must be non-empty", rule: { tag: "NonEmpty" }, value });
     }
     return Ok(value as Code);
+  },
+  of(value: string): Result<Code, ValidationError> {
+    return Code.__bynkCheck(value);
   },
 };
 
@@ -35,9 +38,7 @@ export function __deserialise_Code(json: __JsonValue, path: string = "$"): Resul
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Code as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Code as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Code) as Result<unknown, ValidationError>);
+  const validated = (Code as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -132,10 +133,10 @@ export function __deserialise_t_vault__Code(json: __JsonValue, path: string = "$
     return Err({ kind: "StructuralMismatch", path, expected: "number", actual: typeof json });
   }
   if (!globalThis.Number.isSafeInteger(json)) {
-    return Err({ kind: "RefinementViolation", path, violation: { field: "Code", message: "must be a safe integer", value: json } });
+    return Err({ kind: "RefinementViolation", path, violation: { field: "Code", message: "must be a safe integer", rule: { tag: "WellFormed" }, value: json } });
   }
   if (!(json >= 0)) {
-    return Err({ kind: "RefinementViolation", path, violation: { field: "Code", message: "must be non-negative", value: json } });
+    return Err({ kind: "RefinementViolation", path, violation: { field: "Code", message: "must be non-negative", rule: { tag: "NonNegative" }, value: json } });
   }
   return Ok(json as unknown as t_vault.Code);
 }
@@ -224,6 +225,6 @@ export function __deserialise_t_vault__Choice_t_vault__Code(json: __JsonValue, p
     case "Nope":
       return Ok({ tag: "Nope" } as t_vault.Choice<t_vault.Code>);
     default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: String(kind) });
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
   }
 }

@@ -898,7 +898,7 @@ impl<'a> Formatter<'a> {
         for u in &a.uses {
             self.header_comment_gap(any_header, u.blank_before, &u.trivia.leading);
             self.emit_leading_comments(&u.trivia.leading);
-            self.push(&format!("uses {}", u.target.joined()));
+            self.push(&uses_text(u));
             self.emit_trailing_comment_or_newline(u.trivia.trailing.as_deref());
             any_header = true;
         }
@@ -957,6 +957,7 @@ impl<'a> Formatter<'a> {
                         &t.fixtures,
                         &t.types,
                         &t.consts,
+                        &t.capabilities,
                         &t.fns,
                         &t.cases,
                         &t.properties,
@@ -978,6 +979,7 @@ impl<'a> Formatter<'a> {
                     &t.fixtures,
                     &t.types,
                     &t.consts,
+                    &t.capabilities,
                     &t.fns,
                     &t.cases,
                     &t.properties,
@@ -997,6 +999,7 @@ impl<'a> Formatter<'a> {
         fixtures: &[FixtureDecl],
         types: &[TypeDecl],
         consts: &[ConstDecl],
+        capabilities: &[CapabilityDecl],
         fns: &[FnDecl],
         cases: &[Case],
         properties: &[PropertyDecl],
@@ -1008,7 +1011,7 @@ impl<'a> Formatter<'a> {
                 self.newline();
             }
             self.emit_leading_comments(&u.trivia.leading);
-            self.push(&format!("uses {}", u.target.joined()));
+            self.push(&uses_text(u));
             self.emit_trailing_comment_or_newline(u.trivia.trailing.as_deref());
             first = false;
         }
@@ -1040,6 +1043,7 @@ impl<'a> Formatter<'a> {
             Fixture(&'a FixtureDecl),
             Type(&'a TypeDecl),
             Const(&'a ConstDecl),
+            Capability(&'a CapabilityDecl),
             Fn(&'a FnDecl),
             Case(&'a Case),
             Property(&'a PropertyDecl),
@@ -1049,6 +1053,11 @@ impl<'a> Formatter<'a> {
             .map(|f| (f.span.start, Member::Fixture(f)))
             .chain(types.iter().map(|t| (t.span.start, Member::Type(t))))
             .chain(consts.iter().map(|c| (c.span.start, Member::Const(c))))
+            .chain(
+                capabilities
+                    .iter()
+                    .map(|c| (c.span.start, Member::Capability(c))),
+            )
             .chain(fns.iter().map(|f| (f.span.start, Member::Fn(f))))
             .chain(cases.iter().map(|c| (c.name_span.start, Member::Case(c))))
             .chain(
@@ -1066,6 +1075,7 @@ impl<'a> Formatter<'a> {
                 Member::Fixture(f) => self.format_fixture_decl(f),
                 Member::Type(t) => self.format_type_decl(t),
                 Member::Const(c) => self.format_const_decl(c),
+                Member::Capability(c) => self.format_capability(c),
                 Member::Fn(f) => self.format_fn_decl(f),
                 Member::Case(c) => self.format_case(c),
                 Member::Property(p) => self.format_property(p),
@@ -1198,14 +1208,18 @@ impl<'a> Formatter<'a> {
         if let Some(doc) = &c.documentation {
             self.emit_doc(doc);
         }
-        let header = format!("commons {}", c.name.joined());
+        let header = format!(
+            "commons {}{}",
+            c.name.joined(),
+            if c.test_only { " for tests" } else { "" }
+        );
         match c.form {
             CommonsForm::Brace => {
                 self.push(&header);
                 self.push(" {");
                 self.newline();
                 self.indented(|f| {
-                    f.format_commons_body(&c.uses, &c.items, &c.trailing_comments);
+                    f.format_commons_body(&c.uses, &c.consumes, &c.items, &c.trailing_comments);
                 });
                 self.push("}");
                 self.newline();
@@ -1214,7 +1228,7 @@ impl<'a> Formatter<'a> {
                 self.push(&header);
                 self.newline();
                 self.newline();
-                self.format_commons_body(&c.uses, &c.items, &c.trailing_comments);
+                self.format_commons_body(&c.uses, &c.consumes, &c.items, &c.trailing_comments);
             }
         }
     }
@@ -1222,6 +1236,7 @@ impl<'a> Formatter<'a> {
     fn format_commons_body(
         &mut self,
         uses: &[UsesDecl],
+        consumes: &[ConsumesDecl],
         items: &[CommonsItem],
         trailing_comments: &[Comment],
     ) {
@@ -1229,8 +1244,13 @@ impl<'a> Formatter<'a> {
         for u in uses {
             self.header_comment_gap(any_uses, u.blank_before, &u.trivia.leading);
             self.emit_leading_comments(&u.trivia.leading);
-            self.push(&format!("uses {}", u.target.joined()));
+            self.push(&uses_text(u));
             self.emit_trailing_comment_or_newline(u.trivia.trailing.as_deref());
+            any_uses = true;
+        }
+        // #4044: a commons' type-only `consumes` lines follow its `uses`.
+        for c in consumes {
+            self.format_consumes(c, any_uses);
             any_uses = true;
         }
         if any_uses && !items.is_empty() {
@@ -1339,7 +1359,7 @@ impl<'a> Formatter<'a> {
         for u in uses {
             self.header_comment_gap(any_header, u.blank_before, &u.trivia.leading);
             self.emit_leading_comments(&u.trivia.leading);
-            self.push(&format!("uses {}", u.target.joined()));
+            self.push(&uses_text(u));
             self.emit_trailing_comment_or_newline(u.trivia.trailing.as_deref());
             any_header = true;
         }
@@ -1532,11 +1552,16 @@ impl<'a> Formatter<'a> {
         if e.private.is_some() {
             self.push("private ");
         }
-        self.push(&format!(
-            "embed {} = \"{}\"",
-            e.name.name,
-            escape_string(&e.path)
-        ));
+        // Typed HTML (#3927): a `template` formats as an embed does, with its
+        // fields type after the name.
+        self.push(e.keyword());
+        self.push(" ");
+        self.push(&e.name.name);
+        if let Some(fields) = e.template.as_ref().and_then(|t| t.fields.as_ref()) {
+            self.push(": ");
+            self.format_type_ref(fields);
+        }
+        self.push(&format!(" = \"{}\"", escape_string(&e.path)));
         self.emit_trailing_comment_or_newline(e.trivia.trailing.as_deref());
     }
 
@@ -1616,6 +1641,11 @@ impl<'a> Formatter<'a> {
         self.emit_leading_comments(&t.trivia.leading);
         if let Some(doc) = &t.documentation {
             self.emit_doc(doc);
+        }
+        // #3975: annotations before the `type` keyword, one per line.
+        for ann in &t.annotations {
+            self.push(&annotation_to_string(ann));
+            self.newline();
         }
         // #2618: the unit-private modifier.
         if t.private.is_some() {
@@ -1761,6 +1791,10 @@ impl<'a> Formatter<'a> {
             self.push(" where ");
             self.format_refinement(r);
         }
+        // #3793: `name: T replaces old`.
+        if let Some(old) = &field.replaces {
+            self.push(&format!(" replaces {}", old.name));
+        }
         if let Some(init) = &field.init {
             self.push(" = ");
             self.format_expr(init);
@@ -1782,7 +1816,7 @@ impl<'a> Formatter<'a> {
                         || v.documentation.is_some()
                 });
             if !has_comments {
-                let names: Vec<&str> = s.variants.iter().map(|v| v.name.name.as_str()).collect();
+                let names: Vec<String> = s.variants.iter().map(variant_head).collect();
                 let oneline = format!("enum {{ {} }}", names.join(", "));
                 if self.fits(&oneline, 0) {
                     self.push(&oneline);
@@ -1797,7 +1831,7 @@ impl<'a> Formatter<'a> {
                     if let Some(doc) = &v.documentation {
                         f.emit_doc(doc);
                     }
-                    f.push(&v.name.name);
+                    f.push(&variant_head(v));
                     if i + 1 < s.variants.len() || f.opts.trailing_comma {
                         f.push(",");
                     }
@@ -1824,7 +1858,7 @@ impl<'a> Formatter<'a> {
                     f.emit_doc(doc);
                 }
                 f.push("| ");
-                f.push(&v.name.name);
+                f.push(&variant_head(v));
                 if v.payload.iter().any(|p| p.documentation.is_some()) {
                     // #1888: a documented payload field puts each field on its
                     // own line, under its doc, as in a record body.
@@ -1836,11 +1870,7 @@ impl<'a> Formatter<'a> {
                             if let Some(doc) = &p.documentation {
                                 f.emit_doc(doc);
                             }
-                            f.push(&format!(
-                                "{}: {}",
-                                p.name.name,
-                                type_ref_to_string(&p.type_ref)
-                            ));
+                            f.push(&payload_field_text(p));
                             if j < last || f.opts.trailing_comma {
                                 f.push(",");
                             }
@@ -1850,11 +1880,7 @@ impl<'a> Formatter<'a> {
                     f.push(")");
                 } else if !v.payload.is_empty() {
                     f.push("(");
-                    let parts: Vec<String> = v
-                        .payload
-                        .iter()
-                        .map(|p| format!("{}: {}", p.name.name, type_ref_to_string(&p.type_ref)))
-                        .collect();
+                    let parts: Vec<String> = v.payload.iter().map(payload_field_text).collect();
                     f.push(&parts.join(", "));
                     f.push(")");
                 }
@@ -2135,7 +2161,13 @@ impl<'a> Formatter<'a> {
             ServiceProtocol::Queue { name } => {
                 format!(" from queue(\"{}\")", escape_string(name))
             }
-            ServiceProtocol::Email { address } => {
+            // #3889: a constant names the address; print the name, not the literal the
+            // resolution pass filled in.
+            ServiceProtocol::Email {
+                address_const: Some(c),
+                ..
+            } => format!(" from email({})", c.name.name),
+            ServiceProtocol::Email { address, .. } => {
                 format!(" from email(\"{}\")", escape_string(address))
             }
             ServiceProtocol::WebSocket { in_type, out_type } => {
@@ -2187,7 +2219,9 @@ impl<'a> Formatter<'a> {
                 if s.security.is_some()
                     || s.limits.is_some()
                     || s.json.is_some()
+                    || s.errors.is_some()
                     || s.delivery.is_some()
+                    || s.fallback.is_some()
                     || !s.handlers.is_empty()
                 {
                     f.newline();
@@ -2197,7 +2231,9 @@ impl<'a> Formatter<'a> {
                 f.format_security_policy(security);
                 if s.limits.is_some()
                     || s.json.is_some()
+                    || s.errors.is_some()
                     || s.delivery.is_some()
+                    || s.fallback.is_some()
                     || !s.handlers.is_empty()
                 {
                     f.newline();
@@ -2205,18 +2241,39 @@ impl<'a> Formatter<'a> {
             }
             if let Some(limits) = &s.limits {
                 f.format_limits_policy(limits);
-                if s.json.is_some() || s.delivery.is_some() || !s.handlers.is_empty() {
+                if s.json.is_some()
+                    || s.errors.is_some()
+                    || s.delivery.is_some()
+                    || s.fallback.is_some()
+                    || !s.handlers.is_empty()
+                {
                     f.newline();
                 }
             }
             if let Some(json) = &s.json {
                 f.format_json_policy(json);
-                if s.delivery.is_some() || !s.handlers.is_empty() {
+                if s.errors.is_some()
+                    || s.delivery.is_some()
+                    || s.fallback.is_some()
+                    || !s.handlers.is_empty()
+                {
+                    f.newline();
+                }
+            }
+            if let Some(errors) = &s.errors {
+                f.format_errors_policy(errors);
+                if s.delivery.is_some() || s.fallback.is_some() || !s.handlers.is_empty() {
                     f.newline();
                 }
             }
             if let Some(delivery) = &s.delivery {
                 f.format_delivery_policy(delivery);
+                if s.fallback.is_some() || !s.handlers.is_empty() {
+                    f.newline();
+                }
+            }
+            if let Some(fallback) = &s.fallback {
+                f.format_fallback_policy(fallback);
                 if !s.handlers.is_empty() {
                     f.newline();
                 }
@@ -2234,7 +2291,9 @@ impl<'a> Formatter<'a> {
                     || s.security.is_some()
                     || s.limits.is_some()
                     || s.json.is_some()
+                    || s.errors.is_some()
                     || s.delivery.is_some()
+                    || s.fallback.is_some()
                 {
                     f.newline();
                 }
@@ -2293,6 +2352,16 @@ impl<'a> Formatter<'a> {
         self.format_policy("json", &json.trivia, &fields, &json.trailing_comments);
     }
 
+    /// Format an `errors { }` policy section (#3916), as `format_cors_policy`.
+    fn format_errors_policy(&mut self, errors: &ErrorsPolicy) {
+        let fields: Vec<_> = errors
+            .fields
+            .iter()
+            .map(|f| (&f.name, &f.value, &f.trivia))
+            .collect();
+        self.format_policy("errors", &errors.trivia, &fields, &errors.trailing_comments);
+    }
+
     /// Format a `delivery { }` policy section (#3877), as `format_cors_policy`.
     fn format_delivery_policy(&mut self, delivery: &DeliveryPolicy) {
         let fields: Vec<_> = delivery
@@ -2305,6 +2374,21 @@ impl<'a> Formatter<'a> {
             &delivery.trivia,
             &fields,
             &delivery.trailing_comments,
+        );
+    }
+
+    /// Format a `fallback { }` policy section (#3885), as `format_delivery_policy`.
+    fn format_fallback_policy(&mut self, fallback: &FallbackPolicy) {
+        let fields: Vec<_> = fallback
+            .fields
+            .iter()
+            .map(|f| (&f.name, &f.value, &f.trivia))
+            .collect();
+        self.format_policy(
+            "fallback",
+            &fallback.trivia,
+            &fields,
+            &fallback.trailing_comments,
         );
     }
 
@@ -2411,6 +2495,10 @@ impl<'a> Formatter<'a> {
         // v0.85 (ADR 0111): annotations follow the kind, one space-separated each.
         for ann in &sf.annotations {
             self.push(&format!(" {}", annotation_to_string(ann)));
+        }
+        // #3793: `store name: Kind[T] replaces old`.
+        if let Some(old) = &sf.replaces {
+            self.push(&format!(" replaces {}", old.name));
         }
         if let Some(init) = &sf.init {
             self.push(" = ");
@@ -2946,10 +3034,15 @@ impl<'a> Formatter<'a> {
                 name,
                 type_args,
                 args,
+                bindings,
                 trivia,
-            } if !args.is_empty() || trivia.is_some() => {
+            } if !args.is_empty() || trivia.is_some() || bindings.is_some() => {
                 self.push(&format!("{}{}(", name.name, type_args_src(type_args)));
-                self.format_arg_list(args, trivia.as_deref(), reserve);
+                // #3959: the bindings follow the arguments, on one line.
+                let tail = bindings
+                    .as_deref()
+                    .map(bynk_syntax::print::cap_bindings_src);
+                self.format_arg_list_then(args, tail.as_deref(), trivia.as_deref(), reserve);
             }
             ExprKind::Val {
                 type_ref,
@@ -3166,8 +3259,36 @@ impl<'a> Formatter<'a> {
         trivia: Option<&ListTrivia>,
         reserve: usize,
     ) -> bool {
+        self.format_arg_list_then(args, None, trivia, reserve)
+    }
+
+    /// [`Self::format_arg_list`], with (#3959) a call's `given …` bindings as
+    /// the list's last item: after the arguments on the flat line, on a line of
+    /// its own when the list wraps.
+    fn format_arg_list_then(
+        &mut self,
+        args: &[Expr],
+        bindings: Option<&str>,
+        trivia: Option<&ListTrivia>,
+        reserve: usize,
+    ) -> bool {
+        if let Some(tail) = bindings
+            && trivia.is_none()
+            && !args.iter().any(holds_comments)
+            && self.try_layout(reserve, |f| {
+                for arg in args {
+                    f.push(&expr_with_prec(arg, 0));
+                    f.push(", ");
+                }
+                f.push(tail);
+                f.push(")");
+            })
+        {
+            return false;
+        }
         // #3110: an argument list with a comment in it goes one per line.
         if trivia.is_none()
+            && bindings.is_none()
             && let Some((last, leading)) = args.split_last()
             && (leading.is_empty() || is_block_like(last))
             && !leading.iter().any(holds_comments)
@@ -3192,11 +3313,16 @@ impl<'a> Formatter<'a> {
                 }
                 // A trailing comment rides the line after the `,`, so the
                 // argument only reserves room for the comma.
+                let last = last && bindings.is_none();
                 f.format_expr_at(arg, 0, if last { 0 } else { 1 });
                 if !last {
                     f.push(",");
                 }
                 f.emit_trailing_comment_or_newline(item.and_then(|t| t.trailing.as_deref()));
+            }
+            if let Some(tail) = bindings {
+                f.push(tail);
+                f.newline();
             }
             if let Some(t) = trivia {
                 f.emit_trailing_comments(&t.closing);
@@ -3473,9 +3599,11 @@ fn needs_parens(e: &Expr, parent_prec: u8) -> bool {
 /// Render a `given`-clause capability reference back to source: a bare name
 /// for a local capability, or `prefix.Name` for a cross-context one (v0.15).
 fn cap_ref_src(c: &CapRef) -> String {
-    match &c.context {
-        Some(prefix) => format!("{}.{}", prefix.joined(), c.name.name),
-        None => c.name.name.clone(),
+    match (&c.context, &c.bound) {
+        (Some(prefix), _) => format!("{}.{}", prefix.joined(), c.name.name),
+        // #3959: a capability parameter, `Store: Kv`.
+        (None, Some(bound)) => format!("{}: {}", c.name.name, bound.name),
+        (None, None) => c.name.name.clone(),
     }
 }
 
@@ -3515,6 +3643,11 @@ fn event_pattern_value_src(v: &EventPatternValue) -> String {
             LiteralValue::Int(n) => text.clone().unwrap_or_else(|| n.to_string()),
             LiteralValue::Str(s) => format!("\"{}\"", escape_string(s)),
             LiteralValue::Bool(b) => b.to_string(),
+            // An event pattern's value is an `Int`, `String`, `Bool` or variant (#936); the
+            // `Decimal` and `Float` literals are match-pattern forms (#3973).
+            LiteralValue::Decimal { .. } | LiteralValue::Float(_) => {
+                text.clone().unwrap_or_else(|| value.describe())
+            }
         },
         EventPatternValue::Variant {
             type_name, variant, ..
@@ -3550,6 +3683,32 @@ fn store_kind_to_string(k: &StoreKind) -> String {
                 .join(", ")
         )
     }
+}
+
+/// #3975: a sum variant's source head, its annotations then its name (`@name("opened") Opened`).
+fn variant_head(v: &Variant) -> String {
+    let mut out = String::new();
+    for ann in &v.annotations {
+        out.push_str(&annotation_to_string(ann));
+        out.push(' ');
+    }
+    out.push_str(&v.name.name);
+    out
+}
+
+/// #3975: a variant's payload field, `@name("k") field: Type`.
+fn payload_field_text(p: &VariantField) -> String {
+    let mut out = String::new();
+    for ann in &p.annotations {
+        out.push_str(&annotation_to_string(ann));
+        out.push(' ');
+    }
+    out.push_str(&format!(
+        "{}: {}",
+        p.name.name,
+        type_ref_to_string(&p.type_ref)
+    ));
+    out
 }
 
 /// Render a storage annotation (v0.85; ADR 0111): `@name`, or `@name(arg, …)`
@@ -3609,8 +3768,12 @@ fn stub_clause_to_string(pv: &StubClause) -> String {
         }
     };
     format!(
-        "stub {}.{}({}) {}",
-        pv.capability.name, pv.method.name, args, rhs
+        "stub {}.{}{}({}) {}",
+        pv.capability.name,
+        pv.method.name,
+        bynk_syntax::print::type_args_src(&pv.type_args),
+        args,
+        rhs
     )
 }
 
@@ -3692,6 +3855,28 @@ fn holds_comments(e: &Expr) -> bool {
         .any(holds_comments)
 }
 
+/// #4045: the text of a `uses` clause in any of its three forms: the whole
+/// commons, `uses lib.y as Y`, or the braced `uses lib.y { Status as YStatus, f }`.
+fn uses_text(u: &UsesDecl) -> String {
+    match (&u.alias, &u.selected) {
+        (Some(alias), _) => format!("uses {} as {}", u.target.joined(), alias.name),
+        (None, Some(selected)) if selected.is_empty() => {
+            format!("uses {} {{ }}", u.target.joined())
+        }
+        (None, Some(selected)) => {
+            let names: Vec<String> = selected
+                .iter()
+                .map(|i| match &i.alias {
+                    Some(a) => format!("{} as {}", i.name.name, a.name),
+                    None => i.name.name.clone(),
+                })
+                .collect();
+            format!("uses {} {{ {} }}", u.target.joined(), names.join(", "))
+        }
+        (None, None) => format!("uses {}", u.target.joined()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3703,6 +3888,20 @@ mod tests {
         let src = "commons m\n\ntype Pair[T: Eq] = {\n\tleft: T,\n}\n\nfn same[T: Eq + Ord, U](a: T, b: T, u: U) -> Bool {\n\ta == b\n}\n\nfn Pair.has(self, x: T) -> Bool where T: Eq, T: Ord {\n\tself.left == x\n}\n\nfn Pair.has2(self, x: T) -> Bool where T: Eq\n\trequires p: true\n{\n\tself.left == x\n}\n";
         let out = format_source(src, &FormatOptions::default()).unwrap();
         assert_eq!(out, src);
+    }
+
+    /// #3975: wire-name annotations print where they were written, and the output is a fixed point.
+    #[test]
+    fn wire_name_annotations_round_trip() {
+        let src = "commons m\n\ntype Charge = {\n\tid: String,\n\t@name(\"amount_captured\") captured: Int,\n}\n\n--- An event.\n@discriminator(\"type\")\ntype Hook =\n\t| @name(\"charge.succeeded\") ChargeSucceeded(@name(\"d\") data: Charge)\n\t| Ping\n\ntype Action = enum { @name(\"opened\") Opened, Closed }\n\n@discriminator(\"t\")\nprivate type Other = enum { A, B }\n";
+        let out = format_source(src, &FormatOptions::default()).unwrap();
+        assert_eq!(out, src);
+        // An enum with a multi-line body keeps the annotation before its tag.
+        let long = "commons m\n\ntype Action = enum {\n\t@name(\"opened\") Opened,\n\t// closed again\n\tClosed,\n}\n";
+        assert_eq!(
+            format_source(long, &FormatOptions::default()).unwrap(),
+            long
+        );
     }
 
     /// #2640: a `par` block prints one binding per line, indented, and the
@@ -4026,6 +4225,22 @@ mod tests {
         assert_eq!(fmt(&out), out);
     }
 
+    /// #4045: the three `uses` forms and a name qualified by one are written as
+    /// they were, and formatting is idempotent.
+    #[test]
+    fn uses_forms_and_qualified_names_round_trip() {
+        let src = "commons app.z\n\nuses lib.x\nuses lib.y as Y\nuses lib.money { Money, format as formatMoney }\n\nfn f(t: Y.Status, m: Money) -> String {\n\tY.describe(t)\n}\n\nfn g(s: lib.x.Status) -> String {\n\tlib.x.describe(s)\n}\n";
+        let out = fmt(src);
+        assert_eq!(out, src);
+        assert_eq!(fmt(&out), out);
+        // A braced list is laid out on one line, with its entries spaced.
+        let squeezed = fmt("commons app.z\n\nuses lib.money {Money,format as formatMoney}\n");
+        assert!(
+            squeezed.contains("uses lib.money { Money, format as formatMoney }"),
+            "{squeezed}"
+        );
+    }
+
     #[test]
     fn formats_minimal_commons() {
         let src = "commons fitness.units {}";
@@ -4335,6 +4550,23 @@ mod tests {
         assert_eq!(out, fmt(&out), "formatter not idempotent: {out}");
     }
 
+    /// #3793: `replaces old` after a field's type, refinement and annotations, before a default.
+    #[test]
+    fn formats_a_field_replaces_clause() {
+        let src = "context shop {\ntype User = { displayName: String replaces name, age: Int where Positive replaces years = 18 }\nagent Counter {\nkey id: String\nstore count: Cell[Int] replaces total = 0\non call get() -> Effect[Int] {\ncount\n}\n}\n}";
+        let out = fmt(src);
+        assert!(out.contains("displayName: String replaces name"), "{out}");
+        assert!(
+            out.contains("age: Int where Positive replaces years = 18"),
+            "{out}"
+        );
+        assert!(
+            out.contains("store count: Cell[Int] replaces total = 0"),
+            "{out}"
+        );
+        assert_eq!(out, fmt(&out), "not idempotent: {out}");
+    }
+
     #[test]
     fn formats_store_only_agent_without_state_block() {
         let src = "context shop {\nagent Counter {\nkey id: String\nstore count: Cell[Int] = 0\non call get() -> Effect[Int] {\ncount\n}\n}\n}";
@@ -4607,6 +4839,35 @@ mod tests {
             "[0..9, ..rest] =>",
             "[..-1] =>",
         ] {
+            assert!(out.contains(want), "{want}: {out}");
+        }
+        assert_eq!(out, fmt(&out), "not idempotent: {out}");
+    }
+
+    // #3971: `as` binds tighter than `|`, so an or-pattern it names keeps its parentheses, and
+    // an `as` on one alternative needs none.
+    #[test]
+    fn as_patterns_keep_the_parentheses_that_group_an_or_pattern() {
+        let src = "commons c {\nfn f(e: Event, o: Option[Order], xs: List[Order]) -> Int {\nlet [first   as   head, ..] = xs else { 0 }\nlet _ = if   o   is   (Some(Order { status: Paid, .. })   as   whole) { 1 } else { 0 }\nmatch e {\n(Placed(o) | Refunded(o))   as   ev => 1\nA | (B as x) => 2\nSome(Order { status: Paid, .. } as paid) => 3\n_ => 4\n}\n}\n}";
+        let out = fmt(src);
+        for want in [
+            "let [first as head, ..] = xs else",
+            "is Some(Order { status: Paid, .. }) as whole {",
+            "(Placed(o) | Refunded(o)) as ev =>",
+            "A | B as x =>",
+            "Some(Order { status: Paid, .. } as paid) =>",
+        ] {
+            assert!(out.contains(want), "{want}: {out}");
+        }
+        assert_eq!(out, fmt(&out), "not idempotent: {out}");
+    }
+
+    // #3973: a `Decimal` literal pattern keeps the scale it was written with.
+    #[test]
+    fn decimal_literal_patterns_keep_their_written_scale() {
+        let src = "commons c {\nfn f(d: Decimal) -> Int {\nmatch d {\n20.0d => 1\n-1.50d | 5d => 2\n_ => 3\n}\n}\n}";
+        let out = fmt(src);
+        for want in ["20.0d =>", "-1.50d | 5d =>"] {
             assert!(out.contains(want), "{want}: {out}");
         }
         assert_eq!(out, fmt(&out), "not idempotent: {out}");

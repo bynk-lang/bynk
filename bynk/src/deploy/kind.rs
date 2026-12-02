@@ -39,6 +39,7 @@ use bynk_driver::emsg;
 mod ai_search;
 mod container_image;
 mod d1;
+mod event_queue;
 mod hyperdrive;
 mod kv;
 mod mtls_certificate;
@@ -51,6 +52,7 @@ mod vectorize;
 pub(crate) use ai_search::*;
 pub(crate) use container_image::*;
 pub(crate) use d1::*;
+pub(crate) use event_queue::*;
 pub(crate) use hyperdrive::*;
 pub(crate) use kv::*;
 pub(crate) use mtls_certificate::*;
@@ -70,6 +72,7 @@ pub(crate) enum KindId {
     R2,
     D1,
     Queue,
+    EventQueue,
     Vectorize,
     Hyperdrive,
     RateLimit,
@@ -87,6 +90,7 @@ impl KindId {
             KindId::R2 => "R2 buckets",
             KindId::D1 => "D1 databases",
             KindId::Queue => "queues",
+            KindId::EventQueue => "event queues",
             KindId::Vectorize => "Vectorize indexes",
             KindId::Hyperdrive => "Hyperdrive configs",
             KindId::RateLimit => "rate limiters",
@@ -230,12 +234,27 @@ pub(crate) struct OrphanCx<'l> {
 }
 
 /// The tools a kind's account calls go through: the account operations ([`CloudflareApi`], 1D.3)
-/// and the project root.
+/// the project root, and how long to wait for what the run creates to be visible.
 #[derive(Clone, Copy)]
 pub(crate) struct Tools<'a> {
     /// The account operations (1D.3, #4043): every call the apply makes to Cloudflare.
     pub(crate) api: &'a dyn CloudflareApi,
     pub(crate) project_root: &'a Path,
+    /// #4098: how a created queue, and a new Worker whose upload was forgiven, are waited for:
+    /// [`crate::deploy::visible::VISIBILITY_PACING`] in a real run, and no wait at all in a test
+    /// that reaches the give-up path ([`crate::deploy::visible::NO_WAIT`]).
+    pub(crate) visibility: crate::deploy::vectorize::Pacing,
+}
+
+impl<'a> Tools<'a> {
+    /// The tools of a real run: `api`, `project_root`, and the real visibility wait.
+    pub(crate) fn new(api: &'a dyn CloudflareApi, project_root: &'a Path) -> Self {
+        Tools {
+            api,
+            project_root,
+            visibility: crate::deploy::visible::VISIBILITY_PACING,
+        }
+    }
 }
 
 /// What a kind's provisioning and pruning act in: one Worker of one environment, the ledger as it
@@ -414,6 +433,12 @@ pub(crate) struct Applied<K: ResourceKind> {
     pub(crate) bound: Vec<(String, K::Bound)>,
     /// What to record, each written in order before anything else is asked of the account.
     pub(crate) commits: Vec<Commit<K::Change>>,
+    /// #4602: what to tell the user the step did that its plan line did not forecast (a namespace
+    /// made again, a queue adopted), printed once its commits are written.
+    pub(crate) notes: Vec<Notice>,
+    /// The failure that stopped the step part-way, returned once `commits` are written: what it
+    /// did to the account before failing is recorded (#3999).
+    pub(crate) stopped: Option<DeployFailure>,
 }
 
 impl<K: ResourceKind> Applied<K> {
@@ -422,6 +447,8 @@ impl<K: ResourceKind> Applied<K> {
         Applied {
             bound: Vec::new(),
             commits: Vec::new(),
+            notes: Vec::new(),
+            stopped: None,
         }
     }
 
@@ -430,12 +457,26 @@ impl<K: ResourceKind> Applied<K> {
         Applied {
             bound: vec![(binding.to_string(), bound)],
             commits: Vec::new(),
+            notes: Vec::new(),
+            stopped: None,
         }
+    }
+
+    /// And `note` to print after the step's commits are written (#4602).
+    pub(crate) fn noting(mut self, note: Notice) -> Self {
+        self.notes.push(note);
+        self
     }
 
     /// And `commit` to write.
     pub(crate) fn with(mut self, commit: Commit<K::Change>) -> Self {
         self.commits.push(commit);
+        self
+    }
+
+    /// Stopped by `failure`, after its commits are written.
+    pub(crate) fn stopping(mut self, failure: DeployFailure) -> Self {
+        self.stopped = Some(failure);
         self
     }
 
@@ -483,8 +524,19 @@ pub(crate) enum Notice {
     Plain(String),
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What [`Notice::print`] has said on this thread, for a test of when a note is said (#4602).
+    pub(crate) static PRINTED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 impl Notice {
     pub(crate) fn print(&self) {
+        #[cfg(test)]
+        PRINTED.with(|printed| {
+            let (Notice::Styled(text) | Notice::Plain(text)) = self;
+            printed.borrow_mut().push(text.clone());
+        });
         match self {
             Notice::Styled(text) => emsg!("{text}"),
             Notice::Plain(text) => eprintln!("{text}"),
@@ -609,6 +661,16 @@ pub(crate) trait ResourceKind: Sized {
         None
     }
 
+    /// [`ResourceKind::prune_notice`], given what the run read of the account just before it
+    /// asks (`orphans`): a queue names the Workers it detaches (#4601).
+    fn prune_notice_in(
+        orphan: &Self::Orphan,
+        environment: &str,
+        _orphans: &Orphans,
+    ) -> Option<Notice> {
+        Self::prune_notice(orphan, environment)
+    }
+
     /// Delete `orphan` from the account, and what forgetting it changes. Only called for a
     /// [`ResourceKind::prunable`] orphan; report-only by default.
     fn prune(
@@ -692,6 +754,7 @@ pub(crate) fn for_each_kind(v: &mut impl KindVisitor) {
     v.visit::<RateLimit>();
     v.slot(Slot::WorkerOrphans);
     v.visit::<Queue>();
+    v.visit::<EventQueue>();
     v.slot(Slot::Datasets);
     v.visit::<StoredSecret>();
     v.visit::<AiSearch>();
@@ -711,6 +774,7 @@ pub(crate) struct WorkerSteps<'r> {
     pub(crate) hyperdrive: Vec<HyperdriveStep<'r>>,
     pub(crate) ratelimits: Vec<RateLimitStep<'r>>,
     pub(crate) queues: Vec<QueueStep<'r>>,
+    pub(crate) event_queues: Vec<EventQueueStep<'r>>,
     pub(crate) stored_secrets: Vec<StoredSecretStep<'r>>,
     pub(crate) ai_search: Vec<AiSearchStep<'r>>,
     pub(crate) mtls_certificates: Vec<MtlsCertificateStep<'r>>,
@@ -768,6 +832,7 @@ pub(crate) fn for_each_apply_phase(v: &mut impl ApplyVisitor) {
     v.materialise::<RateLimit>();
     v.materialise::<Kv>();
     v.apply::<Queue>();
+    v.apply::<EventQueue>();
     v.slot(ApplySlot::EnvironmentBlock);
     v.slot(ApplySlot::AdoptedVectorize);
     v.slot(ApplySlot::AdoptedContainers);
@@ -1002,7 +1067,7 @@ pub(crate) fn prune_notices(orphans: &Orphans, environment: &str) -> (Vec<Notice
     impl KindVisitor for Announce<'_> {
         fn visit<K: ResourceKind>(&mut self) {
             for orphan in K::orphans_in(self.orphans) {
-                if let Some(notice) = K::prune_notice(orphan, self.environment) {
+                if let Some(notice) = K::prune_notice_in(orphan, self.environment, self.orphans) {
                     self.notices.push(notice);
                 }
                 self.count += usize::from(K::prunable(orphan));
@@ -1176,6 +1241,7 @@ mod tests {
                 "RateLimit",
                 "WorkerOrphans",
                 "Queue",
+                "EventQueue",
                 "Datasets",
                 "StoredSecret",
                 "AiSearch",
@@ -1225,6 +1291,7 @@ mod tests {
                 "Materialise(RateLimit)",
                 "Materialise(Kv)",
                 "Queue",
+                "EventQueue",
                 "EnvironmentBlock",
                 "AdoptedVectorize",
                 "AdoptedContainers",
@@ -1260,7 +1327,10 @@ mod tests {
                 "Vectorize",
                 "RateLimit",
                 "Queue",
-                "Queue"
+                "Queue",
+                "EventQueue",
+                "EventQueue",
+                "EventQueue"
             ],
             "{:#?}",
             guards.0

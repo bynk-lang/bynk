@@ -13,6 +13,8 @@
 //! - **`--strict`** promotes *all* warnings (optional gaps, `npx`
 //!   provisionability, minor skew) to failures, for an all-green CI gate.
 
+mod account;
+
 use std::path::PathBuf;
 
 use bynk_driver::npm_install::PackageManager;
@@ -175,6 +177,15 @@ pub fn diagnose(tb: &dyn Toolbox, ctx: &Context, opts: &DoctorOptions) -> Report
         // so only its report carries the row.
         if root.is_some_and(declares_container) {
             rows.push(detect_docker(tb));
+        }
+        // #4056 Decision F: only a project that declares an account resource has a use for
+        // the API credentials, so only its report carries the row.
+        if root.is_some_and(account::declares_account_resources) {
+            rows.push(account::cloudflare_api_row(tb));
+        }
+        // #3898 (D13): a project with event subscribers is told what Workers Free allows.
+        if root.is_some_and(account::declares_event_subscribers) {
+            rows.push(account::event_delivery_row());
         }
         capabilities.push(capability(Capability::Deploy, rows));
     }
@@ -394,12 +405,14 @@ fn tool_manager(tb: &dyn Toolbox, root: Option<&std::path::Path>) -> PackageMana
 /// without running npx (which may download), so its row keeps the usual
 /// "provisionable" warning, and the remedy says to clear a stale npx cache: one
 /// older than the minimum fails the same way, because npx keys the cache on the
-/// spec `wrangler@4`, not the version.
+/// spec, not the version: a pinned spec only changes it when the pin moves.
 fn detect_wrangler(tb: &dyn Toolbox, root: Option<&std::path::Path>) -> Row {
     let min = bynk_emit::WRANGLER_MIN;
     let date = bynk_emit::COMPATIBILITY_DATE;
-    // No version or date in a remedy: it shows in every `--format short` line
+    // No compatibility date in a remedy: it shows in every `--format short` line
     // (and the goldens), which a compatibility-date review shouldn't churn. The
+    // install command names the pinned wrangler, which the wrangler pin guard
+    // keeps in step with those goldens. The
     // below-minimum detail names both. Each remedy fits where wrangler came
     // from: a project's own wrangler is upgraded in the project, and only an npx
     // one can be a stale cache.
@@ -427,7 +440,7 @@ fn detect_wrangler(tb: &dyn Toolbox, root: Option<&std::path::Path>) -> Row {
         };
     }
     let mut row = npm_row("wrangler", &probe, &install);
-    // Only npx keys a cache on the spec (`wrangler@4`), so only it can be stale.
+    // Only npx keys a cache on the spec (`wrangler@<version>`), so only it can be stale.
     if probe.provenance == Provenance::Runner(PackageManager::Npm) {
         row.remedy = Some(format!(
             "{install}, or clear a stale npx cache (~/.npm/_npx)"
@@ -501,11 +514,31 @@ fn detect_package_manager(tb: &dyn Toolbox, root: Option<&std::path::Path>) -> R
 }
 
 /// Whether the project declares a `Container` (`capability X = Container …`):
-/// a text scan of its `.bynk` files, which skips dependency, build and VCS
-/// directories. A comment that spells the declaration counts, which only makes
-/// the Docker row louder than it needs to be.
+/// a text scan of its `.bynk` files ([`any_bynk_line`]). A comment that spells
+/// the declaration counts, which only makes the Docker row louder than it needs
+/// to be.
 pub(crate) fn declares_container(root: &std::path::Path) -> bool {
-    fn walk(dir: &std::path::Path, depth: usize) -> bool {
+    any_bynk_line(root, |line| capability_of(line, &["Container"]))
+}
+
+/// Whether `line` declares a capability of one of `kinds` (`capability X = Kind …`), the kind
+/// not merely a prefix of a longer name.
+pub(crate) fn capability_of(line: &str, kinds: &[&str]) -> bool {
+    line.trim_start().starts_with("capability ")
+        && line.split_once('=').is_some_and(|(_, rest)| {
+            let rest = rest.trim_start();
+            kinds.iter().any(|kind| {
+                rest.strip_prefix(kind).is_some_and(|after| {
+                    !after.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                })
+            })
+        })
+}
+
+/// Whether any line of the project's `.bynk` files satisfies `matches`: a text scan that skips
+/// dependency, build and VCS directories.
+pub(crate) fn any_bynk_line(root: &std::path::Path, matches: impl Fn(&str) -> bool) -> bool {
+    fn walk(dir: &std::path::Path, depth: usize, matches: &dyn Fn(&str) -> bool) -> bool {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return false;
         };
@@ -519,21 +552,14 @@ pub(crate) fn declares_container(root: &std::path::Path) -> bool {
                         name.as_ref(),
                         "node_modules" | "target" | "out" | "dist" | ".git"
                     )
-                    && walk(&path, depth + 1)
+                    && walk(&path, depth + 1, matches)
             } else {
                 name.ends_with(".bynk")
-                    && std::fs::read_to_string(&path).is_ok_and(|text| {
-                        text.lines().any(|l| {
-                            l.trim_start().starts_with("capability ")
-                                && l.split_once("= Container").is_some_and(|(_, rest)| {
-                                    !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')
-                                })
-                        })
-                    })
+                    && std::fs::read_to_string(&path).is_ok_and(|text| text.lines().any(matches))
             }
         })
     }
-    walk(root, 0)
+    walk(root, 0, &matches)
 }
 
 /// #3477: Docker, which `bynk deploy` needs only to build a `Container`'s image

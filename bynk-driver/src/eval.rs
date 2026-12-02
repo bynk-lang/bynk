@@ -48,6 +48,42 @@ pub use bynk_emit::testgen::EVAL_CASE;
 /// limit of its own.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// The test tier a snippet runs at (#3798).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EvalTier {
+    /// A synthetic unit-tier case: the unit's own declarations and doubles.
+    #[default]
+    Unit,
+    /// A synthetic `system` case: the project's workers, with `Wire(…)` and the HTTP boundary a
+    /// route's own refusals come from. A slower evaluation.
+    System,
+}
+
+impl EvalTier {
+    /// The suite opening's tier clause: none at the unit tier.
+    fn clause(self) -> &'static str {
+        match self {
+            EvalTier::Unit => "",
+            EvalTier::System => "as system ",
+        }
+    }
+
+    /// Whether a suite of `tier` (none written means unit) is of this tier.
+    fn holds(self, tier: Option<bynk_syntax::ast::TestTier>) -> bool {
+        match self {
+            EvalTier::Unit => tier.is_none_or(|t| t == bynk_syntax::ast::TestTier::Unit),
+            EvalTier::System => tier == Some(bynk_syntax::ast::TestTier::System),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            EvalTier::Unit => "unit",
+            EvalTier::System => "system",
+        }
+    }
+}
+
 /// What to evaluate, and where.
 #[derive(Debug, Clone)]
 pub struct EvalRequest {
@@ -70,6 +106,8 @@ pub struct EvalRequest {
     /// The time limit. The evaluation is killed, and reported as timed out,
     /// after this long.
     pub timeout: Duration,
+    /// The tier the snippet runs at (#3798).
+    pub tier: EvalTier,
 }
 
 /// One diagnostic of a snippet that does not check.
@@ -88,8 +126,31 @@ pub struct EvalDiagnostic {
     pub message: String,
 }
 
+/// One `expect` the snippet ran (#3776), at its place in the snippet.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct EvalExpectation {
+    /// The line of the `expect`, in the snippet as sent (1-based).
+    pub line: u32,
+    /// Its column: the `e` of `expect`.
+    pub col: u32,
+    /// The statement as written, `expect a == 1`.
+    pub text: String,
+    pub passed: bool,
+    /// What a failed comparison expected, as written: the operands' source.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
+    /// What it found: the operands' values, joined by the operator.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actual: Option<String>,
+    /// A failed expectation's own report, after the first line (`x was None`), when it has more
+    /// than a comparison's `expected` and `actual`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
 /// The result document `bynk eval` prints: `{"value", "type", "diagnostics"}`,
-/// and an `error` when the snippet ran to no value.
+/// `expectations` when the snippet ran any `expect`, and an `error` when the
+/// snippet ran to no value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EvalReport {
     /// The wire shape of the snippet's last expression; `null` when there is
@@ -103,6 +164,10 @@ pub struct EvalReport {
     pub diagnostics: Vec<EvalDiagnostic>,
     /// Absent when there is a value or `diagnostics` says why not.
     pub error: Option<EvalError>,
+    /// The outcome of each `expect` the snippet ran, in order: all of them, not the first failure
+    /// (#3776). Left out of the document when there are none, and reported with the value, or with
+    /// the fault that ended the run after them.
+    pub expectations: Vec<EvalExpectation>,
 }
 
 impl serde::Serialize for EvalReport {
@@ -116,6 +181,9 @@ impl serde::Serialize for EvalReport {
             map.serialize_entry("type", &self.ty)?;
         }
         map.serialize_entry("diagnostics", &self.diagnostics)?;
+        if !self.expectations.is_empty() {
+            map.serialize_entry("expectations", &self.expectations)?;
+        }
         if let Some(error) = &self.error {
             map.serialize_entry("error", error)?;
         }
@@ -137,6 +205,20 @@ impl EvalReport {
     pub fn succeeded(&self) -> bool {
         self.ty.is_some()
     }
+
+    /// Whether the snippet produced a value and every `expect` it ran held: what the exit status
+    /// of `bynk eval` says.
+    pub fn passed(&self) -> bool {
+        self.succeeded() && self.expectations.iter().all(|e| e.passed)
+    }
+
+    /// The report of `outcome`, with the outcome of each `expect` the snippet ran.
+    pub fn with_expectations(outcome: EvalOutcome, expectations: Vec<EvalExpectation>) -> Self {
+        EvalReport {
+            expectations,
+            ..EvalReport::from(outcome)
+        }
+    }
 }
 
 impl From<EvalOutcome> for EvalReport {
@@ -146,6 +228,7 @@ impl From<EvalOutcome> for EvalReport {
             ty: None,
             diagnostics,
             error,
+            expectations: Vec::new(),
         };
         let error = |kind, message| none(Vec::new(), Some(EvalError { kind, message }));
         match outcome {
@@ -154,6 +237,7 @@ impl From<EvalOutcome> for EvalReport {
                 ty: Some(ty),
                 diagnostics: Vec::new(),
                 error: None,
+                expectations: Vec::new(),
             },
             EvalOutcome::Diagnostics(diagnostics) => none(diagnostics, None),
             EvalOutcome::Failed(message) => error("runtime", message),
@@ -191,6 +275,35 @@ impl Placement {
         path.file_name() == self.file.file_name()
             && canonical(path.parent()) == canonical(self.file.parent())
     }
+
+    /// The snippet's own line and column of `line:col` in `path`, when that is in the snippet.
+    fn locate(&self, path: &Path, line: u32, col: u32) -> Option<(u32, u32)> {
+        self.holds(path).then(|| self.place(line, col)).flatten()
+    }
+
+    /// The same for a path the runner names from the project's root (`src/demo.eval.bynk`): the
+    /// location a failed `expect` carries.
+    fn locate_in_project(&self, path: &Path, line: u32, col: u32) -> Option<(u32, u32)> {
+        self.file
+            .ends_with(path)
+            .then(|| self.place(line, col))
+            .flatten()
+    }
+
+    /// The snippet's line and column of the file's, when that is in the snippet. The first line
+    /// carries any generated opening, which the column leaves out.
+    fn place(&self, line: u32, col: u32) -> Option<(u32, u32)> {
+        if line <= self.line_offset || line > self.line_offset + self.lines {
+            return None;
+        }
+        let line = line - self.line_offset;
+        let col = if line == 1 {
+            col.saturating_sub(self.prefix as u32).max(1)
+        } else {
+            col
+        };
+        Some((line, col))
+    }
 }
 
 /// The `--format short` line `line` as a diagnostic. A line with no location
@@ -216,17 +329,9 @@ fn parse_diagnostic(line: &str, at: &Placement) -> Option<EvalDiagnostic> {
         col = parts.next()?.parse().ok()?;
         line_no = parts.next()?.parse().ok()?;
         let path = parts.next()?;
-        let in_snippet = at.holds(Path::new(path))
-            && line_no > at.line_offset
-            && line_no <= at.line_offset + at.lines;
-        if in_snippet {
-            // The snippet's own line; the first carries any generated opening.
-            line_no -= at.line_offset;
-            if line_no == 1 {
-                col = col.saturating_sub(at.prefix as u32).max(1);
-            }
-        } else {
-            file = Some(path.to_string());
+        match at.locate(Path::new(path), line_no, col) {
+            Some((l, c)) => (line_no, col) = (l, c),
+            None => file = Some(path.to_string()),
         }
     }
     Some(EvalDiagnostic {
@@ -389,9 +494,9 @@ fn case_lines(snippet: &str) -> (Vec<String>, usize) {
 /// lines, with the suite and case openings added to the first and last header
 /// lines and the closers after the last line. Also how many characters the
 /// generated opening adds to the first line.
-pub fn suite_text(unit: &str, snippet: &str) -> (String, usize) {
+pub fn suite_text(unit: &str, snippet: &str, tier: EvalTier) -> (String, usize) {
     let (mut lines, case_prefix) = case_lines(snippet);
-    let suite_prefix = format!("suite {unit} {{ ");
+    let suite_prefix = format!("suite {unit} {}{{ ", tier.clause());
     lines[0] = format!("{suite_prefix}{}", lines[0]);
     let mut text = lines.join("\n");
     text.push_str("\n} }\n");
@@ -420,6 +525,7 @@ fn merged_suite_text(existing: &str, close: Option<usize>, snippet: &str) -> (St
 fn host_suite(
     sources: &HashMap<PathBuf, String>,
     unit: &str,
+    tier: EvalTier,
 ) -> Result<(PathBuf, Option<usize>), String> {
     let mut keys: Vec<&PathBuf> = sources.keys().collect();
     keys.sort();
@@ -432,11 +538,8 @@ fn host_suite(
         if suite.target.joined() != unit {
             continue;
         }
-        // A suite of another tier cannot host a snippet; a unit suite can.
-        if suite
-            .tier
-            .is_some_and(|t| t != bynk_syntax::ast::TestTier::Unit)
-        {
+        // A suite of another tier cannot host a snippet; one of the snippet's tier can.
+        if !tier.holds(suite.tier) {
             other_tier = true;
             continue;
         }
@@ -451,7 +554,13 @@ fn host_suite(
     }
     Err(if other_tier {
         format!(
-            "`{unit}` has no unit suite for a snippet to be built into: its suites are of another tier, and a snippet is evaluated at the unit tier"
+            "`{unit}` has no {name} suite for a snippet to be built into: its suites are of another tier, and this snippet is evaluated at the {name} tier (pass `--tier {other}` to use one of them)",
+            name = tier.name(),
+            other = if tier == EvalTier::System {
+                "unit"
+            } else {
+                "system"
+            }
         )
     } else {
         format!("there is no suite for `{unit}` to build the snippet into")
@@ -460,6 +569,18 @@ fn host_suite(
 
 /// Run `request`: the snippet's value, or why there is none.
 pub fn evaluate(request: &EvalRequest) -> EvalOutcome {
+    evaluate_with(request, &mut Vec::new())
+}
+
+/// Run `request` and report it whole: the value or why there is none, and the outcome of each
+/// `expect` the snippet ran (#3776). The document `bynk eval` prints.
+pub fn evaluate_report(request: &EvalRequest) -> EvalReport {
+    let mut expectations = Vec::new();
+    let outcome = evaluate_with(request, &mut expectations);
+    EvalReport::with_expectations(outcome, expectations)
+}
+
+fn evaluate_with(request: &EvalRequest, expectations: &mut Vec<EvalExpectation>) -> EvalOutcome {
     // Absolute, so the synthetic file's key is inside the root an overlay is
     // judged against, however the project was named.
     // (Not `canonicalize`, which gives a `\\?\` path on Windows that `tsc` refuses.)
@@ -519,7 +640,7 @@ pub fn evaluate(request: &EvalRequest) -> EvalOutcome {
         ));
     }
     let placement = if request.suites.is_empty() {
-        let (text, prefix) = suite_text(&request.unit, &request.snippet);
+        let (text, prefix) = suite_text(&request.unit, &request.snippet, request.tier);
         let lines = text.lines().count() as u32;
         let placement = Placement {
             file: synthetic.clone(),
@@ -530,7 +651,7 @@ pub fn evaluate(request: &EvalRequest) -> EvalOutcome {
         overlay.insert(synthetic, text);
         placement
     } else {
-        let (key, close) = match host_suite(&sources, &request.unit) {
+        let (key, close) = match host_suite(&sources, &request.unit, request.tier) {
             Ok(host) => host,
             Err(message) => return EvalOutcome::Error(message),
         };
@@ -555,14 +676,65 @@ pub fn evaluate(request: &EvalRequest) -> EvalOutcome {
         ..TestArgs::discovery(input)
     };
     let (code, text) = crate::test_stream::capture(|| run_test("bynk", args));
-    interpret(code, &text, &placement)
+    interpret(code, &text, &placement, expectations)
+}
+
+/// The `expect` the run's record `e` describes, at its place in the snippet: `location` is the
+/// file the snippet was built into, and a failed comparison's message is split into what it
+/// expected and what it found (the runner writes them as `  expected: …` and `  actual:   …`).
+fn expectation(e: &Value, at: &Placement) -> Option<EvalExpectation> {
+    let mut parts = e["location"].as_str()?.rsplitn(3, ':');
+    let col = parts.next()?.parse().ok()?;
+    let line = parts.next()?.parse().ok()?;
+    let path = parts.next()?;
+    let (line, col) = at
+        .locate_in_project(Path::new(path), line, col)
+        .unwrap_or((line, col));
+    let (mut expected, mut actual, mut rest) = (None, None, Vec::new());
+    if let Some(message) = e["message"].as_str() {
+        let mut lines: Vec<&str> = message.lines().collect();
+        // The runner ends a failure's message with its own position, which is the synthetic
+        // file's: the record's `line` and `col` say it in the snippet's.
+        if lines.last().is_some_and(|l| l.starts_with("  at ")) {
+            lines.pop();
+        }
+        for line in lines.into_iter().skip(1) {
+            if let Some(text) = line.strip_prefix("  expected: ") {
+                expected = Some(text.to_string());
+            } else if let Some(text) = line.strip_prefix("  actual:   ") {
+                actual = Some(text.to_string());
+            } else {
+                rest.push(line.strip_prefix("  ").unwrap_or(line));
+            }
+        }
+    }
+    Some(EvalExpectation {
+        line,
+        col,
+        text: e["text"].as_str()?.to_string(),
+        passed: e["passed"].as_bool() == Some(true),
+        expected,
+        actual,
+        message: (!rest.is_empty()).then(|| rest.join("\n")),
+    })
 }
 
 /// What the `bynk test --format json` document `text` says about the snippet.
-fn interpret(code: ExitCode, text: &str, at: &Placement) -> EvalOutcome {
+fn interpret(
+    code: ExitCode,
+    text: &str,
+    at: &Placement,
+    expectations: &mut Vec<EvalExpectation>,
+) -> EvalOutcome {
     let Ok(doc) = serde_json::from_str::<Value>(text) else {
         return EvalOutcome::Error(format!("the test run said: {}", text.trim()));
     };
+    *expectations = doc["expectations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| expectation(e, at))
+        .collect();
     let lines = |key: &str| -> Vec<String> {
         doc["error"][key]
             .as_array()
@@ -627,7 +799,7 @@ mod tests {
     fn a_snippet_without_a_header_is_all_case_body() {
         assert_eq!(header_lines("let x = 1\nx + 1"), 0);
         assert_eq!(
-            suite_text("demo.calc", "double(21)"),
+            suite_text("demo.calc", "double(21)", EvalTier::Unit),
             (
                 "suite demo.calc { case \"bynk eval\" { double(21)\n} }\n".to_string(),
                 "suite demo.calc { case \"bynk eval\" { ".len()
@@ -641,7 +813,7 @@ mod tests {
             "consumes shop.order { Placed }\n// a stub\nstub Clock.now() returns 0\nlet x = 1\nx";
         assert_eq!(header_lines(snippet), 3);
         assert_eq!(
-            suite_text("demo.calc", snippet).0,
+            suite_text("demo.calc", snippet, EvalTier::Unit).0,
             "suite demo.calc { consumes shop.order { Placed }\n// a stub\nstub Clock.now() returns 0 case \"bynk eval\" {\nlet x = 1\nx\n} }\n"
         );
     }
@@ -734,6 +906,7 @@ let res <- Fetch.send(Request { method: Get, url: \"https://example.com\", conte
             buffers: HashMap::new(),
             suites: Vec::new(),
             timeout,
+            tier: EvalTier::Unit,
         })
     }
 
@@ -830,6 +1003,7 @@ let res <- Fetch.send(Request { method: Get, url: \"https://example.com\", conte
             buffers: HashMap::from([(file, edited)]),
             suites: Vec::new(),
             timeout: Duration::from_secs(120),
+            tier: EvalTier::Unit,
         });
         assert_eq!(value(outcome).0, serde_json::json!(6));
     }
@@ -844,6 +1018,7 @@ let res <- Fetch.send(Request { method: Get, url: \"https://example.com\", conte
             buffers: HashMap::new(),
             suites: Vec::new(),
             timeout: Duration::from_secs(5),
+            tier: EvalTier::Unit,
         });
         assert!(matches!(outcome, EvalOutcome::Error(_)), "{outcome:?}");
     }
@@ -1004,6 +1179,7 @@ suite demo {
             buffers: HashMap::new(),
             suites,
             timeout: Duration::from_secs(120),
+            tier: EvalTier::Unit,
         };
         let (v, _) = value(evaluate(&request(vec!["demo".to_string()])));
         assert_eq!(v["value"]["status"], 204);
@@ -1033,7 +1209,559 @@ suite demo {
             buffers: HashMap::new(),
             suites: suites.iter().map(|s| s.to_string()).collect(),
             timeout: Duration::from_secs(120),
+            tier: EvalTier::Unit,
         }
+    }
+
+    fn report(root: &Path, snippet: &str, suites: &[&str]) -> Value {
+        serde_json::to_value(evaluate_report(&request(root, snippet, suites))).unwrap()
+    }
+
+    /// (line, col, passed) of each of a report's expectations.
+    fn places(report: &Value) -> Vec<(u64, u64, bool)> {
+        report["expectations"]
+            .as_array()
+            .map(|all| {
+                all.iter()
+                    .map(|e| {
+                        (
+                            e["line"].as_u64().unwrap(),
+                            e["col"].as_u64().unwrap(),
+                            e["passed"].as_bool().unwrap(),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// #3776: the value and every `expect`'s outcome, in one run, at the snippet's own positions:
+    /// the issue's example, passing and failing and `is` and duplicate expectations together,
+    /// with and without a suite (whose own lines shift the synthetic file's).
+    #[test]
+    fn every_expectation_is_reported_beside_the_value() {
+        let root = project("expectations");
+        let snippet = "let a = double(750)\nexpect a == 1\nexpect a > 99999\nexpect a == 1500\nlet o: Option[Int] = None\nexpect o is Some(_)\nexpect a == 1\na";
+        for suites in [&[][..], &["demo"][..]] {
+            if !suites.is_empty() {
+                with_suite(
+                    &root,
+                    "suite demo {\n  case \"one\" {\n    expect 1 == 1\n  }\n}\n",
+                );
+            }
+            let report = report(&root, snippet, suites);
+            assert_eq!(report["value"], 1500, "{suites:?}: {report}");
+            assert_eq!(report["type"], "Int");
+            assert_eq!(
+                places(&report),
+                vec![
+                    (2, 1, false),
+                    (3, 1, false),
+                    (4, 1, true),
+                    (6, 1, false),
+                    (7, 1, false),
+                ],
+                "{suites:?}: {report}"
+            );
+            let all = report["expectations"].as_array().unwrap();
+            // A failed comparison says what it expected and what it found.
+            assert_eq!(all[0]["text"], "expect a == 1");
+            assert_eq!(all[0]["expected"], "a == 1");
+            assert_eq!(all[0]["actual"], "1500 == 1");
+            assert_eq!(all[1]["expected"], "a > 99999");
+            assert_eq!(all[1]["actual"], "1500 > 99999");
+            // A passing one says nothing more.
+            assert!(all[2].get("expected").is_none() && all[2].get("message").is_none());
+            // An `is` has no expected and actual, and its own report is kept.
+            assert_eq!(all[3]["text"], "expect o is Some(_)");
+            assert!(all[3].get("expected").is_none() && all[3].get("actual").is_none());
+            assert!(
+                all[3]["message"]
+                    .as_str()
+                    .is_some_and(|m| m.contains("None")),
+                "{}",
+                all[3]
+            );
+            // The same `expect` on another line is its own outcome, at its own line.
+            assert_eq!(all[4]["text"], all[0]["text"]);
+            // The failed expectations are the document's, not an error.
+            assert!(report.get("error").is_none(), "{report}");
+        }
+    }
+
+    /// Every expectation holding, and a snippet with none, report as they did: the document has
+    /// `expectations` only when the snippet ran an `expect`.
+    #[test]
+    fn a_passing_snippet_lists_its_expectations_and_a_plain_one_has_none() {
+        let root = project("expect_pass");
+        let report = report(
+            &root,
+            "expect double(2) == 4\nexpect double(3) == 6\ndouble(4)",
+            &[],
+        );
+        assert_eq!(report["value"], 8, "{report}");
+        assert_eq!(
+            places(&report),
+            vec![(1, 1, true), (2, 1, true)],
+            "{report}"
+        );
+        let plain = report_of(&root, "double(4)");
+        assert!(plain.get("expectations").is_none(), "{plain}");
+    }
+
+    fn report_of(root: &Path, snippet: &str) -> Value {
+        report(root, snippet, &[])
+    }
+
+    /// A fault after a failed expectation ends the run as a fault does, with the expectations
+    /// recorded so far.
+    #[test]
+    fn a_fault_after_a_failed_expectation_keeps_the_expectations_so_far() {
+        let root = project("expect_fault");
+        let (consumes, send) = FETCH.split_once('\n').unwrap();
+        let snippet = format!("{consumes}\nexpect double(1) == 3\n{send}res");
+        let report = report(&root, &snippet, &[]);
+        assert_eq!(report["error"]["kind"], "runtime", "{report}");
+        assert!(report.get("value").is_none(), "{report}");
+        assert_eq!(places(&report), vec![(2, 1, false)], "{report}");
+    }
+
+    /// A failed `expect … is P(x)` that binds ends the run: `x` would be read off a value that
+    /// did not match. The failure is recorded, then reported as the run's error.
+    #[test]
+    fn a_failed_is_that_binds_ends_the_run() {
+        let root = project("expect_binds");
+        let report = report(
+            &root,
+            "let o: Option[Int] = None\nexpect o is Some(x)\nx + 1",
+            &[],
+        );
+        assert_eq!(report["error"]["kind"], "runtime", "{report}");
+        assert!(report.get("value").is_none(), "{report}");
+        assert_eq!(places(&report), vec![(2, 1, false)], "{report}");
+        // And one that holds binds, and the snippet goes on.
+        let held = report_of(
+            &root,
+            "let o: Option[Int] = Some(4)\nexpect o is Some(x)\nx + 1",
+        );
+        assert_eq!(held["value"], 5, "{held}");
+        assert_eq!(places(&held), vec![(2, 1, true)], "{held}");
+    }
+
+    /// The other forms that throw are recorded as the comparison is: a snapshot with nothing to
+    /// match, and an `expect` nested in a block.
+    #[test]
+    fn a_snapshot_and_a_nested_expect_are_recorded() {
+        let root = project("expect_forms");
+        let snippet = "let a = double(2)\nexpect a matches snapshot \"none\"\nlet n = if a > 0 {\n  expect a == 3\n  1\n} else {\n  0\n}\na";
+        let report = report(&root, snippet, &[]);
+        assert_eq!(report["value"], 4, "{report}");
+        assert_eq!(
+            places(&report),
+            vec![(2, 1, false), (4, 3, false)],
+            "{report}"
+        );
+        assert_eq!(
+            report["expectations"][0]["text"],
+            "expect a matches snapshot \"none\""
+        );
+    }
+
+    /// A `violates` claim throws from a runtime helper, inside the check: each way it fails is
+    /// recorded, and the one that holds passes.
+    #[test]
+    fn a_violates_claim_is_recorded_each_way_it_fails() {
+        let unit = "context demo\n\nagent Account {\n  key id: String\n\n  store balance: Cell[Int] = 0\n  store entries: Cell[Int] = 0\n\n  invariant non_negative:\n    balance >= 0\n\n  invariant few_entries:\n    entries <= 3\n\n  on call withdraw(n: Int) -> Effect[()] {\n    balance.update((b) => b - n)\n  }\n\n  on call noop() -> Effect[()] {\n    Effect.pure(())\n  }\n}\n";
+        let root = project_with("expect_violates", unit);
+        let snippet = "expect Account(\"a\").withdraw(5) violates non_negative\nexpect Account(\"b\").noop() violates non_negative\nexpect Account(\"c\").withdraw(5) violates few_entries\n7";
+        let report = report(&root, snippet, &[]);
+        assert_eq!(report["value"], 7, "{report}");
+        assert_eq!(
+            places(&report),
+            vec![(1, 1, true), (2, 1, false), (3, 1, false)],
+            "{report}"
+        );
+        let all = report["expectations"].as_array().unwrap();
+        assert!(
+            all[1]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("without faulting")),
+            "{}",
+            all[1]
+        );
+        assert!(
+            all[2]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("not few_entries")),
+            "{}",
+            all[2]
+        );
+    }
+
+    const ANSWERS_UNIT: &str = "\
+context demo
+
+consumes bynk { ContentRange }
+
+capability Mailer {
+  fn send(to: String) -> Effect[Bool]
+  fn notify(to: String, count: Int, urgent: Bool) -> Effect[()]
+}
+
+type Job = { id: String }
+
+service api from http {
+  on POST(\"/todos\") (body: String) -> Effect[HttpResult[String]] by v: Visitor given Mailer {
+    let sent <- Mailer.send(\"bob\")
+    if sent { Created(body) } else { BadRequest(\"no mail\") }
+  }
+
+  on GET(\"/ok\") () -> Effect[HttpResult[String]] by v: Visitor {
+    Ok(\"fine\")
+  }
+
+  on GET(\"/none\") () -> Effect[HttpResult[String]] by v: Visitor {
+    NoContent
+  }
+
+  on GET(\"/moved\") () -> Effect[HttpResult[String]] by v: Visitor {
+    Found(\"/elsewhere\")
+  }
+
+  on GET(\"/text\") () -> Effect[HttpResult[String]] by v: Visitor {
+    Raw(Bytes.fromUtf8(\"hi\\n\"), \"text/plain\")
+  }
+
+  on GET(\"/binary\") () -> Effect[HttpResult[String]] by v: Visitor {
+    match Bytes.fromHex(\"ff00\") {
+      Some(b) => Raw(b, \"application/octet-stream\")
+      None => NoContent
+    }
+  }
+
+  on GET(\"/stream\") () -> Effect[HttpResult[String]] by v: Visitor {
+    Streaming(Stream.of([\"a\", \"b\"]))
+  }
+
+  on GET(\"/partial\") () -> Effect[HttpResult[String]] by v: Visitor {
+    PartialContent(
+      Stream.of([Bytes.fromUtf8(\"lo\")]),
+      \"text/plain\",
+      ContentRange { start: 3, end: 8, total: Some(12) }
+    )
+  }
+
+  on GET(\"/open\") () -> Effect[HttpResult[String]] by v: Visitor {
+    PartialContent(
+      Stream.of([Bytes.fromUtf8(\"hello\")]),
+      \"text/plain\",
+      ContentRange { start: 0, end: 4 }
+    )
+  }
+
+  on GET(\"/problem\") () -> Effect[HttpResult[String]] by v: Visitor {
+    RawError(Conflict, Bytes.fromUtf8(\"nope\"), \"text/plain\")
+  }
+
+  on GET(\"/teapot\") () -> Effect[HttpResult[String]] by v: Visitor given Mailer {
+    let _ <- Mailer.notify(\"amy\", 3, true)
+    TooManyRequests(\"slow down\")
+  }
+}
+
+service q from queue(\"jobs\") {
+  on message(job: Job) -> Effect[QueueResult] by Producer {
+    match job.id {
+      \"a\" => Ack
+      \"b\" => Retry(\"slow\")
+      _ => RetryAfter(\"later\", 5.seconds)
+    }
+  }
+}
+";
+
+    /// #3700: what a handler answers is reported as a value: `{variant, status, …}` with the
+    /// fields the variant carries, for each family of `HttpResult`, and for `QueueResult`.
+    #[test]
+    fn a_handlers_answer_is_reported_as_a_value() {
+        let root = project_with("answers", ANSWERS_UNIT);
+        let stubs = "stub Mailer.send(_) returns true\nstub Mailer.notify(_, _, _) returns ()\n";
+        let answer = |call: &str| {
+            let (v, ty) = value(eval(&root, &format!("{stubs}let r <- {call}\nr")));
+            (v, ty)
+        };
+        // A value: the payload is in its own wire shape.
+        let (v, ty) = answer("api.POST(\"/todos\", \"x\") by Visitor");
+        assert_eq!(
+            (v, ty.as_str()),
+            (
+                serde_json::json!({"variant": "Created", "status": 201, "payload": "x"}),
+                "HttpResult[String]"
+            )
+        );
+        assert_eq!(
+            answer("api.GET(\"/ok\") by Visitor").0,
+            serde_json::json!({"variant": "Ok", "status": 200, "payload": "fine"})
+        );
+        // No body at all.
+        assert_eq!(
+            answer("api.GET(\"/none\") by Visitor").0,
+            serde_json::json!({"variant": "NoContent", "status": 204})
+        );
+        // A message.
+        assert_eq!(
+            answer("api.GET(\"/teapot\") by Visitor").0,
+            serde_json::json!({"variant": "TooManyRequests", "status": 429, "message": "slow down"})
+        );
+        // A redirect carries where it goes.
+        assert_eq!(
+            answer("api.GET(\"/moved\") by Visitor").0,
+            serde_json::json!({"variant": "Found", "status": 302, "location": "/elsewhere"})
+        );
+        // A raw body is its text, or its bytes in base64 when they are not UTF-8.
+        assert_eq!(
+            answer("api.GET(\"/text\") by Visitor").0,
+            serde_json::json!({"variant": "Raw", "status": 200, "body": "hi\n", "contentType": "text/plain"})
+        );
+        assert_eq!(
+            answer("api.GET(\"/binary\") by Visitor").0,
+            serde_json::json!({"variant": "Raw", "status": 200, "bodyBase64": "/wA=", "contentType": "application/octet-stream"})
+        );
+        // A stream is never drained.
+        assert_eq!(
+            answer("api.GET(\"/stream\") by Visitor").0,
+            serde_json::json!({"variant": "Streaming", "status": 200, "stream": true})
+        );
+        // A part of a representation names its range, with the total when it is known.
+        assert_eq!(
+            answer("api.GET(\"/partial\") by Visitor").0,
+            serde_json::json!({"variant": "PartialContent", "status": 206, "stream": true, "contentType": "text/plain", "range": {"start": 3, "end": 8, "total": 12}})
+        );
+        assert_eq!(
+            answer("api.GET(\"/open\") by Visitor").0["range"],
+            serde_json::json!({"start": 0, "end": 4})
+        );
+        // An error under a status the author chose carries that status.
+        assert_eq!(
+            answer("api.GET(\"/problem\") by Visitor").0,
+            serde_json::json!({"variant": "RawError", "status": 409, "body": "nope", "contentType": "text/plain"})
+        );
+        // And a queue handler's verdict.
+        let verdict = |id: &str| {
+            value(eval(
+                &root,
+                &format!("let r <- q.message(Job {{ id: \"{id}\" }})\nr"),
+            ))
+            .0
+        };
+        assert_eq!(verdict("a"), serde_json::json!({"variant": "Ack"}));
+        assert_eq!(
+            verdict("b"),
+            serde_json::json!({"variant": "Retry", "reason": "slow"})
+        );
+        assert_eq!(
+            verdict("c"),
+            serde_json::json!({"variant": "RetryAfter", "reason": "later", "delay": 5000})
+        );
+    }
+
+    /// #3700: a page, and a page under an error status the author chose, carry their markup.
+    #[test]
+    fn a_page_is_reported_with_its_markup() {
+        let unit = "context demo\n\nuses bynk.html\n\nservice api from http {\n  on GET(\"/page\") () -> Effect[HttpResult[()]] by v: Visitor {\n    Page(html\"<p>hi</p>\")\n  }\n\n  on GET(\"/gone\") () -> Effect[HttpResult[()]] by v: Visitor {\n    PageError(NotFound, html\"<h1>Gone</h1>\")\n  }\n}\n";
+        let root = project_with("pages", unit);
+        std::fs::write(
+            root.join("bynk.toml"),
+            "[project]\nname = \"p\"\n\n[unstable]\nallow = [\"bynk.html.typed\"]\n",
+        )
+        .unwrap();
+        let answer = |call: &str| value(eval(&root, &format!("let r <- {call}\nr"))).0;
+        assert_eq!(
+            answer("api.GET(\"/page\") by Visitor"),
+            serde_json::json!({"variant": "Page", "status": 200, "html": "<p>hi</p>"})
+        );
+        assert_eq!(
+            answer("api.GET(\"/gone\") by Visitor"),
+            serde_json::json!({"variant": "PageError", "status": 404, "html": "<h1>Gone</h1>"})
+        );
+    }
+
+    /// #3700: the same answers with `--suite`, whose stubs apply.
+    #[test]
+    fn a_handlers_answer_is_reported_with_a_suite() {
+        let root = project_with("answers_suite", ANSWERS_UNIT);
+        with_suite(
+            &root,
+            "suite demo {\n  stub Mailer.send(_) returns true\n\n  case \"one\" {\n    expect 1 == 1\n  }\n}\n",
+        );
+        let snippet = "let r <- api.POST(\"/todos\", \"x\") by Visitor\nr";
+        let report = report(&root, snippet, &["demo"]);
+        assert_eq!(
+            report["value"],
+            serde_json::json!({"variant": "Created", "status": 201, "payload": "x"}),
+            "{report}"
+        );
+    }
+
+    /// #3700: a trace of a capability's calls: none, several, and an operation with several
+    /// parameters, each a record of the operation's parameters.
+    #[test]
+    fn a_trace_reports_each_call_with_its_parameters() {
+        let root = project_with("trace_shapes", ANSWERS_UNIT);
+        let stubs = "stub Mailer.send(_) returns true\nstub Mailer.notify(_, _, _) returns ()\n";
+        let trace = |run: &str, tail: &str| value(eval(&root, &format!("{stubs}{run}{tail}"))).0;
+        assert_eq!(trace("", "trace(Mailer.send)"), serde_json::json!([]));
+        let twice = "let a <- api.POST(\"/todos\", \"x\") by Visitor\nlet b <- api.POST(\"/todos\", \"y\") by Visitor\n";
+        assert_eq!(
+            trace(twice, "trace(Mailer.send)"),
+            serde_json::json!([{"to": "bob"}, {"to": "bob"}])
+        );
+        let notify = "let a <- api.GET(\"/teapot\") by Visitor\n";
+        assert_eq!(
+            trace(notify, "trace(Mailer.notify)"),
+            serde_json::json!([{"to": "amy", "count": 3, "urgent": true}])
+        );
+    }
+
+    const BOUNDARY_UNIT: &str = "\
+context demo
+
+type Percent = Int where InRange(0, 100)
+
+type Discount = { name: String, pct: Percent }
+
+service api from http {
+  on POST(\"/discounts\") (body: Discount) -> Effect[HttpResult[String]] by v: Visitor {
+    Created(body.name)
+  }
+}
+";
+
+    fn system_report(root: &Path, snippet: &str, suites: &[&str]) -> Value {
+        let request = EvalRequest {
+            tier: EvalTier::System,
+            ..request(root, snippet, suites)
+        };
+        serde_json::to_value(evaluate_report(&request)).unwrap()
+    }
+
+    /// #3798: at the system tier a snippet sends a raw `Wire(…)` body through the route's own
+    /// boundary: a refused value is the router's `400 RefinementViolation` before the handler
+    /// runs, a valid one is the handler's answer, and a typed call is the answer as at any tier.
+    #[test]
+    fn a_system_tier_snippet_reaches_the_routes_boundary() {
+        let root = project_with("system_tier", BOUNDARY_UNIT);
+        let refused = system_report(
+            &root,
+            "let r <- api.POST(\"/discounts\", Wire(\"{\\\"name\\\":\\\"a\\\",\\\"pct\\\":101}\")) by Visitor\nr",
+            &[],
+        );
+        assert_eq!(refused["type"], "HttpOutcome[String]", "{refused}");
+        assert_eq!(refused["value"]["variant"], "Rejected", "{refused}");
+        assert_eq!(refused["value"]["status"], 400, "{refused}");
+        assert_eq!(
+            refused["value"]["rejection"], "RefinementViolation",
+            "{refused}"
+        );
+        assert!(
+            refused["value"]["detail"]
+                .as_str()
+                .is_some_and(|d| d.contains("pct")),
+            "{refused}"
+        );
+        let valid = system_report(
+            &root,
+            "let r <- api.POST(\"/discounts\", Wire(\"{\\\"name\\\":\\\"a\\\",\\\"pct\\\":5}\")) by Visitor\nr",
+            &[],
+        );
+        assert_eq!(
+            valid["value"],
+            serde_json::json!({"variant": "Created", "status": 201, "payload": "a"}),
+            "{valid}"
+        );
+        let typed = system_report(
+            &root,
+            "let r <- api.POST(\"/discounts\", Discount { name: \"b\", pct: 7 }) by Visitor\nr",
+            &[],
+        );
+        assert_eq!(typed["type"], "HttpResult[String]", "{typed}");
+        assert_eq!(typed["value"]["payload"], "b", "{typed}");
+        // An `expect` at this tier records its outcome too, at the snippet's own line.
+        let expecting = system_report(
+            &root,
+            "let r <- api.POST(\"/discounts\", Wire(\"{\\\"name\\\":\\\"a\\\",\\\"pct\\\":101}\")) by Visitor\nexpect r is Handled(_)\nr",
+            &[],
+        );
+        assert_eq!(places(&expecting), vec![(2, 1, false)], "{expecting}");
+        assert_eq!(expecting["value"]["variant"], "Rejected", "{expecting}");
+    }
+
+    /// #3798: `Wire(…)` is still the system tier's: the unit tier refuses it, as it did.
+    #[test]
+    fn the_unit_tier_still_refuses_wire() {
+        let root = project_with("unit_wire", BOUNDARY_UNIT);
+        match eval(
+            &root,
+            "let r <- api.POST(\"/discounts\", Wire(\"{}\")) by Visitor\nr",
+        ) {
+            EvalOutcome::Diagnostics(d) => {
+                assert!(
+                    d.iter().any(|d| d.code == "bynk.test.wire_needs_system"),
+                    "{d:?}"
+                );
+            }
+            other => panic!("expected the refusal, got {other:?}"),
+        }
+    }
+
+    /// #3798: `--suite` at the system tier builds the unit's `system` suite in and puts the
+    /// snippet inside it, and a unit with no such suite is said so.
+    #[test]
+    fn a_system_snippet_is_hosted_by_the_units_system_suite() {
+        let root = project_with("system_suite", BOUNDARY_UNIT);
+        let snippet = "let r <- api.POST(\"/discounts\", Wire(\"{\\\"name\\\":\\\"a\\\",\\\"pct\\\":101}\")) by Visitor\nr";
+        // Only a unit suite: it cannot host a system snippet.
+        with_suite(
+            &root,
+            "suite demo {\n  case \"one\" {\n    expect 1 == 1\n  }\n}\n",
+        );
+        match evaluate(&EvalRequest {
+            tier: EvalTier::System,
+            ..request(&root, snippet, &["demo"])
+        }) {
+            EvalOutcome::Error(m) => assert!(m.contains("no system suite"), "{m}"),
+            other => panic!("expected the refusal, got {other:?}"),
+        }
+        std::fs::write(
+            root.join("tests/demo.bynk"),
+            "suite demo as system {\n  case \"one\" {\n    let r <- api.POST(\"/discounts\", Discount { name: \"z\", pct: 1 }) by Visitor\n    expect r is Created(_)\n  }\n}\n",
+        )
+        .unwrap();
+        let report = system_report(&root, snippet, &["demo"]);
+        assert_eq!(
+            report["value"]["rejection"], "RefinementViolation",
+            "{report}"
+        );
+        // And the snippet's own `expect` is at its line in the snippet, past the suite's.
+        let report = system_report(
+            &root,
+            &format!(
+                "{}\nexpect r is Handled(_)\nr",
+                snippet.trim_end_matches("\nr")
+            ),
+            &["demo"],
+        );
+        assert_eq!(places(&report), vec![(2, 1, false)], "{report}");
+    }
+
+    /// The exit status says an expectation failed, though there is a value.
+    #[test]
+    fn a_failed_expectation_is_not_a_pass() {
+        let root = project("expect_exit");
+        let failed = evaluate_report(&request(&root, "let a = double(1)\nexpect a == 3\n7", &[]));
+        assert!(failed.succeeded() && !failed.passed());
+        let held = evaluate_report(&request(&root, "let a = double(1)\nexpect a == 2\n7", &[]));
+        assert!(held.passed());
     }
 
     #[test]

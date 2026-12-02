@@ -6,7 +6,7 @@
 
 use bynk_check::checker::{Callee, Ty, TyId};
 use bynk_check::kernel_op::{
-    EffectOp, EffectResultOp, HttpResultOp, KernelOp, OrdOp, TestConnectionOp,
+    EffectOp, EffectResultOp, EnumOp, HttpResultOp, KernelOp, OrdOp, TestConnectionOp,
 };
 use bynk_ts::{TsArrowBody, TsBinaryOp, TsExpr, TsLit, TsObjectEntry, TsType};
 
@@ -308,7 +308,14 @@ pub(in crate::emitter) fn lower_kernel_method_call(
             }
             // #2341 (decision A): an HTTP handler's `headers` is a runtime
             // object with these very methods, each answering an `Option`.
-            KernelOp::RequestHeaders(_)
+            // #4111: a `Secret` is a runtime `BynkSecret` whose `reveal` and
+            // constant-time `matches` are its only readers.
+            // #3752: an `InboundRequest` and a `Forwarded` are runtime objects
+            // with these very methods.
+            KernelOp::Secret(_)
+            | KernelOp::InboundRequest(_)
+            | KernelOp::Forwarded(_)
+            | KernelOp::RequestHeaders(_)
             | KernelOp::RequestQuery(_)
             | KernelOp::RequestCookies(_)
             | KernelOp::TokenClaims(_) => {
@@ -327,6 +334,15 @@ pub(in crate::emitter) fn lower_kernel_method_call(
             KernelOp::Ord(OrdOp::Compare) => {
                 if let [other] = args {
                     return Some(lower_ord_compare(kernel_recv, receiver, other, cx, pre));
+                }
+                return mismatch(kop);
+            }
+            // #4560: `wireName` on an enum, from the wire names the codecs use.
+            KernelOp::Enum(EnumOp::WireName) => {
+                if let Some(built) =
+                    super::enum_wire::lower_wire_name(kernel_recv, receiver, cx, pre)
+                {
+                    return Some(built);
                 }
                 return mismatch(kop);
             }
@@ -564,6 +580,9 @@ fn lower_test_connection(op: TestConnectionOp, recv: bynk_ts::TsExpr) -> bynk_ts
     match op {
         TestConnectionOp::Sent => TsExpr::array(vec![spread(member(recv, "sent"))]),
         TestConnectionOp::Closed => member(recv, "closed"),
+        TestConnectionOp::CloseCode => call(member(recv, "closeCodeOption"), vec![]),
+        TestConnectionOp::CloseReason => call(member(recv, "closeReasonOption"), vec![]),
+        TestConnectionOp::RefusedWith => call(member(recv, "refusedWithOption"), vec![]),
         TestConnectionOp::Connection => call(member(recv, "mint"), vec![]),
     }
 }
@@ -594,6 +613,9 @@ fn lower_http_result(
                 TsExpr::array(vec![]),
             ))
         };
+    }
+    if let Some(helper) = response_header_helper(op) {
+        return lower_response_header(helper, recv, lowered);
     }
     // The cookie argument; absent only for a program that failed checking.
     let arg = lowered.into_iter().next().unwrap_or_else(|| {
@@ -643,6 +665,33 @@ fn lower_http_result(
             vec![recv],
         )
     }
+}
+
+/// The runtime helper (#3915) a response-header method lowers to.
+fn response_header_helper(op: HttpResultOp) -> Option<&'static str> {
+    match op {
+        HttpResultOp::WithHeader => Some("__withResponseHeader"),
+        HttpResultOp::RetryAfter => Some("__withRetryAfter"),
+        HttpResultOp::At => Some("__withLocation"),
+        HttpResultOp::Download => Some("__withDownload"),
+        HttpResultOp::Heartbeat => Some("__withHeartbeat"),
+        HttpResultOp::Etag => Some("__withETag"),
+        HttpResultOp::LastModified => Some("__withLastModified"),
+        HttpResultOp::Headers => Some("__resultHeaders"),
+        HttpResultOp::WithCookie | HttpResultOp::ClearCookie | HttpResultOp::Cookies => None,
+    }
+}
+
+/// `__helper(recv, args…)`; `Duration` erases to milliseconds, which `__withRetryAfter` rounds up
+/// to whole seconds.
+fn lower_response_header(
+    helper: &str,
+    recv: bynk_ts::TsExpr,
+    args: Vec<bynk_ts::TsExpr>,
+) -> bynk_ts::TsExpr {
+    let mut all = vec![recv];
+    all.extend(args);
+    call(ident(helper), all)
 }
 
 #[cfg(test)]
@@ -700,6 +749,9 @@ mod tests {
         for (op, want) in [
             (TestConnectionOp::Sent, "[...c.sent]"),
             (TestConnectionOp::Closed, "c.closed"),
+            (TestConnectionOp::CloseCode, "c.closeCodeOption()"),
+            (TestConnectionOp::CloseReason, "c.closeReasonOption()"),
+            (TestConnectionOp::RefusedWith, "c.refusedWithOption()"),
             (TestConnectionOp::Connection, "c.mint()"),
         ] {
             assert_eq!(printed(lower_test_connection(op, node("c"))), want);

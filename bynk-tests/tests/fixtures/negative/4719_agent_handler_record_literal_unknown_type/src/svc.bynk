@@ -1,0 +1,15 @@
+context svc
+
+// #4719: an agent handler is not walked by the resolver either, and its checker context
+// (`in_agent_handler`, the agent's state) differs from a service handler's. An unknown record
+// type there is reported all the same.
+agent Worker {
+  key id: String
+
+  store count: Cell[Int]
+
+  on call poke() -> Effect[Result[(), String]] {
+    let j = Nope { a: 1 }
+    Ok(())
+  }
+}

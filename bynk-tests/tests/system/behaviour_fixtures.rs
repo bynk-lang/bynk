@@ -500,6 +500,60 @@ fn a_lax_bearer_verifier_fails_the_forged_and_expired_cases() {
     assert!(passed(&lax_exp, "an expired token is not handled"));
 }
 
+/// #3901: a WebSocket upgrade's refusals must be able to fail too. Each check of the emitted Bearer verifier is
+/// turned off in turn, and the upgrade it guards is then admitted: exactly the case that relies on the check
+/// turns red, so `refusedWith() == Some(401)` is read from the Worker's seam and not assumed.
+#[test]
+fn a_lax_bearer_verifier_fails_the_websocket_refusal_cases() {
+    if cfg!(windows) {
+        eprintln!("skipping on Windows: the `tsc` shim is a POSIX shell script");
+        return;
+    }
+    if !(tool_exists("tsc") && tool_exists("node")) {
+        if require::is_required(REQUIRE_ENV) {
+            panic!("tsc and node are required, but {REQUIRE_ENV} is set and one is missing");
+        }
+        eprintln!("\n!!! MUTATION TEST SKIPPED !!!\nit needs `tsc` and `node` on PATH.\n");
+        return;
+    }
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/positive/3901_ws_system_bearer");
+    let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("behaviour-fixtures");
+    let passed = |cases: &[(String, bool)], name: &str| {
+        cases
+            .iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("no case `{name}` ran"))
+            .1
+    };
+
+    // The signature check off: a forged token is admitted.
+    let lax_sig = run_mutated(
+        &fixture,
+        &scratch,
+        "ws-sig",
+        r#"return Err("bad signature")"#,
+    );
+    assert!(!passed(&lax_sig, "a forged token is refused with 401"));
+    assert!(passed(&lax_sig, "an expired token is refused with 401"));
+    assert!(passed(&lax_sig, "a missing credential is refused with 401"));
+    assert!(passed(
+        &lax_sig,
+        "a valid principal is admitted and welcomed"
+    ));
+
+    // The `exp` check off: an expired token is admitted.
+    let lax_exp = run_mutated(
+        &fixture,
+        &scratch,
+        "ws-exp",
+        r#"return Err("token expired")"#,
+    );
+    assert!(!passed(&lax_exp, "an expired token is refused with 401"));
+    assert!(passed(&lax_exp, "a forged token is refused with 401"));
+    assert!(passed(&lax_exp, "a missing credential is refused with 401"));
+}
+
 /// #3052: an `Oidc` route's `by Forged`, `by Expired`, `by WrongIssuer` and
 /// `by WrongAudience` must be able to fail. Each check of the emitted `Oidc`
 /// verifier is turned off in turn, and exactly the cases that rely on it must
@@ -689,6 +743,51 @@ fn the_emitted_worker_holds_no_test_issuer() {
         tests.contains("__bynkOidcToken"),
         "the test module mints tokens"
     );
+}
+
+/// #3901: nothing in a production Worker carries the in-process WebSocket doubles. The `WebSocketPair`
+/// double, the hibernatable state and the `101` `Response` patch live only in the test runtime
+/// (`testing/websocket`), so none of them is in a WebSocket fixture's emitted Workers, which reach the
+/// platform's own `WebSocketPair` and `Response`.
+#[test]
+fn the_emitted_worker_holds_no_websocket_test_doubles() {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(dir).expect("read dir").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/positive");
+    for name in ["1818_ws_agent_reads_its_key", "3821_ws_bearer_audience"] {
+        let mut files = Vec::new();
+        walk(&fixtures.join(name).join("expected/workers"), &mut files);
+        assert!(!files.is_empty(), "no emitted Worker files for {name}");
+        let mut hosts_sockets = false;
+        for file in files {
+            let text = fs::read_to_string(&file).unwrap_or_default();
+            hosts_sockets |= text.contains("acceptHibernatableConnection");
+            for needle in [
+                "TestWebSocket",
+                "installTestWebSocketRuntime",
+                "makeHibernatableTestState",
+                "webSocketQuiet",
+            ] {
+                assert!(
+                    !text.contains(needle),
+                    "{} holds WebSocket test double code (`{needle}`)",
+                    file.display()
+                );
+            }
+        }
+        assert!(
+            hosts_sockets,
+            "{name} emits no hibernatable socket host to check"
+        );
+    }
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@
 use super::{
     append_deps_field, cron_handler_method_name, events_release_body, http_handler_method_name_ir,
     queue_handler_method_name, return_undefined_unless, seam_identity_ts_type,
+    sender_admission_guards,
 };
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{BodyMode, HandlerShared, ModuleCtx};
@@ -50,6 +51,38 @@ fn schema_version_test(env_binder: &str, version: SchemaVersionIr) -> Option<byn
     }
 }
 
+/// #3905: the entries a service object starts with: a bundle-target `from websocket` service carries
+/// `maxFrame: <bytes>`, its frame ceiling, which a test's `svc.open(tc, …)` hands the `TestConnection`
+/// so an oversized `send` faults there as it does on the platform. Every other service starts empty.
+fn ws_frame_entries(
+    s: &ServiceDecl,
+    protocol: &ProtocolIr,
+    commons: &TypedCommons,
+    ctx: &EmitProjectCtx,
+) -> Vec<bynk_ts::TsObjectEntry> {
+    let ProtocolIr::WebSocket { out_ty, .. } = protocol else {
+        return Vec::new();
+    };
+    if matches!(ctx.target, BuildTarget::Workers) {
+        return Vec::new();
+    }
+    // #4549: `encodeOut`, the codec an `out` frame is written with, which the same call hands the
+    // `TestConnection`. A plain `Bytes` frame is binary and has none.
+    let encode = super::websocket::ws_out_encoder(*out_ty, commons, ctx)
+        .unwrap_or_else(crate::emitter::internal_fault::undefined_node);
+    vec![
+        bynk_ts::TsObjectEntry::prop(
+            "maxFrame".to_string(),
+            crate::ts_build::num_lit(
+                s.limits
+                    .as_ref()
+                    .map_or(bynk_syntax::ast::DEFAULT_MAX_FRAME, |l| l.max_frame()),
+            ),
+        ),
+        bynk_ts::TsObjectEntry::prop("encodeOut".to_string(), encode),
+    ]
+}
+
 /// A service's declarations (1A.32a, Decision A of #3733): its doc comment, if any, then
 /// `export const {name} = { .. };` as a [`bynk_ts::TsDecl::ConstDecl`] over a multiline object
 /// with one [`bynk_ts::TsObjectEntry::Method`] per handler.
@@ -66,7 +99,7 @@ pub(crate) fn emit_service(
     ctx: &EmitProjectCtx,
 ) -> Vec<bynk_ts::TsStmt> {
     let tys = UnitFacts::of(ctx).render(commons);
-    let mut entries: Vec<bynk_ts::TsObjectEntry> = Vec::new();
+    let mut entries = ws_frame_entries(s, protocol, commons, ctx);
     let mut cron_idx = 0usize;
     let mut queue_idx = 0usize;
     let ws_proto = matches!(protocol, ProtocolIr::WebSocket { .. });
@@ -172,6 +205,7 @@ pub(crate) fn emit_service(
                     ..
                 }
             ),
+            route_guard: None,
         };
         let schema_dispatch_env_binder =
             if handler_kind_ir == IrHandlerKind::Event && envelope_shape.wants_envelope() {
@@ -205,13 +239,7 @@ pub(crate) fn emit_service(
         // tried first (it can otherwise collide with Bearer) and why the
         // other three are mutually exclusive by construction.
         let seam = lower_actor_seam_ir(handler, &ctx.actors);
-        let deps_identity_binder = match &seam {
-            ActorSeamIr::Caller(binder) | ActorSeamIr::Sender(binder) => Some(binder.clone()),
-            ActorSeamIr::Bearer(s) => s.binder.clone(),
-            ActorSeamIr::Oidc(s) => s.binder.clone(),
-            ActorSeamIr::SignedCookie(s) => s.binder.clone(),
-            ActorSeamIr::Sum(_) | ActorSeamIr::CallSum(_) | ActorSeamIr::None => None,
-        };
+        let deps_identity_binder = seam.deps_identity_binder();
         let actor_sum_binder = if matches!(seam, ActorSeamIr::Sum(_) | ActorSeamIr::CallSum(_)) {
             handler
                 .by_clause
@@ -268,7 +296,7 @@ pub(crate) fn emit_service(
             async_tail,
             Some(&handler.return_type),
         );
-        let mut guards = Body::new();
+        let mut guards = sender_admission_guards(handler, &handler_kind_ir, &ctx.actors);
         // Events track, slice 1 (spine #936): a `from Events(E { ... })`
         // subscription filter is deliver-and-filter (ADR 0286, unchanged by
         // this slice) — the fan-out mechanism still delivers every emission
@@ -329,9 +357,19 @@ pub(crate) fn emit_service(
         // rather than the type system).
         match &seam {
             // #3386: a `SignedCookie` seam mints its identity from `sub` just the same.
-            ActorSeamIr::Bearer(_) | ActorSeamIr::SignedCookie(_) => {
+            ActorSeamIr::Bearer(_) | ActorSeamIr::SignedCookie(_) | ActorSeamIr::ApiKey(_) => {
                 if let Some(id) = seam.captured_identity_type() {
                     append_deps_field(&mut deps_members, "identity", bynk_ts::TsType::named(id));
+                    // #3937: an HTTP `Bearer` binder reads the verified token's claims too.
+                    if matches!(seam, ActorSeamIr::Bearer(_))
+                        && matches!(protocol, ProtocolIr::Http)
+                    {
+                        append_deps_field(
+                            &mut deps_members,
+                            "claims",
+                            crate::emitter::ts_types::token_claims_ts_type(),
+                        );
+                    }
                 }
             }
             // v0.151: an `Oidc`-binding handler threads its `sub`-minted
@@ -373,7 +411,7 @@ pub(crate) fn emit_service(
             // stays opaque text" precedent this track uses elsewhere, not a
             // gap this slice leaves unclosed.
             ActorSeamIr::Sum(members) => {
-                append_deps_field(&mut deps_members, "who", actor_sum_ts_union(members));
+                append_deps_field(&mut deps_members, "who", sum_who_ts_type(protocol, members));
             }
             // I3 (#1971): a `call` sum. `Caller` carries the calling context's
             // name; a foreign caller is its actor alone.
@@ -420,11 +458,14 @@ pub(crate) fn emit_service(
         // capabilities up to the caller (`effective_given`, just below);
         // `Events` rides the same path since it's declared as an ordinary
         // `given Events` on the agent handler.
+        // #4799: on Workers an agent handler no longer takes the callback (its emissions go to its
+        // outbox), so a handler that only forwards to one has nothing to hand on.
         let needs_events_dispatch = cx.is_first_party(FirstPartyCap::Events)
             && (bynk_model::block_uses_emit(&handler.body, &commons.callees)
-                || cx
-                    .agent_given_caps_used()
-                    .is_some_and(|m| m.contains_key("Events")));
+                || (ctx.target != BuildTarget::Workers
+                    && cx
+                        .agent_given_caps_used()
+                        .is_some_and(|m| m.contains_key("Events"))));
         if needs_events_dispatch {
             // Arc F, slice 4 (#1463): a bare function type has no way to name
             // its own parameter (`TsType::Fn`'s params are anonymous,
@@ -1294,6 +1335,7 @@ pub(crate) fn flatten_emit_ident_chain(e: &Expr) -> Option<String> {
         | ExprKind::DurationLit { .. }
         | ExprKind::StrLit(_)
         | ExprKind::InterpStr(_)
+        | ExprKind::HtmlLit(_)
         | ExprKind::BoolLit(_)
         | ExprKind::Call { .. }
         | ExprKind::Lambda(_)
@@ -1335,6 +1377,44 @@ pub(super) fn actor_sum_ts_union(members: &[bynk_check::actors::SumMember]) -> b
             .map(|m| match m.identity_type() {
                 Some(id) => tag_member(&m.actor_name, Some(bynk_ts::TsType::named(id))),
                 None => tag_member(&m.actor_name, None),
+            })
+            .collect(),
+    )
+}
+
+/// The `who` type of a sum handler's `deps`: an http sum's `Bearer` and `Oidc` members also carry their
+/// verified `claims` (#4344).
+fn sum_who_ts_type(
+    protocol: &ProtocolIr,
+    members: &[bynk_check::actors::SumMember],
+) -> bynk_ts::TsType {
+    if matches!(protocol, ProtocolIr::Http) {
+        http_actor_sum_ts_union(members)
+    } else {
+        actor_sum_ts_union(members)
+    }
+}
+
+/// #4344: an http sum's `who` union, whose `Bearer` and `Oidc` members also carry their verified `claims`.
+fn http_actor_sum_ts_union(members: &[bynk_check::actors::SumMember]) -> bynk_ts::TsType {
+    bynk_ts::TsType::union(
+        members
+            .iter()
+            .map(|m| {
+                let mut ty =
+                    tag_member(&m.actor_name, m.identity_type().map(bynk_ts::TsType::named));
+                if let (
+                    bynk_check::actors::SumMemberSeam::Bearer { .. }
+                    | bynk_check::actors::SumMemberSeam::Oidc(_),
+                    bynk_ts::TsType::Object(props),
+                ) = (&m.seam, &mut ty)
+                {
+                    props.push(bynk_ts::TsTypeMember::prop(
+                        "claims",
+                        crate::emitter::ts_types::token_claims_ts_type(),
+                    ));
+                }
+                ty
             })
             .collect(),
     )

@@ -16,14 +16,17 @@ export type Item = __CommonsItem & { readonly __ctxBrand?: "app.web" };
 export type Label = __CommonsLabel & { readonly __ctxBrand?: "app.web" };
 export type Name = __CommonsName & { readonly __ctxBrand?: "app.web" };
 export const Name = {
+  __bynkCheck(value: string): Result<Name, ValidationError> { return __CommonsName.__bynkCheck(value); },
   of(value: string): Result<Name, ValidationError> { return __CommonsName.of(value); },
 };
 export type Note = __CommonsNote & { readonly __ctxBrand?: "app.web" };
 export const Note = {
+  __bynkCheck(value: string): Result<Note, ValidationError> { return __CommonsNote.__bynkCheck(value); },
   of(value: string): Result<Note, ValidationError> { return __CommonsNote.of(value); },
 };
 export type Tag = __CommonsTag & { readonly __ctxBrand?: "app.web" };
 export const Tag = {
+  __bynkCheck(value: string): Result<Tag, ValidationError> { return __CommonsTag.__bynkCheck(value); },
   of(value: string): Result<Tag, ValidationError> { return __CommonsTag.of(value); },
 };
 
@@ -150,9 +153,7 @@ export function __deserialise_Name(json: __JsonValue, path: string = "$"): Resul
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Name as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Name as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Name) as Result<unknown, ValidationError>);
+  const validated = (Name as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -167,9 +168,7 @@ export function __deserialise_Note(json: __JsonValue, path: string = "$"): Resul
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Note as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Note as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Note) as Result<unknown, ValidationError>);
+  const validated = (Note as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }
@@ -207,9 +206,7 @@ export function __deserialise_Tag(json: __JsonValue, path: string = "$"): Result
   if (typeof json !== "string") {
     return Err({ kind: "StructuralMismatch", path, expected: "string", actual: typeof json });
   }
-  const validated = (typeof (Tag as unknown as { of?: (json: unknown) => Result<unknown, ValidationError> }).of === "function")
-    ? (Tag as unknown as { of: (json: unknown) => Result<unknown, ValidationError> }).of(json)
-    : (Ok(json as unknown as Tag) as Result<unknown, ValidationError>);
+  const validated = (Tag as unknown as { __bynkCheck: (json: unknown) => Result<unknown, ValidationError> }).__bynkCheck(json);
   if (validated.tag === "Err") {
     return Err({ kind: "RefinementViolation", path, violation: validated.error });
   }

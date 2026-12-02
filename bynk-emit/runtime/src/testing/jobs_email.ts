@@ -5,7 +5,7 @@ import { type __BynkJobExec, __bynkJobExec, __bynkJobSettle } from "./jobs.ts";
 // deliver (its `headers` verbatim, so a case may carry an `Authentication-Results`
 // header to choose the DMARC verdict); the entry parses it, runs the handler and
 // applies the verdict, which the platform double records and the case reads back.
-export type __BynkEmailMessage = { readonly from: string; readonly to: string; readonly raw: ReadableStream<Uint8Array>; readonly rawSize: number; setReject(reason: string): void; forward(to: string): Promise<void>; reply(message: unknown): Promise<void> };
+export type __BynkEmailMessage = { readonly from: string; readonly to: string; readonly raw: ReadableStream<Uint8Array>; readonly rawSize: number; setReject(reason: string): void; forward(to: string, headers?: Headers): Promise<void>; reply(message: unknown): Promise<void> };
 export function __bynkMimeBody(text: string | undefined, html: string | undefined, attachments: ReadonlyArray<{ filename: string; contentType: string; content: Uint8Array; inline: boolean }>): { type: string; body: string } {
   const b64 = (bytes: Uint8Array): string => (globalThis.btoa(globalThis.String.fromCharCode(...bytes)).match(/.{1,76}/g) ?? []).join("\r\n");
   const enc = new globalThis.TextEncoder();
@@ -32,9 +32,16 @@ export function __bynkEmailRaw(mail: any): string {
   else if (!headers.has("message-id")) headers.set("message-id", "<bynk-test@system.example>");
   headers.set("from", mail.from);
   headers.set("to", mail.to);
+  // #3886: the typed fields are written as the headers the runtime reads them back from.
+  if (mail.inReplyTo.tag === "Some") headers.set("in-reply-to", mail.inReplyTo.value);
+  if (mail.references.length > 0) headers.set("references", mail.references.join(" "));
+  if (mail.replyTo.length > 0) headers.set("reply-to", mail.replyTo.join(", "));
+  if (mail.cc.length > 0) headers.set("cc", mail.cc.join(", "));
+  if (mail.date.tag === "Some") headers.set("date", new globalThis.Date(mail.date.value).toUTCString());
   const body = __bynkMimeBody(mail.text.tag === "Some" ? mail.text.value : undefined, mail.html.tag === "Some" ? mail.html.value : undefined, mail.attachments);
   headers.set("mime-version", "1.0");
-  const lines = [...headers].map(([k, v]) => `${k}: ${v}`);
+  // `headerList` adds occurrences after the single-valued ones, in order, so a repeated header is there to read.
+  const lines = [...headers].map(([k, v]) => `${k}: ${v}`).concat((mail.headerList as ReadonlyArray<{ name: string; value: string }>).map((h) => `${h.name}: ${h.value}`));
   return `${lines.join("\r\n")}\r\nContent-Type: ${body.type}\r\n\r\n${body.body}`;
 }
 export function __bynkEmailReplyOf(raw: string): { tag: "Reply"; message: { subject: unknown; text: unknown; html: unknown } } {
@@ -62,12 +69,25 @@ export function __bynkEmailReplyOf(raw: string): { tag: "Reply"; message: { subj
 export async function __bynkDeliverEmail<T>(mail: any, run: (message: __BynkEmailMessage, exec: __BynkJobExec) => Promise<void>): Promise<T> {
   const raw = new globalThis.TextEncoder().encode(__bynkEmailRaw(mail));
   let verdict: unknown = { tag: "Accept" };
+  // #3887: what the entry did, in order. One action is the verdict that names it; several, or a tag,
+  // are a `Route`, so a case reads the combination the handler decided.
+  const forwards: string[] = [];
+  let tags: ReadonlyMap<string, string> = new globalThis.Map();
+  let replied: unknown;
+  let rejected: unknown;
   const message: __BynkEmailMessage = {
     from: mail.from, to: mail.to, rawSize: raw.length,
     raw: new globalThis.ReadableStream<Uint8Array>({ start(c): void { c.enqueue(raw); c.close(); } }),
-    setReject(reason: string): void { verdict = { tag: "Reject", reason }; },
-    async forward(to: string): Promise<void> { verdict = { tag: "Forward", to }; },
-    async reply(m: unknown): Promise<void> { verdict = __bynkEmailReplyOf((m as { raw: string }).raw); },
+    setReject(reason: string): void { rejected = { tag: "Reject", reason }; },
+    async forward(to: string, headers?: Headers): Promise<void> {
+      forwards.push(to);
+      if (headers !== undefined && tags.size === 0) {
+        // #3885: the fallback forward's outcome header is the runtime's, not a tag the handler chose.
+        const chosen = [...headers.entries()].filter(([n]) => n !== "x-bynk-fallback");
+        if (chosen.length > 0) tags = new globalThis.Map(chosen);
+      }
+    },
+    async reply(m: unknown): Promise<void> { replied = __bynkEmailReplyOf((m as { raw: string }).raw); },
   };
   const exec = __bynkJobExec();
   const log = globalThis.console.error;
@@ -78,6 +98,13 @@ export async function __bynkDeliverEmail<T>(mail: any, run: (message: __BynkEmai
   platform.__bynkEmailMessage = (from, to, raw) => ({ from, to, raw });
   try {
     await __bynkJobSettle(exec, run(message, exec));
+    if (rejected !== undefined) verdict = rejected;
+    else if (forwards.length === 1 && replied === undefined && tags.size === 0) verdict = { tag: "Forward", to: forwards[0] };
+    else if (forwards.length === 0 && tags.size === 0 && replied !== undefined) verdict = replied;
+    else if (forwards.length > 0 || replied !== undefined) {
+      const some = (value: unknown): unknown => ({ tag: "Some", value });
+      verdict = { tag: "Route", actions: { forward: forwards, reply: replied === undefined ? { tag: "None" } : some((replied as { message: unknown }).message), tag: tags } };
+    }
   } finally {
     globalThis.console.error = log;
     delete platform.__bynkEmailMessage;

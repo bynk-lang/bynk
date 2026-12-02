@@ -1,0 +1,13 @@
+context ev.shadow
+
+fn double(x: Int) -> Int { x * 2 }
+
+service api {
+  on call(n: Int) -> Effect[Int] by Caller {
+    par {
+      let double <- Effect.pure(n)
+      let other <- Effect.pure(n)
+    }
+    Effect.pure(n)
+  }
+}

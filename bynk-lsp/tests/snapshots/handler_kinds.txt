@@ -42,7 +42,8 @@
         }
       },
       "block": null,
-      "callee": null
+      "callee": null,
+      "repeated": null
     },
     {
       "from": 0,
@@ -60,7 +61,8 @@
         }
       },
       "block": null,
-      "callee": null
+      "callee": null,
+      "repeated": null
     }
   ],
   "blocks": [],
@@ -132,13 +134,22 @@
         }
       },
       "block": null,
-      "callee": null
+      "callee": null,
+      "repeated": null
     },
     {
       "from": 0,
       "to": 1,
       "kind": "Return",
       "label": "Ok(id)",
+      "head": "Ok",
+      "args": [
+        {
+          "text": "id",
+          "param": "value",
+          "simple": true
+        }
+      ],
       "range": {
         "start": {
           "line": 20,
@@ -150,7 +161,8 @@
         }
       },
       "block": null,
-      "callee": null
+      "callee": null,
+      "repeated": null
     }
   ],
   "blocks": [],
@@ -224,13 +236,22 @@
         }
       },
       "block": null,
-      "callee": null
+      "callee": null,
+      "repeated": null
     },
     {
       "from": 0,
       "to": 1,
       "kind": "Return",
       "label": "Ok(body)",
+      "head": "Ok",
+      "args": [
+        {
+          "text": "body",
+          "param": "value",
+          "simple": true
+        }
+      ],
       "range": {
         "start": {
           "line": 24,
@@ -242,7 +263,8 @@
         }
       },
       "block": null,
-      "callee": null
+      "callee": null,
+      "repeated": null
     }
   ],
   "blocks": [],
@@ -351,14 +373,71 @@
 {
   "participants": [
     {
+      "id": 1,
+      "kind": "Actor",
+      "name": "Producer",
+      "range": {
+        "start": {
+          "line": 39,
+          "character": 49
+        },
+        "end": {
+          "line": 39,
+          "character": 60
+        }
+      },
+      "key": null
+    },
+    {
       "id": 0,
       "kind": "Entry",
-      "name": "jobs message",
+      "name": "jobs",
       "range": null,
       "key": null
     }
   ],
-  "messages": [],
+  "messages": [
+    {
+      "from": 1,
+      "to": 0,
+      "kind": "Call",
+      "label": "message",
+      "range": {
+        "start": {
+          "line": 39,
+          "character": 2
+        },
+        "end": {
+          "line": 41,
+          "character": 3
+        }
+      },
+      "block": null,
+      "callee": null,
+      "repeated": null
+    },
+    {
+      "from": 0,
+      "to": 1,
+      "kind": "Return",
+      "label": "Ack",
+      "head": "Ack",
+      "args": [],
+      "range": {
+        "start": {
+          "line": 40,
+          "character": 4
+        },
+        "end": {
+          "line": 40,
+          "character": 7
+        }
+      },
+      "block": null,
+      "callee": null,
+      "repeated": null
+    }
+  ],
   "blocks": [],
   "trigger": {
     "kind": "Message",
@@ -444,13 +523,27 @@
         }
       },
       "block": null,
-      "callee": null
+      "callee": null,
+      "repeated": null
     },
     {
       "from": 0,
       "to": 2,
       "kind": "Call",
       "label": "join(c.identity, connection)",
+      "head": "join",
+      "args": [
+        {
+          "text": "c.identity",
+          "param": "u",
+          "simple": true
+        },
+        {
+          "text": "connection",
+          "param": "conn",
+          "simple": true
+        }
+      ],
       "range": {
         "start": {
           "line": 46,
@@ -467,7 +560,8 @@
         "owner": "Room",
         "method": "join",
         "location": null
-      }
+      },
+      "repeated": null
     },
     {
       "from": 2,
@@ -485,7 +579,8 @@
         }
       },
       "block": null,
-      "callee": null
+      "callee": null,
+      "repeated": null
     }
   ],
   "blocks": [],
@@ -557,7 +652,8 @@
         }
       },
       "block": null,
-      "callee": null
+      "callee": null,
+      "repeated": null
     }
   ],
   "blocks": [],
@@ -629,7 +725,8 @@
         }
       },
       "block": null,
-      "callee": null
+      "callee": null,
+      "repeated": null
     }
   ],
   "blocks": [],
@@ -722,7 +819,8 @@
         }
       },
       "block": null,
-      "callee": null
+      "callee": null,
+      "repeated": null
     }
   ],
   "blocks": [],

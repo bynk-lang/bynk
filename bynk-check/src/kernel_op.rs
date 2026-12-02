@@ -11,7 +11,17 @@
 #[derive(Debug, Clone, Copy)]
 pub struct KernelMethod {
     pub name: &'static str,
+    /// The first (or only) form's display signature.
     pub signature: &'static str,
+    /// #4262: every form, one entry per arity (`signature` is the first).
+    pub signatures: &'static [&'static str],
+}
+
+impl KernelMethod {
+    /// The completion `detail`: every form on one line, joined with ", or ".
+    pub fn detail(&self) -> String {
+        self.signatures.join(", or ")
+    }
 }
 
 /// Declare the per-receiver operation enums. Each operation names its source
@@ -21,7 +31,7 @@ macro_rules! kernel_ops {
     ($(
         $(#[$meta:meta])*
         $Enum:ident {
-            $( $(#[$vmeta:meta])* $Var:ident = $name:literal, $sig:literal; )*
+            $( $(#[$vmeta:meta])* $Var:ident = $name:literal, $sig:literal $(, $more:literal)*; )*
             $( @hidden $( $(#[$hmeta:meta])* $HVar:ident = $hname:literal; )* )?
         }
     )*) => {
@@ -40,7 +50,7 @@ macro_rules! kernel_ops {
                 ];
                 /// The completion table for this receiver kind (no hidden operations).
                 pub const TABLE: &'static [KernelMethod] =
-                    &[ $( KernelMethod { name: $name, signature: $sig }, )* ];
+                    &[ $( KernelMethod { name: $name, signature: $sig, signatures: &[$sig $(, $more)*] }, )* ];
 
                 /// The operation spelt `name` on this receiver kind, if any.
                 pub fn from_name(name: &str) -> Option<Self> {
@@ -107,7 +117,7 @@ kernel_ops! {
         Skip = "skip", "skip(n: Int) -> List[T]";
         Distinct = "distinct", "distinct() -> List[T]";
         DistinctBy = "distinctBy", "distinctBy(key: T -> K) -> List[T]";
-        Count = "count", "count() -> Int, or count(p: T -> Bool) -> Int";
+        Count = "count", "count() -> Int", "count(p: T -> Bool) -> Int";
         Any = "any", "any(p: T -> Bool) -> Bool";
         All = "all", "all(p: T -> Bool) -> Bool";
         First = "first", "first() -> Option[T]";
@@ -123,8 +133,8 @@ kernel_ops! {
         Sort = "sort", "sort() -> List[T]";
         Traverse = "traverse", "traverse(f: T -> Effect[U]) -> Effect[List[U]]";
         Sum = "sum", "sum(key: T -> K) -> K";
-        Min = "min", "min(key: T -> K) -> Option[K], or min() -> Option[T] for an Ord element";
-        Max = "max", "max(key: T -> K) -> Option[K], or max() -> Option[T] for an Ord element";
+        Min = "min", "min(key: T -> K) -> Option[K]", "min() -> Option[T] for an Ord element";
+        Max = "max", "max(key: T -> K) -> Option[K]", "max() -> Option[T] for an Ord element";
         Average = "average", "average(key: T -> K) -> Option[Float]";
         // #3963: the combinators a language without tuples needs most.
         FilterMap = "filterMap", "filterMap(f: T -> Option[U]) -> List[U]";
@@ -135,7 +145,7 @@ kernel_ops! {
         // QUERY_METHODS' lazy `Query[V]` forms below, but returns `List[V]`).
         JoinOn = "joinOn", "joinOn(other: List[U], left: T -> K, right: U -> K, into: (T, U) -> V) -> List[V]";
         LeftJoin = "leftJoin", "leftJoin(other: List[U], left: T -> K, right: U -> K, into: (T, Option[U]) -> V) -> List[V]";
-        Join = "join", "join(other: List[U], on: (T, U) -> Bool, into: (T, U) -> V) -> List[V], or join(sep: String) -> String for a List[String]";
+        Join = "join", "join(other: List[U], on: (T, U) -> Bool, into: (T, U) -> V) -> List[V]", "join(sep: String) -> String for a List[String]";
         GroupBy = "groupBy", "groupBy(key: T -> K, into: (K, List[T]) -> V) -> List[V]";
         @hidden
         // v0.119 (ADR 0155): `run.upTo(step)` on a synthesised history `Step`
@@ -193,6 +203,11 @@ kernel_ops! {
         SortByDescending = "sortByDescending", "sortByDescending(key: T -> K) -> Query[T]";
         Take = "take", "take(n: Int) -> Query[T]";
         Skip = "skip", "skip(n: Int) -> Query[T]";
+        // #4246: the #3963 List combinators on a query. `takeWhile` and `skipWhile` stop on
+        // order, so they need a query that has one (`bynk.query.while_needs_order`).
+        FilterMap = "filterMap", "filterMap(f: T -> Option[U]) -> Query[U]";
+        TakeWhile = "takeWhile", "takeWhile(p: T -> Bool) -> Query[T]";
+        SkipWhile = "skipWhile", "skipWhile(p: T -> Bool) -> Query[T]";
         Distinct = "distinct", "distinct() -> Query[T]";
         DistinctBy = "distinctBy", "distinctBy(key: T -> K) -> Query[T]";
         JoinOn = "joinOn", "joinOn(other: Query[U], left: T -> K, right: U -> K, into: (T, U) -> V) -> Query[V]";
@@ -202,7 +217,7 @@ kernel_ops! {
         Collect = "collect", "collect() -> Effect[List[T]]";
         First = "first", "first() -> Effect[Option[T]]";
         FirstOrElse = "firstOrElse", "firstOrElse(default: T) -> Effect[T]";
-        Count = "count", "count() -> Effect[Int]";
+        Count = "count", "count() -> Effect[Int]", "count(p: T -> Bool) -> Effect[Int]";
         Fold = "fold", "fold(init: U, step: (U, T) -> U) -> Effect[U]";
         Any = "any", "any(p: T -> Bool) -> Effect[Bool]";
         All = "all", "all(p: T -> Bool) -> Effect[Bool]";
@@ -342,7 +357,9 @@ kernel_ops! {
         ToMinutes = "toMinutes", "toMinutes() -> Int (whole minutes, rounding towards zero)";
         ToHours = "toHours", "toHours() -> Int (whole hours, rounding towards zero)";
         ToDays = "toDays", "toDays() -> Int (whole days, rounding towards zero)";
+        // #3977: `toString` is units largest first (`1h30m`); `toIso` is ISO 8601 (`PT1H30M`).
         ToString = "toString", "toString() -> String";
+        ToIso = "toIso", "toIso() -> String";
     }
 /// The `Instant` kernel (v0.90, ADR 0114). Comparison/arithmetic are operators
 /// (D3); the kernel is the explicit escape to raw epoch milliseconds (D6).
@@ -356,6 +373,11 @@ kernel_ops! {
 /// `Ordering`. It is not a per-type kernel, so it has its own receiver kind.
     OrdOp {
         Compare = "compare", "compare(other: T) -> Ordering";
+    }
+/// #4560: the text an enum travels as on the wire, on every enum (a sum whose variants carry no
+/// payload): the variant's `@name`, else its own name. The same table the codecs read.
+    EnumOp {
+        WireName = "wireName", "wireName() -> String";
     }
 /// The `Bytes` kernel (v0.110, ADR 0142). Equality is an operator (D4, content
 /// compare); the kernel is length plus the String-interop bridge (D3). #2016
@@ -389,6 +411,7 @@ kernel_ops! {
         Get = "get", "get(name: String) -> Option[String]";
         Bearer = "bearer", "bearer() -> Option[String]";
         ClientIp = "clientIp", "clientIp() -> Option[String]";
+        Entries = "entries", "entries() -> Map[String, String]";
     }
 /// `HttpResult[T]` (#3277): attach a cookie to a response, clear one, or read the
 /// cookies a result carries (a test's view of what the router will send).
@@ -396,6 +419,14 @@ kernel_ops! {
         WithCookie = "withCookie", "withCookie(c: Cookie) -> HttpResult[T]";
         ClearCookie = "clearCookie", "clearCookie(c: Cookie) -> HttpResult[T]";
         Cookies = "cookies", "cookies() -> List[Cookie]";
+        WithHeader = "withHeader", "withHeader(name: String, value: String) -> HttpResult[T]";
+        RetryAfter = "retryAfter", "retryAfter(delay: Duration) -> HttpResult[T]";
+        At = "at", "at(url: String) -> HttpResult[T]";
+        Download = "download", "download(filename: String) -> HttpResult[T]";
+        Heartbeat = "heartbeat", "heartbeat(every: Duration) -> HttpResult[T]";
+        Etag = "etag", "etag(tag: String) -> HttpResult[T]";
+        LastModified = "lastModified", "lastModified(at: Instant) -> HttpResult[T]";
+        Headers = "headers", "headers() -> Map[String, List[String]]";
     }
 /// `RequestQuery` (#2854): an HTTP handler's read-only view of the request's
 /// query string.
@@ -416,11 +447,35 @@ kernel_ops! {
         Get = "get", "get(name: String) -> Option[String]";
         Has = "has", "has(name: String) -> Bool";
     }
+/// `Secret` (#4111): the two ways a secret is used. Nothing else reads it: it has no `==`, no
+/// interpolation and no codec.
+    SecretOp {
+        Reveal = "reveal", "reveal() -> String";
+        Matches = "matches", "matches(candidate: String) -> Bool";
+        // #4111: `token.bearer()` and `password.basic(user)` build the value of a request's
+        // `authorization`, without the secret ever being text in the program.
+        Bearer = "bearer", "bearer() -> Authorization";
+        Basic = "basic", "basic(user: String) -> Authorization";
+    }
+/// `InboundRequest` (#3752, D11): a pass-through route's request, as `Upstream.forward` sends it.
+    InboundRequestOp {
+        Method = "method", "method() -> String";
+        Headers = "headers", "headers() -> RequestHeaders";
+        Query = "query", "query() -> String";
+    }
+/// `Forwarded` (#3752, D8): an upstream's answer, read by a handler that decides on it.
+    ForwardedOp {
+        Status = "status", "status() -> Int";
+        Header = "header", "header(name: String) -> Option[String]";
+    }
 /// `TestConnection[F]` (#3051): a case's recording handle for a `from
 /// websocket` connection; a test body only.
     TestConnectionOp {
         Sent = "sent", "sent() -> List[F]";
         Closed = "closed", "closed() -> Bool";
+        CloseCode = "closeCode", "closeCode() -> Option[Int]";
+        CloseReason = "closeReason", "closeReason() -> Option[String]";
+        RefusedWith = "refusedWith", "refusedWith() -> Option[Int]";
         Connection = "connection", "connection() -> Connection[F]";
     }
 
@@ -435,7 +490,7 @@ kernel_ops! {
 /// completion registry.
     ConnectionOp {
         Send = "send", "send(frame: F) -> Effect[()]";
-        Close = "close", "close() -> Effect[()]";
+        Close = "close", "close(code?: Int, reason?: String) -> Effect[()]";
     }
 /// `Effect[T]` (#2683, #2711, #3437, #3965): `within`, `race`, `detach`, `map` and `andThen`, on every `Effect`.
     EffectOp {
@@ -487,9 +542,17 @@ pub enum KernelOp {
     RequestQuery(RequestQueryOp),
     RequestCookies(RequestCookiesOp),
     TokenClaims(TokenClaimsOp),
+    /// #4111: `reveal` and `matches` on a `Secret`.
+    Secret(SecretOp),
+    /// #3752: `method`, `headers` and `query` on an `InboundRequest`.
+    InboundRequest(InboundRequestOp),
+    /// #3752: `status` and `header` on a `Forwarded`.
+    Forwarded(ForwardedOp),
     Bytes(BytesOp),
     /// #3955: `compare` on any `Ord` value.
     Ord(OrdOp),
+    /// #4560: `wireName` on an enum.
+    Enum(EnumOp),
     Decimal(DecimalOp),
     String(StringOp),
     Option(OptionOp),
@@ -520,8 +583,12 @@ impl KernelOp {
             KernelOp::RequestQuery(o) => o.name(),
             KernelOp::RequestCookies(o) => o.name(),
             KernelOp::TokenClaims(o) => o.name(),
+            KernelOp::Secret(o) => o.name(),
+            KernelOp::InboundRequest(o) => o.name(),
+            KernelOp::Forwarded(o) => o.name(),
             KernelOp::Bytes(o) => o.name(),
             KernelOp::Ord(o) => o.name(),
+            KernelOp::Enum(o) => o.name(),
             KernelOp::Decimal(o) => o.name(),
             KernelOp::String(o) => o.name(),
             KernelOp::Option(o) => o.name(),
@@ -625,6 +692,10 @@ kernel_ops! {
     StreamStatic {
         Of = "of", "Stream.of(items: List[T]) -> Stream[T]";
     }
+/// `Forwarded.of(status, headerLines, body)` (#3752, D20): a suite's upstream answer.
+    ForwardedStatic {
+        Of = "of", "Forwarded.of(status: Int, headerLines: List[String], body: Stream[Bytes]) -> Forwarded";
+    }
 /// The typed `Json` codec statics (v0.22b, ADR 0045).
     JsonStatic {
         Encode = "encode", "Json.encode(value: T) -> String";
@@ -674,6 +745,8 @@ pub enum IntrinsicNs {
     RequestQuery,
     RequestCookies,
     Stream,
+    /// `bynk`'s `Forwarded` (#3752, D20), whose `of` only a suite calls.
+    Forwarded,
     /// An `HttpResult` variant reference or construction (`NotFound`, `HttpResult.Ok(x)`).
     HttpResult,
     /// A `QueueResult` variant (`Ack`, `Retry(reason)`).
@@ -705,6 +778,7 @@ impl IntrinsicNs {
             IntrinsicNs::RequestQuery => t::REQUEST_QUERY,
             IntrinsicNs::RequestCookies => t::REQUEST_COOKIES,
             IntrinsicNs::Stream => t::STREAM,
+            IntrinsicNs::Forwarded => "Forwarded",
             IntrinsicNs::HttpResult => t::HTTP_RESULT,
             IntrinsicNs::QueueResult => t::QUEUE_RESULT,
             IntrinsicNs::TestConnection => "TestConnection",
@@ -737,6 +811,7 @@ pub enum StaticOp {
     RequestQuery(RequestQueryStatic),
     RequestCookies(RequestCookiesStatic),
     Stream(StreamStatic),
+    Forwarded(ForwardedStatic),
     Json(JsonStatic),
     Yaml(YamlStatic),
     Form(FormStatic),
@@ -764,6 +839,7 @@ impl StaticOp {
             StaticOp::RequestQuery(_) => IntrinsicNs::RequestQuery,
             StaticOp::RequestCookies(_) => IntrinsicNs::RequestCookies,
             StaticOp::Stream(_) => IntrinsicNs::Stream,
+            StaticOp::Forwarded(_) => IntrinsicNs::Forwarded,
             StaticOp::Json(_) => IntrinsicNs::Json,
             StaticOp::Yaml(_) => IntrinsicNs::Yaml,
             StaticOp::Form(_) => IntrinsicNs::Form,
@@ -791,6 +867,7 @@ impl StaticOp {
             StaticOp::RequestQuery(o) => o.name(),
             StaticOp::RequestCookies(o) => o.name(),
             StaticOp::Stream(o) => o.name(),
+            StaticOp::Forwarded(o) => o.name(),
             StaticOp::Json(o) => o.name(),
             StaticOp::Yaml(o) => o.name(),
             StaticOp::Form(o) => o.name(),
@@ -824,6 +901,7 @@ impl StaticOp {
                 StaticOp::RequestCookies(RequestCookiesStatic::from_name(name)?)
             }
             IntrinsicNs::Stream => StaticOp::Stream(StreamStatic::from_name(name)?),
+            IntrinsicNs::Forwarded => StaticOp::Forwarded(ForwardedStatic::from_name(name)?),
             IntrinsicNs::Json => StaticOp::Json(JsonStatic::from_name(name)?),
             IntrinsicNs::Yaml => StaticOp::Yaml(YamlStatic::from_name(name)?),
             IntrinsicNs::Form => StaticOp::Form(FormStatic::from_name(name)?),
@@ -977,8 +1055,10 @@ mod tests {
             RequestQueryOp,
             RequestCookiesOp,
             TokenClaimsOp,
+            SecretOp,
             BytesOp,
             OrdOp,
+            EnumOp,
             DecimalOp,
             StringOp,
             OptionOp,
@@ -999,6 +1079,7 @@ mod tests {
             RequestQueryStatic,
             RequestCookiesStatic,
             StreamStatic,
+            ForwardedStatic,
             JsonStatic,
             YamlStatic,
             FormStatic,

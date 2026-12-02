@@ -15,8 +15,11 @@ import type * as tone from "../tone/handlers.js";
 export type GateId = string & { readonly __brand: "app.GateId" };
 
 export const GateId = {
-  of(value: string): Result<GateId, ValidationError> {
+  __bynkCheck(value: string): Result<GateId, ValidationError> {
     return Ok(value as GateId);
+  },
+  of(value: string): Result<GateId, ValidationError> {
+    return GateId.__bynkCheck(value);
   },
   unsafe(value: string): GateId {
     return value as GateId;
@@ -40,7 +43,7 @@ export class SecretMode implements Mode {
     switch (m.tag) {
       case "Some": {
         const v = m.value;
-        return v;
+        return v.reveal();
       }
       case "None": {
         return "default";
@@ -84,7 +87,7 @@ const __entryFieldsOfGate = [] as const;
 
 function __rehydrateGateState(s: GateState, stored: GateState): void {
   if (globalThis.Object.prototype.hasOwnProperty.call(stored, "opened")) {
-    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "opened", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "opened", expected: "safe integer", actual: String(__v) } as __BoundaryError))((s.opened as unknown as __JsonValue));
+    const __r = ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "opened", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "opened", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))((s.opened as unknown as __JsonValue));
     if (__r.tag === "Err") throw __rehydrationViolation("Gate", __r.error);
     (s as { -readonly [K in keyof typeof s]: (typeof s)[K] }).opened = __r.value as unknown as (typeof s)["opened"];
   }
