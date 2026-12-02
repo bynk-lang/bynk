@@ -874,7 +874,9 @@ jobs:
     # `linux_runner` is a non-empty JSON value, so it is truthy even when it is
     # "ubuntu-latest".
     runs-on: ${{ matrix.os == 'ubuntu-latest' && fromJSON(needs.changes.outputs.linux_runner) || matrix.os }}
-    timeout-minutes: 40
+    # 45: a hang and its retry (35 with the build) plus the 6-minute OS-tier comparison step, which shares
+    # this step list (the guard in xtask/tests/suite_harness.rs adds the two).
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -981,6 +983,7 @@ jobs:
       # (the integration tier) and the OS-touching system tests (CLI, paths,
       # workerd) still run here. The nightly runs the full `ci` profile.
       - name: Run tests (OS tier)
+        id: os_full
         if: matrix.os != 'ubuntu-latest' && github.event_name != 'schedule'
         run: cargo nextest run --workspace --locked --profile ci-os
         env:
@@ -989,13 +992,15 @@ jobs:
           BYNK_REQUIRE_WORKERD: ${{ matrix.os == 'windows-latest' && '1' || '' }}
       # S2.3 (#4899; D5 of design/tracks/ci-cd-redesign.md): the OS tier beside the full suite, on the
       # Windows leg of a ready pull request. It replaces nothing and gates nothing: `continue-on-error`,
-      # and `!cancelled()` so it runs when the suite above failed, which is the comparison that matters
-      # (a failure the full suite found and the tier would have missed is a tagging gap). It runs the
+      # and it runs when the suite above FAILED, which is the comparison that matters
+      # (a failure the full suite found and the tier would have missed is a tagging gap), but not when that
+      # step never ran (a failed install, say): then there is nothing to compare, and a tier-only JUnit would
+      # read as an unreadable artifact. It runs the
       # selected tests only, on the build the step above made, so it costs seconds. Its JUnit
       # (`target/nextest/ci-os-tier/junit.xml`) goes up with the leg's, and scripts/ci/ci-metrics.sh puts
       # the comparison in the run's row (`junit.os_tier`). The step counts the tier's tests in the log.
       - name: Run the OS tier beside the full suite (comparison only)
-        if: matrix.os == 'windows-latest' && github.event_name == 'pull_request' && !cancelled()
+        if: matrix.os == 'windows-latest' && github.event_name == 'pull_request' && (steps.os_full.outcome == 'success' || steps.os_full.outcome == 'failure')
         continue-on-error: true
         timeout-minutes: 6
         run: cargo nextest run --workspace --locked --profile ci-os-tier
@@ -1080,7 +1085,8 @@ jobs:
       && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.runtime == 'true' || needs.changes.outputs.all == 'true')
       && needs.changes.outputs.test_other != '[]'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    # 45, as for `test`: the Windows leg also runs the 6-minute OS-tier comparison step.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

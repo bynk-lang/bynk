@@ -907,3 +907,36 @@ fn an_artifact_without_the_tier_run_has_no_comparison() {
     assert_eq!(row["junit"]["os_tier"], serde_json::json!([]));
     assert_eq!(row["junit"]["testcases"], 1);
 }
+
+#[test]
+fn the_os_tier_failure_lists_are_capped_and_the_counts_are_not() {
+    if !tools() {
+        return;
+    }
+    // A broad Windows break: 105 failures in the full run, none of them in the tier.
+    let names: Vec<String> = (0..105).map(|i| format!("t{i:03}")).collect();
+    let mut cases: Vec<(&str, &str, bool)> =
+        names.iter().map(|n| ("bynk", n.as_str(), true)).collect();
+    cases.push(("bynk", "ok", false));
+    let full = junit_of(&cases);
+    let tier = junit_of(&[("bynk", "ok", false)]);
+    let row = os_tier_row(
+        "os-tier-cap",
+        &[
+            ("ci-os/junit.xml", full.as_bytes()),
+            ("ci-os-tier/junit.xml", tier.as_bytes()),
+        ],
+    );
+    let ot = &row["junit"]["os_tier"][0];
+    assert_eq!(ot["full_failed"].as_array().unwrap().len(), 100);
+    assert_eq!(
+        ot["full_failed_outside_tier"].as_array().unwrap().len(),
+        100
+    );
+    assert_eq!(ot["full_failed_count"], 105);
+    assert_eq!(ot["full_failed_outside_tier_count"], 105);
+    assert_eq!(
+        ot["gap"], true,
+        "the verdict is computed on the uncapped lists"
+    );
+}

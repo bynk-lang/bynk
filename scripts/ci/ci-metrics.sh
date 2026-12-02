@@ -73,17 +73,21 @@ def job_fields:
 # test the tier would have missed is a tagging gap, to be moved into it or tagged. `gap` is the
 # sharp form: the full suite failed, only outside the tier, and the tier passed.
 OS_TIER_LIB='
-def os_tier_of($full; $tier):
+def os_tier_of($full; $tier; $cap):
   ($full.failed | map(select(. as $t | ($tier.names | index($t)) == null))) as $outside
   | ($full.failed | map(select(. as $t | ($tier.names | index($t)) != null and ($tier.failed | index($t)) == null))) as $inside_passed
   | { tier_tests: $tier.testcases,
-      tier_failed: $tier.failed,
+      tier_failed: ($tier.failed | .[:$cap]),
+      tier_failed_count: ($tier.failed | length),
       full_tests: $full.testcases,
-      full_failed: $full.failed,
+      full_failed: ($full.failed | .[:$cap]),
+      full_failed_count: ($full.failed | length),
       tier_passed: ($tier.failed | length == 0),
       full_passed: ($full.failed | length == 0),
-      full_failed_outside_tier: $outside,
-      full_failed_in_tier_but_passed_there: $inside_passed,
+      full_failed_outside_tier: ($outside | .[:$cap]),
+      full_failed_outside_tier_count: ($outside | length),
+      full_failed_in_tier_but_passed_there: ($inside_passed | .[:$cap]),
+      full_failed_in_tier_but_passed_there_count: ($inside_passed | length),
       gap: (($tier.failed | length == 0) and ($outside | length > 0)) };
 '
 
@@ -184,8 +188,8 @@ junit_of() {
       tier=$(unzip -p "$tmp/a.zip" '*ci-os-tier/junit.xml' 2>/dev/null | junit_counts \
         | jq -c 'select(.testcases > 0)' || true)
       if [ -n "$counts" ] && [ -n "$tier" ]; then
-        counts=$(jq -c --argjson tier "$tier" "$OS_TIER_LIB"'
-          . + {os_tier: os_tier_of(.; $tier)}' <<<"$counts")
+        counts=$(jq -c --argjson tier "$tier" --argjson cap "$MAX_LISTED" "$OS_TIER_LIB"'
+          . + {os_tier: os_tier_of(.; $tier; $cap)}' <<<"$counts")
       fi
     fi
     # An artifact that could not be read is named, so a partial read cannot pass for a complete one.

@@ -122,6 +122,36 @@ impl CiJob {
         }
     }
 
+    /// Why this job's observation-only steps (`continue-on-error`) are not safe, or `None`: each needs a
+    /// plain `timeout-minutes` of at most `max`, and the job's own limit must cover the gating run's
+    /// budget (`need`) PLUS all of them, or a hang in the suite followed by the observation could
+    /// still cancel the leg.
+    fn observation_problem(&self, need: u64, max: u64) -> Option<String> {
+        let mut total = 0;
+        for limit in &self.observing_steps {
+            match limit {
+                Some(m) if *m <= max => total += m,
+                other => {
+                    return Some(format!(
+                        "job `{}`: a `continue-on-error` nextest step must set a plain `timeout-minutes` \
+                         of at most {max} so a hang in it cannot cancel the leg, not {other:?}",
+                        self.name
+                    ));
+                }
+            }
+        }
+        let job = self.job_limit?;
+        (job < need + total).then(|| {
+            format!(
+                "job `{}` is cancelled after {job} minutes, less than the {need} a hung test and its \
+                 retry need plus the {total} its observation-only steps may run: raise the job's \
+                 `timeout-minutes` to at least {}",
+                self.name,
+                need + total
+            )
+        })
+    }
+
     /// Why this job cannot outlast a hung test and its retry (`need` minutes),
     /// or `None` when it can.
     fn limit_problem(&self, need: u64) -> Option<String> {
@@ -273,17 +303,9 @@ fn every_ci_profile_job_outlasts_a_hung_test_and_its_retry() {
                 panic!("{name} {problem}");
             }
             // An observation-only step (`continue-on-error: true`, S2.3) gates nothing, so it need not
-            // outlast a hang; it must be cut short instead, or a hang in it eats the job's limit.
-            for limit in &job.observing_steps {
-                match limit {
-                    Some(m) if *m <= OBSERVATION_STEP_MAX_MINUTES => {}
-                    other => panic!(
-                        "{name} job `{}`: a `continue-on-error` nextest step must set a plain \
-                         `timeout-minutes` of at most {OBSERVATION_STEP_MAX_MINUTES} so a hang in \
-                         it cannot cancel the leg, not {other:?}",
-                        job.name
-                    ),
-                }
+            // outlast a hang; it must be cut short instead, and the job's limit must have room for it.
+            if let Some(problem) = job.observation_problem(need, OBSERVATION_STEP_MAX_MINUTES) {
+                panic!("{name} {problem}");
             }
         }
     }
@@ -467,4 +489,48 @@ jobs:
         jobs[0].limit_problem(35).is_none(),
         "the job's 40 clears the budget"
     );
+}
+
+/// The failure paths of the observation rule (the workflow-wide test only exercises the passing one):
+/// no limit or one over the cap, and a job limit that cannot hold the hang budget plus the observation.
+#[test]
+fn observation_steps_must_be_bounded_and_fit_in_the_jobs_limit() {
+    let job = |job_limit, observing: Vec<Option<u64>>| CiJob {
+        name: "j".to_string(),
+        job_limit,
+        run_step_limit: None,
+        unreadable_run_step_limit: None,
+        observing_steps: observing,
+    };
+    // 35 for a hang with its build, plus 6.
+    assert!(
+        job(Some(45), vec![Some(6)])
+            .observation_problem(35, 10)
+            .is_none()
+    );
+    assert!(
+        job(Some(41), vec![Some(6)])
+            .observation_problem(35, 10)
+            .is_none()
+    );
+    let too_small = job(Some(40), vec![Some(6)])
+        .observation_problem(35, 10)
+        .unwrap();
+    assert!(too_small.contains("at least 41"), "{too_small}");
+    let none = job(Some(60), vec![None])
+        .observation_problem(35, 10)
+        .unwrap();
+    assert!(none.contains("plain `timeout-minutes`"), "{none}");
+    let over = job(Some(60), vec![Some(11)])
+        .observation_problem(35, 10)
+        .unwrap();
+    assert!(over.contains("at most 10"), "{over}");
+    // Several steps add up.
+    assert!(
+        job(Some(45), vec![Some(6), Some(6)])
+            .observation_problem(35, 10)
+            .is_some()
+    );
+    // A job with none has nothing to check here.
+    assert!(job(Some(40), vec![]).observation_problem(35, 10).is_none());
 }
