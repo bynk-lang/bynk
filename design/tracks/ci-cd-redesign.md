@@ -617,6 +617,27 @@ The choices the table above leaves open:
   with jitter, because several runs end within seconds. A re-run of a run replaces its file. A failed
   API or git call fails the job; it never writes a partial row.
 
+**S0.5 as built (#4886).** The rows already carry the retried tests (S0.1); S0.5 checks them against the
+logs and surfaces them.
+
+- *Checked against `grep FLAKY`.* nextest prints one `FLAKY n/m [time] (i/N) <binary> <test>` line per flaky
+  test in a job's log, and the row's `junit.flaky[].test` is the JUnit `classname` and `name`, which is the
+  same `<binary> <test>`. `ci-metrics.sh flaky-check <run-id>` compares the recorded row with the logs of the
+  run's test jobs as sets of test names (a Windows log has carriage returns and colour codes, stripped
+  first). On 2 Dec 2026 it matched on three runs, one on each OS that had a flaky test that day: a macOS run
+  (`dev_inspect_agents`), and two Windows runs (`stream_request_body_workerd` and `shared_snapshots`, the
+  tests #4578 and #4815 are about). The scan read 15,000 to 23,000 testcases per run, so it reads the real
+  XML, not only the shape the tests assume.
+- *The digest.* `ci-metrics.sh digest [DAYS]` writes, from the rows of the last DAYS days, the runs by
+  event and conclusion, the queue ejections with their failing jobs, the time to merge, and a table of the
+  retried tests (the runs each retried in and its retries). `ci-flaky.yml` posts it on the "CI health"
+  issue through the alert sink as the gate `ci-flaky`: failing while a test retried more than
+  `MAX_RETRIES` (3) times in the window, passing otherwise, so a flake is found once it recurs more than that. The
+  digest is the note in either state (the sink now says "is passing", not "passing again", for a gate that
+  was not failing); a digest that cannot be written reports failing, never silence. It
+  runs by dispatch and by `workflow_call`; the lazy trigger (S0.3) will call it weekly, as D9 wants, and
+  nothing here is on a schedule.
+
 **Alternatives rejected.** An external dashboard (another system); `actions/variables` for the
 numbers (not a history); computing on demand from the API (the audit did this once; it took
 hundreds of requests and cannot see `FLAKY` at all).

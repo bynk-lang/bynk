@@ -775,3 +775,200 @@ fn replay_lists_the_last_runs_and_audit_compares_with_the_audits_figures() {
         "a category with no runs still has its row:\n{text}"
     );
 }
+
+// ---- the FLAKY digest (S0.5) ----------------------------------------------------------------
+
+/// A scratch checkout of the `ci-metrics` branch: `runs/<id>.json` for each `(id, row)`.
+fn metrics_dir(stub: &Stub, rows: &[(u64, &str)]) -> PathBuf {
+    let runs = stub.dir.join("metrics/runs");
+    std::fs::create_dir_all(&runs).unwrap();
+    for (id, row) in rows {
+        std::fs::write(runs.join(format!("{id}.json")), row).unwrap();
+    }
+    stub.dir.join("metrics")
+}
+
+fn flaky_row(id: u64, created: &str, flaky: &str) -> String {
+    format!(
+        r#"{{"run_id":{id},"event":"merge_group","conclusion":"success","created_at":"{created}","duration_s":600,
+"ejection":false,"failed_jobs":[],"merge":null,
+"junit":{{"available":true,"testcases":100,"flaky_tests":0,"flaky":[{flaky}]}}}}"#
+    )
+}
+
+fn flaky(test: &str, artifact: &str, tries: u32) -> String {
+    format!(r#"{{"test":"{test}","artifact":"nextest-junit-{artifact}","tries":{tries}}}"#)
+}
+
+// 2026-12-02T12:00:00Z
+const NOW: &str = "1796212800";
+
+#[test]
+fn the_digest_counts_each_tests_retries_over_the_window_and_only_the_window() {
+    if !tools() {
+        return;
+    }
+    let stub = Stub::new("digest", &BTreeMap::new());
+    let a = flaky("bynk job::a", "windows-latest", 1);
+    let b = flaky("bynk job::b", "linux", 2);
+    let rows = [
+        (1, flaky_row(1, "2026-12-01T10:00:00Z", &a)),
+        (2, flaky_row(2, "2026-12-01T11:00:00Z", &format!("{a},{b}"))),
+        (3, flaky_row(3, "2026-12-02T09:00:00Z", &a)),
+        // Outside a 7-day window: not counted.
+        (4, flaky_row(4, "2026-11-20T09:00:00Z", &a)),
+        // Artifacts that could not be read: no test results, and said so.
+        (
+            5,
+            r#"{"run_id":5,"event":"push","conclusion":"success","created_at":"2026-12-02T10:00:00Z","duration_s":60,
+"ejection":false,"failed_jobs":[],"merge":{"number":9,"time_to_merge_s":1800},
+"junit":{"available":false,"reason":"unreadable","unreadable":["nextest-junit-linux"]}}"#
+                .to_string(),
+        ),
+    ];
+    let dir = metrics_dir(
+        &stub,
+        &rows
+            .iter()
+            .map(|(i, r)| (*i, r.as_str()))
+            .collect::<Vec<_>>(),
+    );
+    let run = |args: &[&str]| {
+        let out = stub
+            .command()
+            .args(args)
+            .env("METRICS_DIR", &dir)
+            .env("NOW", NOW)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+
+    let digest = run(&["digest", "7"]);
+    assert!(
+        digest.contains("4 runs of `CI`, 3 with test results"),
+        "{digest}"
+    );
+    // Test `a` retried once in each of three runs: 3 runs, 3 retries; `b` twice in one run.
+    assert!(
+        digest.contains("| `bynk job::a` | 3 | 3 | windows-latest |"),
+        "{digest}"
+    );
+    assert!(
+        digest.contains("| `bynk job::b` | 1 | 2 | linux |"),
+        "{digest}"
+    );
+    assert!(
+        digest.contains("2 tests retried, 5 retries in all"),
+        "{digest}"
+    );
+    assert!(
+        digest.contains("median 30 min over 1 pull requests"),
+        "{digest}"
+    );
+    assert!(
+        digest.contains("1 run(s) had artifacts that could not be read"),
+        "{digest}"
+    );
+    // The old row is outside the window, and a wider one takes it in.
+    assert!(run(&["digest", "30"]).contains("| `bynk job::a` | 4 | 4 |"));
+
+    // More than N retries: `a` has 3, `b` has 2.
+    assert_eq!(run(&["flaky-over", "7", "2"]).trim(), "1");
+    assert_eq!(run(&["flaky-over", "7", "1"]).trim(), "2");
+    assert_eq!(run(&["flaky-over", "7", "3"]).trim(), "0");
+}
+
+#[test]
+fn an_empty_window_says_so_and_flags_nothing() {
+    if !tools() {
+        return;
+    }
+    let stub = Stub::new("emptydigest", &BTreeMap::new());
+    let dir = metrics_dir(&stub, &[]);
+    let run = |args: &[&str]| {
+        stub.command()
+            .args(args)
+            .env("METRICS_DIR", &dir)
+            .env("NOW", NOW)
+            .output()
+            .unwrap()
+    };
+    let out = run(&["digest", "7"]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("No `CI` run was recorded"));
+    assert_eq!(
+        String::from_utf8_lossy(&run(&["flaky-over", "7", "3"]).stdout).trim(),
+        "0"
+    );
+    // Not a checkout of the branch: refused, not read as an empty window.
+    let bad = stub
+        .command()
+        .args(["digest", "7"])
+        .env("METRICS_DIR", stub.dir.join("nowhere"))
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+}
+
+#[test]
+fn the_row_is_checked_against_grep_flaky_in_the_logs() {
+    if !tools() {
+        return;
+    }
+    // The log as a Windows job writes it: carriage returns, colour codes, and the line nextest prints
+    // for a test that failed and then passed on its retry.
+    let log = "line\r\n\x1b[33m   FLAKY 2/2\x1b[0m [   9.040s] (6522/7510) bynk-tests::it system::stream::a_test\r\n\
+               Summary [ 1s] 7510 tests run: 7510 passed (1 flaky)\r\nTRY 1 FAIL [ 1s] bynk-tests::it system::stream::a_test\r\n";
+    let fixtures = BTreeMap::from([
+        (
+            "repos/o/r/actions/runs/30/jobs",
+            br#"{"jobs":[{"id":901,"name":"Test suite (windows-latest)","conclusion":"success"},
+{"id":902,"name":"Lints","conclusion":"success"}]}"#
+                .to_vec(),
+        ),
+        ("repos/o/r/actions/jobs/901/logs", log.as_bytes().to_vec()),
+    ]);
+    let stub = Stub::new("flakycheck", &fixtures);
+    let matching = flaky_row(
+        30,
+        "2026-12-02T09:00:00Z",
+        &flaky("bynk-tests::it system::stream::a_test", "windows-latest", 1),
+    );
+    let dir = metrics_dir(&stub, &[(30, matching.as_str())]);
+    let out = stub
+        .command()
+        .args(["flaky-check", "30"])
+        .env("METRICS_DIR", &dir)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        text.contains("log FLAKY tests=1") && text.contains("match"),
+        "{text}"
+    );
+    // Only the test jobs' logs are read, not Lints'.
+    assert!(!stub.calls().contains("jobs/902/logs"), "{}", stub.calls());
+
+    // A row that missed the flaky test is a difference, and exits non-zero.
+    let missed = flaky_row(30, "2026-12-02T09:00:00Z", "");
+    let dir = metrics_dir(&stub, &[(30, missed.as_str())]);
+    let out = stub
+        .command()
+        .args(["flaky-check", "30"])
+        .env("METRICS_DIR", &dir)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("DIFFER"));
+}
