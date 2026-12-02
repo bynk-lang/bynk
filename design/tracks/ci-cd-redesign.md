@@ -122,15 +122,30 @@ version level or `auto`) that does, in one run on one commit:
    `chore(stamp):` commit, made a property of the diff rather than of the commit message and
    author.
 4. **Land on `main` and tag in one atomic push.** `main` has usually moved past `R`. The run
-   merges the current tip `T` into `S` (a merge commit `M` with parents `T` and `S`; the stamp-class
-   files do not collide with files other pull requests change, apart from `Cargo.lock` and
-   manifests, where a conflict aborts the run before it pushes), then runs
-   `git push --atomic origin M:main refs/tags/vN` with the tag on `S`. `M` descends from the tip
-   read seconds earlier, so the push is a fast-forward and fails if `main` moved in that window;
-   the run retries from the merge (cheap: nothing has been published). The tag is on `S`, which is
-   on `main` (an ancestor of `M`), so `verify`'s on-`main` check holds. One atomic push means a
+   merges `S` into the current tip `T` (`git merge --no-ff S` on `T`, so `T` is the **first parent**
+   of the merge commit `M` and first-parent history stays the line of `main`; `S` is the second
+   parent), then runs `git push --atomic origin M:main refs/tags/vN` with the tag on `S`. `M`
+   descends from the tip read seconds earlier, so the push is a fast-forward and fails if `main`
+   moved in that window; the run then retries from the merge (cheap: nothing has been published).
+   The tag is on `S`, which is on `main` (an ancestor of `M`), so `verify`'s on-`main` check holds,
+   and its ancestry checks use `merge-base --is-ancestor`, which sees `S`. One atomic push means a
    failure leaves neither `main` nor the tag changed, never a stamp on `main` with no tag.
    The version is read from the tree being tagged, so it cannot move between the cut and the tag.
+
+   *Conflicts in the merge, by class.* The stamp-class files are not usually changed by other pull
+   requests between `R` and `T`, but some are:
+
+   | Class | Resolution |
+   |---|---|
+   | `Cargo.lock` and manifest version lines (Dependabot and dependency pull requests touch them) | Take `T`'s file, re-apply the version bump (the stamp's own command) and run `cargo update --workspace` so only the workspace members' entries move; no external dependency changes |
+   | Generated files (docs pages, editor contract, sidebar, routes, tables, ledgers) | Take `T`'s file and regenerate it on `M` with the same generator the stamp ran |
+   | A `design/pending/*` file that a pull request changed after `R` (modify/delete) | Abort: that increment is not in `R`'s record. It stays pending, and the abort is expected and rare |
+
+   After resolving, the run re-runs step 3's allowlist check on the diff between `T` and `M`: `M`
+   may differ from the tip only by stamp-class changes, which is the guarantee that the parent's
+   record still stands for `M`. An abort names the conflicting paths. The maintainer's next step is
+   to re-dispatch after the next record lands (about 25 minutes): step 1 then pins a newer `R`
+   that already contains the conflicting change, so the same conflict does not recur.
 5. **Build and publish** from the tagged commit as today (D2, D3).
 
 This removes the v0.884.5 to v0.884.8 failure by construction (audit row 5): the version is decided
@@ -178,9 +193,12 @@ content on the release commit itself.
 
 *The record is trusted by where it came from, not by its name.* Any workflow with `checks: write`
 could create a check run called `Suite record (full)`. The release reads the record only if it was
-created by the `github-actions` app and belongs to the post-merge `ci.yml` run for that SHA
-(`actions/runs?head_sha=…&event=push` for `ci.yml`, then that run's jobs and conclusions), and it
-re-derives "green" from the run's own job results rather than from the check run's text.
+by the `github-actions` app (a weak check: every workflow using `GITHUB_TOKEN` is that app) and
+belongs to the post-merge `ci.yml` run for that SHA, which is what makes it trustworthy. The run is
+looked up with `actions/runs?head_sha=…&event=push&branch=main` for `ci.yml` (a push run of the same
+SHA on another branch may have used a narrower profile), the **latest attempt's** jobs and
+conclusions count when the run was re-run, and "green" is re-derived from those jobs rather than
+read from the check run's text.
 The `v*` tag ruleset (§10 Q7) and the allowlist of workflows that may dispatch a release complete
 the picture.
 
@@ -487,7 +505,10 @@ GitHub's scheduler, and anything left on a cron is a convenience that alerts whe
 | CodeQL, Scorecard | Daily or weekly (D12) | Cron with an alert on silence (D10) |
 
 **The lazy trigger.** A small workflow of its own, `due.yml`, runs on every `push` to `main` and on
-`pull_request` events. It does not depend on the suite (so it runs when the suite is red) and has a
+`pull_request` events. A `pull_request` run from a fork gets a read-only token and cannot dispatch or comment, so the
+pull request path helps same-repository pull requests only; `pull_request_target` with no checkout
+would reach forks, and a push to `main` is the dependable trigger either way. It needs
+`actions: write` and `issues: write`. It does not depend on the suite (so it runs when the suite is red) and has a
 non-cancelling concurrency group of its own (one pending run is enough: it is idempotent and the
 newest run sees the latest state), so a cancelled or failed post-merge run does not skip it. It
 reads
@@ -644,44 +665,48 @@ workflow that another lane has unmerged, it says so.
 ### 9.0 Slice index and start order
 
 One line and one acceptance criterion for each slice, in the order I would start them, for cutting
-into per-slice issues. "Wave" is the start order: a slice starts once the slices it depends on have
-merged. **Release in flight:** slices that touch `release.yml`, the stamp (`stamp-batch.yml`,
+into per-slice issues. "Wave" is one more than the latest wave among the slices a slice depends on
+(the "Depends on" columns below), so a slice never starts before its dependencies have merged;
+within a wave, slices are independent and may run in parallel lanes. Waves ignore the next rule.
+**Release in flight:** slices that touch `release.yml`, the stamp (`stamp-batch.yml`,
 `stamp.yml`) or the release plan wait until no release is in flight (at settling, v0.884.8 was not
 yet tagged; another lane also holds an unmerged `release.yml` test-job change that S5.3 follows).
-The "Before the tag" column says which slices may begin at once.
+The "Before the tag" column says which slices may begin at once (those marked Yes, once their
+dependencies have merged); the ones marked No wait for the release to be tagged whatever their wave.
 
 | Wave | Slice | Title | Acceptance criterion | Before the tag? |
 |---|---|---|---|---|
 | 1 | S0.1 | Collect CI metrics | An orphan `ci-metrics` branch gets one file per completed `CI` run, and the last 20 runs' rows match the audit's figures | Yes |
 | 1 | S0.2 | Gate registry and the CI-health issue | `cargo xtask gates --check` fails on an unmapped job; every gate has the maintainer as owner; one issue is edited in place | Yes |
-| 1 | S0.5 | Report `FLAKY` counts | A step records the retried-test count per run, equal to `grep FLAKY` on three sampled runs | Yes |
+| 1 | S0.4 | One `xtask release` command; sidebar and routes (#4805) | A dry run writes the page, the sidebar and the published route, and `verify` checks all three | **No** (`release.yml`) |
 | 1 | S1.1 | Deduplicate the goldens' shared support files | Every fixture passes against the shared tree plus its `.shared` manifest; a support-file change is one blessed diff; a fixture that stops emitting a listed file fails | Yes |
 | 1 | S2.1 | Measure the OS tier | The OS-sensitive test count and the Windows compile of the candidate crates alone are recorded in §8 | Yes |
 | 1 | S2.6 | Cross-target `cargo check` on Linux | The job fails on a deliberate `cfg(windows)` or Apple-only break and replaces `apple-cross-build` | Yes |
-| 1 | S3.3 | Sweep on event and a `/ci` command | A pull request whose event was dropped (a stale head) is found within one merge; `/ci` re-triggers it | Yes |
-| 1 | S3.4 | CodeQL daily, Scorecard weekly, retire `macos-tsc`, one docs deploy | The per-commit runs stop; the daily and weekly runs appear; a paused one alerts; a merge produces one docs deploy | Yes |
+| 1 | S4.1 | `xtask sync` for the Wrangler pin | A simulated Dependabot bump passes with no hand step and the workflows read the manifest | **No** (workflow pre-warm lines, `release.yml`) |
 | 2 | S0.3 | `due.yml`: lazy trigger and dead-man's switch | A quiet sweep or stamp batch raises an alert on its first run, and `due.yml` runs when the suite is red or cancelled | Yes |
+| 2 | S0.5 | Report `FLAKY` counts | A step records the retried-test count per run, equal to `grep FLAKY` on three sampled runs | Yes |
 | 2 | S1.3 | Queue-branch experiment | Whether a workflow can push to a merge-queue branch is recorded in §10 and D7.3's form is chosen | Yes |
 | 2 | S2.2 | OS-tier convention, profile and `tier-probe` assertion | `ci-os-tier` selects the seed tests, `tier-probe` asserts the OS tier is a subset of the normal tiers, and the total test count is unchanged | Yes |
 | 2 | S3.1 | `Suite record (full)` check run | Each merged commit's post-merge run ends with a record created by the `github-actions` app that agrees with its jobs | Yes |
+| 2 | S4.2 | `tools.toml` for the other pins | Bumping one tool changes one file | **No** (`with:` blocks in `release.yml`) |
+| 2 | S4.3 | Dev Container feature generated by `sync` | The feature script and its version move together with the pin | **No** |
+| 2 | S5.1 | Release dry run | On a throwaway branch it produces the diff a hand release produces, refuses a diff outside the allowlist and runs the generated-content checks | **No** |
+| 3 | S1.2 | Move the generated-content checks to the release run | They no longer run on pull request, queue or post-merge, and the release dry run fails on a stale generated file | **No** |
 | 3 | S2.3 | OS tier beside the full suite on ready pull requests | Two weeks of comparisons are recorded and every pull request the full suite failed and the OS tier passed has a fix or a new test | Yes |
 | 3 | S2.4 | `os-probe` and the baseline registry | A new OS-touching file without an entry fails in the Linux job; every `covers` resolves; the `triage` count only falls | Yes |
 | 3 | S3.2 | The nightly's content onto the lazy trigger | Audit, canary, fuzz and trends run from `due.yml` on merges for two weeks with the crons still in place | Yes |
+| 3 | S3.3 | Sweep on event and a `/ci` command | A pull request whose event was dropped (a stale head) is found within one merge; `/ci` re-triggers it | Yes |
+| 3 | S3.4 | CodeQL daily, Scorecard weekly, retire `macos-tsc`, one docs deploy | The per-commit runs stop; the daily and weekly runs appear; a paused one alerts; a merge produces one docs deploy | Yes |
+| 3 | S5.2 | Atomic push and tag (behind `dry_run: false`) | An `-rc` release end to end; a `main` move between the merge and the push is retried and nothing is published until the atomic push succeeds; a conflict outside the three stamp-class resolutions aborts naming the paths | **No** |
 | 4 | S2.5 | Switch the pull request OS legs to the OS tier | Ready-stage Windows and macOS legs run only the OS tier, the post-merge full suite passes, and a revert has been rehearsed once | Yes (gated by S2.3 and S3.1) |
-| 5 | S0.4 | One `xtask release` command; sidebar and routes (#4805) | A dry run writes the page, the sidebar and the published route, and `verify` checks all three | **No** (`release.yml`) |
-| 5 | S5.1 | Release dry run | On a throwaway branch it produces the diff a hand release produces, refuses a diff outside the allowlist and runs the generated-content checks | **No** |
-| 5 | S4.1 | `xtask sync` for the Wrangler pin | A simulated Dependabot bump passes with no hand step and the workflows read the manifest | **No** (workflow pre-warm lines, `release.yml`) |
-| 6 | S1.2 | Move the generated-content checks to the release run | They no longer run on pull request, queue or post-merge, and the release dry run fails on a stale generated file | **No** |
-| 6 | S4.2 | `tools.toml` for the other pins | Bumping one tool changes one file | **No** (`with:` blocks in `release.yml`) |
-| 6 | S4.3 | Dev Container feature generated by `sync` | The feature script and its version move together with the pin | **No** |
-| 6 | S5.2 | Atomic push and tag (behind `dry_run: false`) | An `-rc` release end to end; a `main` move mid-run aborts before any publish; `main` and the tag go in one atomic push | **No** |
-| 7 | S5.3 | Replace `plan` and `test` with the suite record | A release with a record runs no tests; one without waits (bounded) then proceeds or fails; no test job runs at release | **No** |
-| 7 | S5.4 | Resumable release steps | A release with a failed leg completes via "Re-run failed jobs", and a second dispatch of the same version is a reported no-op | **No** |
-| 8 | S3.5 | Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
-| 8 | S5.5 | Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
+| 4 | S5.3 | Replace `plan` and `test` with the suite record | A release with a record runs no tests; one without waits (bounded) then proceeds or fails; no test job runs at release | **No** |
+| 4 | S5.4 | Resumable release steps | A release with a failed leg completes via "Re-run failed jobs", and a second dispatch of the same version is a reported no-op | **No** |
+| 5 | S3.5 | Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
+| 5 | S5.5 | Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
 
-Wave 1 slices share no dependency and may run in parallel lanes; the first to start should be S1.1
-(it removes the largest cause of queue failure) and S0.1 (it measures whether it did).
+Wave 1 slices have no dependencies. Those that may begin at once (marked Yes) are S0.1, S0.2, S1.1,
+S2.1 and S2.6; the first to start should be S1.1 (it removes the largest cause of queue failure)
+and S0.1 (it measures whether it did). S0.4 and S4.1 are also in Wave 1 but wait for the tag.
 
 The detail of each slice follows, by phase.
 
@@ -776,7 +801,8 @@ factual, not a decision:
 
 **Live checks the design needs on GitHub (none done here):** that the stamp App's bypass covers a
 tag and a `main` push from a `workflow_dispatch` run; that `git push` of a fast-forward under that
-bypass fails safely when `main` moved; the queue-branch push of Q4; that `workflow_run`-triggered
+bypass fails safely when `main` moved; that the bypass accepts a merge commit on `main` (the ruleset
+may require linear history); the queue-branch push of Q4; that `workflow_run`-triggered
 metrics see merge-queue runs.
 
 ---
@@ -787,7 +813,7 @@ metrics see merge-queue runs.
 |---|---|---|
 | An OS-only break reaches `main` | D5, D6 | The comparison period (S2.3), the post-merge record, the release dispatch refusing without it, a rehearsed revert |
 | The tag-and-push path publishes the wrong thing | D1 | The allowlist, the fast-forward guard, a dry-run mode first, the tag ruleset (Q7), pre-release rehearsal |
-| The golden layout change hides a regression | D7.1 | The harness overlay is strict (a file in neither the shared tree nor the fixture's own is an error); S1.1's migration is mechanical and its result is the same emitted output byte for byte |
+| The golden layout change hides a regression | D7.1 | The harness overlay is strict both ways, through each fixture's `.shared` manifest (an emitted file in neither the manifest nor the fixture's own files is an error, and so is a listed file that is no longer emitted); S1.1's migration is mechanical and its result is the same emitted output byte for byte |
 | The lazy trigger is too coarse | D9 | It is measurable (D11); Q9 is the upgrade |
 | The probe's registry rots | D5 | A ratchet that only falls, a failure on any new file, and `covers` entries that must resolve in `nextest list` |
 | Slices collide with a lane's unmerged workflow change | S5.3 | Named in the slice; the coordinator sequences |
