@@ -96,9 +96,9 @@ up. `bynk publish` checks it again, uploads it, and then reads the line the
 registry signed back, verifying its signature and that its checksum is the
 tree you sent. A package that doesn't check isn't published.
 
-A published version is permanent. A version number is never reused: publishing
-the same tree again changes nothing, and a different tree under the same
-version is refused.
+A published version never changes, and a version number is never reused:
+publishing the same tree again changes nothing, and a different tree under the
+same version is refused.
 
 ## The publication rule
 
