@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "run_id": 46902509145,
+  "run_attempt": 1,
+  "event": "pull_request",
+  "conclusion": "cancelled",
+  "head_branch": "claude/l25-4909",
+  "head_sha": "ad98ac2a7e464ead94dfd286f73c184c3d2b170c",
+  "fork": false,
+  "created_at": "2026-12-02T14:26:00Z",
+  "run_started_at": "2026-12-02T14:26:00Z",
+  "updated_at": "2026-12-02T14:26:37Z",
+  "duration_s": 37,
+  "pr": 4924,
+  "jobs": [],
+  "failed_jobs": [],
+  "runner_s": {},
+  "ejection": false,
+  "merge": null,
+  "junit": {
+    "available": false,
+    "reason": "no artifacts"
+  }
+}
