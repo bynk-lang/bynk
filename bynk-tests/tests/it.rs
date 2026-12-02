@@ -159,6 +159,8 @@ mod integration {
     mod query_kernel_registry;
     #[path = "query_pipeline.rs"]
     mod query_pipeline;
+    #[path = "queue_batch_group.rs"]
+    mod queue_batch_group;
     #[path = "record_default_nodes.rs"]
     mod record_default_nodes;
     #[path = "recursive_codec_depth_agreement.rs"]

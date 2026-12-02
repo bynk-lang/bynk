@@ -463,17 +463,6 @@ fn side_settings(
 /// Compile a project tree as the project-mode negative fixtures are, reading
 /// each error's line in the file it is attributed to. The tree is only read.
 fn project_errors(root: &Path) -> Vec<Reported> {
-    // A side with `check_only.txt` is checked, not built: its subject is a check, and the emitter
-    // does not yet accept the program (`on batch`, #3882, until its slice 3).
-    if root.join("check_only.txt").is_file() {
-        let check = super::e2e::check_fixture(root);
-        return reported_in(
-            check.errors.iter().filter(|a| {
-                bynk_syntax::Severity::for_error(&a.error) == bynk_syntax::Severity::Error
-            }),
-            &check.snapshots,
-        );
-    }
     let (target, schema) = side_settings(root);
     let Err(failure) = super::e2e::compile_fixture_with(root, target, schema) else {
         return Vec::new();

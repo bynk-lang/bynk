@@ -4,7 +4,7 @@
 // `bynk_project::environment`'s `the_queue_routing_vectors_hold` checks.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { queueRoute, settleUnrouted } from "../src/queue_admit.ts";
+import { batchRetries, queueRoute, settleUnrouted } from "../src/queue_admit.ts";
 
 test("#4652 a queue routes only its own name in the Worker's environment", () => {
   const declared = ["jobs", "jobs-high", "mail"];
@@ -60,4 +60,32 @@ test("#4652 an unrouted batch is retried and reported, never acknowledged", asyn
   await assert.rejects(waited[0], /queue jobs-staging delivered a batch no consumer of this Worker takes/);
   // The name only: nothing of a message reaches the log.
   assert.deepEqual(logged, [["queue jobs-staging unrouted"], ["queue jobs-staging unrouted"]]);
+});
+
+// Queue-batch-handler track (#3882, §4.3): the handles an `on batch` handler retries are checked
+// against this invocation's brand and the list it was given, and a bad one is a fault.
+test("#3882 the handles a batch handler retries are positions in this batch", () => {
+  const brand = {};
+  const handle = (i: number) => ({ __brand: brand, i });
+  assert.deepEqual([...batchRetries([], brand, 3)], []);
+  assert.deepEqual([...batchRetries([handle(2), handle(0)], brand, 3)].sort(), [0, 2]);
+  // A repeated handle is named once: the verdict is a set.
+  assert.deepEqual([...batchRetries([handle(1), handle(1)], brand, 3)], [1]);
+});
+
+test("#3882 a foreign, out-of-range or malformed handle is a fault, never skipped", () => {
+  const brand = {};
+  const handle = (i: number) => ({ __brand: brand, i });
+  // From another invocation's batch.
+  assert.throws(() => batchRetries([{ __brand: {}, i: 0 }], brand, 3), /not in this batch/);
+  // An index the list does not have.
+  assert.throws(() => batchRetries([handle(3)], brand, 3), /not in this batch/);
+  assert.throws(() => batchRetries([handle(-1)], brand, 3), /not in this batch/);
+  assert.throws(() => batchRetries([handle(0.5)], brand, 3), /not in this batch/);
+  // Not a handle at all, or one valid handle beside a bad one.
+  assert.throws(() => batchRetries([null], brand, 3), /not in this batch/);
+  assert.throws(() => batchRetries([7], brand, 3), /not in this batch/);
+  assert.throws(() => batchRetries([handle(0), { __brand: {}, i: 1 }], brand, 3), /not in this batch/);
+  // A verdict whose `retry` is not a list.
+  assert.throws(() => batchRetries(undefined, brand, 3), /not a list/);
 });

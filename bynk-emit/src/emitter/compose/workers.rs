@@ -498,7 +498,9 @@ pub fn emit_worker_compose(
                     return_entries.push(emit_cron_wrapper(sname, cron_idx, h));
                     cron_idx += 1;
                 }
-                bynk_model::IrHandlerKind::Message => {
+                // Queue-batch-handler track (#3882): an `on batch` consumer has the same compose
+                // wrapper as an `on message` one, taking its `List[Queued[T]]` for its message.
+                bynk_model::IrHandlerKind::Message | bynk_model::IrHandlerKind::Batch => {
                     let Some(entry) = message_wrapper(service, sname, queue_idx, h, &table.actors)
                     else {
                         continue;
@@ -506,9 +508,6 @@ pub fn emit_worker_compose(
                     return_entries.push(entry);
                     queue_idx += 1;
                 }
-                // Queue-batch-handler track (#3882): the batch route is slice 3's; slice 1
-                // is syntax and model only, so nothing is emitted for it yet.
-                bynk_model::IrHandlerKind::Batch => continue,
                 bynk_model::IrHandlerKind::Open => {
                     // An actor sum (`by who: A | B`) resolves member by member at the
                     // edge; `bearer_seam_for` would see only its first member.

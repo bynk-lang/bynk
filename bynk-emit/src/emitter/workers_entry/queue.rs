@@ -6,8 +6,8 @@ use super::wire::deserialise_call;
 use crate::emitter::RuntimeUse;
 use crate::ts_build::{
     arrow, as_expr, assign, await_expr, block, bool_lit, call, cond_expr, const_, const_typed,
-    expr_stmt, ident, if_, member, method_call, not_expr, or_expr, paren, return_, str_lit,
-    strict_eq, switch_stmt,
+    expr_stmt, for_of, ident, if_, index, member, method_call, not_expr, num_lit, or_expr, paren,
+    return_, str_lit, strict_eq, switch_stmt,
 };
 use bynk_check::symbols::UnitTable;
 use bynk_syntax::ast::{ServiceProtocol, TypeRef};
@@ -65,23 +65,38 @@ fn emit_queue_handler(
 ) -> TsObjectEntry {
     let mut params = vec![TsParam::new(
         "batch".to_string(),
-        Some(TsType::Object(vec![
-            TsTypeMember::readonly_prop("queue", TsType::named("string")),
-            TsTypeMember::readonly_prop(
-                "messages",
-                TsType::named_with_args(
-                    "ReadonlyArray",
-                    vec![TsType::Object(vec![
-                        TsTypeMember::readonly_prop("body", TsType::named("unknown")),
-                        TsTypeMember::readonly_prop("attempts", TsType::named("number")),
-                        TsTypeMember::readonly_prop("timestamp", TsType::named("globalThis.Date")),
-                        TsTypeMember::method("ack", vec![], TsType::named("void")),
-                        TsTypeMember::method("retry", vec![], TsType::named("void")),
-                    ])],
+        Some(TsType::Object(
+            vec![
+                TsTypeMember::readonly_prop("queue", TsType::named("string")),
+                TsTypeMember::readonly_prop(
+                    "messages",
+                    TsType::named_with_args(
+                        "ReadonlyArray",
+                        vec![TsType::Object(vec![
+                            TsTypeMember::readonly_prop("body", TsType::named("unknown")),
+                            TsTypeMember::readonly_prop("attempts", TsType::named("number")),
+                            TsTypeMember::readonly_prop(
+                                "timestamp",
+                                TsType::named("globalThis.Date"),
+                            ),
+                            TsTypeMember::method("ack", vec![], TsType::named("void")),
+                            TsTypeMember::method("retry", vec![], TsType::named("void")),
+                        ])],
+                    ),
                 ),
-            ),
-            TsTypeMember::method("retryAll", vec![], TsType::named("void")),
-        ])),
+                TsTypeMember::method("retryAll", vec![], TsType::named("void")),
+            ]
+            .into_iter()
+            // Queue-batch-handler track (#3882): an `on batch` route acknowledges the whole batch at
+            // once when nothing is retried.
+            .chain(
+                queue_routes
+                    .iter()
+                    .any(|r| r.batch)
+                    .then(|| TsTypeMember::method("ackAll", vec![], TsType::named("void"))),
+            )
+            .collect(),
+        )),
     )];
     params.push(TsParam::new("env".to_string(), Some(TsType::named("Env"))));
     params.extend(exec_params.iter().cloned());
@@ -99,24 +114,16 @@ fn emit_queue_handler(
             ident(if route.signed.is_some() { "__a" } else { "msg" }),
             "body",
         );
-        let dser = match &route.msg_type {
-            Some(t) => deserialise_call(
-                t,
-                &TsExpr::Paren(Box::new(as_expr(
-                    body.clone(),
-                    TsType::named("__JsonValue"),
-                ))),
-                "$",
-                ru,
-            ),
-            // P7.2: `msg.body` is already declared `unknown` at `queue()`'s own
-            // signature above — no cast needed at all when there's no declared type
-            // to (dis)trust it against.
-            None => as_expr(
-                call(ident("Ok"), vec![body]),
-                TsType::named("Result<unknown, __BoundaryError>"),
-            ),
-        };
+        let dser = decode_expr(route, body, ru);
+        // Queue-batch-handler track (#3882): an `on batch` route runs the same admission and
+        // decode per message, then the handler once over what reached the list.
+        if route.batch {
+            cases.push(case_(
+                str_lit(route.name.clone()),
+                batch_case_body(route, dser),
+            ));
+            continue;
+        }
         let mut try_stmts = admission_stmts(route);
         try_stmts.extend([
             const_("__r", dser),
@@ -275,6 +282,238 @@ fn emit_queue_handler(
     }
 }
 
+/// The decode of a message body into the route's message type: `Result<T, __BoundaryError>`.
+fn decode_expr(route: &QueueRoute, body: TsExpr, ru: &RuntimeUse) -> TsExpr {
+    match &route.msg_type {
+        Some(t) => deserialise_call(
+            t,
+            &TsExpr::Paren(Box::new(as_expr(body, TsType::named("__JsonValue")))),
+            "$",
+            ru,
+        ),
+        // P7.2: `msg.body` is already declared `unknown` at `queue()`'s own
+        // signature above — no cast needed at all when there's no declared type
+        // to (dis)trust it against.
+        None => as_expr(
+            call(ident("Ok"), vec![body]),
+            TsType::named("Result<unknown, __BoundaryError>"),
+        ),
+    }
+}
+
+/// The body of an `on batch` route's `case` (queue-batch-handler track, #3882, §5): phase 1 admits
+/// and decodes each message as `on message` does, settling an undecodable or refused one there and
+/// then, and collects the rest, each with its handle (its position in the list, and this
+/// invocation's brand); phase 2 calls the handler once over the list, validates the handles it
+/// retries (`__bynkBatchRetries`) and settles every message of the list: `retry()` for a named one,
+/// `ack()` for the rest, or `ackAll()` when nothing is retried and no admission claim is to settle.
+/// No call is made on an empty list. A fault (a throw, or a handle that is not in the batch)
+/// retries the whole batch, which per-message settlements already made do not follow.
+fn batch_case_body(route: &QueueRoute, dser: TsExpr) -> Vec<TsStmt> {
+    let signed = route.signed.is_some();
+    let threw = ["queue ", route.name.as_str(), " threw"].concat();
+    let item = TsExpr::object(vec![
+        ("message".to_string(), member(ident("__r"), "value")),
+        (
+            "delivery".to_string(),
+            TsExpr::object(vec![
+                ("attempts".to_string(), member(ident("msg"), "attempts")),
+                (
+                    "sentAt".to_string(),
+                    method_call(member(ident("msg"), "timestamp"), "getTime", vec![]),
+                ),
+            ]),
+        ),
+        (
+            "handle".to_string(),
+            TsExpr::object(vec![
+                ("__brand".to_string(), ident("__brand")),
+                ("i".to_string(), member(ident("__at"), "length")),
+            ]),
+        ),
+    ]);
+    let mut collect = admission_stmts(route);
+    collect.extend([
+        const_("__r", dser),
+        if_(
+            strict_eq(member(ident("__r"), "tag"), str_lit("Err")),
+            TsStmt::inline_block(
+                [expr_stmt(await_expr(undecodable_call(route)))]
+                    .into_iter()
+                    .chain(settle_stmts(route, false))
+                    .chain([TsStmt::continue_stmt(None)])
+                    .collect(),
+                None,
+            ),
+        ),
+        expr_stmt(method_call(ident("__items"), "push", vec![item])),
+        expr_stmt(method_call(ident("__at"), "push", vec![ident("msg")])),
+    ]);
+    if signed {
+        collect.push(expr_stmt(method_call(
+            ident("__sd"),
+            "push",
+            vec![ident("__a")],
+        )));
+    }
+    let phase_one_catch = TsStmt::inline_block(
+        vec![
+            expr_stmt(method_call(
+                ident("globalThis.console"),
+                "error",
+                vec![str_lit(threw.clone()), fault_detail("e")],
+            )),
+            report_fault(),
+            expr_stmt(method_call(ident("msg"), "retry", vec![])),
+        ]
+        .into_iter()
+        .chain(release_on_throw(route))
+        .collect(),
+        None,
+    );
+    let per_message = |tag: bool| -> Vec<TsStmt> {
+        let at_i = index(ident("__at"), ident("i"));
+        let settle = signed.then(|| {
+            expr_stmt(await_expr(method_call(
+                index(ident("__sd"), ident("i")),
+                "settle",
+                vec![bool_lit(!tag)],
+            )))
+        });
+        settle
+            .into_iter()
+            .chain([expr_stmt(method_call(
+                at_i,
+                if tag { "retry" } else { "ack" },
+                vec![],
+            ))])
+            .collect()
+    };
+    let settle_loop = for_of(
+        "i",
+        method_call(ident("__at"), "keys", vec![]),
+        block(vec![TsStmt::if_else_stmt(
+            method_call(ident("__retry"), "has", vec![ident("i")]),
+            TsStmt::inline_block(per_message(true), None),
+            TsStmt::inline_block(per_message(false), None),
+            None,
+        )]),
+    );
+    let settle_all = if signed {
+        settle_loop
+    } else {
+        TsStmt::if_else_stmt(
+            strict_eq(member(ident("__retry"), "size"), num_lit(0)),
+            expr_stmt(method_call(ident("batch"), "ackAll", vec![])),
+            block(vec![settle_loop]),
+            None,
+        )
+    };
+    let method_key = crate::emitter::queue_handler_method_name(&route.service, route.index);
+    let phase_two = TsStmt::try_catch(
+        block(vec![
+            const_(
+                "result",
+                await_expr(call(
+                    member(ident("surface"), method_key),
+                    vec![as_expr(ident("__items"), TsType::named("never"))],
+                )),
+            ),
+            const_(
+                "__retry",
+                call(
+                    ident("__bynkBatchRetries"),
+                    vec![
+                        member(ident("result"), "retry"),
+                        ident("__brand"),
+                        member(ident("__at"), "length"),
+                    ],
+                ),
+            ),
+            settle_all,
+        ]),
+        Some("e"),
+        TsStmt::inline_block(
+            [
+                expr_stmt(method_call(
+                    ident("globalThis.console"),
+                    "error",
+                    vec![str_lit(threw.clone()), fault_detail("e")],
+                )),
+                report_fault(),
+            ]
+            .into_iter()
+            .chain(signed.then(|| {
+                for_of(
+                    "__c",
+                    ident("__sd"),
+                    expr_stmt(await_expr(method_call(
+                        ident("__c"),
+                        "settle",
+                        vec![bool_lit(false)],
+                    ))),
+                )
+            }))
+            .chain([expr_stmt(method_call(ident("batch"), "retryAll", vec![]))])
+            .collect(),
+            None,
+        ),
+        None,
+    );
+    let settler_type = TsType::Object(vec![TsTypeMember::method(
+        "settle",
+        vec![TsParam::new("handled", Some(TsType::named("boolean")))],
+        TsType::named_with_args("globalThis.Promise", vec![TsType::named("void")]),
+    )]);
+    let message_type = TsType::Object(vec![
+        TsTypeMember::method("ack", vec![], TsType::named("void")),
+        TsTypeMember::method("retry", vec![], TsType::named("void")),
+    ]);
+    let mut body = vec![
+        const_("__brand", TsExpr::object(vec![])),
+        const_typed(
+            "__items",
+            TsType::named_with_args("globalThis.Array", vec![TsType::named("unknown")]),
+            TsExpr::array(vec![]),
+        ),
+        const_typed(
+            "__at",
+            TsType::named_with_args("globalThis.Array", vec![message_type]),
+            TsExpr::array(vec![]),
+        ),
+    ];
+    if signed {
+        body.push(const_typed(
+            "__sd",
+            TsType::named_with_args("globalThis.Array", vec![settler_type]),
+            TsExpr::array(vec![]),
+        ));
+    }
+    body.push(TsStmt::for_of(
+        "msg",
+        member(ident("batch"), "messages"),
+        block(
+            signed_decl(route)
+                .into_iter()
+                .chain([TsStmt::try_catch(
+                    block(collect),
+                    Some("e"),
+                    phase_one_catch,
+                    None,
+                )])
+                .collect(),
+        ),
+        None,
+    ));
+    body.push(if_(
+        strict_eq(member(ident("__items"), "length"), num_lit(0)),
+        return_(None),
+    ));
+    body.push(phase_two);
+    body.push(return_(None));
+    body
+}
+
 /// `__bynkQueueUnrouted(batch, ctx);`: a batch no route of the Worker takes is retried and reported,
 /// never acknowledged by the handler's return (the runtime's `settleUnrouted`).
 pub(super) fn unrouted_stmt() -> TsStmt {
@@ -330,6 +569,9 @@ pub(super) struct QueueRoute {
     pub(super) dead_letter: Option<String>,
     /// #3899: set when the consumer admits only signed messages.
     pub(super) signed: Option<SignedRoute>,
+    /// Queue-batch-handler track (#3882): the consumer is an `on batch` handler, which takes the
+    /// whole decoded batch (`msg_type` is then the batch's element type `T`).
+    pub(super) batch: bool,
 }
 
 /// #3899: a signed consumer's admission: the foreign senders it admits as (actor, secret name), and
@@ -584,10 +826,9 @@ pub(super) fn collect_queue_routes(
             // here). `service.protocol` stays raw `ServiceProtocol` — this
             // function has no `TypedCommons` in scope, the same constraint
             // P6.30 found in `emit_worker_compose`.
-            if matches!(
-                bynk_model::lower_handler_kind_ir(&h.kind),
-                bynk_model::IrHandlerKind::Message
-            ) {
+            let kind = bynk_model::lower_handler_kind_ir(&h.kind);
+            let batch = matches!(kind, bynk_model::IrHandlerKind::Batch);
+            if batch || matches!(kind, bynk_model::IrHandlerKind::Message) {
                 // v0.44: the bound queue name lives on the service header
                 // (`from queue("name")`), not on the handler.
                 let ServiceProtocol::Queue { name } = &service.protocol else {
@@ -597,11 +838,18 @@ pub(super) fn collect_queue_routes(
                     .params
                     .iter()
                     .position(|p| bynk_syntax::queue::is_queue_delivery(&p.type_ref));
-                let msg_type = h
-                    .params
-                    .iter()
-                    .find(|p| !bynk_syntax::queue::is_queue_delivery(&p.type_ref))
-                    .map(|p| p.type_ref.clone());
+                // An `on batch` handler's one parameter is `List[Queued[T]]`: the route decodes `T`.
+                let msg_type = if batch {
+                    h.params.first().and_then(|p| {
+                        bynk_check::queue_batch::batch_message_type(&p.type_ref, &table.types)
+                            .cloned()
+                    })
+                } else {
+                    h.params
+                        .iter()
+                        .find(|p| !bynk_syntax::queue::is_queue_delivery(&p.type_ref))
+                        .map(|p| p.type_ref.clone())
+                };
                 let signed =
                     bynk_check::actors::queue_admission_for(h, &service.protocol, &table.actors)
                         .map(|a| SignedRoute {
@@ -625,6 +873,7 @@ pub(super) fn collect_queue_routes(
                         .find(|d| &d.queue == name)
                         .and_then(|d| d.dead_letter.clone()),
                     signed,
+                    batch,
                 });
                 queue_idx += 1;
             }

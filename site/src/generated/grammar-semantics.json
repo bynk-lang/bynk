@@ -102,10 +102,6 @@
       "summary": "An `on batch` handler is on a `from Events` subscriber, which is delivered one event at a time."
     },
     {
-      "code": "bynk.queue.batch_unavailable",
-      "summary": "A valid `on batch` handler, which is refused until the compiler generates its batch route (temporary)."
-    },
-    {
       "code": "bynk.queue.duplicate_consumer",
       "summary": "Two handlers (`on message` or `on batch`), in one context or in two, consume the same queue."
     }

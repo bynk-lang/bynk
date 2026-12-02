@@ -15,7 +15,7 @@ import { WorkersConnection, acceptHibernatableConnection, connIdOf, newWebSocket
 import { pgExecute, type PgExecute, type PgOutcome, type PgParam, type PgStatementParam, type PgTxOutcome } from "./postgres.ts";
 import { mysqlExecute, type MySqlEndpoint, type MySqlOutcome, type MySqlParam, type MySqlStatementParam, type MySqlTxOutcome, type MySqlExecute } from "./mysql.ts";
 import { makeIntegrationPgliteBinding, makeIntegrationPostgres } from "./testing/pglite.ts";
-import { admitQueueBody, deliverEventMessage, deliverInProcess, eventQueueRoute, queueRoute, settleUnrouted } from "./queue_admit.ts";
+import { admitQueueBody, batchRetries, deliverEventMessage, deliverInProcess, eventQueueRoute, queueRoute, settleUnrouted } from "./queue_admit.ts";
 import { measureEvent } from "./queue_signing.ts";
 import { sendEvents, sendEventsAfterCommit } from "./event_send.ts";
 import { agentAlarm, commitOutbox, flushAfterReply, flushAgentOutbox, outboxStage, type OutboxStage } from "./outbox.ts";
@@ -56,6 +56,7 @@ export {
   dmarcVerdictOf as __dmarcVerdictOf,
   handleEmail as __handleEmail,
   admitQueueBody as __bynkQueueAdmit,
+  batchRetries as __bynkBatchRetries,
   deliverEventMessage as __bynkEventQueueDeliver,
   deliverInProcess as __bynkEventDeliverInProcess,
   eventQueueRoute as __bynkEventQueueRoute,

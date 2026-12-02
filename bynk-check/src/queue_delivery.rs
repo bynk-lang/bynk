@@ -244,9 +244,9 @@ pub fn phase_dead_letter_consumers(
                     continue;
                 };
                 let verdict = message_compat(
-                    &source.param.type_ref,
+                    source.message,
                     &project.types_of(source.context),
-                    &dead.param.type_ref,
+                    dead.message,
                     &project.types_of(dead.context),
                 );
                 if verdict.verdict != Verdict::Breaking {
@@ -263,8 +263,8 @@ pub fn phase_dead_letter_consumers(
                     span,
                     format!(
                         "the consumer of dead-letter queue `{dlq}` takes `{}`, but `{queue}` (context `{ctx_name}`) takes `{}`",
-                        ts_type_ref_display(&dead.param.type_ref),
-                        ts_type_ref_display(&source.param.type_ref),
+                        ts_type_ref_display(dead.message),
+                        ts_type_ref_display(source.message),
                     ),
                 )
                 .with_label(

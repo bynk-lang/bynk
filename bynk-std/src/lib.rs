@@ -1659,9 +1659,6 @@ pub const BUILTIN_EXPERIMENTAL: &[&str] = &[
     "bynk.html.typed",
     "bynk.http.ANY",
     "bynk.http.rest",
-    // Queue-batch-handler track (#3882): a temporary gate, lifted by the slice that emits the
-    // batch route. Until then a valid `on batch` handler is `bynk.queue.batch_unavailable`.
-    "bynk.queue.batch",
 ];
 
 /// #3939 (the API keys track, §17): first-party items admitted by another item's gate, as
@@ -2401,9 +2398,7 @@ mod tests {
                 // #3752 (D7): the pass-through route form.
                 "bynk.http.ANY",
                 // #3752 (D2): the rest segment, a route form.
-                "bynk.http.rest",
-                // The temporary `on batch` gate (#3882), removed by the emitter slice.
-                "bynk.queue.batch"
+                "bynk.http.rest"
             ]
         );
         let extensible: Vec<(&str, &str)> = UNITS

@@ -84,7 +84,12 @@ pub fn signed_consumer_of(
 pub struct Consumer<'a> {
     pub context: &'a str,
     pub file: usize,
+    /// The parameter that names the message type: an `on message` handler's message, or an
+    /// `on batch` handler's `List[Queued[T]]`.
     pub param: &'a Param,
+    /// The message type a producer sends: `param`'s type, or the batch's element type `T`
+    /// (queue-batch-handler track, #3882).
+    pub message: &'a TypeRef,
 }
 
 /// The consumer of each queue the project reads, by queue name. A queue with
@@ -111,22 +116,26 @@ pub fn consumers_of<'a>(
                 let ServiceProtocol::Queue { name } = &s.protocol else {
                     continue;
                 };
-                let Some(param) = s
-                    .handlers
-                    .iter()
-                    .filter(|h| matches!(h.kind, HandlerKind::Message))
-                    .find_map(|h| {
-                        h.params
-                            .iter()
-                            .find(|p| !bynk_syntax::queue::is_queue_delivery(&p.type_ref))
-                    })
-                else {
+                let Some((param, message)) = s.handlers.iter().find_map(|h| match h.kind {
+                    HandlerKind::Message => h
+                        .params
+                        .iter()
+                        .find(|p| !bynk_syntax::queue::is_queue_delivery(&p.type_ref))
+                        .map(|p| (p, &p.type_ref)),
+                    // An `on batch` handler takes the whole batch; a producer sends one `T`.
+                    HandlerKind::Batch => h.params.first().and_then(|p| {
+                        crate::queue_batch::batch_message_type(&p.type_ref, &HashMap::new())
+                            .map(|t| (p, t))
+                    }),
+                    _ => None,
+                }) else {
                     continue;
                 };
                 out.entry(name.as_str()).or_insert(Consumer {
                     context: ctx_name,
                     file: i,
                     param,
+                    message,
                 });
             }
         }
@@ -301,7 +310,7 @@ fn check_site(
     let Some(sent) = sent_type(op, encoded, tys) else {
         return;
     };
-    let taken = &consumer.param.type_ref;
+    let taken = consumer.message;
     let taken_types = project.types_of(consumer.context);
     let verdict = message_compat(&sent, own_types, taken, &taken_types);
     if verdict.verdict != Verdict::Breaking {
@@ -321,7 +330,7 @@ fn mismatch(
     consumer: &Consumer,
     verdict: &Compatibility,
 ) -> CompileError {
-    let taken = &consumer.param.type_ref;
+    let taken = consumer.message;
     let mut err = CompileError::new(
         "bynk.queue.message_type_mismatch",
         span,
@@ -368,7 +377,7 @@ fn untyped_send(span: Span, queue: &str, op: &str, consumer: &Consumer) -> Compi
         format!(
             "consumed here, in context `{}`, as `{}`",
             consumer.context,
-            ts_type_ref_display(&consumer.param.type_ref)
+            ts_type_ref_display(consumer.message)
         ),
     )
     .with_note(format!(

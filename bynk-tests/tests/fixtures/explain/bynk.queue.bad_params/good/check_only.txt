@@ -1,1 +1,0 @@
-The checker is this fixture's subject; the emitter does not generate `on batch` yet (#3882).

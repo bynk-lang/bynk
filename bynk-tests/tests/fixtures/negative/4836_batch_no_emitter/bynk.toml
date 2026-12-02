@@ -1,6 +1,0 @@
-[project]
-name = "4836-batch-no-emitter"
-version = "0.1.0"
-
-[unstable]
-allow = ["bynk.queue.batch"]
