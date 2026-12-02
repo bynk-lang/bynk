@@ -315,7 +315,7 @@ tier and checks that every test falls in exactly one; the OS tier is a cross-cut
 Windows compile is long even with a cache hit, so selecting by name inside the single `it` binary
 saves test time but not compile time. A set of small `os_*` binaries in the product crates can
 be built alone (`cargo nextest run -p bynk-driver -p bynk-project -p bynk --test 'os_*'`), which
-is where the compile saving would come from. S2.1 measured it (§8.1): the compile of the three candidate crates is about 40 to 55 % of today's Windows compile, not a tenth of it, because the compiler crates are in their dependency closure.
+is where the compile saving would come from. S2.1 measured it (§8.1): the compile of the three candidate crates is about 38 to 53 % of today's Windows compile, not a tenth of it, because the compiler crates are in their dependency closure.
 
 *The guard: `cargo xtask os-probe`.* A registry, `.config/os-surface.toml`, lists every non-test
 source file that uses an OS-dependent API, with one of:
@@ -597,7 +597,7 @@ decisions and the evidence for each; savings are in §8.
 | E3 | CodeQL and Scorecard off the per-commit path (D12) | 308 and 17 runner-hours | About 300 runner-hours |
 | E4 | One docs deploy run per merge (D13a) | 2,087 runs, 648 skipped, two triggers (`workflow_run` and `push`) per merge | About 25 runner-hours and the skip noise |
 | E5 | No re-test at release (D2) | About 3.5 runner-hours and about 15 min per release | The release critical path |
-| E6 | Apple and Windows cross-compile checks on Linux (`cargo check --target`) in place of `apple-cross-build` on a macOS runner | The job is 8 to 9 min on `macos-15-intel`; `cargo check` for a target needs no linker, only the target's std | About 8 macOS minutes per run of the job; to measure whether the C-dependency crates build (§10 Q11) |
+| E6 | Apple and Windows cross-compile checks on Linux (`cargo check --target`) in place of `apple-cross-build` on a macOS runner | The job is 8 to 9 min on `macos-15-intel`; `cargo check` for a target needs no linker, only the target's std | About 8 macOS minutes per run of the job; **tried in S2.6 and does not work as planned: the C-dependency crates do not build for the targets on a stock Linux runner (§10 Q11), so the job stays and E6 saves nothing until a bundled C toolchain is tried** |
 | E7 | Fewer superseded runs | 1,098 cancelled pull request runs, about 650 runner-hours (est.) | Smaller once E1 lowers what each superseded run had started |
 | E8 | A cache for the release ref | The macOS release leg found "No cache found" and compiled for 16 min 27 s | The macOS binary build is 19 min median, 30 max; a cache warmed by the post-merge run on the same runner image (the Intel runner) would cut it (to measure) |
 | E9 | Windows compile | 6 to 10 min on a cache hit | A measure-first slice: incremental cache granularity, `sccache` on the Windows leg, or the OS tier's smaller compile (E1) |
@@ -639,7 +639,7 @@ event; runner time is for the audit's 22-day window (so roughly three weeks).
 
 | Change | Runner time (22 days) | Wall-clock | Assumption |
 |---|---|---|---|
-| E1 OS tier on pull requests | Windows 735 h and macOS 244 h are 979 h of 2,577 pull request hours. If the OS tier is 10 % of the tests and its compile is half of today's, the legs fall to about 25 to 40 % of their cost: **about 600 to 700 h saved** (range 450 to 800) | Windows is the long pole of the pull request run (median job 16.7, p90 24; the run's median is 22 min). With it at 5 to 10 min the run is bounded by Linux (system tier 11 min median): **from about 22 to about 12 to 14 min** | Measured in S2.1 (§8.1): the OS tier is about 7 to 16 % of the tests, and the compile of the candidate crates is about 40 to 55 % of today's (so "half" holds, and the saving is nearer the low end of the range than the high end); if the tier were 25 % of tests the saving is closer to 450 h |
+| E1 OS tier on pull requests | Windows 735 h and macOS 244 h are 979 h of 2,577 pull request hours. If the OS tier is 10 % of the tests and its compile is half of today's, the legs fall to about 25 to 40 % of their cost: **about 600 to 700 h saved** (range 450 to 800) | Windows is the long pole of the pull request run (median job 16.7, p90 24; the run's median is 22 min). With it at 5 to 10 min the run is bounded by Linux (system tier 11 min median): **from about 22 to about 12 to 14 min** | Measured in S2.1 (§8.1): the OS tier is about 7 to 16 % of the tests, and the compile of the candidate crates is about 38 to 53 % of today's (so "half" holds, and the saving is nearer the low end of the range than the high end); if the tier were 25 % of tests the saving is closer to 450 h |
 | D12 CodeQL and Scorecard | 308 h and 17 h are 325 h; daily and weekly runs cost about 5 h: **about 300 h** | None on the merge path | Per-run duration unchanged |
 | E2 `macos-tsc` | **About 59 macOS h** | None | Its coverage is already in the post-merge run |
 | E4 docs deploy | **About 25 h** | None | Half of the 51 h is the duplicate trigger |
@@ -718,19 +718,30 @@ only, which is what `cargo nextest run -p ...` builds:
 The point of the table is that **the closure is the cost**. `bynk` and `bynk-driver` depend on
 `bynk-check`, `bynk-emit`, `bynk-ide`, `bynk-fmt` and `bynk-ts`, so the compiler is built whatever
 tests are selected, and only the test binaries and `bynk-lsp` come off. A set of small `os_*`
-binaries in those three crates would compile at about **40 to 55 % of today's Windows compile
-(about 3.7 to 5.3 min, a saving of about 4.4 to 6 min of the 9 m 40 s)**; the test time would fall with the
+binaries in those three crates would compile at about **38 to 53 % of today's Windows compile
+(about 3.7 to 5.1 min, a saving of about 4.5 to 6 min of the 9 m 40 s)**; the test time would fall with the
 selection (7 to 16 % of 13 min 25 s is 1 to 2 min, plus start-up), giving about 5 to 7 min of
 compile and test, so a Windows leg of about **8 to 10 min with about 3 min of fixed steps**, against
-about 26 today. That sits inside E1's "5 to 10 min" at its upper end, and does not support a leg much
+about 26 today (see the note on the baseline below). That sits inside E1's "5 to 10 min" at its upper end, and does not support a leg much
 below 8 min.
 The only way to go lower is to cut the closure: an OS-tier crate that depends on `bynk-project`
 and `bynk-syntax` alone is 8 % (about 50 s), which argues for placing the OS-sensitive code behind a
 small crate, as the rejected `bynk-os` wrapper in D5 would.
 
-Limits of the proxy: Linux debug units are not Windows ones. Windows links each of the 182 test
-binaries with the MSVC linker, which is slow and is not in CPU time here, so a 53 % share of CPU
-probably understates the saving for the 70-binary set and overstates it for `bynk-lsp`. Cargo's
+Which baseline: the audit's Windows job median of 16.7 min (p90 24) covers its whole 22-day window,
+and E1's "from about 22" run median rests on it. The 25 runs sampled here are the most recent, and
+their whole Windows job (start to finish, not the sum of two medians) has a median of 26.4 min
+(range 18.8 to 30.0). I could not reconcile the two beyond that: the suite has grown (7,463 to 7,510
+tests in the sample), and the audit's window includes earlier, shorter runs. So today's leg is
+probably longer than E1's baseline, which makes E1's wall-clock saving conservative; the shares
+above, which are ratios, do not depend on which baseline is right. Re-baseline E1 from the
+`Test suite (windows-latest)` durations when the slice lands.
+
+Limits of the proxy: Linux debug units are not Windows ones. Cargo's timings include the link step
+on Linux, so what is missing is the difference between the MSVC linker and the Linux one, applied to
+each of the 182 test binaries. If a link weighs more on Windows, each set's share moves towards its
+share of the binaries (70 of 198 for the three crates, 125 of 198 with `bynk-lsp`), which is below its
+share of CPU (53 % and 74 %), so the proxy probably understates the saving for both sets. Cargo's
 unit times vary with the core count and with what ran in parallel. The Windows step durations are
 those of one runner image; the cold-cache cost was not sampled. The share should be re-measured on a
 Windows runner once the S2.2 binaries exist (`cargo build --timings` in the `ci-os-tier` job's log
@@ -876,7 +887,7 @@ the release plan until S5.3, and the stamp batch is what stamps until S5.5.
 | Q8 | Must `Suite record (full)` exist before a release can be dispatched, or only be checked by the run (which pins the newest recorded commit and waits, bounded, for an in-flight one)? | D1 step 1, D2; the first refuses early, the second absorbs the usual 25-minute gap after a merge | Checked by the run | Agreed as leaned |
 | Q9 | Is an external trigger (a Cloudflare Worker cron or a GitHub App heartbeat) acceptable as the upgrade if the lazy trigger proves too coarse? | D9; it adds a second system holding a credential that can start workflows | Not now; revisit if the lazy trigger's period is missed | Agreed as leaned |
 | Q10 | Is losing per-pull-request CodeQL annotations acceptable? | D12 | Yes, none is required; CodeQL's default setup is the fallback if wanted | Agreed as leaned |
-| Q11 | Does `cargo check --target aarch64-apple-darwin` and `--target x86_64-pc-windows-msvc` work on Linux for the workspace (build scripts, `cc` crates)? | E6; a failure means the job stays | Try in S2.6 | Agreed as leaned |
+| Q11 | Does `cargo check --target aarch64-apple-darwin` and `--target x86_64-pc-windows-msvc` work on Linux for the workspace (build scripts, `cc` crates)? | E6; a failure means the job stays | Tried in S2.6 (2 December, Rust 1.98.0, Linux, `--locked`, `cargo check --workspace --target ...`): **it fails, so `apple-cross-build` stays.** Both targets fail in build scripts, before any Rust is checked. `psm` (assembly through `cc`; reached through `stacker`, `recursive`, `sqlparser` and `bynk-check`, so nearly every crate depends on it) fails with the host `gcc` on both targets (`-arch`, `-mmacosx-version-min` and the Windows `.def` directives are not understood). With `CC` set to the host `clang`, `psm` builds, but `stacker` (needs `windows.h`, for MSVC) and `libsqlite3-sys` (needs the target's libc headers, for Darwin) fail, and `ring` also compiles C. No target sysroot exists on a stock Linux runner. Untried, and a possible future route: `zig cc` as `CC` (bundles Darwin and mingw headers; the MSVC target would still need `windows.h`, and `ring` on MSVC may need `nasm`) or `cargo-xwin` for Windows (downloads the Microsoft CRT and SDK, which needs a network host the environment does not allow). Neither was tried, because both add a download or a setup step; revisit if the macOS minutes become worth it (about 8 per run of a job that runs only on release-workflow changes and the nightly) | Decided: the job stays |
 | Q12 | Release cadence: on demand only, or also automatically after N merged increments? | D1 is on demand; an automatic release is a trigger problem (D9) | On demand | Agreed as leaned |
 | Q13 | Is the golden layout change (D7.1) acceptable for review? | A fixture's directory no longer shows its full expected output | Yes: the shared snapshot is reviewed once and a fixture shows only what is its own | Agreed as leaned; moot, the layout has been in place since #4235 |
 
