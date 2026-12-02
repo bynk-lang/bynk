@@ -1,0 +1,12 @@
+context svc
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+type PageView = { path: String }
+
+service rollup from queue("page-views") {
+  delivery { deadLetter: None }
+  on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by Producer {
+    BatchResult {}
+  }
+}

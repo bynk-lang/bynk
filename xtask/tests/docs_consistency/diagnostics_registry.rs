@@ -60,6 +60,9 @@ const NON_DIAGNOSTIC_LOOKALIKES: &[&str] = &[
     "bynk.given.parameters",
     // #3927: typed HTML's `[unstable] allow` entry, a built-in experimental item.
     "bynk.html.typed",
+    // #3882: the temporary `on batch` gate's `[unstable] allow` entry, a built-in
+    // experimental item removed with the gate by the emitter slice.
+    "bynk.queue.batch",
 ];
 
 /// Collect every `"bynk.x.y"` string literal across the compiler source,

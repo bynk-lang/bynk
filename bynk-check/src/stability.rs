@@ -462,7 +462,9 @@ mod tests {
                 "bynk.given.parameters",
                 "bynk.html.typed",
                 "bynk.http.ANY",
-                "bynk.http.rest"
+                "bynk.http.rest",
+                // The temporary `on batch` gate (#3882), removed by the emitter slice.
+                "bynk.queue.batch"
             ]
         );
         // #3959: capability parameters are one built-in experimental entry.
