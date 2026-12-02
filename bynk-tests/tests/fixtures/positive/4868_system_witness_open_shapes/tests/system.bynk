@@ -65,6 +65,18 @@ suite r as system {
 		expect r is Forbidden
 	}
 
+	// A predicate over `identity` alone needs no claims: the case is admitted on `sub`, and a base
+	// actor whose identity it rejects is refused.
+	case "an identity-only refinement is admitted without claims" {
+		let r <- api.GET("/short") by Short("abcd")
+		expect r == Ok("abcd")
+	}
+
+	case "an identity-only refinement refuses the wrong identity" {
+		let r <- api.GET("/short") by User("abcde")
+		expect r is Forbidden
+	}
+
 	// A predicate outside the supported forms has no witness. Acting as it names that, rather than
 	// presenting a token the seam can only answer with a bare 403 (this case is expected to fail).
 	case "an unsupported predicate is not guessed" {
@@ -76,5 +88,11 @@ suite r as system {
 	case "an unsupported predicate is driven with explicit claims" {
 		let r <- api.GET("/odd") by User("zed", TokenClaims.of(["x: z"]))
 		expect r == Ok("zed")
+	}
+
+	// ...and only those claims admit it: another value is refused.
+	case "an unsupported predicate refuses explicit claims that do not satisfy it" {
+		let r <- api.GET("/odd") by User("zed", TokenClaims.of(["x: q"]))
+		expect r is Forbidden
 	}
 }

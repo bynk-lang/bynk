@@ -218,6 +218,12 @@ pub(super) fn emit_system_http_support(
                     bynk_check::claim_witness::UNSUPPORTED_HINT.to_string(),
                 );
             }
+            bynk_check::claim_witness::Witness::TooLarge => {
+                claims.unwitnessed.insert(
+                    name.clone(),
+                    bynk_check::claim_witness::TOO_LARGE_HINT.to_string(),
+                );
+            }
         }
     }
 

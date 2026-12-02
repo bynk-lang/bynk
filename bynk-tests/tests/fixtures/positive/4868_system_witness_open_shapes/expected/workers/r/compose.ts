@@ -95,6 +95,18 @@ export function compose(env: Env) {
       if (!__admits(() => handlers.__admit_Either((undefined as never), __tokenClaims(__claims.value.claims)))) return HttpResult.Forbidden;
       return handlers.api.http_GET_either({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
     },
+    async http_GET_short(request: globalThis.Request) {
+      const __authz = request.headers.get("Authorization");
+      if (__authz === null || !__authz.startsWith("Bearer ")) return HttpResult.Unauthorized;
+      const __secret = (env as unknown as globalThis.Record<string, unknown>)["AUTH_JWT_SECRET"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["AUTH_JWT_SECRET"];
+      if (typeof __secret !== "string") return HttpResult.Unauthorized;
+      const __claims = await __verifyBearerJwtHs256(__authz.slice(7), __secret);
+      if (__claims.tag === "Err") return HttpResult.Unauthorized;
+      const __id = handlers.UserId.__bynkCheck(__claims.value.sub);
+      if (__id.tag === "Err") return HttpResult.Unauthorized;
+      if (!__admits(() => handlers.__admit_Short(__id.value, __tokenClaims(__claims.value.claims)))) return HttpResult.Forbidden;
+      return handlers.api.http_GET_short({ ...deps, identity: __id.value, claims: __tokenClaims(__claims.value.claims) });
+    },
     async http_GET_odd(request: globalThis.Request) {
       const __authz = request.headers.get("Authorization");
       if (__authz === null || !__authz.startsWith("Bearer ")) return HttpResult.Unauthorized;

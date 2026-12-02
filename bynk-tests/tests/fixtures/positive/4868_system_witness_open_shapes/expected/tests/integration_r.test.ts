@@ -211,6 +211,32 @@ async function __sysdrive_forged_api_http_GET_either(__extraHeaders: { get(name:
   const __res = await __h.env.R.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
+async function __sysdrive_api_http_GET_short(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string, __claims: globalThis.Record<string, unknown>) {
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/short`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __bynkSignHs256({ ...__claims, sub: __sub, exp: __bynkNow() + 3600 }, ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["AUTH_JWT_SECRET"] ?? ""))}` } });
+  const __res = await __h.env.R.fetch(__req);
+  return __responseToHttpResult(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_noauth_api_http_GET_short(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/short`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) } });
+  const __res = await __h.env.R.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_expired_api_http_GET_short(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __token = `Bearer ${await __bynkSignHs256({ sub: "bynk-test", exp: __bynkNow() - 3600 }, (((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["AUTH_JWT_SECRET"] ?? "")))}`;
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/short`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
+  const __res = await __h.env.R.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_forged_api_http_GET_short(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __token = `Bearer ${await __bynkSignHs256({ sub: "bynk-test", exp: __bynkNow() + 3600 }, (((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["AUTH_JWT_SECRET"] ?? "") + "!"))}`;
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/short`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": __token } });
+  const __res = await __h.env.R.fetch(__req);
+  return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
 async function __sysdrive_api_http_GET_odd(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string, __claims: globalThis.Record<string, unknown>) {
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/odd`, { method: "GET", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}), "authorization": `Bearer ${await __bynkSignHs256({ ...__claims, sub: __sub, exp: __bynkNow() + 3600 }, ((globalThis as { process?: { env?: globalThis.Record<string, string> } }).process?.env?.["AUTH_JWT_SECRET"] ?? ""))}` } });
@@ -416,13 +442,45 @@ async function test_explicit_claims_are_refused_when_they_do_not() {
   }
 }
 
+async function test_an_identity_only_refinement_is_admitted_without_claims() {
+  try {
+    __bynkHarness = undefined;
+    __bynkClockNow = 0;
+    const deps = __makeHarness();
+    const r = await __sysdrive_api_http_GET_short(undefined, ("abcd" as any), {});
+    if (!(__bynkEq(r, HttpResult.Ok("abcd")))) { throw __bynkExpectFailure("tests/system.bynk:72:10", 2315, 2330, "expect r == Ok(\"abcd\")\n  expected: r == Ok(\"abcd\")\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((HttpResult.Ok("abcd")))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+async function test_an_identity_only_refinement_refuses_the_wrong_identity() {
+  try {
+    __bynkHarness = undefined;
+    __bynkClockNow = 0;
+    const deps = __makeHarness();
+    const r = await __sysdrive_api_http_GET_short(undefined, ("abcde" as any), {});
+    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/system.bynk:77:10", 2455, 2469, "expect r is Forbidden", "r", () => __bynkShow(r)); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
 async function test_an_unsupported_predicate_is_not_guessed() {
   try {
     __bynkHarness = undefined;
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const r = await __sysdrive_api_http_GET_odd(undefined, ("zed" as any), __bynkNoWitness("Odd", "its predicate is not one of the forms a witness can be derived from (`claims.get(\"n\") == Some(\"v\")`, `claims.getBool(\"n\") == Some(true)`, a non-empty string or list test, `claims.has(\"n\")`, joined by `&&`, `||` and `!`)"));
-    if (!(__bynkEq(r, HttpResult.Ok("zed")))) { throw __bynkExpectFailure("tests/system.bynk:72:10", 2344, 2358, "expect r == Ok(\"zed\")\n  expected: r == Ok(\"zed\")\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((HttpResult.Ok("zed")))); }
+    if (!(__bynkEq(r, HttpResult.Ok("zed")))) { throw __bynkExpectFailure("tests/system.bynk:84:10", 2768, 2782, "expect r == Ok(\"zed\")\n  expected: r == Ok(\"zed\")\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((HttpResult.Ok("zed")))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -438,7 +496,23 @@ async function test_an_unsupported_predicate_is_driven_with_explicit_claims() {
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const r = await __sysdrive_api_http_GET_odd(undefined, ("zed" as any), __bynkClaimLines(["x: z"]));
-    if (!(__bynkEq(r, HttpResult.Ok("zed")))) { throw __bynkExpectFailure("tests/system.bynk:78:10", 2556, 2570, "expect r == Ok(\"zed\")\n  expected: r == Ok(\"zed\")\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((HttpResult.Ok("zed")))); }
+    if (!(__bynkEq(r, HttpResult.Ok("zed")))) { throw __bynkExpectFailure("tests/system.bynk:90:10", 2980, 2994, "expect r == Ok(\"zed\")\n  expected: r == Ok(\"zed\")\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((HttpResult.Ok("zed")))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, actual: e.actual } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+async function test_an_unsupported_predicate_refuses_explicit_claims_that_do_not_satisfy_it() {
+  try {
+    __bynkHarness = undefined;
+    __bynkClockNow = 0;
+    const deps = __makeHarness();
+    const r = await __sysdrive_api_http_GET_odd(undefined, ("zed" as any), __bynkClaimLines(["x: q"]));
+    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/system.bynk:96:10", 3223, 3237, "expect r is Forbidden", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -450,7 +524,7 @@ async function test_an_unsupported_predicate_is_driven_with_explicit_claims() {
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a claimEquals rewrite is admitted", "a boolean test is admitted", "a non-empty string test is admitted", "a non-empty list test is admitted", "a list test is admitted", "a presence test is admitted", "a disjunction is admitted", "the base actor is refused by every form", "explicit claims are admitted when they satisfy the predicate", "explicit claims are refused when they do not", "an unsupported predicate is not guessed", "an unsupported predicate is driven with explicit claims"];
+export const __bynkCases: readonly string[] = ["a claimEquals rewrite is admitted", "a boolean test is admitted", "a non-empty string test is admitted", "a non-empty list test is admitted", "a list test is admitted", "a presence test is admitted", "a disjunction is admitted", "the base actor is refused by every form", "explicit claims are admitted when they satisfy the predicate", "explicit claims are refused when they do not", "an identity-only refinement is admitted without claims", "an identity-only refinement refuses the wrong identity", "an unsupported predicate is not guessed", "an unsupported predicate is driven with explicit claims", "an unsupported predicate refuses explicit claims that do not satisfy it"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -515,6 +589,18 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
     results.push(r);
     if (onCase) onCase(r);
   }
+  if (want("an identity-only refinement is admitted without claims")) {
+    const started = __bynkCaseNow();
+    const r = { name: "an identity-only refinement is admitted without claims", ...(await test_an_identity_only_refinement_is_admitted_without_claims()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("an identity-only refinement refuses the wrong identity")) {
+    const started = __bynkCaseNow();
+    const r = { name: "an identity-only refinement refuses the wrong identity", ...(await test_an_identity_only_refinement_refuses_the_wrong_identity()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
   if (want("an unsupported predicate is not guessed")) {
     const started = __bynkCaseNow();
     const r = { name: "an unsupported predicate is not guessed", ...(await test_an_unsupported_predicate_is_not_guessed()), durationMs: __bynkCaseSince(started) };
@@ -524,6 +610,12 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("an unsupported predicate is driven with explicit claims")) {
     const started = __bynkCaseNow();
     const r = { name: "an unsupported predicate is driven with explicit claims", ...(await test_an_unsupported_predicate_is_driven_with_explicit_claims()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("an unsupported predicate refuses explicit claims that do not satisfy it")) {
+    const started = __bynkCaseNow();
+    const r = { name: "an unsupported predicate refuses explicit claims that do not satisfy it", ...(await test_an_unsupported_predicate_refuses_explicit_claims_that_do_not_satisfy_it()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

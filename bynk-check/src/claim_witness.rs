@@ -35,11 +35,25 @@ pub enum Witness {
     /// The predicate is outside the shapes a witness is derived from; the caller must be given
     /// explicit claims.
     Unsupported,
+    /// The predicate is in the supported forms but reads so many claims that the search is not run.
+    TooLarge,
 }
 
 /// The text a tool shows for [`Witness::Unsupported`]: what is supported, and what to do instead.
 pub const UNSUPPORTED_HINT: &str = "its predicate is not one of the forms a witness can be derived from (`claims.get(\"n\") == Some(\"v\")`, \
      `claims.getBool(\"n\") == Some(true)`, a non-empty string or list test, `claims.has(\"n\")`, joined by `&&`, `||` and `!`)";
+
+/// The text a tool shows for [`Witness::TooLarge`].
+pub const TOO_LARGE_HINT: &str = "its predicate reads too many claims for a witness to be searched";
+
+/// Whether `e` mentions the `claims` value anywhere. A predicate that does not is decided by the
+/// identity (the token's `sub`) alone, so the claims a token carries cannot change its outcome.
+fn mentions_claims(e: &Expr) -> bool {
+    is_claims(e)
+        || bynk_syntax::ast::expr_children(e)
+            .into_iter()
+            .any(mentions_claims)
+}
 
 /// The witness for a refinement actor's `where` expression: the closed catalogue by its exact
 /// search, any other predicate by the shapes above.
@@ -49,6 +63,11 @@ pub fn refinement_witness(predicate: &Expr) -> Witness {
             Some(claims) => Witness::Claims(claims),
             None => Witness::Unsatisfiable,
         };
+    }
+    // An open predicate that never reads `claims` (`identity.length() == 8`) is decided by `sub`
+    // alone: any claim set, including none, gives the same answer, so the empty set is its witness.
+    if !mentions_claims(predicate) {
+        return Witness::Claims(Vec::new());
     }
     open_witness(predicate)
 }
@@ -289,8 +308,8 @@ fn collect<'a>(t: &'a Tree, out: &mut Vec<&'a Leaf>) {
 }
 
 /// The most candidate claim sets the search will try. Predicates are a handful of claims, so this
-/// is never reached by one a person wrote; it bounds a pathological one, which reads as unsupported.
-const MAX_CANDIDATES: usize = 100_000;
+/// is not reached by one a person wrote; it bounds a pathological one, which is reported as too large.
+const MAX_CANDIDATES: usize = 500_000;
 
 /// A claim set that satisfies `e`, or why none was found. See the module documentation.
 pub fn open_witness(e: &Expr) -> Witness {
@@ -318,7 +337,13 @@ pub fn open_witness(e: &Expr) -> Witness {
                     d.push(Value::Str(v.clone()));
                 }
             }
-            d.push(Value::Str("w".to_string()));
+            // A string no `==` in the predicate names, so a test of "present and not that value"
+            // is never starved of a candidate.
+            let mut fresh = "w".to_string();
+            while d.contains(&Value::Str(fresh.clone())) {
+                fresh.push('w');
+            }
+            d.push(Value::Str(fresh));
             d.push(Value::List(vec!["w".to_string()]));
             d.push(Value::List(Vec::new()));
             let mut seen = Vec::new();
@@ -334,7 +359,7 @@ pub fn open_witness(e: &Expr) -> Witness {
     for d in &domains {
         total = match total.checked_mul(d.len()) {
             Some(t) if t <= MAX_CANDIDATES => t,
-            _ => return Witness::Unsupported,
+            _ => return Witness::TooLarge,
         };
     }
     // The fewest claims present, then the first in domain order: a minimal, stable witness.
@@ -475,6 +500,37 @@ mod tests {
         // A present claim that is not the boolean `true`: a string.
         let c = claims("claims.has(\"a\") && !(claims.getBool(\"a\") == Some(true))");
         assert_eq!(c, vec![("a".to_string(), WitnessValue::Str("w".into()))]);
+    }
+
+    #[test]
+    fn a_fresh_string_is_never_one_the_predicate_names() {
+        // The only non-empty string left once "w" is excluded is a longer one.
+        let c = claims(
+            "claims.get(\"r\") is Some(s) && s != \"\" && !(claims.get(\"r\") == Some(\"w\"))",
+        );
+        assert_eq!(c, vec![("r".to_string(), WitnessValue::Str("ww".into()))]);
+    }
+
+    #[test]
+    fn a_predicate_that_never_reads_claims_needs_none() {
+        assert_eq!(
+            refinement_witness(&expr("identity.length() == 8")),
+            Witness::Claims(Vec::new())
+        );
+        // One that reads both stays unsupported: the identity cannot be derived.
+        assert_eq!(
+            refinement_witness(&expr("claims.has(\"a\") && identity.length() == 8")),
+            Witness::Unsupported
+        );
+    }
+
+    #[test]
+    fn too_many_claims_is_reported_as_too_large_not_unsupported() {
+        let src = (0..9)
+            .map(|i| format!("claims.has(\"c{i}\")"))
+            .collect::<Vec<_>>()
+            .join(" && ");
+        assert_eq!(open_witness(&expr(&src)), Witness::TooLarge);
     }
 
     #[test]

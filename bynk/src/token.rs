@@ -218,16 +218,23 @@ fn parse_claims(raw: &[String]) -> Result<Vec<(String, serde_json::Value)>, Stri
 /// predicate is refused with what to do instead (S3).
 fn refinement_claims(f: &Found) -> Result<Vec<(String, serde_json::Value)>, String> {
     use bynk_check::actors::WitnessValue;
-    use bynk_check::claim_witness::{UNSUPPORTED_HINT, Witness, refinement_witness};
+    use bynk_check::claim_witness::{
+        TOO_LARGE_HINT, UNSUPPORTED_HINT, Witness, refinement_witness,
+    };
     let Some(r) = &f.decl.refinement else {
         return Ok(Vec::new());
     };
     let name = &f.decl.name.name;
     let witness = match refinement_witness(&r.predicate) {
         Witness::Claims(w) => w,
-        Witness::Unsupported => {
+        w @ (Witness::Unsupported | Witness::TooLarge) => {
+            let why = if w == Witness::TooLarge {
+                TOO_LARGE_HINT
+            } else {
+                UNSUPPORTED_HINT
+            };
             return Err(format!(
-                "`bynk token` cannot tell which claims satisfy `{name}`: {UNSUPPORTED_HINT}. Mint with the \
+                "`bynk token` cannot tell which claims satisfy `{name}`: {why}. Mint with the \
                  base actor `{}` and pass the claims with `--claim name=value` (a bare `--claim name` signs the \
                  boolean `true`)",
                 r.base.name

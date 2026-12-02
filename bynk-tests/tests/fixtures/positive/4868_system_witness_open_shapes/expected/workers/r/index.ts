@@ -94,6 +94,14 @@ export default {
           }
         }
         {
+          if ((method === "GET" || method === "HEAD") && __matchPath("/short", path) !== null) {
+            __route = "GET /short";
+            const result = await surface.http_GET_short(request);
+            const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"r\""])), __security_api);
+            return method === "HEAD" ? __headResponse(__response) : __response;
+          }
+        }
+        {
           if ((method === "GET" || method === "HEAD") && __matchPath("/staff", path) !== null) {
             __route = "GET /staff";
             const result = await surface.http_GET_staff(request);
@@ -132,6 +140,11 @@ export default {
           return __applySecurityHeaders(__res, __security_api);
         }
         if (__matchPath("/read", path) !== null) {
+          const __status = method === "OPTIONS" ? 204 : 405;
+          const __res = new globalThis.Response(null, { status: __status, headers: { allow: "GET, HEAD, OPTIONS" } });
+          return __applySecurityHeaders(__res, __security_api);
+        }
+        if (__matchPath("/short", path) !== null) {
           const __status = method === "OPTIONS" ? 204 : 405;
           const __res = new globalThis.Response(null, { status: __status, headers: { allow: "GET, HEAD, OPTIONS" } });
           return __applySecurityHeaders(__res, __security_api);
