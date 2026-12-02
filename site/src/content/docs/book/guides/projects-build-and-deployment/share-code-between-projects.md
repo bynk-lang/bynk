@@ -10,7 +10,8 @@ it by directory, gives it an **alias**, and reaches its units as
 `<alias>.<unit>`.
 
 Path and git dependencies work today, and so do dependencies only your tests
-use. Registry dependencies come in a later release.
+use. To publish a package for others to depend on by version, see
+[Publish a package](/book/guides/projects-build-and-deployment/publish-a-package/).
 
 ## Lay out a workspace
 
