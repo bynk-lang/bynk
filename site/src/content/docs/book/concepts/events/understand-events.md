@@ -512,6 +512,33 @@ it is the same all-or-nothing handler-commit boundary agents already have
 in the same handler body, including one raised inside a plain `service` that
 calls into the agent.
 
+## An event's field bounds hold when it is emitted
+
+A field of an `event` can carry a refinement, written as on a `type` record's
+field. The compiler checks it as it checks a record's: a predicate that does not
+fit the field's type is refused with `bynk.types.predicate_base_mismatch`, and
+bounds that contradict each other are refused too.
+
+```bynk,fragment
+event Placed = {
+  id: String,
+  qty: Int where Positive,
+}
+```
+
+The bound holds when the event is emitted, on every target. `Events.emit[Placed]`
+checks `qty` before the event is buffered, and before the Workers target encodes
+it for delivery. An emission outside a bound faults the emitting handler with a
+`RefinementViolation` that names the field, the rule and the offending value, so
+the handler never commits, and (as in release-at-commit, above) nothing it emitted
+reaches a subscriber. An in-process subscriber and a Workers subscriber therefore
+see only events inside their declared bounds.
+
+Two things are not re-checked at the emission. A field whose type is a named
+refined type (`sku: Sku`) is valid by construction. A bound on an event's `List`,
+`Map` or `Set` field is part of the collection refinement track
+([#3806](https://github.com/bynk-lang/bynk/issues/3806)) and is not enforced yet.
+
 ## Keeping an event small
 
 Durable event delivery ([#3898](https://github.com/bynk-lang/bynk/issues/3898))

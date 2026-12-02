@@ -8,6 +8,7 @@ pub(crate) mod codec_statics;
 pub(super) mod cross_context;
 pub(super) mod enum_wire;
 mod eval_answer;
+pub(super) mod event_bounds;
 pub(super) mod kernel;
 pub(super) mod kernel_collections;
 pub(super) mod kernel_container;

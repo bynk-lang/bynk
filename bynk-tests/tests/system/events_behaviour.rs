@@ -433,3 +433,150 @@ fn bundle_retries_a_faulting_subscriber_then_logs_it_dead_lettered() {
     );
     let _ = fs::remove_dir_all(&tmp);
 }
+
+// #4905: an event's field bounds hold on publish. `Placed` bounds an `Int` and a `String` field; `id`
+// is plain otherwise.
+const SOURCE_BOUNDED_ORDER: &str = r#"context commerce.order
+
+exports transparent { Placed }
+consumes bynk { Events }
+
+event Placed = { id: String, qty: Int where Positive, note: String where MaxLength(3) }
+
+service place {
+  on call(id: String, qty: Int, note: String) -> Effect[()] by Caller given Events {
+    Events.emit[Placed](Placed { id: id, qty: qty, note: note })
+  }
+}
+"#;
+
+const SOURCE_BOUNDED_SUBSCRIBER: &str = r#"context commerce.subscribers
+
+consumes commerce.order
+consumes bynk { Logger }
+
+service OnPlaced from Events(Placed) {
+  on event(e: Placed) -> Effect[()] given Logger {
+    Logger.info("got:\(e.id)")
+  }
+}
+"#;
+
+const BOUNDED_DRIVER_TS: &str = r#"import { composeApp } from "./compose.js";
+
+function assert(cond: boolean, msg: string): void {
+  if (!cond) throw new Error("FAIL: " + msg);
+}
+
+const app: any = composeApp();
+
+// Inside both bounds: published and delivered.
+await app.order.place("ok", 1, "abc");
+
+// Outside a bound: the publishing handler throws a RefinementViolation, and nothing is delivered.
+async function refused(id: string, qty: number, note: string): Promise<any> {
+  try {
+    await app.order.place(id, qty, note);
+  } catch (e) {
+    return e;
+  }
+  return null;
+}
+
+const zero: any = await refused("bad-qty", 0, "abc");
+assert(zero !== null, "a non-positive qty must refuse the publish");
+assert(zero.kind === "RefinementViolation", "the fault carries the decode's kind");
+assert(zero.violation.field === "qty", "the fault names the field");
+assert(zero.violation.rule.tag === "Positive", "the fault carries the rule tag");
+assert(zero.violation.value === 0, "the fault carries the offending value");
+
+const long: any = await refused("bad-note", 1, "abcd");
+assert(long !== null, "an over-long note must refuse the publish");
+assert(long.violation.field === "note", "the fault names the field");
+
+console.log("ALL OK");
+"#;
+
+#[test]
+fn bundle_an_event_field_bound_holds_on_publish() {
+    let Some((msg, tmp)) = run_bundle(
+        "bounded",
+        &[
+            ("order.bynk", SOURCE_BOUNDED_ORDER),
+            ("subscribers.bynk", SOURCE_BOUNDED_SUBSCRIBER),
+        ],
+        BOUNDED_DRIVER_TS,
+    ) else {
+        return;
+    };
+    assert_eq!(
+        msg.matches("got:ok").count(),
+        1,
+        "the in-bound event is delivered once:\n{msg}"
+    );
+    assert_eq!(
+        msg.matches("got:bad").count(),
+        0,
+        "an out-of-bound event is never delivered, so an in-process subscriber does not see it:\n{msg}"
+    );
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+/// On Workers the same check runs before the payload is encoded for the fan-out, so a bad event
+/// never reaches the Durable Object. This reads the emitted publisher: in the one `__events.push`
+/// the check precedes the serialiser call.
+#[test]
+fn workers_the_publisher_checks_the_bounds_before_encoding() {
+    let tmp = std::env::temp_dir().join(format!(
+        "bynk-events-bounded-workers-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    let proj = tmp.join("proj/commerce");
+    fs::create_dir_all(&proj).unwrap();
+    fs::write(proj.join("order.bynk"), SOURCE_BOUNDED_ORDER).unwrap();
+    fs::write(proj.join("subscribers.bynk"), SOURCE_BOUNDED_SUBSCRIBER).unwrap();
+    let out = match bynk_driver::project::compile_project(
+        &bynk_testkit::compile_options_single(tmp.join("proj")).target(BuildTarget::Workers),
+    ) {
+        Ok(o) => o,
+        Err(failure) => panic!(
+            "compile the bounded events project to workers:\n{}",
+            bynk_driver::render::render_project_errors(&failure.flatten())
+        ),
+    };
+    let publisher = out
+        .artefacts
+        .docs
+        .iter()
+        .find(|(path, _)| path.ends_with("commerce-order/handlers.ts"))
+        .map(|(_, doc)| doc.text().to_string())
+        .unwrap_or_else(|| panic!("no commerce-order handlers.ts in the workers output"));
+    let push = publisher
+        .find("__events.push")
+        .expect("the publisher buffers the event");
+    // The serialiser's argument is the checked payload: `__serialise_Placed((() => { … return
+    // __p; })())`, so the check runs first and a bad event is never encoded.
+    let encode = publisher[push..]
+        .find("__serialise_Placed((() => {")
+        .map(|i| i + push)
+        .expect("the encoded payload is the checked one");
+    let check = publisher[encode..]
+        .find("globalThis.Object.assign")
+        .map(|i| i + encode)
+        .expect("the bound check is the encoder's argument");
+    let returned = publisher[check..]
+        .find("return __p;")
+        .map(|i| i + check)
+        .expect("the checked payload is what is returned");
+    let envelope = publisher[push..]
+        .find("envelope:")
+        .map(|i| i + push)
+        .unwrap();
+    assert!(
+        encode < check && check < returned && returned < envelope,
+        "the bound check must run inside the encoder's argument:\n{publisher}"
+    );
+    assert!(publisher.contains("must be positive"), "{publisher}");
+    let _ = fs::remove_dir_all(&tmp);
+}
