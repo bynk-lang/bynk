@@ -82,7 +82,8 @@ supersedes it.
   for upgrades). Failure to verify is `401`; a failed predicate is `403`
   (`refused(failure, "Forbidden")`).
 - **Semantics worth keeping in view:** `hasClaim` is JavaScript truthiness over any JSON value
-  (`true`, a non-empty string, a non-zero number pass; `false`, `0`, `""`, absent fail).
+  (`true`, a non-empty string, a non-zero number, and **every array and object, including `[]` and
+  `{}`**, pass; `false`, `0`, `""`, `null` and an absent claim fail).
   `claimEquals` is strict string equality.
 
 ### 2.3 What else leans on the catalogue
@@ -131,7 +132,7 @@ This is wider than the spine issue says, and it is why the removal needs a migra
    consumes). A handler can already decode and validate headers into a record with a `400` naming
    `headers.<field>`. It is a handler input, not an actor input, and runs after the actor's check.
    The envelope clause must **reuse this decoder** rather than add a second (§5, D5).
-2. **`Idempotency.claim` has shipped** (#2840). Slice 4 is no longer contingent: what is left is
+2. **`Idempotency.claim` has shipped** (#2840). The issue's slice 4 (S7 here) is no longer contingent: what is left is
    only that the delivery id becomes a declared, typed envelope field.
 3. **The `IsContext`, `Dmarc`, `.claims` and `ApiKey` work the issue lists as "leaning on #918" has
    shipped** (#3890, #3899, #3888, #3937, #3939; ADRs 0901, 1048, 0994, 0985 and the api-keys
@@ -144,7 +145,7 @@ This is wider than the spine issue says, and it is why the removal needs a migra
 
 **F1. The break needs less new surface than the issue assumes.** The issue makes typed claims
 (`claims = <Record>`) the replacement for the catalogue. But `.claims: TokenClaims` already exists
-(ADR 0985), and `claimEquals("n","v")` is exactly `claims.get("n") is Some(s) && s == "v"`. What is
+(ADR 0985), and `claimEquals("n","v")` is exactly `claims.get("n") == Some("v")`. What is
 missing is only the **seam-time evaluation of an open predicate** and a way to read a non-string
 claim. Typed claims become an additive, opt-in improvement rather than a prerequisite (D7).
 
@@ -153,10 +154,13 @@ needs nothing from the envelope clause. Slice 2 can therefore ship first. The en
 and delivery-id slices are all additive (new clause, new bases, relaxed diagnostics), so they cannot
 break a 1.0 program, but the ruling still wants them settled before 1.0 (§10).
 
-**F3. Migration is not mechanical for `hasClaim`.** `hasClaim("admin")` admits `admin: "yes"`,
-`admin: 1` and `admin: true`. `TokenClaims.get` returns `None` for the last two, and `has` admits
-`admin: false`. A naive rewrite to `claims.has("admin")` **widens admission**, a fail-open change on
-a security surface. Worse, **negation flips the direction**: a rewrite that narrows `hasClaim`
+**F3. Migration is not mechanical for `hasClaim`.** `hasClaim("admin")` admits `admin: true`,
+`"yes"`, `1`, and any array or object (`groups: []` included). `TokenClaims.get` returns `None` for
+all but the string, and `has` admits `admin: false`, `0`, `""` and `null`. A naive rewrite to
+`claims.has("admin")` **widens admission**, a fail-open change on a security surface. A rewrite to a
+boolean test **narrows** it and locks out every caller whose claim is an array, which is the most common
+shape an identity provider issues for this check (`groups`, `roles`, `amr`). No single rewrite is right
+without knowing the claim's JSON type, which the source does not say. Worse, **negation flips the direction**: a rewrite that narrows `hasClaim`
 makes `!hasClaim("x")` *wider*. The code action has to respect this (§9).
 
 **F4. The two-tier end state is partial.** ADR 0189's tier 2 does not disappear. After this track
@@ -208,8 +212,14 @@ Four commitments, in the order they bind:
 3. **Two failure channels, never conflated.** `401`: not verified, or the verified token does not
    project into the declared identity. `403`: verified but the admission predicate is false.
    *Next arm, then the catch-all*: a discriminator did not match. An unmatched event is never a 4xx.
-4. **Verification, then envelope, then predicate, then body.** Strictly in that order, so an
-   author-supplied predicate or refined-type check never runs over unauthenticated input.
+4. **Verify, project identity, envelope, predicate, body.** Strictly in that order: verification (`401`),
+   then the identity projection (`401`), then the envelope decode (`400`), then the predicate (`403`), then
+   the body. An author-supplied predicate or refined-type check never runs over unauthenticated input. This
+   **changes precedence** from today, where the predicate runs before the identity mints
+   (`workers.rs:988`–`1009`, and the identity only mints when a binder exists): a token that fails both the
+   predicate and the identity projection answers `403` today and `401` after. S1 records and tests it. The
+   alternative is to drop `identity` from the predicate scope at 1.0; this doc prefers the order change,
+   because a predicate over the caller's identity is the common case.
 
 ## 6. Decisions
 
@@ -341,7 +351,8 @@ whole rule, checkable by eye.
   other fields.
 - **Not admitted:** `!=`, ranges, `is` patterns, any other form. A sibling pair outside the form is
   `bynk.http.discriminator_overlap_unproven`, naming both arms and the rule, rather than a silent order
-  dependence.
+  dependence. **The catch-all (D12) is exempt** from this check: it overlaps every discriminator by design
+  and is correct only because it comes last.
 
 ### D12 ▲ The unmatched kind is a mandatory, author-written catch-all
 
@@ -351,7 +362,11 @@ An event no handler claims must never be a 4xx: a provider retries, then disable
 - **A (recommended).** A discriminated route **must** end in an unrefined arm over the base, reusing the
   existing must-come-last reachability rule one level down (`bynk.actor.unreachable_sum_arm`'s logic).
   Missing is `bynk.http.discriminated_route_no_catch_all`. The arm chooses its own status, so `204` or the
-  `400` the field report wants for a missing or unknown header are both the author's. Silence here is the
+  `400` the field report wants for an *unknown* header value are both the author's. A *missing* required
+  discriminant header is different: under D5 it is already a `400` at decode time, before any arm is
+  selected, so the catch-all never sees it. An author who wants a missing header to reach the catch-all
+  declares the field `Option[T]`; the discriminator then compares the option (`event == Some("push")`),
+  not a bare string literal, and D11's form is read with the `Some` wrapper. Silence here is the
   production failure the feature exists to prevent, so it is loud.
 - **B.** An implicit `204`. Convenient, but hides the one decision that matters operationally.
 
@@ -415,7 +430,8 @@ and, for webhooks, a party who can replay or craft a request with attacker-chose
 **Standing guards (ADR 0087).** Every slice carries behavioural bypass-class tests extending
 `refinement_auth.rs`, `signature_auth.rs`, `oidc_auth.rs` and `multi_actor_sum.rs`. Cases that must exist:
 unverified with a satisfying predicate (`401`); verified with a false predicate (`403`); an `admin: false`,
-`admin: "yes"`, `admin: 1` and absent-claim matrix against every rewritten `hasClaim`; a spoofed
+`admin: "yes"`, `admin: 1`, `admin: null`, `admin: 0`, `admin: ""`, `groups: []`, `groups: ["a"]`,
+`admin: {}` and absent-claim matrix against every rewritten `hasClaim`; a spoofed
 discriminant against a valid signature; no arm matches (catch-all, not 4xx); wrong arm selected; predicate
 evaluation throws (`403`).
 
@@ -442,15 +458,17 @@ fix attached. The fix, not the warning window, is the load-bearing part.
 
 | Old | New | Exact? |
 |---|---|---|
-| `claimEquals("n", "v")` | `claims.get("n") is Some(s) && s == "v"` | Yes: `get` is `Some` only for a JSON string, and `===` is string equality. |
-| `hasClaim("n")` | `claims.getBool("n") == Some(true)` (spelling per the checker) | **No: narrower.** A string or number claim no longer admits. |
-| `&&`, `\|\|` | the operands rewritten, same combinator | Exact if each operand is. |
-| `!(p)` | refused when `p` contains a narrowed rewrite | A narrowed operand under `!` *widens*, so there is no safe automatic rewrite. |
+| `claimEquals("n", "v")` | `claims.get("n") == Some("v")` | Yes: `get` is `Some` only for a JSON string, and `===` is string equality. It binds nothing, so two of them compose under `&&`. |
+| `hasClaim("n")` | no single rewrite; the diagnostic suggests one per JSON type: `claims.getBool("n") == Some(true)` for a boolean, a list reader for an array (spelling per the checker), `claims.has("n")` only where presence is what is meant | **No.** A boolean test is narrower and locks out string, number, array and object claims; `has` is wider (it admits `false`, `0`, `""` and `null`). |
+| `&&`, `\|\|` | the operands rewritten, same combinator, **each parenthesised** under `\|\|` or `!` | Exact if each operand is. |
+| `!(p)` | rewritten only when `p` contains no `hasClaim` | A narrowed operand under `!` *widens*, so a `hasClaim` under negation needs the author's decision (and gets no fix, as everywhere). |
 
 The rule: **the automatic fix never widens admission.** Where it cannot guarantee that (a `hasClaim` under a
 negation), the diagnostic offers no fix and explains what to decide by hand: which JSON type the claim has.
-Where the rewrite narrows, the diagnostic says so in its note and the upgrading notes (§9.4) tell people to check
-their tokens. Failing closed (locking out an `admin: "yes"` token) is the safe direction.
+A `hasClaim` is therefore never fixed automatically: the claim's JSON type is unknown, and a wrong guess
+either locks out every array-claim caller or admits `admin: false`. The diagnostic names the type-specific
+rewrites and the upgrading notes (§9.4) tell people to check their tokens. Failing closed is the safe
+direction, but it is only a choice the author can make.
 
 ### 9.3 Tooling that moves with it
 
@@ -468,11 +486,15 @@ their tokens. Failing closed (locking out an `admin: "yes"` token) is the safe d
 ### 9.4 Upgrading notes (text for the release page)
 
 > **Claim predicates.** `hasClaim` and `claimEquals` are retired. A refinement actor's `where` is now an
-> ordinary expression over `claims`. Run `bynk check --fix=bynk.actor.claim_predicate_deprecated` (or accept the editor quick-fix) to rewrite them.
-> `claimEquals("role", "ops")` becomes `claims.get("role") is Some(s) && s == "ops"` and means exactly the same.
-> `hasClaim("admin")` becomes a test for a JSON boolean `true`, which is **narrower**: it no longer admits a claim
-> whose value is a string or a number. Check the tokens your identity provider issues. A `hasClaim` inside `!(…)` is
-> not rewritten automatically; decide which JSON type the claim has and write the test. An `Oidc` actor can now be
+> ordinary expression over `claims`. Run `bynk check --fix=bynk.actor.claim_predicate_deprecated` (the warning release) or
+> `--fix=bynk.actor.claim_predicate_retired` (the removal release), or accept the editor quick-fix, to rewrite
+> `claimEquals`. `claimEquals("role", "ops")` becomes `claims.get("role") == Some("ops")` and means exactly the
+> same. `hasClaim("n")` is **not** rewritten for you: it admits a boolean `true`, a non-empty string, a non-zero
+> number and every array or object (an empty `groups: []` included), and no single replacement matches that.
+> Write the test for the claim's actual type: `claims.getBool` for a boolean, the list reader for an array,
+> `claims.has` for presence alone. Check the tokens your identity provider issues, in particular array-valued
+> `groups`, `roles` and `amr` claims. A `hasClaim` inside `!(…)` needs the same decision, and a wrong guess there
+> widens admission. An `Oidc` actor can now be
 > refined in the same way.
 
 ## 10. Slice plan
@@ -483,8 +505,8 @@ from the envelope, and it unblocks api-keys slice 6. Everything after it is addi
 | # | Slice | Acceptance criterion |
 |---|---|---|
 | S0 | **ADRs and the case-rule audit.** Land the ▲ ADRs (D1, D2, D3, D6 with D7's projection rule, D9 to D13) and amend ADR 0189; audit the language for case-rule violations. | The ADRs are merged and cited by every later slice; the audit lists every lowercase predicate-position name and states for each whether it conforms. Docs only. |
-| S1 | **Admission predicate at the seam.** An open pure predicate over `identity` and `claims` on a `Bearer` base, lowered at the seam, fail-closed; `TokenClaims.getBool`. | The `refinement_auth.rs` trichotomy (`401`/`403`/allow) passes for the new form, including a predicate that throws (`403`), with no catalogue code touched. |
-| S2 | **Deprecate the catalogue, with the fix.** `claim_predicate_deprecated` and its code action; relax `refinement_base_unsupported` so an `Oidc` actor can be refined. | A matrix test shows every catalogue shape outside negation rewrites to a predicate admitting the same or a strictly smaller token set; `admin: false`, `"yes"`, `1` and absent are covered; an `Oidc` refinement answers `403` on a false predicate. |
+| S1 | **Admission predicate at the seam.** An open pure predicate over `identity` and `claims` on a `Bearer` base, lowered at the seam, fail-closed; `TokenClaims.getBool` and a list reader; the seam order of §5 (identity projects before the predicate). | The `refinement_auth.rs` trichotomy (`401`/`403`/allow) passes for the new form, including a predicate that throws (`403`) and a token failing both the predicate and the identity projection (`401`, the recorded precedence change), with no catalogue code touched. |
+| S2 | **Deprecate the catalogue, with the fix.** `claim_predicate_deprecated` and its code action; relax `refinement_base_unsupported` so an `Oidc` actor can be refined. | A matrix test shows every `claimEquals` shape rewrites to a predicate admitting exactly the same token set, and that a `hasClaim` is never fixed automatically; the claim matrix of §8 (`false`, `"yes"`, `1`, `null`, `0`, `""`, `[]`, `["a"]`, `{}`, absent) is covered for each type-specific rewrite the diagnostic suggests; an `Oidc` refinement answers `403` on a false predicate. |
 | S3 | **Witnesses and `bynk token` on the new shapes.** Retarget the `ClaimNeed` search; explicit-claims message otherwise. | `system` cases acting as a refinement (`by Admin("root")`) and `bynk token Admin` still pass the seam for every shape S2's fix emits, and say what to do for any other. |
 | S4 | **Retire the catalogue (the break).** Remove `ClaimPredicate`, `parse_claim_predicate`, `claim_predicate.rs`; add `claim_predicate_retired` with the fix; migrate docs, examples, fixtures and the editor; write the upgrading notes. | `grep -rn 'hasClaim\|claimEquals' bynk-check bynk-emit bynk-ide` finds only the retired-diagnostic recogniser; the repository's own examples and fixtures compile on the new spelling; the release page carries §9.4. |
 | S5 | **The envelope clause.** Both separators in the actor body (D2); `envelope name: T = Header(…)` (D3); decoded after verification by the ADR 0932 decoder (D5); a `Signature` binder yields the envelope. | A `Signature` actor declaring two envelope fields exposes them on its binder; a missing required header is `400` naming the field; a bad signature is `401` regardless of the headers; no existing actor changes meaning. |
@@ -507,9 +529,14 @@ Each states my leaning. None blocks S0.
 
 1. **Order.** Ship the break first (S1 to S4) and the envelope after, as in §10? *Leaning:* yes. The break is the
    freeze-critical part and has no dependency on the envelope.
-2. **`hasClaim` rewrite.** Narrow-and-refuse-under-negation (§9.2), or add an exact-semantics bridge reader
-   (for example `claims.truthy(name)`) so the fix is always lossless? *Leaning:* narrow, because a permanent
-   method that preserves JavaScript truthiness is the catalogue's quirk re-admitted. A lockout is the safe failure.
+2. **`hasClaim` rewrite.** Does the narrowed rewrite lock out array, object and null claims? **Yes.** The
+   boolean rewrite admits only a JSON `true`, so every caller whose claim is a string, a number, an array
+   (`groups`, `roles`, `amr`, the common identity-provider shape; `hasClaim("groups")` today admits even `[]`) or
+   an object is locked out, and `null` stops being a distinct case from `false`. So "narrow" is not a safe
+   default, and this doc no longer offers an automatic `hasClaim` fix (§9.2). Choose between: **A**, no automatic
+   fix, only per-type suggestions; **B**, an exact-semantics bridge reader (for example `claims.truthy(name)`) so
+   the fix is always lossless, at the price of keeping JavaScript truthiness as a permanent method. *Leaning:* A,
+   because B re-admits the catalogue's quirk, but this is a real trade-off and the maintainer's.
 3. **Deprecation window.** Two releases (warn, then remove) or one (remove with the fix)? *Leaning:* two if the
    schedule allows, otherwise one; the fix matters more than the window.
 4. **Typed claims.** Ship `claims = R` before 1.0 (S9), or leave it opt-in and later? *Leaning:* later. The ruling
