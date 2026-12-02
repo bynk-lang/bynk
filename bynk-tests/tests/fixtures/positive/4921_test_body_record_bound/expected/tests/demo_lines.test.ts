@@ -23,7 +23,7 @@ async function test_a_value_outside_a_field_s_bound_faults_the_construction() {
       }
       return __p;
     })();
-    if (!(line.p === 0)) { throw __bynkExpectFailure("tests/lines.test.bynk:8:12", 380, 391, "expect line.p == 0\n  expected: line.p == 0\n  actual:   " + __bynkShow((line.p)) + " == " + __bynkShow((0))); }
+    if (!(line.p === 0)) { throw __bynkExpectFailure("tests/lines.test.bynk:5:12", 155, 166, "expect line.p == 0\n  expected: line.p == 0\n  actual:   " + __bynkShow((line.p)) + " == " + __bynkShow((0))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -48,7 +48,7 @@ async function test_a_value_inside_the_bound_is_built() {
       }
       return __p;
     })();
-    if (!(line.p === 2)) { throw __bynkExpectFailure("tests/lines.test.bynk:14:12", 511, 522, "expect line.p == 2\n  expected: line.p == 2\n  actual:   " + __bynkShow((line.p)) + " == " + __bynkShow((2))); }
+    if (!(line.p === 2)) { throw __bynkExpectFailure("tests/lines.test.bynk:11:12", 286, 297, "expect line.p == 2\n  expected: line.p == 2\n  actual:   " + __bynkShow((line.p)) + " == " + __bynkShow((2))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

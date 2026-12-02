@@ -1,7 +1,4 @@
 suite demo.lines {
-  // #4921: a test case's own record construction is checked as a handler's is, so a value outside
-  // a field's bound faults the case (a fault no `faults` claims fails its case), and a value inside
-  // the bound is built.
   case "a value outside a field's bound faults the construction" {
     let n = 1 - 1
     let line = Line { p: n, note: "x" }
