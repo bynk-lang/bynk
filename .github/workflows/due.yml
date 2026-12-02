@@ -43,17 +43,24 @@ jobs:
       overdue: ${{ steps.check.outputs.overdue }}
       recovered: ${{ steps.check.outputs.recovered }}
     steps:
+      # The code is this run's own checkout (a pull request's version of the script is the one that
+      # runs, which is also how a pull request that changes it gets tested)...
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Watch what is on the default branch, not what a pull request proposes: a PR event is only
-          # a heartbeat here. A PR that changed a cadence, or added a schedule-only workflow (not yet
-          # registered off the default branch, so its runs would 404), must not alert or fail the scan.
+          persist-credentials: false
+      # ...but what it WATCHES is the default branch, not what a pull request proposes: a PR event is
+      # only a heartbeat here. A PR that changed a cadence, or added a schedule-only workflow (not yet
+      # registered off the default branch, so its runs would 404), must not alert or fail the scan.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           ref: ${{ github.event.repository.default_branch }}
+          path: watched
           persist-credentials: false
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          DUE_ROOT: watched
         run: python3 -I scripts/ci/due-check.py
 
   report-overdue:

@@ -475,8 +475,14 @@ fn due_yml_skips_the_reports_on_a_fork_pull_request() {
 fn due_yml_scans_the_default_branch_and_reports_its_own_failure() {
     let t = due_yml();
     assert!(
-        t.contains("ref: ${{ github.event.repository.default_branch }}"),
+        t.contains("ref: ${{ github.event.repository.default_branch }}\n          path: watched"),
         "a pull request event is only a heartbeat: watch what is on the default branch"
+    );
+    // The script comes from this run's own checkout (it need not exist on main yet) and reads the
+    // watched tree.
+    assert!(
+        t.contains("DUE_ROOT: watched") && t.contains("run: python3 -I scripts/ci/due-check.py"),
+        "{t}"
     );
     assert!(t.contains("report-scan-failure:"), "{t}");
     assert!(t.contains("needs.scan.result == 'failure'"), "{t}");
