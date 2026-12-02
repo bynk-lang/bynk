@@ -654,7 +654,7 @@ first named.* A merge through the queue has a passed `merge_group` run when it l
 can deploy at once. The `workflow_run` on `main`'s own run waits for a run that D6 keeps replaceable
 by a newer one (one pending run per concurrency group), and on 22 November 2026 that left the site
 65 minutes stale (ADR 0884). So `workflow_run` went, and the backstop it was (a commit the queue did
-not test, such as the stamp's, deploys with the next merge's range instead of on its own run; a failed
+not test, such as the stamp's, deploys with the next merge's range, which `decide` now bounds by queue-passed commits alone so that the stamp's commit is inside it, instead of on its own run; a failed
 deploy is re-run by hand) is what the one trigger gives up.
 
 **Evidence the audit rules out as a saving.** The Linux unit and system tiers each compile the

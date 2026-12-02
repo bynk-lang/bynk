@@ -168,27 +168,26 @@ jobs:
             exit 1
           fi
 
-          # Which commits to look at: everything since the previous green
-          # commit, not just this commit's own diff. A green commit's run
-          # stands for every commit between the last green one and it, including
-          # those whose own run was cancelled while pending. Judging only this
-          # commit's diff used to skip a site change whose run was cancelled
-          # whenever the next green commit happened to touch nothing the site
-          # uses. (The stamp touches the changelog page, so it usually hid this.)
-          # Every green commit gets a decision of its own (its `push` run), so
-          # these ranges together cover all of `main`.
-          main_green=$(gh api "$runs?branch=main&event=push&status=success&per_page=100" \
-            --jq ".workflow_runs[] | select(.head_repository.full_name == \"$GITHUB_REPOSITORY\") | .head_sha")
+          # Which commits to look at: everything since the previous commit this
+          # workflow judged, not just this commit's own diff. Only a commit with a
+          # passed merge-queue run gets a judging run of its own (any other push
+          # ends above), so those, and only those, bound a range: a commit the
+          # queue did not test (the stamp's, a direct push) lies inside the next
+          # range and is judged with it, even when its own CI run passed. Judging
+          # only this commit's diff used to skip a site change whose run was
+          # cancelled while pending, whenever the next commit touched nothing the
+          # site uses. (The stamp touches the changelog page, so it usually hid
+          # this.) These ranges together cover all of `main`.
           queue_green=$(gh api "$runs?event=merge_group&status=success&per_page=100" \
             --jq ".workflow_runs[] | select(.head_repository.full_name == \"$GITHUB_REPOSITORY\") | .head_sha")
           # This commit and its ancestors, newest first. History on `main` is
-          # linear (squash merges), so the first green one after this commit
-          # is the previous green commit.
+          # linear (squash merges), so the first queue-passed one after this
+          # commit is the previous one this workflow judged.
           history=$(gh api "repos/${GITHUB_REPOSITORY}/commits?sha=$SHA&per_page=100" --jq '.[].sha')
           prev=$(printf '%s\n' "$history" | tail -n +2 \
-            | grep -Fx -f <(printf '%s\n%s\n' "$main_green" "$queue_green") | head -n 1 || true)
+            | grep -Fx -f <(printf '%s\n' "$queue_green") | head -n 1 || true)
           if [ -z "$prev" ]; then
-            echo "::notice::no green commit in the 100 before $SHA, so the changed paths cannot be bounded: deploying"
+            echo "::notice::no queue-passed commit in the 100 before $SHA, so the changed paths cannot be bounded: deploying"
             echo "value=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi

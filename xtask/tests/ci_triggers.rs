@@ -117,6 +117,29 @@ fn a_merge_produces_one_docs_deploy() {
     }
 }
 
+/// Only a commit with a passed queue run gets a judging run of the docs deploy, so only those bound a
+/// range. A commit bounded by its own green CI run (the stamp's) would drop out of every range and
+/// its site changes would never be judged (the review of #4898).
+#[test]
+fn a_deploy_range_is_bounded_by_queue_passed_commits_alone() {
+    let text = fs::read_to_string(root().join(".github/workflows/deploy-site.yml")).unwrap();
+    let decide = text
+        .split("\n  deploy:\n")
+        .next()
+        .expect("the decide job comes before the deploy job");
+    let prev = decide
+        .lines()
+        .skip_while(|l| !l.contains("prev=$("))
+        .take(3)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(prev.contains("queue_green"), "{prev}");
+    assert!(
+        !decide.contains("main_green"),
+        "`decide` must not bound a range by `main`'s own green push runs: {prev}"
+    );
+}
+
 #[test]
 fn the_macos_tsc_workflow_is_retired() {
     assert!(
