@@ -1,0 +1,228 @@
+{
+  "schema": 1,
+  "run_id": 46887865871,
+  "run_attempt": 1,
+  "event": "pull_request",
+  "conclusion": "cancelled",
+  "head_branch": "claude/l11-4919",
+  "head_sha": "6716a97e070ffb2808515c8dabaf013d519b6bfe",
+  "fork": false,
+  "created_at": "2026-12-02T13:05:53Z",
+  "run_started_at": "2026-12-02T13:05:53Z",
+  "updated_at": "2026-12-02T13:06:59Z",
+  "duration_s": 66,
+  "pr": 4922,
+  "jobs": [
+    {
+      "name": "Dependency review (PRs)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 2,
+      "duration_s": 13
+    },
+    {
+      "name": "Detect changed paths",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 2,
+      "duration_s": 14
+    },
+    {
+      "name": "wasm32 build (bynk-wasm)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 6,
+      "duration_s": 5
+    },
+    {
+      "name": "Test suite (ubuntu-latest)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 9
+    },
+    {
+      "name": "API docs (cargo doc)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 15
+    },
+    {
+      "name": "Browser artefacts (package)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 16
+    },
+    {
+      "name": "Dev Container feature (test)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 9
+    },
+    {
+      "name": "Lint (clippy -D warnings)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 8
+    },
+    {
+      "name": "Registry core wasm (build, size, parity)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 7
+    },
+    {
+      "name": "tree-sitter grammar (corpus)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 15
+    },
+    {
+      "name": "Installers (PSScriptAnalyzer)",
+      "conclusion": "cancelled",
+      "os": "windows",
+      "queue_s": 7,
+      "duration_s": 5
+    },
+    {
+      "name": "Lints (fmt, audit, deny, npm, installers)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 7
+    },
+    {
+      "name": "Runtime package (@bynk/runtime)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 8
+    },
+    {
+      "name": "Docs site (astro build)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 3,
+      "duration_s": 7
+    },
+    {
+      "name": "Coverage (report-only)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Cross-component drift guards",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Apple targets (cross-build)",
+      "conclusion": "skipped",
+      "os": "macos",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Installer smoke (${{ matrix.os }})",
+      "conclusion": "skipped",
+      "os": "other",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "CI fast gates",
+      "conclusion": "failure",
+      "os": "linux",
+      "queue_s": 4,
+      "duration_s": 4
+    },
+    {
+      "name": "CI green",
+      "conclusion": "failure",
+      "os": "linux",
+      "queue_s": 8,
+      "duration_s": 13
+    },
+    {
+      "name": "Ready-stage gate",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Mark green draft ready for review",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Node floor (oldest supported Node)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Test suite (${{ matrix.os }})",
+      "conclusion": "cancelled",
+      "os": "other",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "MSRV (cargo check on declared rust-version)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "System tests (Linux)",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Report a failed nightly",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -1
+    },
+    {
+      "name": "Record the suite result",
+      "conclusion": "cancelled",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -1
+    }
+  ],
+  "failed_jobs": [
+    "CI fast gates",
+    "CI green"
+  ],
+  "runner_s": {
+    "linux": 150,
+    "other": 0,
+    "windows": 5
+  },
+  "ejection": false,
+  "merge": null,
+  "junit": {
+    "available": false,
+    "reason": "no artifacts"
+  }
+}
