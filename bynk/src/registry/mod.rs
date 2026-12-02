@@ -189,7 +189,7 @@ impl Client {
             return Err(fail(
                 KEY_MISMATCH,
                 format!(
-                    "registry `{name}`'s `config.json` claims the id `{FIRST_PARTY_REGISTRY}`, which only the first-party registry may use"
+                    "registry `{name}`'s `config.json` claims the id `{FIRST_PARTY_REGISTRY}`, which only the first-party registry may use — this registry can't be used as it is: give it an id other than `{FIRST_PARTY_REGISTRY}`"
                 ),
             ));
         }
@@ -197,7 +197,7 @@ impl Client {
             return Err(fail(
                 KEY_MISMATCH,
                 format!(
-                    "the first-party registry's `config.json` (read from `{reader}`) says its id is `{}`, not `{FIRST_PARTY_REGISTRY}`",
+                    "the first-party registry's `config.json` (read from `{reader}`) says its id is `{}`, not `{FIRST_PARTY_REGISTRY}`, so `{reader}` isn't serving the first-party registry — check its `index`, or remove `mirror-of = \"{FIRST_PARTY_REGISTRY}\"`",
                     config.id
                 ),
             ));

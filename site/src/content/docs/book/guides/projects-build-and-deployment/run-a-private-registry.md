@@ -26,6 +26,11 @@ Keep the key file secret, and **outside** the registry directory: the
 directory is what you publish. Anyone with the key can sign packages as your
 registry.
 
+Don't give a private registry the id `bynk`. That id belongs to the first-party
+registry alone: `bynk` refuses any other registry whose `config.json` says
+`"id": "bynk"` (`bynk.registry.key_mismatch`), whether it is configured
+directly or read through a mirror. Use your own id, as above.
+
 ## Add a package
 
 A package needs a `[package]` with a `version`, and depends on other packages

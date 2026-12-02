@@ -46,7 +46,9 @@ pub const TEST_FIRST_PARTY_VAR: &str = "BYNK_TEST_FIRST_PARTY";
 /// seam fails closed, never open.
 pub fn first_party() -> Option<(String, String)> {
     #[cfg(any(test, feature = "test-first-party"))]
-    if let Ok(value) = std::env::var(TEST_FIRST_PARTY_VAR) {
+    if let Some(value) = std::env::var_os(TEST_FIRST_PARTY_VAR) {
+        // Present but not UTF-8 is malformed too: unavailable, not the constant.
+        let value = value.to_str().unwrap_or("");
         return match value.split_once(' ') {
             Some((index, key)) if !index.is_empty() && !key.is_empty() => {
                 Some((index.to_string(), key.to_string()))

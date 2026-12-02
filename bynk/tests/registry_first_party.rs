@@ -170,18 +170,15 @@ fn the_first_party_config_must_say_id_bynk() {
 fn a_first_party_config_with_no_id_is_refused() {
     let root = scratch("no-id");
     let (reg, key) = registry(&root, "bynk-reg", "bynk");
-    let config = std::fs::read_to_string(reg.join("config.json")).unwrap();
-    let stripped: String = config
-        .lines()
-        .filter(|l| !l.trim_start().starts_with("\"id\""))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(!stripped.contains("\"id\""), "{stripped}");
-    std::fs::write(reg.join("config.json"), stripped).unwrap();
+    // A valid config with the `id` key removed (not a broken one).
+    let mut config: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(reg.join("config.json")).unwrap()).unwrap();
+    assert!(config.as_object_mut().unwrap().remove("id").is_some());
+    std::fs::write(reg.join("config.json"), config.to_string()).unwrap();
     let app = app(&root, "");
     let (code, out) = bynk(&app, &["check"], Some(&pin_of(&reg, &key)));
     assert_eq!(code, 1, "{out}");
-    assert!(out.contains("error[bynk.registry."), "{out}");
+    assert!(out.contains("error[bynk.registry.unavailable]"), "{out}");
     assert!(
         !app.join("bynk.lock").exists()
             || !std::fs::read_to_string(app.join("bynk.lock"))
