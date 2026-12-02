@@ -36,8 +36,8 @@ The audit's findings, reduced to what the design has to move.
 
 | # | Fact (audit) | What it costs |
 |---|---|---|
-| 1 | 81 of 1,340 queue runs failed (6.0 %; 9.6 % in the week of 23 Nov); in a sample, 27 of 35 failures were `positive_fixtures` | An ejection, a re-queue and a re-run of every entry behind it, and the author's attention |
-| 2 | 289 fixture goldens each hold a copy of `bynk-cloudflare.ts`, 288 of them identical; `bynk.ts` is identical in 189 and `bynk/locale/types.ts` in 189; of the 7,091 files under the positive fixtures' `expected/` directories, 2,458 (35 %) are redundant copies of another file (a count made for this doc, D7.1) | One change to the emitted support files touches hundreds of goldens, and any new fixture added in parallel is stale the moment the first merges. This is the root cause behind row 1 |
+| 1 | 81 of 1,340 queue runs failed (6.0 %; 9.6 % in the week of 23 Nov); in a sample, 27 of 35 failures were `positive_fixtures`; 13 of those 27 are before 24 Nov and 14 after (see row 2) | An ejection, a re-queue and a re-run of every entry behind it, and the author's attention |
+| 2 | Until 24 Nov 2026 each fixture's golden held full copies of the std modules and the test runtime; #4235 replaced them with one-line markers (`<<bynk-shared: …>>`) and a shared snapshot tree, so 2,458 of the 7,091 positive-fixture `expected/` files are now such stubs (the count audit §4.1 first took for duplication) | Before #4235 one std change staled hundreds of goldens: 13 of the sample's 27 queue failures, all before 24 Nov 21:12 UTC. Since then the failures are a fixture's own output colliding with a concurrent emitter change (the other 14: `bynk-contracts.json` hashes, test and handler files); the std duplication is no longer a cause |
 | 3 | A merge is checked by the pull request run (median 22 min), the queue run (9.7) and the push run (24.8), and a release re-tests the suite unless the plan finds a green run | Windows 735 and macOS 244 of the pull request runs' 2,577 estimated runner-hours |
 | 4 | 29 % of `CI` runs end cancelled (1,682); about 650 runner-hours (est.) of pull request runs were superseded | Wasted compute and, on `main`, commits that never get their own run |
 | 5 | 3 of 11 release runs failed and needed a person; v0.884.5 became v0.884.8 because stamp and pending-file merges moved the version between cutting the page and tagging | A tag redone, a macOS leg that timed out cold at 40 minutes, a release held for hours |
@@ -138,7 +138,7 @@ version level or `auto`) that does, in one run on one commit:
    | Class | Resolution |
    |---|---|
    | `Cargo.lock` and manifest version lines (Dependabot and dependency pull requests touch them) | Take `T`'s file, re-apply the version bump (the stamp's own command) and run `cargo update --workspace` so only the workspace members' entries move; no external dependency changes |
-   | Generated files (docs pages, editor contract, sidebar, routes, tables, ledgers) | Take `T`'s file and regenerate it on `M` with the same generator the stamp ran |
+   | Generated files (docs pages, editor contract, sidebar, routes, tables, ledgers) | Take `T`'s file and regenerate it on `M` with the same generator the stamp ran, taking code-derived inputs from `M` but using only the increments stamped in `S` (a pending file that arrived after `R` is left untouched, so it is not folded into a table or ledger without being stamped) |
    | A `design/pending/*` file that a pull request changed after `R` (modify/delete) | Abort: that increment is not in `R`'s record. It stays pending, and the abort is expected and rare |
 
    After resolving, the run re-runs step 3's allowlist check on the diff between `T` and `M`: `M`
@@ -393,28 +393,24 @@ missed (§10 Q2): the choices are block the queue until fixed, revert automatica
 with the failure raised to the gate's owner (D8). The audit's data cannot say how often this
 would happen; slice S2.3 measures it by running both for a period.
 
-### D7. Shared goldens, ratchets and ledgers: remove the sharing, derive the tables, regenerate the rest in the queue
+### D7. Shared goldens, ratchets and ledgers: sharing already removed, derive the tables, regenerate the rest in the queue
 
-The direction is to regenerate in the queue with the change visible, rather than fail. The audit's
-root cause (row 2 of §1) allows a stronger design for most of it: stop having the shared state in
-the compared files at all. In order of preference:
+The direction is to regenerate in the queue with the change visible, rather than fail. The audit
+first read the root cause as duplicated support files in the goldens. That cause was real but had
+been removed on 24 November by #4235 (D7.1); what still ejects pull requests is a fixture's own
+output colliding with a concurrent change (D7.3). In order:
 
-**D7.1 Deduplicate the shared support files in the goldens.** Each positive fixture's `expected/`
-tree holds the emitted support files (`bynk-cloudflare.ts`, `bynk.ts`, `bynk/cloudflare.ts`,
-`bynk/locale/types.ts`, `bynk/cloudflare.binding.ts`, ...), which are identical across fixtures
-except where a fixture changes what they contain. Move them to a shared snapshot tree
-(`fixtures/_shared/expected/`) blessed once, and keep in a fixture's own `expected/` only the files
-that differ from the shared snapshot for that fixture. Each fixture keeps a small manifest,
-`expected/.shared`, listing the shared files it emits (for example `bynk.ts` and
-`bynk-cloudflare.ts`, but not `bynk/locale/types.ts` for a fixture that has no locale); the
-harness compares the emitted tree to the shared snapshot restricted to those names and overlaid
-with the fixture's own files. Strictness cuts both ways: an emitted file in neither the manifest
-nor the fixture's own files is an error, and a file the manifest lists that the fixture no longer
-emits is an error, so a regression that stops a fixture emitting a support file is still caught. Effects: about 2,500 files (35 % of
-the positive goldens, though only about 5 % of their bytes, so the gain is in review and in
-conflicts, not in size) disappear; a change to a support file is one reviewed diff, not hundreds; and a new fixture, which now carries only its
-own files, cannot be stale against a concurrent change to the support files. That class is the
-27 of 35 sampled queue failures.
+**D7.1 Shared support files in the goldens: done (#4235, 24 November 2026).** A fixture's
+`expected/` file for a std module, an adapter, a commons or the test runtime holds a one-line marker
+naming the shared region (for example
+`<<bynk-shared: std/bynk-cloudflare.ts#http+locale+result+traceparent>>`), and the content lives
+once under `bynk-tests/tests/fixtures/shared/` (`support/shared_snapshots.rs`). The marker file is
+the manifest: an emitted file with no `expected/` entry is an "unexpected output" error and a
+listed file that is no longer emitted is a "missing output" error, so the check is already strict
+both ways, and the harness still compares every byte of each shared region. A change to a shared
+source rewrites one snapshot, not hundreds of goldens. The track originally proposed this
+(a `.shared` manifest and a `_shared` tree); no slice is needed. The 2,458 marker stubs cost
+nothing and are not worth another layout change.
 
 **D7.2 Derive tables and ledgers; compare only what the pull request changed.** The checks that
 fail because a committed table must equal its regenerated form (`greenfield_status_table_is_current`
@@ -429,9 +425,11 @@ ceiling that a pull request lowers is still recorded in that pull request; one t
 pull request raised is not a conflict because the ceiling file is regenerated at release, not
 compared.
 
-**D7.3 The residual: regeneration in the queue.** What remains after D7.1 and D7.2 is genuine
-semantic conflict (two pull requests whose combined emitted output differs from each alone), which
-should be seen and reviewed, not hidden. The direction asks for regeneration with the change
+**D7.3 The main remaining class: regeneration in the queue.** What remains after D7.1 (done) and
+D7.2 is genuine semantic conflict: two pull requests whose combined emitted output differs from each
+alone. In the 14 queue failures sampled after #4235 it is a fixture's own golden (a new or changed
+fixture's `bynk-contracts.json` hashes, `*.test.ts` or handler output) going stale against an
+emitter change that merged ahead of it. It should be seen and reviewed, not hidden. The direction asks for regeneration with the change
 visible. A workflow cannot amend a merge-queue group (GitHub creates the `gh-readonly-queue/...`
 branch itself; whether a workflow may push to it is a live check, §10 Q4). The design therefore has
 two forms and picks one by that check:
@@ -441,19 +439,22 @@ two forms and picks one by that check:
   fails as today.
 - *If not:* the queue run fails with a ready-to-apply patch artefact and a comment on the pull
   request; a bot applies it to the pull request branch on one click or `/regen`, and re-enqueues. It
-  is still an ejection but a one-step one, and by D7.1 it should now be rare.
+  is still an ejection but a one-step one. Unlike the duplication D7.1 removed, this class is not
+rare: it is the whole remaining cause of the queue's ejections (S1.3 measures how often).
 
-**Answers audit §6 Q5.** The second option: shared generated files stop being shared. Stacking
-fewer entries (the first option) would lengthen time to merge for every pull request to fix a
-problem that a layout change removes.
+**Answers audit §6 Q5.** The second option, shared generated files stop being shared, is done for
+the std and runtime sources (D7.1) and was the larger cause before 24 November; the remainder is
+the semantic-conflict class, answered by D7.3. Stacking fewer entries would lengthen time to merge
+for every pull request.
 
 **Alternatives rejected.** Cap the queue's group size (§6.2 option 5 of the audit): trades time to
 merge for fewer collisions without removing the cause. Auto-merge golden conflicts in git with a
 custom merge driver: a driver cannot know that a generated file is generated; the harness can.
 
-**Open questions.** Whether the golden layout change (D7.1) is acceptable to the maintainer as a
-reviewer's view (a fixture's expected output is no longer fully visible in its directory; the
-shared snapshot is reviewed once); the queue-branch check (§10 Q4).
+**Open questions.** The queue-branch check (§10 Q4), which now decides how the main remaining class
+is handled; and whether a fixture-own conflict is better avoided at the source (for example by
+making contract hashes insensitive to an unrelated emitter change) than regenerated, which S1.3's
+measurement will say.
 
 ### D8. One required check; every other gate reports to one place with an owner
 
@@ -643,11 +644,11 @@ event; runner time is for the audit's 22-day window (so roughly three weeks).
 | E2 `macos-tsc` | **About 59 macOS h** | None | Its coverage is already in the post-merge run |
 | E4 docs deploy | **About 25 h** | None | Half of the 51 h is the duplicate trigger |
 | D1, D2 release | About 3.5 h per release (**at most about 40 h** over the window; the tests ran in 5 of the 6 successful releases, so the plan rarely saved them) | **Tests 12 to 15 min off a 37-minute critical path, leaving 22 to 25** (p90 of the Release run is 45.6 min); no hand-tagging; no tag redone | Release cadence as in the window |
-| D7.1 dedupe goldens | About 81 ejections at about 11 min each, and the entries behind re-run: **about 15 to 30 h** | **Removes the ejections: a queue run that fails costs the author a fix and a re-queue; the 9.6 % week is the worst case** | 27 of 35 sampled failures are this class |
+| D7.1 shared goldens | Realised by #4235 on 24 Nov, not counted here | The 13 pre-cut queue failures in the audit's sample; the ejections that remain (14 in the sample) are D7.3's | |
 | D9 retire the batch stamp | The stamp job is small (about 30 h in the old per-merge form); the saving is the queue rebuilds (28 of 56 pull requests queued more than once on 24 to 25 Nov) | Pending files and the version stop depending on a stalled stamp pull request (76 h stall) | |
 | E7 | Follows E1 | | |
 
-**Total, runner time (est.): about 1,000 to 1,150 of the audit's about 3,700 `CI` hours plus
+**Total, runner time (est.): about 1,000 to 1,100 of the audit's about 3,700 `CI` hours plus
 about 400 hours of non-`CI` workflows, so roughly a quarter of all runner time and about half of
 the macOS and Windows hours.** The wall-clock gain that matters most is the pull request run
 (median from about 22 to about 12 to 14 min) and the release critical path (from about 37 to about 22 to 25 min, bounded by the macOS Intel binary leg, 19 min median).
@@ -679,13 +680,13 @@ dependencies have merged); the ones marked No wait for the release to be tagged 
 | 1 | S0.1 | Collect CI metrics | An orphan `ci-metrics` branch gets one file per completed `CI` run, and the last 20 runs' rows match the audit's figures | Yes |
 | 1 | S0.2 | Gate registry and the CI-health issue | `cargo xtask gates --check` fails on an unmapped job; every gate has the maintainer as owner; one issue is edited in place | Yes |
 | 1 | S0.4 | One `xtask release` command; sidebar and routes (#4805) | A dry run writes the page, the sidebar and the published route, and `verify` checks all three | **No** (`release.yml`) |
-| 1 | S1.1 | Deduplicate the goldens' shared support files | Every fixture passes against the shared tree plus its `.shared` manifest; a support-file change is one blessed diff; a fixture that stops emitting a listed file fails | Yes |
+| 1 | S1.1 | Deduplicate the goldens' shared support files | **Done by #4235 (24 November 2026):** shared sources are one snapshot under `fixtures/shared/` and each fixture's `expected/` file is a marker, checked strictly both ways | Done |
+| 1 | S1.3 | Queue-branch experiment and the fixture-output conflict class | Whether a workflow can push to a merge-queue branch is recorded in §10 Q4; the frequency and causes of fixture-own-output queue failures (contract hashes, test and handler files) are measured; D7.3's form is proposed from both | Yes |
 | 1 | S2.1 | Measure the OS tier | The OS-sensitive test count and the Windows compile of the candidate crates alone are recorded in §8 | Yes |
 | 1 | S2.6 | Cross-target `cargo check` on Linux | The job fails on a deliberate `cfg(windows)` or Apple-only break and replaces `apple-cross-build` | Yes |
 | 1 | S4.1 | `xtask sync` for the Wrangler pin | A simulated Dependabot bump passes with no hand step and the workflows read the manifest | **No** (workflow pre-warm lines, `release.yml`) |
 | 2 | S0.3 | `due.yml`: lazy trigger and dead-man's switch | A quiet sweep or stamp batch raises an alert on its first run, and `due.yml` runs when the suite is red or cancelled | Yes |
 | 2 | S0.5 | Report `FLAKY` counts | A step records the retried-test count per run, equal to `grep FLAKY` on three sampled runs | Yes |
-| 2 | S1.3 | Queue-branch experiment | Whether a workflow can push to a merge-queue branch is recorded in §10 and D7.3's form is chosen | Yes |
 | 2 | S2.2 | OS-tier convention, profile and `tier-probe` assertion | `ci-os-tier` selects the seed tests, `tier-probe` asserts the OS tier is a subset of the normal tiers, and the total test count is unchanged | Yes |
 | 2 | S3.1 | `Suite record (full)` check run | Each merged commit's post-merge run ends with a record created by the `github-actions` app that agrees with its jobs | Yes |
 | 2 | S4.2 | `tools.toml` for the other pins | Bumping one tool changes one file | **No** (`with:` blocks in `release.yml`) |
@@ -704,9 +705,9 @@ dependencies have merged); the ones marked No wait for the release to be tagged 
 | 5 | S3.5 | Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
 | 5 | S5.5 | Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
 
-Wave 1 slices have no dependencies. Those that may begin at once (marked Yes) are S0.1, S0.2, S1.1,
-S2.1 and S2.6; the first to start should be S1.1 (it removes the largest cause of queue failure)
-and S0.1 (it measures whether it did). S0.4 and S4.1 are also in Wave 1 but wait for the tag.
+Wave 1 slices have no dependencies. Those that may begin at once (marked Yes) are S0.1, S0.2,
+S1.3, S2.1 and S2.6 (S1.1 is done); the first to start should be S1.3 (it decides how the queue's
+remaining ejections are handled) and S0.1 (it measures whether a fix lowers them). S0.4 and S4.1 are also in Wave 1 but wait for the tag.
 
 The detail of each slice follows, by phase.
 
@@ -724,9 +725,9 @@ The detail of each slice follows, by phase.
 
 | # | Slice | Depends on | Risk | Verified by |
 |---|---|---|---|---|
-| S1.1 | Deduplicate the goldens' shared support files (D7.1): the shared snapshot tree, the harness overlay, a migration that removes the duplicates, and `BYNK_BLESS` writing the shared tree once | none | Medium: it changes the fixture layout of 289 directories | Every fixture still passes; a blessed change to a support file is one diff; two pull requests (one changing a support file, one adding a fixture) queue together and pass. The queue-ejection metric (S0.1) falls |
+| S1.1 | Deduplicate the goldens' shared support files (D7.1): **done by #4235 on 24 November 2026**; no slice remains | none | n/a | The shared-snapshot harness (`support/shared_snapshots.rs`) is already in `main` |
 | S1.2 | Derive the tables and ledgers (D7.2): move `greenfield_status_table_is_current`, the generated-page and the editor-contract checks from the pull request, queue and post-merge gates to the release run (D1 step 3); keep the growth probes | S0.4, S5.1 (the checks need a release run to move to; the dry run is enough) | Medium: it changes what a pull request can break | The remaining checks catch a deliberate regression in a test pull request; the audit's 7 table failures per 34 do not recur |
-| S1.3 | The queue-branch experiment and, from its result, D7.3's form | S1.1 | Low | The experiment's result recorded in this doc's §10 Q4 |
+| S1.3 | The queue-branch experiment, plus measuring the fixture-own-output conflict class (the queue failures since #4235: contract hashes, per-fixture test and handler output), and, from both, D7.3's form | none | Low | The experiment's result recorded in this doc's §10 Q4; a table of causes with counts and the pull requests involved; D7.3's form proposed |
 
 **Phase 2: the OS tier.**
 
@@ -762,14 +763,15 @@ The detail of each slice follows, by phase.
 | # | Slice | Depends on | Risk | Verified by |
 |---|---|---|---|---|
 | S5.1 | The release dispatch in dry-run mode: stamp, page and allowlist check on a throwaway branch, no push | S0.4 | Low | It produces the diff a hand release produces, and refuses a diff outside the allowlist |
-| S5.2 | The push and tag steps, with the fast-forward guard and the tag idempotence (D1, D3), behind a `dry_run: false` input; hand-tagging still works | S5.1 | **High**: it uses the bypass to push `main` and a tag; the tag ruleset question (§10 Q7) is open | A release of a pre-release tag (`-rc`) end to end; a forced `main` move mid-run aborts before any publish |
+| S5.2 | The push and tag steps, with the fast-forward guard and the tag idempotence (D1, D3), behind a `dry_run: false` input; hand-tagging still works | S5.1 | **High**: it uses the bypass to push `main` and a tag; the tag ruleset question (§10 Q7) is open | A release of a pre-release tag (`-rc`) end to end; a `main` move between the merge and the push is retried and nothing is published until the atomic push succeeds; a conflict outside the three stamp-class resolutions aborts naming the paths |
 | S5.3 | Replace `plan` and `test` by the suite record (D2) | S3.1, S5.2, and **the release.yml test-job change another lane holds unmerged** | Medium: a release with no re-test | A release where the record is present and one where it is missing and the run waits for the post-merge run and then proceeds (or fails after its bound); the audit's re-test (about 15 min) is gone from the release's timeline |
 | S5.4 | Resumability and the step summary (D3) | S5.2 | Low | A release with a deliberately failed `binaries` leg is completed by "Re-run failed jobs"; a second dispatch of the same version is a no-op that says so |
 | S5.5 | Retire `stamp-batch.yml` (with its schedule) and `stamp.yml`; stamping only in the release (D9) | S5.2 to S5.4 used for at least two releases | Medium: pending files accumulate between releases | Two releases stamped by the run alone; the ledgers agree with the old process on a replay |
 
 **Order and parallelism.** Phase 0 first, because it gives the numbers every later slice is judged by
-and an alert for what is silent today. S1.1 (the golden dedupe) removes the largest single cause of
-queue failure without waiting for anything else; S1.2 (generated-content checks to the release run)
+and an alert for what is silent today. S1.1 (the golden dedupe) is already done (#4235); S1.3 (the queue-branch experiment and the
+measurement of the remaining fixture-output conflicts) addresses the queue's remaining ejections
+without waiting for anything else; S1.2 (generated-content checks to the release run)
 cannot land before a release run exists, so it follows S5.1. Phases 2, 3 and 4 are otherwise
 independent and can run in parallel lanes (S2.5 waits for S2.3 and S3.1). Phase 5 carries the only
 high-risk slice (S5.2), and by then the record (S3.1), the generated page (S0.4) and the sync
@@ -794,7 +796,7 @@ the release plan until S5.3, and the stamp batch is what stamps until S5.5.
 | Q10 | Is losing per-pull-request CodeQL annotations acceptable? | D12 | Yes, none is required; CodeQL's default setup is the fallback if wanted | Agreed as leaned |
 | Q11 | Does `cargo check --target aarch64-apple-darwin` and `--target x86_64-pc-windows-msvc` work on Linux for the workspace (build scripts, `cc` crates)? | E6; a failure means the job stays | Try in S2.6 | Agreed as leaned |
 | Q12 | Release cadence: on demand only, or also automatically after N merged increments? | D1 is on demand; an automatic release is a trigger problem (D9) | On demand | Agreed as leaned |
-| Q13 | Is the golden layout change (D7.1) acceptable for review? | A fixture's directory no longer shows its full expected output | Yes: the shared snapshot is reviewed once and a fixture shows only what is its own | Agreed as leaned |
+| Q13 | Is the golden layout change (D7.1) acceptable for review? | A fixture's directory no longer shows its full expected output | Yes: the shared snapshot is reviewed once and a fixture shows only what is its own | Agreed as leaned; moot, the layout has been in place since #4235 |
 
 All thirteen were answered on 2 December 2026 as the last column records. What remains open is
 factual, not a decision:
@@ -813,7 +815,7 @@ metrics see merge-queue runs.
 |---|---|---|
 | An OS-only break reaches `main` | D5, D6 | The comparison period (S2.3), the post-merge record, the release dispatch refusing without it, a rehearsed revert |
 | The tag-and-push path publishes the wrong thing | D1 | The allowlist, the fast-forward guard, a dry-run mode first, the tag ruleset (Q7), pre-release rehearsal |
-| The golden layout change hides a regression | D7.1 | The harness overlay is strict both ways, through each fixture's `.shared` manifest (an emitted file in neither the manifest nor the fixture's own files is an error, and so is a listed file that is no longer emitted); S1.1's migration is mechanical and its result is the same emitted output byte for byte |
+| A bot-applied golden patch hides a real regression | D7.3 | The patch is a visible diff on the pull request, restricted to golden paths; a diff anywhere else fails as today |
 | The lazy trigger is too coarse | D9 | It is measurable (D11); Q9 is the upgrade |
 | The probe's registry rots | D5 | A ratchet that only falls, a failure on any new file, and `covers` entries that must resolve in `nextest list` |
 | Slices collide with a lane's unmerged workflow change | S5.3 | Named in the slice; the coordinator sequences |
