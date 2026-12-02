@@ -178,6 +178,15 @@ alerts = "ci-health"
 workflow = ".github/workflows/registry-canary.yml"
 jobs = ["canary", "report"]
 
+# The release dry run: stamp, cut and check the diff on a throwaway branch (S5.1). Read-only.
+[gate."release-dry-run"]
+owner = "accuser"
+cadence = "on-dispatch"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/release-dry-run.yml"
+jobs = ["dry-run"]
+
 # The release run.
 [gate."release"]
 owner = "accuser"

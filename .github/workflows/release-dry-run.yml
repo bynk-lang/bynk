@@ -1,0 +1,94 @@
+name: Release dry run
+
+# S5.1 (#4908; D1 of design/tracks/ci-cd-redesign.md): what a release would do to the tree, on a
+# throwaway branch inside the runner, and NOTHING that leaves it. It stamps the pending increments
+# (`cargo xtask stamp --apply`), cuts the release page (`cargo xtask release-page --apply`, which
+# also writes the sidebar entry and the route), commits that on a local branch, refuses the diff if
+# it touches anything the stamp and the cut do not write (`cargo xtask release-diff`, the allowlist in
+# xtask/src/release_allowlist.rs), and runs the stamp's own validation (`cargo test --package xtask`,
+# the drift guards over the generated tables, pages and ledgers) on the result. A green run means a
+# hand release from this commit would produce this diff and it would pass.
+#
+# It has no tag step and no push of any kind: no `git push`, no `git tag`, no `gh release`, no
+# secret, no App token. The workflow's token is `contents: read` and nothing more
+# (xtask/tests/release_dry_run_workflow.rs pins all of that). Pushing `main` and the tag in one atomic
+# push is S5.2, which needs the maintainer's ruling on the ruleset bypass and the `v*` tag ruleset
+# (design §10 Q7) and is not here. Dispatch is the maintainer's; lanes do not run it.
+#
+# `R`, the commit stamped, is the tip of the ref this is dispatched from. D1 pins `R` to the newest
+# commit with a green suite record (D2); that waits on the record's consumer (S5.3), so a dry run
+# from a commit whose suite has not finished says so in its summary and proves only the diff.
+on:
+  workflow_dispatch:
+
+# Read-only, for every job, and no job below sets its own.
+permissions:
+  contents: read
+
+# One dry run at a time; a second dispatch waits rather than racing the first.
+concurrency:
+  group: release-dry-run
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    name: Stamp, cut and check the release diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # Full history: the stamp orders pending files by when they merged (`git log`), and a
+      # shallow clone makes its boundary commit look like a root. No credentials are kept in
+      # `.git/config`, so nothing below can push even by mistake.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+      # bump-version.sh (which the stamp shells out to) runs `npm install --package-lock-only`.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version: "24"
+
+      - name: Pin the base
+        id: base
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Dry run from $(git rev-parse --short HEAD) on $GITHUB_REF_NAME." | tee -a "$GITHUB_STEP_SUMMARY"
+          find design/pending -maxdepth 1 -name '*.md' ! -name README.md | sort | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Stamp the pending increments
+        run: cargo run --quiet --locked --package xtask -- stamp --apply
+
+      - name: Cut the release page
+        run: cargo run --quiet --locked --package xtask -- release-page --apply
+
+      # A throwaway branch: a local commit, never pushed. `release-diff` compares it with the base.
+      - name: Commit on a throwaway branch
+        run: |
+          git switch -q -c release-dry-run
+          git add -A
+          git -c user.name=release-dry-run -c user.email=release-dry-run@invalid \
+            commit -q -m "release dry run (not pushed)"
+          git diff --stat "${{ steps.base.outputs.sha }}" HEAD | tail -n 40 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Refuse any diff outside the allowlist, before anything else runs on it.
+      - name: Refuse a diff outside the allowlist
+        run: cargo run --quiet --locked --package xtask -- release-diff --base "${{ steps.base.outputs.sha }}"
+
+      # The same validation the emergency stamp runs before it pushes (stamp.yml): the drift guards
+      # over the tables, ledgers and generated pages, on the stamped tree.
+      - name: Validate the stamped tree
+        run: |
+          cargo build --workspace --locked
+          cargo test --package xtask --locked
+
+      - name: Keep the diff
+        if: always()
+        run: git diff "${{ steps.base.outputs.sha }}" HEAD > release-dry-run.diff || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: release-dry-run-diff
+          path: release-dry-run.diff
+          retention-days: 7

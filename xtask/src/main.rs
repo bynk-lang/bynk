@@ -154,6 +154,7 @@ fn main() -> ExitCode {
         }
         Some("bench") => bench(&args[1..]),
         Some("release-notes") => release_notes(&args[1..]),
+        Some("release-diff") => release_diff(&args[1..]),
         Some("release-page") => {
             // Dry-run by default, like `stamp`: a typo'd flag must not read as
             // "no --apply given" when the maintainer meant to write.
@@ -1318,6 +1319,84 @@ fn release_notes(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// `release-diff [--base REV]`: refuse a release diff that touches anything the stamp and the
+/// release cut do not write (S5.1, #4908; D1 step 3). Reads the repository in the current
+/// directory: with `--base REV`, the committed diff `REV..HEAD`; without it, the working tree
+/// against `HEAD`, new files included. Exits non-zero naming every path outside
+/// [`xtask::release_allowlist`], so nothing leaves the runner on a stray change.
+fn release_diff(args: &[String]) -> ExitCode {
+    use std::process::Command;
+    let mut base: Option<&str> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--base" => match it.next() {
+                Some(rev) => base = Some(rev),
+                None => {
+                    eprintln!("xtask release-diff: --base needs a revision");
+                    return ExitCode::from(2);
+                }
+            },
+            bad => {
+                eprintln!("xtask release-diff: unknown argument {bad:?}");
+                usage();
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let git = |args: &[&str]| -> Result<String, String> {
+        let out = Command::new("git")
+            .args(args)
+            .output()
+            .map_err(|e| format!("cannot run git: {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "git {} failed: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let changes = (|| -> Result<Vec<xtask::release_allowlist::Change>, String> {
+        let mut text = match base {
+            Some(rev) => git(&["diff", "--name-status", "--no-renames", rev, "HEAD"])?,
+            None => git(&["diff", "--name-status", "--no-renames", "HEAD"])?,
+        };
+        if base.is_none() {
+            for new in git(&["ls-files", "--others", "--exclude-standard"])?.lines() {
+                text.push_str(&format!("A\t{new}\n"));
+            }
+        }
+        xtask::release_allowlist::parse_name_status(&text)
+    })();
+    match changes {
+        Ok(changes) => {
+            let bad = xtask::release_allowlist::violations(&changes);
+            if bad.is_empty() {
+                println!(
+                    "release-diff: {} changed paths, all inside the release allowlist.",
+                    changes.len()
+                );
+                ExitCode::SUCCESS
+            } else {
+                eprintln!(
+                    "release-diff: {} of {} changed paths are outside the release allowlist \
+                     (xtask/src/release_allowlist.rs), so the release is refused:\n  {}",
+                    bad.len(),
+                    changes.len(),
+                    bad.join("\n  ")
+                );
+                ExitCode::FAILURE
+            }
+        }
+        Err(e) => {
+            eprintln!("release-diff: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `release-page [--apply]`: cut the Book's Unreleased page into the page for
 /// the workspace's current version, before that version is tagged (#3868).
 /// Without `--apply`, says what it would write.
@@ -1368,7 +1447,7 @@ fn release_page(apply: bool) -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "usage: cargo xtask <check-pending | sorted-lists | sync [--check] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes <vX.Y.Z> | release-page [--apply] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
+        "usage: cargo xtask <check-pending | sorted-lists | sync [--check] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes <vX.Y.Z> | release-page [--apply] | release-diff [--base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
     );
 }
 

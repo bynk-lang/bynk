@@ -28,6 +28,7 @@ pub mod greenfield_status;
 pub mod manifest_schema;
 pub mod module_lines;
 pub mod pr_attribution;
+pub mod release_allowlist;
 pub mod release_notes;
 pub mod release_pages;
 pub mod site_page;
