@@ -2685,6 +2685,12 @@ pub enum HandlerKind {
     /// service's shape, keeping their status (#2341, decision C). At most one
     /// per service; no `by`, no `given`.
     Rejected,
+    /// `on batch(items: List[Queued[T]]) -> Effect[BatchResult]` — a `from queue`
+    /// consumer taking its whole decoded batch at once (queue-batch-handler track,
+    /// spine #3882, slice 1). Like `message`, `batch` is matched by plain ident
+    /// text right after `on`, with no lexer reservation. Syntax and model only:
+    /// the checker (slice 2) and the emitter (slice 3) come later.
+    Batch,
 }
 
 /// HTTP methods supported by `on http` handlers (v0.9).

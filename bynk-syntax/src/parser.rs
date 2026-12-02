@@ -1949,6 +1949,34 @@ mod tests {
         parse_unit_with_recovery(&toks, src)
     }
 
+    /// Queue-batch-handler track (#3882, slice 1): `on batch` parses to
+    /// `HandlerKind::Batch` with its one parameter, return type, `by` and `given`,
+    /// and `batch` stays an ordinary identifier everywhere else (a local, a field).
+    #[test]
+    fn on_batch_parses_to_batch_handler_kind() {
+        let src = "context ingest\n\nconsumes bynk.cloudflare { Queued, BatchResult }\n\nservice rollup from queue(\"page-views\") {\n  on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by Producer given Db {\n    let batch = items\n    BatchResult {}\n  }\n}\n";
+        let (unit, errors) = parse_recover_str(src);
+        assert!(errors.is_empty(), "{errors:?}");
+        let Some(SourceUnit::Context(ctx)) = unit else {
+            panic!("expected a context");
+        };
+        let service = ctx
+            .items
+            .iter()
+            .find_map(|i| match i {
+                CommonsItem::Service(s) => Some(s),
+                _ => None,
+            })
+            .expect("a service");
+        assert_eq!(service.handlers.len(), 1);
+        let h = &service.handlers[0];
+        assert_eq!(h.kind, HandlerKind::Batch);
+        assert_eq!(h.params.len(), 1);
+        assert_eq!(h.params[0].name.name, "items");
+        assert!(h.by_clause.is_some());
+        assert_eq!(h.given.len(), 1);
+    }
+
     /// #2703: a bare name ending a contract clause is the end of the predicate,
     /// not the head of a record construction, even with the body's `{` on the
     /// next line (and a lone-name body `{ n }`, which looks like `Limit { n }`).

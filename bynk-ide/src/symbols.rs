@@ -4191,6 +4191,7 @@ pub(crate) fn handler_line(h: &Handler) -> String {
         IrHandlerKind::Http { method, path } => format!("on {}(\"{}\")", method.as_str(), path),
         IrHandlerKind::Cron { expr } => format!("on schedule(\"{expr}\")"),
         IrHandlerKind::Message => "on message".to_string(),
+        IrHandlerKind::Batch => "on batch".to_string(),
         IrHandlerKind::Open => "on open".to_string(),
         IrHandlerKind::Close => "on close".to_string(),
         IrHandlerKind::Event => "on event".to_string(),

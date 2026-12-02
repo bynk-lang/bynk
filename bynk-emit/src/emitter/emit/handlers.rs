@@ -67,6 +67,12 @@ pub fn collect_handler_labels(commons: &TypedCommons) -> Option<String> {
                             queue_idx += 1;
                             (n, "message".to_string())
                         }
+                        // Queue-batch-handler track (#3882): a queue consumer too.
+                        IrHandlerKind::Batch => {
+                            let n = queue_handler_method_name(&s.name.name, queue_idx);
+                            queue_idx += 1;
+                            (n, "batch".to_string())
+                        }
                         IrHandlerKind::Call => {
                             ("call".to_string(), handler_op_label("call", &h.params))
                         }

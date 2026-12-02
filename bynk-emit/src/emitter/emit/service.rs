@@ -145,7 +145,9 @@ pub(crate) fn emit_service(
             }
             // v0.106: a `from websocket` `on message` is the inbound surface method.
             IrHandlerKind::Message if ws_proto => "message".to_string(),
-            IrHandlerKind::Message => {
+            // Queue-batch-handler track (#3882): named like the queue consumer it is; the
+            // route that calls it is slice 3's.
+            IrHandlerKind::Message | IrHandlerKind::Batch => {
                 let name = queue_handler_method_name(&s.name.name, queue_idx);
                 queue_idx += 1;
                 name

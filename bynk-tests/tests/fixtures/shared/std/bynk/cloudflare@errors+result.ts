@@ -400,6 +400,64 @@ export const QueueSend = {
 };
 
 /**
+ * One message of a queue consumer's batch, as an `on batch` handler receives
+ * it in its `List[Queued[T]]`. `message` is the decoded body, `delivery` is
+ * the same `QueueDelivery` an `on message` handler can declare, and `handle`
+ * names this message in the `retry` list of the `BatchResult` the handler
+ * returns. The list holds only the messages that were decoded and admitted:
+ * one that could not be decoded, or was refused, is settled before the
+ * handler runs and is not in it.
+ */
+export interface Queued<T> {
+  readonly message: T;
+  readonly delivery: QueueDelivery;
+  readonly handle: Handle;
+}
+
+export const Queued = {
+};
+
+/**
+ * Names one message of one batch, so an `on batch` handler can ask for it to
+ * be retried. The only source of a `Handle` is the `handle` field of a
+ * `Queued` element the consumer gave the handler: it cannot be written,
+ * built from an `Int` or a `String`, stored, sent or put on the wire
+ * (`bynk.queue.handle_escapes`), and it is meaningless outside the batch it
+ * came from. It can be compared and kept in a `List`, so a handler can pick
+ * handles by predicate.
+ */
+export type Handle = number & { readonly __brand: "Handle" };
+
+export const Handle = {
+  __bynkCheck(value: number): Result<Handle, ValidationError> {
+    if (!globalThis.Number.isSafeInteger(value)) {
+      return Err({ field: "Handle", message: "must be a safe integer", rule: { tag: "WellFormed" }, value });
+    }
+    return Ok(value as Handle);
+  },
+  of(value: number): Result<Handle, ValidationError> {
+    return Handle.__bynkCheck(value);
+  },
+  unsafe(value: number): Handle {
+    return value as Handle;
+  },
+};
+
+/**
+ * What an `on batch` handler returns: the messages to retry. Every message
+ * of the batch that is not named in `retry` is acknowledged, so
+ * `BatchResult {}` acknowledges the whole batch and is the default. A message
+ * named more than once is retried once. A retry honours the consumer's
+ * `retryDelay`; there is no per-message delay.
+ */
+export interface BatchResult {
+  readonly retry: readonly Handle[];
+}
+
+export const BatchResult = {
+};
+
+/**
  * What Cloudflare knows about the connection of an `on http` request, as a
  * handler's `cf: RequestCf` parameter. Every field is optional and defaults
  * to `None`: Cloudflare derives them, a platform or a test may not supply

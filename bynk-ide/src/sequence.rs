@@ -449,7 +449,7 @@ fn trigger(handler: &Handler) -> Trigger {
         IrHandlerKind::Http { .. } => TriggerKind::Request,
         IrHandlerKind::Cron { .. } => TriggerKind::Schedule,
         IrHandlerKind::Event => TriggerKind::Event,
-        IrHandlerKind::Message => TriggerKind::Message,
+        IrHandlerKind::Message | IrHandlerKind::Batch => TriggerKind::Message,
         IrHandlerKind::Open | IrHandlerKind::Close => TriggerKind::Connection,
         IrHandlerKind::Rejected => TriggerKind::Rejected,
     };
@@ -473,6 +473,7 @@ fn discriminator(handler: &Handler) -> String {
         IrHandlerKind::Http { method, path } => format!("{} {}", method.as_str(), path),
         IrHandlerKind::Cron { expr } => format!("cron \"{expr}\""),
         IrHandlerKind::Message => "message".to_string(),
+        IrHandlerKind::Batch => "batch".to_string(),
         IrHandlerKind::Open => "open".to_string(),
         IrHandlerKind::Close => "close".to_string(),
         IrHandlerKind::Event => "event".to_string(),

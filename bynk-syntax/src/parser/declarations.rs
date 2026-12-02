@@ -4790,6 +4790,9 @@ impl<'a> Parser<'a> {
             // #2341 (decision C): a `from http` service's rendering of the
             // router's own rejections.
             "rejected" => HandlerKind::Rejected,
+            // Queue-batch-handler track (#3882): a `from queue` consumer taking its
+            // whole batch. Matched by ident text, no lexer reservation.
+            "batch" => HandlerKind::Batch,
             "schedule" => {
                 let (expr, named) = self.parse_schedule_header()?;
                 schedule_const = named;
@@ -4811,7 +4814,7 @@ impl<'a> Parser<'a> {
                     "bynk.parse.unknown_handler_kind",
                     kind_ident.span,
                     format!(
-                        "unknown handler form `{other}` — expected `call`, an HTTP method (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`), `rejected`, `schedule`, or `message`"
+                        "unknown handler form `{other}` — expected `call`, an HTTP method (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`), `rejected`, `schedule`, `message`, or `batch`"
                     ),
                 )
                 .with_note(

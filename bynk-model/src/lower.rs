@@ -1089,6 +1089,7 @@ pub fn lower_handler_kind_ir(k: &HandlerKind) -> IrHandlerKind {
         },
         HandlerKind::Cron { expr } => IrHandlerKind::Cron { expr: expr.clone() },
         HandlerKind::Message => IrHandlerKind::Message,
+        HandlerKind::Batch => IrHandlerKind::Batch,
         HandlerKind::Open => IrHandlerKind::Open,
         HandlerKind::Close => IrHandlerKind::Close,
         HandlerKind::Event => IrHandlerKind::Event,
@@ -1212,6 +1213,15 @@ pub fn lower_cap_ref_ir(cap_ref: &CapRef) -> CapRefIr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Queue-batch-handler track (#3882, slice 1): the IR carries `on batch`.
+    #[test]
+    fn handler_kind_ir_carries_batch() {
+        assert_eq!(
+            lower_handler_kind_ir(&HandlerKind::Batch),
+            IrHandlerKind::Batch
+        );
+    }
     use bynk_check::checker::{CheckedProgram, Ty};
     use bynk_check::hints::HintSink;
     use bynk_check::index::RefSink;

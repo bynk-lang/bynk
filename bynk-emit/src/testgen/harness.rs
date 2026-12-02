@@ -736,6 +736,7 @@ pub(super) fn target_sum_handlers(table: Option<&UnitTable>) -> HashSet<(String,
                 | bynk_model::IrHandlerKind::Http { .. }
                 | bynk_model::IrHandlerKind::Cron { .. }
                 | bynk_model::IrHandlerKind::Message
+                | bynk_model::IrHandlerKind::Batch
                 | bynk_model::IrHandlerKind::Open
                 | bynk_model::IrHandlerKind::Close
                 | bynk_model::IrHandlerKind::Event

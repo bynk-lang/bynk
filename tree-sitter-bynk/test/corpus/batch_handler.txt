@@ -1,0 +1,82 @@
+================================================================================
+on batch handler of a from-queue service
+================================================================================
+
+context ingest
+
+consumes bynk.cloudflare { Queued, BatchResult }
+
+service rollup from queue("page-views") {
+  on batch(items: List[Queued[PageView]]) -> Effect[BatchResult] by Producer {
+    BatchResult {}
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (context_decl
+    (qualified_name
+      (identifier))
+    (consumes_decl
+      (qualified_name
+        (identifier)
+        (identifier))
+      (consumes_item
+        (identifier))
+      (consumes_item
+        (identifier)))
+    (service_decl
+      (identifier)
+      (service_protocol
+        (string_literal))
+      (handler
+        (batch_handler
+          (param
+            (identifier)
+            (generic_type_ref
+              (builtin_type)
+              (applied_type_ref
+                (identifier)
+                (identifier))))
+          (generic_type_ref
+            (builtin_type)
+            (identifier))
+          (by_clause
+            (identifier))
+          (block
+            (record_construction
+              (identifier))))))))
+
+================================================================================
+batch stays an ordinary identifier
+================================================================================
+
+commons c
+
+fn count(batch: List[Int]) -> Int {
+  let size = batch.length()
+  size
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (commons_decl
+    (qualified_name
+      (identifier))
+    (fn_decl
+      (identifier)
+      (param
+        (identifier)
+        (generic_type_ref
+          (builtin_type)
+          (base_type)))
+      (base_type)
+      (block
+        (let_stmt
+          (identifier)
+          (method_call
+            (identifier)
+            (identifier)))
+        (identifier)))))

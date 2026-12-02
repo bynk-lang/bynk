@@ -623,6 +623,8 @@ pub enum IrHandlerKind {
     Event,
     /// `on rejected` (#2341, decision C).
     Rejected,
+    /// `on batch` (queue-batch-handler track, #3882).
+    Batch,
 }
 
 /// [`IrHandlerKind::Http`]'s own method field — a field-for-field mirror of
