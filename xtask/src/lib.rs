@@ -18,9 +18,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub mod bench;
+pub mod ci_health;
 pub mod delivery_isolation;
 pub mod editor_contract;
 pub mod fn_length;
+pub mod gates;
 pub mod grammar;
 pub mod greenfield_status;
 pub mod manifest_schema;

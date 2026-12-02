@@ -1,0 +1,88 @@
+name: CI health
+
+# The alert sink (#4827, CI/CD S0.2; D8 of design/tracks/ci-cd-redesign.md). Every gate in
+# `.github/gates.toml` that does not block a pull request reports here, by `workflow_call` from its own
+# workflow (or by hand with `gh workflow run ci-health.yml -f gate=fuzz -f state=failing`).
+#
+# There is ONE tracking issue, titled "CI health" and found by its `ci-health` label. This workflow
+# makes it on the first report if there is none, so nobody creates it by hand. Each gate has one comment
+# on it, edited in place when the gate reports again (a recovery strikes the failure through), and the
+# issue's body is a table of every gate and its owner, rewritten from the comments. The issue is
+# assigned to the owners of the gates that are failing. The logic is `xtask/src/ci_health.rs`, tested
+# there against an in-memory GitHub.
+on:
+  workflow_dispatch:
+    inputs:
+      gate:
+        description: "The gate's id in .github/gates.toml"
+        required: true
+        type: string
+      state:
+        description: "failing, or passing once it has recovered"
+        required: true
+        type: string
+      url:
+        description: "The run (or other page) that shows it"
+        required: false
+        type: string
+      note:
+        description: "A line of detail"
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      gate:
+        description: "The gate's id in .github/gates.toml"
+        required: true
+        type: string
+      state:
+        description: "failing, or passing once it has recovered"
+        required: true
+        type: string
+      url:
+        description: "The run (or other page) that shows it"
+        required: false
+        type: string
+      note:
+        description: "A line of detail"
+        required: false
+        type: string
+
+permissions: {}
+
+# One writer at a time, so two gates reporting together do not race to create the issue or rewrite
+# its body. A queued report waits; none is dropped.
+concurrency:
+  group: ci-health
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    name: Record on the CI health issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+      # The inputs reach the command as arguments through the environment, never spliced into the script.
+      - name: Record the report
+        env:
+          GATE: ${{ inputs.gate }}
+          STATE: ${{ inputs.state }}
+          URL: ${{ inputs.url }}
+          NOTE: ${{ inputs.note }}
+        run: |
+          set -eu
+          set -- "$GATE" --state "$STATE"
+          [ -n "$URL" ] && set -- "$@" --url "$URL"
+          [ -n "$NOTE" ] && set -- "$@" --note "$NOTE"
+          cargo run --locked --profile test -p xtask -- gates --alert "$@"
