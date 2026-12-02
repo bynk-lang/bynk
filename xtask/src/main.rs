@@ -1267,8 +1267,8 @@ fn release_notes(args: &[String]) -> ExitCode {
 /// Without `--apply`, says what it would write.
 fn release_page(apply: bool) -> ExitCode {
     use xtask::release_pages::{
-        INDEX_PAGE, SHIPPED_CODES, UNRELEASED_PAGE, cut, release_page, today_utc,
-        with_shipped_codes,
+        INDEX_PAGE, REFERENCE_SIDEBAR, ROUTES_FILE, SHIPPED_CODES, UNRELEASED_PAGE, apply_cut,
+        plan_cut, release_route, today_utc,
     };
     let root = repo_root();
     let read = |rel: &str| {
@@ -1277,47 +1277,26 @@ fn release_page(apply: bool) -> ExitCode {
     let result = (|| -> Result<(), String> {
         let version = xtask::stamp::parse_workspace_version(&read("Cargo.toml")?)
             .ok_or("Cargo.toml has no [workspace.package] version")?;
-        let page = release_page(version);
-        if root.join(&page).exists() {
-            return Err(format!(
-                "{page} already exists: v{version} has been cut. Merge a change that bumps \
-                 the version before cutting the next release."
-            ));
-        }
-        let cut = cut(
-            &read(UNRELEASED_PAGE)?,
-            &read(INDEX_PAGE)?,
-            version,
-            &today_utc(),
-        )?;
-        let rows = cut
-            .release
-            .lines()
-            .filter(|l| l.starts_with("| **v"))
-            .count();
         if !apply {
+            // The same checks `apply_cut` makes, so a dry run refuses what `--apply` would.
+            let (page, _, rows) = plan_cut(&root, version, &today_utc())?;
             println!(
-                "Would cut v{version} ({rows} increments): write {page}, empty {UNRELEASED_PAGE} \
-                 and add the release to {INDEX_PAGE}, and add the registry's codes to {SHIPPED_CODES}.\nRun again with --apply to write them."
+                "Would cut v{version} ({rows} increments): write {page}, empty {UNRELEASED_PAGE}, \
+                 add the release to {INDEX_PAGE}, add the registry's codes to {SHIPPED_CODES}, \
+                 add the route {} to {ROUTES_FILE} and regenerate {REFERENCE_SIDEBAR}.\n\
+                 Run again with --apply to write them.",
+                release_route(version)
             );
             return Ok(());
         }
-        let write = |rel: &str, text: &str| {
-            std::fs::write(root.join(rel), text).map_err(|e| format!("cannot write {rel}: {e}"))
-        };
-        write(&page, &cut.release)?;
-        write(UNRELEASED_PAGE, &cut.unreleased)?;
-        write(INDEX_PAGE, &cut.index)?;
         let live: Vec<&str> = bynk_syntax::diagnostics::REGISTRY
             .iter()
             .map(|d| d.code)
             .collect();
-        write(
-            SHIPPED_CODES,
-            &with_shipped_codes(&read(SHIPPED_CODES)?, &live),
-        )?;
+        let (page, rows) = apply_cut(&root, version, &today_utc(), &live)?;
         println!(
-            "Cut v{version} ({rows} increments) into {page}.\n\
+            "Cut v{version} ({rows} increments) into {page}, with its route in {ROUTES_FILE} and its \
+             entry in {REFERENCE_SIDEBAR}.\n\
              Commit it, merge it, then tag that merge commit v{version}."
         );
         Ok(())

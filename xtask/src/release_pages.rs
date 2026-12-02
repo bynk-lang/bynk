@@ -6,12 +6,15 @@
 //! `cargo xtask release-page` cuts a release: it turns Unreleased into the page
 //! for the workspace's current version, starts an empty Unreleased, and adds
 //! the release to the index. The maintainer runs it before tagging; the release
-//! workflow refuses a tag whose page doesn't exist.
+//! workflow refuses a tag whose page doesn't exist. A cut also writes the other two things the site's
+//! checks need for a new page: its entry in the generated Reference sidebar and its published route
+//! (#4805, S0.4 of the CI/CD redesign, #4889); `site/scripts/check-release-cut.mjs` checks all three.
 
 use crate::stamp::{Version, insert_after_table_separator};
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::process::Command;
 
 /// The release pages' directory, from the repository root.
 pub const RELEASES_DIR: &str = "site/src/content/docs/reference/releases";
@@ -19,6 +22,14 @@ pub const RELEASES_DIR: &str = "site/src/content/docs/reference/releases";
 pub const UNRELEASED_PAGE: &str = "site/src/content/docs/reference/releases/unreleased.md";
 /// The index of every release.
 pub const INDEX_PAGE: &str = "site/src/content/docs/reference/releases/index.md";
+
+/// Every page the site has published, one route per line (#4010). It only grows, so a cut adds the
+/// new release page's route to it.
+pub const ROUTES_FILE: &str = "site/src/data/published-routes.txt";
+/// The generated Reference sidebar, which lists each release page found in the releases folder.
+pub const REFERENCE_SIDEBAR: &str = "site/src/generated/reference-sidebar.json";
+/// The script that regenerates the sidebars, run from the repository root.
+pub const SIDEBAR_SCRIPT: &str = "site/scripts/generate-sidebar.mjs";
 
 /// The anchor of the changelog table on Unreleased and each release page.
 pub const ROWS_ANCHOR: &str = "| Version |";
@@ -33,6 +44,30 @@ const TABLE: &str = "| Version | Highlights |\n|---|---|";
 /// readable and unique. The page's title keeps the dots.
 pub fn release_stem(version: Version) -> String {
     format!("v{}-{}-{}", version.major, version.minor, version.patch)
+}
+
+/// The route the site serves the release page for `version` at.
+pub fn release_route(version: Version) -> String {
+    format!("/reference/releases/{}/", release_stem(version))
+}
+
+/// The routes list `existing` with `route` added in its place. The list is `# ` comments, a blank
+/// line and then one route per line in byte order, so the route goes before the first line that
+/// sorts after it; a route that is there already leaves the text as it is.
+pub fn with_route(existing: &str, route: &str) -> String {
+    let lines: Vec<&str> = existing.lines().collect();
+    if lines.contains(&route) {
+        return existing.to_string();
+    }
+    let at = lines
+        .iter()
+        .position(|l| !l.is_empty() && !l.starts_with('#') && *l > route)
+        .unwrap_or(lines.len());
+    let mut out: Vec<&str> = lines;
+    out.insert(at, route);
+    let mut text = out.join("\n");
+    text.push('\n');
+    text
 }
 
 /// The release page for `version`, from the repository root.
@@ -133,6 +168,91 @@ pub fn with_shipped_codes(existing: &str, codes: &[&str]) -> String {
         existing.lines().filter(|l| !l.is_empty()).collect();
     all.extend(codes.iter().copied());
     all.into_iter().map(|c| format!("{c}\n")).collect()
+}
+
+/// What a cut of `version` in the tree at `root` would write: the release page's path, the cut and
+/// how many increments it holds. Everything that can refuse the cut refuses here, before anything
+/// is written, and the dry run and `apply_cut` both call it: the page must not exist yet, Unreleased
+/// must end at `version`, and `node` must run, since the sidebar is regenerated with it.
+pub fn plan_cut(root: &Path, version: Version, date: &str) -> Result<(String, Cut, usize), String> {
+    let read = |rel: &str| {
+        fs::read_to_string(root.join(rel)).map_err(|e| format!("cannot read {rel}: {e}"))
+    };
+    let page = release_page(version);
+    if root.join(&page).exists() {
+        return Err(format!(
+            "{page} already exists: v{version} has been cut. Merge a change that bumps \
+             the version before cutting the next release."
+        ));
+    }
+    Command::new("node")
+        .arg("--version")
+        .output()
+        .map_err(|e| {
+            format!("node is needed to regenerate {REFERENCE_SIDEBAR}, and cannot run: {e}")
+        })?;
+    let done = cut(&read(UNRELEASED_PAGE)?, &read(INDEX_PAGE)?, version, date)?;
+    let rows = done
+        .release
+        .lines()
+        .filter(|l| l.starts_with("| **v"))
+        .count();
+    Ok((page, done, rows))
+}
+
+/// Cut the release for `version` in the tree at `root`: the release page, the emptied Unreleased
+/// page, the index, the shipped codes, the published route, and the Reference sidebar, which the
+/// site's own generator writes (`node site/scripts/generate-sidebar.mjs`), so the entry is what the
+/// docs build would produce. Returns the page's path and how many increments it holds. It writes
+/// nothing when [`plan_cut`] refuses (an existing page, an Unreleased that does not end at
+/// `version`, no `node`); only the generator failing after the files are written leaves a partial
+/// cut, and the error then says how to finish it.
+pub fn apply_cut(
+    root: &Path,
+    version: Version,
+    date: &str,
+    codes: &[&str],
+) -> Result<(String, usize), String> {
+    let read = |rel: &str| {
+        fs::read_to_string(root.join(rel)).map_err(|e| format!("cannot read {rel}: {e}"))
+    };
+    let write = |rel: &str, text: &str| {
+        fs::write(root.join(rel), text).map_err(|e| format!("cannot write {rel}: {e}"))
+    };
+    let (page, done, rows) = plan_cut(root, version, date)?;
+    let routes = with_route(&read(ROUTES_FILE)?, &release_route(version));
+    let codes = with_shipped_codes(&read(SHIPPED_CODES)?, codes);
+    write(&page, &done.release)?;
+    write(UNRELEASED_PAGE, &done.unreleased)?;
+    write(INDEX_PAGE, &done.index)?;
+    write(SHIPPED_CODES, &codes)?;
+    write(ROUTES_FILE, &routes)?;
+    // The sidebar lists a release by reading the releases folder, so it is regenerated after the
+    // page is written, by the generator the site's `--check` compares it with.
+    let unfinished = |why: String| {
+        format!(
+            "{why}\nThe page, Unreleased, the index, the shipped codes and the route are written; \
+             finish with `node {SIDEBAR_SCRIPT}` from the repository root, then check the cut with \
+             `node site/scripts/check-release-cut.mjs {version}`."
+        )
+    };
+    let out = Command::new("node")
+        .arg(SIDEBAR_SCRIPT)
+        .current_dir(root)
+        .output()
+        .map_err(|e| {
+            unfinished(format!(
+                "cannot run node to regenerate {REFERENCE_SIDEBAR}: {e}"
+            ))
+        })?;
+    if !out.status.success() {
+        return Err(unfinished(format!(
+            "regenerating {REFERENCE_SIDEBAR} failed ({}): {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        )));
+    }
+    Ok((page, rows))
 }
 
 /// Cut Unreleased into the release page for `version`, released on `date`
@@ -276,6 +396,31 @@ mod tests {
     fn an_index_without_its_table_is_refused() {
         let page = unreleased(&["| **v0.2.0** | Only |"]);
         assert!(cut(&page, "no table here", v("0.2.0"), "2026-11-22").is_err());
+    }
+
+    const ROUTES: &str = "# Every page.\n#\n\n/\n/reference/releases/\n/reference/releases/v0-1-0/\n/reference/releases/v0-10-0/\n/reference/zz/\n";
+
+    #[test]
+    fn a_route_goes_in_its_sorted_place_and_only_once() {
+        let r = with_route(ROUTES, &release_route(v("0.2.0")));
+        let lines: Vec<&str> = r.lines().collect();
+        let at = lines
+            .iter()
+            .position(|l| *l == "/reference/releases/v0-2-0/")
+            .unwrap();
+        assert_eq!(lines[at - 1], "/reference/releases/v0-10-0/", "{r}");
+        assert_eq!(lines[at + 1], "/reference/zz/", "{r}");
+        assert_eq!(with_route(&r, "/reference/releases/v0-2-0/"), r);
+        assert!(
+            r.ends_with('\n') && r.starts_with("# Every page.\n#\n\n/\n"),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn a_route_that_sorts_last_is_appended() {
+        let r = with_route(ROUTES, "/zzz/");
+        assert!(r.ends_with("/reference/zz/\n/zzz/\n"), "{r}");
     }
 
     #[test]
