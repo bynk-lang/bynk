@@ -347,6 +347,21 @@ jobs:
       - name: Build bynk + bynk-lsp
         run: cargo build --release --locked --target ${{ matrix.target }} -p bynk -p bynk-lsp
 
+      # #2413 (Decision E): the first-party pin can be re-pointed at a local
+      # registry only in a `test-first-party` build. A shipped binary must not
+      # carry that seam, so fail if the feature is anywhere in the release
+      # build's graph (dev-dependencies, which turn it on for tests, are not).
+      # The test then proves the override is inert in a build without it.
+      - name: Assert the test-first-party feature is off
+        shell: bash
+        run: |
+          if cargo tree -p bynk -p bynk-lsp -e normal,build,features --locked --target ${{ matrix.target }} -f '{p} {f}' | grep -q 'test-first-party'; then
+            echo "::error::the test-first-party feature is enabled in the release build"
+            exit 1
+          fi
+          # Host build: a cross-compiled test binary could not run here.
+          cargo test --locked -p bynk-project --test first_party_seam
+
       # A cross-compiled binary that came out for the wrong architecture would
       # install and then fail to run: assert each Mach-O's slice, and leave the
       # `lipo -info` lines in the job log as the evidence.

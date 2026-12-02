@@ -91,7 +91,17 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
 ] }
 
+[features]
+# #2413 (Decision E): lets an integration test point the first-party pin at a
+# local `bynk registry serve` (through `BYNK_TEST_FIRST_PARTY`, which only such
+# a build reads). Enabled for this crate's tests by the self dev-dependency
+# below, and never in a release build: release.yml asserts it is off.
+test-first-party = ["bynk-project/test-first-party"]
+
 [dev-dependencies]
+# The tests spawn the real binary, so the feature must reach the `bynk` bin
+# they run: a self dev-dependency turns it on for test builds only.
+bynk = { path = ".", features = ["test-first-party"] }
 # (bynk-fmt is a normal dependency as of v0.133 — `bynk fmt` and the `new`
 # starter-rot test both use it.)
 # Content-ownership track (#1086) slice 4: the CompileOptions::single/::split
