@@ -538,10 +538,12 @@ the handler never commits, and (as in release-at-commit, above) nothing it emitt
 reaches a subscriber. An in-process subscriber and a Workers subscriber therefore
 see only events inside their declared bounds.
 
-Two things are not re-checked at the emission. A field whose type is a named
-refined type (`sku: Sku`) is valid by construction. A bound on an event's `List`,
-`Map` or `Set` field is part of the collection refinement track
-([#3806](https://github.com/bynk-lang/bynk/issues/3806)) and is not enforced yet.
+One thing is not re-checked at the emission: a field whose type is a named
+refined type (`sku: Sku`) is valid by construction. A length bound on an event's
+`List`, `Map` or `Set` field is checked like any other: `event Filled = { lines:
+List[Line] where MaxLength(10) }` faults the emitting handler with a
+`RefinementViolation` for an eleventh line, and it is the bound that quiets
+`bynk.event.unbounded_payload` below.
 
 A record nested in an event (`event E = { line: Line }`) is checked where that record
 is built: a record's own bounds hold wherever it is constructed (see

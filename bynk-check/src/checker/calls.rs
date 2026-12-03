@@ -8422,11 +8422,7 @@ mod tests {
             "context till\n\nconsumes shop\n\n{caller_decl}\n\n\
              service total {{\n  on call(xs: Lines) -> Effect[Int] by Caller {{\n    shop.check(xs)\n  }}\n}}\n"
         );
-        let policy = crate::stability::StabilityPolicy::permissive().with_collection_refinements();
-        crate::testkit::analyse_with(
-            &[("shop.bynk", &provider), ("till.bynk", &caller)],
-            Some(policy),
-        )
+        crate::testkit::analyse_with(&[("shop.bynk", &provider), ("till.bynk", &caller)], None)
     }
 
     #[test]
@@ -8455,12 +8451,8 @@ mod tests {
         lines_boundary("MaxLength(4)", "type Lines = List[Int] where MaxLength(4)").assert_clean();
         let provider = "context shop\n\ntype Lines = List[Int] where MaxLength(4)\n\nservice check {\n  on call(xs: Lines) -> Effect[Int] by Caller {\n    Effect.pure(0)\n  }\n}\n";
         let caller = "context till\n\nconsumes shop\n\nservice total {\n  on call(xs: List[Int]) -> Effect[Int] by Caller {\n    shop.check(xs)\n  }\n}\n";
-        let policy = crate::stability::StabilityPolicy::permissive().with_collection_refinements();
-        crate::testkit::analyse_with(
-            &[("shop.bynk", provider), ("till.bynk", caller)],
-            Some(policy),
-        )
-        .assert_reports("bynk.boundary.structural_mismatch");
+        crate::testkit::analyse_with(&[("shop.bynk", provider), ("till.bynk", caller)], None)
+            .assert_reports("bynk.boundary.structural_mismatch");
     }
 
     #[test]
@@ -8472,11 +8464,10 @@ mod tests {
                  service total {{\n  on call(xs: {param}) -> Effect[Int] by Caller {{\n    shop.check(xs)\n  }}\n}}\n"
             )
         };
-        let policy = crate::stability::StabilityPolicy::permissive().with_collection_refinements();
         // The bounded value is the weaker thing's subtype, so it crosses.
         crate::testkit::analyse_with(
             &[("shop.bynk", provider), ("till.bynk", &caller("Lines"))],
-            Some(policy),
+            None,
         )
         .assert_clean();
     }

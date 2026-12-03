@@ -125,10 +125,11 @@ field costs nothing, a literal that satisfies its bound costs nothing at run tim
 and a record that is decoded from the wire is not checked a second time. A spread
 (`Line { ...line, qty: n }`) checks only the fields it overrides.
 
-Two things are not checked this way. A field of a named refined type (`sku: Sku`)
-is valid by construction, so only an inline `where` on top of it is. A bound on a
-`List`, `Map` or `Set` field is part of the collection refinement track
-([#3806](https://github.com/bynk-lang/bynk/issues/3806)) and is not enforced yet.
+A field of a named refined type (`sku: Sku`) is valid by construction, so only an
+inline `where` on top of it is checked. A length bound on a `List`, `Map` or `Set`
+field is checked the same way, by counting the value given at run time: a collection
+has no literal that is admitted at compile time, because a `Lines` is built by
+`Lines.of(...)`. The fault names the field and the rule, as `must have at most 2 elements`.
 
 ## See also
 

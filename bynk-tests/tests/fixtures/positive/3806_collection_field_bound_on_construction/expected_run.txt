@@ -1,0 +1,4 @@
+# #3806: a collection field's length bound holds where a record literal builds it.
+passed=1 failed=2
+fail a list past its bound faults the construction
+fail a map of the wrong entry count faults the construction

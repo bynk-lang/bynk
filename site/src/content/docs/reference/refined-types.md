@@ -121,6 +121,82 @@ denial-of-service risk):
 `(foo|foobar)+` is accepted: its alternatives overlap, but each text splits into
 them only one way.
 
+### List, Set and Map
+
+A `List`, a `Set` or a `Map` carries the four length predicates, counting what it holds:
+
+| Predicate | Holds when |
+|---|---|
+| `NonEmpty` | at least one element (or entry) |
+| `MinLength(n)` | count ≥ n |
+| `MaxLength(n)` | count ≤ n |
+| `Length(n)` | count = n |
+
+A `List` and a `Set` count elements and a `Map` counts entries. A bound is written on a named type
+or on a record field, and the two forms are checked alike:
+
+```bynk
+type Line = { sku: String, qty: Int }
+
+type Lines = List[Line] where MaxLength(100)
+type Tags = Set[String] where NonEmpty && MaxLength(10)
+
+type Order = {
+	lines: Lines,
+	attrs: Map[String, String] where Length(2),
+}
+```
+
+A `type` declared over a collection must carry a predicate
+([`bynk.types.collection_type_needs_refinement`](/reference/diagnostics/bynk.types.collection_type_needs_refinement/));
+to use a collection as it is, write `List[Line]` where it is used. A bound is a literal, or a constant under
+the rule above. A named collection type is not generic, and a bound through an `Option`
+(`Option[List[Line]] where MaxLength(3)`) is not a base the predicate can apply to
+(`bynk.types.field_refinement_not_base`).
+
+A named collection is built with `.of`, which returns a `Result[Lines, ValidationError]`, and a value is
+narrowed with `is`, as for a refined scalar. There is no list literal for it: `[a, b]` is a `List[Line]`,
+and `Lines.of([a, b])` is a `Lines`. A `Lines` reads through the `List` methods, and a read that
+leaves it (`lines.append(l)`) is a `List[Line]`, since the result may no longer be inside the bound. A
+`Lines` is accepted wherever a `List[Line]` is, and a `List[Line]` becomes a `Lines` only through `.of`
+or `is`.
+
+A record literal checks a bounded collection field as it builds the record, as it does a scalar field, and a
+bound on an `event` field is checked when the event is emitted. A violation faults the handler with the
+decode's `RefinementViolation`.
+
+At the boundary the count is checked **before** any element is decoded, so an oversized payload costs a
+length read, not a decode of every element, and an oversized payload with an invalid element reports the
+count. A request over its bound is refused with a `400 RefinementViolation` at the collection's own path (`field` is the type's name for a named collection, such as `Lines`, and the field's own name for an inline bound):
+
+```json
+{
+  "kind": "RefinementViolation",
+  "path": "$.lines",
+  "violation": {
+    "field": "Lines",
+    "message": "must have at most 100 elements",
+    "rule": { "kind": "MaxLength", "limit": 100 }
+  }
+}
+```
+
+The rule is the one a `String` bound reports, and the rejected value is never echoed. `Json.decode`, `.of`
+and a typed client's decode of a response apply the same rule. A `Map` with a `String` key that is read from a
+JSON object counts its keys after the text has been parsed, so a key repeated in the text counts once.
+
+The bound is part of the contract. JSON Schema, OpenAPI and the structured-output schema a model is held to
+write it as `minItems` and `maxItems` (`uniqueItems` as well for a `Set`, and `minProperties` and
+`maxProperties` for a `Map` sent as a JSON object), `bynk/wireContract` reports the predicates, and a
+bound added to a request is a breaking change where one added to a response is not. A bound on a stored
+field is part of an agent's stored-state schema, so adding, tightening, loosening or removing it warns
+`bynk.agent.refinement_changed` and bumps the schema version, as it does for a `String`. A value `for all` draws
+stays inside the bound. An `event` whose collection field has an upper bound
+(`MaxLength` or `Length`) no longer draws `bynk.event.unbounded_payload`; a lower bound alone says nothing about
+how large it can grow.
+
+A `Bytes` bound is not available yet (`bynk.types.predicate_base_mismatch`).
+
 ## `.of` — checked construction
 
 ```bynk,fragment
