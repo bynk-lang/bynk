@@ -658,7 +658,7 @@ fn a_listed_workflow_without_a_periodic_gate_is_an_error() {
 fn the_triggers_of_recent_runs_are_told_apart() {
     let fx = dispatch_fixture("compare", &[("fuzz.yml", "daily")]);
     fx.put(
-        &format!("repos/{REPO}/actions/workflows/fuzz.yml/runs?branch=main&per_page=20"),
+        &format!("repos/{REPO}/actions/workflows/fuzz.yml/runs?branch=main&per_page=100"),
         r#"{"workflow_runs":[
             {"created_at":"2026-12-02T06:00:00Z","event":"workflow_dispatch","display_title":"fuzz (due.yml)","conclusion":"success"},
             {"created_at":"2026-12-02T03:14:00Z","event":"schedule","display_title":"fuzz","conclusion":"success"},
@@ -965,4 +965,306 @@ fn the_sweep_reports_its_own_failure_and_clears_only_its_own_report() {
     let body = format!("{}\n**`due` is passing**", marker("due", "passing"));
     fx.issue(&[(BOT, &body)]);
     assert!(names(&due_mode(&fx, "--sweep-recovered"), "recovered").is_empty());
+}
+
+/// One run of a workflow, as the runs endpoint gives it.
+fn run_json(created: &str, event: &str, title: &str, conclusion: &str) -> String {
+    format!(
+        r#"{{"created_at":"{created}","event":"{event}","display_title":"{title}","conclusion":"{conclusion}"}}"#
+    )
+}
+
+fn compare_fixture(tag: &str, since: &str, runs: &[String]) -> Fx {
+    let fx = dispatch_fixture(tag, &[("fuzz.yml", "daily")]);
+    std::fs::write(
+        fx.dir.join(".github/due.toml"),
+        format!("[dispatch]\nworkflows = [\"fuzz.yml\"]\n[compare]\nsince = \"{since}\"\n"),
+    )
+    .unwrap();
+    fx.put(
+        &format!("repos/{REPO}/actions/workflows/fuzz.yml/runs?branch=main&per_page=100"),
+        &format!(r#"{{"workflow_runs":[{}]}}"#, runs.join(",")),
+    );
+    fx
+}
+
+#[test]
+fn the_comparison_counts_lateness_and_duplicates_by_trigger() {
+    // since 2 Dec 00:00; NOW is the fixture's clock. A cron run before the start is context only; the
+    // due start 25 h after it is 1 h late; the cron run 20 min after the due start is a duplicate.
+    let runs = [
+        run_json("2026-12-02T01:20:00Z", "schedule", "fuzz", "failure"),
+        run_json(
+            "2026-12-02T01:00:00Z",
+            "workflow_dispatch",
+            "fuzz (due.yml)",
+            "success",
+        ),
+        run_json("2026-12-01T00:00:00Z", "schedule", "fuzz", "success"),
+    ];
+    let fx = compare_fixture("cmp-count", "2026-12-02T00:00:00Z", &runs);
+    let r = due_mode(&fx, "--compare");
+    let a = &r["report"]["fuzz.yml"];
+    assert_eq!(
+        a["runs"], 2,
+        "the run before the start is context only: {a}"
+    );
+    assert_eq!(a["by_trigger"]["due"]["runs"], 1);
+    assert_eq!(a["by_trigger"]["cron"]["runs"], 1);
+    assert_eq!(a["by_trigger"]["cron"]["failed"], 1);
+    assert_eq!(a["lags_hours"], serde_json::json!([1.0]), "{a}");
+    assert_eq!(a["duplicates"].as_array().unwrap().len(), 1, "{a}");
+    assert_eq!(a["duplicates"][0]["minutes_after_due"], 20);
+    assert!(a["violations"].as_array().unwrap().is_empty(), "{a}");
+}
+
+#[test]
+fn a_due_start_inside_the_window_of_the_previous_run_is_a_violation() {
+    let runs = [
+        run_json(
+            "2026-12-02T10:00:00Z",
+            "workflow_dispatch",
+            "fuzz (due.yml)",
+            "success",
+        ),
+        run_json("2026-12-02T03:00:00Z", "schedule", "fuzz", "success"),
+    ];
+    let fx = compare_fixture("cmp-violation", "2026-12-02T00:00:00Z", &runs);
+    let r = due_mode(&fx, "--compare");
+    let v = r["report"]["fuzz.yml"]["violations"].as_array().unwrap();
+    assert_eq!(v.len(), 1, "{r}");
+    assert_eq!(v[0]["hours_after_previous"], 7.0);
+}
+
+#[test]
+fn more_than_two_windows_with_no_run_is_a_gap_between_runs() {
+    // NOW is 12-02 12:00. A 96 h hole between two runs, then a last run 3 h ago: one gap, no tail.
+    let runs = [
+        run_json("2026-12-02T09:00:00Z", "schedule", "fuzz", "success"),
+        run_json("2026-11-28T09:00:00Z", "schedule", "fuzz", "success"),
+    ];
+    let fx = compare_fixture("cmp-gap", "2026-11-28T00:00:00Z", &runs);
+    let r = due_mode(&fx, "--compare");
+    let g = r["report"]["fuzz.yml"]["gaps"].as_array().unwrap();
+    assert_eq!(g.len(), 1, "{r}");
+    assert_eq!(g[0]["from"], "2026-11-28T09:00:00Z");
+    assert_eq!(g[0]["to"], "2026-12-02T09:00:00Z");
+}
+
+#[test]
+fn a_quiet_tail_to_now_is_a_gap() {
+    // The last run is 3 days (more than two windows) before NOW: the tail is the gap.
+    let runs = [run_json(
+        "2026-11-29T09:00:00Z",
+        "schedule",
+        "fuzz",
+        "success",
+    )];
+    let fx = compare_fixture("cmp-tail", "2026-11-29T00:00:00Z", &runs);
+    let r = due_mode(&fx, "--compare");
+    let g = r["report"]["fuzz.yml"]["gaps"].as_array().unwrap();
+    assert_eq!(g.len(), 1, "{r}");
+    assert_eq!(g[0]["to"], "now");
+    assert_eq!(g[0]["from"], "2026-11-29T09:00:00Z");
+}
+
+#[test]
+fn a_workflow_with_no_run_since_the_start_is_a_gap_from_the_start() {
+    // Never ran at all, or the fetch failed (an empty list): measured from `since`, not read as "0 gaps".
+    let fx = compare_fixture("cmp-none", "2026-11-25T00:00:00Z", &[]);
+    let r = due_mode(&fx, "--compare");
+    let g = r["report"]["fuzz.yml"]["gaps"].as_array().unwrap();
+    assert_eq!(g.len(), 1, "{r}");
+    assert_eq!(g[0]["from"], "2026-11-25T00:00:00Z");
+    assert_eq!(g[0]["to"], "now");
+}
+
+#[test]
+fn the_stretch_from_the_start_to_the_first_run_counts_for_the_gap_check() {
+    // No run before `since`; the first run is 3 days after it.
+    let runs = [run_json(
+        "2026-11-28T09:00:00Z",
+        "schedule",
+        "fuzz",
+        "success",
+    )];
+    let fx = compare_fixture("cmp-first", "2026-11-25T00:00:00Z", &runs);
+    let r = due_mode(&fx, "--compare");
+    let g = r["report"]["fuzz.yml"]["gaps"].as_array().unwrap();
+    assert!(
+        g.iter()
+            .any(|x| x["from"] == "2026-11-25T00:00:00Z" && x["to"] == "2026-11-28T09:00:00Z"),
+        "{r}"
+    );
+}
+
+#[test]
+fn lateness_is_measured_from_the_start_when_the_workflow_was_already_overdue() {
+    // The previous run is 10 days before `since` (overdue for 9 days by go-live); the due start is 2 h after
+    // `since`. Late by 2 h, not by 9 days and 2 h.
+    let runs = [
+        run_json(
+            "2026-12-02T02:00:00Z",
+            "workflow_dispatch",
+            "fuzz (due.yml)",
+            "success",
+        ),
+        run_json("2026-11-22T00:00:00Z", "schedule", "fuzz", "success"),
+    ];
+    let fx = compare_fixture("cmp-overdue", "2026-12-02T00:00:00Z", &runs);
+    let r = due_mode(&fx, "--compare");
+    assert_eq!(
+        r["report"]["fuzz.yml"]["lags_hours"],
+        serde_json::json!([2.0]),
+        "{r}"
+    );
+    // ...and the stretch before `since` is not charged to the gap check either.
+    assert!(
+        r["report"]["fuzz.yml"]["gaps"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "{r}"
+    );
+}
+
+#[test]
+fn a_cron_run_just_before_a_due_start_is_a_race_not_a_violation() {
+    // A cron run created 30 s before the due start landed between the dispatch's check and its POST.
+    let runs = [
+        run_json(
+            "2026-12-02T09:00:30Z",
+            "workflow_dispatch",
+            "fuzz (due.yml)",
+            "success",
+        ),
+        run_json("2026-12-02T09:00:00Z", "schedule", "fuzz", "success"),
+    ];
+    let fx = compare_fixture("cmp-race", "2026-12-02T00:00:00Z", &runs);
+    let r = due_mode(&fx, "--compare");
+    assert!(
+        r["report"]["fuzz.yml"]["violations"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "{r}"
+    );
+}
+
+#[test]
+fn a_workflow_start_of_its_own_excludes_the_runs_before_it() {
+    // Default start 12-02 00:00; fuzz.yml joined at 12-02 06:00. The cron run at 03:00 is not counted.
+    let runs = [
+        run_json(
+            "2026-12-02T07:00:00Z",
+            "workflow_dispatch",
+            "fuzz (due.yml)",
+            "success",
+        ),
+        run_json("2026-12-02T03:00:00Z", "schedule", "fuzz", "success"),
+    ];
+    let fx = compare_fixture("cmp-own", "2026-12-02T00:00:00Z", &runs);
+    std::fs::write(
+        fx.dir.join(".github/due.toml"),
+        "[dispatch]\nworkflows = [\"fuzz.yml\"]\n[compare]\nsince = \"2026-12-02T00:00:00Z\"\n[compare.workflow_since]\n\"fuzz.yml\" = \"2026-12-02T06:00:00Z\"\n",
+    )
+    .unwrap();
+    let r = due_mode(&fx, "--compare");
+    let a = &r["report"]["fuzz.yml"];
+    assert_eq!(
+        a["runs"], 1,
+        "the run before the workflow's own start is not counted: {a}"
+    );
+    assert_eq!(a["by_trigger"]["cron"]["runs"], 0, "{a}");
+    assert_eq!(a["since"], "2026-12-02T06:00:00+00:00");
+}
+
+#[test]
+fn a_comparison_that_cannot_be_built_warns_and_does_not_fail_the_dispatch_job() {
+    // A `since` without an offset makes the times naive; comparing them with the API's aware times raises.
+    let runs = [run_json(
+        "2026-12-02T09:00:00Z",
+        "schedule",
+        "fuzz",
+        "success",
+    )];
+    let fx = compare_fixture("cmp-broken", "2026-12-02T00:00:00", &runs);
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(root().join("scripts/ci/due-check.py"))
+        .arg("--compare")
+        .env("GH", fx.dir.join("gh"))
+        .env("STUB_DIR", &fx.dir)
+        .env("GH_REPO", REPO)
+        .env("NOW", NOW)
+        .env("DUE_ROOT", &fx.dir)
+        .env("DUE_RETRY_SLEEP", "0")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("::warning::due-check: the comparison could not be built"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn the_comparison_prints_as_markdown_and_per_workflow_starts_apply() {
+    let runs = [run_json(
+        "2026-12-02T09:00:00Z",
+        "workflow_dispatch",
+        "fuzz (due.yml)",
+        "success",
+    )];
+    let fx = compare_fixture("cmp-md", "2026-12-02T00:00:00Z", &runs);
+    let out = Command::new("python3")
+        .arg("-I")
+        .arg(root().join("scripts/ci/due-check.py"))
+        .args(["--compare", "--markdown"])
+        .env("GH", fx.dir.join("gh"))
+        .env("STUB_DIR", &fx.dir)
+        .env("GH_REPO", REPO)
+        .env("NOW", NOW)
+        .env("DUE_ROOT", &fx.dir)
+        .env("DUE_RETRY_SLEEP", "0")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let md = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        md.contains("### Periodic workflows: cron-started vs due.yml-started runs"),
+        "{md}"
+    );
+    assert!(
+        md.contains("| `fuzz.yml` | 2026-12-02 00:00 | 24 h | 0 (0) | 1 (0) |"),
+        "{md}"
+    );
+}
+
+#[test]
+fn the_real_due_toml_gives_the_comparison_its_start() {
+    let text = std::fs::read_to_string(root().join(".github/due.toml")).expect("due.toml");
+    let doc: toml::Table = text.parse().expect("due.toml parses");
+    assert!(
+        doc["compare"]["since"]
+            .as_str()
+            .unwrap()
+            .starts_with("2026-12-02T11:26")
+    );
+    assert!(
+        doc["compare"]["workflow_since"]["ci-flaky.yml"]
+            .as_str()
+            .unwrap()
+            .starts_with("2026-12-02T12:43")
+    );
 }
