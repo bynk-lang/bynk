@@ -6,7 +6,9 @@
 //! only known at run time, so this is a hint, not a check: it fires where large events come
 //! from, a `Bytes`, or a `List`, `Map` or `Set` of a non-scalar type that no upper bound
 //! (`MaxLength(n)` or `Length(n)`) bounds; a lower bound alone does not. A `Bytes` is bounded by
-//! an upper bound on its octets, as a collection is by one on its count. A payload of scalars and `String`s does not warn, since nearly every event would.
+//! an upper bound on its octets, as a collection is by one on its count, but the bound is itself a
+//! size: its base64 (`4 * ceil(n / 3)` characters) must fit one message, or it warns that the bound is
+//! too large. A payload of scalars and `String`s does not warn, since nearly every event would.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -33,25 +35,91 @@ pub(crate) fn check_event_payload_sizes<'a>(
             unbounded(&field.type_ref, field.refinement.as_ref(), types, &mut seen)
                 .map(|what| (field, what))
         });
-        let Some((field, what)) = found else {
+        let Some((field, found)) = found else {
             continue;
+        };
+        let Unbounded { what, too_large } = found;
+        let (tail, advice) = if too_large {
+            (
+                "which is more than one queue message can carry",
+                format!(
+                    "on Workers an event must fit one queue message, about {EVENT_BUDGET_BYTES} bytes, \
+                     and a `Bytes` travels as base64, a third larger than its octets; lower the bound \
+                     or store the value (R2, D1) and send a reference to it"
+                ),
+            )
+        } else {
+            (
+                "which has no size bound",
+                format!(
+                    "on Workers an event must fit one queue message, about {EVENT_BUDGET_BYTES} bytes; \
+                     store a large value (R2, D1) and send a reference to it, or bound a collection \
+                     with a refinement such as `MaxLength(n)`"
+                ),
+            )
         };
         errors.push(
             CompileError::new(
                 "bynk.event.unbounded_payload",
                 field.name.span,
                 format!(
-                    "event `{}`'s field `{}` reaches {what}, which has no size bound",
+                    "event `{}`'s field `{}` reaches {what}, {tail}",
                     event.name.name, field.name.name
                 ),
             )
-            .with_note(format!(
-                "on Workers an event must fit one queue message, about {EVENT_BUDGET_BYTES} bytes; \
-                 store a large value (R2, D1) and send a reference to it, or bound a collection \
-                 with a refinement such as `MaxLength(n)`"
-            )),
+            .with_note(advice),
         );
     }
+}
+
+/// What an event's payload reaches that nothing bounds well enough: the part (`what`), and whether it
+/// is bounded but by more than one queue message holds (`too_large`, a `Bytes` only).
+struct Unbounded {
+    what: String,
+    too_large: bool,
+}
+
+impl Unbounded {
+    fn none(what: String) -> Self {
+        Self {
+            what,
+            too_large: false,
+        }
+    }
+}
+
+/// #3806, slice 5: what a `Bytes` named `what`, carrying `refinements`, reaches: nothing when an upper
+/// bound keeps its base64 inside one queue message, a warning that it is unbounded when no upper bound
+/// is written, and one that the bound is too large when it is written but cannot fit.
+fn bytes_unbounded(what: String, refinements: &[Option<&Refinement>]) -> Option<Unbounded> {
+    match bytes_upper_bound(refinements) {
+        None => Some(Unbounded::none(what)),
+        Some(n) if bytes_fit_a_message(n) => None,
+        Some(n) => Some(Unbounded {
+            what: format!("{what} bounded at {n} octets"),
+            too_large: true,
+        }),
+    }
+}
+
+/// #3806, slice 5: the least upper bound `refinements` put on a `Bytes`'s octets, if any.
+fn bytes_upper_bound(refinements: &[Option<&Refinement>]) -> Option<i64> {
+    refinements
+        .iter()
+        .flatten()
+        .flat_map(|r| &r.predicates)
+        .filter_map(|p| match p.kind {
+            PredKind::MaxLength(n) | PredKind::Length(n) => Some(n),
+            _ => None,
+        })
+        .min()
+}
+
+/// Whether the base64 of `octets` octets, `4 * ceil(octets / 3)` characters, fits one queue message.
+/// Done in `i128`, since a bound is a user-written number.
+fn bytes_fit_a_message(octets: i64) -> bool {
+    let octets = i128::from(octets.max(0));
+    4 * ((octets + 2) / 3) <= i128::from(EVENT_BUDGET_BYTES)
 }
 
 /// What unbounded part `t` reaches, if any. `refinement` is the refinement written on the
@@ -61,13 +129,12 @@ fn unbounded(
     refinement: Option<&Refinement>,
     types: &HashMap<String, Arc<TypeDecl>>,
     seen: &mut HashSet<String>,
-) -> Option<String> {
+) -> Option<Unbounded> {
     match t {
-        // #3806, slice 5: a `Bytes` is bounded by an upper bound on its octets, as a collection is;
+        // #3806, slice 5: a `Bytes` is bounded by an upper bound on its octets, as a collection is,
+        // but its bound is itself a size, so it must also fit one queue message once base64-encoded.
         // `Bytes where MinLength(1)` still warns.
-        TypeRef::Base(BaseType::Bytes, _) if !refinement.is_some_and(has_upper_bound) => {
-            Some("`Bytes`".into())
-        }
+        TypeRef::Base(BaseType::Bytes, _) => bytes_unbounded("`Bytes`".into(), &[refinement]),
         TypeRef::Base(..) => None,
         TypeRef::Option(inner, _) => unbounded(inner, refinement, types, seen),
         // #3806: only an upper bound (`MaxLength(n)` or `Length(n)`) bounds a collection; a lower
@@ -77,14 +144,16 @@ fn unbounded(
         {
             None
         }
-        TypeRef::List(elem, _) | TypeRef::Set(elem, _) if !is_scalar(elem, types) => Some(format!(
+        TypeRef::List(elem, _) | TypeRef::Set(elem, _) if !is_scalar(elem, types) => {
+            Some(Unbounded::none(format!(
+                "`{}`, a collection of a non-scalar type",
+                ts_type_ref_display(t)
+            )))
+        }
+        TypeRef::Map(_, value, _) if !is_scalar(value, types) => Some(Unbounded::none(format!(
             "`{}`, a collection of a non-scalar type",
             ts_type_ref_display(t)
-        )),
-        TypeRef::Map(_, value, _) if !is_scalar(value, types) => Some(format!(
-            "`{}`, a collection of a non-scalar type",
-            ts_type_ref_display(t)
-        )),
+        ))),
         TypeRef::List(elem, _) | TypeRef::Set(elem, _) => unbounded(elem, None, types, seen),
         TypeRef::Map(_, value, _) => unbounded(value, None, types, seen),
         TypeRef::Named(id) => {
@@ -102,11 +171,10 @@ fn unbounded(
                     base: BaseType::Bytes,
                     refinement: r,
                     ..
-                } if !r.as_ref().is_some_and(has_upper_bound)
-                    && !refinement.is_some_and(has_upper_bound) =>
-                {
-                    Some(format!("`{}` (`Bytes`)", id.name))
-                }
+                } => bytes_unbounded(
+                    format!("`{}` (`Bytes`)", id.name),
+                    &[r.as_ref(), refinement],
+                ),
                 TypeBody::Refined { .. } | TypeBody::Opaque { .. } => None,
                 // #3806: a named collection is bounded by an upper bound, not by any predicate.
                 // The type's own bound, or the one written on the field that holds it.
@@ -114,7 +182,9 @@ fn unbounded(
                     refinement: own, ..
                 } => (!own.as_ref().is_some_and(has_upper_bound)
                     && !refinement.is_some_and(has_upper_bound))
-                .then(|| format!("`{}`, a collection with no upper bound", id.name)),
+                .then(|| {
+                    Unbounded::none(format!("`{}`, a collection with no upper bound", id.name))
+                }),
                 TypeBody::Record(body) => body
                     .fields
                     .iter()
@@ -268,6 +338,41 @@ mod tests {
             0
         );
         assert_eq!(warnings("event E = { data: Bytes where Length(16) }"), 0);
+        // The bound is a size, so it must also fit one queue message once base64-encoded: 95250 octets
+        // are 127000 characters, the budget, and one more is over it.
+        assert_eq!(
+            warnings("event E = { data: Bytes where MaxLength(95250) }"),
+            0
+        );
+        assert_eq!(
+            warnings("event E = { data: Bytes where MaxLength(95251) }"),
+            1
+        );
+        assert_eq!(warnings("event E = { data: Bytes where Length(95251) }"), 1);
+        assert_eq!(
+            warnings("event E = { data: Bytes where MaxLength(1048576) }"),
+            1
+        );
+        assert_eq!(
+            warnings("type Avatar = Bytes where MaxLength(1048576)\n\nevent E = { pic: Avatar }"),
+            1
+        );
+        // The least upper bound counts, whether it is written on the type or on the field.
+        assert_eq!(
+            warnings(
+                "type Avatar = Bytes where MaxLength(1048576)\n\nevent E = { pic: Avatar where MaxLength(1024) }"
+            ),
+            0
+        );
+        assert_eq!(
+            warnings("event E = { data: Bytes where MaxLength(1048576) && MaxLength(64) }"),
+            0
+        );
+        // The largest bound an `Int` literal can write is still just a number too large to fit.
+        assert_eq!(
+            warnings("event E = { data: Bytes where MaxLength(9007199254740991) }"),
+            1
+        );
         assert_eq!(warnings("event E = { data: Bytes where MinLength(1) }"), 1);
         assert_eq!(warnings("event E = { data: Bytes where NonEmpty }"), 1);
         assert_eq!(

@@ -569,7 +569,9 @@ nothing is lost. Two warnings find the events that would come near it:
   or other collections, is warned of: that is where large events come from. A
   collection, or a `Bytes`, bounded above by `MaxLength(n)` or `Length(n)` is not
   (a lower bound alone does not bound it), and nor is a payload of scalars,
-  `String`s and enums.
+  `String`s and enums. A `Bytes` bound counts octets and travels as base64, so it
+  must also fit the budget: `MaxLength(95250)` does, and `MaxLength(1048576)` is
+  warned of as a bound too large to send.
 
 To keep an event small, store the large value (in R2 or D1) and send a reference to it:
 

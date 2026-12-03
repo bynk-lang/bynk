@@ -467,7 +467,9 @@ impl Counted {
     /// of the base64 string that carries `n` of them.
     fn keyword_value(self, n: i64) -> f64 {
         match self {
-            Self::Octets => (4 * ((n + 2) / 3)) as f64,
+            // Exact, and in `i128` so a user-written bound cannot overflow it (an `Int` literal is
+            // at most 2^53 - 1, which it would not, but the arithmetic does not rely on that).
+            Self::Octets => (4 * ((i128::from(n) + 2) / 3)) as f64,
             Self::Chars | Self::Elements | Self::Entries => n as f64,
         }
     }
@@ -1058,6 +1060,24 @@ mod collection_tests {
         );
         assert_eq!(defs["Floor"]["minLength"], 4);
         assert!(defs["Floor"].get("maxLength").is_none());
+    }
+
+    /// #3806, slice 5: the largest bound an `Int` literal can write (2^53 - 1) derives an exact, positive
+    /// base64 length.
+    #[test]
+    fn a_huge_bytes_bound_derives_a_positive_length_without_overflow() {
+        for bound in ["9007199254740991", "9007199254740990", "9007199254740989"] {
+            let (_, defs) = published(
+                &format!(
+                    "type Avatar = Bytes where MaxLength({bound})\ntype Card = {{ pic: Avatar }}"
+                ),
+                "Card",
+                false,
+            );
+            let derived = defs["Avatar"]["maxLength"].as_f64().expect("a number");
+            let n: i128 = bound.parse().unwrap();
+            assert_eq!(derived, (4 * ((n + 2) / 3)) as f64, "{bound}");
+        }
     }
 
     /// #3806, slice 5: an inline `Bytes` bound, through a named `Bytes` type or written directly.

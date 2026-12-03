@@ -227,7 +227,9 @@ is what the compatibility check compares:
 a bound added to a request is a breaking change and one added to a response is not.
 
 An `event` carrying a `Bytes` is warned of (`bynk.event.unbounded_payload`) unless it is bounded above
-(`MaxLength` or `Length`); `Bytes where MinLength(1)` still warns. A `Bytes` has no literal form, so a
+(`MaxLength` or `Length`) by a size that fits one queue message once base64-encoded, 95,250 octets or fewer
+(`Bytes where MaxLength(1048576)` is a bound, but one that cannot be sent, and warns that it is too large);
+`Bytes where MinLength(1)` still warns. A `Bytes` has no literal form, so a
 default for one is refused, and a `Val` of a bounded `Bytes` draws within its bound. Any other
 predicate on a `Bytes`, `Matches` or `Positive` for instance, is `bynk.types.predicate_base_mismatch`.
 
