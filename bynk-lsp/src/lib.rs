@@ -9478,6 +9478,78 @@ mod tests {
         assert!(clash.is_err(), "a clash is refused: {clash:?}");
     }
 
+    /// #4980: a `store` field, a record field and an event field of the same name in one unit are three
+    /// symbols: renaming one edits its own declaration and uses and never another's.
+    #[tokio::test]
+    async fn same_named_store_record_and_event_fields_rename_independently() {
+        let src = "context demo.a\n\ntype Order = { total: Int }\n\nevent Paid = {\n  total: Int,\n}\n\nagent Counter {\n  key id: String\n  store total: Cell[Int] = 0\n\n  on call bump(o: Order) -> Effect[Int] {\n    total := o.total\n    Effect.pure(total)\n  }\n}\n";
+        let s = scratch_project(
+            "rename_same_named_fields",
+            &[
+                ("bynk.toml", "[project]\nname=\"demo\"\n"),
+                ("src/demo/a.bynk", src),
+            ],
+        );
+        let backend = backend_at(&s.0).await;
+        let uri = file_uri(&s.0, "src/demo/a.bynk");
+        backend.run_round().await;
+        let nth = |needle: &str, n: usize| src.match_indices(needle).nth(n).unwrap().0;
+        let record_decl = src.find("total: Int }").unwrap();
+        let event_decl = nth("total: Int,", 0);
+        let store_decl = src.find("total: Cell").unwrap();
+        let record_use = src.find("o.total").unwrap() + "o.".len();
+        let write = src.find("total := ").unwrap();
+        let read = src.rfind("pure(total)").unwrap() + "pure(".len();
+        let renamed = |from: usize| {
+            let backend = &backend;
+            let uri = uri.clone();
+            async move {
+                let edit = backend
+                    .rename(RenameParams {
+                        text_document_position: TextDocumentPositionParams {
+                            text_document: TextDocumentIdentifier { uri },
+                            position: crate::position::offset_to_position(src, from + 1),
+                        },
+                        new_name: "amount".into(),
+                        work_done_progress_params: Default::default(),
+                    })
+                    .await
+                    .unwrap()
+                    .expect("the field renames");
+                let DocumentChanges::Edits(edits) = edit.document_changes.unwrap() else {
+                    panic!("expected document-change edits");
+                };
+                let mut starts: Vec<usize> = edits
+                    .iter()
+                    .flat_map(|e| e.edits.iter())
+                    .map(|e| {
+                        let OneOf::Left(e) = e else {
+                            panic!("a plain edit")
+                        };
+                        crate::position::position_to_offset(src, e.range.start).unwrap()
+                    })
+                    .collect();
+                starts.sort_unstable();
+                starts
+            }
+        };
+        // The store field: its declaration, the `:=` write and the bare read, from any of them.
+        let store = vec![store_decl, write, read];
+        for from in [store_decl, write, read] {
+            assert_eq!(renamed(from).await, store, "the store field, from {from}");
+        }
+        // The record field: its declaration and the `o.total` read, not the store field's.
+        for from in [record_decl, record_use] {
+            assert_eq!(
+                renamed(from).await,
+                vec![record_decl, record_use],
+                "the record field, from {from}"
+            );
+        }
+        // The event field has no use here: its declaration alone.
+        assert_eq!(renamed(event_decl).await, vec![event_decl]);
+    }
+
     /// #4980: a local that shadows a `store` field is the local's, not the field's, so renaming the
     /// field leaves it (and its uses) alone.
     #[tokio::test]
