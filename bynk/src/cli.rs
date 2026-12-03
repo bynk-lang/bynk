@@ -1078,7 +1078,7 @@ pub enum Command {
         #[arg(long, value_name = "ID")]
         section: Option<String>,
         /// With `--search`: `full` (an excerpt per section, the default) or
-        /// `titles` (one line each: heading, section id, first sentence).
+        /// `titles` (one line each: heading, section id in backticks, first sentence).
         #[arg(
             long,
             value_name = "DETAIL",

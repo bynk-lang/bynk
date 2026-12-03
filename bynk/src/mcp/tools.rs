@@ -162,8 +162,8 @@ pub fn definitions() -> Vec<Value> {
              The text is embedded in the installed toolchain, so it matches the compiler the \
              user runs, and every result names the Book version. Use it before writing Bynk you \
              are not sure of, to look up a concept or keyword (such as `refined types`, \
-             `agent`, `given`), or to find how to do a task in plain words. Recipes rank \
-             first; release notes are left out unless `releases` is true. Give exactly one of \
+             `agent`, `given`), or to find how to do a task. Recipes, where the Book has them, rank a \
+             little higher; release notes are left out unless `releases` is true. Give exactly one of \
              `query` and `section`: set `detail` to `titles` for a cheap list of matches with \
              ids, then fetch the one you want with `section`.",
             json!({
@@ -178,7 +178,7 @@ pub fn definitions() -> Vec<Value> {
                 "detail": {
                     "type": "string",
                     "enum": ["full", "titles"],
-                    "description": "With `query`: `full` (the default) returns an excerpt of each of the best five sections; `titles` returns up to ten lines of `heading — section id — first sentence`.",
+                    "description": "With `query`: `full` (the default) returns an excerpt of each of the best five sections; `titles` returns up to ten lines of ``heading — `section id` — first sentence``.",
                 },
                 "releases": {
                     "type": "boolean",
@@ -556,6 +556,9 @@ fn search_book(args: &Value) -> Result<String, String> {
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err("`releases` must be true or false.".to_string()),
     };
+    if section.is_some() && (args.get("detail").is_some_and(|v| !v.is_null()) || releases) {
+        return Err("`detail` and `releases` go with `query`, not `section`.".to_string());
+    }
     if query.is_some() == section.is_some() {
         return Err(if query.is_some() {
             "Give `query` or `section`, not both: one lookup per call.".to_string()
@@ -573,7 +576,9 @@ fn search_book(args: &Value) -> Result<String, String> {
     };
     let text = match (&query, &section) {
         (Some(q), _) => crate::book::render_markdown(&book, q.trim(), detail, releases),
-        (None, Some(id)) => crate::book::render_section(&book, id.trim())?,
+        // `render_section` caps its body itself, closing any open code fence, so a
+        // second cut here would undo that.
+        (None, Some(id)) => return crate::book::render_section(&book, id.trim()),
         (None, None) => unreachable!("one of the two was checked above"),
     };
     Ok(render::cap_text(&text, MAX_CHARS, None))

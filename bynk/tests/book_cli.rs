@@ -62,7 +62,7 @@ fn a_titles_search_prints_ids_a_section_fetch_accepts() {
     let id = out
         .lines()
         .find(|l| l.starts_with("1. "))
-        .and_then(|l| l.split(" — ").nth(1))
+        .and_then(|l| l.split('`').nth(1))
         .unwrap_or_else(|| panic!("a numbered title line: {out}"));
     let fetched = book(&["--section", id]);
     assert!(fetched.status.success(), "{}", stderr(&fetched));

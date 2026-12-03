@@ -63,6 +63,11 @@ pub struct Section {
 #[derive(Debug, PartialEq)]
 pub struct Book {
     pub sections: Vec<Section>,
+    /// Headings with no text of their own before their first sub-heading, each
+    /// with the index in `sections` of the section that follows it. They are not
+    /// searched (they say nothing), but their ids are real anchors, so [`section`]
+    /// resolves them.
+    pub bare: Vec<(usize, Section)>,
 }
 
 /// The trees `llms-full.txt` bundles, each served under a path of the same
@@ -165,22 +170,24 @@ fn slugify(text: &str) -> String {
         .collect()
 }
 
-/// The slugs a page has handed out, so a heading repeated on it gets `-1`, `-2`.
+/// The slugs a page has handed out, as `github-slugger` (which Starlight uses)
+/// does: a slug already taken gets `-1`, `-2`, … until it is not, so `Notes`,
+/// `Notes` and `Notes 1` are `notes`, `notes-1` and `notes-1-1`.
 #[derive(Default)]
 struct Slugs(std::collections::HashMap<String, usize>);
 
 impl Slugs {
-    /// The anchor for a heading: its explicit `{#anchor}`, else its slug, with
-    /// `-1`, `-2` for each later heading that would have the same one.
+    /// The anchor for a heading: its explicit `{#anchor}`, else its slug, made
+    /// unique on the page.
     fn anchor(&mut self, h: &Heading) -> String {
         let base = h.anchor.clone().unwrap_or_else(|| slugify(&h.text));
-        let seen = self.0.entry(base.clone()).or_insert(0);
-        let out = if *seen == 0 {
-            base
-        } else {
-            format!("{base}-{seen}")
-        };
-        *seen += 1;
+        let mut out = base.clone();
+        while self.0.contains_key(&out) {
+            let n = self.0.entry(base.clone()).or_insert(0);
+            *n += 1;
+            out = format!("{base}-{n}");
+        }
+        self.0.insert(out.clone(), 0);
         out
     }
 }
@@ -190,6 +197,7 @@ impl Slugs {
 pub fn parse(text: &str) -> Book {
     let lines: Vec<&str> = text.lines().collect();
     let mut sections = Vec::new();
+    let mut bare: Vec<(usize, Section)> = Vec::new();
     let mut url: Option<String> = None;
     // The open headings, shallowest first, each with its depth.
     let mut trail: Vec<(usize, String)> = Vec::new();
@@ -202,17 +210,23 @@ pub fn parse(text: &str) -> Book {
                  trail: &[(usize, String)],
                  anchor: &str,
                  body: &mut Vec<&str>,
-                 out: &mut Vec<Section>| {
+                 out: &mut Vec<Section>,
+                 bare: &mut Vec<(usize, Section)>| {
         let joined = body.join("\n");
         let joined = joined.trim();
-        if let (Some(url), false) = (url, joined.is_empty()) {
-            out.push(Section {
+        if let (Some(url), false) = (url, trail.is_empty()) {
+            let section = Section {
                 id: format!("{}#{anchor}", page_path(url)),
                 url: url.clone(),
                 trail: trail.iter().map(|(_, t)| t.clone()).collect(),
                 depth: trail.last().map_or(0, |(d, _)| *d),
                 text: joined.to_string(),
-            });
+            };
+            if joined.is_empty() {
+                bare.push((out.len(), section));
+            } else {
+                out.push(section);
+            }
         }
         body.clear();
     };
@@ -226,7 +240,7 @@ pub fn parse(text: &str) -> Book {
                 .is_some_and(|source| split_source(source).is_some())
             && lines.get(i + 2).is_some_and(|l| l.starts_with("# ─"));
         if is_marker {
-            flush(&url, &trail, &anchor, &mut body, &mut sections);
+            flush(&url, &trail, &anchor, &mut body, &mut sections, &mut bare);
             url = Some(page_url(&lines[i + 1]["# Source: ".len()..]));
             trail.clear();
             anchor.clear();
@@ -245,7 +259,7 @@ pub fn parse(text: &str) -> Book {
         match if in_fence { None } else { heading(line) } {
             None => body.push(line),
             Some(h) => {
-                flush(&url, &trail, &anchor, &mut body, &mut sections);
+                flush(&url, &trail, &anchor, &mut body, &mut sections, &mut bare);
                 anchor = slugs.anchor(&h);
                 let (depth, title) = (h.depth, h.text);
                 // A heading closes every open one at its depth or deeper, so a
@@ -257,8 +271,8 @@ pub fn parse(text: &str) -> Book {
             }
         }
     }
-    flush(&url, &trail, &anchor, &mut body, &mut sections);
-    Book { sections }
+    flush(&url, &trail, &anchor, &mut body, &mut sections, &mut bare);
+    Book { sections, bare }
 }
 
 /// The query's words, lower-cased and de-duplicated.
@@ -380,12 +394,18 @@ pub fn search<'a>(book: &'a Book, query: &str, limit: usize, releases: bool) -> 
 
 /// The section with this id, and the sections nested under it on the same page
 /// (those that follow it with a longer trail, up to the next heading at its depth
-/// or shallower). `None` for an unknown id.
+/// or shallower). A heading with no text of its own leads with an empty section.
+/// `None` for an unknown id.
 pub fn section<'a>(book: &'a Book, id: &str) -> Option<Vec<&'a Section>> {
-    let at = book.sections.iter().position(|s| s.id == id)?;
-    let head = &book.sections[at];
+    let (head, from) = match book.sections.iter().position(|s| s.id == id) {
+        Some(at) => (&book.sections[at], at + 1),
+        None => {
+            let (next, head) = book.bare.iter().find(|(_, s)| s.id == id)?;
+            (head, *next)
+        }
+    };
     let mut out = vec![head];
-    for s in &book.sections[at + 1..] {
+    for s in &book.sections[from..] {
         if s.url != head.url || s.depth <= head.depth || !s.trail.starts_with(&head.trail) {
             break;
         }
@@ -519,10 +539,11 @@ fn first_sentence(text: &str) -> String {
     }
 }
 
-/// The text a `titles` search prints for each hit: `n. Page › Heading — <id> — first sentence`.
+/// The text a `titles` search prints for each hit: ``n. Page › Heading — `<id>` — first
+/// sentence``. The id is in backticks because headings contain ` — ` themselves.
 fn title_line(n: usize, h: &Section) -> String {
     format!(
-        "{n}. {} — {} — {}",
+        "{n}. {} — `{}` — {}",
         short_trail(&h.trail),
         h.id,
         first_sentence(&h.text)
@@ -553,7 +574,7 @@ pub fn render_markdown(book: &Book, query: &str, detail: Detail, releases: bool)
             .collect();
         return format!(
             "# Bynk Book: {} title(s) for \"{query}\"\n\n{note}\n\n{}\n\n\
-             Fetch one with `section` (`--section <ID>`), using the id after the heading.\n",
+             Fetch one with `section` (`--section <ID>`), using the id in backticks.\n",
             hits.len(),
             lines.join("\n")
         );
@@ -1067,7 +1088,7 @@ mod tests {
         let titles = render_markdown(&book, "refined types", Detail::Titles, false);
         assert!(
             titles.contains(
-                "1. Types › Refined types — reference/types#refined-types — A refined type adds a `where` predicate."
+                "1. Types › Refined types — `reference/types#refined-types` — A refined type adds a `where` predicate."
             ),
             "{titles}"
         );
@@ -1097,7 +1118,7 @@ mod tests {
             .collect();
         assert_eq!(lines.len(), TITLE_RESULTS, "{out}");
         assert!(
-            lines[0].starts_with("1. Many › Item 0 — book/m#item-0 — The item 0 needle."),
+            lines[0].starts_with("1. Many › Item 0 — `book/m#item-0` — The item 0 needle."),
             "{}",
             lines[0]
         );
@@ -1191,5 +1212,49 @@ mod tests {
             page_url("by-example/index.mdx"),
             "https://bynk-lang.org/by-example/"
         );
+    }
+
+    #[test]
+    fn a_slug_taken_by_a_suffix_is_not_handed_out_twice() {
+        let book = parse(&page(
+            "book/a.md",
+            "# A\n\nintro\n\n## Notes\n\none\n\n## Notes\n\ntwo\n\n## Notes 1\n\nthree",
+        ));
+        let ids: Vec<&str> = book.sections.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "book/a#a",
+                "book/a#notes",
+                "book/a#notes-1",
+                "book/a#notes-1-1"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_heading_with_no_text_of_its_own_still_resolves_and_carries_its_children() {
+        let book = parse(&page(
+            "book/a.md",
+            "# A\n\nintro\n\n## Agents\n\n### Declaration\n\ndecl text\n\n### Keys\n\nkeys text\n\n## Other\n\nother",
+        ));
+        // Not searchable (it says nothing), but a real anchor.
+        assert!(book.sections.iter().all(|s| s.id != "book/a#agents"));
+        let parts = section(&book, "book/a#agents").expect("a bare heading is an id");
+        let trails: Vec<String> = parts.iter().map(|s| s.trail.join(" > ")).collect();
+        assert_eq!(
+            trails,
+            [
+                "A > Agents",
+                "A > Agents > Declaration",
+                "A > Agents > Keys"
+            ]
+        );
+        let out = render_section(&book, "book/a#agents").unwrap();
+        assert!(
+            out.contains("decl text") && out.contains("keys text"),
+            "{out}"
+        );
+        assert!(!out.contains("other"), "{out}");
     }
 }

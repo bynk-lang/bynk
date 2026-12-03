@@ -624,6 +624,11 @@ fn search_book_takes_a_query_or_a_section_and_round_trips_an_id() {
                 "bynk_search_book",
                 json!({"section":"no/such/page#nothing"}),
             ),
+            call(
+                7,
+                "bynk_search_book",
+                json!({"section":"a/b#c","detail":"titles"}),
+            ),
         ],
     );
     for (i, needle) in [
@@ -631,6 +636,7 @@ fn search_book_takes_a_query_or_a_section_and_round_trips_an_id() {
         (1, "not both"),
         (2, "`detail` must be"),
         (3, "`releases` must be"),
+        (6, "go with `query`"),
     ] {
         let (msg, err) = text(&replies[i]);
         assert!(err && msg.contains(needle), "{i}: {msg}");
@@ -652,7 +658,7 @@ fn search_book_takes_a_query_or_a_section_and_round_trips_an_id() {
     let id = titles
         .lines()
         .find(|l| l.starts_with("1. "))
-        .and_then(|l| l.split(" — ").nth(1))
+        .and_then(|l| l.split('`').nth(1))
         .unwrap_or_else(|| panic!("a numbered title line: {titles}"))
         .to_string();
     let (unknown, err) = text(&replies[5]);

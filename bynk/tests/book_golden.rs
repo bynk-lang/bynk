@@ -20,8 +20,9 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-/// The Book as a release embeds it, built once for every test in this file, or
-/// `None` when `node` is not here to build it.
+/// The Book as a release embeds it, built once per test process (nextest runs each
+/// test in its own, so the build is atomic: the index script renames its page into
+/// place), or `None` when `node` is not here to build it.
 fn book() -> Option<&'static Book> {
     static BOOK: OnceLock<Option<Book>> = OnceLock::new();
     BOOK.get_or_init(build).as_ref()
