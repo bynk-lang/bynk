@@ -292,6 +292,11 @@ The right-hand side of a `type`: one of the five type forms.
 A base type with an optional `where` refinement. Well-formedness: §5;
 admission: §6.
 
+{{#grammar refined_collection_type}}
+
+A collection type (`List`, `Set` or `Map`) with a length refinement. The
+checker requires the `where`. Well-formedness: §5; admission: §6.
+
 ### §4.2.5 record_type
 
 {{#grammar record_type}}

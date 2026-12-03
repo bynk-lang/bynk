@@ -11010,6 +11010,42 @@
     }
   },
   {
+    "type": "refined_collection_type",
+    "named": true,
+    "fields": {
+      "annotation": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "store_annotation",
+            "named": true
+          }
+        ]
+      },
+      "refinement": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "refinement",
+            "named": true
+          }
+        ]
+      },
+      "shape": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "generic_type_ref",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "refined_pattern",
     "named": true,
     "fields": {
@@ -14082,6 +14118,10 @@
           },
           {
             "type": "record_type",
+            "named": true
+          },
+          {
+            "type": "refined_collection_type",
             "named": true
           },
           {

@@ -483,10 +483,13 @@ module.exports = grammar({
     // `Map` or `Set` here, and requires a predicate (`collection_type_needs_refinement`), so the
     // `where` is optional in the tree as it is in the parser's.
     refined_collection_type: ($) =>
-      seq(
-        field("shape", $.generic_type_ref),
-        optional(seq("where", field("refinement", $.refinement))),
-        repeat(field("annotation", $.store_annotation)),
+      prec.right(
+        1,
+        seq(
+          field("shape", $.generic_type_ref),
+          optional(seq("where", field("refinement", $.refinement))),
+          repeat(field("annotation", $.store_annotation)),
+        ),
       ),
 
     record_type: ($) =>
