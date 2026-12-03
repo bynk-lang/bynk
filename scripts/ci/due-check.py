@@ -39,6 +39,7 @@ from datetime import datetime, timezone
 QUIET_TAG = "Quiet scheduler (due.yml)"
 SCAN_TAG = "Scan failed (due.yml)"
 DISPATCH_TAG = "Dispatch failed (due.yml)"
+SWEEP_TAG = "Sweep failed (due.yml)"
 LABEL = "ci-health"
 TRUSTED = "github-actions[bot]"
 CADENCE_HOURS = {"daily": 24, "weekly": 24 * 7}
@@ -218,6 +219,19 @@ def compare(repo, root):
 
 def main():
     root = os.environ.get("DUE_ROOT", ".")
+    if "--sweep-recovered" in sys.argv:
+        # A sweep that works again clears only its own earlier failure report (gate `due`, tagged), as
+        # the dispatch does: a scan or dispatch failure on the same gate is theirs to clear.
+        repo = os.environ["GH_REPO"]
+        state, body = quiet_reports(repo).get("due", (None, ""))
+        recovered = []
+        if state == "failing" and SWEEP_TAG in body:
+            recovered.append({"gate": "due", "url": "", "note": f"{SWEEP_TAG}: the sweep ran again without error."})
+        print(json.dumps({"recovered": recovered}))
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                f.write(f"recovered={json.dumps(recovered)}\n")
+        return
     if "--dispatch" in sys.argv or "--compare" in sys.argv:
         repo = os.environ["GH_REPO"]
         now = parse_time(os.environ["NOW"]) if os.environ.get("NOW") else datetime.now(timezone.utc)
