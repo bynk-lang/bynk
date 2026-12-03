@@ -112,6 +112,39 @@ fn count_checks(
     preds: &[&PredKind],
     types: &std::collections::HashMap<String, Arc<TypeDecl>>,
 ) -> Vec<TsStmt> {
+    let target = CountTarget {
+        field: name,
+        json: &ident("json"),
+        path: &ident("path"),
+    };
+    let array_known = !matches!(shape, TypeRef::Map(..));
+    let mut out = Vec::new();
+    if array_known {
+        out.push(array_shape_guard());
+    }
+    out.extend(count_check_stmts(shape, preds, types, &target, array_known));
+    out
+}
+
+/// What a count check reads and reports: the wire value, the path a violation is at, and the
+/// `field` it names (the type's own name for a named collection, the field's for an inline one).
+pub(super) struct CountTarget<'a> {
+    pub(super) field: &'a str,
+    pub(super) json: &'a TsExpr,
+    pub(super) path: &'a TsExpr,
+}
+
+/// The count predicates over `target.json`, which is the wire value of a `List`, `Set` or `Map`
+/// whose own codec has not run. `array_known` says the caller has already guarded the array shape
+/// (so the checks stand bare); otherwise each is under the shape test it needs, and a value of
+/// another shape is left for the codec's own guard to refuse.
+pub(super) fn count_check_stmts(
+    shape: &TypeRef,
+    preds: &[&PredKind],
+    types: &std::collections::HashMap<String, Arc<TypeDecl>>,
+    target: &CountTarget<'_>,
+    array_known: bool,
+) -> Vec<TsStmt> {
     let (noun, object_form) = match shape {
         TypeRef::List(..) | TypeRef::Set(..) => ("elements", false),
         TypeRef::Map(key, _, ..) => ("entries", is_string_key_ref(key, types)),
@@ -125,30 +158,33 @@ fn count_checks(
                     bynk_ts::collection_count_condition_and_message(pred, &count, noun)?;
                 Some(if_(
                     not_expr(TsExpr::Paren(Box::new(cond))),
-                    block(vec![violation(name, &msg, pred)]),
+                    block(vec![violation(target, &msg, pred)]),
                 ))
             })
             .collect()
     };
-    let array_count = member(ident("json"), "length");
-    if !object_form {
-        let mut out = vec![array_shape_guard()];
-        out.extend(checks_over(array_count));
-        return out;
-    }
-    // `Array.isArray(json)` → the array's length; a non-null object → its key count.
+    let array_count = member(target.json.clone(), "length");
     let is_array = call(
         member(ident("globalThis.Array"), "isArray"),
-        vec![ident("json")],
+        vec![target.json.clone()],
     );
+    if !object_form {
+        let checks = checks_over(array_count);
+        return if array_known {
+            checks
+        } else {
+            vec![if_(is_array, block(checks))]
+        };
+    }
+    // `Array.isArray(json)` → the array's length; a non-null object → its key count.
     let is_object = and_expr(
-        strict_eq_str(typeof_expr(ident("json")), "object"),
-        strict_neq(ident("json"), TsExpr::Lit(bynk_ts::TsLit::Null)),
+        strict_eq_str(typeof_expr(target.json.clone()), "object"),
+        strict_neq(target.json.clone(), TsExpr::Lit(bynk_ts::TsLit::Null)),
     );
     let key_count = member(
         call(
             member(ident("globalThis.Object"), "keys"),
-            vec![ident("json")],
+            vec![target.json.clone()],
         ),
         "length",
     );
@@ -165,22 +201,22 @@ fn strict_eq_str(left: TsExpr, text: &str) -> TsExpr {
 }
 
 /// `return Err({ kind: "RefinementViolation", path, violation: { field, message, rule, value } })`.
-fn violation(name: &str, msg: &str, pred: &PredKind) -> TsStmt {
+fn violation(target: &CountTarget<'_>, msg: &str, pred: &PredKind) -> TsStmt {
     ret(call(
         ident("Err"),
         vec![TsExpr::object_entries(vec![
             TsObjectEntry::prop("kind".to_string(), str_lit("RefinementViolation")),
-            TsObjectEntry::Shorthand("path".to_string()),
+            TsObjectEntry::prop("path".to_string(), target.path.clone()),
             TsObjectEntry::prop(
                 "violation".to_string(),
                 TsExpr::object(vec![
-                    ("field".to_string(), str_lit(name)),
+                    ("field".to_string(), str_lit(target.field)),
                     (
                         "message".to_string(),
                         TsExpr::Lit(bynk_ts::TsLit::Raw(format!("\"{msg}\""))),
                     ),
                     ("rule".to_string(), bynk_ts::pred_rule_expr(pred)),
-                    ("value".to_string(), ident("json")),
+                    ("value".to_string(), target.json.clone()),
                 ]),
             ),
         ])],

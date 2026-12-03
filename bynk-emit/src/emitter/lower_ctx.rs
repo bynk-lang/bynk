@@ -1684,19 +1684,30 @@ impl<'a> LowerCtx<'a> {
     /// (`refined_or_opaque_base`'s own doc comment has the full reasoning).
     /// Investigated and declined on the identical grounds.
     pub(super) fn is_refined_is_check(&self, value: &Expr, name: &str) -> bool {
-        let value_baseish = matches!(
-            self.commons().expr_ty(value.id).as_deref(),
-            Some(Ty::Base(_))
-                | Some(Ty::Named {
-                    kind: NamedKind::Refined(_),
-                    ..
-                })
-        );
-        let name_refined = matches!(
-            self.commons().types.get(name).map(|d| &d.body),
-            Some(TypeBody::Refined { .. })
-        );
-        value_baseish && name_refined
+        let value_ty = self.commons().expr_ty(value.id);
+        match self.commons().types.get(name).map(|d| &d.body) {
+            Some(TypeBody::Refined { .. }) => matches!(
+                value_ty.as_deref(),
+                Some(Ty::Base(_))
+                    | Some(Ty::Named {
+                        kind: NamedKind::Refined(_),
+                        ..
+                    })
+            ),
+            // #3806: `xs is Lines` runs the count check on a `List`, `Set` or `Map` (or on a
+            // refined collection it narrows further), as a refined scalar's `is` runs its predicates.
+            Some(TypeBody::RefinedCollection { .. }) => matches!(
+                value_ty.as_deref(),
+                Some(Ty::List(_))
+                    | Some(Ty::Set(_))
+                    | Some(Ty::Map(..))
+                    | Some(Ty::Named {
+                        kind: NamedKind::RefinedCollection,
+                        ..
+                    })
+            ),
+            _ => false,
+        }
     }
     /// #2617: the constant `e` names, when the checker resolved this bare
     /// name to one (`Callee::Const`) rather than to a local of the same name.

@@ -237,6 +237,11 @@ pub struct WireField {
     /// for an unrefined field and for every sum-variant payload field (the
     /// grammar gives those no `where`).
     pub predicates: Vec<PredKind>,
+    /// #3806: the collection (`List`, `Set` or `Map`) type of a field whose inline predicates are
+    /// length bounds on it, directly or through a named refined collection. Those are counts of the
+    /// wire array, checked before the field's own codec runs, not the post-decode scalar checks
+    /// `predicates` drives. `None` for every other field.
+    pub collection: Option<TypeRef>,
     /// #3793: the key this field was renamed from (`new: T replaces old`), read on input when
     /// the field's own key is absent. Empty for a field never renamed and for every sum-variant
     /// payload field. The value is written under `key` only.
@@ -1573,9 +1578,28 @@ fn wire_fields(fields: &[RecordField], types: &HashMap<String, Arc<TypeDecl>>) -
             path_segment: f.wire_name().unwrap_or_else(|| f.name.name.clone()),
             default: f.init.as_ref().map(|e| (e.clone(), f.type_ref.clone())),
             predicates: field_predicates(f),
+            collection: field_collection(f, types),
             renamed_from: field_renamed_from(f),
         })
         .collect()
+}
+
+/// #3806: the collection type a record field's inline length predicates bound: the field's own
+/// `List`, `Set` or `Map`, or the one a named refined collection stands for. `None` when the field
+/// has no inline predicates or its type is no collection.
+pub fn field_collection(
+    f: &RecordField,
+    types: &HashMap<String, Arc<TypeDecl>>,
+) -> Option<TypeRef> {
+    f.refinement.as_ref()?;
+    match &f.type_ref {
+        TypeRef::List(..) | TypeRef::Set(..) | TypeRef::Map(..) => Some(f.type_ref.clone()),
+        TypeRef::Named(id) => match types.get(&id.name).map(|d| &d.body) {
+            Some(TypeBody::RefinedCollection { shape, .. }) => Some(shape.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// #3793: the key a record field was renamed from, if it declares `replaces`.
@@ -1620,6 +1644,7 @@ fn wire_sum(
                         // surface grammar (`VariantField` has no `init`).
                         default: None,
                         predicates: Vec::new(),
+                        collection: None,
                         renamed_from: Vec::new(),
                     })
                     .collect(),

@@ -474,6 +474,23 @@ pub(super) fn lower_is(value: &Expr, pattern: &Pattern, cx: &mut LowerCtx) -> Lo
         let recv = pre.absorb_node(cx.is_receiver_ref_forced(value));
         return pre.finish(refined_check_as_bool(recv, base, refinement.as_ref()));
     }
+    // #3806: `xs is Lines`, over a collection, is its length predicates over the value's count.
+    if let Pattern::Variant {
+        variant, bindings, ..
+    } = pattern
+        && bindings.is_empty()
+        && cx.is_refined_is_check(value, &variant.name)
+        && let Some(TypeBody::RefinedCollection {
+            shape, refinement, ..
+        }) = cx
+            .commons()
+            .types
+            .get(&variant.name)
+            .map(|d| d.body.clone())
+    {
+        let recv = pre.absorb_node(cx.is_receiver_ref_forced(value));
+        return pre.finish(collection_check_as_bool(recv, &shape, refinement.as_ref()));
+    }
     let path = PatPath::from_lowered(pre.absorb_node(cx.is_receiver_ref(value)));
     let scrut_ty = cx.commons().expr_types.get(&value.id).map(|te| te.ty);
     let tested: bynk_ts::TsExpr = match pattern {
@@ -554,6 +571,31 @@ pub(super) fn lower_is(value: &Expr, pattern: &Pattern, cx: &mut LowerCtx) -> Lo
         });
     }
     pre.finish(tested)
+}
+
+/// #3806: a refined collection's length predicates as one boolean expression over `recv`, for
+/// `value is Lines`: `&&`-joined counts (`.length` of a `List`, `.size` of a `Set` or a `Map`).
+fn collection_check_as_bool(
+    recv: bynk_ts::TsExpr,
+    shape: &bynk_syntax::ast::TypeRef,
+    refinement: Option<&Refinement>,
+) -> bynk_ts::TsExpr {
+    let (count, noun) = crate::emitter::emit::collection_count_of(shape, recv);
+    let mut terms = refinement
+        .into_iter()
+        .flat_map(|r| bynk_syntax::ast::in_check_order(&r.predicates, |p| &p.kind))
+        .filter_map(|p| bynk_ts::collection_count_condition_and_message(&p.kind, &count, noun))
+        .map(|(cond, _)| cond);
+    let Some(first) = terms.next() else {
+        return bool_lit(true);
+    };
+    bynk_ts::TsExpr::Paren(Box::new(terms.fold(first, |left, right| {
+        bynk_ts::TsExpr::Binary {
+            op: bynk_ts::TsBinaryOp::And,
+            left: Box::new(left),
+            right: Box::new(right),
+        }
+    })))
 }
 
 /// v0.13: render a refined type's predicates as a single boolean expression over

@@ -485,9 +485,17 @@ pub fn emit_generic_helpers_qualified(
                                 .unwrap_or_else(|| n.clone()),
                             _ => n.clone(),
                         };
+                        // #3806: a bounded `List`, `Set` or `Map` field's predicates are counts.
+                        let collection = (!predicates.is_empty()
+                            && matches!(
+                                t,
+                                TypeRef::List(..) | TypeRef::Set(..) | TypeRef::Map(..)
+                            ))
+                        .then(|| t.clone());
                         WireField {
                             shape: wire_ref_of(&t),
                             predicates,
+                            collection,
                             key: wire.clone(),
                             path_segment: wire,
                             default: init.map(|e| (e.clone(), t.clone())),
@@ -575,6 +583,7 @@ pub fn emit_generic_helpers_qualified(
                                             name: fname,
                                             default: None,
                                             predicates: Vec::new(),
+                                            collection: None,
                                             renamed_from: Vec::new(),
                                         }
                                     })
