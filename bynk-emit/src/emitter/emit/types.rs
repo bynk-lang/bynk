@@ -790,7 +790,7 @@ fn pred_check_stmt(type_name: &str, pred: &PredKind, base: BaseType) -> bynk_ts:
     guard_if_stmt(
         cond_expr,
         bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(type_name.to_string())),
-        bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(msg)),
+        bynk_ts::TsExpr::VerbatimExpr(format!("\"{msg}\""), bynk_ts::VerbatimOrigin::Emit),
         bynk_ts::pred_rule_expr(pred),
         base == BaseType::Decimal,
     )
